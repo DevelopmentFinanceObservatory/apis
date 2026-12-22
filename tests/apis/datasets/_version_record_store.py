@@ -385,6 +385,11 @@ def _to_sqlite(sql: str) -> str:
     sql = _JSONB_SET.sub(r"json_set(\1, '$.\2', json(%s))", sql)
     sql = _JSONB_TYPEOF.sub(r"json_type(\1)", sql)
     sql = _JSONB_CONTAINS.sub(r"jsonb_contains(\1, %s)", sql)
+    sql = sql.replace(
+        "unnest(%s::text[], %s::text[]) AS n(dataset, version)",
+        "(SELECT d.value AS dataset, v.value AS version "
+        "FROM json_each(%s) d JOIN json_each(%s) v ON d.key = v.key)",
+    )
     sql = sql.replace(" = ANY(%s)", " IN (SELECT value FROM json_each(%s))")
     # SQLite's `json_each` yields the same `key` and `value` columns as `jsonb_each`.
     sql = sql.replace("jsonb_each(", "json_each(")

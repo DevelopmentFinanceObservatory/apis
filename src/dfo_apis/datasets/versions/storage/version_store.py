@@ -29,7 +29,9 @@ finds what the write recorded.
 
 A build after the lift can make the withdrawn rows again. `write_version` then stores the version
 with its revocation, and the caller moves the head to it, so later reads refuse from the store and
-build nothing until the head is due for a rebuild. `record_version` refuses such rows.
+build nothing until the head is due for a rebuild. The build has written its files, so a
+`datasets_takedown_files_left` line names them, as the takedown's own does. `record_version`
+refuses such rows.
 
 `record_version` uses `RETURNING` to report whether its insert created the
 row. Concurrent first writes have one winner, without a racy existence read. It refuses a derived
@@ -98,6 +100,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -159,7 +162,10 @@ from dfo_apis.stores.dataset_records.snapshot import (
     with_inputs_judged,
 )
 from dfo_data_tools.description.records.facts import DescriptionRecord
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
+
+logger = logging.getLogger(__name__)
 
 Clock = Callable[[], datetime]
 
@@ -1014,6 +1020,25 @@ def _as_stored(value: object) -> object:
     return json.loads(json.dumps(value))
 
 
+def _log_files_left(record: VersionRecord, objects: Mapping[str, bool]) -> None:
+    """Name the `objects` of a version stored revoked, those that a version still served links too
+    apart."""
+    version = f"{record.subject_id}@{record.content_version}"
+    for elsewhere in sorted(set(objects.values())):
+        logger.warning(
+            "Datasets build of %s stored files of a version that is taken down",
+            version,
+            extra={
+                JSON_FIELDS_ATTR: {
+                    "event": "datasets_takedown_files_left",
+                    "version": version,
+                    "linked_elsewhere": elsewhere,
+                    "objects": [each for each, linked in objects.items() if linked is elsewhere],
+                }
+            },
+        )
+
+
 class LiveVersionRecordWriter:
     def __init__(self, *, store: DatasetStore, now: Clock = utc_now) -> None:
         self._store = store
@@ -1093,6 +1118,7 @@ class LiveVersionRecordWriter:
         failure: str | None = None
         sqlstate: str | None = None
         written: WrittenVersion | None = None
+        objects: dict[str, bool] = {}
         try:
             with self._store.transaction() as tx:
                 lock_for_write(tx)
@@ -1108,6 +1134,9 @@ class LiveVersionRecordWriter:
                 if created and record.base_content_version is not None:
                     _refuse_withdrawn_base(tx, record, record.base_content_version)
                 written = WrittenVersion(created=created, state=_state(tx, record))
+                if written.state.revocation is not None:
+                    pair = (record.subject_id, record.content_version)
+                    objects = withdrawals.api_objects(tx, [pair])
         except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked):
             raise
         except Exception as exc:
@@ -1119,6 +1148,7 @@ class LiveVersionRecordWriter:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         assert written is not None
+        _log_files_left(record, objects)
         return written
 
     def record_artifact(

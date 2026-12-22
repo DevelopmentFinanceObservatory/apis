@@ -9,14 +9,15 @@ listing of its prefixes found, in both buckets, was a tombstone, by a listing be
 
 `withdrawal_of_rows` finds the withdrawal that covers a set of rows. The id of a base version is a
 digest of its dataset and its rows (`version_id.base_version_id`), so it needs no version row,
-which the daily delete can have removed.
+which the daily delete can have removed. `api_objects` names the stored objects of v1 versions,
+which a takedown revokes and whose files it leaves in place.
 
 Every function runs inside a caller's `Transaction`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import cast
@@ -109,6 +110,31 @@ def insert_purge(
     return row is not None
 
 
+def api_objects(tx: Transaction, pairs: Collection[tuple[str, str]]) -> dict[str, bool]:
+    """The stored objects that the v1 (dataset, version) `pairs` link, by `gs://` address in order,
+    each with whether a version outside `pairs` that is not revoked links it too."""
+    if not pairs:
+        return {}
+    datasets, versions = zip(*sorted(pairs), strict=True)
+    rows = tx.fetch_all(
+        "WITH taken AS (SELECT * FROM unnest(%s::text[], %s::text[]) AS n(dataset, version)), "
+        "linked AS (SELECT DISTINCT va.artifact_digest FROM datasets.version_artifact va "
+        "JOIN taken ON va.subject_id = taken.dataset "
+        "AND va.content_version = taken.version) "
+        "SELECT DISTINCT 'gs://' || al.bucket || '/' || al.object_name AS object, "
+        "EXISTS (SELECT 1 FROM datasets.version_artifact o "
+        "WHERE o.artifact_digest = al.artifact_digest "
+        "AND NOT EXISTS (SELECT 1 FROM taken WHERE taken.dataset = o.subject_id "
+        "AND taken.version = o.content_version) "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.version_revocation x "
+        "WHERE x.subject_id = o.subject_id AND x.content_version = o.content_version)) "
+        "AS elsewhere FROM linked JOIN datasets.artifact_location al "
+        "ON al.artifact_digest = linked.artifact_digest ORDER BY object",
+        (list(datasets), list(versions)),
+    )
+    return {cast(str, row["object"]): bool(row["elsewhere"]) for row in rows}
+
+
 def database_clock(tx: Transaction) -> datetime:
     """The database clock now (`clock_timestamp()`), the instant a listing begins."""
     row = tx.fetch_one("SELECT clock_timestamp() AS now")
@@ -118,6 +144,7 @@ def database_clock(tx: Transaction) -> datetime:
 
 __all__ = [
     "Unpurged",
+    "api_objects",
     "database_clock",
     "insert_purge",
     "purged_within",

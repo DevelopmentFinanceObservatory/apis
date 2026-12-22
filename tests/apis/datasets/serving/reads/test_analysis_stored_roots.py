@@ -609,11 +609,12 @@ def test_a_stored_root_of_a_blocked_dataset_reads_its_head_until_a_rebuild_is_du
 
 
 def test_a_build_of_withdrawn_rows_runs_once_until_the_head_is_due_again(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """With the block lifted and the source as it was, one build finds the withdrawn rows. Later
-    reads refuse from the head, with no build and no queued job. The first build once the head is
-    past its maximum age stores the corrected rows, and every read serves them."""
+    """With the block lifted and the source as it was, one build finds the withdrawn rows, and a
+    log line names the files it stored. Later reads refuse from the head, with no build and no
+    queued job. The first build once the head is past its maximum age stores the corrected rows,
+    and every read serves them."""
     rig = _Rig(monkeypatch)
     builds: list[str] = []
     build_version = serve.build_version
@@ -662,7 +663,16 @@ def test_a_build_of_withdrawn_rows_runs_once_until_the_head_is_due_again(
         return [(answer.status_code, answer.json()["code"]) for answer in answers]
 
     # The worker's build and a caller's take the same path (`current.serve_current`).
+    caplog.clear()
     first = rig.client.post("/api/datasets", json=mint)
+    (left,) = (
+        fields
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, {})).get("event")
+        == "datasets_takedown_files_left"
+    )
+    assert (left["version"], left["linked_elsewhere"]) == (f"{rig.spec_id}@{rig.raw}", False)
+    assert left["objects"]
     assert (first.status_code, first.json()["code"]) == (410, "snapshot_revoked")
     assert refused() == refused() == [(410, "snapshot_revoked")] * 3
     rig.heads.age_head(rig.spec_id, age=_PAST_INTERVAL)
