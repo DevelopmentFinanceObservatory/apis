@@ -871,12 +871,13 @@ def test_written_entry_lifetime_matches_the_known_generations_max_age():
     generation = FakeGeneration(token="gen-a")
     before = time.monotonic()
     _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
+    after = time.monotonic()
 
     expected_max_age = FakeGeneration(token="gen-a").stamp().max_age_s
     entries = list(cache._store.values())
     assert entries  # the request stored at least one entry
     for entry in entries:
-        assert abs(entry.expires_at - (before + expected_max_age)) < 5.0
+        assert before <= entry.expires_at - expected_max_age <= after
 
 
 @pytest.fixture
