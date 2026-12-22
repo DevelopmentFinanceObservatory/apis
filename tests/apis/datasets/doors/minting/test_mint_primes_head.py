@@ -22,7 +22,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore, block_dataset
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
@@ -199,13 +199,8 @@ def test_a_mint_of_a_blocked_dataset_answers_the_takedown_before_it_reads_a_sour
     version_store = FakeVersionRecordDatasetStore()
     client = _client(graph=graph, transport=transport, version_store=version_store)
     spec_id, sidecar = _spec_sidecar(graph=graph)
-    taken_down = "cv_" + "a" * 32
+    taken_down = block_dataset(version_store, spec_id)
     with version_store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by, "
-            "set_at) VALUES (%s, %s, 'version_withdrawn', 'ops', '2026-01-01')",
-            (spec_id, taken_down),
-        )
         tx.execute(
             "INSERT INTO datasets.version_revocation "
             "(subject_id, content_version, reason, revoked_at) "

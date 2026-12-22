@@ -636,7 +636,8 @@ def materialise_and_record(
     A dataset a takedown blocks refuses with `SnapshotRevoked` before a job is queued or a
     source is read (`VersionRecordWriter.refuse_blocked`). The writes check the block again, for
     a takedown that commits during the build."""
-    deps.version_writer.refuse_blocked(stored.spec_id)
+    with phase("block_read"):
+        read_at = deps.version_writer.refuse_blocked(stored.spec_id)
     try:
         ceiling = _admitted_ceiling(
             stored,
@@ -652,6 +653,7 @@ def materialise_and_record(
                 requests=requests,
                 deps=serve_deps(deps),
                 trigger=trigger,
+                read_at=read_at,
                 trace_id=trace_id,
                 expected_head=expected_head,
                 ceiling=ceiling,

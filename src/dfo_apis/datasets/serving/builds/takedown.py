@@ -119,8 +119,8 @@ _QUERY_CANCELED = "57014"
 # its last statement, before it fails, writing nothing. Every publication, registration, pinned
 # map row and v1 write waits that long at most. The time grows with the versions withdrawn, by
 # about six statements each, so the operator can allow more (`--time-limit`). It is shorter than
-# the 30 s a store waits for the reply to a statement (`bounds.CONNECT_TIMEOUT_SECONDS`), so no
-# such write fails for the wait.
+# the 30 s a store waits for the reply to a statement (`bounds.CONNECT_TIMEOUT_SECONDS`), so none
+# of them breaks its connection. A v1 write gives up sooner (`version_store.WRITE_LOCK_WAIT`).
 TAKEDOWN_TIME_LIMIT = timedelta(seconds=25)
 
 # How long `recover` lists a purged version's prefixes again, to detect a write by an instance

@@ -464,6 +464,7 @@ _TIMESTAMP_COLUMNS = frozenset(
         "submitted_at",
         "read_at",
         "run_at",
+        "now",
     }
 )
 _BOOL_COLUMNS = frozenset({"retryable", "final_delivery", "frame_summed"})
@@ -508,6 +509,32 @@ def _as_pg8000(exc: sqlite3.IntegrityError) -> sqlite3.IntegrityError:
     if constraint not in _RUN_WARNING_CHECKS:
         return exc
     return sqlite3.IntegrityError({"C": "23514", "n": constraint})
+
+
+def write_functions(conn: sqlite3.Connection) -> None:
+    """Give `conn` what a version write calls: `now()`, and `set_config` for its bound on lock
+    waits, which sets nothing, since the fake takes no database lock."""
+    conn.create_function("now", 0, lambda: utc_now().isoformat())
+    conn.create_function("set_config", 3, lambda _name, value, _local: value)
+
+
+def block_dataset(store: FakeVersionRecordDatasetStore, dataset_id: str) -> str:
+    """Block `dataset_id` as a takedown does, and return the version taken down."""
+    version = "cv_" + "a" * 32
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by, "
+            "set_at) VALUES (%s, %s, 'version_withdrawn', 'ops', '2026-01-01')",
+            (dataset_id, version),
+        )
+    return version
+
+
+def lift_blocks(store: FakeVersionRecordDatasetStore) -> None:
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.dataset_block SET lifted_at = %s, lifted_by = 'ops'", (utc_now(),)
+        )
 
 
 def own_blocks_only(sql: str, params: Sequence[object]) -> tuple[str, Sequence[object]]:
@@ -675,6 +702,7 @@ class FakeVersionRecordDatasetStore:
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.create_function("lease_end", 2, _lease_end, deterministic=True)
         database_clock(self._conn, utc_now)
+        write_functions(self._conn)
         self._conn.create_function("role_columns", 1, _role_columns, deterministic=True)
         self._conn.create_function("jsonb_contains", 2, _jsonb_contains, deterministic=True)
         self._conn.execute("ATTACH DATABASE ':memory:' AS datasets")

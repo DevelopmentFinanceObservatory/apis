@@ -11,6 +11,7 @@ from dfo_apis.datasets.versions.storage.version_lister import (
 )
 from dfo_apis.datasets.versions.storage.version_store import (
     Clock,
+    lock_for_write,
     refuse_blocked_build,
     utc_now,
 )
@@ -22,7 +23,6 @@ from dfo_apis.datasets.wire.records.versions import (
     SubjectHead,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
@@ -156,7 +156,7 @@ class LiveHeadStore:
             with self._store.transaction() as tx:
                 # The retention lock comes before every row lock, the fence's included
                 # (`v2_versions.lock_retention`). A takedown locks job rows after it.
-                v2_versions.lock_retention(tx)
+                lock_for_write(tx)
                 refuse_blocked_build(tx, subject_id, read_at=materialisation.read_at)
                 # The fence comes next, so the operation row is locked before any write and the
                 # transaction writes nothing when the claim has moved on.

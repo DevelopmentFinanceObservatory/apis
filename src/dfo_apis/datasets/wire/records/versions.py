@@ -468,11 +468,12 @@ class VersionRecordWriter(Protocol):
         """
         ...
 
-    def refuse_blocked(self, subject_id: str) -> None:
-        """Refuse a build of `subject_id` before it starts, in one read.
+    def refuse_blocked(self, subject_id: str) -> datetime:
+        """Refuse a build of `subject_id` before it starts, in one read. Return the store's clock,
+        which stamps a lift too, as the time the build begins reading (`VersionWrite.read_at`).
 
         Raises:
-            SnapshotRevoked: A block stands on the dataset, or on one it is derived from.
+            BuildBlocked: A block stands on the dataset, or on one it is derived from.
             DatasetsStoreUnavailable: The store could not be read."""
         ...
 
@@ -541,9 +542,9 @@ class NullVersionRecordWriter:
     ) -> None:
         pass
 
-    def refuse_blocked(self, subject_id: str) -> None:
+    def refuse_blocked(self, subject_id: str) -> datetime:
         # No store has a block to read.
-        pass
+        return datetime.now(UTC)
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         # Every write creates, and nothing is linked for a response to list.

@@ -39,7 +39,11 @@ from dfo_data_tools.materialise.vocabulary import window as window_module
 from dfo_data_tools.release.serving.service import ReleaseService
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._deps_doubles import ledger_of
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets._version_record_store import (
+    FakeVersionRecordDatasetStore,
+    block_dataset,
+    lift_blocks,
+)
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
     _CSV_BODY,
     _HAPPY_PATH_BODY,
@@ -512,6 +516,78 @@ def _head_check_rig(
     minted = api_client.post("/api/datasets", json=mint)
     assert minted.status_code == 200, minted.text
     return api_client, operation_store, forwarded, runs, clock, minted.json(), requests
+
+
+def test_a_job_a_block_refused_runs_again_for_the_same_request_after_the_lift(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A takedown that commits after a mint is queued refuses its run. While the block stands the
+    same mint answers 410 and queues nothing, and after the lift it runs the job again."""
+    runs: list[Callable[[], None]] = []
+    api_client, operation_store, forwarded = api_and_worker(
+        graph=_graph(),
+        sdmx=lambda: SdmxClient(base_url=_BASE_URL, transport=_sdmx_transport([])),
+        coverage=_coverage_service,
+        deferred=runs,
+    )
+    monkeypatch.setattr(kinds.spec_id, "within_sync_budget", lambda estimate, **_: False)
+
+    def mint() -> httpx.Response:
+        return api_client.post("/api/datasets", json=_HAPPY_PATH_BODY)
+
+    operation_id = mint().json()["operation"]["operation_id"]
+    queued = operation_store.get(operation_id)
+    assert queued is not None
+    store = operation_store._store
+    block_dataset(store, str(queued.request_identity["subject_id"]))
+    runs.pop()()
+    refused = operation_store.get(operation_id)
+    assert refused is not None
+    assert (refused.state, refused.refusal_code, refused.retryable) == (
+        "failed",
+        "snapshot_revoked",
+        True,
+    )
+
+    blocked = mint()
+    assert (blocked.status_code, blocked.json()["code"]) == (410, "snapshot_revoked")
+    assert forwarded == [(operation_id, 0)]
+
+    lift_blocks(store)
+    assert mint().status_code == 202
+    assert forwarded == [(operation_id, 0), (operation_id, 1)]
+    runs.pop()()
+    polled = api_client.get(f"/api/datasets/operations/{operation_id}")
+    assert polled.status_code == 200, polled.text
+    assert polled.json()["manifest"]["content_version"].startswith("cv_")
+
+
+def test_a_blocked_head_is_confirmed_in_the_request_until_it_is_due_for_a_rebuild():
+    """The standing version answers by its dataset's id while a check only confirms it. Past its
+    maximum age the rebuild is refused, and no read under the block queues a job."""
+    api_client, operation_store, forwarded, _runs, clock, minted, requests = _head_check_rig()
+    spec_id = minted["definition"]["spec_id"]
+    url = f"/api/datasets/{spec_id}?bundle=false"
+    store = operation_store._store
+    block_dataset(store, spec_id)
+    fetched = len(requests)
+
+    clock["t"] += _PAST_RECHECK
+    confirmed = api_client.get(url)
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["content_version"] == minted["content_version"]
+    assert confirmed.json()["trace"]["confirmed_at"] == clock["t"].isoformat()
+
+    clock["t"] += timedelta(seconds=DatasetsBuildSettings().head_max_age_seconds)
+    due = api_client.get(url)
+    assert (due.status_code, due.json()["code"]) == (410, "snapshot_revoked")
+    standing = api_client.get(f"/api/datasets/{spec_id}/{minted['content_version']}")
+    assert standing.status_code == 200, standing.text
+    assert (forwarded, len(requests)) == ([], fetched)
+
+    lift_blocks(store)
+    assert api_client.get(url).headers["x-dfo-freshness"] == "pending"
+    assert len(forwarded) == 1
 
 
 _PAST_RECHECK = timedelta(seconds=DatasetsBuildSettings().head_recheck_seconds + 300)

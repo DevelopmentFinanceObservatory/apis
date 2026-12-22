@@ -21,7 +21,9 @@ Store errors become `DatasetsStoreUnavailable` after the transaction exits, exce
 
 A takedown orders itself against `record_version`, `write_version` and
 `LiveHeadStore.advance_head` by the retention lock (`v2_versions.lock_retention`), which each
-takes shared as its first statement. One that commits first leaves a block on the dataset or a
+takes shared before any other lock. Each waits for a lock at most `WRITE_LOCK_WAIT`, since it has
+one of the store's few connections while it waits, and then fails with a retryable
+`DatasetsStoreUnavailable`. A takedown that commits first leaves a block on the dataset or a
 withdrawn base or input, and the write refuses with `SnapshotRevoked`. One that comes second
 finds what the write recorded.
 
@@ -94,7 +96,7 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from dfo_apis.datasets.frames.frame_name import link_name
@@ -142,6 +144,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     VERSION_FACT_COLUMNS,
     WORKING_TIER_RETENTION,
+    BuildBlocked,
     ManifestFacts,
     SnapshotRevoked,
     VersionState,
@@ -465,13 +468,24 @@ _INSERT_VERSION_SQL = (
 HONOURS = "dataset_blocks_in_api"
 
 
+# How long a write waits for any one lock, a takedown's hold on the retention lock included.
+WRITE_LOCK_WAIT = timedelta(seconds=5)
+
+
+def lock_for_write(tx: Transaction) -> None:
+    """Take the retention lock shared, bounding it and every later lock wait of the transaction
+    by `WRITE_LOCK_WAIT`."""
+    v2_versions.limit_lock_waits(tx, WRITE_LOCK_WAIT)
+    v2_versions.lock_retention(tx)
+
+
 def refuse_blocked_build(tx: Transaction, subject_id: str, *, read_at: datetime | None) -> None:
-    """Raise `SnapshotRevoked`, naming the version taken down, when a block refuses a build of
+    """Raise `BuildBlocked`, naming the version taken down, when a block refuses a build of
     `subject_id` that began reading at `read_at`, or that has yet to begin when it is `None`
     (`dataset_blocks.refusing_block`). A write calls it under the retention lock."""
     block = dataset_blocks.refusing_block(tx, subject_id, read_at=read_at)
     if block is not None:
-        raise SnapshotRevoked(
+        raise BuildBlocked(
             id=block.dataset_id,
             content_version=block.version_id,
             reason=dataset_blocks.takedown_reason(tx, block),
@@ -968,7 +982,7 @@ class LiveVersionRecordWriter:
         created = False
         try:
             with self._store.transaction() as tx:
-                v2_versions.lock_retention(tx)
+                lock_for_write(tx)
                 created = _insert_version(tx, record, trace_id=trace_id, now=recorded_at)
                 if record.content_version.startswith("ocv_"):
                     _refuse_withdrawn(tx, record)
@@ -1015,12 +1029,11 @@ class LiveVersionRecordWriter:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
-    def refuse_blocked(self, subject_id: str) -> None:
-        failure: str | None = None
-        sqlstate: str | None = None
+    def refuse_blocked(self, subject_id: str) -> datetime:
         try:
             with self._store.transaction() as tx:
                 refuse_blocked_build(tx, subject_id, read_at=None)
+                return v2_versions.database_now(tx)
         except SnapshotRevoked:
             raise
         except Exception as exc:
@@ -1028,8 +1041,7 @@ class LiveVersionRecordWriter:
                 f"reading the blocks of subject_id {subject_id!r} failed: {safe_diagnostics(exc)}"
             )
             sqlstate = extract_sqlstate(exc)
-        if failure is not None:
-            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         now = self._now()
@@ -1039,7 +1051,7 @@ class LiveVersionRecordWriter:
         written: WrittenVersion | None = None
         try:
             with self._store.transaction() as tx:
-                v2_versions.lock_retention(tx)
+                lock_for_write(tx)
                 refuse_blocked_build(tx, record.subject_id, read_at=write.read_at)
                 created = _insert_version(
                     tx,

@@ -653,7 +653,8 @@ def serve_mint(
 
     A current head that links the requested rendering answers first
     (`current.serve_current_head`). Otherwise admission runs once here. It refuses an Excel
-    request over the row cap, submits work over the sync budget as an operation, and serves
+    request over the row cap, submits work over the sync budget as an operation unless a takedown
+    blocks the dataset (`BuildBlocked`), and serves
     the current version (`current.serve_current`) under the admitted estimate, starting from
     the head and verdict `serve_current_head` reached, so the head is read once. A submission
     the operation backlog refuses reads the head again and answers from it when it now links
@@ -697,6 +698,15 @@ def serve_mint(
                 datasets=elected_provenances(requests),
             ),
         )
+    within_budget = within_sync_budget(
+        estimate,
+        sync_budget_rows=deps.settings.sync_budget_rows,
+        sync_budget_requests=deps.settings.sync_budget_requests,
+    )
+    if not within_budget:
+        # Work within the budget meets the same refusal as it starts (`materialise_and_record`).
+        with phase("block_read"):
+            definition_deps.version_writer.refuse_blocked(stored.spec_id)
     try:
         submit_over_budget(
             subject_id=stored.spec_id,
@@ -705,11 +715,7 @@ def serve_mint(
             coverage_stamp=coverage_snapshot.stamp,
             operation_store=deps.operation_store,
             task_client=deps.task_client,
-            within_budget=within_sync_budget(
-                estimate,
-                sync_budget_rows=deps.settings.sync_budget_rows,
-                sync_budget_requests=deps.settings.sync_budget_requests,
-            ),
+            within_budget=within_budget,
             async_max_rows=deps.settings.async_max_rows,
             async_max_requests=deps.settings.async_max_requests,
             members=[request.stat_var for request in requests],

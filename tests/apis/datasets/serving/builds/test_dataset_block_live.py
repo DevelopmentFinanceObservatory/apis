@@ -17,14 +17,17 @@ import pytest
 from dfo_apis.datasets.serving.builds import publication, takedown
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.versions.storage import version_store
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import cli, upkeep
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage, SnapshotRevoked
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
+from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 from tests.apis.datasets._version_record_store import TEST_BASIS, materialisation_record
 from tests.apis.datasets.serving.builds._support import (
     build_deps,
@@ -479,8 +482,23 @@ def test_a_v1_write_waits_for_a_takedown_that_began_first_and_is_refused(
         (block,) = dataset_blocks.blocks_of(tx, dataset)
     with pytest.raises(SnapshotRevoked):
         write(store, dataset, read_at=block.lifted_at)
-    write(store, dataset, read_at=block.lifted_at + timedelta(microseconds=1))
+    write(store, dataset, read_at=LiveVersionRecordWriter(store=store).refuse_blocked(dataset))
     assert _v1_written(dataset) == written
+
+
+@pytest.mark.parametrize("write", [_write_version, _advance_head])
+def test_a_v1_write_gives_its_connection_back_when_a_takedown_is_long(store, monkeypatch, write):
+    dataset = register_definition(build_deps(store))
+    LiveVersionRecordWriter(store=store).record_version(_v1_record(dataset, _V1))
+    monkeypatch.setattr(version_store, "WRITE_LOCK_WAIT", timedelta(milliseconds=200))
+    with store.transaction() as tx:
+        v2_versions.lock_retention(tx, exclusive=True)
+        with pytest.raises(DatasetsStoreUnavailable) as failed:
+            write(store, dataset)
+    assert not store_failure_is_permanent(failed.value.sqlstate)
+    assert _v1_written(dataset) == ([_V1], [])
+
+    write(store, dataset)
 
 
 def test_a_blocked_dataset_keeps_the_v1_versions_that_stand(store, jobs, buckets):

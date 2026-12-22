@@ -303,7 +303,8 @@ class BuiltVersion(_BuildFacts):
     counted under (`reporter_counts.FramedReporters.policy_key`), which the version row stores.
     `year_members` is the frame's year coverage (`manifest.year_members`), counted from the
     observation groups the `latest` read served while the build had them, so no served table outlives
-    the build. `read_at` is when the build began reading its sources, which a takedown's block is
+    the build. `read_at` is when the build began reading its sources, by the store's clock
+    (`VersionRecordWriter.refuse_blocked`), which a takedown's block is
     compared with when the version and the run are recorded (`VersionWrite.read_at`).
     """
 
@@ -752,6 +753,7 @@ def build_version(
     requests: Sequence[MaterialisationRequest],
     deps: ServeDeps,
     ceiling: int,
+    read_at: datetime,
     precomputed_probe: CollectionFacetProbe | None = None,
     coverage_index: CoverageIndex | None = None,
     progress: RowProgress | None = None,
@@ -791,7 +793,6 @@ def build_version(
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
     is checked before either write.
     """
-    read_at = utc_now()
     materialised = materialise_definition(
         stored=stored,
         requests=requests,
@@ -1025,6 +1026,7 @@ def serve_definition(
     requests: Sequence[MaterialisationRequest],
     deps: ServeDeps,
     trigger: Trigger,
+    read_at: datetime,
     trace_id: str | None = None,
     expected_head: SubjectHead | None = None,
     precomputed_probe: CollectionFacetProbe | None = None,
@@ -1040,7 +1042,7 @@ def serve_definition(
     (`persisted_manifest`) when the version is on record. The caller reads the head and passes
     it as `expected_head` (`None` for no head). The head advances only while it names the run
     `expected_head` names, and the describe stage reads the stored version only when that head
-    names the result. `precomputed_probe` and `progress` are forwarded.
+    names the result. `read_at`, `precomputed_probe` and `progress` are forwarded.
 
     `ceiling` overrides the raw-fetch guard. `None` uses `deps.ceiling`. `coverage_stamp` adds
     manifest lineage, while `coverage_index` feeds materialisation.
@@ -1066,6 +1068,7 @@ def serve_definition(
             requests=requests,
             deps=deps,
             ceiling=ceiling if ceiling is not None else deps.ceiling,
+            read_at=read_at,
             precomputed_probe=precomputed_probe,
             coverage_index=coverage_index,
             progress=progress,

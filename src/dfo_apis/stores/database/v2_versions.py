@@ -625,6 +625,16 @@ def lock_retention(tx: Transaction, *, exclusive: bool = False) -> None:
     tx.execute(f"SELECT {function}({_RETENTION_KEY})")
 
 
+def limit_lock_waits(tx: Transaction, timeout: timedelta) -> None:
+    """Bound every lock wait of the rest of the transaction by `timeout` (`lock_timeout`): a
+    statement that waits longer fails with `lock_not_available`, and the transaction rolls
+    back."""
+    tx.execute(
+        "SELECT set_config('lock_timeout', %s, true)",
+        (f"{int(timeout.total_seconds() * 1000)}ms",),
+    )
+
+
 _TIMEOUT_STEP = timedelta(seconds=1)
 
 

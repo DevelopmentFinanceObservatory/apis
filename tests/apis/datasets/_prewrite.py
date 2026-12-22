@@ -13,6 +13,7 @@ from dfo_apis.datasets.serving.reads.serve import (
     build_version,
     describe_version,
 )
+from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -60,6 +61,7 @@ def prewrite(
         requests=requests,
         deps=deps,
         ceiling=DEFAULT_SYNC_CEILING_ROWS,
+        read_at=utc_now(),
         precomputed_probe=precomputed_probe,
     )
     return describe_version(built, stored=stored, requests=requests, deps=deps, documented=False)

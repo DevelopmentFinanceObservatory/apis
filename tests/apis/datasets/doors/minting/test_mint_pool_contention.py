@@ -44,6 +44,7 @@ from tests.apis.datasets._version_record_store import (
     _sqlite_param,
     _to_sqlite_paramstyle,
     own_blocks_only,
+    write_functions,
 )
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
@@ -234,6 +235,7 @@ def _connect_factory(
     def _connect() -> _TrackingConnection:
         conn = sqlite3.connect(":memory:", uri=True, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        write_functions(conn)
         conn.execute(f"ATTACH DATABASE 'file:{schema_name}?mode=memory&cache=shared' AS datasets")
         return _TrackingConnection(
             conn, tracker=tracker, service_time=service_time, sql_lock=sql_lock
