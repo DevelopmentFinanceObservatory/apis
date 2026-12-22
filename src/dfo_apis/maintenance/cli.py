@@ -106,6 +106,19 @@ taxonomy. An old id the map has is refused there as conflicting. Route 5's impor
 answers a `datasets.held_id` record's reason whatever its digest. This load alone writes or replaces
 `datasets.held_id` records.
 
+`admin collect-identity-references --ai-bucket BUCKET --out PATH` runs by hand, before the
+rehearsal `admin load-id-map` loads. It writes the apis part of the rehearsal's snapshot
+(`dfo_apis.maintenance.identity_snapshot`), whose format `dfo_apis.maintenance.identity_parts`
+defines, to a new local file or a new `gs://bucket/object`. The part lists each version 1 dataset
+id and each `ops_` id the Datasets and Presentation databases and the mint and anchor records of
+`ai`'s frame bucket `BUCKET` hold, under a random key, with no owner, title, token or text. It
+reads each database in one read-only repeatable-read transaction and writes to neither. It writes
+one `datasets_identity_references_collected` line with the count of each source, a `WARNING` when
+a JSON column's text holds an id the part does not list. It exits 1, leaving nothing at `PATH`,
+when the rows read of a source differ from its count, a bucket object is no record, a dropped
+table exists, or a read or the write fails. It reads the runtime database settings of both
+stores, and its identity needs object read and list on `BUCKET`.
+
 `admin prove-ops --bucket BUCKET --snapshot OBJECT --snapshot-sha256 HEX [--dry-run | --map]`
 runs by hand, reading and refusing the snapshot as `admin load-id-map` does, after `admin load-id-map` and the
 builds of the recipes' root heads, with identity version 2 on. For each `ops_` reference of the snapshot made with no rendering option, it
@@ -1047,6 +1060,7 @@ from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_party_kind_coverage,
     backfill_reporters_combined,
 )
+from dfo_apis.maintenance.identity_snapshot import collect_identity_references_command
 from dfo_apis.maintenance.pin_migration import migrate_pins_command
 from dfo_apis.maintenance.prove_ops import prove_ops_command
 from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES
@@ -1207,6 +1221,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _pinned_inputs(load_id_map, "report", "snapshot")
     load_id_map.set_defaults(run=load_id_map_command)
+    collect = admin_tasks.add_parser(
+        "collect-identity-references",
+        help="write the version 1 references both databases and ai's frame bucket store, as the "
+        "apis part of an identity rehearsal's snapshot; writes to no database",
+    )
+    collect.add_argument("--ai-bucket", required=True, metavar="BUCKET")
+    collect.add_argument(
+        "--out", required=True, metavar="PATH_OR_GS_URI", help="a new file or gs:// object"
+    )
+    collect.set_defaults(run=collect_identity_references_command)
     prove_ops = admin_tasks.add_parser(
         "prove-ops",
         help="prove that the legacy ops_ recipes a rehearsal snapshot references compute "

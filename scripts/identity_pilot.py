@@ -4,8 +4,11 @@ Run `python -m scripts.identity_pilot SNAPSHOT.json` in a private workspace.
 The snapshot names one release, the frozen taxonomy (E1 families format),
 aliases (later node to first node), and a list of references. Each reference
 has a unique opaque key, its spec_id and definition. Supply rendering options
-under options. For a merge, supply graph_walk=false only for a verified index
-placement, or supply rows_sha256 from rows built on that same release.
+under options. `scripts/identity_assemble.py` writes the snapshot from the part
+files of the services' stores, and the inventory must count every source of
+`dfo_apis.maintenance.identity_parts.SOURCES`. For a merge, supply
+graph_walk=false only for a verified index placement, or supply rows_sha256
+from rows built on that same release.
 A groupby also needs a publishable base and the candidate derived_id and
 derived_rows_sha256 on that release. Unverified renderings stay held.
 
@@ -36,6 +39,7 @@ from dfo_apis.datasets.identities.import_v1 import (
     import_base,
     import_publishable,
 )
+from dfo_apis.maintenance.identity_parts import REQUIRED_SOURCES
 from dfo_apis.stores.specs.definition import engine_definition
 from dfo_apis.stores.specs.v2 import (
     Family,
@@ -67,24 +71,7 @@ class Snapshot(BaseModel):
             raise ValueError("Every alias must point directly to the first node")
         if self.taxonomy.release != self.release or not self.taxonomy.content_hash:
             raise ValueError("A stamped taxonomy from the rehearsal release is required")
-        required = {
-            "spec_registry",
-            "spec_definition",
-            "version_records",
-            "rendering_name",
-            "frame_spec_id",
-            "collection_member",
-            "collection_registry",
-            "identity_quarantine",
-            "share_ref",
-            "conversation.data",
-            "share.data",
-            "conversation_card_lineage",
-            "turn_specs",
-            "mint_records",
-            "anchors",
-        }
-        if missing := required - self.inventory.keys():
+        if missing := REQUIRED_SOURCES - self.inventory.keys():
             raise ValueError(f"Missing inventory counts for {sorted(missing)}")
         if Counter(ref.source for ref in self.references) != Counter(self.inventory):
             raise ValueError("Reference counts differ from the source inventory")

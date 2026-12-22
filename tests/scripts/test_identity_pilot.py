@@ -5,6 +5,7 @@ import json
 import pytest
 from dfo_spec_kit import identity
 
+from dfo_apis.maintenance.identity_parts import REQUIRED_SOURCES
 from scripts.identity_pilot import Family, Reference, Snapshot, Taxonomy, canonical, pilot, rehearse
 
 
@@ -24,25 +25,7 @@ def snapshot(*refs: Reference) -> Snapshot:
     family = Family(
         id="flow", five_tuple="|amount|||", properties=frozenset({"sector"}), datasets=frozenset()
     )
-    inventory = dict.fromkeys(
-        (
-            "spec_definition",
-            "version_records",
-            "rendering_name",
-            "frame_spec_id",
-            "collection_member",
-            "collection_registry",
-            "identity_quarantine",
-            "share_ref",
-            "conversation.data",
-            "share.data",
-            "conversation_card_lineage",
-            "turn_specs",
-            "mint_records",
-            "anchors",
-        ),
-        0,
-    )
+    inventory = dict.fromkeys(REQUIRED_SOURCES, 0)
     inventory["spec_registry"] = len(refs)
     for ref in refs:
         ref.source = "spec_registry"
