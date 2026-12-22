@@ -24,7 +24,7 @@ from search.engine.events import FrameEvent, StepEvent
 from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, run_parts
 from search.engine.region.phase_place_materialise import _carry_readings
 from search.engine.region.result import RegionResult, any_degraded
-from search.engine.region.state import TakerStatVars, presence_covering
+from search.engine.region.state import presence_covering
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._interpreted import interpreted_part, interpreted_request
@@ -233,7 +233,7 @@ def test_whether_any_scope_holds_a_place_reads_settled_scopes_first(
     ("unsettled", "read"),
     [
         pytest.param(_SERVED, ([_SERVED], [_SERVED]), id="consulted-unsettled-reads-again"),
-        pytest.param(_READ_ONLY, None, id="probe-unsettled-reads-nothing"),
+        pytest.param(_READ_ONLY, None, id="unserved-unsettled-reads-nothing"),
     ],
 )
 def test_an_unbinding_top_up_reads_a_consulted_stat_var_held_unsettled(
@@ -249,9 +249,8 @@ def test_an_unbinding_top_up_reads_a_consulted_stat_var_held_unsettled(
             unsettled=frozenset({unsettled}),
         )
     )
-    taken = TakerStatVars(served=(_SERVED,), covered=_BOTH)
     with (
-        patch("search.engine.region.state.taker_stat_vars", return_value=taken),
+        patch("search.engine.region.state.taker_stat_vars", return_value=(_SERVED,)),
         patch("search.engine.region.state.read_default_presence") as top_up,
     ):
         answer = presence_covering(

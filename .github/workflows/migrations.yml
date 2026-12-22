@@ -173,7 +173,7 @@ jobs:
                 )
                 FROM pg_tables
                 WHERE schemaname = 'datasets'
-                  AND tablename NOT IN ('dataset_store_schema_migrations', '_privilege_probe', 'withdrawal', 'withdrawal_purge', 'ops_proof', 'version_write');")
+                  AND tablename NOT IN ('dataset_store_schema_migrations', '_privilege_probe', 'withdrawal', 'withdrawal_purge', 'ops_proof', 'version_write', 'dataset_block');")
           echo "runtime role has SELECT/INSERT/UPDATE/DELETE on every granted table: $TABLE_DML"
           [ "$TABLE_DML" = "t" ] || [ -z "$TABLE_DML" ] || { echo "runtime role missing a DML privilege on a datasets table"; exit 1; }
 
@@ -200,6 +200,17 @@ jobs:
                   AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.version_write', 'UPDATE');")
           echo "runtime role reads, inserts and deletes write registrations and cannot update them: $VERSION_WRITE_PRIVS"
           [ "$VERSION_WRITE_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.version_write differ from 1017"; exit 1; }
+
+          # datasets.dataset_block (1027): the runtime role sets, reads and lifts a
+          # block, and may neither delete one nor change what it blocks.
+          DATASET_BLOCK_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
+            -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.dataset_block', 'SELECT')
+                  AND has_table_privilege('runtime-placeholder@ci.dev', 'datasets.dataset_block', 'INSERT')
+                  AND has_column_privilege('runtime-placeholder@ci.dev', 'datasets.dataset_block', 'lifted_at', 'UPDATE')
+                  AND NOT has_column_privilege('runtime-placeholder@ci.dev', 'datasets.dataset_block', 'dataset_id', 'UPDATE')
+                  AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.dataset_block', 'DELETE');")
+          echo "runtime role sets, reads and lifts dataset blocks and cannot delete them: $DATASET_BLOCK_PRIVS"
+          [ "$DATASET_BLOCK_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.dataset_block differ from 1027"; exit 1; }
 
           SEQUENCE_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT bool_and(
@@ -312,6 +323,7 @@ jobs:
             tests/apis/datasets/serving/builds/test_build_crash_live.py \
             tests/apis/datasets/serving/builds/test_keeping_live.py \
             tests/apis/v2/test_versions_live.py \
+            tests/apis/datasets/serving/builds/test_dataset_block_live.py \
             tests/apis/datasets/serving/builds/test_takedown_live.py \
             tests/apis/v2/test_takedown_route_live.py \
             tests/apis/v2/test_dataset_route_live.py \

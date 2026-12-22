@@ -1284,7 +1284,7 @@ class _Mapper:
     def planned_row(self, source: _Source, legacy: LegacyProjection, *, drawn: str | None) -> Row:
         """The map row (`_current`) that `write_component` would leave for this projection."""
         with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
-            withdrawn = drawn is not None and v2_versions.get_withdrawal(tx, drawn) is not None
+            withdrawn = drawn is not None and bool(pinned_map.withdrawn_references(tx, {drawn}))
         gone = legacy.withdraws or (legacy.unavailable and withdrawn)
         return {
             **(source.current or {"id": f"planned:{source.old_id}", "authority": "v1"}),

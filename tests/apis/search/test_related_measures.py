@@ -969,29 +969,33 @@ def test_a_pass_waits_for_every_related_read_it_started(
 
 
 @pytest.mark.related_read_threads
-def test_a_cancelled_pass_ends_without_waiting_for_its_related_read(monkeypatch):
+def test_a_cancelled_pass_ends_without_waiting_for_its_related_read(monkeypatch, search_settings):
     """A pass being cancelled, as on a client disconnect, cancels its related-measures reads
-    and ends at once. Waiting would hold the cancellation for the read's remaining time.
-    The read sleeps 0.8 s, so a pass that waited would end well past the 0.3 s bound."""
-    started = threading.Event()
+    and ends at once, with the read still held. Waiting would hold the cancellation for the
+    read's remaining time, which the related budget here leaves far past the 20 s allowed."""
+    search_settings(related_measures_timeout_s=600.0)
+    started, release, returned = threading.Event(), threading.Event(), threading.Event()
 
-    def _slow_read(**_kwargs: Any) -> Related:
+    def _held_read(**_kwargs: Any) -> Related:
         started.set()
-        time.sleep(0.8)
+        release.wait(60)
+        returned.set()
         return NO_RELATED
 
-    monkeypatch.setattr(related_read, "read_related", _slow_read)
+    monkeypatch.setattr(related_read, "read_related", _held_read)
 
-    async def cancelled_after_the_read_starts() -> float:
+    async def cancel_after_the_read_starts() -> None:
         answer = asyncio.create_task(_first_answer())
-        assert await asyncio.to_thread(started.wait, 5)
-        cancelled_at = time.monotonic()
-        answer.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await answer
-        return time.monotonic() - cancelled_at
+        try:
+            assert await asyncio.to_thread(started.wait, 30), "the pass started no related read"
+            answer.cancel()
+            done, _ = await asyncio.wait({answer}, timeout=20)
+            assert done and answer.cancelled(), "the cancellation waited for the read"
+            assert not returned.is_set()
+        finally:
+            release.set()
 
-    assert asyncio.run(cancelled_after_the_read_starts()) < 0.3
+    asyncio.run(cancel_after_the_read_starts())
 
 
 class _HeldTask:

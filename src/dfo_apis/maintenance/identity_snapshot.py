@@ -527,6 +527,10 @@ UNREAD = _declared(
     ("datasets.copy_claim", "claim_key generation state spends artifact_digest", _OWN),
     ("datasets.daily_count", "class", _OWN),
     ("datasets.daily_count", "caller_key", _CALLER),
+    ("datasets.dataset_block", "dataset_id", _DATASET),
+    ("datasets.dataset_block", "version_id", _VERSION),
+    ("datasets.dataset_block", "reason_code", _OWN),
+    ("datasets.dataset_block", "set_by lifted_by lift_reason", _OPERATOR),
     ("datasets.dataset_store_schema_migrations", "version content_sha256", _MIGRATIONS),
     ("datasets.description_record", "subject_id content_version", _KEY),
     ("datasets.description_record", "basis record", _COPY),
@@ -654,7 +658,11 @@ UNREAD = _declared(
         "the coordinates of a card's series, which name no dataset",
     ),
     ("presentation.component_subject", "owner_kind owner state moved_to", _COMPONENT),
-    ("presentation.component_withdrawal", "component_id cause withdrawn_by purge_tags", _COMPONENT),
+    (
+        "presentation.component_withdrawal",
+        "component_id cause withdrawn_by purge_tags earlier_cause earlier_withdrawn_by",
+        _COMPONENT,
+    ),
     (
         "presentation.component_write",
         "intent_key actor_key dedup_key component_id state failure",

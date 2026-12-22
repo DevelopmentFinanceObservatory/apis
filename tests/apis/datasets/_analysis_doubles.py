@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -258,10 +258,10 @@ class CarryingRootSource(FakeRootSource):
 
 
 class Stores:
-    """The runner's stores over one SQLite-backed dataset store."""
+    """The runner's stores over `store`, one SQLite-backed dataset store by default."""
 
-    def __init__(self) -> None:
-        self.store = FakeVersionRecordDatasetStore()
+    def __init__(self, store: Any = None) -> None:
+        self.store = FakeVersionRecordDatasetStore() if store is None else store
         self.now = datetime(2026, 10, 28, tzinfo=UTC)
         self.gcs = FakeGCSClient()
         self.artifact_store = LiveArtifactStore(
@@ -294,9 +294,17 @@ class Stores:
         return int(row["n"])  # ty: ignore[invalid-argument-type] -- the fake returns an int
 
 
-def record_frame(stores: Stores, *, spec_id: str, content_version: str, frame: Frame) -> None:
+def record_frame(
+    stores: Stores,
+    *,
+    spec_id: str,
+    content_version: str,
+    frame: Frame,
+    inputs: Sequence[str] = (AID_V1,),
+) -> None:
     """Store `frame` as the canonical frame and frame file of `spec_id` at `content_version`,
-    and record the version, as a publish does (`doors.publish.publish_frame`)."""
+    computed from the versions `inputs`, and record the version, as a publish does
+    (`doors.publish.publish_frame`)."""
     stored = store_published_frame(
         frame=frame,
         spec_id=spec_id,
@@ -307,7 +315,7 @@ def record_frame(stores: Stores, *, spec_id: str, content_version: str, frame: F
     )
     record_published_frame(
         stored,
-        input_content_versions=[],
+        input_content_versions=list(inputs),
         snapshot_reader=stores.snapshot_reader,
         version_writer=stores.version_writer,
         stored_frame_hash=held_stored_frame_hash(

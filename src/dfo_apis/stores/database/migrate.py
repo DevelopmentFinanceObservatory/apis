@@ -303,6 +303,17 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1025_v2_version_rows_digest.sql"): RollbackApproval(
         "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766"
     ),
+    # One more read grant to the reference gate's role. The prior image reads and writes as before.
+    (_BOOKKEEPING_TABLE, "1028_reference_gate_pinned_map.sql"): RollbackApproval(
+        "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be"
+    ),
+    # A new table the prior image never names, and an index on `spec_alias`, whose rows it reads
+    # and writes as before. The prior image runs beside both and enforces no block: it
+    # publishes new versions of a blocked dataset, which `dataset_blocks_present` refuses. The
+    # versions taken down stay withdrawn.
+    (_BOOKKEEPING_TABLE, "1029_v2_dataset_block.sql"): RollbackApproval(
+        "8867e91bebdf21cf0f0a37f5026fc93c0bc945f3eaa7e6f9ed7ba8507219f441"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"
@@ -359,9 +370,15 @@ _ROLLBACK_SAFE = {
     (_PRESENTATION_TABLE, "1006_citation_kind_cite_flags.sql"): RollbackApproval(
         "bcc284884b1191d1fb6ae7aee6702e81dcca8e69296cba783c30278318c8755a"
     ),
+    # Nullable columns and a function the earlier image never names. A cause the function wrote
+    # reads as any operator's does, and an image can lack the code that hides a stored card for
+    # one: `operator_withdrawals_present` refuses that image.
+    (_PRESENTATION_TABLE, "1008_operator_withdrawal.sql"): RollbackApproval(
+        "3e4281db1a039f55a16d60c8c0106c06718fa64ac1b9f89d56e68545fa78cdf6"
+    ),
     # One new function that only the mapper calls, and two indexes. The earlier image draws a mapped card from its
     # saved v1 card, whether or not its state has an intent.
-    (_PRESENTATION_TABLE, "1007_component_intent_fill.sql"): RollbackApproval(
+    (_PRESENTATION_TABLE, "1009_component_intent_fill.sql"): RollbackApproval(
         "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d"
     ),
 }
@@ -505,6 +522,13 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "WHERE reference_kind = 'pin' AND starts_with(principal, 'account:')",
             created_by="0007_artifact_references.sql",
         ),
+        # The earlier image reads no block, so it would build and publish the withdrawn figures
+        # again under another version. A lifted block refuses nothing.
+        StateCheck(
+            "dataset_blocks_present",
+            "1029_v2_dataset_block.sql",
+            "SELECT count(*) FROM datasets.dataset_block WHERE lifted_at IS NULL",
+        ),
         # A stored share holds the numbers of the cards it shows. An image without the code that
         # hides them serves them after their version is taken down. The shares are
         # in the Presentation database, so any takedown counts, whether or not a share shows it.
@@ -530,6 +554,38 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
         StateCheck(
             "component_card_revocations_present",
             "withdrawn_versions_in_components",
+            "SELECT count(*) FROM datasets.version_revocation",
+            created_by="0006_version_revocation.sql",
+        ),
+        # An analysis computed from a version has an address of its own. An image can refuse the
+        # version and still serve the analysis. A count of the analyses a takedown reaches would
+        # repeat here the rule of `ops_proofs.withdrawn_frame`, and let through an analysis the
+        # two disagree on, so any takedown counts.
+        StateCheck(
+            "computed_address_withdrawals_present",
+            "withdrawn_inputs_at_computed_addresses",
+            "SELECT count(*) FROM datasets.withdrawal",
+            created_by="1002_v2_versions.sql",
+        ),
+        StateCheck(
+            "computed_address_revocations_present",
+            "withdrawn_inputs_at_computed_addresses",
+            "SELECT count(*) FROM datasets.version_revocation",
+            created_by="0006_version_revocation.sql",
+        ),
+        # A share can store the numbers of an analysis computed from a version, and v2 has a copy
+        # of the title a one-card share or a card was given. An image can hide the version's own
+        # cards and still serve these. No record here says which analysis a share shows, so any
+        # takedown counts.
+        StateCheck(
+            "share_input_withdrawals_present",
+            "withdrawn_components_and_inputs_in_shares",
+            "SELECT count(*) FROM datasets.withdrawal",
+            created_by="1002_v2_versions.sql",
+        ),
+        StateCheck(
+            "share_input_revocations_present",
+            "withdrawn_components_and_inputs_in_shares",
             "SELECT count(*) FROM datasets.version_revocation",
             created_by="0006_version_revocation.sql",
         ),
@@ -567,7 +623,9 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "SELECT count(*) FROM presentation.component_withdrawal",
         ),
         # A withdrawal by an operator or owner takes down no version, and an image can have the
-        # table's migration and still serve the v1 slots that show the card. The causes left out
+        # table's migration and still serve the v1 slots that show the card, or the card's own v1
+        # routes, so the query counts the components of cards (`component`) as well as of slots.
+        # Every image that states the protection refuses both. The causes left out
         # hide no v1 slot (`v2_components.hides_v1_drawing`), or follow the deletion of a v1 share,
         # which every image reads from the share.
         StateCheck(
@@ -577,6 +635,15 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "(SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = w.component_id "
             "AND m.kind IN ('component', 'slot')) AND substr(w.cause, 1, 9) <> 'takedown:' "
             "AND substr(w.cause, 1, 7) <> 'legacy_'",
+            created_by="1003_component_withdrawal.sql",
+        ),
+        # An operator's withdrawal also hides the copies of the card that shares store, which name
+        # a v2 component or a v1 card, so one that maps to no card counts too.
+        StateCheck(
+            "operator_withdrawals_present",
+            "withdrawn_components_and_inputs_in_shares",
+            "SELECT count(*) FROM presentation.component_withdrawal "
+            "WHERE substr(cause, 1, 6) = 'admin:'",
             created_by="1003_component_withdrawal.sql",
         ),
     ),

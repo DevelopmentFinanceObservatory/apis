@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.components.mapped_card import draws_saved_card
 from dfo_apis.presentation.components.row_projection import saved_card_rows, stored_rows
 from dfo_apis.presentation.components.saved_on import OriginalBusy, saved_on
@@ -63,6 +64,7 @@ from dfo_data_tools.assembler.pipeline.export_component import (
 )
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
@@ -249,6 +251,12 @@ class LegacyFrames:
                 raise
             raise ProblemError(
                 "service_unavailable", detail="The saved card is temporarily unavailable."
+            ) from None
+        except DatasetsStoreUnavailable as exc:
+            if store_failure_is_permanent(exc.sqlstate):
+                raise
+            raise ProblemError(
+                "service_unavailable", detail="The saved frame is temporarily unavailable."
             ) from None
         except MemoryError:
             raise ProblemError(
