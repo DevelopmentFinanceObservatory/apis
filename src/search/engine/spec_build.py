@@ -141,6 +141,7 @@ from dfo_apis.search.retrieval.download import (
 )
 from dfo_apis.search.retrieval.graph_reads.derive import upstream_source
 from dfo_apis.search.retrieval.plans.held_back import held_back, plan_runs
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
 from dfo_apis.search.retrieval.plans.read_plan import (
     NoYearsToRead,
     data_years,
@@ -183,6 +184,7 @@ from search.engine.region.observations.party_totals import (
     definition_party_totals,
     retained_rows,
 )
+from search.engine.region.unshown_reads import leaves_unshown_out
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
@@ -637,15 +639,28 @@ def _resolved_stat_vars(
 def _per_series_members(
     stat_vars: Sequence[StatVar],
     facets: Mapping[str, ResolvedFacet] | None,
-    plan: ReadPlan | None,
+    plans: Sequence[ReadPlan],
 ) -> list[GraphRef] | None:
-    """The members of `stat_vars` that `plan` serves a point of (`stat_vars_with_points`), in
-    their order, where some facet of `facets` is selected per series. None for any other answer
-    and with no plan."""
-    if plan is None or all(facet.selection != "per_series" for facet in (facets or {}).values()):
+    """The members of `stat_vars` that a plan of `plans` serves (`PairPlan.served`, else
+    `stat_vars_with_points`), in their order, where some facet of `facets` is selected per
+    series. None for any other answer, with no plan, and where the answer shows its whole
+    preview, which names them (`unshown_reads.leaves_unshown_out`)."""
+    if (
+        not plans
+        or not leaves_unshown_out()
+        or all(facet.selection != "per_series" for facet in (facets or {}).values())
+    ):
         return None
-    held = stat_vars_with_points(plan)
-    return [sv.ref for sv in stat_vars if sv.ref.ref in held]
+    served = {
+        dcid
+        for plan in plans
+        for dcid in (
+            (series.stat_var for series in plan.served)
+            if isinstance(plan, PairPlan)
+            else stat_vars_with_points(plan)
+        )
+    }
+    return [sv.ref for sv in stat_vars if sv.ref.ref in served]
 
 
 def bind_when_slot(slots: list[Slot], *, window: TimeWindow | None) -> list[Slot]:
@@ -1545,6 +1560,7 @@ def build_spec(
     stat_vars_member_count_exact: bool = True,
     walked: WalkedMembers | None = None,
     plan: ReadPlan | None = None,
+    member_plans: Sequence[ReadPlan] = (),
     preview_years: frozenset[int] | None = None,
     named_groups: Iterable[NamedGroup] = (),
     coverage_index: CoverageIndex | None = None,
@@ -1591,6 +1607,8 @@ def build_spec(
             continuation's points (``read_plan.serves_continuation``) becomes
             ``ResolvedSpec.continued``. The part's departures state all four. They never
             feed identity.
+        member_plans: The plans the parts of a merged answer serve, which name its
+            per-series variables where no merged plan was rebuilt.
         preview_years: The years the preview reads rows in, a composite component's
             served years (`EngineOptions.preview_years`). ``ResolvedSpec.continued`` then
             reads ``plan`` narrowed to them (``read_plan.read_in_years``), so it states a
@@ -1796,7 +1814,9 @@ def build_spec(
         identity=identity_doc,
         provenance=provenance.ref if provenance is not None else None,
         per_series_members=(
-            _per_series_members(stat_vars, facets, plan) if composite is None else None
+            _per_series_members(stat_vars, facets, member_plans if plan is None else (plan,))
+            if composite is None
+            else None
         ),
     )
     years = data_years(plan)

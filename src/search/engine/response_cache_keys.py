@@ -174,7 +174,8 @@ def scope_document(
     so an entry stored without them never serves a process whose `/v2` routes read them. The
     member appears only when it is true.
     `counts_bound_options` is whether its answers count the other values of a bound slot
-    (`bound_options.counts_bound_options`), as route 7's do, and appears only when true.
+    (`bound_options.counts_bound_options`), as route 7's and the description of a base do,
+    and appears only when true.
     `unread_base_warned` is whether the request warns of a posted base it reads no base from
     (`unread_base.warns_unread_bases`), as route 4's do, so a warned answer never serves a
     version 1 request. The member appears only when it is true.

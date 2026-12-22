@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from pydantic import Field, SerializationInfo, SerializerFunctionWrapHandler, model_serializer
+from pydantic.json_schema import SkipJsonSchema
 
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.grammar import GraphRef, SlotKey, SlotValue
@@ -253,13 +254,13 @@ class ResolvedStatVars(StrictModel):
             "only where its entry is exact"
         ),
     )
-    per_series_members: list[GraphRef] | None = Field(
+    per_series_members: SkipJsonSchema[list[GraphRef] | None] = Field(
         default=None,
         exclude=True,
         description=(
-            "the StatVars the answer's read plan serves a point of, in member order, on an "
-            "answer with a facet whose selection is 'per_series'. Only the engine sets it, "
-            "and a dump carries it only under the `PER_SERIES_MEMBERS` serialisation context key"
+            "the StatVars the answer's read plan serves, in member order, on an answer that "
+            "leaves its unshown preview out and has a facet whose selection is 'per_series'. "
+            "Only the engine sets it, and a dump carries it only under the `PER_SERIES_MEMBERS` serialisation context key"
         ),
     )
 

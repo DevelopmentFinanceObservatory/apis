@@ -173,24 +173,21 @@
    "optional-params": [
     "total"
    ],
-   "x-members": "The series that are each served in their own unit",
-   "as a selection of one unit per series. The first 20 are named. total counts all of them and is there only where there are more than 20.": null
+   "x-members": "The variables of the series the part serves, where each series has its own unit, source or method. Each variable is named once, and at most the first 20 are. total counts the variables, and is there only where the list was cut and the count is known."
   },
   "sums_components": {
    "severity": "info",
    "optional-params": [
     "members"
    ],
-   "x-members": "The components the series the part states sums",
-   "where the answer lists them.": null
+   "x-members": "The components the series the part states sums, where the answer lists them."
   },
   "splices_components": {
    "severity": "info",
    "optional-params": [
     "members"
    ],
-   "x-members": "The components the series the part states splices end to end",
-   "where the answer lists them.": null
+   "x-members": "The components the series the part states splices end to end, where the answer lists them."
   },
   "alternates_unevaluated": {
    "severity": "info"
@@ -7228,7 +7225,7 @@
           "total": {
            "type": "integer",
            "minimum": 21,
-           "description": "How many series there are, where members names only the first 20. Absent where members names every one."
+           "description": "How many variables there are, where members names only the first 20. Absent where members was not cut, and where the count is not known."
           }
          }
         }

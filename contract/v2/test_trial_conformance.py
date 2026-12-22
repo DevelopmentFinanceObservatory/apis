@@ -1816,8 +1816,8 @@ def test_a_warning_that_names_members_carries_them():
         assert schema_errors({**bare, "params": {"members": []}}, "Warning"), code
 
 
-def test_a_unit_per_series_warning_counts_the_series_past_the_twentieth():
-    members = [{"id": f"dc/{i}", "label": f"Series {i}"} for i in range(21)]
+def test_a_unit_per_series_warning_counts_the_variables_past_the_twentieth():
+    members = [{"id": f"dc/{i}", "label": f"Variable {i}"} for i in range(21)]
     warning = {"code": "unit_per_series", "severity": "info"}
     named = {"members": members[:20]}
     assert schema_errors({**warning, "params": named}, "Warning") == []

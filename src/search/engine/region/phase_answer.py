@@ -1024,11 +1024,9 @@ async def _count_minted_options(
     """The answer's counted menus (`counted_slot_options`). Where the request's answers leave
     party totals out (`leaves_party_totals_out`), the count waits for the scope and takes the
     cut of the definition the answer is minted as (`_minted_setup`). Any other count runs
-    beside the scope decision. An answer that leaves the unshown out lists no menu and counts
-    none (`unshown_reads.leaves_unshown_out`)."""
-    if leaves_unshown_out():
-        return CountedSlotOptions(options=[], facts=())
-    if leaves_party_totals_out():
+    beside the scope decision, as does one of an answer that leaves the unshown out, which
+    counts nothing (`counted_slot_options`)."""
+    if leaves_party_totals_out() and not leaves_unshown_out():
         setup = _minted_setup(setup, (await scope).answer)
     return await asyncio.to_thread(
         counted_slot_options,

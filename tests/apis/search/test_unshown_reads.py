@@ -12,8 +12,14 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ParsedPart
 from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
+from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
+from search.engine import spec_build
 from search.engine.region import phase_answer, unshown_reads
 from search.engine.region.observations.dispatch import PreviewRead
 from search.engine.region.unshown_reads import leaving_unshown_out, shows_preview
@@ -27,10 +33,12 @@ from tests.apis.search.support._place_set_world import (
     UN_SERIES,
     VARIABLE_TEXT,
     WDI,
+    WHO,
     Doors,
     departure_asks,
     destination,
     origin,
+    the_readings,
     the_spec,
 )
 from tests.fixtures import FakeGraph
@@ -50,7 +58,8 @@ def doors(monkeypatch: pytest.MonkeyPatch) -> Doors:
 
 
 def _data_reads(doors: Doors) -> int:
-    return sum(read.via in DATA_READS for read in doors.reads("first_answer"))
+    asked = (*doors.reads("first_answer"), *doors.reads("resubmit"))
+    return sum(read.via in DATA_READS for read in asked)
 
 
 def _warnings(response: ResolveResponse) -> list[str]:
@@ -65,6 +74,12 @@ def _warnings(response: ResolveResponse) -> list[str]:
             lambda d: d.first_answer(WDI, "Ghana", "Kenya", "Tanzania"), 3, False, id="many"
         ),
         pytest.param(lambda d: d.first_answer(WDI, "Kenya"), 1, True, id="one"),
+        pytest.param(
+            lambda d: d.resubmit(WDI, d.identity(WDI, {"observationAbout": [GHA, KEN, TZA]}), None),
+            3,
+            False,
+            id="resubmitted",
+        ),
     ],
 )
 def test_a_preview_is_read_only_for_a_part_of_one_series(
@@ -90,6 +105,55 @@ def test_a_preview_is_read_only_for_a_part_of_one_series(
         exclude=evidence
     ) == shown.resolved.coverage.model_dump(exclude=evidence)
     assert {menu.axis for menu in left.resolved.facet_options} <= {"provenance"}
+
+
+def test_a_set_of_candidates_builds_no_facet_menu(doors: Doors) -> None:
+    def menus() -> list[int]:
+        readings = the_readings(doors.readings([WDI, WHO], "Ghana", "Kenya"))
+        return [len(spec.resolved.facet_options) for spec in readings.values()]
+
+    with leaving_unshown_out():
+        assert menus() == [0, 0]
+    assert all(menus())
+
+
+def test_a_per_series_answer_names_the_variables_its_plans_serve() -> None:
+    """At the latest year a variable whose data ends earlier has a series in the plan and
+    serves none of it, so it is not named."""
+
+    def plan(**ends: str) -> PairPlan:
+        def series(dcid: str, end: str) -> PlanSeries:
+            facet = Facet(
+                obs_count=1, earliest_date=end, latest_date=end, facet_id="f", provenance_id="p"
+            )
+            return PlanSeries(
+                stat_var=dcid,
+                role_tuple=(("observationAbout", KEN),),
+                candidates=(facet,),
+                group=(facet,),
+            )
+
+        return PairPlan(
+            members=tuple(ends),
+            years="latest",
+            series=tuple(series(dcid, end) for dcid, end in ends.items()),
+            declared=NO_DECLARED_POLICIES,
+        )
+
+    stat_vars = cast(
+        Any, [SimpleNamespace(ref=GraphRef(ref=dcid, label=dcid)) for dcid in ("a", "b")]
+    )
+    facets = {"unit": ResolvedFacet(selection="per_series", basis="fallback")}
+
+    def named(*plans: PairPlan) -> list[str] | None:
+        refs = spec_build._per_series_members(stat_vars, facets, plans)
+        return None if refs is None else [ref.ref for ref in refs]
+
+    current = plan(a="2023", b="2019")
+    with leaving_unshown_out():
+        assert named(current) == ["a"]
+        assert named() is None
+    assert named(current) is None
 
 
 def test_a_flow_at_the_latest_year_keeps_its_preview(doors: Doors) -> None:

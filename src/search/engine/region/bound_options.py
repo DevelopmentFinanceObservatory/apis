@@ -50,7 +50,8 @@ def counting_bound_options() -> Generator[None]:
     """Mark the answers the block runs as answers that list and count the other values of a
     bound slot of a graph-walked family: a resubmit reads them (`read_bound_options`) and a
     first answer counts those the code index lists (`option_coverage._known_option_members`).
-    Route 7 of `/v2` runs its answers in this block. Outside it a bound slot of a
+    Route 7 of `/v2` runs its answers in this block, as does the description of a base, whose
+    route 4 answer counts no menu (`unshown_reads`). Outside it a bound slot of a
     graph-walked family lists its bound value alone, uncounted."""
     token = _COUNTING.set(True)
     try:

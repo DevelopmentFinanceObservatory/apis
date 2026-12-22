@@ -99,6 +99,7 @@ from search.engine.region.option_coverage import (
     merged_served_filter,
 )
 from search.engine.region.un_system import member_labels
+from search.engine.region.unshown_reads import shows_preview
 from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
 from search.engine.spec_build import (
     AnswerIdentity,
@@ -918,7 +919,9 @@ def collapse_same_shape(
             group, set_ref_for, facet_options_for, scope_for, preview_reads
         )
         merged = group_effective[0]
-        if merged is not group[0] and any(r.spec.resolved.observations is not None for r in group):
+        if merged.observations_relaunch is not None and any(
+            r.spec.resolved.observations is not None for r in group
+        ):
             buffered.append(merged)
         effective.extend(group_effective)
         residual_texts.extend(group_residual)
@@ -1765,7 +1768,8 @@ def _with_merged_preview(
     what a read of the merged read plan the merge rebuilt previews
     (`_merged_preview_read`), any other merge reads that, as one answer reads its preview,
     and states it as its `preview_read` (`composite_answer.PlanPreview`), so its preview and
-    its download come from one plan. Without it, it previews by one resubmit of its identity
+    its download come from one plan, unless the merged answer does not show it
+    (`unshown_reads.shows_preview`). Without it, it previews by one resubmit of its identity
     (`composite_answer.IdentityPreview`). Each reads through `reads`, the request's clients.
     Replace member preview warnings with the merged preview's warnings.
     Where the members do not preview, the merged region reads no preview.
@@ -1804,6 +1808,8 @@ def _with_merged_preview(
     warnings = tuple(w for w in merged.warnings if w.code not in member_codes)
     unread = dataclasses.replace(unread, warnings=warnings)
     if not binds and preview_read is not None:
+        if not shows_preview(preview_read, merged.spec):
+            return dataclasses.replace(unread, preview_read=preview_read)
         return dataclasses.replace(
             unread,
             preview_read=preview_read,
@@ -2172,6 +2178,7 @@ def _merge_group(
         coverage=counted.coverage if counted is not None else _merge_coverage(group, base_spec),
         headline=headline,
         plan=plan,
+        member_plans=served_plans,
         coverage_index=counted.coverage_index if counted is not None else None,
         resolved_sources=resolved_sources,
         slot_options=merged_slot_options,

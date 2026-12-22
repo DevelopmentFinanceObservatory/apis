@@ -69,8 +69,8 @@ ALTERNATIVE_CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "s
 the unit and source axes. A scope rule's axis (`SCOPE_AXES`) lists every option, so a caller
 that decides or aligns on an axis reads all of them."""
 UNIT_PER_SERIES_NAMED = 20
-"""The most series a `unit_per_series` warning names. Its `total` counts them all where there
-are more."""
+"""The most variables a `unit_per_series` warning names. Its `total` counts them all where
+there are more."""
 _SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
 """Each scope choice provenance as the `settled_by` of the axis's active option."""
 OPEN_AXIS_VALUES = 10
@@ -1471,22 +1471,31 @@ def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
     out += _component_warnings(res)
     facets = (res.get("facets") or {}).values()
     if any(f.get("selection") == "per_series" for f in facets):
-        # The plan names the members. A composite has none, so its components' preview does.
-        series = (res.get("stat_vars") or {}).get(PER_SERIES_MEMBERS) or [
-            s["stat_var"]
-            for s in (res.get("observations") or {}).get("series") or []
-            if (s.get("stat_var") or {}).get("ref")
-        ]
-        if series:
-            named = [
-                {"id": s["ref"], "label": s.get("label") or s["ref"]}
-                for s in series[:UNIT_PER_SERIES_NAMED]
-            ]
-            warning = _member_warning("unit_per_series", named)
-            if len(series) > len(named):
-                warning["params"]["total"] = len(series)
+        variables, every = _per_series_variables(res)
+        if variables:
+            named = [{"id": ref, "label": label} for ref, label in variables.items()]
+            warning = _member_warning("unit_per_series", named[:UNIT_PER_SERIES_NAMED])
+            if every and len(named) > UNIT_PER_SERIES_NAMED:
+                warning["params"]["total"] = len(named)
             out.append(warning)
     return out
+
+
+def _per_series_variables(res: Mapping[str, Any]) -> tuple[dict[str, str], bool]:
+    """The variables the answer serves, each id once with its label, and whether they are all
+    of them. The read plan names every one. A composite has no plan of its own, so its
+    preview names them, and all of them only where it shows as many series as the answer
+    has."""
+    if members := (res.get("stat_vars") or {}).get(PER_SERIES_MEMBERS):
+        return {m["ref"]: m.get("label") or m["ref"] for m in members}, True
+    shown = (res.get("observations") or {}).get("series") or []
+    count = (res.get("download") or {}).get("series")
+    named = {
+        sv["ref"]: sv.get("label") or sv["ref"]
+        for s in shown
+        if (sv := s.get("stat_var") or {}).get("ref")
+    }
+    return named, count is not None and len(shown) >= count
 
 
 def _member_warning(code: str, members: list[dict[str, str]]) -> dict[str, Any]:

@@ -158,7 +158,6 @@ from search.engine.region.scope import (
 from search.engine.region.scope_decision import ScopeDecision
 from search.engine.region.state import MintedComposite, ResolveState
 from search.engine.region.trailing import settle_trailing
-from search.engine.region.unshown_reads import leaves_unshown_out
 from search.engine.spec_build import (
     AnswerIdentity,
     RoleAxisFactInput,
@@ -1071,20 +1070,16 @@ def _finish_candidate(
         if groundwork.served_filter is None
         else replace(groundwork.served_filter, party_totals=party_totals)
     )
-    slot_options = (
-        []
-        if leaves_unshown_out()
-        else counted_slot_options(
-            groundwork.slot_options_raw,
-            slots=groundwork.slots,
-            shape=cand_shape,
-            bindings=cand_bindings,
-            plan=groundwork.plan,
-            member_facts=cand_served_member_facts,
-            served_filter=served_filter,
-            facets_pinned=groundwork.facets_pinned,
-        ).options
-    )
+    slot_options = counted_slot_options(
+        groundwork.slot_options_raw,
+        slots=groundwork.slots,
+        shape=cand_shape,
+        bindings=cand_bindings,
+        plan=groundwork.plan,
+        member_facts=cand_served_member_facts,
+        served_filter=served_filter,
+        facets_pinned=groundwork.facets_pinned,
+    ).options
     cand_spec = build_spec(
         composite=None if minted is None else minted.mint,
         shape=groundwork.shape_model,
