@@ -41,6 +41,7 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
 )
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads import serve
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
 )
@@ -55,6 +56,7 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
@@ -336,6 +338,65 @@ def test_a_head_minted_at_the_countries_fallback_rebuilds_past_the_recheck_windo
 
     assert served == [("head", None), ("materialise", "scope_unsettled"), ("head", None)]
     assert "scope_unsettled" not in rig.head_dependencies()
+
+
+def _fall_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every later build takes the countries for the full list of places."""
+    build = serve.build_version
+
+    def fallen_back(**kwargs):
+        built = build(**kwargs)
+        return replace(built, dependencies=replace(built.dependencies, scope_unsettled=True))
+
+    monkeypatch.setattr(serve, "build_version", fallen_back)
+
+
+def _fail_builds(monkeypatch: pytest.MonkeyPatch) -> None:
+    def failing(**_kwargs):
+        raise GraphReadError("the place list read failed", upstream_status=503)
+
+    monkeypatch.setattr(serve, "build_version", failing)
+
+
+@pytest.mark.parametrize(
+    ("short", "break_builds", "past"),
+    [
+        pytest.param(True, _fail_builds, _RECHECK, id="failed-repair"),
+        pytest.param(False, _fall_back, _MAX_AGE, id="fallback-over-a-full-list"),
+    ],
+)
+def test_a_rebuild_that_cannot_better_the_head_leaves_it_and_waits_a_recheck_window(
+    version_store, monkeypatch, short, break_builds, past
+):
+    """The stored version answers, the run is recorded nowhere, and the next try comes a window
+    after this one, whatever the head's own age."""
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    if short:
+        rig.set_head_dependencies({**rig.head_dependencies(), "scope_unsettled": True})
+    break_builds(monkeypatch)
+
+    served = []
+    for elapsed in (past, _RECHECK - timedelta(seconds=1), timedelta(seconds=1)):
+        rig.clock.at += elapsed
+        manifest, fields = rig.serve()
+        assert manifest.content_version == minted.content_version
+        served.append((manifest.trace["served_from"], "rebuild_reason" in fields))
+
+    assert served == [("head", True), ("head", False), ("head", True)]
+    assert rig.materialisation_runs() == 1
+
+
+def test_a_fallback_replaces_a_head_at_a_fallback(version_store, monkeypatch):
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.set_head_dependencies({**rig.head_dependencies(), "scope_unsettled": True})
+    _fall_back(monkeypatch)
+    rig.clock.at += _RECHECK
+
+    manifest, _ = rig.serve()
+
+    assert (manifest.trace["served_from"], rig.materialisation_runs()) == ("materialise", 2)
 
 
 _FIRST_FAMILY = MemberFamily(digest="a" * 64, count=3)

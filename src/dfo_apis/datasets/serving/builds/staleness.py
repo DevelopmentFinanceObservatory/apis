@@ -30,6 +30,14 @@ A head is stale, checked in this order, when:
    when every source was known by the release, else `BASE_WINDOW`, the window of a base Data
    Commons or UN System source known by its refresh date or its age, and of a head that read
    no source.
+5. Its build took the countries with data because a read of the full list of places timed out
+   or failed (`Dataset.scope_unsettled`), so its rows can lack places, and `SCOPE_RETRY` has
+   passed since that build began reading.
+
+A head a build left in place is fresh for `SCOPE_RETRY` after it (`Dataset.head_kept_at`),
+whatever rules 1, 3, 4 and 5 say, so the next try is made after that. Publication keeps a head
+when a build takes the countries for a head that has the full list of places, and when the
+build rule 5 asked for fails (`publication.keep_after_failure`). A later stale mark ends it.
 
 The head observation decides, and the version row's reads do not. A build under a later
 release that finds the same rows keeps the row as it was and moves only the observation, with
@@ -65,6 +73,9 @@ if TYPE_CHECKING:
 
 DFO_WINDOW = timedelta(days=7)
 BASE_WINDOW = timedelta(hours=24)
+SCOPE_RETRY = timedelta(minutes=15)
+"""How long a head whose build could not read the full list of places serves before the next
+build tries to, and how long a head serves after a build that left it in place."""
 
 
 class StaleReason(StrEnum):
@@ -75,6 +86,7 @@ class StaleReason(StrEnum):
     RELEASE = "release"
     DFO_WINDOW = "dfo_window"
     BASE_WINDOW = "base_window"
+    SCOPE_UNSETTLED = "scope_unsettled"
     INPUT = "input"
 
 
@@ -130,15 +142,20 @@ def stale_reason(
         serving: The serving release, or `None` when the caller knows none.
         now: The database clock.
     """
+    if dataset.head_kept_at is not None and now < dataset.head_kept_at + SCOPE_RETRY:
+        return None
     if dataset.stale_at is not None:
         return StaleReason.MARKED
     if dataset.observed_activation is None or dataset.head_read_at is None or sources is None:
         return StaleReason.UNOBSERVED
     if release_moved(sources, head_activation=dataset.head_activation, serving=serving):
         return StaleReason.RELEASE
-    if sources and all(source.known_by == "release" for source in sources):
-        return None if now < dataset.head_read_at + DFO_WINDOW else StaleReason.DFO_WINDOW
-    return None if now < dataset.head_read_at + BASE_WINDOW else StaleReason.BASE_WINDOW
+    known = bool(sources) and all(source.known_by == "release" for source in sources)
+    if now >= dataset.head_read_at + (DFO_WINDOW if known else BASE_WINDOW):
+        return StaleReason.DFO_WINDOW if known else StaleReason.BASE_WINDOW
+    if dataset.scope_unsettled and now >= dataset.head_read_at + SCOPE_RETRY:
+        return StaleReason.SCOPE_UNSETTLED
+    return None
 
 
 def dataset_stale_reason(
@@ -215,6 +232,7 @@ def _followed_inputs(tx: Transaction, dataset_id: str) -> dict[str, str]:
 __all__ = [
     "BASE_WINDOW",
     "DFO_WINDOW",
+    "SCOPE_RETRY",
     "ServingRelease",
     "StaleReason",
     "dataset_stale_reason",

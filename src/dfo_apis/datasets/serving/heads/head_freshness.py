@@ -117,6 +117,35 @@ def max_age(head: SubjectHead, *, deps: DefinitionDeps) -> timedelta:
     return deps.head_max_age
 
 
+def keeps_place_over_fallback(head: SubjectHead | None) -> bool:
+    """Whether `head` stays in place of a rebuild that took the countries with data because a
+    read of the full list of places timed out or failed: its own run read the full list, and
+    its version may still be served, so it is keyed on no replaced import, serves its `latest`
+    members at one period and was read under the current provider membership."""
+    return (
+        head is not None
+        and not scope_unsettled(head.dependencies)
+        and not _import_replaced(head)
+        and not _serves_mixed_latest_years(head)
+        and not _donor_membership_moved(head)
+    )
+
+
+def confirm_kept_head(
+    head: SubjectHead, requests: Sequence[MaterialisationRequest], *, deps: DefinitionDeps
+) -> SubjectHead:
+    """`head`, confirmed though a rebuild of it failed, so it serves for a recheck window
+    before the next one is tried. The head a concurrent update left when one won."""
+    subject_id = head.subject_id
+    written = deps.head_store.confirm_head(
+        subject_id=subject_id,
+        content_version=head.content_version,
+        family=definition_family(requests),
+        basis=family_basis(deps),
+    )
+    return written or deps.head_store.read_head(subject_id) or head
+
+
 def head_is_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
     """Whether `head` was confirmed inside the recheck window and the import it is keyed
     on, if any, is still the bound release's."""
@@ -133,27 +162,13 @@ def _labels_repair_due(head: SubjectHead, *, now: datetime, deps: DefinitionDeps
     return bool(head.labels_incomplete) and now - head.materialised_at >= deps.head_recheck_interval
 
 
-def _scope_repair_due(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
-    """Whether `head` rebuilds to read its default place scope again: its run took the
-    countries with data because a read of the full list of places timed out or failed
-    (`dependencies.scope_unsettled`), so its version lacks the other places, and the head was
-    materialised at least `head_recheck_interval` ago. Every rebuild moves `materialised_at`, so
-    a definition whose scope keeps failing rebuilds at most once per recheck window, and the
-    rebuild that settles it records no such mark."""
-    return (
-        scope_unsettled(head.dependencies)
-        and now - head.materialised_at >= deps.head_recheck_interval
-    )
-
-
 def head_serves_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
     """Whether `head` serves by its recheck window alone (`head_is_fresh`) with no label
-    repair (`_labels_repair_due`) or scope repair (`_scope_repair_due`) due and its provider
-    membership current (`_donor_membership_moved`)."""
+    repair (`_labels_repair_due`) due and its provider membership current
+    (`_donor_membership_moved`)."""
     return (
         head_is_fresh(head, now=now, deps=deps)
         and not _labels_repair_due(head, now=now, deps=deps)
-        and not _scope_repair_due(head, now=now, deps=deps)
         and not _donor_membership_moved(head)
     )
 
@@ -208,7 +223,7 @@ _YEAR_COVERAGE = "year_coverage"
 _LABELS_INCOMPLETE = "labels_incomplete"
 
 
-_SCOPE_UNSETTLED = "scope_unsettled"
+SCOPE_UNSETTLED = "scope_unsettled"
 
 
 # A head whose members serve at different `latest` years rebuilds under the fingerprint
@@ -290,8 +305,11 @@ def judge_head(
     `coverage` run under the definition's pinned provenances
     (`adapter.definition_read_scope`), as its materialisation does. A head whose version's
     labels were not read rebuilds once it has stood a recheck window (`_labels_repair_due`),
-    fresh or not, with no fingerprint read, and so does one minted at an unsettled default
-    place scope (`_scope_repair_due`)."""
+    fresh or not, with no fingerprint read. A head past the recheck window whose run took the
+    countries with data because a read of the full list of places timed out or failed
+    (`dependencies.scope_unsettled`) rebuilds to read the other places. This check never
+    confirms such a head, so its window counts from the run, or from the last rebuild that
+    failed and left it in place (`current.serve_current`)."""
     subject_id = stored.spec_id
     if head is None:
         return Freshness(head=None, rebuild_reason=_NO_HEAD)
@@ -307,8 +325,8 @@ def judge_head(
         return Freshness(head=None, rebuild_reason=_MAX_AGE)
     if _labels_repair_due(head, now=now, deps=deps):
         return Freshness(head=None, rebuild_reason=_LABELS_INCOMPLETE)
-    if _scope_repair_due(head, now=now, deps=deps):
-        return Freshness(head=None, rebuild_reason=_SCOPE_UNSETTLED)
+    if scope_unsettled(head.dependencies):
+        return Freshness(head=None, rebuild_reason=SCOPE_UNSETTLED)
     with (
         definition_read_scope(stored.identity, code_index=deps.code_index),
         phase("fingerprint"),

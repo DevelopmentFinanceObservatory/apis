@@ -1013,6 +1013,11 @@ class ServedDefinition:
     content_version: str
 
 
+class ScopeFellBack(Exception):
+    """A rebuild took the countries with data because a read of the full list of places timed
+    out or failed, and the head it would replace has the full list, so nothing was recorded."""
+
+
 def serve_definition(
     *,
     stored: StoredDefinition,
@@ -1026,6 +1031,7 @@ def serve_definition(
     coverage_stamp: str | None = None,
     coverage_index: CoverageIndex | None = None,
     progress: RowProgress | None = None,
+    keep_head: bool = False,
 ) -> ServedDefinition:
     """Build the version (`build_version`), describe it (`describe_version`) and record it with
     its canonical frame and statistics, then record the run as a materialisation under
@@ -1048,6 +1054,10 @@ def serve_definition(
     written before the describe stage, whatever the work deadline says (`_record_inventory`), so
     a work deadline that passed during the build, or a describe or record stage that raises,
     leaves the stored bytes inventoried.
+
+    Raises:
+        ScopeFellBack: `keep_head` is true and the run's default place scope was the countries
+            fallback (`Dependencies.scope_unsettled`). No version or run is recorded.
     """
     with bounded_materialise_slot(
         deps.materialise_ledger,
@@ -1065,6 +1075,8 @@ def serve_definition(
             progress=progress,
         )
     _record_inventory(built, subject_id=stored.spec_id, deps=deps)
+    if keep_head and built.dependencies.scope_unsettled:
+        raise ScopeFellBack(stored.spec_id)
     described = describe_version(
         built,
         stored=stored,

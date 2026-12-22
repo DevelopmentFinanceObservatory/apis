@@ -155,7 +155,6 @@ from search.engine.region.scope import (
     build_scope,
     fetch_scope_members,
     scope_axis,
-    scope_settled,
     stated_scope_members,
 )
 from search.engine.region.state import _elected_stat_vars
@@ -608,11 +607,7 @@ def _ground_and_build_spec(
     if _scope_member_dcids is not None:
         _scope_labels, _scope_types = fetch_scope_members(_scope_member_dcids, graph=state.graph)
         _scope = build_scope(
-            scope_axis(mat_result),
-            _scope_member_dcids,
-            _scope_labels,
-            _scope_types,
-            settled=scope_settled(mat_result),
+            scope_axis(mat_result), _scope_member_dcids, _scope_labels, _scope_types
         )
     slots = state.slots = apply_slot_expansions(slots, slot_expansions(state.bindings))
     # Grounding starts with the measure family (`_start_related_read`).

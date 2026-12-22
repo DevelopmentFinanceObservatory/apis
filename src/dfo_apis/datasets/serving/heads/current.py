@@ -17,10 +17,13 @@ from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.render.renditions import servable_frame_location, stored_frame_location
 from dfo_apis.datasets.runtime.timings import label, phase
 from dfo_apis.datasets.serving.heads.head_freshness import (
+    SCOPE_UNSETTLED,
     Freshness,
     HeadRead,
+    confirm_kept_head,
     head_serves_fresh,
     judge_head,
+    keeps_place_over_fallback,
     labelled,
     rebuild_mark,
     serve_head,
@@ -30,7 +33,7 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
 from dfo_apis.datasets.serving.operations.render_ahead_queue import queue_render_ahead
 from dfo_apis.datasets.serving.operations.renewal import renew_location
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
-from dfo_apis.datasets.serving.operations.submit import submit_over_budget
+from dfo_apis.datasets.serving.operations.submit import OperationSubmitted, submit_over_budget
 from dfo_apis.datasets.serving.reads.definition_deps import (
     BODY_POINTING_REFUSALS,
     MINTED_VERSION_UNREADABLE_MARKER,
@@ -46,13 +49,14 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
     raw_fetch_guard,
 )
 from dfo_apis.datasets.serving.reads.serve import (
+    ScopeFellBack,
     ServedDefinition,
     serve_definition,
 )
 from dfo_apis.datasets.serving.reads.stored_reads import load_stored
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions
-from dfo_apis.datasets.wire.records.versions import SubjectHead, Trigger
+from dfo_apis.datasets.wire.records.versions import HeadFenceLost, SubjectHead, Trigger
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import select_servable_locations
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -60,7 +64,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from dfo_data_tools.materialise.vocabulary.progress import RowProgress
+from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
 
 __all__ = [
     "fresh_head_version",
@@ -279,6 +283,13 @@ def serve_current(
     the observed head as `expected_head`, so a concurrent head update is never overwritten. The
     rebuild names its `rebuild_reason` on the timings line.
 
+    A head whose run took the countries with data because a read of the full list of places
+    timed out or failed rebuilds past that window. When that rebuild raises, the head answers
+    and is confirmed, so the next one is tried a window later. When it is submitted as an
+    operation, the head answers while the worker runs it. A rebuild that takes that fallback
+    itself does not replace a head that has the full list (`keeps_place_over_fallback`): it
+    records nothing, and the head answers and is confirmed in the same way.
+
     Admission runs before any fetch. A caller that admitted the request passes its estimate as
     `admitted`, which sizes the raw-fetch guard. Otherwise an `options` call refuses an estimate
     over `deps.ceiling` (`refuse_inline_over_ceiling`), and a rendering call refuses Excel over
@@ -396,7 +407,7 @@ def _check_currency(
         if deps.rebuilds.ended != rebuilds_ended:
             with phase("head_read"):
                 current = deps.head_store.read_head(subject_id)
-            if rebuild_mark(current) != rebuild_mark(head):
+            if rebuild_mark(current) != rebuild_mark(head) or _confirmed_since(head, current):
                 return None
         label("rebuild_reason", rebuild_reason)
         try:
@@ -412,8 +423,35 @@ def _check_currency(
                 admitted=admitted,
                 progress=progress,
                 strip_pointer=strip_pointer,
+                keep_head=keeps_place_over_fallback(head),
             )
-        except OperationBacklogFull:
+        except (MaterialisationCancelled, HeadFenceLost):
+            raise
+        except Exception as exc:
+            if head is not None and (
+                rebuild_reason == SCOPE_UNSETTLED or isinstance(exc, ScopeFellBack)
+            ):
+                if isinstance(exc, OperationSubmitted):
+                    # The worker judges the head again, so it stays unconfirmed until its run.
+                    kept = head
+                else:
+                    kept = confirm_kept_head(head, rebuild_requests, deps=deps)
+                    logger.warning(
+                        "Datasets: a rebuild of %r (%s) left the head in place",
+                        subject_id,
+                        rebuild_reason,
+                        exc_info=exc,
+                    )
+                answer = answer_from_head(Freshness(head=kept))
+                if not isinstance(answer, str):
+                    return answer
+                if isinstance(exc, ScopeFellBack):
+                    raise DatasetsStoreUnavailable(
+                        f"the head of {subject_id} cannot answer, and its rebuild could not "
+                        "read the full list of places"
+                    ) from exc
+            if not isinstance(exc, OperationBacklogFull):
+                raise
             # The refusal stands only on a head read that follows it.
             with phase("head_read"):
                 current = deps.head_store.read_head(subject_id)
@@ -462,6 +500,12 @@ def _check_currency(
         family=served.family,
         coverage_stamp=snapshot.stamp,
     )
+
+
+def _confirmed_since(read: SubjectHead | None, current: SubjectHead | None) -> bool:
+    """Whether another call confirmed the head `read` after it was read, as one whose rebuild
+    failed and left it in place does."""
+    return read is not None and current is not None and current.confirmed_at > read.confirmed_at
 
 
 def minted_rendering(
@@ -623,10 +667,12 @@ def materialise_and_record(
     admitted: Estimate | None,
     progress: RowProgress | None,
     strip_pointer: bool,
+    keep_head: bool,
 ) -> ServedDefinition:
     """Admit, materialise, record the version and the run under `trigger`, and advance the head
     from `expected_head`. With `strip_pointer` a body-pointing refusal is marked
-    `without_pointers`.
+    `without_pointers`. With `keep_head` a run at the countries fallback records nothing and
+    raises `ScopeFellBack`.
 
     The materialisation reads under `deps.variable_breadth` with `refuse_unread`, since the
     version stores its election: a single-place tie the breadth would decide refuses
@@ -653,6 +699,7 @@ def materialise_and_record(
                 coverage_stamp=coverage_snapshot.stamp,
                 coverage_index=coverage_snapshot.index,
                 progress=progress,
+                keep_head=keep_head,
             )
     except BODY_POINTING_REFUSALS as exc:
         if strip_pointer:

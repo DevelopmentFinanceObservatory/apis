@@ -724,6 +724,77 @@ def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
 
 
+def _head(store, dataset: str) -> v2.Dataset:
+    with store.transaction() as tx:
+        head = v2.get_head(tx, dataset)
+    assert head is not None
+    return head.dataset
+
+
+_FIRST, _LATER = "cv_" + "a" * 32, "cv_" + "b" * 32
+
+
+@pytest.mark.parametrize(
+    ("first_short", "head"),
+    [pytest.param(False, _FIRST, id="over-full"), pytest.param(True, _LATER, id="over-short")],
+)
+def test_a_build_at_the_countries_fallback_replaces_only_a_head_at_one(
+    store, jobs, first_short, head
+):
+    """Over a head with the full list of places the job returns that head's version, writes no
+    row and holds the head. A takedown's stale mark ends the hold."""
+    dataset = register_definition(build_deps(store))
+    read_at = datetime.now(UTC)
+    first = _built(dataset, read_at=read_at, scope_unsettled=first_short)
+    publish_registered(store, job=_claimed(jobs, dataset), built=first, serving=None)
+    later = replace(
+        first, version_id=_LATER, read_at=read_at + timedelta(hours=1), scope_unsettled=True
+    )
+
+    outcome = publish_registered(store, job=_claimed(jobs, dataset), built=later, serving=None)
+
+    assert isinstance(outcome, Published)
+    assert (outcome.version_id, outcome.kept, outcome.job.result_version) == (
+        head,
+        not first_short,
+        head,
+    )
+    row = _head(store, dataset)
+    assert (row.latest_version, row.scope_unsettled) == (head, first_short)
+    assert (row.head_kept_at is not None) is not first_short
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(1 + first_short,)]
+    with store.transaction() as tx:
+        v2.mark_stale_where_latest(tx, [head])
+    assert _head(store, dataset).head_kept_at is None
+
+
+@pytest.mark.parametrize(
+    ("short", "status"),
+    [pytest.param(True, "succeeded", id="repair"), pytest.param(False, "failed", id="window")],
+)
+def test_a_failed_repair_of_a_short_scope_returns_the_stored_version(
+    store, jobs, objects, monkeypatch, short, status
+):
+    """A head stale for its scope alone answers when its repair fails. One stale for its age
+    fails the job."""
+    dataset = register_definition(build_deps(store))
+    age = timedelta(minutes=20) if short else timedelta(days=2)
+    built = _built(dataset, read_at=datetime.now(UTC) - age, scope_unsettled=short)
+    publish_registered(store, job=_claimed(jobs, dataset), built=built, serving=None)
+
+    def failing(*_args, **_kwargs):
+        raise RuntimeError("the build failed")
+
+    monkeypatch.setattr(build_module, "materialise_definition", failing)
+
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert (final.status, final.result_version) == (status, _FIRST if short else None)
+    row = _head(store, dataset)
+    assert row.latest_version == _FIRST
+    assert (row.head_kept_at is not None) is short
+
+
 def _blocked_lock_waits() -> int:
     return _sql("SELECT count(*) FROM pg_locks WHERE NOT granted")[0][0]
 

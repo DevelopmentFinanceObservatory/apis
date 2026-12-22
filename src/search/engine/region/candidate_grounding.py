@@ -153,7 +153,6 @@ from search.engine.region.scope import (
     build_scope,
     fetch_scope_members,
     scope_axis,
-    scope_settled,
     stated_scope_members,
 )
 from search.engine.region.scope_decision import ScopeDecision
@@ -1025,11 +1024,7 @@ def _finish_candidate(
     cand_scope_member_dcids = prep.scope_members[cand_index]
     cand_scope = (
         build_scope(
-            scope_axis(cand_mat),
-            cand_scope_member_dcids,
-            prep.scope_labels,
-            prep.scope_types,
-            settled=scope_settled(cand_mat),
+            scope_axis(cand_mat), cand_scope_member_dcids, prep.scope_labels, prep.scope_types
         )
         if cand_scope_member_dcids is not None
         else None

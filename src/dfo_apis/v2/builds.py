@@ -26,7 +26,12 @@
    `410` while the head is fresh, expired or not. Otherwise the
    dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
    a build of the same bytes is refused, observes the head, clears the mark and answers that
-   `410` (`builds.publication.publish_version`), so each stale mark costs one build.
+   `410` (`builds.publication.publish_version`), so each stale mark costs one build. A head
+   whose build could not read the full list of places builds again after 15 minutes, and a
+   build that fails or falls short then answers the stored version
+   (`publication.keep_after_failure`). An inline build under the default wait never checks the
+   places a second time, since its reads end 27 seconds after the request and that check needs
+   34 seconds left.
 3. The cost of the dataset's whole tree (`v2_jobs.tree_estimate`), read under the request
    scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`): a
    base dataset's `admission.sync_estimate`, a derived dataset's the sum over its followed and

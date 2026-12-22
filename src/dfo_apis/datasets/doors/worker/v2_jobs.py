@@ -23,7 +23,9 @@ returns the same `cv_` replaces the row's files whole (`publication.publish_vers
 progress every `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the
 synchronous call would answer (`job_problem` of `classify_definition_exception`, with its pointer and wait), a version 2
 definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, an
-unclassified failure with `internal_error`. An attempt that lost its job stops at its next
+unclassified failure with `internal_error`. A build that fails while it repairs a head whose
+own build could not read the full list of places completes with that head's version in place of
+failing (`publication.keep_after_failure`). An attempt that lost its job stops at its next
 chunk and writes nothing more. An inline attempt whose request stopped waiting for it
 (`InlineStop`) stops at its next chunk too, and hands its job to the worker in place of
 failing it. Past that point an error hands the job off too, unless its problem is one a
@@ -159,6 +161,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     Refused,
     Superseded,
     job_withdrawal_problem,
+    keep_after_failure,
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
@@ -181,7 +184,7 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
@@ -579,6 +582,8 @@ def _run_build(
                 _log_ledger_refused(job, exc)
             elif _defer_for_swap(job, job_store=job_store, services=services):
                 return
+        if _kept_after(job, services=services, exc=exc):
+            return
         _fail(job, job_store=job_store, exc=exc)
         return
     if isinstance(outcome, Superseded):
@@ -596,6 +601,14 @@ def _run_build(
             outcome.version_id,
             outcome.problem["code"],
         )
+    elif outcome.kept:
+        logger.warning(
+            "Datasets job %r: attempt %d could not read the full list of places; the head %s, "
+            "which has it, stays",
+            job.id,
+            job.attempt_count,
+            outcome.version_id,
+        )
     else:
         logger.info(
             "Datasets job %r: attempt %d published %s",
@@ -604,6 +617,32 @@ def _run_build(
             outcome.version_id,
         )
         _dispatch_left(outcome, services=services)
+
+
+def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
+    """Whether the job completed with the dataset's stored version after its build raised
+    `exc`, as one that repairs a head's place scope does (`publication.keep_after_failure`). A
+    failure to record that is logged, and the job then fails with `exc`'s problem."""
+    release = bound_release_or_none()
+    try:
+        kept = keep_after_failure(
+            services.store,
+            job=job,
+            serving=None if release is None else ServingRelease.of(release),
+        )
+    except Exception:
+        logger.exception("Datasets job %r: keeping the head after a failed build raised", job.id)
+        return False
+    if kept is None:
+        return False
+    logger.warning(
+        "Datasets job %r: attempt %d failed; the head %s stays",
+        job.id,
+        job.attempt_count,
+        kept.version_id,
+        exc_info=exc,
+    )
+    return True
 
 
 def _lost_files(
