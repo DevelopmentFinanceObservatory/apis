@@ -2942,6 +2942,7 @@
      "allowance_exhausted",
      "select_limit_exceeded",
      "not_found",
+     "component_withdrawn",
      "dataset_unknown",
      "dataset_not_carried_over",
      "version_expired",
@@ -4064,7 +4065,7 @@
      "internal"
     ],
     "summary": "A component's drawing for Studio",
-    "description": "The requested revision drawn on its recorded version. Once the proof admits the request, it honours the visitor token the caller forwards, so an owner reads an unpublished component. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "The requested revision drawn on its recorded version. Once the proof admits the request, it honours the visitor token the caller forwards, so an owner reads an unpublished component. A withdrawn component answers 410 component_withdrawn, and one whose drawn version is gone 410 version_expired, version_withdrawn or version_replaced. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
@@ -4087,6 +4088,10 @@
      "unauthenticated",
      "forbidden",
      "not_found",
+     "component_withdrawn",
+     "version_expired",
+     "version_replaced",
+     "version_withdrawn",
      "internal_error",
      "service_unavailable"
     ],
@@ -4136,6 +4141,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
       "$ref": "#/components/responses/Problem"
      },
      "500": {
@@ -4198,6 +4206,9 @@
      "forbidden",
      "not_found",
      "component_withdrawn",
+     "version_expired",
+     "version_replaced",
+     "version_withdrawn",
      "select_limit_exceeded",
      "rate_limited",
      "internal_error",
@@ -12424,6 +12435,15 @@
      "citation"
     ]
    },
+   "ComponentView": {
+    "type": "string",
+    "enum": [
+     "line",
+     "bar",
+     "table"
+    ],
+    "description": "How a line or bar component is shown, as lines, as bars or as a table."
+   },
    "ComponentSourceRequest": {
     "type": "object",
     "additionalProperties": false,
@@ -12521,7 +12541,7 @@
      "listed",
      "created_at"
     ],
-    "description": "A revision is the component's editing state, kind, title, text, source, select, items and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
+    "description": "A revision is the component's editing state, kind, view, title, text, source, select, items and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
     "properties": {
      "id": {
       "$ref": "#/components/schemas/ComponentId"
@@ -12531,6 +12551,17 @@
       "anyOf": [
        {
         "$ref": "#/components/schemas/ComponentKind"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "view": {
+      "description": "How a line or bar component is shown. Absent when none is stored, and the component is then shown as its kind. A view the client does not know is shown as the kind too. The selection, the rows, the CSV and the drawing are those of the kind whatever the view, and so is the image, which draws the chart by its kind. A client that shows a chart as a table lays out the table itself.",
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ComponentView"
        },
        {
         "type": "string"
@@ -12774,6 +12805,10 @@
      "kind": {
       "$ref": "#/components/schemas/ComponentKind"
      },
+     "view": {
+      "$ref": "#/components/schemas/ComponentView",
+      "description": "How a line or bar component is shown. Leave it out to show the component as its kind. It changes neither the rows nor the image, which draws the chart by its kind. A view on another kind answers 400 request_invalid at /view."
+     },
      "title": {
       "type": "string",
       "minLength": 1,
@@ -12915,6 +12950,17 @@
      "kind": {
       "$ref": "#/components/schemas/ComponentKind",
       "description": "The component's own kind only. A different kind answers 400 request_invalid."
+     },
+     "view": {
+      "description": "The new view of a line or bar component, or null to remove it, which shows the component as its kind again. It changes neither the rows nor the image, which draws the chart by its kind. A view on another kind answers 400 request_invalid at /view.",
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/ComponentView"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "title": {
       "type": [

@@ -784,6 +784,31 @@ def test_the_legacy_drawing_refuses_a_component_with_no_original_drawing(legacy_
     assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
 
 
+@pytest.mark.parametrize(
+    "code", ["component_withdrawn", "version_expired", "version_replaced", "version_withdrawn"]
+)
+@pytest.mark.parametrize(
+    ("path", "drawn_by"),
+    [(DRAWING_PATH, "attach_drawing"), (LEGACY_PATH, "legacy_card_projection")],
+    ids=["drawing", "legacy"],
+)
+def test_a_first_party_drawing_answers_each_410_its_operation_lists(
+    legacy_card, monkeypatch, path, drawn_by, code
+):
+    """The conformance check on every response refuses a code the operation leaves out."""
+    from dfo_apis.v2 import components
+
+    def refuse(*_, **__):
+        raise ProblemError(code)
+
+    if code == "component_withdrawn":
+        legacy_card.heads[NOTE]["withdrawn_at"] = NOW
+    else:
+        monkeypatch.setattr(components, drawn_by, refuse)
+    gone = _client(legacy_card).get(path.format(component_id=NOTE), headers=_FIRST_PARTY)
+    assert (gone.status_code, gone.json()["code"]) == (410, code)
+
+
 def test_an_owner_gets_a_withdrawal_validator_for_a_response_over_the_size_limit(
     tmp_path, monkeypatch
 ):
