@@ -6,6 +6,9 @@ import hashlib
 import io
 import json
 import os
+import threading
+import time
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -40,7 +43,7 @@ from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.reads import retention
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.shares import door as shares_door
-from dfo_apis.presentation.shares import slot_pass, withdrawn_cards
+from dfo_apis.presentation.shares import mapped_titles, slot_pass, withdrawn_cards
 from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
 from dfo_apis.presentation.shares.mapped_titles import without_withdrawn_titles
 from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -49,6 +52,7 @@ from dfo_apis.presentation.store.v2_component_reads import component_revision
 from dfo_apis.presentation.store.v2_components import Owner, fence_subject
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import same_data, v2_versions
+from dfo_apis.stores.database.definition_rows import DeadlinePassed
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, NO_FACTS, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -65,6 +69,7 @@ from dfo_data_tools.materialise.output.formats import (
     write_canonical_frame,
 )
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import _analysis_doubles as analysis_doubles
@@ -2871,30 +2876,49 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     assert writer_fixtures._component(presentation, slot)["current_revision"] == revision
 
 
-def test_the_public_list_reads_as_often_for_many_canvas_pages_as_for_one(
-    presentation, store, copies, tmp_path, monkeypatch
-):
-    """The pages have titles no card gave them, so none of their shares is judged."""
-    map_fixtures._card_revision(presentation, 1, _DERIVED)
-    with monkeypatch.context() as patch:
-        patch.setattr(map_fixtures, "_CARD", _SECOND_CARD)
-        map_fixtures._card_revision(presentation, 1, _OTHER)
-    shares = ["liveOneA", "liveTwoA", "liveSixA"]
-    for share_id in shares:
-        _two_card_share(presentation, share_id, mode="live", owner="account")
-    with presentation.transaction() as tx:
-        tx.execute("UPDATE presentation.share SET title = 'Mine'")
-    assert map_fixtures._map(presentation, store, copies).deferred == 0
-    pages = [mapping.mapped_component_id(presentation, share_id) for share_id in shares]
-    client = _component_client(store, presentation, tmp_path)
+def _count_transactions(monkeypatch, store):
+    """Every transaction opened on a store of this type from now on, as a list that grows."""
     opened = []
-    transaction = type(presentation).transaction
+    transaction = type(store).transaction
 
     def counted(self, *args, **kwargs):
         opened.append(self)
         return transaction(self, *args, **kwargs)
 
-    monkeypatch.setattr(type(presentation), "transaction", counted)
+    monkeypatch.setattr(type(store), "transaction", counted)
+    return opened
+
+
+def _listed_titles(client):
+    listing = client.get("/v2/components", params={"listed": "true"})
+    assert listing.status_code == 200, listing.text
+    return {item["id"]: item.get("title") for item in listing.json()["items"]}
+
+
+@pytest.mark.parametrize(
+    ("kind", "title"), [("card", _FIGURE), ("canvas", _FIGURE), ("canvas", "Mine")]
+)
+def test_the_public_list_reads_as_often_for_many_pages_as_for_one(
+    presentation, store, copies, tmp_path, monkeypatch, kind, title
+):
+    """The title of a `canvas` share can be its card's or the editor's own."""
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    _title_card(presentation, _FIGURE)
+    with monkeypatch.context() as patch:
+        patch.setattr(map_fixtures, "_CARD", _SECOND_CARD)
+        map_fixtures._card_revision(presentation, 1, _OTHER)
+    shares = [f"liveOne{n}" for n in range(5)]
+    for share_id in shares:
+        if kind == "card":
+            map_fixtures._share(presentation, share_id, version=_DERIVED, mode="live")
+        else:
+            _two_card_share(presentation, share_id, mode="live", owner="account")
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET title = %s", (title,))
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    pages = [mapping.mapped_component_id(presentation, share_id) for share_id in shares]
+    client = _component_client(store, presentation, tmp_path)
+    opened = _count_transactions(monkeypatch, presentation)
 
     def reads(listed):
         with presentation.transaction() as tx:
@@ -2902,13 +2926,121 @@ def test_the_public_list_reads_as_often_for_many_canvas_pages_as_for_one(
                 "UPDATE presentation.v2_component SET listed = true WHERE id = ANY(%s)", (listed,)
             )
         opened.clear()
-        listing = client.get("/v2/components", params={"listed": "true"})
-        assert listing.status_code == 200, listing.text
-        shown = {item["id"]: item["title"] for item in listing.json()["items"]}
-        assert shown == dict.fromkeys(listed, "Mine")
+        assert _listed_titles(client) == dict.fromkeys(listed, title)
         return len(opened)
 
     assert reads(pages[:1]) == reads(pages) > 0
+
+
+def test_the_public_list_asks_for_a_bounded_amount_of_payload_at_a_time(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    """Each statement asks for payloads of at most the bound together, or for one larger one, and
+    every payload is still read: the last share names a withdrawn version."""
+    bound = 1000
+    monkeypatch.setattr(mapped_titles, "_PAYLOAD_BYTES", bound, raising=False)
+    map_fixtures._card_revision(presentation, 1, _OTHER)
+    _title_card(presentation, _FIGURE)
+    texts = dict.fromkeys((f"liveOne{n}" for n in range(6)), "x" * 300)
+    texts |= {"liveOne2": "x" * 3000, "liveOne5": _DERIVED}
+    for share_id, text in texts.items():
+        map_fixtures._share(presentation, share_id, version=_OTHER, mode="live")
+        _set_payload(presentation, share_id, {"about": text})
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET title = %s", (_FIGURE,))
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    _takedown(store, copies, presentation)
+    pages = {share: mapping.mapped_component_id(presentation, share) for share in texts}
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.v2_component SET listed = true WHERE id = ANY(%s)",
+            (list(pages.values()),),
+        )
+    client = _component_client(store, presentation, tmp_path)
+    asked = []
+    transaction = type(presentation).transaction
+
+    class Spy:
+        def __init__(self, tx):
+            self.tx = tx
+
+        def __getattr__(self, name):
+            return getattr(self.tx, name)
+
+        def fetch_all(self, sql, args=()):
+            rows = self.tx.fetch_all(sql, args)
+            if sizes := [len(json.dumps(row["payload"])) for row in rows if row.get("payload")]:
+                asked.append(sizes)
+            return rows
+
+    @contextmanager
+    def spied(self, *args, **kwargs):
+        with transaction(self, *args, **kwargs) as tx:
+            yield Spy(tx)
+
+    monkeypatch.setattr(type(presentation), "transaction", spied)
+    assert _listed_titles(client) == {
+        page: None if share == "liveOne5" else _FIGURE for share, page in pages.items()
+    }
+    assert sum(map(len, asked)) == len(texts)
+    assert all(sum(sizes) <= bound or len(sizes) == 1 for sizes in asked), asked
+    assert len(asked) < len(texts)
+
+
+@pytest.mark.parametrize("by", ["takedown", "operator"])
+def test_a_list_leaves_out_the_titles_that_the_shares_routes_leave_out(
+    presentation, store, copies, tmp_path, monkeypatch, capsys, by
+):
+    """The shares show a clean card and a withdrawn one, each alone or in a `canvas` share with its
+    title, and one share names the withdrawn version outside its cards. Each page is judged beside
+    the others as it is alone, and as its share is."""
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    _title_card(presentation, _FIGURE)
+    clean, gone, first, second, own, whole = shares = [f"liveOne{n}" for n in range(6)]
+    for share_id in (gone, whole):
+        map_fixtures._share(presentation, share_id, version=_DERIVED, mode="live")
+    for share_id in (first, second, own):
+        _two_card_share(presentation, share_id, mode="live", owner="account")
+    with monkeypatch.context() as patch:
+        patch.setattr(map_fixtures, "_CARD", _SECOND_CARD)
+        map_fixtures._card_revision(presentation, 1, _OTHER)
+        _title_card(presentation, "Clean")
+        map_fixtures._share(presentation, clean, version=_OTHER, mode="live")
+    titles = {gone: _FIGURE, whole: _FIGURE, first: _FIGURE, own: "Mine"}
+    with presentation.transaction() as tx:
+        for share_id in shares:
+            tx.execute(
+                "UPDATE presentation.share SET title = %s WHERE id = %s",
+                (titles.get(share_id, "Clean"), share_id),
+            )
+    _set_payload(presentation, whole, {"about": f"{_DATASET}@{_DERIVED}", "version": _DERIVED})
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    pages = {share: mapping.mapped_component_id(presentation, share) for share in shares}
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.v2_component SET listed = true WHERE id = ANY(%s)",
+            (list(pages.values()),),
+        )
+    client = _component_client(store, presentation, tmp_path)
+    given = {share: titles.get(share, "Clean") for share in shares}
+    assert _listed_titles(client) == {pages[share]: given[share] for share in shares}
+
+    if by == "takedown":
+        run(withdraw_live_slots=True)
+    else:
+        _withdraw_lines(capsys, mapping.mapped_component_id(presentation, map_fixtures._CARD))
+    listed = _listed_titles(client)
+    kept = {clean: "Clean", second: "Clean", own: "Mine"}
+    assert listed == {page: kept.get(share) for share, page in pages.items()}
+    with _shares_client(presentation, store, FakeFrameStore()) as v1:
+        for share, page in pages.items():
+            assert client.get(f"/v2/components/{page}").json().get("title") == listed[page]
+            reply = v1.get(f"/api/presentation/shares/{share}")
+            if share == whole and by == "takedown":
+                assert reply.status_code == 404, reply.text
+            else:
+                assert (reply.status_code, reply.json()["title"]) == (200, listed[page])
 
 
 def test_a_slot_whose_selection_was_edited_loses_the_title_of_a_withdrawn_card(
@@ -2933,6 +3065,56 @@ def test_a_slot_whose_selection_was_edited_loses_the_title_of_a_withdrawn_card(
     assert title() == _FIGURE
     _takedown(store, copies, presentation)
     assert title() is None
+
+
+def test_a_card_loses_its_title_to_a_takedown_during_the_payload_reads(
+    presentation, store, copies, monkeypatch
+):
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    _title_card(presentation, _FIGURE)
+    map_fixtures._share(presentation, "liveOneA", version=_DERIVED, mode="live")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    slot = mapping.mapped_component_id(presentation, "liveOneA:1")
+    with presentation.transaction() as tx:
+        current = component_revision(tx, slot)
+    judge_pages = mapped_titles._without_title
+
+    def judged_then_taken_down(*args, **kwargs):
+        lost = judge_pages(*args, **kwargs)
+        _takedown(store, copies, presentation)
+        return lost
+
+    monkeypatch.setattr(mapped_titles, "_without_title", judged_then_taken_down)
+    [shown] = without_withdrawn_titles([current], presentation=presentation, datasets=store)
+    assert "title" not in shown.editing_state
+
+
+def test_a_payload_read_ends_at_the_deadline_and_gives_its_connection_back(presentation):
+    """Another transaction holds the table, so the first statement waits until its timeout."""
+    share = {"id": "liveOneA", "kind": "card", "title": _FIGURE}
+    free = threading.Event()
+    held = threading.Event()
+
+    def hold():
+        with presentation.transaction() as tx:
+            tx.execute("LOCK TABLE presentation.share IN ACCESS EXCLUSIVE MODE")
+            held.set()
+            free.wait(20)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    try:
+        assert held.wait(10)
+        started = time.monotonic()
+        with request_deadline(started + 0.5), pytest.raises(DeadlinePassed):
+            mapped_titles._readings(presentation, [share])
+        assert time.monotonic() - started < 5
+        # The cancelled statement left the connection usable and its timeout behind.
+        with presentation.transaction(deadline=time.monotonic() + 5) as tx:
+            assert tx.fetch_one("SHOW statement_timeout")["statement_timeout"] == "0"
+    finally:
+        free.set()
+        holder.join(20)
 
 
 @pytest.mark.parametrize("by", ["takedown", "operator"])
