@@ -1075,9 +1075,10 @@ def _year(value: object) -> int | None:
 
 
 def _coverage(res: Mapping[str, Any]) -> dict | None:
-    """The part's coverage. A part with `download` facts counts its rows and indicators from
+    """The part's coverage. A part with `download` facts counts its rows and series from
     them alone: zero rows stay zero, and unknown rows stay unknown with `rows_exact` false.
-    A part with none counts the coverage's `observation_count`, exact when the coverage is."""
+    A part with none states no count of series, and counts the coverage's
+    `observation_count` as its rows, exact when the coverage is."""
     cov = res.get("coverage") or {}
     download = res.get("download")
     head = res.get("headline") or {}
@@ -1100,7 +1101,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
             "places": max(roles.values()) if roles else None,
             "from": _year(window.get("start_year") or dates.get("start")),
             "to": _year(window.get("end_year") or dates.get("end")),
-            **_counts(download, cov, sv, head),
+            **_counts(download, cov),
             "held_back": held,
             "held_back_runs": [
                 {
@@ -1120,10 +1121,12 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
 def _counts(
     download: Mapping[str, Any] | None,
     cov: Mapping[str, Any],
-    sv: Mapping[str, Any],
-    head: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """`series`, `rows` and `rows_exact` of a part's coverage (`_coverage`)."""
+    """`series`, `rows` and `rows_exact` of a part's coverage (`_coverage`).
+
+    `series` is the download facts' count of variable and entity pairs, left out without
+    them. No other fact counts those pairs: `stat_vars.served_count` counts variables, so
+    one variable for two places is 1 there, and `headline.series` counts one year's."""
     if download is not None:
         rows = download.get("rows")
         return {
@@ -1131,10 +1134,8 @@ def _counts(
             "rows": rows,
             "rows_exact": rows is not None and bool(download.get("rows_exact")),
         }
-    series = sv.get("served_count")
     rows = cov.get("observation_count")
     return {
-        "series": series if series is not None else head.get("series"),
         "rows": rows,
         # An exact coverage's observation_count is an exact row count.
         "rows_exact": (cov.get("kind") == "exact" and rows is not None) or None,
@@ -1145,9 +1146,7 @@ def _preview(res: Mapping[str, Any]) -> dict | None:
     """The latest reading of the part's one series, or None where the part serves several,
     where their number is unknown, or where the embedded observations hold some of them.
 
-    The number is the download facts' `series`, which counts each variable and entity pair.
-    `stat_vars.served_count`, which `_counts` reads for a part with no download facts, counts
-    variables alone, so one variable for two places is 1 there. The embedded list is no
+    The number is the download facts' `series`, as in `_counts`. The embedded list is no
     count: `order` marks one that shows fewer series than the part serves."""
     observations = res.get("observations") or {}
     embedded = observations.get("series") or []

@@ -1,7 +1,7 @@
 {
  "approved_list_sha256": "3eba8a8b18fc5917bf40a1deb14684cd6286a9615f667ba913e2e62adcaedc70",
  "consumer": "contract",
- "contract_sha256": "e7530b25c12e8276835b43c5496eb8285d5755bf4caf7a4b3020e5b55699b5b9",
+ "contract_sha256": "fa2425ffeb7f4f969d191b313d00d894dd2d0deecc559d2938c4c3917e770cdc",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -5245,8 +5245,8 @@
    "member": "ResolvedSpec.stat_vars",
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].spec.resolved.stat_vars",
-   "v2_home": "parts[].coverage.series; parts[].members",
-   "v2_path": "parts[].coverage.series"
+   "v2_home": "parts[].members",
+   "v2_path": "parts[].members.served"
   },
   {
    "blocked": "",

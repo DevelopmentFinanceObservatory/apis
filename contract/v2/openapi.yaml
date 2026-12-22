@@ -3132,7 +3132,10 @@ components:
         places: { type: integer, minimum: 0 }
         from: { type: [integer, "null"] }
         to: { type: [integer, "null"] }
-        series: { type: integer, minimum: 0 }
+        series:
+          type: integer
+          minimum: 0
+          description: The number of series the part serves, one per variable and combination of entities. It is absent when their number is not known.
         rows: { type: integer, minimum: 0 }
         rows_exact: { type: boolean }
         held_back:

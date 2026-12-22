@@ -2240,14 +2240,28 @@ def _projected(resolved: dict[str, Any]) -> dict[str, Any]:
             {"rows": 0, "rows_exact": True, "series": 0},
         ),
         ({"rows": None, "rows_exact": False, "series": None}, {"rows_exact": False}),
+        (
+            {"rows": 24, "rows_exact": True, "series": 2},
+            {"rows": 24, "rows_exact": True, "series": 2},
+        ),
         (None, {"rows": 12, "rows_exact": True}),
     ],
-    ids=["zero-rows", "unknown-rows", "no-download"],
+    ids=["zero-rows", "unknown-rows", "two-places", "no-download"],
 )
-def test_coverage_counts_rows_from_the_download_alone_when_it_has_one(
-    download: dict[str, Any] | None, counts: dict[str, Any]
+@pytest.mark.parametrize(
+    "other_counts",
+    [
+        {"stat_vars": {"served_count": 1}},
+        {"headline": {"series": 1, "role_counts": {"observationAbout": 2}}},
+    ],
+    ids=["one-variable", "one-series-in-the-headline-year"],
+)
+def test_coverage_counts_series_from_the_download_alone(
+    other_counts: dict[str, Any], download: dict[str, Any] | None, counts: dict[str, Any]
 ) -> None:
-    resolved: dict[str, Any] = {"coverage": _EXACT_COVERAGE}
+    """One variable for two places is two series, which a count of variables or of one
+    year's series does not say, so a part with no download facts states no count."""
+    resolved: dict[str, Any] = {"coverage": _EXACT_COVERAGE, **other_counts}
     if download is not None:
         resolved["download"] = download
     coverage = _projected(resolved)["coverage"]
