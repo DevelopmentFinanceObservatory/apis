@@ -60,6 +60,7 @@ on:
       - tests/apis/v2/test_definition_route_live.py
       - tests/apis/v2/test_takedown_route_live.py
       - tests/apis/v2/test_versions_live.py
+      - src/dfo_apis/maintenance/mark_stale.py
       - src/dfo_apis/maintenance/pin_migration.py
       - tests/apis/maintenance/test_pin_migration_live.py
       - src/dfo_apis/v2/limits/**
@@ -159,6 +160,7 @@ on:
       - tests/apis/v2/test_definition_route_live.py
       - tests/apis/v2/test_takedown_route_live.py
       - tests/apis/v2/test_versions_live.py
+      - src/dfo_apis/maintenance/mark_stale.py
       - src/dfo_apis/maintenance/pin_migration.py
       - tests/apis/maintenance/test_pin_migration_live.py
       - src/dfo_apis/v2/limits/**

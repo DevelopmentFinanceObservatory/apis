@@ -26,7 +26,7 @@ rows, for `reconcile-slot-holds` to end the ones whose share is gone.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
 from typing import NamedTuple, cast
 
@@ -233,6 +233,25 @@ def held_datasets(tx: Transaction) -> list[str]:
     return [cast(str, row["dataset_id"]) for row in rows]
 
 
+def live_shares(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, set[str]]:
+    """The ids of the shares with a live `hold` row of kind `share` on a version of each of
+    `dataset_ids` that has any."""
+    rows = tx.fetch_all(
+        "SELECT DISTINCT v.dataset_id, h.holder_id FROM datasets.hold h "
+        "JOIN datasets.v2_version v ON v.id = h.version_id "
+        "WHERE h.holder_kind = 'share' AND h.released_at IS NULL AND v.dataset_id = ANY(%s)",
+        (sorted(dataset_ids),),
+    )
+    shares: dict[str, set[str]] = {}
+    for row in rows:
+        holder_id = cast(str, row["holder_id"])
+        slot = holder_slot(holder_id)
+        shares.setdefault(cast(str, row["dataset_id"]), set()).add(
+            holder_id if slot is None else slot[0]
+        )
+    return shares
+
+
 __all__ = [
     "PASS_BATCH",
     "ShareHold",
@@ -242,6 +261,7 @@ __all__ = [
     "holder_holds",
     "holder_slot",
     "holders_to_repair",
+    "live_shares",
     "live_slot_pass_enabled",
     "lock_slot",
     "pass_batch",

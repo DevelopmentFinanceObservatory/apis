@@ -83,6 +83,27 @@ name the exact counts left as they are. When the shares cannot be read, the run 
 makes the same checks and writes one `datasets_takedown_planned` line with the versions the run
 would withdraw, the same share counts and lines, and exits as the run would for those shares.
 
+`admin mark-stale --before INSTANT (--all | [--source ID] [--variable ID] [--shape FIELD=VALUE]
+[--operation OP] [--empty]) [--apply COUNT]` runs by hand, once the rollout of a fix to the code that
+builds versions has finished. It marks stale the heads whose build began before `INSTANT` that
+match the options, and those that follow one of them through any number of derived datasets, so
+that each is built again (`dfo_apis.maintenance.mark_stale`). `--source`, `--variable` and
+`--operation` may each be repeated to match any of the values, and `--shape` to require every
+field. A head must meet every kind of option given. `--empty` leaves only the heads stored with
+no rows. Without `--apply` it only reads, in short read-only transactions with a statement time
+limit, and writes a
+`datasets_stale_marks_planned` line: `heads` to mark, of which `selected` match and `derived`
+follow, the `live_shares` and `live_components` whose datasets become stale, the `live_rebuilds`
+the daily passes queue for them, and `backlog_max`, the count of live jobs at which a pass stops
+queueing. A `datasets_empty_heads_counted` line then counts every current head stored with no
+rows, whatever the options: the `total`, the `growth` ones, and the `unknown` heads that record no
+row count. Both lines hold counts and no ids. `--apply` takes that `heads` count, marks in batches and writes the same
+line as `datasets_marked_stale` with `marked`. It refuses, with exit 1, one
+`datasets_maintenance_failed` line and no mark, when more heads than `COUNT` are to be marked,
+`INSTANT` is in the future or no option selects heads. A run cut short keeps its committed
+batches and the same command marks the rest. It reads the runtime database settings,
+`DatasetsBuildSettings`, `DFO_V2_LIVE_SLOT_PASS`, `DFO_V2_KEEPING` and `DFO_V2_COMPONENT_WRITES`.
+
 `admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
 that `age-operations` marked at least `expiry.DELETE_AFTER_MARK` (24 hours) earlier and that is
 still marked, not cited and without a live `hold` row (`dfo_apis.datasets.serving.builds.expiry`),
@@ -1065,6 +1086,7 @@ import functools
 import re
 import sys
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 
 from dfo_apis.datasets.serving.builds.takedown import VERSION_ID
@@ -1084,6 +1106,7 @@ from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_reporters_combined,
 )
 from dfo_apis.maintenance.identity_snapshot import collect_identity_references_command
+from dfo_apis.maintenance.mark_stale import mark_stale_command
 from dfo_apis.maintenance.pin_migration import migrate_pins_command
 from dfo_apis.maintenance.prove_ops import prove_ops_command
 from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES
@@ -1122,6 +1145,8 @@ from dfo_apis.maintenance.upkeep import (
     takedown_command,
     withdraw_component_command,
 )
+from dfo_apis.stores.specs.definition import SHAPE_FIELDS
+from dfo_apis.stores.specs.derived import OPERATIONS
 
 
 def _count(value: str) -> int:
@@ -1144,6 +1169,23 @@ def cited_accept_flag(value: str) -> AcceptEntry:
     if not dataset_id or not version_id or not reason.strip():
         raise argparse.ArgumentTypeError(f"{value!r} is not DATASET_ID@VERSION_ID=REASON")
     return dataset_id, version_id, reason.strip()
+
+
+def _instant(value: str) -> datetime:
+    """An ISO 8601 instant with its offset from UTC."""
+    instant = datetime.fromisoformat(value)
+    if instant.tzinfo is None:
+        raise argparse.ArgumentTypeError(f"{value} has no UTC offset, such as Z")
+    return instant
+
+
+def _shape_field(value: str) -> tuple[str, str]:
+    name, _, wanted = value.partition("=")
+    if name not in SHAPE_FIELDS.values() or not wanted:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not FIELD=VALUE with FIELD one of {', '.join(SHAPE_FIELDS.values())}"
+        )
+    return name, wanted
 
 
 def _component_id(value: str) -> str:
@@ -1237,6 +1279,38 @@ def main(argv: Sequence[str] | None = None) -> int:
     for shares in ("unnamed", "computed"):
         takedown.add_argument(f"--accept-{shares}", type=_count, default=0, metavar="N")
     takedown.set_defaults(run=takedown_command)
+    mark = admin_tasks.add_parser(
+        "mark-stale",
+        help="mark v2 heads built before an instant, and the heads that follow them, to be "
+        "built again; counts them unless --apply is given",
+    )
+    mark.add_argument(
+        "--before",
+        type=_instant,
+        required=True,
+        metavar="INSTANT",
+        help="when the rollout of the fix finished, such as 2026-12-22T10:00:00Z",
+    )
+    mark.add_argument("--source", action="append", default=[], help="a source the build read")
+    mark.add_argument("--variable", action="append", default=[], help="a StatVar id")
+    mark.add_argument(
+        "--shape", action="append", default=[], type=_shape_field, metavar="FIELD=VALUE"
+    )
+    mark.add_argument(
+        "--operation",
+        action="append",
+        default=[],
+        choices=OPERATIONS,
+        help="a step of a derived dataset",
+    )
+    mark.add_argument(
+        "--empty", action="store_true", help="only heads whose stored version has no rows"
+    )
+    mark.add_argument("--all", action="store_true", dest="every", help="select every head")
+    mark.add_argument(
+        "--apply", type=_count, metavar="COUNT", help="mark, unless more than COUNT are to be"
+    )
+    mark.set_defaults(run=mark_stale_command)
     withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")
     withdraw.add_argument("--reason", required=True)

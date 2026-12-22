@@ -1,7 +1,7 @@
 """Identity of ordered analysis steps over live datasets and fixed versions."""
 
 from collections.abc import Mapping
-from typing import Annotated, Any, Literal, NotRequired
+from typing import Annotated, Any, Literal, NotRequired, get_args
 from unicodedata import normalize
 
 from dfo_spec_kit import identity
@@ -126,6 +126,10 @@ class Filter(Step):
 Operation = Annotated[
     Rank | Aggregate | Share | Growth | Compare | Join | Filter, Field(discriminator="op")
 ]
+OPERATIONS: tuple[str, ...] = tuple(
+    get_args(step.__annotations__["op"])[0] for step in get_args(get_args(Operation)[0])
+)
+"""Every `op` a step can have."""
 
 
 class DerivedDefinition(Closed):

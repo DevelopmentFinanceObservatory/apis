@@ -426,6 +426,74 @@ def mark_stale(tx: Transaction, dataset_id: str) -> bool:
     return row is not None
 
 
+@dataclass(frozen=True, slots=True)
+class BuiltHead:
+    """A dataset with a latest version, the sources its head's build read, its stored
+    definition's canonical bytes, and whether the version has no rows, `None` when its facts
+    record no count."""
+
+    dataset_id: str
+    head_read_at: datetime | None
+    stale_at: datetime | None
+    sources: tuple[str, ...]
+    identity_bytes: bytes
+    empty: bool | None
+
+
+def built_heads(tx: Transaction, *, after: str, limit: int) -> list[BuiltHead]:
+    """Up to `limit` datasets with a latest version, in id order after `after`."""
+    rows = tx.fetch_all(
+        "SELECT d.dataset_id, d.head_read_at, d.stale_at, r.identity_bytes, "
+        "(v.facts #> '{coverage,rows}') = '0'::jsonb AS empty, "
+        "ARRAY(SELECT s.source FROM datasets.head_source s "
+        "WHERE s.dataset_id = d.dataset_id) AS sources "
+        "FROM datasets.v2_dataset d JOIN datasets.spec_registry r ON r.spec_id = d.dataset_id "
+        "JOIN datasets.v2_version v ON v.id = d.latest_version "
+        "WHERE d.latest_version IS NOT NULL AND d.dataset_id > %s ORDER BY d.dataset_id LIMIT %s",
+        (after, limit),
+    )
+    return [
+        BuiltHead(
+            dataset_id=cast(str, row["dataset_id"]),
+            head_read_at=cast("datetime | None", row["head_read_at"]),
+            stale_at=cast("datetime | None", row["stale_at"]),
+            sources=tuple(cast("list[str]", row["sources"])),
+            identity_bytes=cast(bytes, row["identity_bytes"]),
+            empty=cast("bool | None", row["empty"]),
+        )
+        for row in rows
+    ]
+
+
+def due_for_mark(head: BuiltHead, *, before: datetime) -> bool:
+    """Whether `mark_heads_stale` marks `head`: its build began before `before`, and it has no
+    mark of `before` or later. A head with no read time is stale without a mark."""
+    return (
+        head.head_read_at is not None
+        and head.head_read_at < before
+        and (head.stale_at is None or head.stale_at < before)
+    )
+
+
+def mark_heads_stale(tx: Transaction, dataset_ids: Sequence[str], *, before: datetime) -> int:
+    """Mark stale now, in place of any mark older than `before`, each of `dataset_ids` whose
+    head's build began before `before` (`due_for_mark`), its row locked in id order first as
+    `mark_stale_where_latest` locks them. Return how many it marked. Replacing the older mark
+    keeps a build that began between the two from clearing it (`clear_stale`)."""
+    rows = tx.fetch_all(
+        "SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = ANY(%s) "
+        "AND head_read_at < %s AND (stale_at IS NULL OR stale_at < %s) "
+        "ORDER BY dataset_id FOR NO KEY UPDATE",
+        (sorted(dataset_ids), before, before),
+    )
+    if rows:
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = ANY(%s)",
+            ([row["dataset_id"] for row in rows],),
+        )
+    return len(rows)
+
+
 def insert_version(tx: Transaction, version: Version) -> bool:
     """Write the version row. Return whether this call wrote it. A `cv_` has one row, and an
     existing row stays as it was."""

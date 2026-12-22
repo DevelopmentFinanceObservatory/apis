@@ -420,7 +420,7 @@ exhaustive = True
 layers =
     cli
     identity_snapshot
-    render_ahead | references | recipes | frame_facts_backfills | cited_frames | slot_holds | definition_repair | prove_ops
+    render_ahead | references | recipes | frame_facts_backfills | cited_frames | slot_holds | definition_repair | prove_ops | mark_stale
     cited_gate
     pin_migration
     descriptions

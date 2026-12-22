@@ -11,8 +11,8 @@ in the same snapshot as the head they belong to.
 
 A head is stale, checked in this order, when:
 
-1. The dataset has a stale mark (`stale_at`), which a takedown and a publication whose
-   source the serving release moved write.
+1. The dataset has a stale mark (`stale_at`), which a takedown, a publication whose source the
+   serving release moved and an operator's `admin mark-stale` write.
 2. It has no observation, or its observation recorded no source revisions or no release
    activation: no build has established it, or a writer that records neither moved it
    (`Dataset.head_sources_read_at`, `Dataset.observed_activation`).

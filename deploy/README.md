@@ -490,6 +490,34 @@ With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE=true` and `DFO_V2_ANSWER_MEMO=true`, 
 
 The run withdraws the version and every version derived from it in one transaction, so a run cut short has withdrawn the whole tree or none of it, and a rerun tombstones what is left. It waits at most 30 seconds for each lock, the retention lock that publications, name registrations and pinned map rows hold while they commit and every row lock after it; a run that times out writes nothing, writes a `datasets_maintenance_failed` line naming the lock in `waited_on`, exits 1, and is rerun.
 
+### Rebuild after a build fix
+
+A fix to the code that builds versions leaves the versions already stored as they are. A base head is built again within 24 hours or 7 days, when its window passes and a request arrives, but a derived head has no age limit: until one of its inputs moves, it is served as it was stored. Run `admin mark-stale` after such a fix. Pass as `--before` the instant the rollout finished, when no instance of the old image takes requests or jobs any more. An earlier instant leaves out what the old image built during the rollout, and an instant in the future is refused.
+
+For example, an image stores the growth of some series with no rows. Once the fixed image serves everywhere, count the heads to mark:
+
+```sh
+datasets-maintenance admin mark-stale --before 2026-12-22T10:00:00Z --operation growth
+```
+
+The run writes a `datasets_stale_marks_planned` line and changes nothing. `heads` is the count to mark, `selected` those that match the options and `derived` those that follow one of them, directly or through other derived datasets. `live_shares` and `live_components` count the readers whose dataset becomes stale, and `live_rebuilds` the datasets the daily passes will build for them. A second line, `datasets_empty_heads_counted`, counts every current head stored with no rows, whatever the options: `total`, `growth` for those with a growth step, and `unknown` for heads that record no row count. An empty version can be right, so compare the count with what the fault explains. Without `--apply` the run is safe on a production database: it reads in short read-only transactions that no request waits for, ends any statement that runs past 10 seconds, and prints counts only.
+
+Check the counts, then mark, giving the value of `heads`:
+
+```sh
+datasets-maintenance admin mark-stale --before 2026-12-22T10:00:00Z --operation growth --apply 42
+```
+
+The run is refused, with exit 1 and no mark, when more heads than that are now to be marked: count again. It marks 500 heads to a transaction, and after an interruption the same command marks the rest. Its `datasets_marked_stale` line gives `marked`.
+
+Choose the options by where the fault was. `--operation` selects derived datasets with that step, for a fault in the step itself. `--source`, `--variable` and `--shape FIELD=VALUE` select by what a build read, for a fault in the build of base rows, and the derived datasets that follow a selected base are marked with it, even when the base comes back with equal rows. Different options narrow the selection. `--empty` marks only the heads stored with no rows, alone or with the others: `--operation growth --empty` is the narrowest choice for the example. `--all` selects every head and cannot be combined with them.
+
+A marked dataset is built on its next request. The daily `reconcile-slot-holds` run queues the marked datasets that live shares read while `DFO_V2_LIVE_SLOT_PASS` and `DFO_V2_KEEPING` are on, and it and `refresh-live-components` queue those that live components read while `DFO_V2_COMPONENT_WRITES` is on. A run stops queueing once `backlog_max` jobs are live (`DATASETS_OPERATION_BACKLOG_MAX`, 20 by default), and the next daily run goes on with the oldest, so `live_rebuilds` far above that cap takes several days. To go faster, run the two tasks by hand as the queue drains.
+
+A build that gives other rows publishes a new `cv_`, and the old version still opens at its own link until it expires. Withdraw it with `admin takedown` if nobody should read it. A dataset whose input is fixed to a version goes on reading that version, so post it again over the new one.
+
+The mark does not repair a fault in a version's facts or labels alone. The rebuild then finds equal rows, which have the same `cv_`, and an unexpired version's row and files stay as they were. A version that nothing keeps expires 30 days after publication at the latest, and the first build after that rewrites its facts and files. A kept or cited version does not expire, so no command rewrites it. Do not use `admin takedown` for this fault: it breaks the version's links, and a build that finds the same rows cannot publish a withdrawn `cv_` again.
+
 ### Identity map
 
 The rehearsal reads one snapshot of every version 1 reference the services store. `admin collect-identity-references --ai-bucket BUCKET --out PATH` writes the part that the Datasets and Presentation databases and `ai`'s frame bucket hold, and reads both databases without writing to either. It stops on a column that `src/dfo_apis/maintenance/identity_snapshot.py` neither reads nor excuses, and names it: declare the column there, then run again. It also stops on a table outside the `datasets` and `presentation` schemas, and on a declared column its role has no grant on, except those of the two migration tables. `ai` and the website each write a part of their own database. `src/dfo_apis/maintenance/identity_parts.py` defines the part format and lists the sources each service counts. Download the parts to a private workspace, join them offline, and rehearse the result:

@@ -2066,3 +2066,74 @@ def test_a_cited_frames_gate_accept_needs_a_pair_and_a_reason(value: str):
     with pytest.raises(SystemExit) as exited:
         maintenance.main([*_CITED_GATE, "--accept", value])
     assert exited.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        [],
+        ["--all", "--source", "OECD_DAC2A"],
+        ["--all", "--empty"],
+        ["--operation", "growth", "--variable", "SomeVariable"],
+        ["--shape", "stat_type=sum", "--shape", "stat_type=mean"],
+    ],
+    ids=["none", "all-and-one", "all-and-empty", "operation-of-a-base", "field-twice"],
+)
+def test_mark_stale_refuses_options_that_select_nothing_or_contradict_before_a_store_opens(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], options: list[str]
+):
+    from dfo_apis.maintenance import mark_stale
+
+    def unread() -> None:
+        raise AssertionError("the run opened the store")
+
+    monkeypatch.setattr(mark_stale, "shared_pool", unread)
+    command = ["admin", "mark-stale", "--before", "2026-12-22T10:00:00Z", "--apply", "9"]
+
+    assert maintenance.main([*command, *options]) == 1
+
+    [line] = [json.loads(text) for text in capsys.readouterr().out.splitlines()]
+    assert (line["event"], line["task"]) == ("datasets_maintenance_failed", "mark-stale")
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--before", "2026-12-22T10:00:00", "--all"],
+        ["--before", "2026-12-22T10:00:00Z", "--operation", "grow"],
+        ["--before", "2026-12-22T10:00:00Z", "--shape", "measured_property=amount"],
+    ],
+    ids=["no-offset", "unknown-operation", "unknown-shape-field"],
+)
+def test_mark_stale_takes_no_malformed_option(options: list[str]):
+    with pytest.raises(SystemExit) as exited:
+        maintenance.main(["admin", "mark-stale", *options])
+
+    assert exited.value.code == 2
+
+
+def test_mark_stale_selects_a_shape_in_either_identity_version():
+    from dfo_apis.maintenance.mark_stale import Selection
+
+    selection = Selection(shape={"measure": "amount", "population_type": "Aid"})
+    stored = [
+        {"shape": {"measure": "amount", "population_type": "Aid", "slots": {}}},
+        {
+            "shape": {
+                "kind": "statvar_schema",
+                "measured_property": "amount",
+                "population_type": "Aid",
+            }
+        },
+        {"shape": {"measure": "amount", "population_type": "Loan"}},
+        {"shape": {"kind": "stat_var", "id": "amount"}},
+        {"inputs": {"aid": "spec_a"}, "steps": [{"as": "top", "op": "rank"}]},
+    ]
+
+    assert [selection.matches((), definition) for definition in stored] == [
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
