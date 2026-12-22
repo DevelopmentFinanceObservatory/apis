@@ -9,8 +9,18 @@ files of the services' stores, and the inventory must count every source of
 `dfo_apis.maintenance.identity_parts.SOURCES`. For a merge, supply
 graph_walk=false only for a verified index placement, or supply rows_sha256
 from rows built on that same release.
+`collisions` in the report lists each set of old ids that import to one dataset.
+No command writes graph_walk or the row digests, so such ids are held as
+merge_unverified. Compare the rows of the ids of each set before the map is
+loaded.
 A groupby also needs a publishable base and the candidate derived_id and
-derived_rows_sha256 on that release. Unverified renderings stay held. A
+derived_rows_sha256 on that release. No command writes these either, so a
+grouped reference stays held. The id map has one target for an old id and leaves
+grouped references out, so no grouped link carries over. The report counts them
+and the distinct versions they name under `grouped`, by source, and the run
+prints a line with both counts to stderr. `identity_assemble.py` gives the
+versions (`grouped_versions`), since the snapshot's references have none.
+Unverified renderings stay held. A
 reference with options_unknown has the outcome options_unknown: it is neither
 held nor publishable, and leaves the other references to its id alone. An id
 with a definition counts in the merge check even when every reference to it is a
@@ -29,6 +39,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from collections import Counter, defaultdict
 from collections.abc import Collection
 from pathlib import Path
@@ -57,6 +68,13 @@ from dfo_apis.stores.specs.v2 import (
 )
 
 
+class GroupedVersions(BaseModel):
+    """The distinct versions a snapshot's grouped references name, and those of each source."""
+
+    distinct: int = Field(ge=0)
+    by_source: dict[str, int]
+
+
 class Snapshot(BaseModel):
     release: str = Field(min_length=1, pattern=r"\S")
     taxonomy: Taxonomy
@@ -64,6 +82,7 @@ class Snapshot(BaseModel):
     aliases: dict[str, str]
     inventory: dict[str, int]
     references: list[Reference] = Field(min_length=1)
+    grouped_versions: GroupedVersions | None = None
 
     @model_validator(mode="after")
     def check_keys(self) -> Self:
@@ -214,6 +233,39 @@ def unlisted_imports(
     return imports
 
 
+def grouped(snapshot: Snapshot) -> dict:
+    """The snapshot's grouped references and the distinct versions they name, in all and by
+    source. The versions are `None` for a snapshot that does not count them."""
+    counts = Counter(
+        ref.source for ref in snapshot.references if ref.options.get("groupby") is not None
+    )
+    stated = snapshot.grouped_versions
+    return {
+        "references": counts.total(),
+        "versions": None if stated is None else stated.distinct,
+        "by_source": {
+            source: {
+                "references": count,
+                "versions": None if stated is None else stated.by_source.get(source or "", 0),
+            }
+            for source, count in counts.items()
+        },
+    }
+
+
+def grouped_line(counts: dict) -> str:
+    """The line the run prints of `grouped`."""
+
+    def words(stated: dict) -> str:
+        versions = "an uncounted number of" if stated["versions"] is None else stated["versions"]
+        return f"{stated['references']} grouped references to {versions} distinct versions"
+
+    sources = "".join(
+        f"; {source}: {words(stated)}" for source, stated in counts["by_source"].items()
+    )
+    return f"no grouped link carries over: {words(counts)}{sources}"
+
+
 def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> dict:
     snapshot.check_evidence()
     groups: dict[str, list[tuple[Reference, bytes]]] = defaultdict(list)
@@ -294,6 +346,7 @@ def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> di
         "taxonomy_hash": snapshot.taxonomy.content_hash,
         "total": len(results),
         "held": dict(held),
+        "grouped": grouped(snapshot),
         "options_unknown": sum(ref.options_unknown for ref in snapshot.references),
         "held_share": held.total() / len(snapshot.references),
         "collisions": collisions,
@@ -315,3 +368,4 @@ if __name__ == "__main__":
         ops_outcomes = proved["references"]
     report = pilot(Snapshot.model_validate_json(data), ops_outcomes)
     print(json.dumps({**report, "snapshot_sha256": digest}, sort_keys=True))
+    print(grouped_line(report["grouped"]), file=sys.stderr)

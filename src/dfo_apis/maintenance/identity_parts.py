@@ -103,6 +103,10 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
 - `identity_v2_versions`: each `<id>@<version>` whose version is one of an identity version 2
   dataset other than that id. It is no version of the id, and the assembler reports it and does
   not stop. The apis part alone has it, since apis alone stores those versions.
+- `computed_frames`: how many digests of computed frames the search left out, by column. A stored
+  analysis states the digest of its result in the form of a dataset version, and it names no
+  dataset. The search leaves it out by its path in the document, and finds any other version of
+  the column. The apis part alone has it.
 - `definitions_withheld`: the ids whose definition the collector left out, each once, because the
   document could hold something other than an identity. It is required, and empty when there is
   none. The assembler lists them, and apart from them those no part defines.
@@ -518,6 +522,7 @@ class Trailer(_Line):
     unextracted_versions: tuple[VersionInText, ...]
     version_columns: dict[str, tuple[str, ...]] | None = None
     identity_v2_versions: tuple[VersionInText, ...] = ()
+    computed_frames: dict[str, Annotated[int, Field(ge=0)]] = Field(default_factory=dict)
     definitions_withheld: tuple[SpecId, ...]
     usage_log: dict[Literal["event.props"], UsageLog] = Field(default_factory=dict)
     unnamed_frames: UnnamedFrames | None = None
@@ -687,6 +692,8 @@ def _check_columns(part: Part, *, name: str) -> None:
         raise PartRefused(f"{name} states a usage log, which the website's part alone has")
     if trailer.unnamed_frames is not None and part.header.store != "apis":
         raise PartRefused(f"{name} states unnamed frames, which the apis part alone has")
+    if trailer.computed_frames and part.header.store != "apis":
+        raise PartRefused(f"{name} states computed frames, which the apis part alone has")
     if trailer.cached_ids and part.header.store != "apis":
         raise PartRefused(f"{name} states cached ids, which the apis part alone has")
     if foreign := trailer.cached_ids.keys() - set(CACHED_COLUMNS):

@@ -31,7 +31,7 @@ from dfo_apis.maintenance.identity_parts import (
 )
 from dfo_apis.stores.specs.runtime import runtime_rules
 from scripts.identity_assemble import assemble, main, unmatched_stores
-from scripts.identity_pilot import Snapshot, pilot
+from scripts.identity_pilot import Snapshot, grouped_line, pilot
 
 _AT = datetime(2026, 1, 5, tzinfo=UTC)
 _DOCUMENT = {
@@ -341,12 +341,47 @@ def test_a_frame_object_no_reference_names_is_reported_unless_a_column_holds_it_
         joined(held, part("ai"), part("website"))
 
 
+def test_the_rehearsal_counts_grouped_references_and_the_versions_they_name():
+    options = {"groupby": {"by": ["time_period"], "op": "sum"}}
+    document, _ = joined(
+        part(
+            "apis",
+            line(1, "spec_definition", _OLD, definition=_DOCUMENT),
+            line(2, "spec_registry", _OLD),
+            line(3, "rendering_name", _OLD, content_version=_FRAME, options=options),
+        ),
+        part(
+            "ai",
+            line(5, "turn_specs", _OLD, content_version=_FRAME),
+            line(6, "turn_specs", _OLD, content_version=_FRAME),
+            line(7, "turn_specs", _OLD, content_version=_CARD, options=options),
+        ),
+        part("website"),
+    )
+    counts = pilot(Snapshot.model_validate(document))["grouped"]
+    assert counts == {
+        "references": 4,
+        "versions": 2,
+        "by_source": {
+            "rendering_name": {"references": 1, "versions": 1},
+            "turn_specs": {"references": 3, "versions": 2},
+        },
+    }
+    assert re.findall(r"\d+", grouped_line(counts)) == ["4", "2", "1", "1", "3", "2"]
+
+
 def test_the_command_prints_a_count_for_each_class_that_did_not_stop_it(tmp_path, capsys):
     release = runtime_rules().baseline.release
     assert release is not None
     frames = {"ids": (_UNKNOWN,), "versions": (f"{_UNKNOWN}@{_CARD}",)}
     texts = {
-        "apis": part("apis", *APIS, release=release, unnamed_frames=frames),
+        "apis": part(
+            "apis",
+            *APIS,
+            release=release,
+            unnamed_frames=frames,
+            computed_frames={"public.spec_registry": 3},
+        ),
         "ai": part("ai", release=release, definitions_withheld=(_UNKNOWN,)),
         "website": part("website", release=release),
     }
@@ -371,6 +406,7 @@ def test_the_command_prints_a_count_for_each_class_that_did_not_stop_it(tmp_path
     }
     assert counts == {name: stated["count"] for name, stated in classes.items()}
     assert (counts["unnamed_frames"], counts["definitions_withheld"]) == (2, 1)
+    assert counts["computed_frames"] == 3
 
 
 def test_an_environment_with_no_version_1_reference_is_refused_in_words(tmp_path, capsys):

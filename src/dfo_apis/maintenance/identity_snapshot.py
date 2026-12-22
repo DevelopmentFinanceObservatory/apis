@@ -166,11 +166,11 @@ def _row(spec_id: str, version: str = "NULL::text", rendering: str = "NULL::json
     )
 
 
-def _objects(document: str, origin: str) -> str:
-    """One row per object, at any depth of the `jsonb` expression `document` over `origin`, whose
-    `spec_id` member is a string. Strict mode visits each object once."""
+def _objects(document: str, origin: str, *, rendering: str = "NULL::jsonb") -> str:
+    """One row per object `o`, at any depth of the `jsonb` expression `document` over `origin`,
+    whose `spec_id` member is a string. Strict mode visits each object once."""
     return (
-        _row("o ->> 'spec_id'", "o ->> 'content_version'") + f"FROM {origin}, LATERAL "
+        _row("o ->> 'spec_id'", "o ->> 'content_version'", rendering) + f"FROM {origin}, LATERAL "
         f"jsonb_path_query({document}, 'strict $.** ? (@.spec_id.type() == \"string\")') AS o"
     )
 
@@ -197,6 +197,17 @@ _ROOTS = (
     "jsonb_array_elements(CASE WHEN jsonb_typeof(r.recipe -> 'roots') = 'array' "
     "THEN r.recipe -> 'roots' ELSE '[]' END) AS root"
 )
+_ROOT_OPTIONS = "coalesce(root -> 'read_options', root -> 'options')"
+"""The options the frame of a recipe's root was read with (`root_options.read_options`)."""
+
+_NODE_OPTIONS = (
+    f"(SELECT CASE WHEN jsonb_array_length(jsonb_agg(DISTINCT {_ROOT_OPTIONS})) = 1 "
+    f"THEN jsonb_agg({_ROOT_OPTIONS}) -> 0 END FROM {_ROOTS} "
+    "WHERE root -> 'frame' ->> 'spec_id' = o ->> 'spec_id' "
+    "AND root -> 'frame' ->> 'content_version' = o ->> 'content_version')"
+)
+"""The options of the pair `o` of a recipe's tree, which names a root by its frame: those of the
+recipe's roots with that frame, or null when none has it or two were read with other options."""
 
 DATASETS_SOURCES = (
     TableSource(
@@ -285,19 +296,23 @@ DATASETS_SOURCES = (
         "SELECT 2 * count(*) AS n FROM datasets.spec_alias",
         columns=("spec_alias.posted_spec_id", "spec_alias.served_spec_id"),
     ),
-    # A recipe's root names its dataset beside the rendering options it was read with.
+    # A recipe's root names its dataset and the frame read from it, beside the options of that
+    # read (`roots.rendering.resolved_root`). The tree names a root by its frame alone.
     TableSource(
         "frame_recipe",
-        _row(
-            "root -> 'dataset' ->> 'spec_id'",
-            "root -> 'dataset' ->> 'content_version'",
-            "root -> 'options'",
+        "".join(
+            _row(
+                f"root -> '{member}' ->> 'spec_id'",
+                f"root -> '{member}' ->> 'content_version'",
+                _ROOT_OPTIONS,
+            )
+            + f"FROM datasets.frame_recipe r, LATERAL {_ROOTS} "
+            + f"WHERE jsonb_typeof(root -> '{member}' -> 'spec_id') = 'string' UNION ALL "
+            for member in ("dataset", "frame")
         )
-        + f"FROM datasets.frame_recipe r, LATERAL {_ROOTS} "
-        + "WHERE jsonb_typeof(root -> 'dataset' -> 'spec_id') = 'string' UNION ALL "
-        + _objects("root - 'dataset'", f"datasets.frame_recipe r, LATERAL {_ROOTS}")
+        + _objects("root - 'dataset' - 'frame'", f"datasets.frame_recipe r, LATERAL {_ROOTS}")
         + " UNION ALL "
-        + _objects("r.recipe - 'roots'", "datasets.frame_recipe r"),
+        + _objects("r.recipe - 'roots'", "datasets.frame_recipe r", rendering=_NODE_OPTIONS),
         _json_count("datasets.frame_recipe r", "r.recipe"),
         columns=("frame_recipe.recipe",),
     ),
@@ -611,6 +626,19 @@ UNREAD = _declared(
 search for ids. The live test compares the declared columns with a migrated database's, so a
 migration that adds a column fails it until the column is declared."""
 
+COMPUTED_FRAMES: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "datasets.analysis_answer.body": (
+            "{frame_content_version}",
+            "{summary,frame_content_version}",
+        )
+    }
+)
+"""The paths of a JSON column that hold the digest of a computed frame, by column. The digest has
+the form of a dataset version and names none: the frame's own pair is `ops_` and `ocv_`. An answer
+states it for its result and again in its summary (`requests.AnalysisResult.body`), and no step
+or root of it has one."""
+
 _MINTS, _ANCHORS, _FRAMES = "mints/", "anchors/", "frames/"
 _EXPORTS = ("exports/conversation-frames/", "exports/identity-references/")
 BUCKET_COLUMNS = MappingProxyType(
@@ -690,6 +718,7 @@ class _Collected:
     columns: dict[str, Column] = field(default_factory=dict)
     found: dict[str, _Found] = field(default_factory=dict)
     cached: dict[str, _Found] = field(default_factory=dict)
+    computed_frames: Counter[str] = field(default_factory=Counter)
     objects: dict[str, Objects] = field(default_factory=dict)
     read_at: dict[str, tuple[datetime, datetime]] = field(default_factory=dict)
 
@@ -776,6 +805,7 @@ class _Collected:
             unextracted_versions=tuple(unextracted),
             version_columns={entry: tuple(in_columns[entry]) for entry in unextracted},
             identity_v2_versions=tuple(sorted(misplaced)),
+            computed_frames=dict(self.computed_frames),
             definitions_withheld=(),
             unnamed_frames=UnnamedFrames(
                 ids=tuple(sorted(frames.ids - accounted)),
@@ -807,18 +837,33 @@ def _listed_sql(rows: str) -> str:
     )
 
 
+_DIGEST = "^cv_[0-9a-f]{32}$"
+
+
 def search_sql(table: str, columns: Sequence[str], *, also: Sequence[str] = ()) -> str:
     """One row per row of `table`: for each of `columns`, the ids and versions in the text of the
-    whole value (`IN_TEXT`), repeats included, as `c0`, `c1` and so on,
-    then the columns `also` as they are. No other text is returned. `_snapshot` makes `::text` print the printable bytes of a `bytea` as they are,
+    whole value (`IN_TEXT`), repeats included, as `c0`, `c1` and so on, then the columns `also` as
+    they are. The text of a column of `COMPUTED_FRAMES` is without the digests at its paths, and
+    `computed0` and so on count them. No other text is returned. `_snapshot` makes `::text` print the printable bytes of a `bytea` as they are,
     also inside an array, a domain or a row."""
+    texts, counts = [f't."{name}"' for name in columns], ""
+    for i, name in enumerate(columns):
+        if paths := COMPUTED_FRAMES.get(f"{table}.{name}"):
+            held = [f"coalesce({texts[i]} #>> '{path}' ~ '{_DIGEST}', false)" for path in paths]
+            counts += f", {' + '.join(f'({digest})::int' for digest in held)} AS computed{i}"
+            # Deleting the empty path leaves the value as it is.
+            texts[i] = f"({texts[i]}" + "".join(
+                f" #- CASE WHEN {digest} THEN '{path}' ELSE '{{}}' END::text[]"
+                for path, digest in zip(paths, held, strict=True)
+            )
+            texts[i] += ")"
     return (
         "SELECT "
         + ", ".join(
-            f"ARRAY(SELECT m[1] FROM regexp_matches(t.\"{name}\"::text, '{IN_TEXT}', 'g') "
-            f"AS m) AS c{i}"
-            for i, name in enumerate(columns)
+            f"ARRAY(SELECT m[1] FROM regexp_matches({text}::text, '{IN_TEXT}', 'g') AS m) AS c{i}"
+            for i, text in enumerate(texts)
         )
+        + counts
         + "".join(f", t.{name}" for name in also)
         + f" FROM {table} t"
     )
@@ -986,6 +1031,9 @@ def _search(tx: Transaction, collected: _Collected, table: str, columns: Sequenc
     also = ("kind", "expires_at") if table == _CACHE else ()
     for row in _stream(tx, search_sql(table, columns, also=also), rows=SEARCH_ROWS):
         expiring = row.get("kind") in _CACHED_KINDS
+        for i, name in enumerate(names):
+            if name in COMPUTED_FRAMES:
+                collected.computed_frames[name] += cast(int, row[f"computed{i}"])
         for i, (kept, cache) in enumerate(zip(found, cached, strict=True)):
             matches = cast("list[str]", row[f"c{i}"])
             if expiring and cache is not None:
@@ -1311,6 +1359,7 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
         identity_v2=trailer.identity_v2,
         unextracted=unextracted,
         unextracted_versions=len(trailer.unextracted_versions),
+        computed_frames=trailer.computed_frames,
         cached_unextracted={
             column: len(ids.unextracted) for column, ids in trailer.cached_ids.items()
         },

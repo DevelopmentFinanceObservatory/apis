@@ -62,6 +62,7 @@ _CV, _FRAME, _OCV = "cv_" + "a" * 32, "cv_" + "b" * 32, "ocv_" + "c" * 12
 _DERIVED, _UNRECORDED = "cv_" + "d" * 32, "cv_" + "e" * 32
 _LINKED, _ALONE = "cv_" + "1" * 32, "ocv_" + "2" * 12
 _CV_V2, _CV_CACHED = "cv_" + "3" * 32, "cv_" + "4" * 32
+_COMPUTED, _IN_ANSWER, _MISPLACED = "cv_" + "8" * 32, "cv_" + "9" * 32, "ocv_" + "7" * 12
 _DIGEST = "sha256:" + "f" * 64
 _GROUPBY = {"by": ["time_period"], "op": "sum"}
 _PAIR = {"spec_id": _OLD, "content_version": _CV}
@@ -187,17 +188,45 @@ def _fill_datasets(store: LiveDatasetStore) -> None:
                 _OPS,
                 _OCV,
                 {
-                    "tree": {"frame": {"spec_id": _OPS, "content_version": _OCV}},
+                    "tree": {
+                        "frame": {"spec_id": _OPS, "content_version": _OCV},
+                        "inputs": {
+                            "data": {
+                                "root": 0,
+                                "frame": {"spec_id": _OLD, "content_version": _FRAME},
+                            }
+                        },
+                    },
                     "roots": [
                         {
                             "frame": {"spec_id": _OLD, "content_version": _FRAME},
                             "dataset": _PAIR,
-                            "options": {"format": "parquet", "groupby": _GROUPBY},
+                            "options": {"groupby": _GROUPBY, "columns": ["party_kind"]},
+                            "read_options": {"format": "parquet", "groupby": _GROUPBY},
                         }
                     ],
                 },
             ),
         )
+        for key, body in (
+            (
+                "stated",
+                {
+                    "frame_content_version": _COMPUTED,
+                    "summary": {
+                        "frame_content_version": _COMPUTED,
+                        "parameters": {"frame_ref": {"content_version": _IN_ANSWER}},
+                    },
+                },
+            ),
+            # What is no digest of a frame is searched at that path too.
+            ("other", {"frame_content_version": _MISPLACED}),
+        ):
+            tx.execute(
+                "INSERT INTO datasets.analysis_answer (request_key, subject_id, content_version, "
+                "body, recorded_at) VALUES (%s, %s, %s, %s, now())",
+                (key, _OPS, _OCV, body),
+            )
         for kind, subject in (("spec", _OLD), ("collection", "col_1"), ("spec", "spec_damaged")):
             tx.execute(
                 "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes, "
@@ -300,7 +329,7 @@ def test_the_part_lists_every_reference_and_no_private_text(
         ("rendering_name", _OLD, _DERIVED, "groupby"): 1,
         ("spec_alias", _OLD, None, "unknown"): 2,
         ("frame_recipe", _OLD, _CV, "groupby"): 1,
-        ("frame_recipe", _OLD, _FRAME, "unknown"): 1,
+        ("frame_recipe", _OLD, _FRAME, "groupby"): 2,
         ("frame_recipe", _OPS, _OCV, "unknown"): 1,
         ("identity_quarantine", _OLD, None, "unknown"): 1,
         ("component_revision", _OLD, _CV, "groupby"): 1,
@@ -309,6 +338,12 @@ def test_the_part_lists_every_reference_and_no_private_text(
         ("frame_spec_id", _OLD, _CV, "unknown"): 1,
         ("frame_spec_id", _OLD, _CV, "groupby"): 1,
     }
+    # A root's frame and dataset have the options of the read, and not of a later request.
+    assert all(
+        line.options == {"groupby": _GROUPBY}
+        for line in part.references
+        if line.source == "frame_recipe" and line.spec_id == _OLD
+    )
     assert part.trailer.collections == {"identity_quarantine": 1}
     named = next(line for line in part.references if line.content_version == _FRAME)
     assert (named.source, named.dataset_version) == ("rendering_name", _CV)
@@ -341,15 +376,15 @@ def test_the_part_lists_every_reference_and_no_private_text(
         "datasets.memo.datasets": (_ONLY_CACHED,),
     }
     # A line names the version of the second under another id.
-    assert part.trailer.unextracted_versions == (
-        _ALONE,
-        f"{_OPS}@{_FRAME}",
-        f"{_OLD}@{_LINKED}",
-    )
-    assert part.trailer.version_columns is not None
-    assert set(part.trailer.version_columns.values()) == {
-        ("datasets.version_record.immutable_body",)
+    record, answer = "datasets.version_record.immutable_body", "datasets.analysis_answer.body"
+    assert part.trailer.version_columns == {
+        _ALONE: (record,),
+        f"{_OPS}@{_FRAME}": (record,),
+        f"{_OLD}@{_LINKED}": (record,),
+        _IN_ANSWER: (answer,),
+        _MISPLACED: (answer,),
     }
+    assert part.trailer.computed_frames == {answer: 2}
     assert part.trailer.identity_v2_versions == (f"{_OLD}@{_CV_V2}",)
     assert part.trailer.definitions_withheld == ()
     assert cached["datasets.memo.payload"].unextracted_versions == (f"{_ONLY_CACHED}@{_CV_CACHED}",)
