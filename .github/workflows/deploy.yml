@@ -1329,8 +1329,9 @@ jobs:
       # nothing, and the next deploy, or a `workflow_dispatch` run, runs the
       # warning steps again from the rows that remain. After a failed
       # scheduled jobs update, a job runs another image than the serving one,
-      # so a rerun of the same commit deploys and points the job at the
-      # serving image before anything else moves.
+      # so a rerun of the same commit deploys and points a scheduled job at the
+      # serving image before anything else moves. The reference gate job moves
+      # after the rerun's own traffic move.
       - name: Fail on a failed warning step
         if: steps.decide.outputs.deploy == 'true'
         env:
@@ -1341,7 +1342,7 @@ jobs:
           set -euo pipefail
           failed=0
           if [ "$SCHEDULED_JOB" = failure ]; then
-            echo "::error::The 'Point the scheduled jobs at the staged revision's image' step failed. A scheduled job runs another image than the serving revision, and the origin catalogue job may write the previous format root. A rerun of this commit points every scheduled job at the serving image before anything else moves."
+            echo "::error::The 'Point the scheduled jobs at the staged revision's image' step failed. A scheduled job runs another image than the serving revision, and the origin catalogue job may write the previous format root. A rerun of this commit points every scheduled job at the serving image before anything else moves, and the reference gate job after its own traffic move."
             failed=1
           fi
           if [ "$REWRITE_WARNINGS" = failure ]; then
