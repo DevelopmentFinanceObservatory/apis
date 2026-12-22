@@ -1,8 +1,14 @@
-"""Withholds what a share's stored payload shows of a withdrawn version.
+"""Withholds what a share's stored payload shows of a withdrawn version, and refuses to store a
+payload that shows one.
 
 A payload is JSON the website wrote. A card with no slot keeps its values there, in
 `widgets`, beside the frame it was drawn on. Every read of a payload goes through
 `withhold`, which compares the versions the payload names with those withdrawn at that moment.
+A create goes through `require_unwithdrawn`, which makes the same comparison and raises where
+`withhold` would change or withhold the payload. An import stores the payload as given, and its
+reads withhold. An expired version is not a withdrawn one, and a card of a withdrawn component
+whose version stands is served, so both are stored.
+
 The rows stay in the database, and no write can bring them back to a reader. A takedown writes
 a withdrawal for each version derived from the one it names, so a card drawn on a derived
 version is withheld by its own version's withdrawal.
@@ -56,9 +62,11 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 __all__ = [
     "AffectedShares",
     "PayloadReading",
+    "PayloadWithdrawn",
     "ShareWithheld",
     "affected_shares",
     "read_payload",
+    "require_unwithdrawn",
     "withhold",
 ]
 
@@ -90,6 +98,17 @@ _BATCH_BYTES = 8 * 1024 * 1024
 
 class ShareWithheld(Exception):
     """A payload names a withdrawn version outside its cards, so no card can be singled out."""
+
+
+class PayloadWithdrawn(Exception):
+    """A payload to store shows withdrawn data. `cards` has the id, or None for a card with no
+    string id, of each card at fault by its index in `widgets`, in order, and `elsewhere` is
+    whether something outside those cards is at fault."""
+
+    def __init__(self, cards: Mapping[int, str | None], *, elsewhere: bool) -> None:
+        self.cards = cards
+        self.elsewhere = elsewhere
+        super().__init__("the payload shows data that was withdrawn")
 
 
 @dataclass(frozen=True)
@@ -303,22 +322,33 @@ def _frame_references(dataset: object, version: object) -> set[VersionReference]
     return {version, (dataset, version)}
 
 
-def withhold(
-    payload: object,
-    *,
-    kind: ShareKind,
-    slots: Sequence[ShareCard],
-    drawn: Callable[[Sequence[CardRevision]], Mapping[CardRevision, Set[VersionReference]]],
-    withdrawn: Callable[[Set[VersionReference]], Set[VersionReference]],
-) -> object:
-    """`payload` as a reader may see it, for a share with the cards `slots` in its slots. `drawn`
-    reads the versions component revisions drew, and `withdrawn` which of the versions given are
-    withdrawn. Each is called only when the payload needs it.
+type DrawnVersions = Callable[
+    [Sequence[CardRevision]], Mapping[CardRevision, Set[VersionReference]]
+]
+type WithdrawnVersions = Callable[[Set[VersionReference]], Set[VersionReference]]
 
-    Raises:
-        ShareWithheld: A withdrawn version is named outside the cards.
-    """
-    reading = read_payload(payload, kind=kind)
+
+@dataclass(frozen=True)
+class _Withdrawals:
+    """Where a payload names withdrawn versions: `cards` has the indexes in `widgets` of the cards
+    that do, `loose` is whether one is named outside a card, and `quoted` whether the words of the
+    page are about one, through a slot or a card the page has shown."""
+
+    cards: Set[int] = frozenset()
+    loose: bool = False
+    quoted: bool = False
+
+
+def _withdrawals(
+    reading: PayloadReading,
+    *,
+    slots: Sequence[ShareCard],
+    drawn: DrawnVersions,
+    withdrawn: WithdrawnVersions,
+) -> _Withdrawals:
+    """What the payload of `reading` names that is withdrawn, for a share with the cards `slots`
+    in its slots. `drawn` reads the versions component revisions drew, and `withdrawn` which of
+    the versions given are withdrawn. Each is called only when the payload needs it."""
     # A slot refuses its own data. Its frame matters here for the words about it alone, as do
     # those of the cards the page has shown.
     cards = slots if reading.worded else ()
@@ -336,12 +366,62 @@ def withhold(
         quoted = quoted.union(*(found.get(card, set()) for card in unread))
     references = reading.references | quoted
     if not references:
-        return payload
+        return _Withdrawals()
     gone = withdrawn(references)
-    if reading.loose & gone:
+    return _Withdrawals(
+        cards={index for index, named in reading.cards.items() if named & gone},
+        loose=bool(reading.loose & gone),
+        quoted=bool(quoted & gone),
+    )
+
+
+def require_unwithdrawn(
+    payload: object,
+    *,
+    kind: ShareKind,
+    slots: Sequence[ShareCard],
+    drawn: DrawnVersions,
+    withdrawn: WithdrawnVersions,
+) -> None:
+    """Refuse exactly the payload that `withhold` would change or withhold.
+
+    Raises:
+        PayloadWithdrawn: The payload shows withdrawn data.
+    """
+    reading = read_payload(payload, kind=kind)
+    found = _withdrawals(reading, slots=slots, drawn=drawn, withdrawn=withdrawn)
+    elsewhere = found.loose or found.quoted
+    if not found.cards and not elsewhere:
+        return
+    cards: dict[int, str | None] = {}
+    if found.cards:
+        page = cast("Mapping[str, list[Mapping[str, object]]]", payload)
+        for index in sorted(found.cards):
+            card_id = page["widgets"][index].get("id")
+            cards[index] = card_id if isinstance(card_id, str) else None
+    raise PayloadWithdrawn(cards, elsewhere=elsewhere)
+
+
+def withhold(
+    payload: object,
+    *,
+    kind: ShareKind,
+    slots: Sequence[ShareCard],
+    drawn: DrawnVersions,
+    withdrawn: WithdrawnVersions,
+) -> object:
+    """`payload` as a reader may see it, for a share with the cards `slots` in its slots
+    (`_withdrawals`).
+
+    Raises:
+        ShareWithheld: A withdrawn version is named outside the cards.
+    """
+    reading = read_payload(payload, kind=kind)
+    found = _withdrawals(reading, slots=slots, drawn=drawn, withdrawn=withdrawn)
+    if found.loose:
         raise ShareWithheld
-    lost = {index for index, named in reading.cards.items() if named & gone}
-    if not lost and not quoted & gone:
+    lost = found.cards
+    if not lost and not found.quoted:
         return payload
     page = _wordless(cast("Mapping[str, object]", payload))
     if not lost:
