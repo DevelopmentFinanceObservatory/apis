@@ -141,6 +141,7 @@ from dfo_data_tools.datacommons.sdmx.errors import (
 from dfo_data_tools.datacommons.sdmx.hedge import TRANSIENT_CLIENT_ERRORS
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.additivity import stat_var_five_tuples
 from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.facets.candidates import (
@@ -185,6 +186,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
     MaterialisationUsageError,
 )
+from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 from dfo_data_tools.materialise.vocabulary.window import AppliedWindow, RequestedWindow
 from dfo_data_tools.platform.publication.jobs import emit
 
@@ -1287,6 +1289,10 @@ def _request(
     and, for a definition the code index resolves, the dataset the trace's provenance
     selection elected with every dataset the index records the member under."""
     stat_var = cast(str, entry["ref"])
+    # `None` for a pinned `StatVar` with no index row whose trace predates entries stating arcs.
+    (five_tuple,) = stat_var_five_tuples(
+        readers.code_index, (stat_var,), identity=identity, stated=stated_five_tuples((entry,))
+    )
     request = to_materialisation_request(
         identity,
         shape=StatVarShape(
@@ -1295,6 +1301,10 @@ def _request(
             slots=(),
             measured_property=None,
             population_type=None,
+            stat_type=five_tuple.stat_type if five_tuple is not None else None,
+            measurement_denominator=(
+                five_tuple.measurement_denominator if five_tuple is not None else None
+            ),
         ),
         code_index=readers.code_index,
     )
