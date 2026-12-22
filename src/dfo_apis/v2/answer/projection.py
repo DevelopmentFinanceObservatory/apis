@@ -41,9 +41,10 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
+from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.v2 import contract
+from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import edits, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import (
     Expanded,
@@ -1525,6 +1526,7 @@ def _alternatives(
                 )
             )
     sources = p.get("sources") or []
+    _prime_switches(sources, edit_base)
     active_listed = any(source.get("current") for source in sources)
     for source in sources:
         alternative = _source_alternative(source, base_id, edit_base, active_listed=active_listed)
@@ -1801,6 +1803,23 @@ def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) ->
         | extra
         | {"dataset": dataset_ref(_named(spec)[0])}
     )
+
+
+def _prime_switches(
+    sources: Sequence[Mapping[str, Any]], base: Mapping[str, Any] | edits.EditRefused
+) -> None:
+    """Read in one batch every graph node the checks of the source switches from `base` read
+    (`_source_alternative`), so a part of many sources asks the graph once."""
+    if isinstance(base, edits.EditRefused):
+        return
+    nodes = [
+        ref
+        for source in sources
+        if not source.get("current") and (identity := source.get("identity"))
+        for ref in edits.switched_nodes(base, identity)
+    ]
+    if nodes:
+        edit_checks.prime(nodes, aliases=runtime.runtime_rules().aliases)
 
 
 def _source_alternative(
