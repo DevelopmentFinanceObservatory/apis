@@ -1,13 +1,15 @@
 """The payload reads that judge the titles of listed pages: the request deadline they keep, the
-connection they give back, and a payload that does not come back."""
+connection they give back, the batches an instance holds, and a payload that does not come back."""
 
 from __future__ import annotations
 
+import threading
 import time
 
 import pytest
 
 from dfo_apis.presentation.shares import mapped_titles
+from dfo_apis.stores.database.definition_rows import DeadlinePassed
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -102,6 +104,22 @@ def test_payloads_are_searched_while_the_connection_is_free(monkeypatch):
     mapped_titles._readings(_store(connection), list(_SHARES.values()))
 
     assert searched == [False] * len(_SHARES)
+
+
+def test_a_batch_waits_for_its_turn_no_longer_than_the_request_deadline(monkeypatch):
+    held = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(mapped_titles, "_BATCHES_HELD", held)
+    connection = _Connection()
+    store, shares = _store(connection), list(_SHARES.values())
+
+    with held, request_deadline(time.monotonic() + 0.05), pytest.raises(DeadlinePassed):
+        mapped_titles._readings(store, shares)
+    assert "payload" not in connection.asked
+
+    monkeypatch.setattr(mapped_titles, "read_payload", lambda *_, **__: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        mapped_titles._readings(store, shares)
+    assert held.acquire(blocking=False), "a batch that failed keeps its turn"
 
 
 def test_a_payload_that_does_not_come_back_costs_its_page_the_title(monkeypatch):

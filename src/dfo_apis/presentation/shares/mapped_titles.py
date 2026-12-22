@@ -13,6 +13,8 @@ that an edit changed is the editor's own, and stays.
 
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Mapping, Sequence, Set
 from typing import cast
 
@@ -47,13 +49,13 @@ from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 # The most payload text one statement asks for. A share of a public list can have 10 MiB, and a list
 # has up to 500 of them. A larger payload is asked for alone.
-#
-# A request has one batch in memory at a time. A batch outlives its connection, so what limits the
-# batches of an instance is the worker threads that read components: eight (`PAGE_LIMIT`) with class
-# admission, and asyncio's default pool without. In Python a batch of rows of figures takes about
-# 100 MB, and one payload at `MAX_SHARE_PAYLOAD_BYTES` made only of small objects about 290 MB, so
-# eight of those take 2.3 GB.
 _PAYLOAD_BYTES = 10 * 1024 * 1024
+
+# How many batches an instance holds in memory, for lists and for the read of one page together. In
+# Python a batch of rows of figures takes about 100 MB, and one payload at `MAX_SHARE_PAYLOAD_BYTES`
+# made only of small objects about 290 MB, so two take at most about 600 MB. A batch outlives its
+# connection, so the pool does not limit them.
+_BATCHES_HELD = threading.BoundedSemaphore(2)
 
 _QUERY_CANCELED = "57014"
 
@@ -153,11 +155,12 @@ def _readings(presentation: DatasetStore, shares: Sequence[Row]) -> dict[str, Pa
     A version can stand at any depth of a payload, so each is read whole, in batches of at most
     `_PAYLOAD_BYTES` of text. Only what a batch names is kept when the next one is read. Each
     statement has a transaction of its own, and a batch is searched after its transaction has
-    closed, so other requests can use the connection in between. No statement starts after the
-    request deadline or runs past it.
+    closed, so other requests can use the connection in between. An instance holds two batches at
+    once, and a third waits. No statement starts after the request deadline or runs past it.
 
     Raises:
-        DeadlinePassed: the request deadline passed during a statement or just before it.
+        DeadlinePassed: the request deadline passed during a statement, just before it, or while a
+            batch waited for its turn.
         PoolTimeoutError: it passed before the transaction got a connection.
     """
     by_id = {cast(str, share["id"]): share for share in shares}
@@ -179,8 +182,17 @@ def _readings(presentation: DatasetStore, shares: Sequence[Row]) -> dict[str, Pa
         return read_payload(payload, kind=kind, title=title)
 
     def read_batch(share_ids: Sequence[str]) -> dict[str, PayloadReading]:
-        rows = fetch("SELECT id, payload FROM presentation.share WHERE id = ANY(%s)", share_ids)
-        return {(share_id := cast(str, row["id"])): read(share_id, row["payload"]) for row in rows}
+        deadline = bounded_deadline(None)
+        left = None if deadline is None else max(0.0, deadline - time.monotonic())
+        if not _BATCHES_HELD.acquire(timeout=left):
+            raise DeadlinePassed
+        try:
+            rows = fetch("SELECT id, payload FROM presentation.share WHERE id = ANY(%s)", share_ids)
+            return {
+                (share_id := cast(str, row["id"])): read(share_id, row["payload"]) for row in rows
+            }
+        finally:
+            _BATCHES_HELD.release()
 
     stored = fetch(
         "SELECT id, pg_column_size(payload) AS size FROM presentation.share "
