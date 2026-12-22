@@ -50,6 +50,8 @@ _PER_MINUTE = {"answer": 20, "build": 10}
 _BUILDS_PER_DAY = 200
 _ANSWERS_PER_DAY = 1000
 _ANSWERED = {"definite", "candidates"}
+# The codes of a refusal for asking too often or too much in a day.
+_LIMITS = {"allowance_exhausted", "rate_limited"}
 _OVER_CAP = "build_over_anonymous_cap"
 _MIN_P95_SAMPLES = 20
 _WARMUP = (
@@ -296,7 +298,8 @@ async def v2_search(
     body = response.raise_for_status().json()
     at = elapsed()
     parts = body["parts"]
-    cut = any(p.get("refusal", {}).get("code") == "timed_out" for p in parts)
+    # A run that hits its deadline marks each part it has as partial, and refuses the rest.
+    cut = any(p.get("partial") or p.get("refusal", {}).get("code") == "timed_out" for p in parts)
     statuses = {p["status"] for p in parts}
     sample["status"] = "timed_out" if cut else body["status"]
     sample["answered"] = not cut and bool(statuses) and statuses <= _ANSWERED
@@ -646,11 +649,12 @@ async def compare(
 
 
 def passed(report: dict) -> bool:
-    """A comparison passes when its commit held, every leg answered every question, and every
-    leg with datasets served at least one."""
+    """A comparison passes when its commit held, no leg reached a rate or daily limit, every leg
+    answered every question, and every leg with datasets served at least one."""
     builds = report["csv"]
     return (
         report["valid"]
+        and not any(_LIMITS & leg["errors"].keys() for leg in report["legs"].values())
         and not report["questions_not_answered_by_every_leg"]
         and all(
             not builds or any(row["leg"] == leg and "error" not in row for row in builds)

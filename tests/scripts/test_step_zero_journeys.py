@@ -176,6 +176,9 @@ def _service(
             assert list(body) == ["question"]
             status = statuses.get(("v2", body["question"]), "definite")
             parts = [] if status == "declined" else [{"status": status}]
+            if status == "timed_out":
+                parts = [{"status": "definite", "partial": True}]
+                status = "definite"
             return httpx.Response(v2_search_status, json={"status": status, "parts": parts})
         if path == "/api/search/resolve":
             question = json.loads(request.content)["input"]["query"]
@@ -307,12 +310,20 @@ def test_compare_counts_failures_and_fails_an_unanswered_question():
     assert report["legs"]["v2"]["errors"] == {"service_unavailable": 2}
 
 
+def test_a_comparison_that_reached_a_limit_does_not_pass():
+    report = _compare(_service([]))
+    assert journeys.passed(report)
+    report["legs"]["v2"]["errors"] = {"allowance_exhausted": 1}
+    assert not journeys.passed(report)
+
+
 @pytest.mark.parametrize(
     ("leg", "status"),
     [
         ("v2", "declined"),
         ("v2", "unsupported"),
         ("v2", "no_data"),
+        ("v2", "timed_out"),
         ("v1", "timed_out"),
         ("v1", "no_data"),
     ],

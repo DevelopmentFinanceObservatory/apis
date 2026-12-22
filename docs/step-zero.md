@@ -153,5 +153,6 @@ row count; `datasets_not_compared` lists the rest with their counts. `errors`
 counts failures by the service's own code.
 
 The run records the served commit before and after. It exits non-zero, after
-writing the report, if the commit changed or could not be read, if an API did not
-answer a question, or if an API served no dataset.
+writing the report, if the commit changed or could not be read, if an API refused a
+call for a rate or daily limit, if an API did not answer a question, or if an API
+served no dataset.
