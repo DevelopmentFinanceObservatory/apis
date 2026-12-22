@@ -517,9 +517,10 @@ def test_a_typed_whole_set_refuses_without_naming_request_fields(monkeypatch, wo
     [
         ({"text": "all donor countries"}, "DAC countries"),
         ({"text": "all recipient countries"}, "low income countries"),
+        ({"text": "donor countries"}, "DAC countries"),
         ({"text": "all donors", "role": "origin"}, "DAC countries"),
     ],
-    ids=["donor-countries", "recipient-countries", "donors-on-a-side"],
+    ids=["donor-countries", "recipient-countries", "no-quantifier", "donors-on-a-side"],
 )
 def test_a_typed_set_named_by_a_role_word_refuses_with_a_group_to_name(
     monkeypatch, entity, group
@@ -602,6 +603,49 @@ def test_the_parser_path_keeps_compared_measures_apart(monkeypatch, query, separ
     }
     _, seen = _resolve_query(monkeypatch, query, reply)
     assert [[part.separate for part in request.parts] for request in seen] == [separate]
+
+
+@pytest.mark.parametrize(
+    ("query", "members", "entities", "named"),
+    [
+        ("fertility rate in Kenya and every recipient", [], ["Kenya", "destination"], "recipient"),
+        (
+            "fertility rate in Kenya and each recipient",
+            ["destination"],
+            ["Kenya", "destination"],
+            "recipient",
+        ),
+        ("fertility rate in Kenya and elsewhere", [], ["Kenya", "destination"], "destination"),
+        (
+            "SDG target 3 fertility rate in Kenya and elsewhere",
+            [],
+            ["Kenya", "destination"],
+            "destination",
+        ),
+        ("fertility rate in Kenya and other countries", [], ["Kenya", "place"], "countries"),
+    ],
+    ids=[
+        "typed-role-noun",
+        "side-the-part-opens",
+        "no-word-typed",
+        "word-with-another-sense",
+        "typed-place-noun",
+    ],
+)
+def test_an_axis_word_beside_a_place_refuses_in_the_querys_word(
+    monkeypatch, query, members, entities, named
+) -> None:
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": "fertility rate", "members": members}],
+        "entities": [{"text": text} for text in entities],
+    }
+    response, _ = _resolve_query(monkeypatch, query, reply)
+    (part,) = response.parts
+    assert part.status == "no_data"
+    assert part.no_data.reason == "entity_not_resolved"
+    assert part.no_data.entity_terms == [named]
+    assert (f'"{entities[-1]}"' in part.no_data.message) is (named == entities[-1])
 
 
 def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:

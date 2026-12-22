@@ -60,7 +60,7 @@ behind the listing (`RoleListing`). Only the page's items are checked and given 
 (`RoleListing.decorate`), so a page's edit checks grow with its size, not the role's.
 The whole read runs under the request deadline
 (`settings().request_timeout_s`), past which it answers a retryable `503
-service_unavailable`.
+service_unavailable`, as it does when a read its options depend on fails (`EngineInfraError`).
 """
 
 from __future__ import annotations
@@ -83,7 +83,11 @@ from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitC
 from dfo_apis.search.models.spec.spec import ResolvedSpec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.runtime.errors import (
+    ENGINE_INFRA_ERROR_EVENT,
+    EngineInfraError,
+    EngineInputError,
+)
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
@@ -108,6 +112,7 @@ from dfo_apis.v2.search import bound_search_deps
 from dfo_apis.v2.versions import decode_page_token, encode_page_token
 from dfo_apis.v2.work import blocking
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from search.engine.app import role_options
 from search.engine.deps import SearchDeps, SearchDepsCell
 
@@ -193,6 +198,18 @@ def options_router(
             raise ProblemError(
                 "service_unavailable", detail="The options read did not finish in time."
             ) from None
+        except EngineInfraError as exc:
+            log_event(
+                logger,
+                logging.ERROR,
+                ENGINE_INFRA_ERROR_EVENT,
+                exc_info=exc,
+                dataset_id=dataset_id,
+                axis=role,
+            )
+            raise ProblemError(
+                "service_unavailable", detail="The options could not be read."
+            ) from exc
         partial = listing.cut or unchecked
         kind = item_kind(role)
         page: dict[str, Any] = {
