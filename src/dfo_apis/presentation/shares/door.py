@@ -983,7 +983,7 @@ def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
 
 
 # How long a share read or create waits for a datasets connection to read the withdrawals on, so
-# a stalled database holds few of the door's threads.
+# a stalled database keeps few of the door's threads waiting.
 _WITHDRAWALS_WAIT_SECONDS = 2.0
 
 
