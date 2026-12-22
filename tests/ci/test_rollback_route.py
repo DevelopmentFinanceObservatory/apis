@@ -671,7 +671,7 @@ def test_a_rollback_is_unchecked_when_the_migration_jobs_image_may_not_know_the_
     )
 
     assert ran.returncode == 4
-    assert _executions(calls) == []
+    assert len(_executions(calls)) == 2
 
 
 @pytest.mark.parametrize("states", ["serving", "newest"])
@@ -721,6 +721,104 @@ def test_a_forward_deploy_that_drops_a_stated_protection_is_refused(tmp_path: Pa
         tmp_path, repo, mode="forward", target=stated, serving_commit=first, newest=first
     )
     assert ran.returncode == 0, ran.stdout
+
+
+_SPLIT = [{"revisionName": f"apis-{n}", "percent": 50} for n in (1, 2)]
+
+
+@pytest.mark.parametrize(
+    ("serving", "kept"),
+    [
+        ({"traffic": _SPLIT}, 4),
+        ({"serving_commit": "unknown"}, 4),
+        ({"serving_commit": "e" * 40}, 4),
+        ({"image": "gcr.io/cloudrun/hello"}, 0),
+    ],
+    ids=["split-traffic", "no-build-commit", "not-in-clone", "placeholder"],
+)
+def test_a_protection_a_migration_jobs_image_states_is_kept_when_no_serving_commit_is_read(
+    tmp_path: Path, serving: dict, kept: int
+):
+    """No serving commit says that the data is shown already, so neither override passes the drop.
+    A target that keeps the protection needs the one its serving image asks for."""
+    repo, _, _ = _history(tmp_path)
+    module = repo / "src" / "guard.py"
+    commits = []
+    for text in ('HONOURS = "hides_rows"\n', 'HONOURS = "hides_rows"\nX = 1\n', "X = 1\n"):
+        module.write_text(text)
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-q", "-m", "guard")
+        commits.append(_git(repo, "rev-parse", "HEAD"))
+    stated, keeps, drops = commits
+
+    def deploy(target: str, override: str) -> subprocess.CompletedProcess:
+        given = {"serving_commit": "unknown", **serving}
+        ran, calls, _ = _check(
+            tmp_path,
+            repo,
+            mode="forward",
+            target=target,
+            newest=stated,
+            OVERRIDE=override,
+            **given,
+        )
+        assert _executions(calls) == _updates(calls) == []
+        return ran
+
+    for override in ("", drops, f"{drops} unread"):
+        ran = deploy(drops, override)
+        assert ran.returncode == 5, ran.stdout + ran.stderr
+        assert "The protection 'hides_rows'" in ran.stdout
+    ran = deploy(keeps, keeps)
+    assert ran.returncode == kept, ran.stdout + ran.stderr
+    assert ("This deploy may drop one" in ran.stdout) == bool(kept)
+    assert deploy(keeps, f"{keeps} unread").returncode == 0
+
+
+def test_a_forward_deploy_that_can_read_no_image_says_that_no_protection_was_compared(
+    tmp_path: Path,
+):
+    repo, older, newer = _history(tmp_path)
+    route = _route("forward", older, newer)
+
+    ran, _, _ = _check(
+        tmp_path,
+        repo,
+        mode="forward",
+        SERVING_EXPECTED="nothing",
+        OVERRIDE=f"{newer} unread",
+        **route,
+    )
+
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    warned = [line for line in ran.stdout.splitlines() if line.startswith("::warning::override")]
+    assert sum("were not compared" in line for line in warned) == 3
+
+
+@pytest.mark.parametrize(
+    "unread",
+    [
+        {"traffic": _SPLIT},
+        {"fail": ["run services describe"]},
+        {"SERVING_EXPECTED": "nothing"},
+        {"SERVING_IMAGE": "host/repo/dfo-apis@sha256:earlier"},
+        {"newest": "unknown"},
+    ],
+    ids=["split-traffic", "service", "registry", "serving-changed", "job-image"],
+)
+def test_a_rollback_asks_both_stores_whatever_else_is_unread(tmp_path: Path, unread: dict):
+    repo, older, newer = _history(tmp_path)
+    route = _route("rollback", older, newer)
+
+    def roll_back(override: str, **more) -> tuple[int, int]:
+        ran, calls, _ = _check(
+            tmp_path, repo, mode="rollback", OVERRIDE=override, **unread, **more, **route
+        )
+        return ran.returncode, len(_executions(calls))
+
+    assert roll_back("") == roll_back(older) == (4, 2)
+    assert roll_back(f"{older} unread") == (0, 2)
+    assert roll_back(f"{older} unread", exits={"migrate-presentation": 33}) == (5, 2)
 
 
 def test_a_forward_deploy_checks_in_the_incoming_image_against_the_serving_commits_manifest(
@@ -790,13 +888,13 @@ def test_diverged_commits_need_the_override_that_accepts_unread_state(tmp_path: 
     ran, calls, output = _check(tmp_path, repo, mode="rollback", target=side, serving_commit=newer)
     assert ran.returncode == 4
     assert _outputs(output)["direction"] == "unknown"
-    assert _executions(calls) == []
+    assert len(_executions(calls)) == 2
 
     ran, calls, _ = _check(
         tmp_path, repo, mode="rollback", target=side, serving_commit=newer, OVERRIDE=side
     )
     assert ran.returncode == 4
-    assert _executions(calls) == []
+    assert len(_executions(calls)) == 2
 
     ran, calls, output = _check(
         tmp_path,
@@ -853,8 +951,8 @@ def test_the_later_rollback_checks_read_the_service_again_and_not_the_registry(t
         tmp_path, repo, mode="rollback", **{**first, "SERVING_IMAGE": earlier}, **route
     )
     assert ran.returncode == 4
-    assert _outputs(output) == {"outcome": "serving_changed"}
-    assert _executions(calls) == []
+    assert _outputs(output) == {"outcome": "serving_changed", "direction": "unknown"}
+    assert len(_executions(calls)) == 2
 
     ran, calls, output = _check(
         tmp_path, repo, mode="rollback", SERVING_EXPECTED="nothing", **route
@@ -1068,7 +1166,7 @@ def test_the_commit_alone_passes_a_fresh_projects_placeholder_image(
     tmp_path: Path, image: str, code: int
 ):
     """An image of ours whose config names no commit is no placeholder."""
-    repo, _, newer = _history(tmp_path)
+    repo, older, newer = _history(tmp_path)
 
     ran, calls, _ = _check(
         tmp_path,
@@ -1078,6 +1176,7 @@ def test_the_commit_alone_passes_a_fresh_projects_placeholder_image(
         target=newer,
         serving_commit="unknown",
         SERVING_EXPECTED=image,
+        newest=older,
         OVERRIDE=newer,
     )
 
@@ -1154,7 +1253,7 @@ def test_a_state_the_check_cannot_read_is_unchecked(tmp_path: Path, fault: str):
     ran, calls, _ = _check(tmp_path, repo, mode="rollback", traffic=traffic, **route)
 
     assert ran.returncode == 4
-    assert _executions(calls) == []
+    assert len(_executions(calls)) == (0 if fault == "unknown-target" else 2)
     assert _updates(calls) == []
 
 
@@ -1260,7 +1359,7 @@ def test_an_overridden_forward_check_that_stopped_early_still_moves_both_migrati
 def test_a_forward_check_that_cannot_move_a_migration_job_fails_whatever_the_override(
     tmp_path: Path, fault: str
 ):
-    """The job it moved already goes back to the image it ran."""
+    """A job it cannot read stops it before it moves one. A job it moved goes back."""
     repo, older, newer = _history(tmp_path)
     route = _route("forward", older, newer)
 
@@ -1270,8 +1369,9 @@ def test_a_forward_check_that_cannot_move_a_migration_job_fails_whatever_the_ove
 
     assert ran.returncode == 1
     assert "The override does not cover a migration job" in ran.stdout
-    assert ("migrate-datasets", f"--image={_BEFORE}") in _updates(calls)
-    assert len(_executions(calls)) == 1
+    moved = "update" in fault
+    assert (("migrate-datasets", f"--image={_BEFORE}") in _updates(calls)) == moved
+    assert len(_executions(calls)) == moved
 
 
 def test_a_rollback_to_a_target_without_the_dfo_data_tools_package_is_refused_first(

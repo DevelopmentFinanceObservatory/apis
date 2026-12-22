@@ -18,8 +18,7 @@
 # was deployed, whatever an earlier rollback left serving: an older image does
 # not know the protections later ones added. The first rollback check fails
 # unless that image was built from the serving commit or a later one. The
-# manifest comes from that
-# commit through git alone (migration_manifests.py), so no code of the other
+# manifest comes from that commit through git alone (migration_manifests.py), so no code of the other
 # image runs. A rollback whose TARGET already serves was moved by an earlier
 # run of the dispatch; the script prints a notice and exits 0 without a check.
 #
@@ -38,8 +37,14 @@
 # migration job has states, as a revert of that code does. The check itself
 # cannot see this: it runs in the incoming image, which no longer knows the
 # protection. The refusal does not read whether the store has rows that need
-# it. When the serving commit states the protection, no override passes the
-# refusal.
+# it. An override passes the refusal only when the serving commit was read and
+# lacks the protection too. A placeholder that serves over jobs whose image
+# states one is a service made again over stores in use, so it is no exception.
+#
+# The script reads every image and commit it can, compares them, and asks every
+# store it can, and only then decides. What it could not read is one more
+# failure, and hides no other. A forward deploy whose serving commit is unread
+# has no manifest to ask the stores with.
 #
 # The check's exit status, read from the execution's task, decides. 0 approves.
 # 10 to 19 refuses for a code an operator may override, and 20 to 99 for a code
@@ -270,27 +275,49 @@ case "$MODE" in
     ;;
 esac
 
+# Whether image $1 is the placeholder a fresh project's service starts on.
+placeholder() {
+  [[ "$1" =~ ^gcr\.io/cloudrun/hello([:@].*)?$ ]]
+}
+
+in_clone() {
+  [[ "$1" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${1}^{commit}" 2>/dev/null
+}
+
+# First, read every image and commit that can be read. What cannot be read is
+# recorded, and the run goes on to judge the rest, so a refusal that no override
+# passes is found beside it.
+
 # The serving image. Each later rollback check reads the service again and
-# stops when it no longer serves the image the first check read.
-read_serving || finish
-if [ -n "${SERVING_IMAGE:-}" ] && [ "$serving" != "$SERVING_IMAGE" ]; then
-  echo "outcome=serving_changed" >>"$GITHUB_OUTPUT"
-  fail unread "'$SERVICE' serves ${serving##*/}, not ${SERVING_IMAGE##*/}, which the first check read."
-  finish
+# stops when it no longer serves the image the first check read. Those checks
+# take the serving commit the first one read, so they make no registry read on a
+# login that may have expired.
+serving="" serving_commit=""
+if read_serving; then
+  if [ -n "${SERVING_IMAGE:-}" ] && [ "$serving" != "$SERVING_IMAGE" ]; then
+    echo "outcome=serving_changed" >>"$GITHUB_OUTPUT"
+    fail unread "'$SERVICE' serves ${serving##*/}, not ${SERVING_IMAGE##*/}, which the first check read."
+  else
+    echo "serving=$serving" >>"$GITHUB_OUTPUT"
+    reason="names no build commit"
+    if [ -n "${SERVING_IMAGE:-}" ]; then
+      serving_commit="${SERVING_COMMIT:-}"
+    elif ! serving_commit="$(build_commit "$serving")"; then
+      echo "::warning::Could not read the config of ${serving##*/} from the registry; the error is above."
+      serving_commit=""
+      reason="has a config that could not be read"
+    fi
+    [[ "$serving_commit" =~ ^[0-9a-f]{40}$ ]] || serving_commit=""
+    echo "serving_commit=$serving_commit" >>"$GITHUB_OUTPUT"
+    if [ -n "$serving_commit" ]; then
+      :
+    elif [ "$MODE" = forward ] && placeholder "$serving"; then
+      fail placeholder "'$SERVICE' serves the placeholder image ${serving##*/}, which names no build commit, so there is no serving code to compare."
+    else
+      fail unread "The serving image ${serving##*/} $reason, so neither its direction nor its migrations can be read."
+    fi
+  fi
 fi
-echo "serving=$serving" >>"$GITHUB_OUTPUT"
-# The later rollback checks take the serving commit the first one read, so they
-# make no registry read on a login that may have expired.
-config_read=true
-if [ -n "${SERVING_IMAGE:-}" ]; then
-  serving_commit="${SERVING_COMMIT:-}"
-elif ! serving_commit="$(build_commit "$serving")"; then
-  echo "::warning::Could not read the config of ${serving##*/} from the registry; the error is above."
-  serving_commit=""
-  config_read=false
-fi
-[[ "$serving_commit" =~ ^[0-9a-f]{40}$ ]] || serving_commit=""
-echo "serving_commit=$serving_commit" >>"$GITHUB_OUTPUT"
 
 # A rollback whose target already serves has moved traffic in an earlier run of
 # this dispatch. The store already runs beside the target, so there is nothing
@@ -308,17 +335,13 @@ fi
 # target that is an ancestor of the serving commit is a rollback, and a
 # serving commit that is an ancestor of the target is a forward deploy.
 direction=""
-if ! git cat-file -e "${TARGET}^{commit}" 2>/dev/null; then
+if ! in_clone "$TARGET"; then
   fail unread "Commit $TARGET is not in this clone, so its direction and migrations cannot be read."
-  finish
-elif [[ "$MODE" = forward && "$serving" =~ ^gcr\.io/cloudrun/hello([:@].*)?$ ]]; then
-  fail placeholder "'$SERVICE' serves the placeholder image ${serving##*/} of a fresh project, which names no build commit, so there is nothing to compare."
-elif [ "$config_read" = false ]; then
-  fail unread "The config of the serving image ${serving##*/} could not be read, so neither its direction nor its migrations can be."
 elif [ -z "$serving_commit" ]; then
-  fail unread "The serving image ${serving##*/} names no build commit, so neither its direction nor its migrations can be read."
-elif ! git cat-file -e "${serving_commit}^{commit}" 2>/dev/null; then
+  :
+elif ! in_clone "$serving_commit"; then
   fail unread "The serving commit $serving_commit is not in this clone, so its direction and migrations cannot be read."
+  serving_commit=""
 elif [ "$serving_commit" = "$TARGET" ] || ancestor "$serving_commit" "$TARGET"; then
   direction=forward
 elif ancestor "$TARGET" "$serving_commit"; then
@@ -335,54 +358,110 @@ if [ -n "$direction" ] && [ "$direction" != "$MODE" ]; then
   fi
   exit 1
 fi
-# Only the override that accepts unread state carries an unknown direction on to
-# the check.
-[ -n "$direction" ] || [ "$accept_unread" = true ] || finish
+in_clone "$TARGET" || finish
+[ "$MODE" = rollback ] || : "${CHECKER:?CHECKER is required on a forward deploy}"
+
+# A forward deploy runs `up` on the migration jobs next, so a job the script
+# could not read or point at the incoming image stops the run whatever the
+# override says. A rollback counts it as unread.
+lost() {
+  if [ "$MODE" = forward ]; then
+    echo "::error::$1 The override does not cover a migration job the deploy cannot move."
+    exit 1
+  fi
+  unread_store "$1"
+}
+
+NOT_COMPARED="so the protections it states were not compared with those of $TARGET. This deploy may drop one, and what it withholds would be shown to everyone."
+
+# The image each migration job runs and the commit it was built from, datasets
+# first. The later rollback checks leave the commits unread (see above).
+job_images=()
+job_commits=()
+for job in "$JOB_DATASETS" "$JOB_PRESENTATION"; do
+  before="$(gcloud run jobs describe "$job" \
+    --region="$REGION" \
+    --project="$PROJECT_ID" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')" || before=""
+  newest=""
+  if [ -z "$before" ]; then
+    lost "Could not read the image '$job' runs."
+  elif [ -z "${SERVING_IMAGE:-}" ]; then
+    newest="$(build_commit "$before")" || newest=""
+    if ! in_clone "$newest"; then
+      newest=""
+      reason="The image ${before##*/} of '$job' names no build commit this clone holds, or could not be read,"
+      if [ "$MODE" = rollback ]; then
+        fail unread "$reason so its check may not know what a later image added, and withdrawn data may be shown again."
+      elif ! { placeholder "$serving" && placeholder "$before"; }; then
+        fail unread "$reason $NOT_COMPARED"
+      fi
+    elif [ "$MODE" = rollback ] && [ -n "$serving_commit" ] && ! ancestor "$serving_commit" "$newest"; then
+      fail unread "The image of '$job' was built from $newest, which does not hold the serving commit $serving_commit, so its check may not know what that image added, and withdrawn data may be shown again. Point '$job' at the serving image and dispatch again."
+    fi
+  fi
+  job_images+=("$before")
+  job_commits+=("$newest")
+done
+
+# Prints the protections commit $1 states.
+protections() {
+  python3 "$here/migration_manifests.py" --honours "$1"
+}
+
+# Fails when TARGET lacks a protection that a deployed image states. An override
+# passes one only when the serving commit was read and lacks it too: a job's
+# image alone then states it, and what it withholds is shown already.
+compare_protections() {
+  local held served="" served_read=false commit stated name seen=""
+  if ! held="$(protections "$TARGET")"; then
+    fail unread "Could not read the protections $TARGET states. This deploy may drop one, and what it withholds would be shown to everyone."
+    return 0
+  fi
+  if [ -n "$serving_commit" ] && served="$(protections "$serving_commit")"; then
+    served_read=true
+  elif ! placeholder "$serving"; then
+    fail unread "What '$SERVICE' serves could not be read, $NOT_COMPARED"
+  fi
+  for commit in "$serving_commit" "${job_commits[@]}"; do
+    [ -n "$commit" ] || continue
+    if ! stated="$(protections "$commit")"; then
+      [ "$commit" = "$serving_commit" ] || fail unread "The commit $commit of a migration job's image could not be read, $NOT_COMPARED"
+      continue
+    fi
+    while read -r name; do
+      if [ -z "$name" ] || grep -qxF "$name" <<<"$held" || grep -qxF "$name" <<<"$seen"; then
+        continue
+      fi
+      seen+="$name"$'\n'
+      if [ "$served_read" = true ] && ! grep -qxF "$name" <<<"$served"; then
+        fail refused "$TARGET does not state the protection '$name', which $commit, the commit of a migration job's image, states. The serving commit $serving_commit does not state it. Either $commit never served, or it served before a rollback. The image that serves now lacks the protection too."
+        continue
+      fi
+      standing+=("The protection '$name', which $TARGET drops,")
+      if [ "$served_read" = true ]; then
+        fail refused "$TARGET does not state the protection '$name', which the serving commit $commit states. It would serve what that protection withholds. Deploy a commit that keeps it. After a rollback to a commit without the protection, only the image of the migration jobs states it, and override_compatibility then passes this refusal."
+      else
+        fail refused "$TARGET does not state the protection '$name', which $commit, the commit of a migration job's image, states. No serving commit was read that lacks it, so the stores may hold what it withholds. Deploy a commit that keeps it."
+      fi
+    done <<<"$stated"
+  done
+}
+if [ "$MODE" = forward ]; then compare_protections; fi
 
 # The manifest comes from one commit, named here and nowhere else: the serving
 # commit on a forward deploy, TARGET on a rollback. A manifest carries no image
-# identity, so the check approves whatever commit it is given.
-if [ "$MODE" = forward ]; then
-  : "${CHECKER:?CHECKER is required on a forward deploy}"
-  other="$serving_commit"
-  [ -n "$other" ] || finish
-else
-  other="$TARGET"
-fi
-
+# identity, so the check approves whatever commit it is given. A forward deploy
+# with no serving commit has nothing to ask the stores.
+if [ "$MODE" = forward ]; then other="$serving_commit"; else other="$TARGET"; fi
+[ -n "$other" ] || finish
 manifests="$(mktemp -d)"
-if ! git cat-file -e "${other}^{commit}" 2>/dev/null; then
-  fail unread "Commit $other is not in this clone, so its migrations cannot be read."
-  finish
-fi
 if ! python3 "$here/migration_manifests.py" "$other" "$manifests"; then
   fail unread "Could not build the migration manifests of $other."
   finish
 fi
 
-# Fails when TARGET lacks a protection commit $1 states. No override passes one
-# that the serving commit states.
-keeps_protections() {
-  local stated held name
-  if ! stated="$(python3 "$here/migration_manifests.py" --honours "$1")" ||
-    ! held="$(python3 "$here/migration_manifests.py" --honours "$TARGET")"; then
-    fail unread "Could not read the protections $1 and $TARGET state. The deploy may drop one, and withdrawn data may be shown again."
-    return 0
-  fi
-  while read -r name; do
-    if [ -n "$name" ] && ! grep -qxF "$name" <<<"$held"; then
-      if [ "$1" = "$serving_commit" ]; then
-        standing+=("The protection '$name', which $TARGET drops,")
-        fail refused "$TARGET does not state the protection '$name', which the serving commit $1 states. It would serve what that protection withholds. Deploy a commit that keeps it. After a rollback to a commit without the protection, only the image of the migration jobs states it, and override_compatibility then passes this refusal."
-      else
-        fail refused "$TARGET does not state the protection '$name', which $1, the commit of a migration job's image, states. The serving commit $serving_commit does not state it. Either $1 never served, or it served before a rollback. The image that serves now lacks the protection too."
-      fi
-    fi
-  done <<<"$stated"
-}
-if [ "$MODE" = forward ]; then keeps_protections "$serving_commit"; fi
-
-# On a forward deploy, each migration job goes back to the image it ran before
+# Then ask both stores. On a forward deploy, each migration job goes back to the image it ran before
 # the check, unless the deploy proceeds, which applies the incoming image's
 # migrations next. The trap also runs when the run is cancelled.
 restore=()
@@ -409,18 +488,6 @@ restore_jobs() {
 trap restore_jobs EXIT
 trap 'exit 130' INT TERM
 
-# A forward deploy runs `up` on these jobs next, so a job the script could not
-# read or point at the incoming image stops the run whatever the override says.
-# A rollback counts it as unread.
-lost() {
-  if [ "$MODE" = forward ]; then
-    echo "::error::$1 The override does not cover a migration job the deploy cannot move."
-    exit 1
-  fi
-  unread_store "$1"
-  return 1
-}
-
 # Reads how the task of execution $1 ended: `succeeded` is 1 when it approved,
 # and `code` is its exit status otherwise.
 read_outcome() {
@@ -444,31 +511,8 @@ for store in datasets presentation; do
   else
     job="$JOB_PRESENTATION" module=dfo_apis.presentation.store.migrate
   fi
-  before="$(gcloud run jobs describe "$job" \
-    --region="$REGION" \
-    --project="$PROJECT_ID" \
-    --format='value(spec.template.spec.template.spec.containers[0].image)')" || before=""
-  if [ -z "$before" ]; then
-    lost "Could not read the image '$job' runs." || continue
-  fi
-  # The later rollback checks make no registry read (see above).
-  if [ -z "${SERVING_IMAGE:-}" ]; then
-    newest="$(build_commit "$before")" || newest=""
-    if ! [[ "$newest" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "${newest}^{commit}" 2>/dev/null; then
-      reason="The image ${before##*/} of '$job' names no build commit this clone holds, or could not be read, so the newest deployed code is unknown."
-      if [ "$MODE" = rollback ]; then
-        unread_store "$reason"
-        continue
-      fi
-      fail unread "$reason The deploy may drop a protection it states, and withdrawn data may be shown again."
-    elif [ "$MODE" = forward ]; then
-      [ "$newest" = "$serving_commit" ] || [ "$newest" = "${compared:-}" ] || keeps_protections "$newest"
-      compared="$newest"
-    elif [ -n "$serving_commit" ] && ! ancestor "$serving_commit" "$newest"; then
-      unread_store "The image of '$job' was built from $newest, which does not hold the serving commit $serving_commit, so it may not know what that image added. Point '$job' at the serving image and dispatch again."
-      continue
-    fi
-  fi
+  before="${job_images[checked - 1]}"
+  [ -n "$before" ] || continue
   if [ "$MODE" = forward ]; then
     checker="$CHECKER"
     restore+=("$job=$before")
