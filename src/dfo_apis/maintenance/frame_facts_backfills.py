@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import traceback
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -69,6 +68,7 @@ from dfo_data_tools.materialise.output.profile import OutputProfile, with_party_
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import failure_text, failure_trace
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from dfo_data_tools.release.serving.service import get_release_service
 
@@ -311,8 +311,8 @@ def run_backfill_frame_summed(
                     severity="ERROR",
                     subject_id=subject_id,
                     content_version=content_version,
-                    error=f"{type(exc).__name__}: {exc}",
-                    traceback=traceback.format_exc(),
+                    error=failure_text(exc),
+                    traceback=failure_trace(exc),
                 )
                 continue
             if outcome is not None:
@@ -338,7 +338,7 @@ def backfill_frame_summed() -> int:
             "datasets_maintenance_failed",
             severity="ERROR",
             task="backfill-frame-summed",
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     # The run reads one code index, the served graph release's.
@@ -506,8 +506,8 @@ def run_backfill_party_kind_coverage(
                     severity="ERROR",
                     subject_id=subject_id,
                     content_version=content_version,
-                    error=f"{type(exc).__name__}: {exc}",
-                    traceback=traceback.format_exc(),
+                    error=failure_text(exc),
+                    traceback=failure_trace(exc),
                 )
                 continue
             if outcome is PartyKindOutcome.COPIES_DIFFER:
@@ -925,8 +925,8 @@ def run_backfill_reporters_combined(
                     severity="ERROR",
                     subject_id=candidate.subject_id,
                     content_version=candidate.content_version,
-                    error=f"{type(exc).__name__}: {exc}",
-                    traceback=traceback.format_exc(),
+                    error=failure_text(exc),
+                    traceback=failure_trace(exc),
                 )
                 continue
             counts[outcome] += 1
@@ -975,7 +975,7 @@ def backfill_reporters_combined(dry_run: bool) -> int:
             "datasets_maintenance_failed",
             severity="ERROR",
             task="backfill-reporters-combined",
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     # The run reads one code index, the served graph release's.

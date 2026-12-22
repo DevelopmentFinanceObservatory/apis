@@ -72,6 +72,7 @@ from dfo_data_tools.assembler.core.ports import (
     WriteSubjectKind,
     WriteTokenInUse,
 )
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 __all__ = [
     "DescribedHead",
@@ -202,7 +203,8 @@ class LivePresentationStore:
             raise
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
-                f"reading component_id {component_id!r} revision {revision!r} failed", exc
+                f"reading component_id {key_digest('component', component_id)} revision {revision!r} failed",
+                exc,
             )
         if failure is not None:
             raise failure
@@ -240,7 +242,8 @@ class LivePresentationStore:
             raise
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
-                f"reading composition membership for component_id {component_id!r} failed", exc
+                f"reading composition membership for component_id {key_digest('component', component_id)} failed",
+                exc,
             )
         if failure is not None:
             raise failure
@@ -261,7 +264,8 @@ class LivePresentationStore:
                 row = tx.fetch_one(sql, (subject_id,))
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
-                f"reading the write token digest for {subject_kind} {subject_id!r} failed", exc
+                f"reading the write token digest for {subject_kind} {key_digest(subject_kind, subject_id)} failed",
+                exc,
             )
         if failure is not None:
             raise failure
@@ -323,7 +327,8 @@ class LivePresentationStore:
             tx = tx_manager.__enter__()
         except Exception as exc:
             entry_failure = PresentationStoreUnavailable.from_driver_failure(
-                f"opening a write transaction for component_id {component_id!r} failed", exc
+                f"opening a write transaction for component_id {key_digest('component', component_id)} failed",
+                exc,
             )
         if entry_failure is not None:
             raise entry_failure
@@ -350,7 +355,7 @@ class LivePresentationStore:
                 tx_manager.__exit__(None, None, None)
             except Exception as exc:
                 commit_failure = PresentationStoreUnavailable.from_driver_failure(
-                    f"committing the write transaction for component_id {component_id!r} failed",
+                    f"committing the write transaction for component_id {key_digest('component', component_id)} failed",
                     exc,
                 )
             if commit_failure is not None:
@@ -389,7 +394,8 @@ class LivePresentationStore:
             raise
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
-                f"opening a write for component_id {component_id!r} failed", exc
+                f"opening a write for component_id {key_digest('component', component_id)} failed",
+                exc,
             )
         if failure is not None:
             raise failure
@@ -743,7 +749,7 @@ class _LiveWriteContext:
         return _wrap_unavailable(
             action_detail=(
                 f"appending revision {record.revision} for component_id "
-                f"{record.component_id!r} failed"
+                f"{key_digest('component', record.component_id)} failed"
             ),
             fn=lambda: self._do_append(record=record, composition_entry=composition_entry),
             passthrough=(EditConflict,),

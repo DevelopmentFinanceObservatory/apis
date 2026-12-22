@@ -14,6 +14,7 @@ from dfo_apis.datasets.versions.storage.reference_store import (
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import ArtifactNotFound, SnapshotRevoked
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from tests.apis.datasets._store_fault_doubles import (
     DriverExplodingFakeDatasetStore,
     SqlstateExplodingFakeDatasetStore,
@@ -243,6 +244,8 @@ def test_a_driver_failure_raises_datasets_store_unavailable_with_no_leaked_conte
     assert exc.__cause__ is None
     assert exc.__context__ is None
     assert distinctive_driver_text not in str(exc)
+    assert _PRINCIPAL not in str(exc)
+    assert key_digest("pin", _PRINCIPAL) in str(exc)
 
 
 def test_record_reference_driver_failure_carrying_a_sqlstate_attaches_it():
