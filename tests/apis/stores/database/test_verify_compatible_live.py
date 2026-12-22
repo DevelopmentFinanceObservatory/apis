@@ -614,7 +614,7 @@ def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
         []
         if lifted
         else [
-            ("dataset_blocks_present", "1027_v2_dataset_block.sql", 1),
+            ("dataset_blocks_present", "1029_v2_dataset_block.sql", 1),
             ("dataset_blocks_in_api_present", _API, 1),
         ]
     )
