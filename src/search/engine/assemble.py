@@ -620,6 +620,7 @@ def build_no_data_part(
     scope: ScopeSources | None = None,
     unit_alternatives: list[UnitAlternative] | None = None,
     denominator: NoDataDenominator | None = None,
+    held: str | None = None,
     restatement: ParsedPart | None = None,
     entity_refs: Sequence[EntityRefs] = (),
     operations: Sequence[Operation] = (),
@@ -662,7 +663,8 @@ def build_no_data_part(
     under (`no_data.scope_sentence`), and an unresolved outcome ignores it.
     ``unit_alternatives`` includes a ``unit_not_resolved`` refusal's capped currencies.
     ``None`` omits it. ``denominator`` includes a ``denominator_not_available`` refusal's
-    denominator asked and found, which its sentence names.
+    denominator asked and found, which its sentence names. ``held`` is the sentence naming
+    what is held in place of the ratio asked (`no_data.other_party_sentence`).
     ``NoData.message`` is the bare no-data sentence with every term the part names.
 
     Sentence plans reuse each near-match's tokens under a gate-specific lead-in. A skills
@@ -766,6 +768,7 @@ def build_no_data_part(
         source_terms=source_terms,
         scope=scope,
         denominator=denominator,
+        held=held,
         departures=departures,
         source_code_refusal=source_code_refusal,
     )
@@ -809,6 +812,7 @@ def build_no_data_part(
                 source_terms=source_terms,
                 scope=scope,
                 denominator=denominator,
+                held=held,
                 source_code_refusal=source_code_refusal,
             ),
             nearest_real=nearest_real,

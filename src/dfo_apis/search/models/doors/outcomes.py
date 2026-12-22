@@ -486,7 +486,9 @@ class NoData(StrictModel):
         description=(
             "one ready request per choice of an entity_ambiguous, source_ambiguous, "
             "source_code_ambiguous, role_not_resolved or unit_not_resolved refusal, in "
-            "query then candidate order. An entity option pins the candidate on every row "
+            "query then candidate order, and the questions the data answers for a "
+            "denominator_not_available refusal of a ratio held only over the other party's "
+            "total: the ratio for each member of that party, then the measure undivided. An entity option pins the candidate on every row "
             "with the ambiguous wording and every entity that resolved to one node; named "
             "groups, sets read as members and other ambiguous wordings stay unpinned, so a "
             "second ambiguity refuses again with the first pick kept. A candidate that is a "

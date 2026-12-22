@@ -43,12 +43,18 @@ from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
 from dfo_apis.search.reading.matches.entity_checks import part_entities
+from dfo_apis.search.reading.matches.quantity import names_ratio, without_ratio
 from dfo_apis.search.reading.words.role_text import (
     parsed_directions_contradicted,
     role_text_for_axis,
 )
 from dfo_apis.search.reading.words.unit_text import unit_text_naming
-from dfo_apis.search.render.parts.no_data import ScopeSources, UnlistedPopulation, untold_place_name
+from dfo_apis.search.render.parts.no_data import (
+    ScopeSources,
+    UnlistedPopulation,
+    other_party_sentence,
+    untold_place_name,
+)
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.retrieval.units.conversion import conversion_unavailable_warning
 from dfo_apis.search.retrieval.units.departures import surviving_facts
@@ -56,6 +62,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import compile_part_sources
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_axis_for_text,
@@ -616,6 +623,67 @@ def _unit_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption |
     return options
 
 
+def _other_party_words(region: RegionResult, part: ParsedPart) -> tuple[list[str], str | None]:
+    """The request's words for each party an `other_party_ratio` refusal names, and its
+    measure without the ratio (`quantity.without_ratio`), `None` where the words cannot be
+    told apart."""
+    places = [region.words_of(e.identity) for e in part.entities or () if not e.excluded]
+    return list(dict.fromkeys(places)), without_ratio(part.variable_text)
+
+
+def _held_sentence(region: RegionResult) -> str | None:
+    """What is held in place of the ratio `region` refused (`other_party_sentence`), `None`
+    where it refused none for its base."""
+    if region.other_party_ratio is None:
+        return None
+    part = region.parsed_form
+    places, measure = ([], None) if part is None else _other_party_words(region, part)
+    return other_party_sentence(region.other_party_ratio, places=places, measure=measure)
+
+
+def _other_party_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
+    """The two questions the data answers where the ratio asked is held only over the other
+    party's total (`RegionResult.other_party_ratio`): the ratio asked member by member of
+    that party, then the measure without its ratio where it is held. Both state the direction
+    the refusal read the named places on."""
+    ratio = region.other_party_ratio
+    if ratio is None:
+        return []
+    named: RoleAxis = "origin" if ratio.base_axis == "destination" else "destination"
+    entities = [
+        entity
+        if entity.excluded or role_axis_for_text(entity.role_text) is not None
+        else entity.model_copy(update={"role_text": role_text_for_axis(named)})
+        for entity in part.entities or ()
+    ]
+    places, measure = _other_party_words(region, part)
+    parties = f" {role_text_for_axis(named)} {join_labels(places)}" if places else ""
+    directed = part.model_copy(update={"entities": entities})
+    by_base = list(dict.fromkeys([*(part.open_roles or ()), ratio.base_axis]))
+    options = [
+        _option(
+            [part.variable_text],
+            f"{part.variable_text}{parties}, for each {axis_noun(ratio.base_axis)}",
+            directed.model_copy(update={"open_roles": by_base}),
+        )
+    ]
+    if ratio.total_held and measure is not None:
+        options.append(
+            _option(
+                [part.variable_text],
+                f"Total {measure}{parties}",
+                directed.model_copy(
+                    update={
+                        "variable_text": measure,
+                        "quantity": None,
+                        "qualifiers": [q for q in part.qualifiers if not names_ratio(q)],
+                    }
+                ),
+            )
+        )
+    return options
+
+
 _OPTION_BUILDERS: dict[
     NoDataReason, Callable[[RegionResult, ParsedPart], list[NoDataOption | None]]
 ] = {
@@ -623,11 +691,12 @@ _OPTION_BUILDERS: dict[
     "source_code_ambiguous": _source_code_options,
     "role_not_resolved": _role_options,
     "unit_not_resolved": _unit_options,
+    "denominator_not_available": _other_party_options,
 }
 
 
 def _options(region: RegionResult, *, asked: Mapping[str, str]) -> list[NoDataOption]:
-    """The ready requests of a refusal that asks for a choice, each a one-part parsed input
+    """The ready requests of a refusal that asks for a choice or names what is held instead, each a one-part parsed input
     built from the region's parsed form. An entity choice reads the region's `_asked_words`
     as `asked`. Empty for every other reason, when the region has no parsed form (its
     inputs exceed the `ParsedPart` bounds), and for an option the parsed door would refuse
@@ -939,6 +1008,7 @@ def _status_part(
         scope=scope,
         unit_alternatives=list(region.unit_alternatives) or None,
         denominator=region.denominator,
+        held=_held_sentence(region),
         restatement=restatement,
         entity_refs=_entity_refs(region, restatement),
         operations=region.operations,

@@ -532,6 +532,18 @@ def test_a_flagged_no_data_part_states_its_elected_reading() -> None:
     assert part["refusal"]["code"] == "qualifier_not_bound"
 
 
+def test_a_part_that_elected_nothing_states_its_refusal() -> None:
+    """A reading flagged as the nearest one, with none elected, is not the part's: the
+    sentence is the refusal's and the part names no dataset."""
+    response = _offline("nd-06")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    del wire["parts"][0]["no_data"]["elected_count"]
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    assert part["sentence"] == wire["parts"][0]["rendered_sentence"]
+    assert "dataset" not in part
+
+
 def test_a_flagged_no_data_part_names_the_measure_its_reading_stands_in_for() -> None:
     """The answer's heading names the asked measure before the elected reading ("No series
     for aid per person is in the form it asks for. The closest series is ..."), as a

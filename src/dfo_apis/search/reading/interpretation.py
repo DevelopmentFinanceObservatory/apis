@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.models.terms.vocab import NoDataReason
     from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 type PinnedPart = Literal["form", "pinned_code"]
 """The pinned part of a question a reading fails: the normalisation form it names, or a
@@ -36,13 +37,16 @@ class Interpretation:
     `reason` is the refusal a part answers with when this reading is the best it has, and
     `pinned_failure` the pinned part that refused it, `None` for any other refusal.
     `pinned_codes` are the codes the question names that the reading cannot bind, set when
-    `pinned_failure` is `pinned_code`.
+    `pinned_failure` is `pinned_code`. `ratio_base` is the flow axis whose party's total a
+    ratio divides by, set when that alone refused it: the question names the party on the
+    other axis, and the reading passes every pinned part.
     """
 
     shape: ShapeDraft
     reason: NoDataReason | None = None
     pinned_failure: PinnedPart | None = None
     pinned_codes: tuple[QualifierMatch, ...] = ()
+    ratio_base: RoleAxis | None = None
 
     @property
     def admissible(self) -> bool:

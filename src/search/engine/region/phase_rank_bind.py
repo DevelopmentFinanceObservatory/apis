@@ -181,6 +181,8 @@ from dfo_apis.search.reading.matches.quantity import (
     normalisation_class,
     posted_quantity_answer,
     read_denominators,
+    shape_denominator_kind,
+    stated_denominator,
     statvar_denominators,
     with_stated_form,
 )
@@ -195,6 +197,7 @@ from dfo_apis.search.reading.words.function_words import (
 )
 from dfo_apis.search.reading.words.role_text import names_flow_parties
 from dfo_apis.search.reading.words.time_bind import parse_time_text
+from dfo_apis.search.render.parts.no_data import OtherPartyRatio
 from dfo_apis.search.render.phrases.labels import humanize_ref
 from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
@@ -288,6 +291,7 @@ from search.engine.region.place_roles import (
     held_party_words,
     names_a_place,
     on_undirected_axis,
+    other_party_base,
     part_states,
     parties_of_kind,
     placed_roles,
@@ -1569,10 +1573,13 @@ async def _prune_and_rank(
     )
     judged = judge_measure_and_roles(state, floored)
     admissible = [i.shape for i in judged if i.admissible]
+    # The pinned parts judge a ratio refused for the party it divides by too, since the
+    # part refuses on it only where it is the measure asked for (`_other_party_refusal`).
+    judgeable = [i.shape for i in judged if i.admissible or i.ratio_base is not None]
     # The kinds of the denominators the shapes divide by class each one's form, and the
     # quantity read lists them by name to read the form and base the phrase states.
     with timed_step(state, "shape_denominators"):
-        await _read_denominators(state, admissible)
+        await _read_denominators(state, judgeable)
     state.code_pinned = _pins_on_code(state, admissible)
     with timed_step(state, "shape_quantity"):
         if admissible:
@@ -1583,17 +1590,16 @@ async def _prune_and_rank(
     pinned_part_read = _match_query_qualifiers(
         sources,
         qualifiers=state.qualifiers,
-        vocabularies=(shape_vocabulary(i.shape) for i in judged if i.admissible),
+        vocabularies=(shape_vocabulary(shape) for shape in judgeable),
     )
     state.pinned_part_matches = pinned_part_read.matches
     state.declared_names = tuple(declared_measures_named(state.variable))
     state.named_measures = _named_measure_nouns(state, state.declared_names)
-    admissible = [i.shape for i in judged if i.admissible]
-    own = own_member_verdicts(admissible, state.named_measures, state.denominator_reads)
+    own = own_member_verdicts(judgeable, state.named_measures, state.denominator_reads)
     await read_held_families(
         [
             shape
-            for shape in admissible
+            for shape in judgeable
             if shape.held_family is not None and "contradicts" in own.get(shape.shape_id, ())
         ]
     )
@@ -1601,7 +1607,7 @@ async def _prune_and_rank(
         shape.shape_id: rule_four_verdicts(
             shape, state.named_measures, state.denominator_reads, own.get(shape.shape_id)
         )
-        for shape in admissible
+        for shape in judgeable
     }
     judged = judge_pinned_parts(
         state,
@@ -1661,6 +1667,22 @@ async def _prune_and_rank(
     # rules below, the house policies and the measure basis read the part as its directed
     # twin.
     state.undirected = await read_part_index(settle_undirected_axis, state, eligible_shapes)
+    # A ratio that divides by the party on the other axis answers another question, as it
+    # does for a place named with a direction (`place_roles.lacks_query_axis`).
+    if state.undirected is not None:
+        bases = {id(shape): other_party_base(state, shape) for shape in eligible_shapes}
+        judged = [
+            replace(i, reason="role_incompatible", ratio_base=base)
+            if (base := bases.get(id(i.shape))) is not None
+            else i
+            for i in judged
+        ]
+        state.interpretations = InterpretationSet(interpretations=tuple(judged))
+        eligible_shapes = [shape for shape in eligible_shapes if bases[id(shape)] is None]
+        if not eligible_shapes:
+            return await _refuse_without_a_menu(
+                state, _refused_on_pinned(judged, excluding), pinned_part_read
+            )
     # A reading that could place that place only beside a place named with a direction
     # leaves, so the binder cannot elect one that merges the two (`on_undirected_axis`).
     eligible_shapes = on_undirected_axis(state, eligible_shapes)
@@ -1880,7 +1902,11 @@ async def _refuse_without_a_menu(
     """End the phase of a part that does not offer any reading and has refused some. With a
     not-electable list the menu is empty and bind runs, so the model can name the nearest
     refused reading (`_refused_menu`). With none the part refuses here
-    (`_refusal_before_bind`)."""
+    (`_refusal_before_bind`). A part whose measure is held only for the party on the other
+    flow axis refuses here on that (`_other_party_refusal`), whatever else it refused."""
+    if (refusal := _other_party_refusal(state)) is not None:
+        await _record_shape_step(state)
+        return refusal
     if refused:
         return await _refused_menu(state, refused, pinned_part_read)
     await _record_shape_step(state)
@@ -1899,6 +1925,80 @@ async def _refused_menu(
     await _send_frame(state, ())
     state.interpretations = replace(state.interpretations, refused_on_pinned=tuple(refused))
     await _record_shape_step(state)
+
+
+def _other_party_refusal(
+    state: ResolveState,
+    *,
+    nearest: Interpretation | None = None,
+    llm_usage: dict | None = None,
+) -> RegionResult | None:
+    """The ``denominator_not_available`` refusal of a part that asks for a ratio over one
+    party's total where the readings held divide by the total of the party on the other flow
+    axis (`Interpretation.ratio_base`): "ODA per capita from Sweden", which DAC2a holds per
+    person in the recipient country. It names what is held (`OtherPartyRatio`) and flags no
+    series, since none was elected.
+
+    `None` where no such ratio was refused, or where none is of the measure asked for
+    (`_asked_ratio`), `nearest` the reading the bind model named as nearest to it."""
+    judged = state.interpretations.interpretations
+    ratio = next(
+        (
+            i
+            for i in sorted(judged, key=lambda i: _rank_key(i.shape))
+            if i.ratio_base is not None and _asked_ratio(state, i.shape, nearest)
+        ),
+        None,
+    )
+    if ratio is None or ratio.ratio_base is None:
+        return None
+    shape = ratio.shape
+    named: RoleAxis = "origin" if ratio.ratio_base == "destination" else "destination"
+    base = stated_denominator(shape)
+    read = state.denominator_reads.get(base) if base is not None else None
+    return replace(
+        state.no_data("denominator_not_available", llm_usage=llm_usage),
+        other_party_ratio=OtherPartyRatio(
+            base_axis=ratio.ratio_base,
+            per=shape_denominator_kind(shape) or (read.kind if read is not None else "unknown"),
+            base_label=read.name if read is not None else None,
+            total_held=any(
+                i.pinned_failure == "form"
+                and i.shape.meas_denom_dcid is None
+                and _same_quantity(i.shape, shape)
+                and named in role_names_by_axis(i.shape)
+                for i in judged
+            ),
+        ),
+    )
+
+
+def _asked_ratio(state: ResolveState, ratio: ShapeDraft, nearest: Interpretation | None) -> bool:
+    """Whether `ratio` is of the measure the question names. The question names a code of
+    its slots, or the bind model named a reading of the same quantity as `nearest`; and no
+    other judged reading of that quantity reads a code phrase `ratio` leaves unread, as a CRS
+    flow reads "health" in "health ODA per capita" and DAC2a's ratio does not."""
+    measure_axes = frozenset(axis.axis for axis in get_measure_index().axes)
+
+    def codes_read(shape: ShapeDraft) -> frozenset[str]:
+        slots = shape_vocabulary(shape) - measure_axes
+        matches = for_shape(state.pinned_part_matches, shape)
+        return frozenset(match.phrase for match in matches if match.code_system in slots)
+
+    read = codes_read(ratio)
+    if not read and (nearest is None or not _same_quantity(nearest.shape, ratio)):
+        return False
+    return all(
+        phrases_within(codes_read(i.shape), read)
+        for i in state.interpretations.interpretations
+        if _same_quantity(i.shape, ratio)
+    )
+
+
+def _same_quantity(one: ShapeDraft, other: ShapeDraft) -> bool:
+    """Whether two shapes share a population type and a measured property, whatever they
+    divide by: an ODA amount and ODA per person."""
+    return (one.pop_type_dcid, one.meas_prop_dcid) == (other.pop_type_dcid, other.meas_prop_dcid)
 
 
 def _refusal_before_bind(state: ResolveState, *, llm_usage: dict | None = None) -> RegionResult:
@@ -6653,6 +6753,10 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         if bind_result.ask
         else None
     )
+    if bind_result.ask and (
+        held := _other_party_refusal(state, nearest=nearest, llm_usage=_var_usage)
+    ):
+        return held
     if nearest is not None:
         _stand_in_declined(state, nearest)
     elif not state.capped_shapes:

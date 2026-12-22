@@ -71,6 +71,19 @@ class ScopeSources:
     labels: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class OtherPartyRatio:
+    """What is held for a ratio asked over one party's total where every reading divides by
+    the total of the party on the other flow axis, `base_axis`: `per` is the kind of that
+    total (`quantity.DenominatorKind`), `base_label` its name where it is a named measure, and `total_held` whether the
+    measure is also held undivided for the party the question names."""
+
+    base_axis: RoleAxis
+    per: str
+    base_label: str | None
+    total_held: bool
+
+
 # Term-free wording by NoDataReason. Unknown codes use GENERIC_NO_DATA.
 # no_data_phrase adds query terms for supported reasons.
 NO_DATA_PHRASES: dict[str, str] = {
@@ -732,11 +745,13 @@ def no_data_message(
     source_terms: list[str] | None = None,
     scope: ScopeSources | None = None,
     denominator: NoDataDenominator | None = None,
+    held: str | None = None,
     source_code_refusal: SourceCodeRefusal | None = None,
 ) -> str:
     """The bare no-data sentence: `no_data_phrase` with every term given, plus the guidance
     a bare no_observations sentence adds, the denominators a denominator_not_available
-    refusal compared (`denominator_sentence`), the side a role_incompatible refusal's
+    refusal compared (`denominator_sentence`), what is ``held`` in place of the ratio asked
+    (`other_party_sentence`), the side a role_incompatible refusal's
     terms cannot be (`misdirected_sentence`), and the sources a scoped part was read
     under (`scope_sentence`), as `no_data_sentence_plan` renders it when it names no near
     match."""
@@ -758,6 +773,8 @@ def no_data_message(
     text = _bare_no_data_text(phrase, reason)
     if denominator is not None:
         text += denominator_sentence(denominator)
+    if held:
+        text += f" {held}"
     if misdirected := misdirected_sentence(reason, entity_terms, role_axis):
         text += f" {misdirected}"
     closing = scope_sentence(reason, scope, qualifier_terms)
@@ -798,6 +815,28 @@ def misdirected_sentence(
         f"{joined} {'names' if one else 'name'} {population}, so {'it' if one else 'they'} "
         f"cannot be the {refused} side of this flow."
     )
+
+
+def other_party_sentence(
+    ratio: OtherPartyRatio, *, places: Sequence[str], measure: str | None
+) -> str:
+    """What is held in place of a ratio over the total of `places`, the party the question
+    names: 'The data held is per person in the recipient country, not per person in Sweden.
+    Each provider's total "ODA" is held too.' `measure` is the question's measure without its
+    ratio, and the total goes unsaid where it is `None` or not held."""
+    other: RoleAxis = "origin" if ratio.base_axis == "destination" else "destination"
+    holder, named = f"the {axis_noun(ratio.base_axis)} country", join_labels(list(places))
+    asked = named or f"the {axis_noun(other)} country"
+    if ratio.per == "person":
+        said = f"The data held is per person in {holder}, not per person in {asked}."
+    elif ratio.per == "area":
+        said = f"The data held is per unit of land area in {holder}, not in {asked}."
+    else:
+        base = lower_first_word(ratio.base_label) if ratio.base_label else "total"
+        said = f"The data held is a share of the {base} of {holder}, not of {asked}."
+    if ratio.total_held and measure:
+        said += f' Each {axis_noun(other)}\'s total "{measure}" is held too.'
+    return said
 
 
 def denominator_sentence(denominator: NoDataDenominator) -> str:
@@ -1020,6 +1059,7 @@ def no_data_sentence_plan(
     source_terms: list[str] | None = None,
     scope: ScopeSources | None = None,
     denominator: NoDataDenominator | None = None,
+    held: str | None = None,
     departures: Sequence[Departure] = (),
     source_code_refusal: SourceCodeRefusal | None = None,
 ) -> list[SentenceToken]:
@@ -1047,7 +1087,8 @@ def no_data_sentence_plan(
       reading and takes the same claim form, unless the reason quotes the
       variable (`composed_variable_outcome`), whose phrase the envelope reframes.
       Other flagged matches and a ``nearest_real`` entry say that data exists for the reading.
-    - With no match, return the bare phrase. The bare entity_ambiguous phrase
+    - With no match, return the bare phrase, then what is ``held`` in place of the ratio
+      asked (`other_party_sentence`). The bare entity_ambiguous phrase
       marks each ambiguous wording as a slot token, so a client can hang the
       candidate menu on it.
 
@@ -1107,6 +1148,7 @@ def no_data_sentence_plan(
             source_code_refusal=source_code_refusal,
         )
     for closing in (
+        held,
         misdirected_sentence(reason, entity_terms, role_axis),
         scope_sentence(reason, scope, qualifier_terms),
     ):
