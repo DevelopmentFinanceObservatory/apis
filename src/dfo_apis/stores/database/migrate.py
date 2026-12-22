@@ -509,6 +509,19 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "SELECT count(*) FROM datasets.version_revocation",
             created_by="0006_version_revocation.sql",
         ),
+        # A stored card revision holds its numbers too, and the card's own v1 read serves them.
+        StateCheck(
+            "component_card_withdrawals_present",
+            "withdrawn_versions_in_components",
+            "SELECT count(*) FROM datasets.withdrawal",
+            created_by="1002_v2_versions.sql",
+        ),
+        StateCheck(
+            "component_card_revocations_present",
+            "withdrawn_versions_in_components",
+            "SELECT count(*) FROM datasets.version_revocation",
+            created_by="0006_version_revocation.sql",
+        ),
     ),
     _PRESENTATION_TABLE: (
         # An image without v2 answer shares reads one as a v1 search share. A live one does not

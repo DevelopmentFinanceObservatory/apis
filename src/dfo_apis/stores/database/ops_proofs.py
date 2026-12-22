@@ -143,6 +143,69 @@ def trace_frames(
     return computed & frames, (reading(unread) - computed) & frames
 
 
+def recipe_roots_of(tx: Transaction, frame: tuple[str, str]) -> set[tuple[str, str]]:
+    """Every version the analysis `frame`, an `ops_` id with its `ocv_`, was computed from, and
+    those its analysis roots were, at any depth. A frame's versions are the roots of its recipe
+    and the inputs its version record lists (`input_content_versions`), which a frame stored
+    without a recipe has too. The record names an input by its version alone, so an input gives
+    a pair for each dataset recorded at that version, or one with an empty dataset for none.
+    `frames_without_inputs` says which frames neither covers."""
+    rows = tx.fetch_all(
+        """
+        WITH RECURSIVE root(dataset, version) AS (
+            SELECT %s::text, %s::text
+            UNION
+            SELECT read.dataset, read.version
+            FROM root CROSS JOIN LATERAL (
+                SELECT named -> 'dataset' ->> 'spec_id',
+                    named -> 'dataset' ->> 'content_version'
+                FROM datasets.frame_recipe r, jsonb_path_query(r.recipe, '$.roots[*]') AS named
+                WHERE r.subject_id = root.dataset AND r.content_version = root.version
+                UNION ALL
+                SELECT coalesce(held.subject_id, ''), input.version
+                FROM datasets.version_record v
+                CROSS JOIN LATERAL
+                    jsonb_array_elements_text(v.input_content_versions) AS input(version)
+                LEFT JOIN datasets.version_record held ON held.content_version = input.version
+                WHERE v.subject_id = root.dataset AND v.content_version = root.version
+            ) AS read(dataset, version)
+        )
+        SELECT dataset, version FROM root WHERE dataset IS NOT NULL AND version IS NOT NULL
+        """,
+        frame,
+    )
+    return {(cast(str, row["dataset"]), cast(str, row["version"])) for row in rows} - {frame}
+
+
+def frames_without_inputs(tx: Transaction, frames: Set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """The analysis `frames` whose inputs the store cannot name in full: the version record is
+    missing or lists none, and no stored recipe names the version of each of its roots."""
+    if not frames:
+        return set()
+    datasets, versions = zip(*sorted(frames), strict=True)
+    rows = tx.fetch_all(
+        """
+        SELECT dataset, version FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version)
+        WHERE NOT EXISTS (
+            SELECT 1 FROM datasets.version_record v
+            WHERE v.subject_id = frame.dataset AND v.content_version = frame.version
+            AND jsonb_array_length(v.input_content_versions) > 0
+        ) AND NOT EXISTS (
+            SELECT 1 FROM datasets.frame_recipe r
+            WHERE r.subject_id = frame.dataset AND r.content_version = frame.version
+            AND jsonb_path_exists(r.recipe, '$.roots[*]')
+            AND NOT EXISTS (
+                SELECT 1 FROM jsonb_path_query(r.recipe, '$.roots[*]') AS named
+                WHERE named -> 'dataset' ->> 'spec_id' IS NULL
+                OR named -> 'dataset' ->> 'content_version' IS NULL
+            )
+        )
+        """,
+        (list(datasets), list(versions)),
+    )
+    return {(cast(str, row["dataset"]), cast(str, row["version"])) for row in rows}
+
+
 def insert_proven_mapping(
     tx: Transaction, *, old_id: str, new_id: str, proven: Collection[str]
 ) -> bool:
@@ -196,8 +259,10 @@ def insert_proven_mapping(
 __all__ = [
     "OpsProof",
     "StoredRecipe",
+    "frames_without_inputs",
     "get_proof",
     "insert_proof",
     "insert_proven_mapping",
+    "recipe_roots_of",
     "recipes_of",
 ]
