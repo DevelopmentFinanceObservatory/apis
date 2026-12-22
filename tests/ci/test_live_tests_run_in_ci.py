@@ -349,9 +349,7 @@ def test_ci_alone_starts_every_workflow_that_runs_live_tests():
     jobs = yaml.safe_load((_ROOT / ".github" / "workflows" / "ci.yml").read_text())["jobs"]
     called = {Path(job["uses"]).name for job in jobs.values() if "uses" in job}
     assert running and running <= called
-    assert {name: list(_events(name)) for name in running} == dict.fromkeys(
-        running, ["workflow_call"]
-    )
+    assert [name for name in running if list(_events(name)) != ["workflow_call"]] == []
 
 
 def test_no_path_filter_holds_ci_back():
