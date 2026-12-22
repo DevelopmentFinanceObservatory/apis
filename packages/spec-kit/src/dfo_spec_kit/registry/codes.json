@@ -690,6 +690,21 @@
       "lifecycle": "active"
     },
     {
+      "code": "chart_call_conflict",
+      "classification": "refusal",
+      "definition": "The chart service already holds a different chart for the same call, so this one was not stored. The caller changes the title or what the chart draws, and repeats the call.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "chart_compare_ambiguous",
       "classification": "refusal",
       "definition": "Several dimensions of the frame hold more than one value and the call names none to draw as the series, so the server does not choose one. The refusal's fix carries compare, those dimensions. The caller names one as compare, narrows the others and retries.",
@@ -737,7 +752,22 @@
     {
       "code": "chart_over_limit",
       "classification": "refusal",
-      "definition": "The chart would draw more series, or more periods of each series, than a chart holds. The refusal's fix carries limit, the limit's name, count, what the chart would draw, and cap, the most it holds. The caller narrows the values or the window and retries.",
+      "definition": "The chart would draw more series, more periods of each series, or more rows of a table than a chart holds. The refusal's fix carries limit, the limit's name, count, what the chart would draw, and cap, the most it holds. The caller narrows the values or the window and retries.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "chart_too_large",
+      "classification": "refusal",
+      "definition": "The chart a call describes is too large to store, so nothing was stored. The caller shortens the title or narrows what the chart draws, and repeats the call.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -1482,10 +1512,6 @@
       "introduced_in": "v2",
       "mappings": [
         {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
-        },
-        {
           "endpoint": "v2",
           "operations": [
             "GET /v2/datasets/{id}",
@@ -1716,6 +1742,21 @@
           "channel": "problem_details",
           "http_status": 422
         },
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "definition_unreadable",
+      "classification": "refusal",
+      "definition": "The data definition a call names cannot be read as stated, so the call has no data to work on. The caller searches again and passes a spec_id the new search returns.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
@@ -2185,10 +2226,6 @@
           ],
           "channel": "problem_details",
           "http_status": 409
-        },
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
         },
         {
           "endpoint": "v2",
@@ -2753,10 +2790,6 @@
           "http_status": 422
         },
         {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
-        },
-        {
           "endpoint": "v2",
           "operations": [
             "POST /v2/datasets",
@@ -3234,7 +3267,7 @@
     {
       "code": "frame_holds_one_span",
       "classification": "refusal",
-      "definition": "Every row of the frame covers one period, so the recipe has nothing to draw over time, or the window does not hold the whole of that period. The refusal's fix carries argument, the argument at fault, span, the period, and recipes, the recipes that draw it, where the recipe is at fault. The caller sets one of those recipes, or leaves the window out, and retries.",
+      "definition": "Every row of the frame covers one period, so the recipe cannot draw it, or the window does not hold the whole of that period. The refusal's fix carries argument, the argument at fault, span, the period, and recipes, the recipes that draw it, where the recipe is at fault. The caller sets one of those recipes, or leaves the window out, and retries.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -3492,10 +3525,6 @@
       "owner": "platform",
       "introduced_in": "v2",
       "mappings": [
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
-        },
         {
           "endpoint": "v2",
           "operations": [
@@ -4024,10 +4053,6 @@
       "introduced_in": "v2",
       "mappings": [
         {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
-        },
-        {
           "endpoint": "v2",
           "operations": [
             "DELETE /v2/components/{id}",
@@ -4385,10 +4410,6 @@
           ],
           "channel": "problem_details",
           "http_status": 500
-        },
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"
@@ -4451,10 +4472,6 @@
             "v1",
             "v2"
           ]
-        },
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"
@@ -6002,10 +6019,6 @@
           "http_status": 413
         },
         {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
-        },
-        {
           "endpoint": "v2",
           "operations": [
             "PATCH /v2/components/{id}",
@@ -6315,10 +6328,6 @@
       "owner": "platform",
       "introduced_in": "v2",
       "mappings": [
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
-        },
         {
           "endpoint": "v2",
           "operations": [
@@ -7649,7 +7658,7 @@
     {
       "code": "resolved_revision_unavailable",
       "classification": "refusal",
-      "definition": "The write of a chart returned no drawing, so the chart was withheld. The refusal's fix carries component_id where the chart was stored. The caller describes that component to read its values.",
+      "definition": "The write of a chart returned no drawing, so the chart was withheld. The refusal's fix carries component_id where the reply named the chart, and the caller describes that component to read its values. Without one, the chart may still be stored.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -8099,7 +8108,7 @@
     {
       "code": "role_unresolved",
       "classification": "refusal",
-      "definition": "A step or a chart names a column by a word that is neither a column of the frame nor a role word for one it can use. The refusal's fix carries columns, the columns it can name. The caller names one of them and retries.",
+      "definition": "A step or a chart names a column by a word that is neither a column the call can use nor a role word for one. The refusal's fix carries columns, the columns it can use, which is empty where the frame has none. The caller names one of them and retries.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -8215,7 +8224,7 @@
     {
       "code": "rolling_replay_pending",
       "classification": "refusal",
-      "definition": "The chart's period follows the latest data, and the latest period of its series has not been worked out yet. The identical call can succeed after the wait the refusal names.",
+      "definition": "The server has not yet worked out the latest period of the chart's series, or whether the chart's period follows the latest data, so nothing was drawn. The identical call can succeed after the wait the refusal names.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -8341,10 +8350,6 @@
           ],
           "channel": "problem_details",
           "http_status": 400
-        },
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"
@@ -8395,7 +8400,7 @@
     {
       "code": "select_invalid",
       "classification": "refusal",
-      "definition": "No row of the frame holds every value the chart selects together. The refusal's fix carries dimensions, the frame's dimensions. The caller selects values that a row of the frame holds together and retries.",
+      "definition": "The values the chart selects do not pick out what it draws. Either no row of the frame holds them all together, and the refusal's fix carries dimensions, the frame's dimensions, or a headline names a value of one dimension while another dimension still holds several, and the fix is empty. In the first case the caller selects values that a row of the frame holds together. In the second it filters the other dimension to one value and passes the frame that returns.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -9103,7 +9108,7 @@
     {
       "code": "show_over_cap",
       "classification": "refusal",
-      "definition": "The chart would draw more values of its compared dimension than its recipe draws, and the server cannot cut them to the largest. The refusal's fix carries cap, the most it draws. The caller names at most that many in show and retries.",
+      "definition": "The chart would draw more values of its compared dimension than its recipe draws. The refusal's fix carries cap, the most it draws. The caller names at most that many in show and retries. Where the message offers it, the caller can leave show out instead, and the chart draws the largest.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -10363,7 +10368,7 @@
     {
       "code": "steps_not_run",
       "classification": "refusal",
-      "definition": "The call's deadline cut a plan of steps before every step ran, and no step refused. The refusal's fix carries resend, the steps to send again, and the refusal's completed carries the frame of each step that finished. The caller sends the remaining steps again, fewer to a call.",
+      "definition": "The call's deadline cut a plan of steps before every step finished, and no step refused. A cut step may have been running. The refusal's fix carries resend, the steps to send again, and the refusal's completed carries what each finished step made. The caller sends the steps resend names and no other, with each finished step's frame in place of its id, and over several calls where fix carries steps as fewer. An empty resend means that no step is sent again.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -10383,10 +10388,6 @@
       "owner": "platform",
       "introduced_in": "v2",
       "mappings": [
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
-        },
         {
           "endpoint": "v2",
           "operations": [
@@ -10892,10 +10893,6 @@
       "introduced_in": "v2",
       "mappings": [
         {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
-        },
-        {
           "endpoint": "v2",
           "operations": [
             "DELETE /v2/components/{id}",
@@ -11056,10 +11053,6 @@
       "introduced_in": "v2",
       "mappings": [
         {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
-        },
-        {
           "endpoint": "v2",
           "operations": [
             "PATCH /v2/components/{id}",
@@ -11195,10 +11188,6 @@
           ],
           "channel": "problem_details",
           "http_status": 422
-        },
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"
@@ -11581,10 +11570,6 @@
           ],
           "channel": "problem_details",
           "http_status": 403
-        },
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"
@@ -11625,10 +11610,6 @@
       "owner": "platform",
       "introduced_in": "v2",
       "mappings": [
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
-        },
         {
           "endpoint": "v2",
           "operations": [
@@ -11741,7 +11722,7 @@
     {
       "code": "window_invalid",
       "classification": "refusal",
-      "definition": "A chart's window counts an end back from the latest period by an offset that is not a whole number. The refusal's fix carries argument and offset, the value as sent. The caller sends a whole number of years, or names the year, and retries.",
+      "definition": "A chart's window counts an end back from the latest period by an offset that is not an integer. The refusal's fix carries argument and offset, the value as sent. The caller sends an integer number of years, or names the year, and retries.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -11817,10 +11798,6 @@
           ],
           "channel": "problem_details",
           "http_status": 403
-        },
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"

@@ -70,7 +70,7 @@
           "minLength": 1
         },
         "mappings": {
-          "description": "Every endpoint/door/channel combination this code can appear on. The website proxy's surface is in proxy-codes.json; see schemas/registry/README.md.",
+          "description": "Every endpoint/door/channel combination this code can appear on. A platform code an MCP server relays maps to mcp.tools only where its definition holds for a caller of a tool. The website proxy's surface is in proxy-codes.json; see schemas/registry/README.md.",
           "type": "array",
           "minItems": 1,
           "items": {
