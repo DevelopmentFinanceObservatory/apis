@@ -3,7 +3,6 @@ module prints no value an exception quotes."""
 
 import ast
 import importlib
-import json
 import logging
 import re
 import threading
@@ -147,13 +146,20 @@ class _JobSettings(BaseSettings):
 
 def _nested() -> None:
     try:
-        json.loads(f'{{"a": {_MARKER}}}')
+        int(_MARKER)
     except ValueError as exc:
-        raise RuntimeError(f"cannot read {_MARKER}") from exc
+        raise RuntimeError(f"cannot read: {exc}") from exc
+
+
+def _unchained() -> None:
+    try:
+        int(_MARKER)
+    except ValueError as exc:
+        raise RuntimeError(f"cannot read: {exc}") from None
 
 
 def _grouped() -> None:
-    raise ExceptionGroup(_MARKER, [ValueError(_MARKER), KeyError(_MARKER)])
+    raise ExceptionGroup("two reads failed", [ValueError(_MARKER), KeyError(_MARKER)])
 
 
 @pytest.mark.parametrize(
@@ -162,11 +168,11 @@ def _grouped() -> None:
         (lambda: int(_MARKER), "ValueError"),
         (lambda: {}[_MARKER], "KeyError"),
         (lambda: _Row.model_validate({"count": _MARKER}), "_Row int_parsing"),
-        (lambda: _Row.model_validate({"count": 1}).__getattr__(_MARKER), "AttributeError"),
-        (_nested, "JSONDecodeError"),
+        (_nested, "ValueError"),
+        (_unchained, "RuntimeError"),
         (_grouped, "KeyError"),
     ],
-    ids=["conversion", "key", "validation", "attribute", "cause", "group"],
+    ids=["conversion", "key", "validation", "cause", "unchained", "group"],
 )
 @pytest.mark.parametrize("how", ["raised", "logged", "argument", "thread"])
 def test_a_value_an_exception_quotes_reaches_no_output(
@@ -209,12 +215,17 @@ def test_a_settings_error_names_the_setting_and_not_its_value(monkeypatch: pytes
     assert _MARKER not in text
 
 
-def test_only_a_class_that_marks_itself_prints_its_message():
-    class Unmarked(JobRefusal):
-        pass
-
-    assert failure_text(JobRefusal("--flag is unknown")) == "JobRefusal: --flag is unknown"
-    assert failure_text(Unmarked(_MARKER)) == "Unmarked"
+@pytest.mark.parametrize(
+    ("exc", "stated"),
+    [
+        (JobRefusal("--flag is unknown"), "JobRefusal: --flag is unknown"),
+        (OSError(28, "No space left on device"), "OSError: [Errno 28] No space left on device"),
+        (RuntimeError("the lease was lost"), "RuntimeError: the lease was lost"),
+    ],
+    ids=["refusal", "system", "ordinary"],
+)
+def test_an_ordinary_error_keeps_its_message(exc: Exception, stated: str):
+    assert failure_text(exc) == stated
 
 
 def test_an_exit_status_passes_through():

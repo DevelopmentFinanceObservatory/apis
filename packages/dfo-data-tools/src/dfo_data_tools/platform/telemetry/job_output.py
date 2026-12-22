@@ -4,12 +4,12 @@ A pydantic error quotes its input, and a `KeyError`, a JSON error or a failed co
 the value it read. A traceback ends with the same text. A Postgres error arrives with its names
 alone, since `dfo_apis.stores.database.connection` drops its text as the driver reads it.
 
-So a job states an error only through this module, which builds its text from an allowed list:
-the exception's type, the SQLSTATE, the schema, table, column and constraint names, the job's
-step, and the file, line and function names of the frames. The message is printed for two kinds
-of error alone. An exception class whose own body sets `message_quotes_no_row = True` states that
-its messages are built from ids, counts, settings names and fixed text. A settings model's
-validation error names the settings and the rule each broke.
+So a job states an error only through this module: the exception's type, its message, the names
+of a Postgres error, the job's step, and the file, line and function names of the frames. The
+message is left out where it can quote a value: a `ValueError` or a `LookupError` that Python or
+a library raised, and any error whose message holds the text of such an error it was raised
+from. A validation error is given by the kind of each failure, and a settings model's names the
+settings too.
 
 `job_entry` decorates the `main` of every job. While `main` runs, each log line's exceptions are
 printed the same way, an exception that leaves `main` or a thread prints one `job_failed` line,
@@ -18,7 +18,7 @@ entry points in the code and fails when one goes without it, or when a job's mod
 exception another way.
 
 A job names the failing row only by an id that is neither personal nor a link: a dataset or a
-version id. For any other key, a share, a component or a conversation, it prints `key_digest`,
+version id. For a share or a conversation, whose id opens it, it prints `key_digest`,
 and an operator with database access finds the row with
 `encode(sha256(convert_to(KEY_COLUMN, 'UTF8')), 'hex') LIKE 'DIGEST%'`. A migration has no key to
 print: the line names the constraint, and the rows it refuses are those of the named table that
@@ -41,35 +41,33 @@ from typing import Any, cast
 from pydantic import ValidationError
 from pydantic_settings import BaseSettings
 
-from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
-
 # pg8000's keys of the names in a Postgres error. `M`, `D`, `W`, `q` and `p` can quote a row.
 _NAME_KEYS = {"schema": "s", "table": "t", "column": "c", "constraint": "n"}
 _STEP = "__job_step__"
-_MARK = "message_quotes_no_row"
+# The packages whose own `ValueError` and `LookupError` classes write their messages for a reader.
+_OURS = ("dfo_apis.", "dfo_data_tools.")
 _MOST_CAUSES = 32
 
 
 class JobRefusal(ValueError):
-    """A job refuses its arguments, settings or inputs. The message is printed, so it names
-    options, objects, ids and counts, and never a value read from a row."""
-
-    message_quotes_no_row = True
+    """A job refuses its arguments, settings or inputs. Its message is printed, as a bare
+    `ValueError`'s is not, so it names options, objects, ids and counts."""
 
 
 def failure_fields(exc: BaseException) -> dict[str, str]:
     """The names a Postgres error states: `sqlstate`, `schema`, `table`, `column` and
     `constraint`, each present when the server sent it. Empty for any other exception."""
-    sqlstate = extract_sqlstate(exc)
-    if sqlstate is None:
+    if not exc.args or not isinstance(exc.args[0], dict):
         return {}
     sent = cast(Mapping[str, str], exc.args[0])
+    if "C" not in sent:
+        return {}
     names = {name: sent[key] for name, key in _NAME_KEYS.items() if key in sent}
-    return {"sqlstate": sqlstate, **names}
+    return {"sqlstate": sent["C"], **names}
 
 
 def failure_text(exc: BaseException) -> str:
-    """`exc` and what caused it, in one line, from the allowed list. pg8000 raises each Postgres
+    """`exc` and what caused it, in one line. pg8000 raises each Postgres
     error from another that states the same names, which are printed once."""
     texts: list[str] = []
     stated: dict[str, str] = {}
@@ -97,8 +95,8 @@ def failure_trace(exc: BaseException) -> str:
 
 
 def key_digest(key: str) -> str:
-    """The start of `key`'s SHA-256: a name for a row whose key opens it, as a share's or a
-    component's id does."""
+    """The start of `key`'s SHA-256: a name for a row whose key opens it, as a share's id
+    does."""
     return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
@@ -138,10 +136,27 @@ def _one_failure(exc: BaseException) -> str:
         return f"{text} {' '.join(f'{name}={value}' for name, value in fields.items())}"
     if isinstance(exc, ValidationError):
         return f"{text}: {_validation_reasons(exc)}"
-    # The class's own body, so a subclass with other messages is not covered by its parent.
-    if type(exc).__dict__.get(_MARK) is True:
-        return f"{text}: {exc}"
-    return text
+    message = str(exc)
+    if not message or any(
+        _quotes_its_input(link) and str(link) in message for link in _raised_from(exc)
+    ):
+        return text
+    return f"{text}: {message}"
+
+
+def _quotes_its_input(exc: BaseException) -> bool:
+    return isinstance(exc, (ValueError, LookupError)) and not type(exc).__module__.startswith(_OURS)
+
+
+def _raised_from(exc: BaseException) -> Iterator[BaseException]:
+    """`exc` and each error it was raised from or while handling, `from None` included, since
+    the message can hold that error's text all the same."""
+    link: BaseException | None = exc
+    seen: set[int] = set()
+    while link is not None and id(link) not in seen:
+        seen.add(id(link))
+        yield link
+        link = link.__cause__ or link.__context__
 
 
 def _validation_reasons(exc: ValidationError) -> str:

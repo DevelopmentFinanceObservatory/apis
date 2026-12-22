@@ -420,8 +420,6 @@ def reference_gate_accepts(value: str) -> dict[FramePair, FrameReferenceDisposit
 class ReferenceGateAcceptsUnreadable(Exception):
     """The object `REFERENCE_GATE_ACCEPTS_URI` names could not be read as UTF-8 text."""
 
-    message_quotes_no_row = True
-
     def __init__(self, uri: str, cause: Exception) -> None:
         super().__init__(f"{uri} could not be read: {failure_text(cause)}")
 

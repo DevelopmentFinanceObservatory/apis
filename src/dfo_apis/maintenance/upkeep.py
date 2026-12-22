@@ -974,8 +974,6 @@ def _reached_versions(store: DatasetStore, root: str, closure: Iterable[str]) ->
 class _NoPresentationUser(ValueError):
     """The job has no Presentation database user, so what draws on a version cannot be read."""
 
-    message_quotes_no_row = True
-
 
 def _require_presentation_user() -> None:
     if not os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):

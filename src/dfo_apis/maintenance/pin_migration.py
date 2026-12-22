@@ -535,8 +535,6 @@ class KeptFileDiffers(Exception):
     """An object under a staged file's name has other bytes than the file, so every rerun
     fails the same way until an operator deletes it."""
 
-    message_quotes_no_row = True
-
     def __init__(self, bucket: str, object_name: str) -> None:
         super().__init__(
             f"gs://{bucket}/{object_name} has other bytes than the kept file; an operator "
@@ -965,8 +963,6 @@ class WorkingWrites(NamedObjects, NamedDeletes, Protocol):
 class KeepInFlight(Exception):
     """A keep of the version is copying its working objects, so they are neither renewed nor
     written again. A rerun takes the version once the keep finished or ended."""
-
-    message_quotes_no_row = True
 
     def __init__(self, version_id: str) -> None:
         super().__init__(f"a keep of {version_id} is copying its working objects; a rerun takes it")

@@ -10,13 +10,9 @@ class DatasetStoreError(Exception):
 class DatasetStoreConfigError(DatasetStoreError):
     """Required connection settings are missing or invalid."""
 
-    message_quotes_no_row = True
-
 
 class DatasetStoreConnectionError(DatasetStoreError):
     """Connection transport or authentication failed. The driver error is `__cause__`."""
-
-    message_quotes_no_row = True
 
 
 class PoolTimeoutError(DatasetStoreError):
@@ -24,5 +20,3 @@ class PoolTimeoutError(DatasetStoreError):
 
     Connection dial failures raise `DatasetStoreConnectionError`.
     """
-
-    message_quotes_no_row = True

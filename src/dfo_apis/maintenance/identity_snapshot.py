@@ -96,8 +96,6 @@ copy inside a string value is printed with its quotes escaped, so it does not ma
 class CollectionRefused(Exception):
     """The run stopped on a check. The message holds names, ids and counts alone."""
 
-    message_quotes_no_row = True
-
 
 def _stated(rendering: Mapping[str, object]) -> Options:
     """The options a request states. One with none does not show that its pair is plain, since the

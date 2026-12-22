@@ -317,8 +317,6 @@ class _Refused(Exception):
     """The row cannot be rewritten from what it stores. A later run refuses it too. `reason`
     is the code an operator filters the refusal by."""
 
-    message_quotes_no_row = True
-
     def __init__(self, message: str, *, reason: str) -> None:
         super().__init__(message)
         self.reason = reason
@@ -327,13 +325,9 @@ class _Refused(Exception):
 class _Unread(Exception):
     """The graph read the rewrite needs did not complete. A later run can get past it."""
 
-    message_quotes_no_row = True
-
 
 class _Outage(Exception):
     """The store failed an update in a way a later run can get past. The run stops."""
-
-    message_quotes_no_row = True
 
 
 @dataclass(frozen=True)

@@ -40,7 +40,6 @@ from dfo_data_tools.assembler.core.write_token import (
 )
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
 from dfo_data_tools.platform.runtime.config import CallerSettings
-from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.test_component_retention_live import (
@@ -686,7 +685,7 @@ def test_scheduled_mapping_continues_past_an_unexpected_error(
     )
     assert result == mapping.Mapped(1, 1, None)
     [failure] = [record for record in caplog.records if record.exc_info]
-    assert failure.getMessage() == f"component_mapping_failed digest={key_digest('oldOneAb')}"
+    assert failure.getMessage() == "component_mapping_failed id=oldOneAb"
     assert str(failure.exc_info[1]) == "an invalid stored projection"
     assert mapping.mapped_component_id(presentation, "oldTwoAb") is not None
 

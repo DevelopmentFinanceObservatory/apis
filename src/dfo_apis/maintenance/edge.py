@@ -19,8 +19,6 @@ _ZONE = re.compile(r"[0-9a-f]{32}", re.IGNORECASE)
 class EdgePurgeFailed(RuntimeError):
     """The edge purge is unconfigured or did not succeed."""
 
-    message_quotes_no_row = True
-
 
 class _EdgeSettings(BaseSettings):
     dfo_edge_purge_dataset_files: bool = True

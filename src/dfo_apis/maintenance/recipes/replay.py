@@ -668,7 +668,7 @@ def _computed(
     except AnalysisRefused as refused:
         return (
             ReplayOutcome.DIFFERS,
-            f"refused {refused.refusal.code.value}",
+            f"refused {refused.refusal.code.value}: {refused.refusal.message}",
         )
     except Exception as failed:
         outcome = ReplayOutcome.UNAVAILABLE if _unavailable(failed) else ReplayOutcome.DIFFERS

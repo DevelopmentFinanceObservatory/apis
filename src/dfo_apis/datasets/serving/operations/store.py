@@ -344,8 +344,6 @@ class OperationBacklogFull(Exception):
     `Retry-After`.
     """
 
-    message_quotes_no_row = True
-
     def __init__(self, *, in_flight: int, limit: int) -> None:
         self.in_flight = in_flight
         self.limit = limit

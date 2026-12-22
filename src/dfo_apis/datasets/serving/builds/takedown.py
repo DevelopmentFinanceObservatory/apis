@@ -109,14 +109,10 @@ RELIST_AFTER_PURGE = timedelta(hours=24)
 class TakedownRefused(ValueError):
     """The takedown checks refused the run before it wrote anything."""
 
-    message_quotes_no_row = True
-
 
 class TakedownLockTimeout(TakedownRefused):
     """The takedown's transaction waited more than `TAKEDOWN_LOCK_TIMEOUT` for a lock, named
     in `waited_on`, and rolled back, writing nothing. A rerun goes on."""
-
-    message_quotes_no_row = True
 
     def __init__(self, version_id: str, waited_on: str) -> None:
         super().__init__(

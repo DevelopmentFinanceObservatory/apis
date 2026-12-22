@@ -67,8 +67,6 @@ class Refusal(StrEnum):
 class ExportRefused(Exception):
     """The conversation export cannot be used, with its `reason`."""
 
-    message_quotes_no_row = True
-
     def __init__(self, reason: Refusal, detail: str) -> None:
         super().__init__(f"{reason.value}: {detail}")
         self.reason = reason

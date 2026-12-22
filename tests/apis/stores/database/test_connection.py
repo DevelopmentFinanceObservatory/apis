@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 
 import pg8000
 import pg8000.exceptions
 import pytest
+from aiohttp import ClientResponseError, RequestInfo
+from google.auth.exceptions import RefreshError
+from multidict import CIMultiDict, CIMultiDictProxy
 from pg8000.core import ERROR_RESPONSE, Context
+from yarl import URL
 
 from dfo_apis.stores.database.connection import ConnectionSettings, connect, default_is_broken
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreConnectionError
+from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
 
 
 class _FakeUsock:
@@ -223,6 +229,68 @@ def test_a_connection_whose_errors_cannot_be_cleaned_is_refused(monkeypatch, pat
 
     with pytest.raises(DatasetStoreConnectionError, match="message_types"):
         _dial(monkeypatch, path, opened)
+
+
+_TOKEN = "made-up-token"
+
+
+def _refused_admin_call() -> Exception:
+    """The connector's error when the Cloud SQL Admin API refuses the service account."""
+    url = URL("https://sqladmin.example/connectSettings")
+    sent = CIMultiDictProxy(CIMultiDict({"Authorization": f"Bearer {_TOKEN}"}))
+    return ClientResponseError(
+        RequestInfo(url, "GET", sent, url), (), status=403, message="Forbidden", headers=sent
+    )
+
+
+def _malformed_token_answer() -> Exception:
+    return RefreshError("no access token in the response", f'{{"accessToken": "{_TOKEN}"}}')
+
+
+def _behind_another_error() -> Exception:
+    error = RuntimeError("the refresh failed")
+    error.__cause__ = _refused_admin_call()
+    return error
+
+
+@pytest.mark.parametrize(
+    ("refused", "stated"),
+    [
+        (_refused_admin_call, "403"),
+        (_malformed_token_answer, "no access token"),
+        (_behind_another_error, "the refresh failed"),
+    ],
+)
+def test_a_refused_dial_logs_no_credential(refused, stated: str):
+    original = refused()
+    assert _TOKEN in repr(original) + repr(original.__cause__)
+
+    with pytest.raises(DatasetStoreConnectionError, match=stated) as raised:
+        connect(
+            connector=_FakeConnector(raises=original),
+            instance_connection_name="proj:region:inst",
+            host="unused",
+            port=5432,
+            database="datasets",
+            user="runtime@proj.iam",
+            enable_iam_auth=True,
+        )
+
+    assert raised.value.__cause__ is original
+    record = logging.LogRecord(
+        "t",
+        logging.ERROR,
+        __file__,
+        1,
+        "%r %r %r",
+        (raised.value, original, original.__cause__),
+        (type(raised.value), raised.value, raised.value.__traceback__),
+    )
+    for formatter in (logging.Formatter(), JsonFormatter(project="p-1")):
+        line = formatter.format(record)
+        assert stated in line
+        assert _TOKEN not in line
+    assert _TOKEN not in repr(vars(original)) + repr(original.args)
 
 
 def test_connector_path_hung_connect_raises_promptly_instead_of_blocking():

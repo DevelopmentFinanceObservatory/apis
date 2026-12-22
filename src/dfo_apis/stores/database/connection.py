@@ -104,9 +104,39 @@ def _connect_via_connector(
             )
 
     if error is not None:
+        _drop_credentials(error)
         raise error
     assert result is not None
     return result
+
+
+def _drop_credentials(exc: BaseException) -> None:
+    """Drop the credentials a failed dial's error carries, in place, down its chain.
+
+    The connector calls the Cloud SQL Admin API with the service account's bearer token. A
+    refused call raises aiohttp's `ClientResponseError`, whose `repr` prints the request's
+    headers. A token exchange that answers a malformed body raises google-auth's `RefreshError`
+    with that body as its second argument.
+    """
+    from aiohttp import ClientResponseError, RequestInfo
+    from google.auth.exceptions import GoogleAuthError
+    from multidict import CIMultiDict, CIMultiDictProxy
+
+    link: BaseException | None = exc
+    seen: set[int] = set()
+    while link is not None and id(link) not in seen:
+        seen.add(id(link))
+        if isinstance(link, ClientResponseError):
+            sent = link.request_info
+            link.request_info = RequestInfo(
+                sent.url, sent.method, CIMultiDictProxy(CIMultiDict()), sent.real_url
+            )
+            link.headers = None
+            link.history = ()
+            link.args = (link.request_info, ())
+        elif isinstance(link, GoogleAuthError):
+            link.args = link.args[:1]
+        link = link.__cause__ or link.__context__
 
 
 def _bound_connector_socket_io(conn: DBAPIConnection, *, timeout: float) -> None:

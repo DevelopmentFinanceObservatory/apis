@@ -65,8 +65,6 @@ def _validate_bookkeeping_identifiers(*, bookkeeping_schema: str, bookkeeping_ta
 class MigrationChecksumError(DatasetStoreError):
     """An applied migration changed or disappeared. Add a new migration to fix it."""
 
-    message_quotes_no_row = True
-
 
 def migration_content_hash(path: Path) -> str:
     """Return the raw-file SHA-256, before environment-specific substitution."""
@@ -388,8 +386,6 @@ _MANIFEST_DIGEST = re.compile(r"^[0-9a-f]{64}$")
 
 class ManifestError(ValueError):
     """A migration manifest is unreadable, malformed, empty, or names another store."""
-
-    message_quotes_no_row = True
 
 
 def read_manifest(text: str, *, bookkeeping_table: str) -> dict[str, str]:

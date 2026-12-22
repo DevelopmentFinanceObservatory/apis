@@ -1184,7 +1184,7 @@ def test_a_defect_exits_2_with_its_class_and_traceback(
         "ZeroDivisionError",
     )
     assert failure["traceback"].startswith("Traceback")
-    assert failure["traceback"].endswith("\nZeroDivisionError")
+    assert failure["traceback"].endswith("\nZeroDivisionError: a defect")
 
 
 def test_a_store_failure_writes_no_gs_object(monkeypatch: pytest.MonkeyPatch):
