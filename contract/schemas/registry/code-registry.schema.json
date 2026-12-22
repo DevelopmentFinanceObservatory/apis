@@ -70,7 +70,7 @@
           "minLength": 1
         },
         "mappings": {
-          "description": "Every endpoint/door/channel combination this code is allowed to appear on. An MCP tool result may also carry a platform code presentation-mcp forwards, and the website proxy's surface is in proxy-codes.json; see schemas/registry/README.md.",
+          "description": "Every endpoint/door/channel combination this code can appear on. The website proxy's surface is in proxy-codes.json; see schemas/registry/README.md.",
           "type": "array",
           "minItems": 1,
           "items": {
