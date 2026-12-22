@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -30,7 +31,7 @@ from dfo_apis.presentation.doors import components as components_door
 from dfo_apis.presentation.reads import retention
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.shares import door as shares_door
-from dfo_apis.presentation.shares import slot_pass, withdrawn_cards
+from dfo_apis.presentation.shares import mapped_titles, slot_pass, withdrawn_cards
 from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
 from dfo_apis.presentation.shares.mapped_titles import without_withdrawn_titles
 from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -2696,6 +2697,61 @@ def test_the_public_list_reads_as_often_for_many_pages_as_for_one(
         return len(opened)
 
     assert reads(pages[:1]) == reads(pages) > 0
+
+
+def test_the_public_list_asks_for_a_bounded_amount_of_payload_at_a_time(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    """Each statement asks for payloads of at most the bound together, or for one larger one, and
+    every payload is still read: the last share names a withdrawn version."""
+    bound = 1000
+    monkeypatch.setattr(mapped_titles, "_PAYLOAD_BYTES", bound, raising=False)
+    map_fixtures._card_revision(presentation, 1, _OTHER)
+    _title_card(presentation, _FIGURE)
+    texts = dict.fromkeys((f"liveOne{n}" for n in range(6)), "x" * 300)
+    texts |= {"liveOne2": "x" * 3000, "liveOne5": _DERIVED}
+    for share_id, text in texts.items():
+        map_fixtures._share(presentation, share_id, version=_OTHER, mode="live")
+        _set_payload(presentation, share_id, {"about": text})
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET title = %s", (_FIGURE,))
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    _takedown(store, copies, presentation)
+    pages = {share: mapping.mapped_component_id(presentation, share) for share in texts}
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.v2_component SET listed = true WHERE id = ANY(%s)",
+            (list(pages.values()),),
+        )
+    client = _component_client(store, presentation, tmp_path)
+    asked = []
+    transaction = type(presentation).transaction
+
+    class Spy:
+        def __init__(self, tx):
+            self.tx = tx
+
+        def __getattr__(self, name):
+            return getattr(self.tx, name)
+
+        def fetch_all(self, sql, args=()):
+            rows = self.tx.fetch_all(sql, args)
+            if sizes := [len(json.dumps(row["payload"])) for row in rows if row.get("payload")]:
+                asked.append(sizes)
+            return rows
+
+    @contextmanager
+    def spied(self, *args, **kwargs):
+        with transaction(self, *args, **kwargs) as tx:
+            yield Spy(tx)
+
+    monkeypatch.setattr(type(presentation), "transaction", spied)
+    assert _listed_titles(client) == {
+        page: None if share == "liveOne5" else _FIGURE for share, page in pages.items()
+    }
+    assert sum(map(len, asked)) == len(texts)
+    assert all(sum(sizes) <= bound or len(sizes) == 1 for sizes in asked), asked
+    assert len(asked) < len(texts)
 
 
 @pytest.mark.parametrize("by", ["takedown", "operator"])
