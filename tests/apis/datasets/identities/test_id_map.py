@@ -70,6 +70,7 @@ def test_a_reference_with_unknown_options_leaves_its_ids_other_references_alone(
 
     assert reduction.mapped.keys() == {_OLD, _OTHER_OLD}
     assert (reduction.held, reduction.unpublishable) == ({}, frozenset())
+    assert reduction.no_bare_reference == {_NEW}
 
 
 def test_an_ops_id_held_with_a_proof_reason_is_unpublishable():

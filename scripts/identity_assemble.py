@@ -8,20 +8,27 @@ The snapshot names the release and holds the cutover taxonomy, the working taxon
 aliases packaged with this checkout, so `admin load-id-map` accepts it on an image with the same
 cutover files. Each reference takes its definition from the registry, else from a definition row,
 else from any reference's line whose document hashes to the id. `admin load-id-map` reads the
-registry alone and refuses the other ids as `source_missing`, so the summary lists them. A reference with no definition stays in the snapshot, where the
-rehearsal holds it.
+registry alone and refuses the other ids as `source_missing`, so the summary lists them. A
+reference with no definition stays in the snapshot, where the rehearsal holds it.
 
 A reference takes the options its own line states. One that states none takes those apis knows its
 pair by: the rendering's name, the dataset version, the file the frame was read from, or a mint
 record. One that names no version names the dataset, which is plain. A reference whose pair apis
 does not know, or whose version was dropped, is marked `options_unknown`. The rehearsal neither
 holds nor publishes it, and it leaves the other references to its id alone. The summary lists each
-such id and version. The snapshot itself has no versions.
+such id and version. The map proves the dataset of an old id and not the version beside it, so
+whatever rewrites stored pairs must not treat the listed ones as plain. The snapshot itself has no
+versions. The summary also lists each id that gets no mapping because every reference to it is
+grouped, cut or of unknown options (`no_bare_reference`).
+
+An id that no reference names and that only cached answers hold does not stop the run. The answers
+expire within 168 hours, and the summary gives the count, the ids and the latest expiry
+(`cached_only`).
 
 A reference to an id recorded at identity version 2 is left out, since it needs no import, and
 the inventory counts what is left. The summary printed at the end counts what was left out, the
-retired collections, the bucket objects gone before their read, the columns not
-searched, and each accepted id with the columns it was found in.
+retired collections, the bucket objects gone before their read, the columns not searched with the
+reason of each, and each accepted id with the columns it was found in.
 
 The run refuses, writes nothing and exits 1 when:
 
@@ -33,6 +40,8 @@ The run refuses, writes nothing and exits 1 when:
   under, and extend that collector. `--accept-unextracted ID` passes one id that is no
   reference, such as an example in a text,
 - an accepted id is in no column's text, or a reference names it,
+- a column is `ungranted` and is none of `identity_parts.UNGRANTED`, which hold the names of
+  migration files. `--accept-ungranted STORE.COLUMN` passes one, named as the refusal names it,
 - a row names something that is no `spec_`, `ops_` or `col_` id. A part holds no such value, since
   it can be any text, so `--accept-other-ids SOURCE=COUNT` passes the count of one source,
 - a reference is `options_unknown`. `--accept-options-unknown COUNT` passes exactly that many.
@@ -46,7 +55,7 @@ import hashlib
 import json
 import sys
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -54,14 +63,16 @@ from dfo_spec_kit import identity
 from pydantic import ValidationError
 
 import dfo_apis.stores.specs.runtime as identity_runtime
+from dfo_apis.datasets.identities.id_map import names_bare_id
 from dfo_apis.maintenance.identity_parts import (
     REQUIRED_SOURCES,
+    UNGRANTED,
     Part,
     PartRefused,
     ReferenceLine,
     read_part,
 )
-from scripts.identity_pilot import Snapshot
+from scripts.identity_pilot import Reference, Snapshot
 
 TAXONOMY_DIRECTORY = Path(identity_runtime.__file__).with_name("taxonomy")
 _MINTING = ("groupby", "without_party_totals")
@@ -82,6 +93,7 @@ def assemble(
     accept_unextracted: Collection[str] = (),
     accept_other_ids: Mapping[str, int] | None = None,
     accept_options_unknown: int = 0,
+    accept_ungranted: Collection[str] = (),
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The snapshot document of `parts` and a summary of what it holds. The taxonomies are in the
     packaged files' form.
@@ -95,9 +107,9 @@ def assemble(
     if len({line.key for line in lines}) != len(lines):
         raise PartRefused("two references have one key")
     identity_v2 = frozenset().union(*(part.identity_v2 for part in parts))
-    accepted = _check_unextracted(
-        parts, named={line.spec_id for line in lines} | identity_v2, accepted=accept_unextracted
-    )
+    named = {line.spec_id for line in lines} | identity_v2
+    accepted = _check_unextracted(parts, named=named, accepted=accept_unextracted)
+    not_searched = _check_ungranted(parts, accepted=accept_ungranted)
 
     other_ids = {
         source: count for part in parts for source, count in part.trailer.other_ids.items()
@@ -189,19 +201,16 @@ def assemble(
             "by_source": dict(Counter(line.source for line in unknown)),
             "pairs": unknown_pairs,
         },
+        "no_bare_reference": _no_bare_reference(references),
         "versions_dropped": sum(line.version_dropped is True for line in kept),
         "accepted_unextracted": accepted,
+        "cached_only": _cached_only(parts, known=named | accepted.keys()),
         "objects": {
             f"{part.header.store}.{prefix}": stated.model_dump()
             for part in parts
             for prefix, stated in part.trailer.objects.items()
         },
-        "columns_not_searched": sorted(
-            column
-            for part in parts
-            for column, stated in part.trailer.columns.items()
-            if stated.treatment in {"secret", "ungranted"}
-        ),
+        "columns_not_searched": not_searched,
         "groupbys": sum("groupby" in reference["options"] for reference in references),
         "read_at": {
             f"{part.header.store}.{store}": [moment.isoformat() for moment in interval]
@@ -287,6 +296,46 @@ def _check_unextracted(
     return {spec_id: sorted(unnamed[spec_id]) for spec_id in sorted(unnamed)}
 
 
+def _check_ungranted(parts: Sequence[Part], *, accepted: Collection[str]) -> dict[str, str]:
+    """The reason of each column a collector's role could not read, as `store.column`."""
+    reasons = {
+        f"{part.header.store}.{column}": stated.reason or ""
+        for part in parts
+        for column, stated in part.trailer.columns.items()
+        if stated.treatment == "ungranted"
+    }
+    asked = reasons.keys() - {f"apis.{column}" for column in UNGRANTED}
+    if left := {column: reasons[column] for column in sorted(asked - set(accepted))}:
+        raise PartRefused(f"columns the collector had no grant to read: {left}")
+    if unused := sorted(set(accepted) - asked):
+        raise PartRefused(f"accepted columns that need no acceptance: {unused}")
+    return dict(sorted(reasons.items()))
+
+
+def _cached_only(parts: Sequence[Part], *, known: Collection[str]) -> dict[str, Any]:
+    """The ids that cached answers alone hold, and when the last of the answers expires."""
+    held = [
+        (ids.latest_expiry, left)
+        for part in parts
+        for ids in part.trailer.cached_ids.values()
+        if ids.latest_expiry is not None and (left := set(ids.unextracted) - set(known))
+    ]
+    ids = sorted({spec_id for _, left in held for spec_id in left})
+    latest = max((expiry for expiry, _ in held), default=None)
+    return {
+        "count": len(ids),
+        "ids": ids,
+        "latest_expiry": None if latest is None else latest.isoformat(),
+    }
+
+
+def _no_bare_reference(references: Iterable[dict[str, Any]]) -> list[str]:
+    """The ids that get no mapping because no reference names them bare."""
+    checked = [Reference.model_validate(reference) for reference in references]
+    bare = {reference.spec_id for reference in checked if names_bare_id(reference)}
+    return sorted({reference.spec_id for reference in checked} - bare)
+
+
 def _packaged(name: str) -> Any:
     data = (TAXONOMY_DIRECTORY / name).read_bytes()
     return json.loads(gzip.decompress(data) if name.endswith(".gz") else data)
@@ -325,6 +374,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="COUNT",
         help="the exact number of references whose rendering options are unknown",
     )
+    parser.add_argument(
+        "--accept-ungranted",
+        action="append",
+        default=[],
+        metavar="STORE.COLUMN",
+        help="a column a collector had no grant to read, as the refusal names it; repeat per column",
+    )
     args = parser.parse_args(argv)
     cutover, working = identity_runtime.TAXONOMY_FILES
     try:
@@ -340,6 +396,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             accept_unextracted=args.accept_unextracted,
             accept_other_ids=dict(args.accept_other_ids),
             accept_options_unknown=args.accept_options_unknown,
+            accept_ungranted=args.accept_ungranted,
         )
         Snapshot.model_validate(document)
     except PartRefused as exc:

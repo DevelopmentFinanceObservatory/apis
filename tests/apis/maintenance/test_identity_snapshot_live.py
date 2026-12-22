@@ -7,18 +7,18 @@ import json
 import os
 from collections import Counter
 from collections.abc import Iterator
+from datetime import UTC, datetime
+from types import MappingProxyType
 
 import pytest
 from dfo_spec_kit import identity
 
 from dfo_apis.datasets.frames.frame_name import frame_version_for
 from dfo_apis.maintenance import identity_snapshot
-from dfo_apis.maintenance.identity_parts import SOURCES, read_part
+from dfo_apis.maintenance.identity_parts import SOURCES, UNGRANTED, read_part
 from dfo_apis.maintenance.identity_snapshot import (
     DATASETS_SOURCES,
     PRESENTATION_SOURCES,
-    SECRET,
-    UNGRANTED,
     UNREAD,
     CollectionRefused,
     collect_part,
@@ -56,6 +56,7 @@ _OLD = identity.spec_id_from_value(_DOCUMENT)
 _ANSWERED = "spec_" + "3" * 32
 _V2 = "spec_" + "2" * 32
 _ONLY_IN_TEXT = "spec_" + "4" * 32
+_ONLY_CACHED, _IN_DEFINITION = "spec_" + "7" * 32, "spec_" + "8" * 32
 _OPS = "ops_" + "5" * 12
 _CV, _FRAME, _OCV = "cv_" + "a" * 32, "cv_" + "b" * 32, "ocv_" + "c" * 12
 _DERIVED, _UNRECORDED = "cv_" + "d" * 32, "cv_" + "e" * 32
@@ -102,13 +103,24 @@ def _fill_datasets(store: LiveDatasetStore) -> None:
                 "VALUES (%s, 'definition', '', %s, '{}')",
                 (
                     spec_id,
-                    json.dumps({"identity_version": version, "definition": _DOCUMENT}).encode(),
+                    json.dumps(
+                        {
+                            "identity_version": version,
+                            "definition": _DOCUMENT,
+                            "note": _IN_DEFINITION,
+                        }
+                    ).encode(),
                 ),
             )
         tx.execute(
             "INSERT INTO datasets.memo (key_hash, kind, versions_hash, payload, question_hash, "
-            "datasets) VALUES ('k', 'answer', '', %s, 'q', '{}')",
-            (b"\xff\x00 no text",),
+            "datasets, expires_at) VALUES ('k', 'answer', '', %s, 'q', %s, '2026-01-02Z'), "
+            "('l', 'answer', '', %s, 'q', '{}', '2026-01-01Z')",
+            (
+                b"\xff\x00" + _ONLY_CACHED.encode(),
+                [_ONLY_CACHED, _OLD],
+                _ONLY_CACHED.encode(),
+            ),
         )
         for subject, version, base, body in (
             (_OLD, _CV, None, {"other": f"source_{_ONLY_IN_TEXT}"}),
@@ -294,18 +306,41 @@ def test_the_part_lists_every_reference_and_no_private_text(
     unextracted = {
         column: ids.unextracted for column, ids in part.trailer.text_ids.items() if ids.unextracted
     }
-    assert unextracted == {"datasets.version_record.immutable_body": (_ONLY_IN_TEXT,)}
+    # A definition row's payload stops the assembler, and a cached answer's does not.
+    assert unextracted == {
+        "datasets.memo.payload": (_IN_DEFINITION,),
+        "datasets.version_record.immutable_body": (_ONLY_IN_TEXT,),
+    }
+    cached = part.trailer.cached_ids
+    assert {column: ids.unextracted for column, ids in cached.items()} == {
+        "datasets.memo.payload": (_ONLY_CACHED,),
+        "datasets.memo.datasets": (_ONLY_CACHED,),
+    }
+    assert cached["datasets.memo.payload"].occurrences == 2
+    assert cached["datasets.memo.payload"].latest_expiry == datetime(2026, 1, 2, tzinfo=UTC)
 
 
-def test_every_declared_column_exists_and_an_undeclared_one_stops_the_run(
+def _alter(*statements: str) -> None:
+    conn = connect_live()
+    for statement in statements:
+        conn.run(statement)
+    conn.commit()
+    conn.close()
+
+
+def test_every_declared_column_exists_and_anything_undeclared_stops_the_run(
     datasets,
     presentation,  # noqa: F811
 ):
-    out = io.StringIO()
     stores = {"datasets": datasets, "presentation": presentation}
-    collect_part(out, release="rel-1", objects=_NoObjects(), **stores)
-    columns = read_part(out.getvalue().splitlines(), name="apis").trailer.columns
-    declared = {*UNREAD, *SECRET, *UNGRANTED} | {
+
+    def collect():
+        out = io.StringIO()
+        collect_part(out, release="rel-1", objects=_NoObjects(), **stores)
+        return read_part(out.getvalue().splitlines(), name="apis").trailer
+
+    trailer = collect()
+    declared = set(UNREAD) | {
         f"{schema}.{column}"
         for schema, sources in (
             ("datasets", DATASETS_SOURCES),
@@ -314,11 +349,79 @@ def test_every_declared_column_exists_and_an_undeclared_one_stops_the_run(
         for source in sources
         for column in source.columns
     }
-    assert declared <= columns.keys()
+    assert declared <= trailer.columns.keys()
+    assert trailer.schemas == ("datasets", "presentation")
+    if os.environ.get("DATASET_STORE_RUNTIME_DB_USER"):
+        treated = trailer.columns["datasets.dataset_store_schema_migrations.version"].treatment
+        assert treated == "ungranted"
+        # With a grant, the column is searched as any other.
+        _alter("GRANT SELECT ON datasets.dataset_store_schema_migrations TO PUBLIC")
+        assert not {name for name in _ungranted(collect()) if name.startswith("datasets.")}
+    assert _ungranted(trailer) <= UNGRANTED
 
-    conn = connect_live()
-    conn.run("ALTER TABLE datasets.version_record ADD COLUMN snapcol_new jsonb")
-    conn.commit()
-    conn.close()
+    _alter("ALTER TABLE datasets.version_record ADD COLUMN snapcol_new jsonb")
     with pytest.raises(CollectionRefused, match=r"\['datasets\.version_record\.snapcol_new'\]"):
-        collect_part(io.StringIO(), release="rel-1", objects=_NoObjects(), **stores)
+        collect()
+    _alter(
+        "ALTER TABLE datasets.version_record DROP COLUMN snapcol_new",
+        # A table whose every column has a type that holds no id is named too.
+        "CREATE TABLE public.snapcol_archive (n integer)",
+    )
+    with pytest.raises(CollectionRefused, match=r"\['public\.snapcol_archive'\]"):
+        collect()
+
+
+def _ungranted(trailer) -> set[str]:
+    return {name for name, column in trailer.columns.items() if column.treatment == "ungranted"}
+
+
+def test_a_column_the_role_cannot_read_stops_the_run_unless_it_is_known(
+    datasets,
+    presentation,  # noqa: F811
+):
+    role = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+    if not role:
+        pytest.skip("the owner of a table reads every column")
+    _alter(
+        "CREATE TABLE datasets.snapcol_closed (body text)",
+        f'REVOKE ALL ON datasets.snapcol_closed FROM PUBLIC, "{role}"',
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            identity_snapshot,
+            "UNREAD",
+            MappingProxyType({**UNREAD, "datasets.snapcol_closed.body": "a body"}),
+        )
+        with pytest.raises(CollectionRefused, match=r"no grant on: \['datasets\.snapcol_closed"):
+            collect_part(
+                io.StringIO(),
+                release="rel-1",
+                objects=_NoObjects(),
+                datasets=datasets,
+                presentation=presentation,
+            )
+
+
+def test_bytes_are_searched_in_an_array_and_in_a_domain(
+    datasets,
+    presentation,  # noqa: F811
+    monkeypatch,
+):
+    names = ("listed", "named", "named_list")
+    _alter(
+        "CREATE DOMAIN datasets.snapcol_bytes AS bytea",
+        "CREATE TABLE datasets.snapcol_packed (listed bytea[], named datasets.snapcol_bytes, "
+        "named_list datasets.snapcol_bytes[])",
+        "INSERT INTO datasets.snapcol_packed SELECT ARRAY[b], b, ARRAY[b]::datasets.snapcol_bytes[]"
+        f" FROM (SELECT '\\x00ff'::bytea || convert_to('{_ONLY_IN_TEXT}', 'UTF8') AS b) q",
+        "GRANT SELECT ON datasets.snapcol_packed TO PUBLIC",
+    )
+    extra = {f"datasets.snapcol_packed.{name}": "bytes" for name in names}
+    monkeypatch.setattr(identity_snapshot, "UNREAD", MappingProxyType({**UNREAD, **extra}))
+    out = io.StringIO()
+    trailer = collect_part(
+        out, release="rel-1", objects=_NoObjects(), datasets=datasets, presentation=presentation
+    )
+    assert {name: trailer.text_ids[name].unextracted for name in extra} == dict.fromkeys(
+        extra, (_ONLY_IN_TEXT,)
+    )

@@ -14,6 +14,7 @@ from dfo_apis.maintenance.identity_parts import (
     EXAMPLE,
     ID_IN_TEXT,
     SOURCES,
+    UNGRANTED,
     Header,
     IdentityV2Line,
     PartRefused,
@@ -63,8 +64,11 @@ def part(
     rendered: tuple[Rendered, ...] = (),
     unextracted: dict[str, tuple[str, ...]] | None = None,
     other_ids: dict[str, int] | None = None,
+    cached: dict[str, tuple[str, ...]] | None = None,
+    ungranted: tuple[str, ...] = (),
 ) -> str:
-    """A part whose columns are named after its sources, one each."""
+    """A part whose columns are named after its sources, one each, beside those of `cached` and
+    `ungranted`."""
     counts = dict.fromkeys(SOURCES[store], 0) | (
         Counter(item.source for item in lines) + Counter(other_ids or {})
     )
@@ -74,11 +78,23 @@ def part(
             "identity_v2": len(v2),
             "other_ids": other_ids or {},
             "rendered": len(rendered),
+            "schemas": sorted({"public"} | {name.partition(".")[0] for name in ungranted}),
             "columns": {
-                source: {"treatment": "read", "sources": (source,)} for source in SOURCES[store]
+                f"public.{source}": {"treatment": "read", "sources": (source,)}
+                for source in SOURCES[store]
+            }
+            | {name: {"treatment": "ungranted", "reason": "no grant"} for name in ungranted},
+            "cached_ids": {
+                name: {
+                    "found": len(ids),
+                    "occurrences": len(ids),
+                    "unextracted": ids,
+                    "latest_expiry": _AT if ids else None,
+                }
+                for name, ids in (cached or {}).items()
             },
             "text_ids": {
-                source: {
+                f"public.{source}": {
                     "found": len(ids := (unextracted or {}).get(source, ())),
                     "occurrences": len(ids),
                     "unextracted": ids,
@@ -167,6 +183,20 @@ def test_the_join_makes_a_snapshot_the_rehearsal_accepts():
             id="id-only-in-text",
         ),
         pytest.param(
+            (
+                part("apis", *APIS, cached={"datasets.memo.payload": (_UNKNOWN,)}),
+                part("ai", unextracted={"turn_specs": (_UNKNOWN,)}),
+                part("website"),
+            ),
+            "no reference names",
+            id="id-in-a-cached-answer-and-in-text",
+        ),
+        pytest.param(
+            (part("apis", *APIS), part("ai", ungranted=("public.turns.body",)), part("website")),
+            r"no grant to read: {'ai\.public\.turns\.body'",
+            id="ungranted-column",
+        ),
+        pytest.param(
             (part("apis", *APIS), part("ai", other_ids={"turn_specs": 1}), part("website")),
             "name no spec_",
             id="damaged-id",
@@ -186,12 +216,50 @@ def test_an_id_found_in_text_passes_when_a_part_names_it_or_the_operator_accepts
     )
     document, summary = joined(*parts, accept_unextracted=[_UNKNOWN])
     assert len(document["references"]) == len(APIS)
-    assert summary["accepted_unextracted"] == {_UNKNOWN: ["website: share.data"]}
+    assert summary["accepted_unextracted"] == {_UNKNOWN: ["website: public.share.data"]}
     with pytest.raises(PartRefused, match="accepted ids"):
         joined(*parts, accept_unextracted=[_UNKNOWN, _OLD])
 
 
+def test_an_id_that_only_cached_answers_hold_is_counted_and_does_not_stop_the_run():
+    cached = {"datasets.memo.payload": (_UNKNOWN, _OLD), "datasets.memo.datasets": (_UNKNOWN,)}
+    apis = part("apis", *APIS[1:], cached=cached)
+    _, summary = joined(apis, part("ai", *AI[:1]), part("website"))
+    assert summary["cached_only"] == {
+        "count": 1,
+        "ids": [_UNKNOWN],
+        "latest_expiry": _AT.isoformat(),
+    }
+
+
+def test_a_column_with_no_grant_passes_when_apis_is_known_to_lack_it_or_the_operator_accepts_it():
+    parts = (
+        part("apis", *APIS, ungranted=tuple(UNGRANTED)),
+        part("ai", ungranted=("public.turns.body",)),
+        part("website"),
+    )
+    _, summary = joined(*parts, accept_ungranted=["ai.public.turns.body"])
+    assert summary["columns_not_searched"].keys() == {
+        "ai.public.turns.body",
+        *(f"apis.{column}" for column in UNGRANTED),
+    }
+    with pytest.raises(PartRefused, match="need no acceptance"):
+        joined(*parts, accept_ungranted=["ai.public.turns.body", "ai.public.turns.other"])
+
+
 _GROUPBY = {"groupby": {"by": ["time_period"]}}
+
+
+def test_the_summary_lists_the_ids_no_reference_names_bare():
+    grouped = line(8, "share_ref", _UNKNOWN, options=_GROUPBY)
+    unknown = line(9, "share_ref", _V2, content_version=_CARD)
+    _, summary = joined(
+        part("apis", *APIS[:3]),
+        part("ai", *AI),
+        part("website", grouped, unknown),
+        accept_options_unknown=1,
+    )
+    assert summary["no_bare_reference"] == [_UNKNOWN, _V2]
 
 
 @pytest.mark.parametrize(
@@ -322,20 +390,49 @@ def _trailer(edit) -> list[str]:
         pytest.param([*_WHOLE, _WHOLE[1]], id="line-after-trailer"),
         pytest.param(_trailer(lambda end: end.pop("text_ids")), id="no-text-search"),
         pytest.param(
-            _trailer(lambda end: end["text_ids"].pop("share.data")), id="column-not-searched"
+            _trailer(lambda end: end["text_ids"].pop("public.share.data")), id="column-not-searched"
         ),
         pytest.param(_trailer(lambda end: end.pop("columns")), id="no-columns"),
         pytest.param(
             _trailer(
-                lambda end: (end["columns"].pop("share.data"), end["text_ids"].pop("share.data"))
+                lambda end: (
+                    end["columns"].pop("public.share.data"),
+                    end["text_ids"].pop("public.share.data"),
+                )
             ),
             id="source-with-no-column",
         ),
         pytest.param(
             _trailer(
-                lambda end: end["columns"].update(title={"treatment": "type", "reason": "text"})
+                lambda end: end["columns"].update(
+                    {"public.title": {"treatment": "type", "reason": "text"}}
+                )
             ),
             id="text-column-excused-by-type",
+        ),
+        pytest.param(
+            _trailer(
+                lambda end: end["columns"].update(
+                    {"public.token": {"treatment": "secret", "reason": "a digest"}}
+                )
+            ),
+            id="column-excused-as-a-secret",
+        ),
+        pytest.param(_trailer(lambda end: end.pop("schemas")), id="no-schemas"),
+        pytest.param(
+            _trailer(lambda end: end["schemas"].append("archive")), id="schema-with-no-column"
+        ),
+        pytest.param(
+            _trailer(
+                lambda end: end["columns"].update(
+                    {"archive.t.c": {"treatment": "type", "reason": "uuid"}}
+                )
+            ),
+            id="column-of-an-unlisted-schema",
+        ),
+        pytest.param(
+            part("website", *WEBSITE, cached={"datasets.memo.payload": ()}).splitlines(),
+            id="cached-ids-outside-apis",
         ),
         pytest.param(
             part("website", *WEBSITE, v2=(_OLD,)).splitlines(), id="identity-v2-outside-apis"

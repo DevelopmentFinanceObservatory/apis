@@ -16,11 +16,13 @@ The database replaces every id and version outside its grammar with null before 
 counts each source. The count of a JSON column counts the `"spec_id": "` members of its text,
 where the rows come from a path query, so a reference one of them misses shows as a difference.
 
-The run accounts for every column of both schemas (`_treatments`). It lists them from the
-database's catalogue, and each one is read by a source (`TableSource.columns`), named in `UNREAD`,
-`SECRET` or `UNGRANTED` with a reason, or of a type that cannot hold an id. Any other column stops the run.
-Every read and unread column is then searched whole for ids, inside the database, which returns
-the ids alone (`search_sql`).
+The run accounts for every column of both databases (`_treatments`). It lists them from the
+database's catalogue, and each one is read by a source (`TableSource.columns`), named in `UNREAD`
+with a reason, or of a type that cannot hold an id. Any other column stops the run, and so does a
+table outside the `datasets` and `presentation` schemas. Every read and unread column is then
+searched whole for ids, inside the database, which returns the ids alone (`search_sql`). The run
+leaves out only a column of `identity_parts.UNGRANTED` that its role has no grant on. The ids of
+cached answers are counted apart (`identity_parts.CACHED_COLUMNS`).
 """
 
 from __future__ import annotations
@@ -45,8 +47,11 @@ from typing import Any, Protocol, TextIO, cast
 from dfo_apis.datasets.frames.frame_name import complete_rendering, frame_version_for
 from dfo_apis.datasets.render.recorded_rendering import ordered_mintings, recorded_mintings
 from dfo_apis.maintenance.identity_parts import (
+    CACHED_COLUMNS,
     COLLECTION_ID_PATTERN,
     ID_IN_TEXT,
+    UNGRANTED,
+    CachedIds,
     Column,
     Header,
     IdentityV2Line,
@@ -384,6 +389,10 @@ def _declared(*groups: tuple[str, str, str]) -> Mapping[str, str]:
     )
 
 
+_CALLER = "a keyed digest of a caller's address or key"
+_TOKEN = "a digest of a write token or of the request made with one"
+_MIGRATIONS = "the names and checksums of applied migration files"
+
 UNREAD = _declared(
     ("datasets.analysis_answer", "request_key", _OWN),
     ("datasets.analysis_answer", "subject_id content_version", _KEY),
@@ -393,6 +402,7 @@ UNREAD = _declared(
     ("datasets.artifact_reference", "subject_id content_version", _KEY),
     ("datasets.artifact_reference", "principal artifact_digest reference_kind", _OWN),
     ("datasets.caller_allowance", "kind", _OWN),
+    ("datasets.caller_allowance", "caller_key", _CALLER),
     ("datasets.component_hold", "component_id drawn", _V2),
     ("datasets.component_live_subscription", "component_id dataset_id drawn_on checked_on", _V2),
     (
@@ -402,6 +412,8 @@ UNREAD = _declared(
     ),
     ("datasets.copy_claim", "claim_key generation state spends artifact_digest", _OWN),
     ("datasets.daily_count", "class", _OWN),
+    ("datasets.daily_count", "caller_key", _CALLER),
+    ("datasets.dataset_store_schema_migrations", "version content_sha256", _MIGRATIONS),
     ("datasets.description_record", "subject_id content_version", _KEY),
     ("datasets.description_record", "basis record", _COPY),
     ("datasets.export", "subject_id content_version", _KEY),
@@ -455,6 +467,7 @@ UNREAD = _declared(
     ("datasets.move_facts", "move_facts", _COPY),
     ("datasets.operation", "subject_id content_version", _KEY),
     ("datasets.operation", "request_identity options inputs", _REQUEST),
+    ("datasets.operation", "caller", _CALLER),
     (
         "datasets.operation",
         "id coverage_stamp state refusal_code execution_coverage_stamp origin_catalogue_build_id refusal family resume_state kind fingerprint priority problem waiting_on",
@@ -507,6 +520,7 @@ UNREAD = _declared(
     ("datasets.withdrawal", "version_id withdrawn_by reason replaced_by", _V2),
     ("datasets.withdrawal_purge", "version_id verified_by", _V2),
     ("presentation.component", "component_id composition_id", _COMPONENT),
+    ("presentation.component", "write_token_sha256 create_request_sha256", _TOKEN),
     ("presentation.component_mapping_cursor", "resume_after", _COMPONENT),
     ("presentation.component_revision", "component_id", _COMPONENT),
     ("presentation.component_revision", "catalog_version formatter_profile", _OWN),
@@ -524,9 +538,12 @@ UNREAD = _declared(
     ),
     ("presentation.component_write", "request", _WRITE),
     ("presentation.composition", "composition_id", _COMPONENT),
+    ("presentation.composition", "write_token_sha256", _TOKEN),
     ("presentation.composition_revision", "composition_id blocks actor", _COMPONENT),
+    ("presentation.presentation_store_schema_migrations", "version content_sha256", _MIGRATIONS),
     ("presentation.served_frame", "share_id component_id", _COMPONENT),
     ("presentation.share", "id kind mode title owner", _COMPONENT),
+    ("presentation.share", "write_token_sha256 create_request_sha256", _TOKEN),
     ("presentation.share_revision", "share_id", _COMPONENT),
     ("presentation.share_slot", "share_id component_id", _COMPONENT),
     ("presentation.share_slot_check", "share_id component_id freshness", _COMPONENT),
@@ -541,31 +558,6 @@ UNREAD = _declared(
 """Why no reference is taken from each of these columns. The reason excuses none of them from the
 search for ids. The live test compares the declared columns with a migrated database's, so a
 migration that adds a column fails it until the column is declared."""
-
-SECRET = _declared(
-    ("datasets.caller_allowance", "caller_key", "a keyed digest of a caller's address or key"),
-    ("datasets.daily_count", "caller_key", "a keyed digest of a caller's address or key"),
-    ("datasets.operation", "caller", "a keyed digest of a caller's address or key"),
-    (
-        "presentation.component",
-        "write_token_sha256 create_request_sha256",
-        "a write token's digest and its request's",
-    ),
-    ("presentation.composition", "write_token_sha256", "a write token's digest"),
-    (
-        "presentation.share",
-        "write_token_sha256 create_request_sha256",
-        "a write token's digest and its request's",
-    ),
-)
-"""The columns the run does not search, since they hold a secret or a digest of one."""
-
-_MIGRATIONS = "the names and checksums of applied migration files, which the migrator role reads"
-UNGRANTED = _declared(
-    ("datasets.dataset_store_schema_migrations", "version content_sha256", _MIGRATIONS),
-    ("presentation.presentation_store_schema_migrations", "version content_sha256", _MIGRATIONS),
-)
-"""The columns the run does not search, since the runtime role has no grant on their tables."""
 
 _MINTS, _ANCHORS, _FRAMES = "mints/", "anchors/", "frames/"
 BUCKET_COLUMNS = MappingProxyType(
@@ -597,9 +589,14 @@ class _Found:
     ids: set[str] = field(default_factory=set)
     occurrences: int = 0
 
-    def add(self, ids: Sequence[str]) -> None:
+    expires: dict[str, datetime] = field(default_factory=dict)
+    """When the last row holding each id expires, for the rows of a cache."""
+
+    def add(self, ids: Sequence[str], *, expires: datetime | None = None) -> None:
         self.ids.update(ids)
         self.occurrences += len(ids)
+        if expires is not None:
+            self.expires |= {i: max(expires, self.expires.get(i, expires)) for i in ids}
 
 
 @dataclass
@@ -614,8 +611,10 @@ class _Collected:
     named: set[str] = field(default_factory=set)
     identity_v2: set[str] = field(default_factory=set)
     rendered: int = 0
+    schemas: set[str] = field(default_factory=set)
     columns: dict[str, Column] = field(default_factory=dict)
     found: dict[str, _Found] = field(default_factory=dict)
+    cached: dict[str, _Found] = field(default_factory=dict)
     objects: dict[str, Objects] = field(default_factory=dict)
     read_at: dict[str, tuple[datetime, datetime]] = field(default_factory=dict)
 
@@ -673,6 +672,7 @@ class _Collected:
             absent=dict(ABSENT),
             identity_v2=len(self.identity_v2),
             rendered=self.rendered,
+            schemas=tuple(sorted(self.schemas)),
             columns=self.columns,
             text_ids={
                 column: TextIds(
@@ -681,6 +681,15 @@ class _Collected:
                     unextracted=tuple(sorted(found.ids - accounted)),
                 )
                 for column, found in self.found.items()
+            },
+            cached_ids={
+                column: CachedIds(
+                    found=len(found.ids),
+                    occurrences=found.occurrences,
+                    unextracted=tuple(left := sorted(found.ids - accounted)),
+                    latest_expiry=max((found.expires[i] for i in left), default=None),
+                )
+                for column, found in self.cached.items()
             },
             objects=self.objects,
             read_at=self.read_at,
@@ -698,33 +707,41 @@ def _listed_sql(rows: str) -> str:
     )
 
 
-def search_sql(table: str, columns: Sequence[tuple[str, str]]) -> str:
-    """One row per row of `table`: for each of `columns`, a name and its type, the ids in the text
-    of the whole value, repeats included, as `c0`, `c1` and so on. No other text is returned.
-    Bytes are searched in Postgres's escape form, which leaves printable text as it is."""
-    texts = (
-        f"encode(t.\"{name}\", 'escape')" if type_name == "bytea" else f't."{name}"::text'
-        for name, type_name in columns
-    )
+def search_sql(table: str, columns: Sequence[str], *, also: Sequence[str] = ()) -> str:
+    """One row per row of `table`: for each of `columns`, the ids in the text of the whole value,
+    repeats included, as `c0`, `c1` and so on, then the columns `also` as they are. No other text
+    is returned. `_snapshot` makes `::text` print the printable bytes of a `bytea` as they are,
+    also inside an array, a domain or a row."""
     return (
         "SELECT "
         + ", ".join(
-            f"ARRAY(SELECT m[1] FROM regexp_matches({text}, '{ID_IN_TEXT}', 'g') AS m) AS c{i}"
-            for i, text in enumerate(texts)
+            f"ARRAY(SELECT m[1] FROM regexp_matches(t.\"{name}\"::text, '{ID_IN_TEXT}', 'g') "
+            f"AS m) AS c{i}"
+            for i, name in enumerate(columns)
         )
+        + "".join(f", t.{name}" for name in also)
         + f" FROM {table} t"
     )
 
 
 _COLUMNS_SQL = (
-    "SELECT c.relname::text AS table_name, a.attname::text AS column_name, "
-    "format_type(a.atttypid, NULL) AS type_name FROM pg_catalog.pg_attribute a "
+    "SELECT n.nspname::text AS schema_name, c.relname::text AS table_name, "
+    "a.attname::text AS column_name, format_type(a.atttypid, NULL) AS type_name, "
+    "has_schema_privilege(n.oid, 'USAGE') AND has_column_privilege(c.oid, a.attnum, 'SELECT') "
+    "AS granted FROM pg_catalog.pg_attribute a "
     "JOIN pg_catalog.pg_class c ON c.oid = a.attrelid "
     "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-    "WHERE n.nspname = '{schema}' AND c.relkind IN ('r', 'p', 'f', 'm', 'v') "
-    "AND a.attnum > 0 AND NOT a.attisdropped ORDER BY c.relname, a.attnum"
+    "WHERE n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' "
+    "AND c.relkind IN ('r', 'p', 'f', 'm', 'v') "
+    "AND a.attnum > 0 AND NOT a.attisdropped ORDER BY n.nspname, c.relname, a.attnum"
 )
-"""Every column of a schema. `information_schema` would leave out those the role cannot read."""
+"""Every column of the database outside the system schemas. `information_schema` would leave out
+those the role cannot read."""
+
+_CACHE = "datasets.memo"
+_CACHED_KINDS = ("answer", "extraction", "model")
+"""The kinds of a memo row that expire 168 hours after they are written. A `definition` row lives a
+year from its last use, and a kind not listed here is searched as any other row."""
 
 _FILES_SQL = (
     "SELECT a.subject_id AS spec_id, a.content_version, a.artifact_digest, CASE WHEN EXISTS ("
@@ -747,11 +764,13 @@ _IDENTITY_V2_SQL = (
 def _snapshot(store: DatasetStore) -> Generator[Transaction]:
     """A read-only repeatable-read transaction of `store`. Each statement times out after five
     sixths of the socket's bound, so the database ends a slow one before the client gives up on
-    the connection. `DATASET_STORE_CONNECT_TIMEOUT` raises the bound of the Datasets store."""
+    the connection. `DATASET_STORE_CONNECT_TIMEOUT` raises the bound of the Datasets store. Bytes
+    cast to text keep their printable characters, so the search finds an id in them."""
     timeout_ms = int(store.bounds.connect * 1000 * 5 / 6)
     with store.transaction() as tx:
         tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         tx.execute(f"SET LOCAL statement_timeout = '{timeout_ms}ms'")
+        tx.execute("SET LOCAL bytea_output = 'escape'")
         yield tx
 
 
@@ -764,47 +783,63 @@ def _stream(tx: Transaction, sql: str, *, rows: int) -> Iterator[Mapping[str, ob
 
 
 def _treatments(
-    tx: Transaction, schema: str, sources: Sequence[TableSource]
-) -> dict[str, dict[str, tuple[str, Column]]]:
-    """The type and the treatment of each column of `schema`, by table.
+    tx: Transaction, collected: _Collected, schema: str, sources: Sequence[TableSource]
+) -> dict[str, dict[str, Column]]:
+    """The treatment of each column of the database, by table.
 
     Raises:
-        CollectionRefused: A column is neither read nor declared, and its type can hold an id.
+        CollectionRefused: The database has a table outside `schema`, or a column that is neither
+            read nor declared and whose type can hold an id, or that the role has no grant on and
+            `UNGRANTED` does not list.
     """
     readers: dict[str, list[str]] = {}
     for source in sources:
         for column in source.columns:
             readers.setdefault(f"{schema}.{column}", []).append(source.name)
-    tables: dict[str, dict[str, tuple[str, Column]]] = {}
-    unknown: list[str] = []
-    for row in tx.fetch_all(_COLUMNS_SQL.format(schema=schema)):
-        table, column, type_name = (
-            cast(str, row[name]) for name in ("table_name", "column_name", "type_name")
+    tables: dict[str, dict[str, Column]] = {}
+    foreign: set[str] = set()
+    undeclared: list[str] = []
+    ungranted: list[str] = []
+    for row in tx.fetch_all(_COLUMNS_SQL):
+        found_in, relation, column, type_name = (
+            cast(str, row[name])
+            for name in ("schema_name", "table_name", "column_name", "type_name")
         )
-        name = f"{schema}.{table}.{column}"
+        table = f"{found_in}.{relation}"
+        name = f"{table}.{column}"
+        if found_in != schema:
+            foreign.add(table)
+            continue
+        collected.schemas.add(found_in)
         if name in readers:
             treated = Column(treatment="read", sources=tuple(readers[name]))
-        elif name in SECRET:
-            treated = Column(treatment="secret", reason=SECRET[name])
-        elif name in UNGRANTED:
-            treated = Column(treatment="ungranted", reason=UNGRANTED[name])
         elif name in UNREAD:
             treated = Column(treatment="unread", reason=UNREAD[name])
         elif cannot_hold_id(type_name):
             treated = Column(treatment="type", reason=type_name)
         else:
-            unknown.append(name)
+            undeclared.append(name)
             continue
-        tables.setdefault(f"{schema}.{table}", {})[column] = (type_name, treated)
-    if unknown:
-        raise CollectionRefused(f"columns no source reads and no reason excuses: {unknown}")
+        if treated.searched and row["granted"] is not True:
+            if name not in UNGRANTED:
+                ungranted.append(name)
+                continue
+            treated = Column(treatment="ungranted", reason=UNREAD[name])
+        tables.setdefault(table, {})[column] = treated
+    for problem, names in (
+        ("tables outside the declared schemas", sorted(foreign)),
+        ("columns no source reads and no reason excuses", undeclared),
+        ("columns the role has no grant on", ungranted),
+    ):
+        if names:
+            raise CollectionRefused(f"{problem}: {names}")
     return tables
 
 
 def _collect_schema(
     tx: Transaction, collected: _Collected, schema: str, sources: Sequence[TableSource]
 ) -> None:
-    tables = _treatments(tx, schema, sources)
+    tables = _treatments(tx, collected, schema, sources)
     for source in sources:
         for row in _stream(tx, _listed_sql(source.rows), rows=FETCH_ROWS):
             rendering = cast("Mapping[str, object] | None", row["rendering"])
@@ -826,16 +861,28 @@ def _collect_schema(
             int(cast(int, row["n"])) for row in _stream(tx, source.count, rows=SEARCH_ROWS)
         )
     for table, columns in tables.items():
-        collected.columns |= {f"{table}.{name}": column for name, (_, column) in columns.items()}
-        searched = [
-            (name, type_name) for name, (type_name, column) in columns.items() if column.searched
-        ]
-        if not searched:
-            continue
-        found = [collected.found.setdefault(f"{table}.{name}", _Found()) for name, _ in searched]
-        for row in _stream(tx, search_sql(table, searched), rows=SEARCH_ROWS):
-            for i, column in enumerate(found):
-                column.add(cast("list[str]", row[f"c{i}"]))
+        collected.columns |= {f"{table}.{name}": column for name, column in columns.items()}
+        if searched := [name for name, column in columns.items() if column.searched]:
+            _search(tx, collected, table, searched)
+
+
+def _search(tx: Transaction, collected: _Collected, table: str, columns: Sequence[str]) -> None:
+    """Count the ids in the text of `columns`, those of cached answers apart."""
+    names = [f"{table}.{column}" for column in columns]
+    found = [collected.found.setdefault(name, _Found()) for name in names]
+    cached = [
+        collected.cached.setdefault(name, _Found()) if name in CACHED_COLUMNS else None
+        for name in names
+    ]
+    also = ("kind", "expires_at") if table == _CACHE else ()
+    for row in _stream(tx, search_sql(table, columns, also=also), rows=SEARCH_ROWS):
+        expiring = row.get("kind") in _CACHED_KINDS
+        for i, (kept, cache) in enumerate(zip(found, cached, strict=True)):
+            ids = cast("list[str]", row[f"c{i}"])
+            if expiring and cache is not None:
+                cache.add(ids, expires=cast(datetime, row["expires_at"]))
+            else:
+                kept.add(ids)
 
 
 def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
@@ -1111,6 +1158,9 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
         objects={prefix: stated.model_dump() for prefix, stated in trailer.objects.items()},
         identity_v2=trailer.identity_v2,
         unextracted=unextracted,
+        cached_unextracted={
+            column: len(ids.unextracted) for column, ids in trailer.cached_ids.items()
+        },
     )
     return 0
 
@@ -1119,8 +1169,6 @@ __all__ = [
     "ABSENT",
     "DATASETS_SOURCES",
     "PRESENTATION_SOURCES",
-    "SECRET",
-    "UNGRANTED",
     "UNREAD",
     "CollectionRefused",
     "RecordObjects",

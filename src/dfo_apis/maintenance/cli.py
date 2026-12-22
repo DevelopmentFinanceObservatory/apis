@@ -96,7 +96,9 @@ dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded`
 `IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, a report naming
 another snapshot by SHA-256 (`snapshot_sha256`), two that name different releases, identity
 version 2 off, a snapshot whose cutover taxonomy or aliases differ from those the image
-serves (refusal `rehearsal_taxonomy_differs`), or any refused mapping. The load writes no `ops_` mapping. `admin prove-ops
+serves (refusal `rehearsal_taxonomy_differs`), or any refused mapping. It lists the old ids that
+get no mapping because every reference to them has a rendering option or unknown options on
+`datasets_id_map_no_bare_reference` lines, up to 1,000 a line. The load writes no `ops_` mapping. `admin prove-ops
 --map` writes it in the run that proved it. An `ops_` id counts as `already_present` when the
 map has that redirect, `conflicting` when it has another, and `unproven` when it has none.
 A mapping replaces any set-aside record of its old id. Every old id with a `held` reference is
@@ -113,13 +115,14 @@ defines, to a new local file or a new `gs://bucket/object`. The part lists each 
 id and each `ops_` id the Datasets and Presentation databases and the mint and anchor records of
 `ai`'s frame bucket `BUCKET` hold, under a random key, with no owner, title, token or text. It
 reads each database in one read-only repeatable-read transaction and writes to neither. It accounts
-for every column of both schemas and searches each for ids, but for those that hold a secret,
-those of the two migration tables, which its role cannot read, and those whose type cannot hold
-an id. It writes
+for every column of both databases and searches each for ids, but for those of the two migration
+tables when its role has no grant on them, and those whose type cannot hold an id. It writes
 one `datasets_identity_references_collected` line with the count of each source, a `WARNING` when
-a column's text holds an id the part does not list. It exits 1, leaving nothing at `PATH`,
+a column's text holds an id the part does not list. An id that only a cached answer holds is
+counted under `cached_unextracted`, with no `WARNING`. It exits 1, leaving nothing at `PATH`,
 when the rows read of a source differ from its count, a bucket object is no record, a
-column is not declared in `dfo_apis.maintenance.identity_snapshot`, or a read or the write fails.
+table is outside the `datasets` and `presentation` schemas, a column is not declared in
+`dfo_apis.maintenance.identity_snapshot` or its role has no grant on it, or a read or the write fails.
 A failure during the reads prints no database message, which can quote a stored value. It reads the runtime database settings of both
 stores, and its identity needs object read and list on `BUCKET`.
 

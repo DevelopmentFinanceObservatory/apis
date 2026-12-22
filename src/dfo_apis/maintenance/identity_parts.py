@@ -40,6 +40,10 @@ Two kinds of line are the apis part's alone, and a part of another store with on
   frame pair that no stored row names, computed from the file it was read from. It is no
   reference.
 
+The rehearsal maps an old id to the dataset its definition imports to. That proves the dataset and
+not the version beside the id, which can be a grouped or cut frame. The assembler lists the pairs
+whose options no store states, and whatever rewrites stored pairs must not treat those as plain.
+
 The last line is the trailer (`Trailer`), so a part cut short has none and is refused:
 
 - `counts`: the references of every source of the store, each counted by a query of its own that
@@ -51,20 +55,33 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   assembler refuses the snapshot until the operator accepts each source's count.
 - `absent`: each source whose table is gone, with the evidence. Its count is 0.
 - `identity_v2` and `rendered`: the number of those lines.
-- `columns`: every column of the service's schemas, as `schema.table.column`, and how the
-  collector treated it (`Column`). The collector lists them from the database's own catalogue
-  (`pg_catalog`), and compares the list with the columns it declares. A column it does not
-  declare stops the run, which names the column. The treatments are:
+- `schemas`: every schema of the service's databases that has a table or a view, except
+  `information_schema` and those that start with `pg_`. The collector lists them from
+  `pg_catalog.pg_namespace`. A table or view in a schema it does not declare stops the run, which
+  names the table.
+- `columns`: every column of those schemas, as `schema.table.column`, and how the collector
+  treated it (`Column`). The collector lists them from `pg_catalog.pg_attribute`, since
+  `information_schema` leaves out those its role cannot read, and compares the list with the
+  columns it declares. A column it does not declare stops the run, which names the column. The
+  apis part also states each bucket prefix here, by a name that ends in a slash. The treatments
+  are:
   - `read`: the `sources` its references are listed under.
   - `unread`: no reference is taken from it, for the `reason` stated. Its text is still searched.
-  - `secret`: it holds a secret, for the `reason` stated, and is not searched.
-  - `ungranted`: the collector's role cannot read its table, whose rows the `reason` describes.
-    It is not searched.
+    A column with a token or a digest is one of these, since the search returns ids alone.
+  - `ungranted`: `has_column_privilege` says the collector's role cannot read it, and the `reason`
+    says what it holds. It is not searched. A column the role can read is never one of these. The
+    assembler knows the four of `UNGRANTED`, and refuses any other until the operator accepts it
+    by name.
   - `type`: its type cannot hold an id (`cannot_hold_id`), and is stated as the `reason`.
 - `text_ids`: for each `read` and each `unread` column, the ids `ID_IN_TEXT` finds in the text of
   the whole value: object keys, list items, nested strings and longer names such as
   `source_spec_<hex>` included. `found` counts the distinct ids, `occurrences` every match, and
-  `unextracted` lists the ids no line of the part names.
+  `unextracted` lists the ids no line of the part names. Bytes are searched as the text they
+  hold, in an array or a domain too. `SET LOCAL bytea_output = 'escape'` makes `::text` print any
+  of them so. Compressed or encoded bytes are decoded first.
+- `cached_ids`: the same for the rows of a cache that expires (`CachedIds`), which `text_ids` then
+  leaves out. The apis part alone has it, for `CACHED_COLUMNS`. An id found there and nowhere else
+  does not stop the assembler, which counts it.
 - `objects`: for each bucket prefix, the objects `listed` and those `gone` before their read.
 - `read_at`: when the reads of each store began and ended. A database is read in one read-only
   repeatable-read transaction. No transaction covers a bucket, so its objects are read after the
@@ -181,6 +198,21 @@ def cannot_hold_id(type_name: str) -> bool:
     return type_name.removesuffix("[]") in _IDLESS_TYPES
 
 
+UNGRANTED = frozenset(
+    {
+        "datasets.dataset_store_schema_migrations.version",
+        "datasets.dataset_store_schema_migrations.content_sha256",
+        "presentation.presentation_store_schema_migrations.version",
+        "presentation.presentation_store_schema_migrations.content_sha256",
+    }
+)
+"""The columns of the apis databases that its runtime role can lack a grant on. They hold the names
+and checksums of migration files."""
+
+CACHED_COLUMNS = ("datasets.memo.payload", "datasets.memo.datasets")
+"""The columns that hold a cached answer and the ids it names. A row expires 168 hours after it is
+written and is then deleted, so no stored reference depends on it."""
+
 COLLECTION_ID_PATTERN = r"^col_[0-9a-zA-Z_]{1,64}$"
 """The id of a retired collection."""
 
@@ -203,14 +235,15 @@ EXAMPLE = """\
 "public.conversation.title":{"treatment":"unread","reason":"a title typed by a person"},\
 "public.conversation.created_at":{"treatment":"type","reason":"timestamp with time zone"},\
 "public.share.data":{"treatment":"read","sources":["share.data"]},\
-"public.share.write_token_sha256":{"treatment":"secret","reason":"a token's digest"}},\
+"public.share.write_token_sha256":{"treatment":"unread","reason":"a token's digest"}},\
 "text_ids":{\
 "public.share_ref.spec_id":{"found":1,"occurrences":1},\
 "public.conversation.data":{"found":2,"occurrences":5,\
 "unextracted":["spec_66666666666666666666666666666666"]},\
 "public.conversation.title":{"found":0,"occurrences":0},\
-"public.share.data":{"found":1,"occurrences":1}},\
-"objects":{},"read_at":{"website":["2026-01-05T09:00:00Z","2026-01-05T09:00:04Z"]}}
+"public.share.data":{"found":1,"occurrences":1},\
+"public.share.write_token_sha256":{"found":0,"occurrences":0}},\
+"schemas":["public"],"objects":{},"read_at":{"website":["2026-01-05T09:00:00Z","2026-01-05T09:00:04Z"]}}
 """
 """A part of the website's store, with a few of its columns: three references, one row of
 `conversation.data` that names a retired collection, and one id its text holds under a key the
@@ -285,7 +318,7 @@ class RenderedLine(_Line):
 class Column(_Line):
     """How a collector treated one column."""
 
-    treatment: Literal["read", "unread", "secret", "ungranted", "type"]
+    treatment: Literal["read", "unread", "ungranted", "type"]
     sources: tuple[str, ...] = ()
     reason: str | None = Field(default=None, min_length=1)
 
@@ -312,6 +345,22 @@ class TextIds(_Line):
     unextracted: tuple[SpecId, ...] = ()
 
 
+class CachedIds(_Line):
+    """The ids found in one column of the rows of a cache, those no line names, and when the last
+    of the rows holding one of those expires."""
+
+    found: int = Field(ge=0)
+    occurrences: int = Field(ge=0)
+    unextracted: tuple[SpecId, ...] = ()
+    latest_expiry: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def _dated(self) -> Self:
+        if bool(self.unextracted) != (self.latest_expiry is not None):
+            raise ValueError("ids no line names have an expiry, and no others do")
+        return self
+
+
 class Objects(_Line):
     """The objects under one bucket prefix."""
 
@@ -328,8 +377,10 @@ class Trailer(_Line):
     absent: dict[str, Annotated[str, Field(min_length=1)]] = Field(default_factory=dict)
     identity_v2: int = Field(default=0, ge=0)
     rendered: int = Field(default=0, ge=0)
+    schemas: tuple[Annotated[str, Field(min_length=1)], ...] = Field(min_length=1)
     columns: dict[str, Column]
     text_ids: dict[str, TextIds]
+    cached_ids: dict[str, CachedIds] = Field(default_factory=dict)
     objects: dict[str, Objects] = Field(default_factory=dict)
     read_at: dict[str, tuple[AwareDatetime, AwareDatetime]]
 
@@ -460,9 +511,25 @@ def _check_counts(part: Part, *, name: str) -> None:
 
 
 def _check_columns(part: Part, *, name: str) -> None:
-    """Check that each source is read from a stated column, and each column that can hold an id
-    was searched."""
+    """Check that each source is read from a stated column, each schema has its columns stated,
+    and each column that can hold an id was searched."""
     trailer = part.trailer
+    # A bucket prefix is stated as a column too, by a name that ends in a slash.
+    in_schemas = {
+        column.partition(".")[0]
+        for column in trailer.columns
+        if not (part.header.store == "apis" and column.endswith("/"))
+    }
+    if differing := in_schemas ^ set(trailer.schemas):
+        raise PartRefused(
+            f"{name} must state the columns of exactly the schemas it lists: {sorted(differing)}"
+        )
+    if trailer.cached_ids and part.header.store != "apis":
+        raise PartRefused(f"{name} states cached ids, which the apis part alone has")
+    if foreign := trailer.cached_ids.keys() - set(CACHED_COLUMNS):
+        raise PartRefused(
+            f"{name} states cached ids of columns that are no cache: {sorted(foreign)}"
+        )
     read = {source for column in trailer.columns.values() for source in column.sources}
     sources = set(SOURCES[part.header.store])
     if missing := sources - trailer.absent.keys() - read:
@@ -478,6 +545,7 @@ def _check_columns(part: Part, *, name: str) -> None:
 
 
 __all__ = [
+    "CACHED_COLUMNS",
     "COLLECTION_ID_PATTERN",
     "EXAMPLE",
     "ID_IN_TEXT",
@@ -485,6 +553,8 @@ __all__ = [
     "PART_VERSION",
     "REQUIRED_SOURCES",
     "SOURCES",
+    "UNGRANTED",
+    "CachedIds",
     "Column",
     "Header",
     "IdentityV2Line",

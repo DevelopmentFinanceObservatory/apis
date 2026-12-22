@@ -16,7 +16,6 @@ from dfo_apis.maintenance.identity_parts import SOURCES, read_part
 from dfo_apis.maintenance.identity_snapshot import (
     DATASETS_SOURCES,
     PRESENTATION_SOURCES,
-    SECRET,
     UNREAD,
     CollectionRefused,
     collect_identity_references_command,
@@ -52,7 +51,7 @@ _PERSONAL = {
 
 _SEARCHED = (
     r"ARRAY\(SELECT m\[1\] FROM regexp_matches\("
-    r"(?:encode\(t\.\"\w+\", 'escape'\)|t\.\"\w+\"::text), '[^']*', 'g'\) AS m\)"
+    r"t\.\"\w+\"::text, '[^']*', 'g'\) AS m\)"
 )
 
 
@@ -65,9 +64,15 @@ class _EmptyStore:
         self.statements: list[str] = []
         sources = DATASETS_SOURCES if schema == "datasets" else PRESENTATION_SOURCES
         names = {f"{schema}.{column}" for source in sources for column in source.columns}
-        names |= {name for name in (*UNREAD, *SECRET) if name.startswith(f"{schema}.")}
-        self.columns = [
-            {"table_name": table, "column_name": column, "type_name": "text"}
+        names |= {name for name in UNREAD if name.startswith(f"{schema}.")}
+        self.columns: list[Mapping[str, object]] = [
+            {
+                "schema_name": schema,
+                "table_name": table,
+                "column_name": column,
+                "type_name": "text",
+                "granted": True,
+            }
             for _, table, column in (name.split(".") for name in sorted(names))
         ]
 
@@ -133,8 +138,6 @@ def test_no_statement_names_a_personal_column_and_each_database_is_read_in_one_s
             words = set(re.findall(r"\w+", re.sub(r"'[^']*'|\bAS \w+", "", bare)))
             assert not words & _PERSONAL, sql
             assert "*" not in re.sub(r"'[^']*'|\(\*\)|2 \* count", "", bare), sql
-    searches = " ".join(datasets.statements + presentation.statements)
-    assert not [name for name in SECRET if f't."{name.split(".")[2]}"' in searches]
 
 
 def _json(value: object) -> bytes:

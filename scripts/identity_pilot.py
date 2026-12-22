@@ -12,7 +12,9 @@ from rows built on that same release.
 A groupby also needs a publishable base and the candidate derived_id and
 derived_rows_sha256 on that release. Unverified renderings stay held. A
 reference with options_unknown has the outcome options_unknown: it is neither
-held nor publishable, and leaves the other references to its id alone.
+held nor publishable, and leaves the other references to its id alone. An id
+with a definition counts in the merge check even when every reference to it is a
+rendering or has unknown options, so another id with its target is held.
 
 The rehearsal uses the same canonicaliser as the published vectors. An `ops_`
 reference has no definition and stays held, unless `--ops-outcomes` names the
@@ -28,12 +30,14 @@ import argparse
 import hashlib
 import json
 from collections import Counter, defaultdict
+from collections.abc import Collection
 from pathlib import Path
 from typing import Self
 
 from dfo_spec_kit import identity
 from pydantic import BaseModel, Field, model_validator
 
+from dfo_apis.datasets.identities.id_map import names_bare_id
 from dfo_apis.datasets.identities.import_v1 import (
     Held,
     Reference,
@@ -183,6 +187,33 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
     return expected
 
 
+def unlisted_imports(
+    snapshot: Snapshot, *, listed: Collection[str]
+) -> dict[str, list[tuple[Reference, bytes]]]:
+    """The plain import of each `spec_` id that has a definition and is not in `listed`, by the id
+    it imports to. No reference of such an id was imported bare, and it can share a target with an
+    id that was."""
+    unlisted = {
+        ref.spec_id: ref
+        for ref in snapshot.references
+        if ref.definition is not None and ref.spec_id not in listed
+    }
+    imports: dict[str, list[tuple[Reference, bytes]]] = defaultdict(list)
+    for ref in unlisted.values():
+        plain = Reference(
+            key=ref.key,
+            spec_id=ref.spec_id,
+            definition=ref.definition,
+            graph_walk=ref.graph_walk,
+        )
+        try:
+            data = import_publishable(plain, snapshot.taxonomy, snapshot.aliases)
+        except (Held, identity.IdentityError):
+            continue
+        imports[identity.mint_spec_id(data)].append((plain, data))
+    return imports
+
+
 def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> dict:
     snapshot.check_evidence()
     groups: dict[str, list[tuple[Reference, bytes]]] = defaultdict(list)
@@ -200,17 +231,20 @@ def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> di
         else:
             groups[identity.mint_spec_id(candidate)].append((ref, candidate))
     dependencies = {}
+    listed = {ref.spec_id for group in groups.values() for ref, _ in group if names_bare_id(ref)}
+    unlisted = unlisted_imports(snapshot, listed=listed)
     for candidate_id, group in groups.items():
-        old = {ref.spec_id for ref, _ in group}
+        compared = [*group, *unlisted.get(candidate_id, ())]
+        old = {ref.spec_id for ref, _ in compared}
         support = "single"
-        if len({data for _, data in group}) != 1:
+        if len({data for _, data in compared}) != 1:
             raise ValueError("Distinct canonical documents have the same digest")
         if len(old) > 1:
             collisions.append(sorted(old))
-            hashes = {ref.rows_sha256 for ref, _ in group}
+            hashes = {ref.rows_sha256 for ref, _ in compared}
             if len(hashes) == 1 and None not in hashes:
                 support = "rows_equal"
-            elif not any(ref.graph_walk for ref, _ in group) and len(hashes - {None}) <= 1:
+            elif not any(ref.graph_walk for ref, _ in compared) and len(hashes - {None}) <= 1:
                 support = "bytes_equal"
             else:
                 for ref, _ in group:

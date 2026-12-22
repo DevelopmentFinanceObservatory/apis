@@ -8,6 +8,7 @@ import traceback
 from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, timedelta
 from functools import partial
+from itertools import batched
 from pathlib import Path
 from typing import NamedTuple, cast
 
@@ -1212,7 +1213,9 @@ class IdMapLoad(NamedTuple):
     `admin prove-ops --map` writes. `skipped_ambiguous` old ids the reduction dropped for
     naming more than one target, and `skipped_held` those it set aside with no `held_id` record
     (`Reduction.unpublishable`). These are references whose status is neither `publishable` nor the
-    importer's `held`, such as an `ops_` id to which `admin prove-ops` gave a proof reason."""
+    importer's `held`, such as an `ops_` id to which `admin prove-ops` gave a proof reason.
+    `no_bare_reference` old ids get no mapping because every reference to them has a rendering
+    option or unknown options (`Reduction.no_bare_reference`)."""
 
     loaded: int
     already_present: int
@@ -1224,6 +1227,7 @@ class IdMapLoad(NamedTuple):
     unproven: int
     skipped_ambiguous: int
     skipped_held: int
+    no_bare_reference: int
 
 
 class Rehearsal(NamedTuple):
@@ -1437,6 +1441,7 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
         unproven=counts["unproven"],
         skipped_ambiguous=len(rehearsal.reduction.ambiguous),
         skipped_held=len(rehearsal.reduction.unpublishable),
+        no_bare_reference=len(rehearsal.reduction.no_bare_reference),
     )
 
 
@@ -1459,6 +1464,10 @@ def serving_digest(rehearsal: Rehearsal) -> str:
             "this image serves"
         )
     return rules.import_digest
+
+
+_LOGGED_IDS = 1000
+"""The ids one log line lists, so that it stays under Cloud Logging's 256 KB an entry."""
 
 
 def load_id_map_command(
@@ -1517,6 +1526,8 @@ def load_id_map_command(
         outcome = load_id_map(LiveDatasetStore(connections=shared_pool()), rehearsal)
     finally:
         close_shared_pool()
+    for ids in batched(sorted(rehearsal.reduction.no_bare_reference), _LOGGED_IDS):
+        emit("datasets_id_map_no_bare_reference", severity="WARNING", old_ids=ids)
     refused = outcome.conflicting + outcome.source_missing + outcome.unproven
     emit(
         "datasets_id_map_loaded",
