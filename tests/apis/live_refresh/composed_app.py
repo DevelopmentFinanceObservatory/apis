@@ -450,8 +450,8 @@ class _Facets(Mapping[tuple[str, str], list[Facet]]):
 
 
 class _Arcs(Mapping[str, Mapping[str, tuple[str, ...]]]):
-    """The graph's node arcs: `static`, and the source provenance named, and dated by the observations'
-    release, so every move refreshes it."""
+    """The graph's node arcs: `static`, and the source provenance with its name and a date set by the
+    observations' release, so every move refreshes it."""
 
     def __init__(
         self, observations: Observations, static: Mapping[str, Mapping[str, tuple[str, ...]]]
