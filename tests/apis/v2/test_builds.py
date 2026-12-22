@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import re
-from importlib.resources import files
 
 import pytest
 
@@ -16,7 +14,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.v2.builds import admit
 from dfo_apis.v2.callers import Tier, V2Caller
-from dfo_apis.v2.contract import input_bounds
+from dfo_apis.v2.contract import document, input_bounds
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
@@ -50,7 +48,6 @@ def test_the_queue_limit_is_sized_by_the_contracts_bound_on_inputs():
 
 
 def test_the_contract_states_both_limits_on_a_callers_queued_jobs():
-    contract = json.loads(files("dfo_apis.v2").joinpath("openapi.json").read_text("utf-8"))
-    limits = contract["paths"]["/v2/datasets/{id}/versions"]["post"]["x-job-limits"]
+    limits = document()["paths"]["/v2/datasets/{id}/versions"]["post"]["x-job-limits"]
     [stated] = re.findall(r"A caller may have [^.]*", limits)
     assert re.findall(r"\d+", stated) == [str(CALLER_QUEUED_MAX), str(CALLER_QUEUED_TOTAL_MAX)]
