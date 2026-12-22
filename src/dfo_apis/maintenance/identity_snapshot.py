@@ -24,10 +24,12 @@ searched whole for ids and versions, inside the database, which returns those al
 The run leaves out only a column of `identity_parts.UNGRANTED` that its role has no grant on. The ids of
 cached answers are counted apart (`identity_parts.CACHED_COLUMNS`).
 
-A database that serves version 1 alone lacks the tables of `identity_parts.CREATED_BY`. The run
-goes on without one only when the store's own record of applied migrations does not have the file
-that creates it, and the part states the table and the file. The role then needs `SELECT` on that
-record (`_MIGRATIONS_TABLES`). A missing table whose migration is recorded stops the run.
+Every table of `identity_parts.EXPECTED_TABLES` must exist. A database that serves version 1 alone
+lacks those that the migrations numbered from 1000 create. The run goes on without a table only when
+the store's own record of applied migrations stops before the file that creates it, and the part
+states the table and the file. The role then needs `SELECT` on that record (`_MIGRATIONS_TABLES`).
+Any other missing table stops the run, which names it. The part names a table that is there and in
+no migration (`unlisted`).
 """
 
 from __future__ import annotations
@@ -56,6 +58,8 @@ from dfo_apis.maintenance.identity_parts import (
     CAN_BE_ABSENT,
     COLLECTION_ID_PATTERN,
     CREATED_BY,
+    DROPPED_BY,
+    EXPECTED_TABLES,
     FRAME_OBJECTS,
     IN_TEXT,
     UNGRANTED,
@@ -141,18 +145,28 @@ def _version(row: Mapping[str, object]) -> Options:
     )
 
 
+_MINTING = frozenset({"groupby", "without_party_totals"})
+"""The options that derive a version from its base."""
+
+
 def _over(own: dict[str, Any], version: Options) -> Options:
     """The options of a read of a dataset version: its `own` over those of the `version`. A read of
     `columns` alone can be of a grouped or cut version, so it is unknown when the version is."""
     if version is None:
-        return own if own.keys() & {"groupby", "without_party_totals"} else None
+        return own if own.keys() & _MINTING else None
     return {**version, **own}
+
+
+def _file(own: dict[str, Any], version: Options) -> Options:
+    """The options of a file linked under a `version`. A file records its whole minting, so one
+    that states a grouping or a cut has its `own` options alone."""
+    return own if own.keys() & _MINTING else _over(own, version)
 
 
 def _name(row: Mapping[str, object]) -> Options:
     """The options of a named rendering. A file that records no option can be linked under a
     derived version, whose own pair it names."""
-    return _over(options_of(cast("Mapping[str, object]", row["name"])), _version(row))
+    return _file(options_of(cast("Mapping[str, object]", row["name"])), _version(row))
 
 
 def _root(root: Mapping[str, object]) -> Options:
@@ -751,7 +765,8 @@ class _Collected:
     written: Counter[str] = field(default_factory=Counter)
     absent: dict[str, str] = field(default_factory=lambda: dict(ABSENT))
     uncreated: dict[str, str] = field(default_factory=dict)
-    """The tables of `CREATED_BY` the databases lack, each with its migration."""
+    """The tables of `EXPECTED_TABLES` the databases lack, each with its migration."""
+    unlisted: set[str] = field(default_factory=set)
     named: set[str] = field(default_factory=set)
     """The ids lines name, the versions they name, and each id and version of one line as
     `<id>@<version>`."""
@@ -838,6 +853,7 @@ class _Collected:
             other_ids=dict(self.other_ids),
             absent=self.absent,
             uncreated=self.uncreated,
+            unlisted=tuple(sorted(self.unlisted)),
             identity_v2=len(self.identity_v2),
             rendered=self.rendered,
             schemas=tuple(sorted(self.schemas)),
@@ -1052,23 +1068,25 @@ _MIGRATIONS_TABLES = MappingProxyType(
 def _uncreated(
     tx: Transaction, schema: str, tables: Mapping[str, Mapping[str, Column]]
 ) -> dict[str, str]:
-    """The tables of `CREATED_BY` that `schema` lacks, `tables` being those it has, each with the
-    migration that creates it.
+    """The tables of `EXPECTED_TABLES` that `schema` lacks, `tables` being those it has, each with
+    the migration that creates it.
+
+    Migrations are applied in file order, each in one transaction with its record. So a table is
+    not created yet only when the record stops before its migration, and has every migration that
+    created a table the database has.
 
     Raises:
-        CollectionRefused: The store records that migration as applied, or its record is missing,
-            empty, or out of the role's reach.
+        CollectionRefused: A table is missing in any other case, or the store's record of applied
+            migrations is missing, empty, or out of the role's reach.
     """
-    missing = {
-        table: migration
-        for table, migration in CREATED_BY.items()
-        if table.startswith(f"{schema}.") and table not in tables
-    }
+    record = _MIGRATIONS_TABLES[schema]
+    if record not in tables:
+        raise CollectionRefused(f"tables missing that every migrated store has: {[record]}")
+    own = {t: file for t, file in CREATED_BY.items() if t.startswith(f"{schema}.")}
+    missing = {t: file for t, file in own.items() if t in EXPECTED_TABLES and t not in tables}
     if not missing:
         return {}
-    record = _MIGRATIONS_TABLES[schema]
-    version = tables.get(record, {}).get("version")
-    if version is None or not version.searched:
+    if "version" not in tables[record] or not tables[record]["version"].searched:
         raise CollectionRefused(
             f"the database lacks {sorted(missing)}, and the role cannot read {record}, which says "
             "whether their migrations were applied. Run as a role with SELECT on it"
@@ -1076,21 +1094,53 @@ def _uncreated(
     applied = {cast(str, row["version"]) for row in tx.fetch_all(f"SELECT version FROM {record}")}
     if not applied:
         raise CollectionRefused(f"{record} has no migration, so no table can be shown uncreated")
-    if lost := sorted(table for table, migration in missing.items() if migration in applied):
-        raise CollectionRefused(f"tables missing although their migration is recorded: {lost}")
+    for problem, names in (
+        (
+            "tables missing although their migration is recorded",
+            (
+                t
+                for t, file in own.items()
+                if t not in tables and file in applied and DROPPED_BY.get(t) not in applied
+            ),
+        ),
+        (
+            "tables missing although a later migration is recorded",
+            (t for t, file in missing.items() if file < max(applied)),
+        ),
+        (
+            "tables whose migration is not recorded",
+            (t for t, file in own.items() if t in tables and file not in applied),
+        ),
+    ):
+        if refused := sorted(names):
+            raise CollectionRefused(f"{problem}: {refused}")
     return missing
 
 
+_TABLE = re.compile(r"\b(?:datasets|presentation)\.[a-z_0-9]+")
+
+
+def _lacks(sql: str, uncreated: Collection[str]) -> list[str]:
+    """The tables of `uncreated` that `sql` reads."""
+    return sorted(set(_TABLE.findall(sql)).intersection(uncreated))
+
+
 def _readable(source: TableSource, schema: str, uncreated: Collection[str]) -> TableSource | None:
-    """`source` without its tables of `uncreated`, or `None` when it has no other."""
-    own = {f"{schema}.{column.partition('.')[0]}" for column in source.columns}
-    if own.isdisjoint(uncreated):
+    """`source` without its tables of `uncreated`, or `None` when its own table is one of them.
+
+    Raises:
+        CollectionRefused: The source of a table that version 1 has cannot be read without them.
+    """
+    if source.name == "frame_spec_id" and (
+        tables := [t for t in _FRAME_TABLES if f"{schema}.{t[0]}" not in uncreated]
+    ):
+        source = _frames(tables)
+    lacked = _lacks(f"{source.rows} {source.count}", uncreated)
+    if not lacked:
         return source
-    if own <= set(uncreated):
+    if source.name in CAN_BE_ABSENT and f"{schema}.{CAN_BE_ABSENT[source.name][0]}" in lacked:
         return None
-    if source.name != "frame_spec_id":
-        raise CollectionRefused(f"{source.name} reads tables of which some are not created yet")
-    return _frames([frames for frames in _FRAME_TABLES if f"{schema}.{frames[0]}" not in uncreated])
+    raise CollectionRefused(f"{source.name} reads tables that are not created yet: {lacked}")
 
 
 def _collect_schema(
@@ -1099,6 +1149,7 @@ def _collect_schema(
     tables = _treatments(tx, collected, schema, sources)
     uncreated = _uncreated(tx, schema, tables)
     collected.uncreated |= uncreated
+    collected.unlisted |= tables.keys() - EXPECTED_TABLES - {_MIGRATIONS_TABLES[schema]}
     for declared in sources:
         source = _readable(declared, schema, uncreated)
         if source is None:
@@ -1157,6 +1208,8 @@ def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
     the names `ai` can have given it: `groupby.by` sorted or as given, and the file's digest in the
     name or not. A name that took an enrichment stamp cannot be computed, since a file does not
     record the stamp, so the assembler counts a reference to it as `options_unknown`."""
+    if lacked := _lacks(_FILES_SQL, collected.uncreated):
+        raise CollectionRefused(f"linked files are read from tables not created yet: {lacked}")
     for row in _stream(tx, _FILES_SQL, rows=FETCH_ROWS):
         if row["rendering"] is None:
             continue
@@ -1182,8 +1235,8 @@ def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
         except (KeyError, TypeError):
             # `frame_name.link_name` gives such a rendering no name.
             continue
-        # The name is of the file's own options, and its frame also has those of its version.
-        stated = _over(options, collected.versions.get((spec_id, version)))
+        # The name is of the file's own options, and its frame can also have those of its version.
+        stated = _file(options, collected.versions.get((spec_id, version)))
         if stated is None:
             continue
         for name in sorted(names):
@@ -1198,14 +1251,11 @@ def collect_databases(
         _collect_schema(tx, collected, "presentation", PRESENTATION_SOURCES)
     with collected.timed("datasets"), _snapshot(datasets) as tx:
         _collect_schema(tx, collected, "datasets", DATASETS_SOURCES)
-        for sql, table in (
-            (_REGISTERED_V2_SQL, "datasets.spec_registry"),
-            (_DEFINED_V2_SQL, "datasets.memo"),
-        ):
-            if table not in collected.uncreated:
+        for sql in (_REGISTERED_V2_SQL, _DEFINED_V2_SQL):
+            if not _lacks(sql, collected.uncreated):
                 for row in _stream(tx, sql, rows=FETCH_ROWS):
                     collected.note_v2(cast(str, row["id"]))
-        if collected.uncreated.keys().isdisjoint({"datasets.v2_version", "datasets.v2_dataset"}):
+        if not _lacks(_V2_VERSIONS_SQL, collected.uncreated):
             for row in _stream(tx, _V2_VERSIONS_SQL, rows=FETCH_ROWS):
                 collected.v2_versions[cast(str, row["id"])] = cast(str, row["dataset_id"])
         _collect_rendered(tx, collected)
@@ -1242,8 +1292,11 @@ def _minted(
     version it names."""
     own = _stated(stated)
     dataset = cast("Mapping[str, object]", record["dataset"])
-    pair = cast("tuple[str, str]", (dataset.get("spec_id"), dataset.get("content_version")))
-    return own and _over(own, collected.versions.get(pair))
+    match dataset.get("spec_id"), dataset.get("content_version"):
+        case str(spec_id), str(version):
+            return own and _over(own, collected.versions.get((spec_id, version)))
+    # `_note_pair` counts the damaged id, or marks the version dropped.
+    return own and _over(own, None)
 
 
 def _pairs(value: object) -> Iterator[Mapping[str, object]]:
@@ -1380,7 +1433,8 @@ def collect_part(
 
     Raises:
         CollectionRefused: A source's count differs from its rows, a column is not declared, a
-            table is missing that its store records as created, or a bucket object is no record. The part has no trailer then.
+            table is missing that the store's record does not show uncreated, or a bucket
+            object is no record. The part has no trailer then.
     """
     out.write(encode(Header(store="apis", release=release, started_at=datetime.now(UTC))))
     collected = _Collected(out)
@@ -1485,6 +1539,7 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
         counts=trailer.counts,
         absent=trailer.absent,
         uncreated=trailer.uncreated,
+        unlisted=trailer.unlisted,
         collections=trailer.collections,
         other_ids=trailer.other_ids,
         objects={prefix: stated.model_dump() for prefix, stated in trailer.objects.items()},

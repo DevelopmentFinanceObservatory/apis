@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -18,7 +19,15 @@ from dfo_spec_kit import identity
 
 from dfo_apis.datasets.frames.frame_name import frame_version_for
 from dfo_apis.maintenance import identity_snapshot
-from dfo_apis.maintenance.identity_parts import CREATED_BY, SOURCES, UNGRANTED, Part, read_part
+from dfo_apis.maintenance.identity_parts import (
+    CREATED_BY,
+    DROPPED_BY,
+    EXPECTED_TABLES,
+    SOURCES,
+    UNGRANTED,
+    Part,
+    read_part,
+)
 from dfo_apis.maintenance.identity_snapshot import (
     DATASETS_SOURCES,
     PRESENTATION_SOURCES,
@@ -27,7 +36,12 @@ from dfo_apis.maintenance.identity_snapshot import (
     collect_part,
 )
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR as PRESENTATION_MIGRATIONS_DIR
-from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, apply_pending
+from dfo_apis.stores.database.migrate import (
+    MIGRATIONS_DIR,
+    apply_pending,
+    discover_migrations,
+    render,
+)
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from tests.apis.presentation.components.test_component_write_crash_live import (
@@ -38,6 +52,7 @@ from tests.apis.stores.database.live_database import (
     connect_live,
     connect_live_as,
     connect_to,
+    database_name,
     live_database,  # noqa: F401 (fixture)
 )
 
@@ -55,6 +70,15 @@ _RUNTIME = {
     "presentation": os.environ.get(
         "PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime-placeholder@ci.dev"
     ),
+}
+_SUBSTITUTIONS = {
+    schema: {
+        "RUNTIME_DB_USER": role,
+        "WORKER_DB_USER": os.environ.get(
+            "DATASET_STORE_WORKER_DB_USER", "worker-placeholder@ci.dev"
+        ),
+    }
+    for schema, role in _RUNTIME.items()
 }
 _PRIVATE = "Private words"
 _DOCUMENT = {
@@ -77,6 +101,7 @@ _CV_V2, _CV_CACHED = "cv_" + "3" * 32, "cv_" + "4" * 32
 _COMPUTED, _IN_ANSWER, _MISPLACED = "cv_" + "8" * 32, "cv_" + "9" * 32, "ocv_" + "7" * 12
 _DIGEST = "sha256:" + "f" * 64
 _GROUPBY = {"by": ["time_period"], "op": "sum"}
+_BY_RECIPIENT = {"by": ["recipient"], "op": "sum"}
 _PAIR = {"spec_id": _OLD, "content_version": _CV}
 
 
@@ -441,6 +466,12 @@ def test_a_read_states_its_options_only_over_those_of_a_known_version(
             {"options": columns},
             columns | {"without_party_totals": True},
         ),
+        # A version two mintings gave. The second file records no cut.
+        "two_files": (
+            [{"without_party_totals": True, "groupby": _BY_RECIPIENT}, grouped],
+            {"options": columns},
+            columns | {"without_party_totals": True, "groupby": {**_BY_RECIPIENT, "levels": None}},
+        ),
         "files_silent": ([{"format": "csv"}], {"options": columns}, None),
         "no_record": (None, {"options": columns}, None),
         "no_record_grouped": (None, {"options": columns | grouped}, columns | grouped),
@@ -537,7 +568,22 @@ def test_a_read_states_its_options_only_over_those_of_a_known_version(
         "shared": columns,
         "grouped": columns | summed,
         "cut": columns | {"without_party_totals": True},
+        "two_files": cases["two_files"][2],
     }
+    # A file that states a grouping has its own options alone.
+    regrouped = frame_version_for(
+        content_version=_DERIVED,
+        columns=[],
+        groupby=_GROUPBY,
+        without_party_totals=False,
+        enrichment_stamp=None,
+        artifact_digest=_DIGEST,
+    )
+    assert [
+        pair.options
+        for pair in part.rendered
+        if (pair.spec_id, pair.content_version) == (specs["two_files"], regrouped)
+    ] == [grouped]
 
 
 def _migrate(database: str, schema: str, directory: Path) -> None:
@@ -548,12 +594,7 @@ def _migrate(database: str, schema: str, directory: Path) -> None:
     apply_pending(
         connect=connect_to(database),
         migrations_dir=directory,
-        substitutions={
-            "RUNTIME_DB_USER": _RUNTIME[schema],
-            "WORKER_DB_USER": os.environ.get(
-                "DATASET_STORE_WORKER_DB_USER", "worker-placeholder@ci.dev"
-            ),
-        },
+        substitutions=_SUBSTITUTIONS[schema],
         bookkeeping_schema=schema,
         bookkeeping_table=f"{schema}.{package[schema]}",
     )
@@ -603,7 +644,9 @@ def test_a_database_of_version_1_alone_states_the_tables_it_lacks_and_reads_the_
                 "INSERT INTO datasets.dataset_store_schema_migrations (version) "
                 "VALUES ('1002_v2_versions.sql')"
             )
-        with pytest.raises(CollectionRefused, match=r"recorded: \['datasets\.v2_dataset', "):
+        with pytest.raises(
+            CollectionRefused, match=r"migration is recorded: .*'datasets\.v2_dataset', "
+        ):
             _collected(*owned)
         with owned[0].transaction() as tx:
             tx.execute(
@@ -617,7 +660,10 @@ def test_a_database_of_version_1_alone_states_the_tables_it_lacks_and_reads_the_
         for pool in pools:
             pool.close_all()
 
-    assert before.trailer.uncreated == dict(CREATED_BY)
+    assert before.trailer.uncreated == {
+        table: file for table, file in CREATED_BY.items() if file.startswith("1")
+    }
+    assert before.trailer.unlisted == after.trailer.unlisted == ()
     assert after.trailer.uncreated == {}
     lacked = {"definition_row", "v2_version", "v2_component"}
     assert before.trailer.absent.keys() - after.trailer.absent.keys() == lacked
@@ -633,6 +679,102 @@ def test_a_database_of_version_1_alone_states_the_tables_it_lacks_and_reads_the_
     kept = {"collections", "other_ids", "unextracted_versions", "version_columns"}
     assert before.trailer.model_dump(include=kept) == after.trailer.model_dump(include=kept)
     assert before.trailer.text_ids.items() <= after.trailer.text_ids.items()
+
+
+def test_the_listed_tables_are_those_each_migration_creates_and_drops(
+    datasets,
+    presentation,  # noqa: F811
+    tmp_path,
+):
+    created: dict[str, str] = {}
+    dropped: dict[str, str] = {}
+    for schema, store, directory in (
+        ("datasets", datasets, MIGRATIONS_DIR),
+        ("presentation", presentation, PRESENTATION_MIGRATIONS_DIR),
+    ):
+        with store.transaction() as tx:
+            database = cast(str, tx.fetch_one("SELECT current_database()::text AS name")["name"])
+        connection = connect_to(database)()
+        connection.run(f"DROP SCHEMA {schema} CASCADE")
+        connection.commit()
+        # A directory with no file makes the schema and its record of migrations alone.
+        _migrate(database, schema, tmp_path)
+        had: set[str] | None = None
+        for file in (None, *discover_migrations(directory)):
+            if file is not None:
+                connection.run(render(file.read_text(), substitutions=_SUBSTITUTIONS[schema]))
+                connection.commit()
+            has = {
+                f"{schema}.{name}"
+                for (name,) in connection.run(
+                    "SELECT tablename::text FROM pg_tables WHERE schemaname = :schema",
+                    schema=schema,
+                )
+            }
+            if file is not None and had is not None:
+                created |= dict.fromkeys(has - had, file.name)
+                dropped |= dict.fromkeys(had - has, file.name)
+            had = has
+        connection.close()
+
+    assert created == dict(CREATED_BY)
+    assert dropped == dict(DROPPED_BY)
+
+
+class _Undo(Exception):
+    pass
+
+
+def test_every_table_missing_from_a_migrated_store_stops_the_run_by_name(
+    datasets,
+    presentation,  # noqa: F811
+):
+    with presentation.transaction() as tx:
+        cards = cast(str, tx.fetch_one("SELECT current_database()::text AS name")["name"])
+    record = {
+        "datasets": "datasets.dataset_store_schema_migrations",
+        "presentation": "presentation.presentation_store_schema_migrations",
+    }
+    memo, version = "1000_memo.sql", "1002_v2_versions.sql"
+    for schema, database, sources in (
+        ("datasets", database_name(), DATASETS_SOURCES),
+        ("presentation", cards, PRESENTATION_SOURCES),
+    ):
+        tables = [t for t in (*EXPECTED_TABLES, record[schema]) if t.startswith(f"{schema}.")]
+        # The table dropped, the rows deleted from the record, and the refusal.
+        lost = "every migrated store has", "their migration is recorded"
+        cases = [
+            (table, "false", rf"{lost[table != record[schema]]}: \['{table}'\]") for table in tables
+        ]
+        if schema == "datasets":
+            cases += [
+                ("datasets.v2_version", f"version = '{version}'", "a later migration is recorded"),
+                ("datasets.memo", f"version = '{memo}'", "a later migration is recorded"),
+                ("datasets.memo", f"version >= '{memo}'", "is not recorded: .*v2_version'"),
+                (
+                    "datasets.memo",
+                    "version > '0001_bootstrap.sql'",
+                    "is not recorded: .*version_record'",
+                ),
+            ]
+        pool = ConnectionPool(connect=connect_to(database), size=1)
+        try:
+            for dropped, unrecorded, refusal in cases:
+                out = io.StringIO()
+                with (
+                    contextlib.suppress(_Undo),
+                    LiveDatasetStore(connections=pool).transaction() as tx,
+                ):
+                    tx.execute(f"DELETE FROM {record[schema]} WHERE {unrecorded}")
+                    tx.execute(f"DROP TABLE {dropped} CASCADE")
+                    with pytest.raises(CollectionRefused, match=refusal):
+                        identity_snapshot._collect_schema(
+                            tx, identity_snapshot._Collected(out), schema, sources
+                        )
+                    raise _Undo
+                assert out.getvalue() == ""
+        finally:
+            pool.close_all()
 
 
 def test_a_version_of_a_v1_dataset_that_only_the_v2_tables_hold_is_a_reference(
@@ -744,6 +886,10 @@ def test_every_declared_column_exists_and_anything_undeclared_stops_the_run(
         collect()
     _alter(
         "ALTER TABLE datasets.version_record DROP COLUMN snapcol_new",
+        "CREATE TABLE datasets.snapcol_kept (n integer)",
+    )
+    assert collect().unlisted == ("datasets.snapcol_kept",)
+    _alter(
         # A table whose every column has a type that holds no id is named too.
         "CREATE TABLE public.snapcol_archive (n integer)",
     )

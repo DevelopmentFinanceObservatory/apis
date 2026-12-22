@@ -83,8 +83,9 @@ class Snapshot(BaseModel):
     inventory: dict[str, int]
     references: list[Reference] = Field(min_length=1)
     grouped_versions: GroupedVersions | None = None
-    absent: dict[str, str] = Field(default_factory=dict)
-    """Each source the inventory counts as 0 because its table does not exist, with the reason."""
+    absent: dict[str, str] | None = None
+    """Each source the inventory counts as 0 because its table does not exist, with the reason, or
+    `None` for a snapshot that does not state them."""
 
     @model_validator(mode="after")
     def check_keys(self) -> Self:

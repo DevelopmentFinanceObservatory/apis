@@ -42,8 +42,10 @@ with the count of its distinct ids and versions, and the run prints a line for e
   (`identity_parts.CAN_BE_ABSENT`). The snapshot has them too, beside the inventory that counts
   each as 0.
 - `uncreated`: the tables the apis databases do not have yet, each with the reason. The part states
-  one only when the store has no record of the migration that creates it
+  one only when the store's record of migrations stops before the one that creates it
   (`identity_parts.CREATED_BY`). A source that also reads other tables is counted from those.
+- `unlisted`: the tables the apis databases have that no migration leaves there. Their columns were
+  searched.
 
 The summary also names the stores that no collector reads (`not_read`), and the run prints a line
 for each. It gives the share of each database's or bucket's ids that the Datasets database has
@@ -297,6 +299,7 @@ def assemble(
             "gone_objects": _gone_objects(parts),
             "absent": _absent(parts),
             "uncreated": _uncreated(parts),
+            "unlisted": _unlisted(parts),
         },
         "not_read": dict(NOT_READ),
         "objects": {
@@ -524,6 +527,12 @@ def _uncreated(parts: Sequence[Part]) -> dict[str, Any]:
     return {"count": len(tables), "tables": {table: uncreated_reason(table) for table in tables}}
 
 
+def _unlisted(parts: Sequence[Part]) -> dict[str, Any]:
+    """The tables no migration leaves in the databases that have them."""
+    tables = sorted(table for part in parts for table in part.trailer.unlisted)
+    return {"count": len(tables), "tables": tables}
+
+
 def store_shares(parts: Sequence[Part]) -> dict[str, dict[str, int]]:
     """How many of the distinct dataset ids of each database or bucket, as `store.database`, the
     Datasets database has recorded (`known`), and how many there are (`ids`).
@@ -641,6 +650,7 @@ _IN_WORDS = {
     "gone_objects": "bucket records deleted between their listing and their read",
     "absent": "sources whose table the database lacks",
     "uncreated": "tables that no applied migration has created yet",
+    "unlisted": "tables that no migration leaves in the database",
 }
 
 

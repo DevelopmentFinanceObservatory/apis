@@ -63,10 +63,12 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
 - `absent`: each source whose table is gone, with the evidence. Its count is 0. Only a source of
   `CAN_BE_ABSENT` can be, and `columns` must have no column of its table. `ai` states
   `plan_rewrite_backup.row` so, where no rewrite made that table.
-- `uncreated`: each table of `CREATED_BY` the database does not have yet, with the migration file
-  that creates it. The collector states one only when the store's own record of applied migrations
-  does not have that file. A source of such tables alone is `absent`, and one that also reads
+- `uncreated`: each table of `EXPECTED_TABLES` the database does not have yet, with the migration
+  file that creates it (`CREATED_BY`). The collector states one only when the store's own record of
+  applied migrations stops before that file, and refuses any other missing table. A source of such tables alone is `absent`, and one that also reads
   other tables is counted from those. The apis part alone has it.
+- `unlisted`: each table the database has that no migration of `CREATED_BY` leaves there. Its
+  columns are stated and searched like any other. The apis part alone has it.
 - `identity_v2` and `rendered`: the number of those lines. The part of another store leaves both
   out.
 - `schemas`: every schema of the service's databases that has a table or a view, except
@@ -220,16 +222,91 @@ snapshot needs a count of each (`REQUIRED_SOURCES`)."""
 
 CREATED_BY: Mapping[str, str] = MappingProxyType(
     {
+        "datasets.analysis_answer": "0041_analysis_answer.sql",
+        "datasets.artifact_inventory": "0003_artifact_inventory.sql",
+        "datasets.artifact_location": "0003_artifact_inventory.sql",
+        "datasets.artifact_reference": "0007_artifact_references.sql",
+        "datasets.caller_allowance": "0039_caller_allowance.sql",
+        "datasets.collection_member": "0002_spec_registry.sql",
+        "datasets.collection_registry": "0002_spec_registry.sql",
+        "datasets.component_hold": "1020_v2_component_settlement.sql",
+        "datasets.component_live_subscription": "1021_v2_live_components.sql",
+        "datasets.component_settlement": "1020_v2_component_settlement.sql",
+        "datasets.copy_claim": "0045_copy_claim.sql",
+        "datasets.daily_count": "1018_daily_count.sql",
+        "datasets.description_record": "0034_description_record.sql",
+        "datasets.export": "0044_export.sql",
+        "datasets.file_read": "0064_file_read.sql",
+        "datasets.frame_recipe": "0023_frame_recipe.sql",
+        "datasets.frame_recipe_preimage": "0053_frame_recipe_preimage.sql",
+        "datasets.frame_run_warning": "0052_frame_run_warning.sql",
+        "datasets.head_source": "1006_v2_head_source.sql",
+        "datasets.held_id": "1019_held_id.sql",
+        "datasets.hold": "1002_v2_versions.sql",
+        "datasets.id_map": "1002_v2_versions.sql",
+        "datasets.identity_quarantine": "0002_spec_registry.sql",
+        "datasets.materialisation": "0027_materialisation_record.sql",
         "datasets.memo": "1000_memo.sql",
+        "datasets.move_facts": "0059_move_facts.sql",
+        "datasets.operation": "0011_operation.sql",
+        "datasets.ops_proof": "1014_v2_ops_proof.sql",
+        "datasets.permanent_bytes": "1020_v2_component_settlement.sql",
+        "datasets.pinned_version_map": "1011_v2_pinned_version_map.sql",
+        "datasets.rendering_name": "0061_rendering_name.sql",
+        "datasets.spec_alias": "0028_spec_alias.sql",
+        "datasets.spec_definition": "0002_spec_registry.sql",
+        "datasets.spec_registry": "0002_spec_registry.sql",
+        "datasets.subject_head": "0009_subject_head.sql",
         "datasets.v2_dataset": "1002_v2_versions.sql",
         "datasets.v2_version": "1002_v2_versions.sql",
+        "datasets.version_artifact": "0004_version_records.sql",
+        "datasets.version_artifact_head": "0047_version_artifact_head.sql",
+        "datasets.version_member": "0004_version_records.sql",
+        "datasets.version_record": "0004_version_records.sql",
+        "datasets.version_revocation": "0006_version_revocation.sql",
+        "datasets.version_source": "1002_v2_versions.sql",
+        "datasets.version_stat_vars": "0057_version_root_reads.sql",
+        "datasets.version_sum_refusal": "0057_version_root_reads.sql",
+        "datasets.version_write": "1017_v2_version_write.sql",
+        "datasets.withdrawal": "1002_v2_versions.sql",
+        "datasets.withdrawal_purge": "1012_v2_withdrawal_purge.sql",
+        "presentation.component": "0003_component.sql",
+        "presentation.component_mapping_cursor": "1004_component_mapping_cursor.sql",
+        "presentation.component_revision": "0003_component.sql",
+        "presentation.component_subject": "1001_component_write.sql",
+        "presentation.component_withdrawal": "1003_component_withdrawal.sql",
+        "presentation.component_write": "1001_component_write.sql",
+        "presentation.composition": "0002_composition.sql",
+        "presentation.composition_revision": "0002_composition.sql",
+        "presentation.draft_lease": "0004_draft_lease.sql",
+        "presentation.served_frame": "0012_share.sql",
+        "presentation.share": "0012_share.sql",
+        "presentation.share_revision": "0012_share.sql",
+        "presentation.share_slot": "0012_share.sql",
+        "presentation.share_slot_check": "0013_share_slot_check.sql",
         "presentation.v2_component": "1000_v2_component.sql",
+        "presentation.v2_component_map": "1002_v2_component_map.sql",
         "presentation.v2_component_revision": "1000_v2_component.sql",
+        "presentation.v2_component_version": "1000_v2_component.sql",
         "presentation.v2_page_item": "1000_v2_component.sql",
     }
 )
-"""The tables the apis collector reads that a database serving version 1 alone does not have, each
-with the migration that creates it."""
+"""Every table a migration of the Datasets or the Presentation store creates, each with that
+migration. Those numbered from 1000 are the ones a database serving version 1 alone lacks. The two
+tables that record applied migrations are in no file (`identity_snapshot`)."""
+
+DROPPED_BY: Mapping[str, str] = MappingProxyType(
+    {
+        "datasets.collection_member": "0021_drop_collections.sql",
+        "datasets.collection_registry": "0021_drop_collections.sql",
+        "datasets.version_member": "0021_drop_collections.sql",
+        "presentation.draft_lease": "0009_drop_draft_lease.sql",
+    }
+)
+"""The tables of `CREATED_BY` that a later migration drops, each with that one."""
+
+EXPECTED_TABLES = frozenset(CREATED_BY.keys() - DROPPED_BY.keys())
+"""The tables a fully migrated pair of databases has, the two migration tables aside."""
 
 
 def uncreated_reason(table: str) -> str:
@@ -541,6 +618,7 @@ class Trailer(_Line):
     other_ids: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
     absent: dict[str, Annotated[str, Field(min_length=1)]] = Field(default_factory=dict)
     uncreated: dict[str, Annotated[str, Field(min_length=1)]] = Field(default_factory=dict)
+    unlisted: tuple[Annotated[str, Field(min_length=1)], ...] = ()
     identity_v2: int = Field(default=0, ge=0)
     rendered: int = Field(default=0, ge=0)
     schemas: tuple[Annotated[str, Field(min_length=1)], ...] = Field(min_length=1)
@@ -696,17 +774,21 @@ def _check_counts(part: Part, *, name: str) -> None:
 
 
 def _check_uncreated(part: Part, *, name: str) -> None:
-    """Check that each table stated as not created yet is one of `CREATED_BY`, with its migration
-    and no column, and that a source of those tables is absent exactly when its table is stated."""
+    """Check that each table stated as not created yet is one of `EXPECTED_TABLES`, with its
+    migration and no column, and that a source of those tables is absent exactly when its table is stated."""
     trailer = part.trailer
-    if trailer.uncreated and part.header.store != "apis":
-        raise PartRefused(f"{name} states uncreated tables, which the apis part alone has")
+    if (trailer.uncreated or trailer.unlisted) and part.header.store != "apis":
+        raise PartRefused(
+            f"{name} states uncreated or unlisted tables, which the apis part alone has"
+        )
     if foreign := sorted(
         table
         for table, migration in trailer.uncreated.items()
-        if CREATED_BY.get(table) != migration
+        if table not in EXPECTED_TABLES or CREATED_BY[table] != migration
     ):
-        raise PartRefused(f"{name} states tables uncreated that every database has: {foreign}")
+        raise PartRefused(
+            f"{name} states tables uncreated that the migration it names does not create: {foreign}"
+        )
     if listed := sorted(
         table
         for table in trailer.uncreated
@@ -715,7 +797,7 @@ def _check_uncreated(part: Part, *, name: str) -> None:
         raise PartRefused(f"{name} states tables uncreated whose columns it lists: {listed}")
     if part.header.store != "apis":
         return
-    created = {table.partition(".")[2] for table in CREATED_BY}
+    created = {table.partition(".")[2] for table in EXPECTED_TABLES}
     uncreated = {table.partition(".")[2] for table in trailer.uncreated}
     if differing := sorted(
         source
@@ -780,7 +862,9 @@ __all__ = [
     "CAN_BE_ABSENT",
     "COLLECTION_ID_PATTERN",
     "CREATED_BY",
+    "DROPPED_BY",
     "EXAMPLE",
+    "EXPECTED_TABLES",
     "FRAME_OBJECTS",
     "ID_IN_TEXT",
     "IN_TEXT",
