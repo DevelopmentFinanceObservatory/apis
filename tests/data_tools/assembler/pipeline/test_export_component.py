@@ -426,16 +426,16 @@ def test_bundle_validates_and_documents_its_sources_columns_and_codes(
     route = f"{_SITE_URL}/api/presentation/components/{created.component_id}/revisions/1/data"
 
     assert exported.media_type == "application/zip"
-    assert exported.file_name == "dfo_stat-var-recipient-provenance_2026-10-05_csv_r1.zip"
+    assert exported.file_name == "dfo_malaria-grant-disbursements_2026-10-05_csv_r1.zip"
     assert sorted(files) == [
         "CITATION.cff",
         "README.md",
         "SOURCES.md",
         "data/codes.csv",
-        "data/stat-var-recipient-provenance.csv",
+        "data/malaria-grant-disbursements.csv",
         "datapackage.json",
     ]
-    assert len(_csv_rows(files["data/stat-var-recipient-provenance.csv"])) == len(
+    assert len(_csv_rows(files["data/malaria-grant-disbursements.csv"])) == len(
         _shown(created.resolved_payload["component"])
     )
     assert descriptor["created"] == "2026-10-05T04:30:00Z"
@@ -1408,7 +1408,7 @@ def test_a_bundle_on_a_target_frame_is_dated_by_that_frame_and_names_no_reproduc
     descriptor = _validated(tmp_path, files)
 
     saved = f"{_SITE_URL}/api/presentation/components/{created.component_id}/revisions/1/data"
-    assert exported.file_name == "dfo_stat-var-recipient-provenance_2026-10-06_csv_r1.zip"
+    assert exported.file_name == "dfo_malaria-grant-disbursements_2026-10-06_csv_r1.zip"
     assert descriptor["dfo"]["prepared_at"] == "2026-10-06T00:00:00Z"
     assert descriptor["dfo"]["component"]["frame_ref"] == _frame_ref_body(_TARGET_FRAME_REF)
     assert "reproducing_call" not in descriptor["dfo"]
