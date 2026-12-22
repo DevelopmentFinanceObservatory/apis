@@ -9,6 +9,7 @@ from collections.abc import Iterable, Mapping, Sequence, Set
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from time import monotonic
 from typing import Literal, cast
 from uuid import uuid4
@@ -44,6 +45,7 @@ from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import FrameRef, RevisionRecord
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.job_output import failure_text, key_digest
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 logger = logging.getLogger(__name__)
@@ -88,7 +90,8 @@ class Outcome:
     still cannot get it, and `deferred`. `code` says why the id stays on v1: a `DeferralCode`
     when `result` is `deferred`, and an `Undrawn` for a mapped id with an item that `/v2` draws
     without rows or an intent. `stated` names what `/v2` states otherwise about the data of the
-    drawings the id shows."""
+    drawings the id shows. `slot` and `card_id` are a share's first slot that shows a card, and
+    that card. `old_id` and `card_id` open a page, so a log states them only through `named`."""
 
     old_id: str
     kind: str
@@ -97,6 +100,21 @@ class Outcome:
     code: DeferralCode | Undrawn | None = None
     detail: str = ""
     stated: tuple[StatedDifference, ...] = ()
+    slot: int | None = None
+    card_id: str | None = None
+
+    def named(self) -> dict[str, object]:
+        """The id as a log line gives it. A share's short digest can fit several shares, and the
+        digest of the card in its `slot` tells them apart."""
+        card = self.mode == "card"
+        named: dict[str, object] = {
+            "digest": key_digest("component" if card else "share", self.old_id),
+            "kind": self.kind,
+            "mode": self.mode,
+        }
+        if self.slot is not None and self.card_id is not None:
+            named |= {"slot": self.slot, "card_digest": key_digest("component", self.card_id)}
+        return named
 
 
 def outcome_counts(outcomes: Iterable[Outcome]) -> list[dict[str, object]]:
@@ -299,8 +317,16 @@ def map_components(
     old_id = after
     for row in candidates[:limit]:
         old_id = cast(str, row["old_id"])
-        kind = CARD_KINDS.get(cast(str, row["shape"]), cast(str, row["shape"]))
-        mode = cast(str | None, row["mode"]) or "card"
+        outcome = partial(
+            Outcome,
+            old_id,
+            CARD_KINDS.get(cast(str, row["shape"]), cast(str, row["shape"])),
+            cast(str | None, row["mode"]) or "card",
+            slot=cast(int | None, row["slot"]),
+            card_id=cast(str | None, row["slot_card_id"]),
+        )
+        holder = "component" if row["kind"] == "component" else "share"
+        digest = key_digest(holder, old_id)
         try:
             if row["changed"]:
                 if row["kind"] == "component":
@@ -311,21 +337,26 @@ def map_components(
             undrawn, stated = mapper.shown(old_id, cast(LegacyKind, row["kind"]))
         except _DEFERRED as exc:
             code = _deferral_code(exc)
-            logger.info("component_mapping_deferred id=%s code=%s reason=%s", old_id, code, exc)
-            outcomes.append(Outcome(old_id, kind, mode, "deferred", code, str(exc)))
+            detail = str(exc) if isinstance(exc, MappingDeferred) else failure_text(exc)
+            logger.info(
+                "component_mapping_deferred kind=%s digest=%s code=%s reason=%s",
+                holder,
+                digest,
+                code,
+                detail,
+            )
+            outcomes.append(outcome(result="deferred", code=code, detail=detail))
         except Exception as exc:
             if _store_outage(exc) and not (_answers(presentation) and _answers(datasets)):
                 # The cursor stays before this batch, so the next run starts it again.
                 raise
-            logger.exception("component_mapping_failed id=%s", old_id)
-            outcomes.append(
-                Outcome(old_id, kind, mode, "deferred", "failed", f"{type(exc).__name__}: {exc}")
-            )
+            logger.exception("component_mapping_failed kind=%s digest=%s", holder, digest)
+            outcomes.append(outcome(result="deferred", code="failed", detail=failure_text(exc)))
         else:
             result = "mapped" if row["changed"] else repaired
             # An unchanged id is listed while its link stays on v1.
             if result in {"mapped", "repaired"} or (result == "unchanged" and undrawn):
-                outcomes.append(Outcome(old_id, kind, mode, result, undrawn, stated=stated))
+                outcomes.append(outcome(result=result, code=undrawn, stated=stated))
         if stop_at is not None and monotonic() >= stop_at:
             break
     more = bool(candidates) and old_id != candidates[-1]["old_id"]
@@ -389,7 +420,8 @@ def map_scheduled_components(
 def _candidates(tx: Transaction, *, after: str, limit: int) -> list[Row]:
     """The old ids after `after` whose v1 row changed since it was mapped (`changed`), and those
     that show a mapped revision without an intent, as `_REVISIONS_OF` finds them. `shape` is the card's v1
-    type, the type of the card a one-card share shows, or `canvas`."""
+    type, the type of the card a one-card share shows, or `canvas`. `slot` and `slot_card_id` are
+    the first slot of a share that shows a card, and the card."""
     return tx.fetch_all(
         f"""
         WITH share_head AS (
@@ -442,13 +474,22 @@ def _candidates(tx: Transaction, *, after: str, limit: int) -> list[Row]:
                   SELECT 1 FROM presentation.v2_component c
                   WHERE c.id = m.comp_id AND c.withdrawn_at IS NOT NULL
               ))
+        ), picked AS (
+            SELECT s.old_id, s.kind, s.mode, s.changed, s.revision,
+                COALESCE(card.stored_intent->>'type', 'canvas') AS shape
+            FROM candidate s LEFT JOIN presentation.component_revision card
+              ON card.component_id = s.card_id AND card.revision = s.card_revision
+            WHERE s.changed OR s.old_id IN (SELECT old_id FROM incomplete)
+            ORDER BY s.old_id LIMIT %s
         )
-        SELECT s.old_id, s.kind, s.mode, s.changed,
-            COALESCE(card.stored_intent->>'type', 'canvas') AS shape
-        FROM candidate s LEFT JOIN presentation.component_revision card
-          ON card.component_id = s.card_id AND card.revision = s.card_revision
-        WHERE s.changed OR s.old_id IN (SELECT old_id FROM incomplete)
-        ORDER BY s.old_id LIMIT %s
+        SELECT p.old_id, p.kind, p.mode, p.changed, p.shape,
+               shown.slot, shown.component_id AS slot_card_id
+        FROM picked p LEFT JOIN LATERAL (
+            SELECT slot, component_id FROM presentation.share_slot
+            WHERE share_id = p.old_id AND revision = p.revision AND component_id IS NOT NULL
+            ORDER BY slot LIMIT 1
+        ) shown ON p.kind = 'share'
+        ORDER BY p.old_id
         """,
         (after, limit),
     )

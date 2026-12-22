@@ -5,10 +5,12 @@ from __future__ import annotations
 import copy
 import json
 from importlib.resources import files
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
+from dfo_apis.presentation.components import mapped_card
 from dfo_apis.presentation.components.mapped_card import (
     CARD_KINDS,
     INTENT_FIELDS,
@@ -17,7 +19,11 @@ from dfo_apis.presentation.components.mapped_card import (
     mapped_intent,
     stated_differences,
 )
+from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.provenance import WARNING_KIND_BY_CODE
+from dfo_data_tools.assembler.pipeline import render
+from dfo_data_tools.assembler.pipeline.write import require_release_not_behind
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 
 def _line(**changes: object) -> dict[str, Any]:
@@ -175,3 +181,26 @@ def test_every_field_a_v1_card_can_store_has_a_place_and_any_other_defers():
     with pytest.raises(MappingDeferred) as refused:
         mapped_intent("table", {**stored, "scale": "log"})
     assert refused.value.code == "intent_unsupported"
+
+
+def test_a_card_from_a_newer_release_is_named_by_its_digest(monkeypatch):
+    """The refusal of v1's render quotes the card's id, which opens the card."""
+    record = SimpleNamespace(
+        component_id="cmp_legacy", revision=3, catalog_version="2099.1.0", stored_intent={}
+    )
+    monkeypatch.setattr(
+        render,
+        "render_on_frame",
+        lambda *, record, release_registry, **_: require_release_not_behind(
+            head=record, release=release_registry.pinned()
+        ),
+    )
+    with pytest.raises(MappingDeferred) as raised:
+        mapped_card._saved_payload(
+            cast(Any, record),
+            FrameRef("a_dataset", "cv_a"),
+            cast(Any, SimpleNamespace(frame_store=None)),
+        )
+    assert raised.value.code == "saved_drawing_unavailable"
+    assert key_digest("component", "cmp_legacy") in str(raised.value)
+    assert "cmp_legacy" not in str(raised.value)

@@ -116,6 +116,7 @@ from dfo_analysis_engine.kernel.common import (
     validate_entity_columns,
     without_party_totals_within,
 )
+from dfo_analysis_engine.kernel.party_totals import PartyMembers
 from dfo_analysis_engine.verbs.aggregate import (
     AGGREGATIONS,
     NonFiniteAggregateResultError,
@@ -969,6 +970,7 @@ def checked_rank_input(
     partition_by: Sequence[str] = (),
     aggregation: str | None,
     pinned_unit: UnitCell | None = None,
+    party_members: PartyMembers | None = None,
 ) -> CheckedRankInput:
     """Every refusal `run_rank` makes before it reads a window, in the order
     it makes them, and the rows it ranks. `run_rank` calls this first, and
@@ -990,7 +992,7 @@ def checked_rank_input(
     # a ranked role with parties leaves out its unallocated residuals.
     # Each partition is judged on its rows, as a ranking of it alone is.
     frame, party_exclusions = without_party_totals_within(
-        frame, role_columns(frame), partition_by=partition_by, ranked=rank_by
+        frame, role_columns(frame), partition_by=partition_by, ranked=rank_by, members=party_members
     )
     # `exclude_unitless=True`: `resolved.unit` labels every ranked entity's
     # output row alike. An entity whose rows leave `unit` unbound is excluded.
@@ -1369,13 +1371,15 @@ def run_rank(
     allow_sparse_breakdowns: bool = False,
     overlapping_reporters: frozenset[str] = frozenset(),
     measure_additive: bool | None = None,
+    party_members: PartyMembers | None = None,
 ) -> RankResult:
     """Rank entities identified by `rank_by`, optionally reducing each
     entity's rows with `aggregation` first. See the module docstring for
     the coverage and tie policies, and each raised exception's docstring
     for its refusal condition. `overlapping_reporters` names the member
     provenances whose accounts overlap, which `RankResult.reporters_summed`
-    counts. `measure_additive` is `reduce_rank`'s.
+    counts. `measure_additive` is `reduce_rank`'s, and `party_members` is
+    `without_party_totals_within`'s `members`.
 
     `per_period=False` (the default) collapses the window's rows into one
     ranking, one row per entity, whose `value` is the measured value.
@@ -1402,6 +1406,7 @@ def run_rank(
         partition_by=partition_by,
         aggregation=aggregation,
         pinned_unit=pinned_unit,
+        party_members=party_members,
     )
     window = rank_window(
         checked,

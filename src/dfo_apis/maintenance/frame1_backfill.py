@@ -59,6 +59,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 if TYPE_CHECKING:
     from dfo_apis.presentation.frames.admission import RowsPastBound
@@ -375,7 +376,7 @@ def configured_job_budget(task: str) -> int | None:
         build = DatasetsBuildSettings.from_env()
         check_one_holder(build, task=task)
     except (DatasetsConfigError, ValueError) as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task=task, error=str(exc))
+        emit("datasets_maintenance_failed", severity="ERROR", task=task, error=failure_text(exc))
         return None
     return build.single_holder_bytes
 
@@ -1012,7 +1013,7 @@ def run_backfill_frame1(
                 subject_id=subject_id,
                 content_version=content_version,
                 artifact_digest=digest,
-                error=f"{type(exc).__name__}: {exc}",
+                error=failure_text(exc),
             )
             continue
         converted += 1
@@ -1056,7 +1057,7 @@ def run_backfill_frame1(
                 subject_id=subject_id,
                 content_version=content_version,
                 artifact_digest=copies[0].artifact_digest,
-                error=f"{type(exc).__name__}: {exc}",
+                error=failure_text(exc),
             )
             continue
         hashed += 1
@@ -1121,7 +1122,7 @@ def _record_stat_vars(
             OverCeilingError,
             StoredFrameUnreadable,
         ) as exc:
-            error = f"{type(exc).__name__}: {exc}"
+            error = failure_text(exc)
         else:
             if stat_vars is not None:
                 recorded += 1
