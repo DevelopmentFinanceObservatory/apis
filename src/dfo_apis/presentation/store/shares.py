@@ -144,8 +144,8 @@ type ShareMode = Literal["live", "snapshot"]
 type Freshness = Literal["current", "stale", "pending"]
 type SlotStanding = Literal["newest", "earlier"]
 """Where a slot's entry stands in its timeline (`ShareStore.slot_served`)."""
-type CardRevision = tuple[str, int]
-"""A component id and one of its revisions."""
+type CardRevision = tuple[str, int | None]
+"""A component id and one of its revisions, or `None` for every revision."""
 type Renderings = Mapping[tuple[str, int], Mapping[str, object] | None]
 """The rendering each card revision recorded, by component id and revision. A write records
 what its slots show with these; a card revision absent from it records no rendering."""
@@ -1217,20 +1217,20 @@ def card_versions(
         return {}
     ids, revisions = [card[0] for card in cards], [card[1] for card in cards]
     rows = tx.fetch_all(
-        "SELECT r.component_id AS id, r.revision, "
+        "SELECT card.id, card.revision, "
         "r.stored_intent -> 'frame_ref' ->> 'spec_id' AS dataset, "
         "r.stored_intent -> 'frame_ref' ->> 'content_version' AS version "
         "FROM unnest(%s::text[], %s::int[]) AS card(id, revision) "
-        "JOIN presentation.component_revision r "
-        "ON r.component_id = card.id AND r.revision = card.revision",
+        "JOIN presentation.component_revision r ON r.component_id = card.id "
+        "AND (card.revision IS NULL OR r.revision = card.revision)",
         (ids, revisions),
     )
     if tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_version') IS NOT NULL"):
         rows += tx.fetch_all(
-            "SELECT v.comp_id AS id, v.revision, NULL AS dataset, v.version_id AS version "
+            "SELECT card.id, card.revision, NULL AS dataset, v.version_id AS version "
             "FROM unnest(%s::text[], %s::int[]) AS card(id, revision) "
-            "JOIN presentation.v2_component_version v "
-            "ON v.comp_id = card.id AND v.revision = card.revision",
+            "JOIN presentation.v2_component_version v ON v.comp_id = card.id "
+            "AND (card.revision IS NULL OR v.revision = card.revision)",
             (ids, revisions),
         )
     drawn: dict[CardRevision, set[VersionReference]] = {}
@@ -1238,7 +1238,7 @@ def card_versions(
         version, dataset = cast("str | None", row["version"]), cast("str | None", row["dataset"])
         if version is None:
             continue
-        named = drawn.setdefault((cast(str, row["id"]), cast(int, row["revision"])), set())
+        named = drawn.setdefault((cast(str, row["id"]), cast("int | None", row["revision"])), set())
         # A v2 version is its own reference. A v1 version is one only beside its dataset.
         named.add(version)
         if dataset is not None:

@@ -73,9 +73,9 @@ of a share leaves out what the payload shows of that version
 counts the shares that show the versions it reached as `shares_affected`, and names them on
 `datasets_takedown_shares` lines, each with `shown_in`: `cards` lose stored cards, `whole` answer
 as withdrawn, `slots` show the version in a slot, and `text` show a notice in place of the
-assistant's words, since they lost a card those words may quote (`shares_text_withheld`). Two
-lists are served as before and left to a person: `unnamed` (`shares_unnamed`), with a stored card
-that names no version, and `computed` (`shares_computed`), which show an `ocv_` frame an analysis
+assistant's words, since they lost or replaced a card those words may quote (`shares_text_withheld`). Two
+lists are served as before and left to a person: `unnamed` (`shares_unnamed`), with a card
+that names no version or an `ocv_` frame with no stored recipe, and `computed` (`shares_computed`), which show an `ocv_` frame an analysis
 computed from the version. An operator reads each, and runs `take-down-share` on it or revokes the
 `ocv_` frame. The run exits 4 until none is left, or `--accept-unnamed` and `--accept-computed`
 name the exact counts left as they are. When the shares cannot be read, the run exits 1 with

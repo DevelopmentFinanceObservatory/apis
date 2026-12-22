@@ -1241,10 +1241,11 @@ def _chat_card(card_id, frame=None, **members):
 
 _ASKED = {"role": "user", "text": "How did it change?", "turn": 1, "harnessTurn": 0}
 _ANSWERED = {"role": "user", "text": "Since 2010", "answer": True, "turn": 2}
+_CLICKED = "assistant: why 55.3 million?"
 _TYPED = {"id": "typed", "kind": "text", "title": "Mine", "body": "What I make of it"}
 
 
-def _conversation(*widgets, **members):
+def _conversation(*widgets, made="cmp_unstored", **members):
     """The payload of a "Chat + Canvas" share, in the members the website stores. Each text the
     assistant wrote says so."""
     return {
@@ -1254,10 +1255,13 @@ def _conversation(*widgets, **members):
             {
                 "role": "bot",
                 "text": "assistant: it rose to 55.3 million",
-                "followups": ["assistant: why 55.3 million?"],
+                "followups": [_CLICKED],
+                "chips": [{"kind": "apply_choice", "label": "assistant: per 55.3 million"}],
                 "plan": {"summary": "assistant: compare 55.3 million"},
             },
             {**_ANSWERED, "asked": "assistant: since when did it reach 55.3 million?"},
+            {"role": "user", "text": _CLICKED, "turn": 3},
+            {"role": "user", "text": "assistant: per 55.3 million", "turn": 4},
         ],
         "activity": [
             {
@@ -1266,8 +1270,10 @@ def _conversation(*widgets, **members):
                 "tools": [
                     {"id": "s1", "name": "Reading data", "state": "complete"},
                     {"id": "s2", "name": "Drawing", "summary": "assistant: 55.3 million"},
+                    {"id": "s3", "name": "assistant: at 55.3 million", "widgetId": made},
                 ],
-            }
+            },
+            {"turn": 3, "prompt": _CLICKED, "tools": []},
         ],
         "textCards": [_TYPED],
         "widgets": list(widgets),
@@ -1337,13 +1343,14 @@ def _hold_v1_version(tx, dataset, version, *, base=None, roots=None):
 def _withheld_words(page):
     """Assert `page` has none of the assistant's words and all of the person's."""
     assert "assistant:" not in json.dumps(page)
-    asked, reply, answered = page["messages"]
+    asked, reply, answered, *clicked = page["messages"]
+    assert [message["turn"] for message in clicked] == [3, 4]
     assert (asked, answered) == (_ASKED, _ANSWERED)
     assert reply.keys() == {"role", "text"}
     assert page["textCards"] == [_TYPED]
-    [entry] = page["activity"]
+    entry, _ = page["activity"]
     assert entry["prompt"] == _ASKED["text"]
-    assert [tool["name"] for tool in entry["tools"]] == ["Reading data", "Drawing"]
+    assert [tool["name"] for tool in entry["tools"][:2]] == ["Reading data", "Drawing"]
 
 
 def _reported(lines, event):
@@ -1369,7 +1376,9 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
 
     posted = "spec_" + "d" * 32
     grouped = (_OLD_DATASET, "cv_" + "9" * 32)
-    step, computed, elsewhere = (("ops_" + c * 32, "ocv_" + c * 32) for c in "789")
+    step, computed, elsewhere, lost_step, untraced = (
+        ("ops_" + c * 32, "ocv_" + c * 32) for c in "78956"
+    )
     with store.transaction() as tx:
         insert_pinned_mapping(
             tx, PinnedMapping(_OLD_DATASET, _OLD_VERSION, _DATASET, _DERIVED, "rows_equal")
@@ -1389,6 +1398,8 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         _hold_v1_version(tx, *step, roots=[grouped])
         _hold_v1_version(tx, *computed, roots=[(_DATASET, _OTHER), step])
         _hold_v1_version(tx, *elsewhere, roots=[(_DATASET, _OTHER)])
+        # A recipe is stored for this frame and not for the one it reads.
+        _hold_v1_version(tx, *untraced, roots=[(_DATASET, _OTHER), lost_step])
     map_fixtures._card_revision(presentation, 1, _DERIVED)
     drawn = _write(
         presentation, store, copies, _SOURCE.model_copy(update={"cite": None, "counts": ()})
@@ -1421,6 +1432,11 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         "clean": _conversation(*clean),
         "unnamed": _conversation(_chat_card("unnamed")),
         "computed": _conversation(_chat_card("computed", computed)),
+        "untraced": _conversation(_chat_card("untraced", untraced)),
+        "no-recipe": _conversation(_chat_card("no-recipe", lost_step)),
+        # The card shown drew on a clean version, and one the page once showed on a withdrawn one.
+        "replaced": _conversation({**clean[0], "replaced": [drawn.component_id]}),
+        "remade": _conversation(clean[0], made=map_fixtures._CARD),
     }
     # One share to a payload search, two to a listing, so the run pages through all of them.
     monkeypatch.setattr(withdrawn_cards, "_PAGE_SHARES", 2)
@@ -1453,13 +1469,13 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
                 (json.dumps(payloads["talked"]), talked),
             )
         expected = (
-            5,
+            7,
             {
                 "cards": {ids["cards"]},
                 "whole": {ids["loose"], ids["no-widgets"]},
                 "slots": {slotted, talked},
-                "text": {ids["cards"], talked},
-                "unnamed": {ids["unnamed"]},
+                "text": {ids["cards"], talked, ids["replaced"], ids["remade"]},
+                "unnamed": {ids["unnamed"], ids["untraced"], ids["no-recipe"]},
                 "computed": {ids["computed"]},
             },
         )
@@ -1475,9 +1491,9 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         # Only the exact counts settle the shares no run can clear.
         for accepted, exit_code in (
             ({}, 4),
-            ({"accept_unnamed": 1}, 4),
-            ({"accept_unnamed": 1, "accept_computed": 2}, 4),
-            ({"accept_unnamed": 1, "accept_computed": 1}, 0),
+            ({"accept_unnamed": 3}, 4),
+            ({"accept_unnamed": 3, "accept_computed": 2}, 4),
+            ({"accept_unnamed": 3, "accept_computed": 1}, 0),
         ):
             status, lines = run(**accepted)
             assert status == exit_code
@@ -1501,7 +1517,11 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         page = read(talked).json()["payload"]
         _withheld_words(page)
         assert page["widgets"] == payloads["talked"]["widgets"]
-        for name in ("clean", "unnamed", "computed"):
+        for name in ("replaced", "remade"):
+            page = read(ids[name]).json()["payload"]
+            _withheld_words(page)
+            assert page["widgets"] == payloads[name]["widgets"]
+        for name in ("clean", "unnamed", "computed", "untraced", "no-recipe"):
             assert read(ids[name]).json()["payload"] == payloads[name]
 
         # Revoking the analysis frame withholds its card, which settles its share.
@@ -1512,7 +1532,7 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
                 computed,
             )
         assert "rows of computed" not in read(ids["computed"]).text
-        status, lines = run(accept_unnamed=1)
+        status, lines = run(accept_unnamed=3)
         assert status == 0
         assert "computed" not in _reported(lines, "datasets_version_taken_down")[1]
 

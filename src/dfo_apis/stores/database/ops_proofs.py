@@ -93,13 +93,15 @@ def recipes_of(
     return [StoredRecipe(**cast("dict[str, Any]", row)) for row in rows]
 
 
-def frames_computed_from(
+def trace_frames(
     tx: Transaction, frames: Set[tuple[str, str]], versions: Set[VersionReference]
-) -> set[tuple[str, str]]:
-    """The analysis `frames`, each an `ops_` id with its `ocv_`, whose stored recipe reads one of
-    `versions`, or reads another analysis frame that does. A frame with no recipe row is left
-    out."""
+) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """Two sets of the analysis `frames`, each an `ops_` id with its `ocv_`. The first has those
+    whose stored recipe reads one of `versions`, or reads another analysis frame that does. The
+    second has the others that cannot be judged: such a recipe is not stored, or does not name the
+    version of each root."""
     roots: dict[tuple[str, str], set[tuple[str, str]]] = {}
+    unread: set[tuple[str, str]] = set()
     pending = set(frames)
     while pending:
         datasets, held = zip(*sorted(pending), strict=True)
@@ -114,21 +116,31 @@ def frames_computed_from(
             (list(datasets), list(held)),
         )
         for row in rows:
+            frame = (cast(str, row["subject_id"]), cast(str, row["content_version"]))
             if row["dataset"] is not None and row["version"] is not None:
-                roots[cast(str, row["subject_id"]), cast(str, row["content_version"])].add(
-                    (cast(str, row["dataset"]), cast(str, row["version"]))
-                )
+                roots[frame].add((cast(str, row["dataset"]), cast(str, row["version"])))
+            else:
+                unread.add(frame)
+        unread |= {frame for frame in pending if not roots[frame]}
         read = {root for frame in pending for root in roots[frame]}
         pending = {root for root in read if root[1].startswith("ocv_")} - roots.keys()
-    reached: set[tuple[str, str]] = set()
-    while more := {
-        frame
-        for frame, read in roots.items()
-        if frame not in reached
-        and any(root in reached or root in versions or root[1] in versions for root in read)
-    }:
-        reached |= more
-    return reached & frames
+
+    def reading(found: set[tuple[str, str]]) -> set[tuple[str, str]]:
+        """`found` and every frame that reads one of them, at any depth."""
+        while more := {
+            frame for frame, read in roots.items() if frame not in found and read & found
+        }:
+            found = found | more
+        return found
+
+    computed = reading(
+        {
+            frame
+            for frame, read in roots.items()
+            if any(root in versions or root[1] in versions for root in read)
+        }
+    )
+    return computed & frames, (reading(unread) - computed) & frames
 
 
 def insert_proven_mapping(
@@ -184,7 +196,6 @@ def insert_proven_mapping(
 __all__ = [
     "OpsProof",
     "StoredRecipe",
-    "frames_computed_from",
     "get_proof",
     "insert_proof",
     "insert_proven_mapping",

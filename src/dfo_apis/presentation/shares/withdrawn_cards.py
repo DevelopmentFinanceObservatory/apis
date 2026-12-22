@@ -21,12 +21,21 @@ version is withheld by its own version's withdrawal.
 
 The assistant wrote its words from the data of the page, and none of them names a version. So
 when a share loses a card, stored or in a slot, `_wordless` withholds all of them: each reply
-with its follow-ups, each activity summary, and each text card in `widgets`, which holds the
-assistant's notes and does not say who wrote one. What the person typed stays: their messages,
-and their own text cards in `textCards`. The titles of the page and of its other cards stay.
+with its follow-ups, each activity summary, the name of each step that made a card, which has the
+card's title, and each text card in `widgets`, which holds the assistant's notes and does not say
+who wrote one. What the person typed stays: their messages, but for a suggestion of the assistant's
+they clicked, and their own text cards in `textCards`. The titles of the page and of its other
+cards stay.
+
+A page also loses its words when a card it once showed drew on a withdrawn version, since a
+reply can quote a card that a change replaced. The payload names such a component in
+`widgets[].replaced` and `activity[].tools[].widgetId` with no revision, so any revision counts, as
+a takedown withdraws a component for any. The card that stands in its place stays while its
+own version does.
 
 A card that keeps values and names no frame, and whose component revision has no version, cannot
-be judged. It is served, and `affected_shares` lists its share as `unnamed`. A card drawn on an
+be judged. It is served, and `affected_shares` lists its share as `unnamed`. So is one on an
+`ocv_` frame whose recipe, or one it reads through, is not stored. A card drawn on an
 `ocv_` frame an analysis computed from a withdrawn version is served, as its frame is, and its
 share is listed as `computed`.
 
@@ -87,12 +96,14 @@ class ShareWithheld(Exception):
 class PayloadReading:
     """The versions a payload names: `cards` by index in `widgets`, `loose` outside a card.
     `untied` has the cards that keep values and name no frame, each with the component revision
-    it names, if any. `worded` is whether the payload has words the assistant wrote."""
+    it names, if any. `worded` is whether the payload has words the assistant wrote, and `shown`
+    has every revision of the components it says the page has shown, which matter to them alone."""
 
     cards: Mapping[int, Set[VersionReference]]
     loose: Set[VersionReference]
     untied: Mapping[int, CardRevision | None]
     worded: bool = False
+    shown: Sequence[CardRevision] = ()
 
     @property
     def references(self) -> set[VersionReference]:
@@ -101,7 +112,7 @@ class PayloadReading:
     @property
     def components(self) -> list[CardRevision]:
         """The component revisions that may name the versions of the untied cards."""
-        return sorted({card for card in self.untied.values() if card is not None})
+        return list(dict.fromkeys(card for card in self.untied.values() if card is not None))
 
     def tied(self, drawn: Mapping[CardRevision, Set[VersionReference]]) -> PayloadReading:
         """The reading with the versions `drawn` has for its component revision added to each
@@ -181,12 +192,32 @@ def read_payload(payload: object, *, kind: ShareKind) -> PayloadReading:
                 if not _names_frame(widget) and any(widget.get(name) for name in _VALUE_MEMBERS):
                     untied[index] = _component_revision(widget)
         rest["widgets"] = other
+    worded = kind != "search" and _wordless(payload) != payload
     return PayloadReading(
         cards=cards,
         loose=_references(rest, whole=True),
         untied=untied,
-        worded=kind != "search" and _wordless(payload) != payload,
+        worded=worded,
+        shown=[(component, None) for component in _shown_components(payload)] if worded else (),
     )
+
+
+def _mappings(value: object) -> list[Mapping[str, object]]:
+    return [each for each in value if isinstance(each, Mapping)] if isinstance(value, list) else []
+
+
+def _strings(value: object) -> list[str]:
+    return [each for each in value if isinstance(each, str)] if isinstance(value, list) else []
+
+
+def _shown_components(page: Mapping[str, object]) -> list[str]:
+    """The ids of the cards the page says it replaced or a step made (`_SHOWN_COMPONENTS`)."""
+    ids = {
+        old for widget in _mappings(page.get("widgets")) for old in _strings(widget.get("replaced"))
+    }
+    for entry in _mappings(page.get("activity")):
+        ids.update(_strings([tool.get("widgetId") for tool in _mappings(entry.get("tools"))]))
+    return sorted(ids)
 
 
 def _names_frame(widget: Mapping[str, object]) -> bool:
@@ -199,16 +230,15 @@ def _names_frame(widget: Mapping[str, object]) -> bool:
 def _wordless(page: Mapping[str, object]) -> dict[str, object]:
     """`page` with a notice in place of every text the assistant wrote, or may have written."""
     held = dict(page)
+    suggested = _suggestions(page)
     if messages := page.get("messages"):
         held["messages"] = (
-            [_wordless_message(each) for each in messages] if isinstance(messages, list) else []
-        )
-    if activity := page.get("activity"):
-        held["activity"] = (
-            [_wordless_entry(each) for each in activity if isinstance(each, Mapping)]
-            if isinstance(activity, list)
+            [_wordless_message(each, suggested) for each in messages]
+            if isinstance(messages, list)
             else []
         )
+    if activity := page.get("activity"):
+        held["activity"] = [_wordless_entry(each, suggested) for each in _mappings(activity)]
     if isinstance(widgets := page.get("widgets"), list):
         held["widgets"] = [
             {**widget, "title": _WITHHELD_TITLE, "body": _WITHHELD_TEXT}
@@ -219,24 +249,48 @@ def _wordless(page: Mapping[str, object]) -> dict[str, object]:
     return held
 
 
-def _wordless_message(message: object) -> dict[str, object]:
+def _suggestions(page: Mapping[str, object]) -> set[str]:
+    """The prompts the assistant offered. A click sends one as the person's message."""
+    found: set[str] = set()
+    for message in _mappings(page.get("messages")):
+        if message.get("role") != "user":
+            found.update(_strings(message.get("followups")))
+            found.update(_strings([message.get("newQuestion")]))
+            found.update(_strings([chip.get("label") for chip in _mappings(message.get("chips"))]))
+    return {text.strip() for text in found}
+
+
+def _is_suggested(text: object, suggested: Set[str]) -> bool:
+    return isinstance(text, str) and text.strip() in suggested
+
+
+def _wordless_message(message: object, suggested: Set[str]) -> dict[str, object]:
     if not isinstance(message, Mapping):
         return {"role": "bot", "text": _WITHHELD_TEXT}
     if message.get("role") == "user":
-        return {name: value for name, value in message.items() if name not in _QUOTED}
+        typed = {name: value for name, value in message.items() if name not in _QUOTED}
+        return typed | (
+            {"text": _WITHHELD_TEXT} if _is_suggested(message.get("text"), suggested) else {}
+        )
     placed = {name: message[name] for name in _REPLY_PLACE if name in message}
     return {"role": "bot", **placed, "text": _WITHHELD_TEXT}
 
 
-def _wordless_entry(entry: Mapping[str, object]) -> dict[str, object]:
-    """An activity entry with a notice for each step's summary. An older entry has the
-    assistant's `thoughts`, which go."""
+def _wordless_entry(entry: Mapping[str, object], suggested: Set[str]) -> dict[str, object]:
+    """An activity entry with a notice for each step's summary, for the name of a step that made
+    a card, and for a prompt the assistant suggested. An older entry has the assistant's
+    `thoughts`, which go."""
     held = {name: value for name, value in entry.items() if name != "thoughts"}
-    if isinstance(tools := entry.get("tools"), list):
+    if _is_suggested(entry.get("prompt"), suggested):
+        held["prompt"] = _WITHHELD_TEXT
+    if "tools" in entry:
         held["tools"] = [
-            {**tool, "summary": _WITHHELD_TEXT} if tool.get("summary") else tool
-            for tool in tools
-            if isinstance(tool, Mapping)
+            {
+                **tool,
+                **({"summary": _WITHHELD_TEXT} if tool.get("summary") else {}),
+                **({"name": _WITHHELD_TITLE} if tool.get("widgetId") else {}),
+            }
+            for tool in _mappings(entry["tools"])
         ]
     return held
 
@@ -265,25 +319,29 @@ def withhold(
         ShareWithheld: A withdrawn version is named outside the cards.
     """
     reading = read_payload(payload, kind=kind)
-    # A slot refuses its own data. Its frame matters here for the words about it alone.
+    # A slot refuses its own data. Its frame matters here for the words about it alone, as do
+    # those of the cards the page has shown.
     cards = slots if reading.worded else ()
-    in_slots: set[VersionReference] = set()
+    quoted: set[VersionReference] = set()
     for card in cards:
         if card.frame is not None:
-            in_slots |= _frame_references(card.frame.spec_id, card.frame.content_version)
-    unread = [(card.component_id, card.revision) for card in cards if card.frame is None]
+            quoted |= _frame_references(card.frame.spec_id, card.frame.content_version)
+    unread: list[CardRevision] = [
+        (card.component_id, card.revision) for card in cards if card.frame is None
+    ]
+    unread += reading.shown
     if components := [*reading.components, *unread]:
         found = drawn(components)
         reading = reading.tied(found)
-        in_slots = in_slots.union(*(found.get(card, set()) for card in unread))
-    references = reading.references | in_slots
+        quoted = quoted.union(*(found.get(card, set()) for card in unread))
+    references = reading.references | quoted
     if not references:
         return payload
     gone = withdrawn(references)
     if reading.loose & gone:
         raise ShareWithheld
     lost = {index for index, named in reading.cards.items() if named & gone}
-    if not lost and not in_slots & gone:
+    if not lost and not quoted & gone:
         return payload
     page = _wordless(cast("Mapping[str, object]", payload))
     if not lost:
@@ -308,11 +366,11 @@ def _withdrawn_card(widget: Mapping[str, object]) -> dict[str, object]:
 class AffectedShares:
     """The shares, by id, that show a version a takedown reaches. `cards` lose one or more stored
     cards, `whole` are withheld in full, and `slots` show the version in a slot of their
-    latest revision. `text` lose the assistant's words, and each lost a card too, or first
-    drew one of its slots on the version. A share can be in several. Two lists are for a
-    person to settle: `unnamed`, the shares with a stored card that names no version, which
-    no takedown can judge, and `computed`, those that show an analysis frame computed from
-    the version."""
+    latest revision. `text` lose the assistant's words, and each lost a card too, first drew one
+    of its slots on the version, or once showed a card that drew on it. A share can be in
+    several. Two lists are for a person to settle: `unnamed`, the shares with a stored card that
+    names no version or an analysis frame with no stored recipe, which no takedown can judge, and
+    `computed`, those that show an analysis frame computed from the version."""
 
     cards: list[str] = field(default_factory=list)
     whole: list[str] = field(default_factory=list)
@@ -333,16 +391,16 @@ def affected_shares(
     presentation: DatasetStore,
     versions: Set[VersionReference],
     *,
-    computed: Callable[[FramePairs], FramePairs],
+    trace: Callable[[FramePairs], tuple[FramePairs, FramePairs]],
 ) -> AffectedShares:
     """The shares not taken down that show one of `versions`, each a `cv_` or a v1 pair, or a
-    frame computed from one. `computed` reads which of the `ocv_` frames given were computed from
-    `versions` and are served. It writes nothing.
+    frame computed from one. `trace` reads, of the `ocv_` frames given that are served, those
+    computed from `versions` and those whose recipe is not stored. It writes nothing.
 
     It reads the table in id order, `_PAGE_SHARES` ids and stored sizes at a time, and searches
     the payloads in the database in batches of `_BATCH_BYTES`. A payload leaves the database
     only when it names a version string of `versions` or has a stored card without a frame, or
-    the share has a slot on one of `versions`, one payload to a query. Each query runs in its own
+    the share has a slot on one of `versions` or once showed a card on one, one payload to a query. Each query runs in its own
     transaction."""
     found = AffectedShares()
     names = sorted({v if isinstance(v, str) else v[1] for v in versions})
@@ -354,8 +412,9 @@ def affected_shares(
             slots = _slot_frames(tx, batch, names)
             suspects = _suspects(tx, batch, names)
             frames = _analysis_frames(tx, batch)
+            written = _once_showed(tx, batch, versions)
         found.slots += sorted({slot.share_id for slot in slots if slot.served & versions})
-        written = {slot.share_id for slot in slots if slot.recorded & versions}
+        written |= {slot.share_id for slot in slots if slot.recorded & versions}
         for slot in slots:
             analysed.setdefault(slot.share_id, set()).update(_analysis_pairs(slot.served))
         for share_id in sorted({*suspects, *written}):
@@ -380,8 +439,10 @@ def affected_shares(
         for share_id, pairs in frames.items():
             analysed.setdefault(share_id, set()).update(pairs)
     if pairs := {pair for each in analysed.values() for pair in each}:
-        derived = computed(pairs)
-        found.computed = sorted(share_id for share_id, each in analysed.items() if each & derived)
+        computed, untraced = trace(pairs)
+        found.computed = sorted(share_id for share_id, each in analysed.items() if each & computed)
+        unjudged = {share_id for share_id, each in analysed.items() if each & untraced}
+        found.unnamed = sorted(unjudged.union(found.unnamed))
     return found
 
 
@@ -454,6 +515,28 @@ def _analysis_frames(tx: Transaction, share_ids: Sequence[str]) -> dict[str, set
     return found
 
 
+# Where a payload names the components its page has shown, as `_shown_components` reads them.
+_SHOWN_COMPONENTS = ("$.widgets[*].replaced[*]", "$.activity[*].tools[*].widgetId")
+
+
+def _once_showed(
+    tx: Transaction, share_ids: Sequence[str], versions: Set[VersionReference]
+) -> set[str]:
+    """The shares among `share_ids` whose payload names a component that drew on one of
+    `versions`."""
+    rows = tx.fetch_all(
+        "SELECT DISTINCT id, component #>> '{}' AS component FROM presentation.share, "
+        "unnest(%s::text[]) AS place, jsonb_path_query(payload, place::jsonpath) AS component "
+        "WHERE id = ANY(%s) AND jsonb_typeof(component) = 'string'",
+        (list(_SHOWN_COMPONENTS), list(share_ids)),
+    )
+    shown = [(cast(str, row["id"]), cast(str, row["component"])) for row in rows]
+    drawn = card_versions(tx, [(component, None) for component in {each[1] for each in shown}])
+    return {
+        share_id for share_id, component in shown if drawn.get((component, None), set()) & versions
+    }
+
+
 def _stored_reading(tx: Transaction, share_id: str) -> PayloadReading | None:
     row = tx.fetch_one(
         "SELECT kind, payload FROM presentation.share WHERE id = %s AND deleted_at IS NULL",
@@ -498,9 +581,11 @@ def _slot_frames(
         "OR starts_with(COALESCE(c.frame_content_version, sl.frame_content_version), 'ocv_'))",
         (list(share_ids), list(names), list(names)),
     )
-    cards = [(cast(str, row["component_id"]), cast(int, row["component_revision"])) for row in rows]
+    cards: list[CardRevision] = [
+        (cast(str, row["component_id"]), cast(int, row["component_revision"])) for row in rows
+    ]
     unread = {card for card, row in zip(cards, rows, strict=True) if row["version"] is None}
-    drawn = card_versions(tx, sorted(unread))
+    drawn = card_versions(tx, list(unread))
     found = []
     for card, row in zip(cards, rows, strict=True):
         recorded = _frame_references(row["dataset"], row["version"]) or drawn.get(card, set())

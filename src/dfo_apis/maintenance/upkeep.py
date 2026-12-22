@@ -1014,15 +1014,16 @@ def shares_showing(store: DatasetStore, versions: Sequence[str]) -> AffectedShar
     with store.transaction() as tx:
         references = pinned_map.version_references(tx, versions)
 
-    def computed(frames: FramePairs) -> FramePairs:
+    def trace(frames: FramePairs) -> tuple[FramePairs, FramePairs]:
         with store.transaction() as tx:
-            found = ops_proofs.frames_computed_from(tx, frames, references)
+            computed, untraced = ops_proofs.trace_frames(tx, frames, references)
             # A frame an operator revoked is refused, so its shares need nothing more.
-            return found - pinned_map.withdrawn_references(tx, found)
+            refused = pinned_map.withdrawn_references(tx, computed | untraced)
+            return computed - refused, untraced - refused
 
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
     try:
-        return affected_shares(presentation, references, computed=computed)
+        return affected_shares(presentation, references, trace=trace)
     finally:
         close_presentation_pool()
 
