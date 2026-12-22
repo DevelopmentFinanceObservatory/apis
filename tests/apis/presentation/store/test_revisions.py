@@ -772,7 +772,7 @@ def test_a_failed_append_names_the_component_by_its_digest():
     fake = FakePresentationStore(
         fail_before=lambda sql, params: sql.startswith("INSERT INTO presentation.component_rev"),
     )
-    store = LivePresentationStore(store=fake)
+    store = LivePresentationStore(store=fake, check=none_withdrawn)
     component_id = store.allocate_component_id()
 
     with (
