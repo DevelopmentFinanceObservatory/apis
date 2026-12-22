@@ -1206,8 +1206,7 @@ def _swapping_release(
 
     def swap() -> None:
         clock[0] += 60
-        service.snapshot()
-        service.close()
+        service.refresh(timeout=30)
         assert service.snapshot().release_id == second.release_id
 
     return service, swap
