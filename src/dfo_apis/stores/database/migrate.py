@@ -343,8 +343,8 @@ _ROLLBACK_SAFE = {
         ),
     ),
     # The same rewrite as 1005, of rows the image without the citation kind writes beside it.
-    # The image without this file has 1005 and reads every row in the shape this file leaves;
-    # a rollback past 1005 meets 1005's precondition.
+    # The image without this file has 1005 and reads every row in the shape this file leaves.
+    # A rollback past 1005 meets 1005's precondition.
     (_PRESENTATION_TABLE, "1006_citation_kind_cite_flags.sql"): RollbackApproval(
         "bcc284884b1191d1fb6ae7aee6702e81dcca8e69296cba783c30278318c8755a"
     ),
