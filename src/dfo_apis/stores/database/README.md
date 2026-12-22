@@ -252,4 +252,6 @@ DFO_DATASET_STORE_LIVE_DSN="postgresql://postgres:postgres@127.0.0.1:5432/datase
 
 The DSN names a database with every migration applied. Each live test runs against its copy of that database, cloned with `CREATE DATABASE ... TEMPLATE` when the test starts and dropped when it ends (`tests/apis/stores/database/live_database.py`), so tests do not share any rows and pytest-xdist (`-n N`) gives the result of a serial run. The DSN's role needs CREATEDB and a login on the `postgres` database, and no session may be connected to the named database while tests run.
 
+CI runs every live test: `ci.yml` calls `.github/workflows/migrations.yml`, which sets `DFO_DATASET_STORE_LIVE_DSN` and `DFO_PRESENTATION_STORE_LIVE_DSN`. A new live test file goes in one of that workflow's pytest steps, and `tests/ci/test_live_tests_run_in_ci.py` fails while it is in none.
+
 Live tests verify PostgreSQL transactional DDL semantics, JSONB and BYTEA data type behaviour, unique constraints, foreign key cascades, and pg8000 parameter escaping rules.
