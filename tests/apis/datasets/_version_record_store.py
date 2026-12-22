@@ -541,7 +541,7 @@ class _VersionRecordFakeTransaction:
             (dataset, version),
         ).fetchone()
         roots = json.loads(recipe[0]).get("roots") or [] if recipe else []
-        named = [root.get("dataset") or {} for root in roots]
+        named = [root.get("dataset") or {} for root in roots if isinstance(root, dict)]
         record = self._conn.execute(
             "SELECT input_content_versions FROM datasets.version_record "
             "WHERE subject_id = ? AND content_version = ?",
@@ -561,13 +561,22 @@ class _VersionRecordFakeTransaction:
         found, unread = {(dataset, version)}, [(dataset, version)]
         while unread:
             roots, listed = self._inputs(*unread.pop())
-            pairs = [(str(d), str(v)) for d, v in roots if d is not None and v is not None]
+            pairs = []
+            for d, v in roots:
+                base = self._conn.execute(
+                    "SELECT base_content_version FROM datasets.version_record "
+                    "WHERE subject_id = ? AND content_version = ?",
+                    (d, v),
+                ).fetchone()
+                if d is not None and v is not None:
+                    pairs.append((str(d), str(base[0] if base and base[0] else v)))
             for each in listed:
                 holders = self._conn.execute(
-                    "SELECT subject_id FROM datasets.version_record WHERE content_version = ?",
+                    "SELECT subject_id, coalesce(base_content_version, content_version) "
+                    "FROM datasets.version_record WHERE content_version = ?",
                     (each,),
                 ).fetchall()
-                pairs += [(holder[0], each) for holder in holders] or [("", each)]
+                pairs += [(holder[0], holder[1]) for holder in holders] or [("", each)]
             unread += (new := set(pairs) - found)
             found |= new
         return found
