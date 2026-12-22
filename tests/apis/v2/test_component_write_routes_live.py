@@ -33,6 +33,7 @@ from dfo_apis.v2.problems import ProblemError, include_routes
 from dfo_apis.v2.runtime import RuntimeCell
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
 from tests.apis.datasets.serving.builds._support import grant_for
@@ -896,7 +897,8 @@ def test_a_stored_change_answers_while_its_label_read_hangs(
     assert (answer.status_code, answer.content) == (204, b""), answer.text
     assert _current_state(presentation, created.json()["id"])["title"] == "Stored"
     (line,) = [r.getMessage() for r in caplog.records if "answered_undrawn" in r.getMessage()]
-    assert created.json()["id"] in line and "service_unavailable" in line
+    assert key_digest("component", created.json()["id"]) in line and "service_unavailable" in line
+    assert created.json()["id"] not in line
 
     # The tag names the state now stored, so the owner's next write takes it.
     monkeypatch.setattr(components, "PRESENTATION_COMPONENTS_TIMEOUT_SECONDS", 30.0)
@@ -2616,6 +2618,9 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
         # The rows with their label columns pass the bound of the read.
         patch.setattr(selection_bounds, "ROW_ENVELOPE_BYTES", 10)
         bounded = case.mapped(payload)
+    named = [outcome.detail for outcome in (*refused.outcomes, *bounded.outcomes)]
+    assert all("component digest" in detail for detail in named)
+    assert not any("cmp_" in detail for detail in named)
     assert [(o.code, "limit_exceeded" in o.detail) for o in bounded.outcomes] == [
         ("drawing_refused", True)
     ] * 3
@@ -2733,6 +2738,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     store, presentation, tmp_path, monkeypatch
 ):
     from dfo_apis.presentation.components.mapping import mapped_component_id
+    from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.store.revisions import LivePresentationStore
     from dfo_apis.v2 import components
     from dfo_apis.v2.component_render import LegacyFrames
@@ -2754,7 +2760,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
             return super().load(frame_ref=frame_ref)
 
     frames = RecordingFrames()
-    revisions = LivePresentationStore(store=presentation)
+    revisions = LivePresentationStore(store=presentation, check=refusing_withdrawn(store))
     registry = BakedReleaseRegistry()
     first_ref = FrameRef(dataset_fixtures._DATASET, dataset_fixtures._DERIVED)
     second_ref = FrameRef(dataset_fixtures._DATASET, dataset_fixtures._OTHER)
@@ -2939,6 +2945,26 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     legacy_path = _legacy(slot_id)
     matching = client.get(legacy_path, headers=_FIRST_PARTY)
     assert matching.status_code == 200 and matching.json()["revision"] == 2
+    # v1 can revoke a pair whose v2 version stands, and the stored card is the v1 pair's.
+    pair = (dataset_fixtures._DATASET, first_ref.content_version)
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+            "schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, '{}', now())",
+            pair,
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, revoked_at) "
+            "VALUES (%s, %s, now())",
+            pair,
+        )
+    assert client.get(legacy_path, headers=_FIRST_PARTY).status_code == 404
+    with store.transaction() as tx:
+        for table in ("version_revocation", "version_record"):
+            tx.execute(
+                f"DELETE FROM datasets.{table} WHERE (subject_id, content_version) = (%s, %s)", pair
+            )
+    assert client.get(legacy_path, headers=_FIRST_PARTY).content == matching.content
     # A view other than the kind changes the card, as a new title does.
     for view, status in (("table", 404), ("bar", 200), ("line", 404), (None, 200)):
         etag = client.get(f"{_PATH}/{slot_id}", headers=owner).headers["etag"]

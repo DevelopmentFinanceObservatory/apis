@@ -19,12 +19,21 @@ from dfo_apis.stores.database.migrate import (
     print_unchecked,
     run_compatibility_check,
 )
+from dfo_data_tools.platform.telemetry.job_output import failure_text, job_entry
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BOOKKEEPING_SCHEMA = "presentation"
 _BOOKKEEPING_TABLE = "presentation.presentation_store_schema_migrations"
 
 
+def _runtime_user() -> str:
+    name = "PRESENTATION_STORE_RUNTIME_DB_USER"
+    if (user := os.environ.get(name)) is None:
+        raise PresentationStoreConfigError(f"missing required env var {name}")
+    return user
+
+
+@job_entry
 def main(argv: Sequence[str] | None = None) -> int:
     """Run a migration command. Configuration or migration errors print to stderr and return 1.
     `verify-compatible` prints its `config_invalid` line and returns `UNCHECKED_EXIT` instead."""
@@ -44,11 +53,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             enable_iam_auth=False,
         )
         if not compatible:
-            runtime_user = os.environ["PRESENTATION_STORE_RUNTIME_DB_USER"]
-    except (PresentationStoreConfigError, KeyError) as exc:
+            runtime_user = _runtime_user()
+    except PresentationStoreConfigError as exc:
         if compatible:
-            return print_unchecked("config_invalid", store=_BOOKKEEPING_TABLE, error=f"{exc}")
-        print(f"ERROR: {exc}", file=sys.stderr)
+            return print_unchecked(
+                "config_invalid", store=_BOOKKEEPING_TABLE, error=failure_text(exc)
+            )
+        print(f"ERROR: {failure_text(exc)}", file=sys.stderr)
         return 1
 
     if compatible:
@@ -72,7 +83,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             bookkeeping_table=_BOOKKEEPING_TABLE,
         )
     except (DatasetStoreError, ValueError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {failure_text(exc)}", file=sys.stderr)
         return 1
     if applied:
         print(f"applied: {', '.join(applied)}")

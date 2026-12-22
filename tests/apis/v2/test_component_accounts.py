@@ -55,7 +55,7 @@ def test_account_grant_precedes_body_parsing(verify_accounts, path):
 
 
 def test_a_move_between_inactive_subjects_is_refused_for_good(monkeypatch, verify_accounts):
-    monkeypatch.setattr(operations, "move_guest", Mock(side_effect=SubjectInactive("account")))
+    monkeypatch.setattr(operations, "move_guest", Mock(side_effect=SubjectInactive()))
     refused = _client().post(MOVE_GUEST, headers=_SITE, json=_MOVE)
     problem = refused.json()
     assert (refused.status_code, problem["code"], problem["action"]) == (

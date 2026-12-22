@@ -7,13 +7,16 @@ from __future__ import annotations
 from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pyarrow.compute as pc
 import pytest
 
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.build import (
     Recorded,
+    StoredVersions,
     derived_facts,
     half_start,
     input_continuations,
@@ -22,10 +25,15 @@ from dfo_apis.datasets.analysis.builds.build import (
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.analysis.builds.test_ops_decompile import (
+    _canonical as canonical_definition,
+)
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
@@ -299,3 +307,495 @@ def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role
     )
 
     assert start == "2000"
+
+
+_WORDS = {"financingProvider": "provider", "financingRecipient": "recipient"}
+type _Row = tuple[str | float, ...]
+
+
+class _Flows(StoredVersions):
+    """`StoredVersions` whose one version holds `flows`, DAC2a rows of the flow roles `roles`, a
+    period, a value and, where a row states one, a measurement method."""
+
+    roles: tuple[str, ...]
+    flows: list[_Row]
+    dataset_id: str
+
+    def version(self, version_id: str) -> Any:
+        return SimpleNamespace(dataset_id=self.dataset_id, version_id=version_id)
+
+    def rows(self, version: Any) -> int:
+        return len(self.flows)
+
+    def root_frame(self, version: Any, *, groupby: Any) -> Any:
+        columns = ("stat_var", *self.roles, "time_period", "value", "measurementMethod")
+        rows = [("dcid:SV", *row, *([None] * (len(columns) - 1 - len(row)))) for row in self.flows]
+        return frame_of_rows(
+            (*columns, "provenance", "unit"),
+            [(*row, "provenance/OECDDAC2A", "USD") for row in rows],
+        )
+
+
+def flow_source(
+    roles: tuple[str, ...], flows: list[_Row], *, dataset_id: str = _A.dataset_id
+) -> _Flows:
+    source = _Flows(
+        store=cast(Any, None),
+        reads={},
+        enrichment=cast(Any, None),
+        groupby_index=current_release().views.code_index,
+    )
+    # `reading` copies the source by its dataclass fields, which these are not.
+    _Flows.roles, _Flows.flows, _Flows.dataset_id = roles, flows, dataset_id
+    return source
+
+
+def _lines(roles: tuple[str, ...]) -> dict[str, Lines]:
+    return {"a": Lines(keys=frozenset(_WORDS[role] for role in roles), base=True)}
+
+
+def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dict, list[dict]]:
+    """The figure of each row `steps` gives over `flows` as a derived build computes it, by the
+    row's members and period, and the build's warnings."""
+    definition = canonical_definition(
+        {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": list(steps)}
+    )
+    request = derived_request(
+        definition,
+        versions={"a": _A},
+        lines=_lines(roles),
+    )
+    source = flow_source(roles, flows).reading(definition)
+    computed = compute_analysis(request, source=source, party_members=source.party_members)
+    frame = computed.evaluation.frame
+    keys = [name for name in (*_WORDS, "time_period") if name in frame.columns]
+    figures = {
+        tuple(row[key] for key in keys): pytest.approx(row["value"])
+        for row in frame.table.to_pylist()
+    }
+    warnings = build.left_out_warnings(
+        build.parties_left_out(computed.evaluation.steps), definition=definition, fields={}
+    )
+    return figures, warnings
+
+
+_PROVIDER = ("financingProvider",)
+_RECIPIENT = ("financingRecipient",)
+_FLOW = ("financingProvider", "financingRecipient")
+
+
+def _sum(*by: str, operation: str = "sum", source: str = "a", name: str = "t") -> dict:
+    return {
+        "as": name,
+        "op": "aggregate",
+        "input": source,
+        "by": [*by, "period"],
+        "operation": operation,
+    }
+
+
+def _top(source: str = "a") -> dict:
+    return {"as": "top", "op": "rank", "input": source, "by": "value", "limit": 5}
+
+
+def _nigeria() -> dict:
+    where = {"column": "recipient", "in": ["country/NGA"]}
+    return {"as": "nigeria", "op": "filter", "input": "a", "where": where}
+
+
+def _share_by_provider(source: str, match: str) -> dict:
+    return {
+        "as": "part",
+        "op": "share",
+        "input": source,
+        "of": "a",
+        "by": "provider",
+        "match": match,
+    }
+
+
+def _in_2020(**amounts: float) -> list[_Row]:
+    return [(party.replace("_", "/"), "2020", value) for party, value in amounts.items()]
+
+
+@pytest.mark.parametrize(
+    ("roles", "flows", "steps", "figures", "left_out"),
+    [
+        (_PROVIDER, _in_2020(country_DEU=-5.0, country_FRA=2.0), [_sum()], {("2020",): -3}, []),
+        (_PROVIDER, _in_2020(DACOfficialDonors=30.0), [_sum()], {("2020",): 30}, []),
+        (
+            _PROVIDER,
+            _in_2020(DACOfficialDonors=30.0, DACPrivateDonors=4.0),
+            [_sum()],
+            {("2020",): 34},
+            [],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(DACOfficialDonors=30.0, ArcusFoundation=1.0),
+            [_sum()],
+            {("2020",): 31},
+            [],
+        ),
+        (
+            _PROVIDER,
+            [
+                ("DACCountriesTotal", "2018", 10.0),
+                ("country/DEU", "2019", 3.0),
+                ("country/FRA", "2019", 2.0),
+            ],
+            [_sum()],
+            {("2018",): 10, ("2019",): 5},
+            [],
+        ),
+        (
+            _FLOW,
+            [
+                ("country/DEU", "DACAfrica", "2020", 10.0),
+                ("country/FRA", "country/KEN", "2020", 3.0),
+                ("country/FRA", "country/NGA", "2020", 2.0),
+            ],
+            [_sum("provider")],
+            {("country/DEU", "2020"): 10, ("country/FRA", "2020"): 5},
+            [],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(DACCountriesTotal=5.0, country_DEU=3.0, country_FRA=2.0),
+            [_sum()],
+            {("2020",): 5},
+            [("total", 1, ["DACCountriesTotal"])],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(
+                DACOfficialDonors=5.0, DACCountriesTotal=4.0, country_DEU=3.0, country_FRA=2.0
+            ),
+            [_sum()],
+            {("2020",): 5},
+            [("total", 2, ["DACCountriesTotal", "DACOfficialDonors"])],
+        ),
+        # A state outside the United Nations, a territory and a former state, each beside the
+        # total of its region.
+        (
+            _RECIPIENT,
+            _in_2020(
+                DACAsia=3.0,
+                country_PSE=3.0,
+                DACPolynesia=2.0,
+                country_TKL=2.0,
+                DACCaribbean=1.0,
+                country_ANT=1.0,
+            ),
+            [_sum()],
+            {("2020",): 6},
+            [("total", 3, ["DACAsia", "DACCaribbean", "DACPolynesia"])],
+        ),
+        (
+            _RECIPIENT,
+            _in_2020(country_KEN=3.0, country_NGA=2.0, DACAllRecipients=5.0),
+            [
+                {
+                    "as": "part",
+                    "op": "share",
+                    "input": "a",
+                    "of": "a",
+                    "by": "recipient",
+                    "match": "pooled",
+                }
+            ],
+            {("country/KEN", "2020"): 60, ("country/NGA", "2020"): 40},
+            [("total", 1, ["DACAllRecipients"])],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(DACOfficialDonors=30.0, country_DEU=3.0, country_FRA=4.0),
+            [_top()],
+            {("country/FRA", "2020"): 4, ("country/DEU", "2020"): 3},
+            [("total", 1, ["DACOfficialDonors"])],
+        ),
+        (
+            _FLOW,
+            [
+                ("DACOfficialDonors", "country/KEN", "2020", 30.0),
+                ("ArcusFoundation", "country/KEN", "2020", 1.0),
+                ("ArcusFoundation", "country/NGA", "2020", 2.0),
+            ],
+            [_sum("recipient"), _top("t")],
+            {("country/KEN", "2020"): 31, ("country/NGA", "2020"): 2},
+            [],
+        ),
+        # DAC countries gave 10 of its 13 to Nigeria.
+        (
+            _FLOW,
+            [
+                ("DACCountriesTotal", "country/NGA", "2020", 10.0),
+                ("DACCountriesTotal", "country/KEN", "2020", 3.0),
+                ("country/DEU", "country/KEN", "2020", 1.0),
+            ],
+            [_nigeria(), _share_by_provider("nigeria", "keyed")],
+            {("DACCountriesTotal", "2020"): 1000 / 13},
+            [],
+        ),
+        # Everything is 13: the 10 to Nigeria, and the 3 to Kenya that Germany's 3 stand for.
+        (
+            _FLOW,
+            [
+                ("DACCountriesTotal", "country/NGA", "2020", 10.0),
+                ("DACCountriesTotal", "country/KEN", "2020", 3.0),
+                ("country/DEU", "country/KEN", "2020", 3.0),
+            ],
+            [_share_by_provider("a", "pooled")],
+            {("DACCountriesTotal", "2020"): 100, ("country/DEU", "2020"): 300 / 13},
+            [("total", 1, ["DACCountriesTotal"])],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(DACCountriesTotal=5.0, country_DEU=3.0, country_FRA=2.0),
+            [_sum(operation="mean")],
+            {("2020",): 2.5},
+            [("total", 1, ["DACCountriesTotal"])],
+        ),
+        (
+            _PROVIDER,
+            [
+                ("DACCountriesTotal", "2020", 5.0),
+                ("country/DEU", "2020", 3.0, "Modelled"),
+                ("country/FRA", "2020", 2.0, "Modelled"),
+            ],
+            [_sum()],
+            {("2020",): 5},
+            [("total", 1, ["DACCountriesTotal"])],
+        ),
+        # The DAC total counts Romania, and the total of the other providers does not.
+        (
+            _PROVIDER,
+            _in_2020(DACCountriesTotal=7.0, country_DEU=3.0, country_ROU=4.0),
+            [_sum()],
+            {("2020",): 7},
+            [("total", 1, ["DACCountriesTotal"])],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(DACNonDACCountries=10.0, country_ROU=4.0),
+            [_sum()],
+            {("2020",): 14},
+            [],
+        ),
+        (
+            _RECIPIENT,
+            [
+                ("DACAfrica", "1980", 10.0),
+                ("DACSouthOfSahara", "1980", 10.0),
+                ("DACEasternAfrica", "1980", 10.0),
+                ("EastAfricanCommunity", "1980", 4.0),
+                ("country/KEN", "1980", 6.0),
+                ("DACAsia", "1980", 5.0),
+                ("DACSouthAndCentralAsia", "1980", 5.0),
+                ("IndusBasinDevelopmentFund", "1980", 2.0),
+                ("country/PAK", "1980", 3.0),
+            ],
+            [_sum()],
+            {("1980",): 15},
+            [
+                (
+                    "total",
+                    5,
+                    [
+                        "DACAfrica",
+                        "DACAsia",
+                        "DACEasternAfrica",
+                        "DACSouthAndCentralAsia",
+                        "DACSouthOfSahara",
+                    ],
+                )
+            ],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(DACOfficialDonors=30.0, country_DEU=3.0),
+            [_top(), _sum(source="top")],
+            {("2020",): 3},
+            [("total", 1, ["DACOfficialDonors"])],
+        ),
+    ],
+    ids=[
+        "members",
+        "a-total-alone",
+        "two-whole-totals-of-two-classes",
+        "a-whole-total-beside-a-party-of-another-class",
+        "a-year-that-holds-only-a-total",
+        "a-provider-whose-only-record-is-a-regional-total",
+        "a-total-its-members-add-up-to",
+        "every-total-inside-a-whole-one-the-members-add-up-to",
+        "a-territory-and-states-outside-the-united-nations",
+        "a-share-of-the-members-total",
+        "a-rank-keeps-the-members-rows",
+        "a-rank-of-a-sum-that-keeps-the-total",
+        "a-keyed-share-of-a-total-that-is-the-only-record-in-one-cell",
+        "a-pooled-share-of-a-total-that-is-the-only-record-in-one-cell",
+        "a-mean-of-members-that-add-up-to-their-total",
+        "a-total-that-states-no-method",
+        "romania-inside-the-dac-total",
+        "romania-beside-the-total-of-the-other-providers",
+        "two-regional-bodies-inside-their-totals",
+        "a-sum-of-a-rank",
+    ],
+)
+def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
+    roles, flows, steps, figures, left_out
+):
+    built, warnings = _built(roles, flows, *steps)
+
+    assert built == figures
+    assert [
+        (found["kind"], found["rows"], [member["id"] for member in found["members"]])
+        for found in (warning["params"] for warning in warnings)
+    ] == left_out
+    assert {warning["code"] for warning in warnings} <= {"members_left_out"}
+
+
+@pytest.mark.parametrize(
+    ("roles", "flows", "steps", "named"),
+    [
+        (_PROVIDER, _in_2020(DACOfficialDonors=30.0, country_DEU=3.0), [_sum()], "30"),
+        # The index declares no members of the EU total.
+        (_PROVIDER, _in_2020(DACEUMembers=30.0, country_DEU=3.0), [_sum()], "is 30, and"),
+        (
+            _PROVIDER,
+            _in_2020(DACCountriesTotal=100.0, country_DEU=3.0, country_FRA=1.0),
+            [_sum(operation="mean")],
+            "DACCountriesTotal is a group total beside country/DEU",
+        ),
+        # A mean of 41, a max of 100 and a min over the same rows each read the total as a donor.
+        *(
+            (
+                _FLOW,
+                [
+                    ("DACCountriesTotal", "country/NGA", "2020", 100.0),
+                    ("InternationalDevelopmentAssociation", "country/NGA", "2020", 20.0),
+                    ("ArcusFoundation", "country/NGA", "2020", 3.0),
+                ],
+                [_sum("recipient", operation=operation)],
+                "DACCountriesTotal is a group total beside ArcusFoundation",
+            )
+            for operation in ("mean", "max", "min")
+        ),
+        # Nigeria has only the total, and the mean also takes in Germany's figure for Kenya.
+        (
+            _FLOW,
+            [
+                ("DACCountriesTotal", "country/NGA", "2020", 10.0),
+                ("country/DEU", "country/KEN", "2020", 3.0),
+            ],
+            [_sum(operation="mean")],
+            "DACCountriesTotal is a group total beside country/DEU",
+        ),
+        (
+            _PROVIDER,
+            _in_2020(DACCountriesTotal=10.0, country_ROU=4.0),
+            [_sum()],
+            "country/ROU is 4",
+        ),
+        (_PROVIDER, _in_2020(country_ZZZ=30.0, country_DEU=3.0), [_sum()], "country/ZZZ"),
+        (
+            _FLOW,
+            [
+                ("DACCountriesTotal", "country/KEN", "2020", 10.0),
+                ("country/DEU", "DACAfrica", "2020", 4.0),
+            ],
+            [_sum()],
+            "DACCountriesTotal",
+        ),
+        (
+            _FLOW,
+            [
+                ("DACOfficialDonors", "country/KEN", "2020", 30.0),
+                ("country/DEU", "country/KEN", "2020", 3.0),
+                ("country/DEU", "country/NGA", "2020", 4.0),
+            ],
+            [_sum("recipient"), _top("t")],
+            "DACOfficialDonors",
+        ),
+    ],
+    ids=[
+        "a-member-that-falls-short",
+        "a-total-of-no-declared-members",
+        "a-mean-of-members-that-fall-short",
+        "a-mean-of-a-total-and-other-donors",
+        "a-max-of-a-total-and-other-donors",
+        "a-min-of-a-total-and-other-donors",
+        "a-mean-over-cells-of-which-one-has-only-the-total",
+        "romania-beside-the-dac-total",
+        "a-party-of-no-known-kind",
+        "totals-that-cross-on-two-roles",
+        "a-sum-under-a-rank",
+    ],
+)
+def test_a_step_refuses_a_total_its_members_may_be_counted_in(roles, flows, steps, named):
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(roles, flows, *steps)
+
+    assert refused.value.code is RefusalCode.PLACE_LEVELS_MIXED
+    assert refused.value.verb == "aggregate"
+    detail = step_refusal_detail(refused.value, {"steps": steps}, lines=_lines(roles))
+    assert named in detail
+    assert "filter step on provider" in detail
+    # An input that does not name provider has no such column to filter on.
+    unnamed = step_refusal_detail(
+        refused.value, {"steps": steps}, lines={"a": Lines(keys=frozenset())}
+    )
+    assert "provider to open_roles in the definition of the input a" in unnamed
+
+
+@pytest.mark.parametrize(
+    ("total", "body"),
+    [
+        ("DACEasternAfrica", "EastAfricanCommunity"),
+        ("DACSouthAndCentralAsia", "IndusBasinDevelopmentFund"),
+    ],
+)
+def test_a_regional_body_beside_the_total_that_counts_it_is_refused(total, body):
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_RECIPIENT, [(total, "1990", 10.0), (body, "1990", 4.0)], _sum())
+
+    assert (refused.value.refusal.fix["total"], refused.value.refusal.fix["members_known"]) == (
+        total,
+        True,
+    )
+
+
+def test_every_country_a_dac_table_publishes_is_in_a_total_that_can_count_it():
+    index = current_release().views.code_index
+    tables = {f"provenance/OECDDAC{table}" for table in ("1", "2A", "2B")}
+    providers = {"DACCountriesTotal", "DACNonDACCountries"}
+    regions = {ref for ref, row in index.parties.items() if row.totals is not None} - providers
+    for axis, totals in (("origin", providers), ("destination", regions)):
+        countries = {
+            ref
+            for ref, row in index.parties.items()
+            if ref.startswith("country/")
+            and any((table, axis) in row.published for table in tables)
+        }
+        assert countries
+        counted = frozenset().union(*(build.total_members(index, total) or () for total in totals))
+        assert countries <= counted
+
+
+def test_a_step_over_a_filter_that_keeps_nothing_is_told_so():
+    steps = [
+        {
+            "as": "f",
+            "op": "filter",
+            "input": "a",
+            "where": {"column": "value", "comparison": ">", "value": 99},
+        },
+        _sum(source="f"),
+    ]
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_PROVIDER, _in_2020(country_DEU=3.0), *steps)
+
+    assert "reads no rows" in step_refusal_detail(
+        refused.value, {"steps": steps}, lines=_lines(_PROVIDER)
+    )

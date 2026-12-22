@@ -53,6 +53,8 @@ from dfo_data_tools.assembler.core.write_token import write_token_digest
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.assembler.testing.frames import malaria_ethiopia_resolved_frame
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
+from tests.apis.presentation.store.conftest import none_withdrawn
 
 _DSN = os.environ.get("DFO_PRESENTATION_STORE_LIVE_DSN")
 _BOOKKEEPING_SCHEMA = "presentation"
@@ -271,7 +273,7 @@ def test_formatter_profile_migration_fills_2026_8_0_rows_and_refuses_any_other(
             tx.execute(sql_text)
         except Exception as exc:
             assert refuses, exc
-            assert "contains null values" in str(exc)
+            assert extract_sqlstate(exc) == "23502"
             raise _RollBack from exc
         tx.execute(
             "INSERT INTO presentation.component_revision (component_id, revision, "
@@ -464,7 +466,7 @@ def presentation_store():
     _apply()
     pool = _pool(size=4)
     try:
-        yield LivePresentationStore(store=LiveDatasetStore(connections=pool))
+        yield LivePresentationStore(store=LiveDatasetStore(connections=pool), check=none_withdrawn)
     finally:
         pool.close_all()
 

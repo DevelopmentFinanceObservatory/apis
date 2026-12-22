@@ -368,6 +368,7 @@ def test_get_component_one_past_the_head_is_not_found(client: TestClient):
     assert resp.status_code == 404
     body = resp.json()
     assert body["code"] == "not_found"
+    assert component_id in body["detail"]
     assert body["retryable"] is False
 
 
@@ -845,6 +846,7 @@ def test_a_well_formed_but_unknown_component_id_still_reaches_not_found(client: 
     resp = client.get("/api/presentation/components/cmp_does_not_exist")
     assert resp.status_code == 404
     assert resp.json()["code"] == "not_found"
+    assert "cmp_does_not_exist" in resp.json()["detail"]
 
 
 def test_an_unpublished_ops_frame_ref_is_frame_unavailable_and_retryable(

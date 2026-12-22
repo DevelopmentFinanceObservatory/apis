@@ -10,7 +10,8 @@
       "response": {
         "status": 200,
         "headers": {
-          "content-type": "application/json"
+          "content-type": "application/json",
+          "cache-control": "private, no-cache"
         },
         "body": {
           "component_id": "cmp_000000000000000000000001",

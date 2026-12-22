@@ -25,6 +25,7 @@ from dfo_data_tools.assembler.core.ports import (
     RevisionRecord,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 if TYPE_CHECKING:
     from dfo_apis.presentation.reads.live import LiveFrames
@@ -400,7 +401,9 @@ class LiveCardCheck:
 
 
 def _named(record: RevisionRecord) -> str:
-    return f"{record.component_id} revision {record.revision}"
+    """The card in the words of a log, which gives its digest since its id opens it."""
+    digest = key_digest("component", record.component_id)
+    return f"component digest {digest} revision {record.revision}"
 
 
 def _saved_payload(
@@ -429,6 +432,12 @@ def _saved_payload(
         )
         raise MappingDeferred(code, f"v1 cannot read {frame.content_version}") from exc
     except (AssemblerRefusal, ReleaseMismatch) as exc:
+        # The text of a `ReleaseMismatch` quotes the card's id.
+        reason = (
+            f"it was made under catalogue release {exc.catalog_version}"
+            if isinstance(exc, ReleaseMismatch)
+            else exc.detail
+        )
         raise MappingDeferred(
-            "saved_drawing_unavailable", f"v1 cannot draw {_named(record)} on {frame}: {exc}"
+            "saved_drawing_unavailable", f"v1 cannot draw {_named(record)} on {frame}: {reason}"
         ) from exc

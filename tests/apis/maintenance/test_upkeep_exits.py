@@ -11,6 +11,7 @@ import pytest
 
 from dfo_apis.maintenance import upkeep
 from dfo_apis.presentation.components.mapping import Mapped, Outcome
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 
 def _lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
@@ -207,7 +208,8 @@ def test_map_components_exits_1_while_it_leaves_work(
         def named_copies(self, **_: object) -> object:
             return None
 
-    stays = [Outcome("old_0", "bar", "snapshot", "deferred", "values_differ", "at /rows")]
+    share = {"slot": 2, "card_id": "cmp_shown"}
+    stays = [Outcome("old_0", "bar", "snapshot", "deferred", "values_differ", "at /rows", **share)]
     results = iter(
         Mapped(
             1,
@@ -252,13 +254,20 @@ def test_map_components_exits_1_while_it_leaves_work(
     assert {line["dry_run"] for line in lines} == {dry_run}
     deferred = sum(count for count, _ in batches)
     named = [line for line in lines if line["event"] == "legacy_component_stays_on_v1"]
-    assert [(line["old_id"], line["code"], line["severity"]) for line in named] == [
-        ("old_0", "values_differ", "WARNING")
+    assert [(line["digest"], line["code"], line["severity"]) for line in named] == [
+        (key_digest("share", "old_0"), "values_differ", "WARNING")
     ] * deferred
+    assert {(line["slot"], line["card_digest"]) for line in named} == (
+        {(2, key_digest("component", "cmp_shown"))} if deferred else set()
+    )
     assert lines[-1]["event"] == "legacy_component_mapping_counts"
     assert sum(entry["count"] for entry in lines[-1]["counts"]) == deferred + len(batches)
     assert lines[-1]["stated_differences"] == [
         {"difference": "warnings_differ", "kind": "line", "mode": "live", "count": len(batches)}
     ]
     stated = [line for line in lines if line["event"] == "legacy_component_states_differently"]
-    assert [line["old_id"] for line in stated] == ["old_1"] * len(batches)
+    assert [line["digest"] for line in stated] == [key_digest("share", "old_1")] * len(batches)
+    batch_lines = [line for line in lines if line["event"] == "legacy_component_mapping"]
+    assert [line["ids_left"] for line in batch_lines] == [after is not None for _, after in batches]
+    # An id opens its page, so no line gives one.
+    assert not any(old_id in json.dumps(lines) for old_id in ("old_", "cmp_shown"))

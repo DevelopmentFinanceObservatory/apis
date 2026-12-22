@@ -22,6 +22,7 @@ from dfo_apis.presentation.components import mapping, withdraw
 from dfo_apis.presentation.components.component_pass import PassDeps, switch_component
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
+from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.store import v2_component_reads, v2_components
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
 from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -33,7 +34,12 @@ from dfo_apis.stores.database.migrate import migration_manifest, verify_compatib
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.stores.database.v2_versions import get_version, insert_version, insert_withdrawal
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
-from dfo_data_tools.assembler.core.ports import DraftNotFound, EditConflict, FrameRef
+from dfo_data_tools.assembler.core.ports import (
+    DraftNotFound,
+    EditConflict,
+    FrameRef,
+    FrameUnavailable,
+)
 from dfo_data_tools.assembler.core.write_token import (
     SHARE_WRITE_TOKEN_PREFIX,
     mint_write_token,
@@ -41,6 +47,7 @@ from dfo_data_tools.assembler.core.write_token import (
 )
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.test_component_retention_live import (
@@ -50,9 +57,11 @@ from tests.apis.datasets.test_component_retention_live import (
     _OTHER,
     _holders,
 )
+from tests.apis.maintenance._holder_guide import holder_queries
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
 from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 from tests.apis.presentation.shares.test_shares_door import Allowances
+from tests.apis.presentation.store.conftest import none_withdrawn
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
@@ -150,6 +159,7 @@ def _legacy_client(presentation):
         frame_store=FakeFrameStore(),
         revision_store=FakeRevisionStore(),
         share_store=LiveShareStore(store=presentation),
+        check_frame=none_withdrawn,
         allowances=Allowances(limit=50),
         caller_settings=CallerSettings(),
     )
@@ -549,6 +559,59 @@ def test_the_scan_reads_the_revisions_without_an_intent_from_their_index(present
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_the_deploy_guide_finds_a_share_a_card_and_a_page_from_their_digests(
+    presentation, store, copies
+):
+    """The share's row shows the card of its latest revision and the frame its check serves. What
+    a line of the map gives fills the same queries."""
+    _card_revision(presentation, 1, _DERIVED)
+    _card_revision(presentation, 2, _OTHER)
+    _share(presentation, "oldOneAb", mode="live")
+    _share(presentation, "oldTwoAb", kind="canvas")
+    result = _map(presentation, store, copies)
+    assert result.deferred == 0
+    lines = {outcome.old_id: outcome.named() for outcome in result.outcomes}
+    assert lines.keys() == {_CARD, "oldOneAb", "oldTwoAb"}
+    for old_id, line in lines.items():
+        table = "presentation.component" if line["mode"] == "card" else "presentation.share"
+        with presentation.transaction() as tx:
+            queries = holder_queries(digest=line["digest"], slot=line.get("slot", 1))
+            (row,) = tx.fetch_all(queries[table])
+        assert row.get("id", row["component_id"]) == old_id
+        assert line.get("card_digest") in (None, key_digest("component", row["component_id"]))
+        assert ("card_digest" in line) == (line["mode"] != "card")
+    page = mapping.mapped_component_id(presentation, "oldOneAb")
+    assert page
+    _share(presentation, "oldOneAb", revision=2, card_revision=2, version=_OTHER)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version, freshness, checked_at) "
+            "VALUES ('oldOneAb', 1, %s, 2, %s, %s, 'stale', now())",
+            (_CARD, _DATASET, _DERIVED),
+        )
+        tx.execute("INSERT INTO presentation.composition (composition_id) VALUES ('cps_a')")
+
+    def found(table, digest):
+        with presentation.transaction() as tx:
+            return tx.fetch_all(holder_queries(digest=digest)[table])
+
+    (share,) = found("presentation.share", key_digest("share", "oldOneAb"))
+    assert (share["id"], share["component_id"], share["deleted_at"]) == ("oldOneAb", _CARD, None)
+    assert (share["frame_spec_id"], share["frame_content_version"]) == (_DATASET, _OTHER)
+    assert (share["served_spec_id"], share["served_version"]) == (_DATASET, _DERIVED)
+    for kind, old_or_new in (("component", _CARD), ("page", page)):
+        assert found("presentation.component", key_digest(kind, old_or_new)) == [
+            {"component_id": old_or_new}
+        ]
+    assert found("presentation.composition", key_digest("composition", "cps_a")) == [
+        {"composition_id": "cps_a"}
+    ]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentation, store, copies):
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, "oldOneAb", mode="live")
@@ -889,12 +952,20 @@ def test_owner_export_advances_the_current_mapping_without_replacing_its_revisio
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-def test_withdrawing_a_mapped_card_closes_its_legacy_revision_reads(presentation, store, copies):
+@pytest.mark.parametrize(
+    ("cause", "refusal"),
+    [(f"takedown:{_DERIVED}", FrameUnavailable), ("admin:wrong title", DraftNotFound)],
+    ids=["takedown", "operator"],
+)
+def test_withdrawing_a_mapped_card_closes_its_legacy_revision_reads(
+    presentation, store, copies, cause, refusal
+):
+    """The version still stands, so the refusal is of the component's own withdrawal."""
     _card_revision(presentation, 1, _DERIVED)
     assert _map(presentation, store, copies).deferred == 0
     card = mapping.mapped_component_id(presentation, _CARD)
     assert card is not None
-    legacy = LivePresentationStore(store=presentation)
+    legacy = LivePresentationStore(store=presentation, check=refusing_withdrawn(store))
     assert legacy.read_current(component_id=_CARD).revision == 1
     assert legacy.read_revision(component_id=_CARD, revision=1).revision == 1
 
@@ -902,16 +973,16 @@ def test_withdrawing_a_mapped_card_closes_its_legacy_revision_reads(presentation
         presentation=presentation,
         datasets=store,
         component_id=card,
-        cause=f"takedown:{_DERIVED}",
+        cause=cause,
         by="operator",
     )
 
-    with pytest.raises(DraftNotFound):
+    with pytest.raises(refusal):
         legacy.read_current(component_id=_CARD)
-    with pytest.raises(DraftNotFound):
+    with pytest.raises(refusal):
         legacy.read_revision(component_id=_CARD, revision=1)
     with (
-        pytest.raises(DraftNotFound),
+        pytest.raises(refusal),
         legacy.begin_write(component_id=_CARD, is_create=False, composition_id=None),
     ):
         pytest.fail("the withdrawn legacy card accepted a write")
@@ -985,7 +1056,10 @@ def test_scheduled_mapping_continues_past_an_unexpected_error(
     )
     assert result == mapping.Mapped(1, 1, None)
     [failure] = [record for record in caplog.records if record.exc_info]
-    assert failure.getMessage() == "component_mapping_failed id=oldOneAb"
+    assert (
+        failure.getMessage()
+        == f"component_mapping_failed kind=share digest={key_digest('share', 'oldOneAb')}"
+    )
     assert str(failure.exc_info[1]) == "an invalid stored projection"
     assert mapping.mapped_component_id(presentation, "oldTwoAb") is not None
 

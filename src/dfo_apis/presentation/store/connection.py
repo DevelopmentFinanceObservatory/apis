@@ -25,6 +25,7 @@ class PresentationStoreSettings(BaseConnectionSettings):
     model_config = SettingsConfigDict(env_prefix="PRESENTATION_STORE_", frozen=True)
 
     config_error: ClassVar[type[Exception]] = PresentationStoreConfigError
+    store_name: ClassVar[str] = "the presentation store"
 
     database: str = "presentation"
     pool_size: int = Field(default=2, ge=1)

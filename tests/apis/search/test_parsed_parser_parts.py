@@ -15,6 +15,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
 from dfo_apis.search.reading.words.role_text import parsed_role_query, role_contradicted
+from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, NotFound, Resolved
 from search.engine.entry import parsed as parsed_entry
@@ -61,10 +62,11 @@ def _request(query: str, part: dict) -> ParsedInput:
 
 
 def _read(request: ParsedInput, resolver: _Resolver) -> list[ParsedPart]:
+    query = request.raw_query or ""
     return asyncio.run(
         read_parser_parts(
-            request.parts,
-            query=request.raw_query or "",
+            read_parser_query(request.parts, query=query).parts,
+            query=query,
             resolver=resolver,  # ty: ignore[invalid-argument-type]
             deadline=time.monotonic() + 5,
         )
@@ -171,6 +173,27 @@ _SPARED = _entity("Kenya", "to", excluded=True)
             id="beside-a-place",
         ),
         pytest.param(
+            [_entity("Kenya", "to"), _entity("place")],
+            None,
+            ["Kenya", "place"],
+            None,
+            id="sideless-beside-a-place-on-a-side",
+        ),
+        pytest.param(
+            [_entity("Kenya"), _entity("all countries", "to", members=True)],
+            None,
+            ["Kenya", "all countries"],
+            None,
+            id="on-a-side-beside-a-sideless-place",
+        ),
+        pytest.param(
+            [_entity("Kenya", "from"), _entity("all countries", "to", members=True)],
+            None,
+            ["Kenya"],
+            ["destination"],
+            id="on-the-other-side-of-a-place",
+        ),
+        pytest.param(
             [_entity("all countries", "to", members=True), _SPARED],
             None,
             ["Kenya"],
@@ -192,6 +215,112 @@ def test_a_whole_set_posted_as_an_entity_opens_its_side(entities, open_roles, ke
     assert [entity.text for entity in part.entities or ()] == kept
     assert part.open_roles == opened
     assert part.variable_text == "GDP"
+
+
+@pytest.mark.parametrize(
+    ("query", "members", "entities", "kept", "opened"),
+    [
+        ("exports by recipient", ["destination"], [("destination", None)], [], ["destination"]),
+        ("exports by recipient", ["destination"], [("place", "destination")], [], ["destination"]),
+        (
+            "aid to Kenya by donor",
+            ["origin"],
+            [("Kenya", "destination"), ("origin", "origin")],
+            ["Kenya"],
+            ["donor"],
+        ),
+        (
+            "exports of Kenya and every recipient",
+            ["destination"],
+            [("Kenya", None), ("destination", None)],
+            ["Kenya", "destination"],
+            ["destination"],
+        ),
+        ("exports to a destination", [], [("destination", None)], ["destination"], None),
+        (
+            "aid from recipient countries to each recipient",
+            ["destination"],
+            [("destination", "origin")],
+            ["destination"],
+            ["destination"],
+        ),
+        (
+            "GDP and aid of every donor",
+            ["origin"],
+            [("origin", None)],
+            ["origin"],
+            ["origin"],
+        ),
+    ],
+    ids=[
+        "open-side",
+        "place-on-an-open-side",
+        "beside-a-place-on-the-other-side",
+        "beside-a-place-with-no-side",
+        "a-side-not-asked-for",
+        "on-the-other-side",
+        "givers-of-several-parts",
+    ],
+)
+def test_an_axis_word_posted_as_an_entity_leaves_only_a_side_the_part_opens(
+    query, members, entities, kept, opened
+) -> None:
+    """The parser writes its own word for a side where the question names no place. The word
+    leaves where the open side asks for the same places. It stays, and the part refuses, where a
+    named place would answer in its place, where the part does not ask for that side, or where
+    several parts ask for the givers."""
+    measures = ["GDP", "aid"] if query.startswith("GDP and") else ["aid"]
+    reply = Target.model_validate(
+        {
+            "kind": "resolution",
+            "parts": [{"measure": measure, "members": members} for measure in measures],
+            "entities": [{"text": text, "role": role} for text, role in entities],
+        }
+    )
+    answers = {"Kenya": Resolved(_KENYA), "destination": NotFound(), "origin": NotFound()}
+    for part in _read(to_parsed(reply, query=query), _Resolver(answers)):
+        assert [entity.text for entity in part.entities or ()] == kept
+        assert part.open_roles == opened
+
+
+def test_an_axis_word_beside_a_place_on_its_side_is_no_word_of_the_measure() -> None:
+    """The word is the parser's, so the part keeps it as an entity, which refuses, and does not
+    answer for Kenya alone under "aid destination"."""
+    part = {
+        "variable_text": "aid",
+        "entities": [_entity("Kenya", "to"), _entity("destination", "to")],
+    }
+    answers = {"Kenya": Resolved(_KENYA), "destination": NotFound()}
+    (read,) = _read(_request("aid to Kenya and every recipient", part), _Resolver(answers))
+    assert read.variable_text == "aid"
+    assert [e.text for e in read.entities or ()] == ["Kenya", "destination"]
+
+
+def test_an_axis_word_posted_as_a_place_leaves_the_part_and_its_restatement() -> None:
+    """The parser service's recorded reply names the recipients "destination", which no
+    resolver finds. The part that lists them asks for them by its open side alone."""
+    query = "external debt and exports of every recipient"
+    reply = Target.model_validate(
+        {
+            "kind": "resolution",
+            "parts": [
+                {
+                    "measure": "external debt",
+                    "members": ["destination"],
+                    "entities": [{"text": "destination"}],
+                },
+                {"measure": "exports"},
+            ],
+        }
+    )
+    debt, _ = interpret_parts(
+        read_parser_query(to_parsed(reply, query=query).parts, query=query).parts,
+        pointer_prefixes=["/input/parts/0", "/input/parts/1"],
+        reader=reader_of(query),
+    ).parts
+    assert (debt.entities, debt.open_axes) == ((), {"destination"})
+    assert debt.restatement is not None
+    assert (debt.restatement.entities, debt.restatement.open_roles) == (None, ["destination"])
 
 
 def test_an_excluded_party_class_stays_an_entity() -> None:
