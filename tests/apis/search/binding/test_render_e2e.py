@@ -224,7 +224,7 @@ def test_place_other_kind_resolution_reaches_no_observations():
     # constraints. The checked member is not its family's total, so the part departs
     # with the measure it checked.
     assert r.rendered_sentence == (
-        "No data for California's person for years 15 onwards with income in the series checked. You asked for "
+        "No data for California's person for years 15 onwards with income in the indicators checked. You asked for "
         "income. This checked person, the closest measure the data holds."
     )
 

@@ -1231,7 +1231,7 @@ def test_no_observations_keeps_its_place_gap_sentence_intact():
     )
 
     assert rendered.endswith(
-        " No data for development finance flow to Ethiopia in the series checked."
+        " No data for development finance flow to Ethiopia in the indicators checked."
     )
     assert rendered.endswith(sentence_from_plan(source_plan))
 

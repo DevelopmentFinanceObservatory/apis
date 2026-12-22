@@ -691,7 +691,7 @@ def _ids_scope(polarity: Literal["include", "exclude"]) -> SourceScope:
             "exclude",
             "no_observations",
             (),
-            'No matching data for "debt service" in the series checked. Try a different place, time '
+            'No matching data for "debt service" in the indicators checked. Try a different place, time '
             "period, or indicator. The search left out International Debt Statistics.",
             [],
         ),
@@ -699,7 +699,7 @@ def _ids_scope(polarity: Literal["include", "exclude"]) -> SourceScope:
             "include",
             "no_observations",
             (),
-            'No matching data for "debt service" in the series checked. Try leaving out the source, or '
+            'No matching data for "debt service" in the indicators checked. Try leaving out the source, or '
             "try a different place, time period, or indicator. "
             "The search read only International Debt Statistics.",
             [],

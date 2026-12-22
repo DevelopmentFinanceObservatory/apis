@@ -56,9 +56,9 @@ _NAME_A_SOURCE = "Try a publisher or dataset name, or leave the source out."
 # The next step a source_code_not_held or source_code_shares_variable refusal gives.
 _ASK_IN_WORDS = "Ask for the indicator in words."
 
-# A no_observations verdict covers the series the search read, and says no more. A phrase
-# naming only the indicator says "matching", since the series may hold other years or places.
-_IN_THE_SERIES_CHECKED = "in the series checked"
+# A no_observations verdict covers the indicators the search read, and says no more. A phrase
+# naming only the indicator says "matching", since those may have data for other years or places.
+_IN_THE_INDICATORS_CHECKED = "in the indicators checked"
 
 # The source-code refusals, which `_source_code_phrase` words.
 _SOURCE_CODE_REASONS = frozenset(
@@ -78,7 +78,7 @@ class ScopeSources:
 # Term-free wording by NoDataReason. Unknown codes use GENERIC_NO_DATA.
 # no_data_phrase adds query terms for supported reasons.
 NO_DATA_PHRASES: dict[str, str] = {
-    "no_observations": f"No matching data for this query {_IN_THE_SERIES_CHECKED}.",
+    "no_observations": f"No matching data for this query {_IN_THE_INDICATORS_CHECKED}.",
     "source_not_resolved": (
         f"Could not match the data source named in this query. {_NAME_A_SOURCE}"
     ),
@@ -345,11 +345,11 @@ def no_data_phrase(
         concept = _no_observations_concept(elected_stat_vars, variable_term=variable_term)
         axis = axis_noun(role_axis) if role_axis is not None else None
         if axis and concept:
-            return f"No {axis} has matching data for {concept} {_IN_THE_SERIES_CHECKED}."
+            return f"No {axis} has matching data for {concept} {_IN_THE_INDICATORS_CHECKED}."
         if axis:
-            return f"No {axis} has matching data for this query {_IN_THE_SERIES_CHECKED}."
+            return f"No {axis} has matching data for this query {_IN_THE_INDICATORS_CHECKED}."
         if concept:
-            return f"No matching data for {concept} {_IN_THE_SERIES_CHECKED}."
+            return f"No matching data for {concept} {_IN_THE_INDICATORS_CHECKED}."
         return NO_DATA_PHRASES["no_observations"]
     if reason == "qualifier_not_bound" and qualifier_terms:
         unbound = [q for q in qualifier_terms if q.disposition == "unbound"]
@@ -977,10 +977,10 @@ def _near_match_heading(
 
 
 def _claim_plan(heading: Heading) -> list[SentenceToken]:
-    """The checked reading's heading in claim form, "No data for {heading} in the series
-    checked.", as text tokens, or [] when the heading states nothing. The heading names the
-    entity, measure, counterpart, and span that were checked, the span after "in the series
-    checked" ("... in the series checked, 2020 to 2024."). Its byline is left out."""
+    """The checked reading's heading in claim form, "No data for {heading} in the
+    indicators checked.", as text tokens, or [] when the heading states nothing. The heading names the
+    entity, measure, counterpart, and span that were checked, the span after "in the
+    indicators checked" ("... in the indicators checked, 2020 to 2024."). Its byline is left out."""
     claim = _text_tokens(heading_tokens(heading, claim=True))
     if not claim:
         return []
@@ -988,7 +988,7 @@ def _claim_plan(heading: Heading) -> list[SentenceToken]:
     return [
         _text("No data for "),
         *subject,
-        _text(f" {_IN_THE_SERIES_CHECKED}"),
+        _text(f" {_IN_THE_INDICATORS_CHECKED}"),
         *claim[len(subject) :],
         _text("."),
     ]
@@ -1054,7 +1054,7 @@ def no_data_sentence_plan(
     Apply these branches in order:
     - A place-availability gate with ``flagged_match`` states, in claim form, the
       heading of the reading that was checked: "No data for Gates Foundation's gross ODA
-      disbursements to Nigeria in the series checked." (`_claim_plan`), naming the entity,
+      disbursements to Nigeria in the indicators checked." (`_claim_plan`), naming the entity,
       measure, and counterpart.
     - ``only_alternate_has_data`` shows ``alternate_match`` only when its
       directional roles match the query (`alternate_preserves_bound_role`). Otherwise

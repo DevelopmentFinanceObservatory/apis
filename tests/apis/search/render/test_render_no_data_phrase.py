@@ -26,7 +26,7 @@ from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 @pytest.mark.parametrize(
     ("reason", "expected"),
     [
-        ("no_observations", "No matching data for this query in the series checked."),
+        ("no_observations", "No matching data for this query in the indicators checked."),
         (
             "source_not_resolved",
             "Could not match the data source named in this query. Try a publisher or "
@@ -461,7 +461,7 @@ def test_no_data_phrase_whitespace_only_entity_term_falls_back_to_plain_phrase()
         pytest.param(
             "no_observations",
             {"entity_terms": ["Ruritania"]},
-            "No matching data for this query in the series checked.",
+            "No matching data for this query in the indicators checked.",
             id="entity-terms-ignored",
         ),
     ],
@@ -481,12 +481,12 @@ def test_no_data_phrase_ignores_terms_without_interpolated_form(reason, terms, e
     [
         pytest.param(
             "destination",
-            "No recipient has matching data for this query in the series checked.",
+            "No recipient has matching data for this query in the indicators checked.",
             id="recipient",
         ),
         pytest.param(
             "origin",
-            "No provider has matching data for this query in the series checked.",
+            "No provider has matching data for this query in the indicators checked.",
             id="provider",
         ),
     ],
@@ -514,7 +514,7 @@ def test_no_data_phrase_role_axis_ignored_by_every_other_reason():
     [
         (
             "imputed multilateral ODA",
-            'No matching data for "imputed multilateral ODA" in the series checked.',
+            'No matching data for "imputed multilateral ODA" in the indicators checked.',
         ),
         (None, None),
     ],
@@ -535,7 +535,7 @@ def test_no_data_phrase_no_observations_never_names_a_stat_var_by_its_dcid(
 
 def test_no_data_phrase_no_observations_names_variable_term():
     assert no_data_phrase("no_observations", variable_term="climate finance") == (
-        'No matching data for "climate finance" in the series checked.'
+        'No matching data for "climate finance" in the indicators checked.'
     )
 
 
@@ -552,7 +552,7 @@ def test_no_data_phrase_no_observations_prefers_elected_stat_vars_over_variable_
                 )
             ],
         )
-        == "No matching data for total climate-specific financial support provided in the series checked."
+        == "No matching data for total climate-specific financial support provided in the indicators checked."
     )
 
 
@@ -565,7 +565,7 @@ def test_no_data_phrase_no_observations_joins_multiple_elected_stat_vars():
                 GraphRef(ref="Count_Person_Female", label="Female population"),
             ],
         )
-        == "No matching data for male population and female population in the series checked."
+        == "No matching data for male population and female population in the indicators checked."
     )
 
 
@@ -583,7 +583,7 @@ def test_no_data_phrase_no_observations_bounds_a_large_elected_set():
     )
     # Length may grow for the count, not once per member.
     assert len(huge) < len(small) + 500
-    assert huge.endswith("9,997 more in the series checked.")
+    assert huge.endswith("9,997 more in the indicators checked.")
     assert huge.count("flow variant") == 3
 
 
@@ -597,7 +597,7 @@ def test_no_data_phrase_no_observations_prefers_variable_term_over_a_large_elect
                 GraphRef(ref=f"SV_{i}", label=f"flow variant {i}") for i in range(10_000)
             ],
         )
-        == 'No matching data for "official development assistance disbursed" in the series checked.'
+        == 'No matching data for "official development assistance disbursed" in the indicators checked.'
     )
 
 
@@ -612,21 +612,21 @@ def test_no_data_phrase_no_observations_names_every_member_at_or_under_the_cap()
                 GraphRef(ref="Count_Person_Nonbinary", label="Nonbinary population"),
             ],
         )
-        == "No matching data for male population, female population, and nonbinary population in the series checked."
+        == "No matching data for male population, female population, and nonbinary population in the indicators checked."
     )
 
 
 def test_no_data_phrase_no_observations_role_axis_combines_with_concept():
     assert (
         no_data_phrase("no_observations", role_axis="destination", variable_term="climate finance")
-        == 'No recipient has matching data for "climate finance" in the series checked.'
+        == 'No recipient has matching data for "climate finance" in the indicators checked.'
     )
 
 
 def test_no_data_phrase_no_observations_no_concept_no_axis_falls_back_to_plain_phrase():
     assert (
         no_data_phrase("no_observations", variable_term="   ")
-        == "No matching data for this query in the series checked."
+        == "No matching data for this query in the indicators checked."
     )
 
 
