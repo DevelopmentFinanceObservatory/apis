@@ -291,7 +291,10 @@ def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
             (NAMES_PATH, {"name": "Kenya"}),
         ):
             served = probe.get(path, params=params, headers=first_party)
-            assert served.status_code != 404, (path, served.text)
+            # The note comes from no v1 card, so its legacy projection is missing. A route that is
+            # not mounted fails the two checks below.
+            unmapped = path == LEGACY_PATH.format(component_id=NOTE)
+            assert (served.status_code == 404) is unmapped, (path, served.text)
             refused = probe.get(path, params=params)
             assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated"), path
             # The publish secret is a valid proof without the refresh grant.

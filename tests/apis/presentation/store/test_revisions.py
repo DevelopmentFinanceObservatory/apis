@@ -772,7 +772,7 @@ def test_a_failed_append_names_the_component_by_its_digest():
     fake = FakePresentationStore(
         fail_before=lambda sql, params: sql.startswith("INSERT INTO presentation.component_rev"),
     )
-    store = LivePresentationStore(store=fake)
+    store = LivePresentationStore(store=fake, check=none_withdrawn)
     component_id = store.allocate_component_id()
 
     with (
@@ -980,7 +980,8 @@ def test_begin_write_lets_the_callers_own_exception_propagate_through_rollback_u
 
 def test_only_the_named_callers_load_a_revision_on_a_withdrawn_version():
     """The callers that load a stored revision without the check. Each gives out no value it
-    stores: each answers for the version it draws, which can be another one."""
+    stores: each answers for the version it draws, which can be another one. The mapper copies the
+    card into a component, and every read of that component checks its version."""
     src = Path(store_module.__file__).parents[3]
     exempt: dict[str, set[str]] = {}
     for path in src.rglob("*.py"):
@@ -1007,6 +1008,7 @@ def test_only_the_named_callers_load_a_revision_on_a_withdrawn_version():
             "dfo_apis/v2/component_render.py",
         },
         "read_revision_under": {
+            "dfo_apis/presentation/components/mapping.py",
             "dfo_apis/presentation/store/revisions.py",
             "dfo_apis/v2/component_compatibility.py",
         },

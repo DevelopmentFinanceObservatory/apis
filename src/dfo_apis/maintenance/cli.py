@@ -32,7 +32,7 @@ Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
 `admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME] [--dry-run]
-[--source-corrected] [--accept-unnamed N] [--accept-computed N]` runs by hand. It withdraws the v2 version and every
+[--source-corrected] [--accept-unnamed N] [--withdraw-live-slots]` runs by hand. It withdraws the v2 version and every
 version derived from it, recursively, one transaction per version, with `replaced_by` on the
 named version alone, marks stale each dataset whose latest version it withdrew, ends the
 versions' unkept `hold` rows, and, for a version `admin migrate-pins` kept from a frame v1
@@ -76,7 +76,13 @@ The last line of a run that leaves anything undone, as every run does while
 Every run and dry run counts the v1 cards (`cmp_`) that draw on the versions and are not withdrawn as
 `old_cards`, names them on `datasets_takedown_old_cards` lines, and exits 1 with `old_cards_unread`
 when they cannot be read. A live share slot that showed a version before and shows a clean one now is
-not withdrawn.
+not withdrawn. One that a component pass can still move to newer, clean data stays up as well
+(`components_moving`). While `DFO_V2_COMPONENT_WRITES` is off no pass is scheduled, and a run
+would withdraw it for good. The dry run counts such slots as `live_slots_unscheduled`, and the run
+refuses before it writes anything, with one `datasets_maintenance_failed` line and exit 1, unless
+`--withdraw-live-slots` accepts it. Either exits 1 with `live_slots_unread` when it cannot count
+them, and the flag skips that check. `live_slots_lost` on the dry run counts the slots that no pass
+can move, since their dataset has no clean newer version. A takedown always withdraws those.
 
 A share keeps some cards in its stored payload. From the moment a withdrawal commits, each read
 of a share leaves out what the payload shows of that version
@@ -84,14 +90,15 @@ of a share leaves out what the payload shows of that version
 counts the shares that show the versions it reached as `shares_affected`, and names them on
 `datasets_takedown_shares` lines, each with `shown_in`: `cards` lose stored cards, `whole` answer
 as withdrawn, `slots` show the version in a slot, and `text` show a notice in place of the
-assistant's words, since they lost or replaced a card those words may quote (`shares_text_withheld`). Two
-lists are served as before and left to a person: `unnamed` (`shares_unnamed`), with a card
-that names no version or an `ocv_` frame with no stored recipe, and `computed` (`shares_computed`), which show an `ocv_` frame an analysis
-computed from the version. Each `computed` share is still public, and has a
-`datasets_takedown_share_still_public` line with its frames and the command that removes it. An
-operator reads each, and runs `take-down-share` on it or revokes the
-`ocv_` frame. The run exits 4 until none is left, or `--accept-unnamed` and `--accept-computed`
-name the exact counts left as they are. When the shares cannot be read, the run exits 1 with
+assistant's words, since they lost or replaced a card those words may quote, or lose the title
+or note a person gave a card (`shares_text_withheld`). A card on an `ocv_` frame an analysis
+computed from the version is withheld as one on the version is, and `computed`
+(`shares_computed`) names the shares that show one. One list is served as before and left to a
+person: `unnamed` (`shares_unnamed`), with a card that names no version or an `ocv_` frame whose
+inputs are not recorded. A share with such a frame has a `datasets_takedown_share_still_public`
+line with its frames and the command that removes it. An operator reads each `unnamed` share,
+and runs `take-down-share` on it. The run exits 4 until none is left, or `--accept-unnamed`
+names the exact count left as they are. When the shares cannot be read, the run exits 1 with
 `shares_unread` naming the error, and a second run reads them again. `--dry-run` writes nothing,
 makes the same checks and writes one `datasets_takedown_planned` line with the versions the run
 would withdraw, the same counts and lines, and exits as the run would for those shares and versions.
@@ -105,8 +112,19 @@ and finding some leaves the exit code as it was. The run's own line counts them:
 search ran to its end and found none, and null otherwise. `other_versions_unread` and
 `other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
 search that failed or ran out of time, which leaves the exit code alone.
-`other_versions_cut` is true when more were found than were listed. No command reverses a
-takedown, as `undo` on the line says.
+`other_versions_cut` is true when more were found than were listed.
+
+A version of another dataset can hold the withdrawn rows beside others, and nothing recorded ties
+the two. So the run also reads the rows it withdrew, before it overwrites them, and compares them
+with the versions that public content shows and that share a variable with them or a page with a
+version already named (`dfo_apis.maintenance.overlaps`). It names each on a
+`datasets_takedown_overlap` line, as `overlaps` with the count of withdrawn rows in it, or as
+`may_overlap` with why its rows were not compared, and what shows it on
+`datasets_takedown_overlap_draws` lines. `overlaps_unread` names an error that exits 1.
+`other_versions_searched` says what both searches cover, and `other_versions_result` reads
+`nothing found` only when both ran to their end and named nothing, every withdrawn row was read and
+every share names its versions. It then also counts the public versions left out because their
+records name other variables. No command reverses a takedown, as `undo` on the line says.
 
 A takedown also blocks the dataset of each version it withdraws
 (`dfo_apis.stores.database.dataset_blocks`), in the same transaction, since the source's next
@@ -1318,6 +1336,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--owner-export", type=Path, help="JSON object mapping share ids to their website owners"
     )
     mapper.add_argument("--drain", action="store_true", help="visit all remaining batches")
+    mapper.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="list and count what would map, get an intent or stay on v1, and write nothing",
+    )
     mapper.set_defaults(run=map_components_command)
     takedown = admin_tasks.add_parser(
         "takedown",
@@ -1337,8 +1360,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="the source no longer has the withdrawn figures, so block no dataset",
     )
-    for shares in ("unnamed", "computed"):
-        takedown.add_argument(f"--accept-{shares}", type=_count, default=0, metavar="N")
+    takedown.add_argument("--accept-unnamed", type=_count, default=0, metavar="N")
+    takedown.add_argument(
+        "--withdraw-live-slots",
+        action="store_true",
+        help="withdraw for good the live share slots no component pass is scheduled to move",
+    )
     takedown.set_defaults(run=takedown_command)
     lift = admin_tasks.add_parser("lift-block", help="let a dataset a takedown blocked build again")
     lift.add_argument("dataset", type=_dataset_id, metavar="spec_...")

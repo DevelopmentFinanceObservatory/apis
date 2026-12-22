@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -16,8 +17,13 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from search.engine import enrichment
 from search.engine.app import create_app, search_surface
-from search.engine.enrichment import PLACE_OPTIONS_BUDGET_S, _stream_slot_options
+from search.engine.enrichment import (
+    PLACE_OPTIONS_BUDGET_S,
+    _stream_slot_options,
+    stream_place_options,
+)
 from search.engine.events import PlaceOptionsEvent
 from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.region.result import RegionResult
@@ -415,6 +421,67 @@ class TestPlaceOptionsBudget:
             current = asyncio.current_task()
             pending = {t for t in asyncio.all_tasks() if t is not current and not t.done()}
             assert not pending, f"orphaned tasks remain: {pending}"
+
+        asyncio.run(_body())
+
+    @pytest.mark.parametrize("stream", ["fresh", "replayed"])
+    def test_a_finished_task_is_sent_after_its_budget_passed(self, monkeypatch, stream):
+        """A consumer can hold the stream past the budget, as a slow sibling step does.
+        Place options computed by then are still sent."""
+        now = [0.0]
+        monkeypatch.setattr(enrichment, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+        def _event(scope: str) -> PlaceOptionsEvent:
+            return PlaceOptionsEvent(
+                spec_id="spec-1",
+                role="observationAbout",
+                scope=scope,
+                anchor_ref=_KENYA,
+                options=[],
+                truncated=False,
+            )
+
+        first_read = asyncio.Event()
+
+        async def _first() -> list[PlaceOptionsEvent]:
+            return [_event("peers")]
+
+        async def _second() -> list[PlaceOptionsEvent]:
+            await first_read.wait()
+            return [_event("children")]
+
+        async def _body():
+            tasks = [asyncio.create_task(_first()), asyncio.create_task(_second())]
+            if stream == "replayed":
+                events = stream_place_options(tasks, deadline=30.0)
+            else:
+                regions = [
+                    RegionResult(
+                        variable_text=None,
+                        status="definite",
+                        specs=(),
+                        no_data_reason=None,
+                        warnings=(),
+                        timing_by_step={},
+                        place_options_task=task,
+                    )
+                    for task in tasks
+                ]
+                events = _stream_slot_options(
+                    regions,
+                    deadline=30.0,
+                    warnings_out=[],
+                    late_departures_out=[],
+                    incomplete_out=[],
+                    response=None,
+                    answered=(),
+                )
+            sent = [(await anext(events)).scope]
+            first_read.set()
+            await asyncio.wait(tasks)
+            now[0] = 3600.0
+            sent += [event.scope async for event in events]
+            assert sorted(sent) == ["children", "peers"]
 
         asyncio.run(_body())
 

@@ -4,13 +4,17 @@ from typing import Annotated
 
 from pydantic import (
     Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    model_serializer,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from dfo_apis.search.models.doors.request import ParsedInput
 from dfo_apis.search.models.spec.spec import NearestRealSpec, Spec
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
-from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.base import ROW_IDENTITY, StrictModel
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.identity import IdentityCurrency
 from dfo_apis.search.models.terms.vocab import (
@@ -280,9 +284,10 @@ class NoData(StrictModel):
             "series family, but a narrowing term the request's text named "
             "bound no constraint slot: no code system in the packaged index "
             "carries it, or its registered rows landed in no binding; "
-            '"timed_out" means the request reached its time limit before this part was '
-            "answered (diagnostics.timed_out is true); the question may hold data, so "
-            "asking it again, alone or narrower, can answer it"
+            '"timed_out" means the search for this part did not finish: the request reached '
+            "its time limit (diagnostics.timed_out is true), or a data source that might hold "
+            "the answer did not answer in time (diagnostics.timed_out is false); the question "
+            "may hold data, so asking it again, alone or narrower, can answer it"
         )
     )
     cause: Cause | None = Field(
@@ -514,6 +519,34 @@ class NoData(StrictModel):
             "without unit_alternatives"
         ),
     )
+    search_unfinished: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether a search that might have answered the part did not finish and may when "
+            "the question is asked again. Only the engine sets it, and a dump carries it only "
+            "under the `ROW_IDENTITY_CONTEXT` serialisation context"
+        ),
+    )
+    source_unsearched: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether a search of another dataset that might have answered the part failed, "
+            "set and dumped as search_unfinished is"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Left unannotated for the reason `PartSource._serialize` gives.
+        data = handler(self)
+        if info.context and info.context.get(ROW_IDENTITY):
+            if self.search_unfinished:
+                data["search_unfinished"] = True
+            if self.source_unsearched:
+                data["source_unsearched"] = True
+        return data
 
     @model_validator(mode="after")
     def _derive_category(self) -> NoData:
