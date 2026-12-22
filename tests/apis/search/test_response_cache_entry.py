@@ -11,7 +11,6 @@ from dfo_apis.search.models.doors.outcomes import (
     NoData,
 )
 from dfo_apis.search.models.doors.response import (
-    ROW_IDENTITY_CONTEXT,
     CatalogueAnswer,
     DeclinedAnswer,
     NoDataPart,
@@ -21,6 +20,7 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )

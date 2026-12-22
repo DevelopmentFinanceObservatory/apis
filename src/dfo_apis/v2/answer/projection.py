@@ -40,7 +40,6 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import SentenceToken
-from dfo_apis.search.models.terms.statvar import PER_SERIES_MEMBERS
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.stores.specs import runtime
@@ -1509,10 +1508,10 @@ def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
 
 def _per_series_variables(res: Mapping[str, Any]) -> tuple[dict[str, str], bool]:
     """The variables the answer serves, each id once with its label, and whether they are all
-    of them. The read plan names every one. A composite has no plan of its own, so its
-    preview names them, and all of them only where it shows as many series as the answer
-    has."""
-    if members := (res.get("stat_vars") or {}).get(PER_SERIES_MEMBERS):
+    of them. The read plan names every one. Where the answer states no such list, as a
+    composite, which has no plan of its own, its preview names them, and all of them only
+    where it shows as many series as the answer has."""
+    if members := (res.get("stat_vars") or {}).get("per_series_members"):
         return {m["ref"]: m.get("label") or m["ref"] for m in members}, True
     shown = (res.get("observations") or {}).get("series") or []
     count = (res.get("download") or {}).get("series")

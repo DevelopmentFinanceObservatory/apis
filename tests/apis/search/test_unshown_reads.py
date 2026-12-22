@@ -13,9 +13,9 @@ import pytest
 from dfo_apis.search.models.doors.request import ParsedPart
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
-from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan, ReadPlan
 from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
@@ -27,6 +27,7 @@ from tests.apis.search.support._place_set_world import (
     AID,
     COUNTRY_YEARS,
     DATA_READS,
+    FRA,
     GHA,
     KEN,
     TZA,
@@ -41,6 +42,7 @@ from tests.apis.search.support._place_set_world import (
     the_readings,
     the_spec,
 )
+from tests.apis.search.test_unit_coverage import _bulk_plan_of
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -145,13 +147,19 @@ def test_a_per_series_answer_names_the_variables_its_plans_serve() -> None:
     )
     facets = {"unit": ResolvedFacet(selection="per_series", basis="fallback")}
 
-    def named(*plans: PairPlan) -> list[str] | None:
+    def named(*plans: ReadPlan) -> list[str] | None:
         refs = spec_build._per_series_members(stat_vars, facets, plans)
         return None if refs is None else [ref.ref for ref in refs]
 
     current = plan(a="2023", b="2019")
+    flow = (FRA, KEN)
+    bulk = _bulk_plan_of(
+        {"a": ((*flow, 2020, 2023),), "b": ((*flow, 2015, 2019),)},
+        years=TimeWindow(start_year=2021, end_year=2023),
+    )
     with leaving_unshown_out():
         assert named(current) == ["a"]
+        assert named(bulk) == ["a"]
         assert named() is None
     assert named(current) is None
 

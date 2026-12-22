@@ -1903,6 +1903,11 @@ def _read_merged_previews(pending: Sequence[RegionResult]) -> list[RegionResult]
         keyed = (w.model_copy(update={"spec_id": spec.spec_id}) for w in raised)
         warnings.extend(w for w in keyed if w not in warnings)
         spec = _attach_observations(spec, (observations, None), warnings)
+        if spec.resolved.download is None and observations.series:
+            # With no merged plan, the list joins what each member's own plan serves, and the
+            # merged answer can serve fewer: at the latest year a member's can end earlier.
+            # The preview, read under the merged identity, names what the answer serves.
+            spec = _without_per_series_members(spec)
         read.append(
             dataclasses.replace(
                 region,
@@ -1914,6 +1919,13 @@ def _read_merged_previews(pending: Sequence[RegionResult]) -> list[RegionResult]
             )
         )
     return read
+
+
+def _without_per_series_members(spec: Spec) -> Spec:
+    """`spec` with no `per_series_members`, so its preview names those variables."""
+    stat_vars = spec.resolved.stat_vars.model_copy(update={"per_series_members": None})
+    resolved = spec.resolved.model_copy(update={"stat_vars": stat_vars})
+    return spec.model_copy(update={"resolved": resolved})
 
 
 type _MergedRead = tuple[SpecObservations, tuple[Warning, ...], bool]

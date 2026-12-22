@@ -13,8 +13,9 @@ unit or method option, and shows no observation of a suggestion. An answer run i
 Two answers read a preview without that test. A composite reads each component's, since its
 own preview, and what it states from it, is built from them
 (`composite_answer.read_composite_preview`). A merge of parts reads the preview of its
-identity where a part read one and no plan of the merge can be rebuilt, since the number of
-its series is then unknown (`same_shape._with_merged_preview`).
+identity where a part read one and the merge has no plan to read it by: none was rebuilt, or
+the parts read theirs under another filter, unit, set of places or cut of party totals
+(`same_shape._merged_preview_read`).
 
 Version 1 routes and the options route of `/v2` run outside it and show all of these.
 """

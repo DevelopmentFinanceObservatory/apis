@@ -32,7 +32,6 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
-    ROW_IDENTITY,
     NoDataPart,
     Part,
     ResolveResponse,
@@ -412,8 +411,8 @@ def to_entry(response: ResolveResponse, *, row_identities: bool = False) -> tupl
     """Encode a finished response of any kind and return its retained byte length.
 
     The bytes include `kind`, so `from_entry` restores the same kind. With `row_identities`
-    they also include every source row's `identity` and the members a `per_series` facet covers
-    (`ROW_IDENTITY_CONTEXT`), which the `/v2` projection of a restored answer reads. The store keeps these bytes. A parsed-dict size
+    they also include every source row's `identity` and the other fields `ROW_IDENTITY` names, which
+    the `/v2` projection of a restored answer reads. The store keeps these bytes. A parsed-dict size
     estimate would undercount memory by 2.65 to 2.75 times on recorded responses.
     """
     context = ROW_IDENTITY_CONTEXT if row_identities else None
@@ -492,8 +491,7 @@ def to_bundle(events: Sequence[Event], *, row_identities: bool = False) -> tuple
 
     The bytes use the SSE surface (`serialize_sse`'s context and null rule), so a restored
     event serialises to the frame the first run sent. With `row_identities` they keep every
-    source row's `identity` and the members a `per_series` facet covers
-    (`ROW_IDENTITY_CONTEXT`), which that frame omits.
+    source row's `identity` and the other fields `ROW_IDENTITY` names, which that frame omits.
     """
     *streamed, done = events
     assert isinstance(done, DoneEvent)

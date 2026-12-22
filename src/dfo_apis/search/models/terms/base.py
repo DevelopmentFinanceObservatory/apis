@@ -10,8 +10,8 @@ from pydantic_core import SchemaSerializer, core_schema
 
 ROW_IDENTITY = "row_identity"
 """The serialisation context key under which a dump includes the fields the engine sets for
-`/v2` alone: a `PartSource`'s `identity` and a `NoData`'s `search_unfinished`
-and `source_unsearched`."""
+`/v2` alone: a `PartSource`'s `identity`, a `ResolvedStatVars`'s `per_series_members` and a
+`NoData`'s `search_unfinished` and `source_unsearched`."""
 
 ROW_IDENTITY_CONTEXT = {ROW_IDENTITY: True}
 """The serialisation context that dumps the fields `ROW_IDENTITY` names."""
