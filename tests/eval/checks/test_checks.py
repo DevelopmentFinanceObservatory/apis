@@ -60,13 +60,16 @@ def with_spec_identity(row_id: str, **identity: Any) -> dict[str, Any]:
     return response
 
 
-def with_group_total(row_id: str, role: str, total: str, bound: list[str]) -> dict[str, Any]:
-    """A recorded response whose group on ``role`` is read as ``total``, with ``bound`` there."""
+def with_group_total(
+    row_id: str, role: str, total: str, bound: list[str], **group: Any
+) -> dict[str, Any]:
+    """A recorded response whose group on ``role`` is read as ``total``, with ``bound`` there
+    and the group's fields replaced by ``group``."""
     response = panel(row_id)
     for part in response["parts"]:
         for spec in spec_dicts(part):
             spec["definition"]["identity"]["entities"][role] = bound
-            spec["resolved"]["entity_groups"][role]["total"] = total
+            spec["resolved"]["entity_groups"][role].update(group, total=total)
     return response
 
 
@@ -710,6 +713,28 @@ ROWS = [
             ({"or_total": "OtherTotal"}, ["EUTotal"], FAIL),
             ({"or_total": "EUTotal"}, ["OtherTotal"], FAIL),
             ({"or_total": "EUTotal"}, ["EUTotal", "country/FRA"], FAIL),
+        )
+    ),
+    # The same rule holds for a group named by group_id or label.
+    *(
+        (
+            "entities",
+            {
+                "definite": {
+                    "entities": [
+                        {"role": "origin", "expands": True} | named | accepted,
+                        {"dcid": "country/ETH", "role": "destination"},
+                    ]
+                }
+            },
+            with_group_total("crs-006", "origin", "XTotal", ["XTotal"], ref=None, **named),
+            verdict,
+        )
+        for named in ({"group_id": "groups/X"}, {"label": "Group X"})
+        for accepted, verdict in (
+            ({"or_total": "XTotal"}, PASS),
+            ({"or_total": "OtherTotal"}, FAIL),
+            ({}, FAIL),
         )
     ),
     # A label never matches a group the graph holds a node for.
