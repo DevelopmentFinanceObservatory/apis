@@ -303,14 +303,14 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1025_v2_version_rows_digest.sql"): RollbackApproval(
         "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766"
     ),
-    # Two nullable columns. The prior image reads and writes neither, and a head it moves leaves
-    # `head_scope_unsettled_read_at` behind, which this image reads as a full scope.
-    (_BOOKKEEPING_TABLE, "1026_v2_head_scope.sql"): RollbackApproval(
-        "20ddb2d76820a43a83bce69587a3f943bdc55243e4332f9489077742e5f1a3f0"
-    ),
     # One more read grant to the reference gate's role. The prior image reads and writes as before.
     (_BOOKKEEPING_TABLE, "1028_reference_gate_pinned_map.sql"): RollbackApproval(
         "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be"
+    ),
+    # Two nullable columns. The prior image reads and writes neither, and a head it moves leaves
+    # `head_scope_unsettled_read_at` behind, which this image reads as a full scope.
+    (_BOOKKEEPING_TABLE, "1030_v2_head_scope.sql"): RollbackApproval(
+        "20ddb2d76820a43a83bce69587a3f943bdc55243e4332f9489077742e5f1a3f0"
     ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
