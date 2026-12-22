@@ -11,7 +11,7 @@ decodes at most two small groups. The canonical Parquet is the frame grammar's, 
 `stat_var` cells keep the `dcid:` prefix, and a derived build reads it back as its input's
 frame. The CSV has the same columns in the same order (`formats.write_csv`), with each
 `stat_var` cell the bare dcid (`served_ids`) and a unit cell as its text with any `stat_var`
-in it bare (`served_unit_text`), then the
+in it bare (`served_unit_text`), then `stat_var_label`, the variable's graph name, and the
 enrichment columns of every role in column order (`enriched_chunks`): `<role>_label`,
 `<role>_code`, `<role>_code_system` (`CODE_SYSTEMS`), for a role on a flow axis
 `<role>_party_kind`, and the
@@ -163,14 +163,14 @@ def served_ids(table: pa.Table) -> pa.Table:
 
 
 def enrichment_requests(roles: Sequence[str]) -> list[tuple[str, str]]:
-    """The `(role, field)` enrichment columns of a frame with `roles`, grouped by role in
-    column order. They are its label, its standard code and that code's system, its party kind
-    on a flow axis. Then come the
-    columns v1's default enrichment gives the role's graph property (`graph_role`), as a v1
+    """The `(column, field)` enrichment columns of a frame with `roles`: first the `stat_var`
+    label, then each role's columns, grouped by role in column order. A role's columns are its
+    label, its standard code and that code's system, its party kind on a flow axis. Then come
+    the columns v1's default enrichment gives the role's graph property (`graph_role`), as a v1
     mint's `options.enrichment: "default"` parses them (`enrichment_columns`,
     `parse_column_tokens`). Those are the place type of a typed role and the party kind, class and whole
     of a flow party role. A `recipient` column gets the columns of `financingRecipient`."""
-    requests: list[tuple[str, str]] = []
+    requests: list[tuple[str, str]] = [(STAT_VAR_COLUMN, LABEL_FIELD)]
     for role in roles:
         requests += [(role, LABEL_FIELD), (role, CODE_FIELD), (role, CODE_SYSTEM_FIELD)]
         if is_party_role(role):
@@ -206,9 +206,9 @@ def csv_column_types(columns: Sequence[str]) -> dict[str, str]:
 
 def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Iterator[Table]:
     """Each chunk in slices of at most `ENRICHMENT_SLICE_ROWS` rows, each `stat_var` cell the
-    bare dcid (`served_ids`), with the enrichment columns of every role appended
-    (`enrichment_requests`): its label, its standard code and its system (`standard_code`),
-    its place type as the graph reads it, and the party fields for the row's
+    bare dcid (`served_ids`), with the `stat_var` label and the enrichment columns of every
+    role appended (`enrichment_requests`): a role's label, its standard code and its system
+    (`standard_code`), its place type as the graph reads it, and the party fields for the row's
     dataset and year (`fill_lookup_columns`), as a v1 mint fills them. A cell the reads do not
     give is empty. Only one slice's rows are Python objects at a time."""
     lookup: dict[str, dict[str, str]] = {}
@@ -216,8 +216,14 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
     for chunk in chunks:
         roles = [column for column in chunk.columns if column not in FIXED_COLUMNS]
         requests = enrichment_requests(roles)
-        for role in roles:
-            for ref in chunk.table.column(role).unique().to_pylist():
+        for column in (STAT_VAR_COLUMN, *roles):
+            for cell in chunk.table.column(column).unique().to_pylist():
+                # The lookup is keyed as the served slice states each cell (`served_ids`).
+                ref = (
+                    cell.removeprefix(STAT_VAR_REF_PREFIX)
+                    if column == STAT_VAR_COLUMN and isinstance(cell, str)
+                    else cell
+                )
                 if isinstance(ref, str) and ref not in lookup:
                     read = enrichment.fields.get(ref, {})
                     cells = {}

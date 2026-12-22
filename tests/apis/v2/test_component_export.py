@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from dfo_apis.v2.component_export import (
     _font,
+    _roles,
     _segments,
     _series,
     _table,
@@ -140,3 +141,22 @@ def test_native_line_preview_joins_a_recorded_estimate_continuation():
     with Image.open(io.BytesIO(png)) as image:
         assert image.getpixel((40, 355)) == (21, 104, 102)
         assert image.getpixel((295, 355)) == (255, 255, 255)
+
+
+def test_the_enrichment_columns_of_served_rows_are_not_roles():
+    """`stat_var_label` and each role's label, code and party columns sit beside the columns
+    they describe and are not roles of their own."""
+    columns = (
+        "stat_var",
+        "provider",
+        "recipient",
+        "time_period",
+        "value",
+        "stat_var_label",
+        "provider_label",
+        "provider_code",
+        "provider_code_system",
+        "provider_party_kind",
+        "recipient_label",
+    )
+    assert _roles(columns=columns) == ("provider", "recipient")

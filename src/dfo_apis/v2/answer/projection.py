@@ -40,7 +40,7 @@ from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.v2 import contract
-from dfo_apis.v2.answer import edits, request_map
+from dfo_apis.v2.answer import edits, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import (
     Expanded,
     Mark,
@@ -1230,7 +1230,11 @@ def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> No
             "assumptions",
             [_assumption(a, dataset_id, base) for a in reading_assumptions.get(dataset_id) or []],
         )
-        warnings = [_warning(w) for w in p.get("warnings") or [] if w.get("spec_id") == dataset_id]
+        warnings = [
+            _warning(w)
+            for w in p.get("warnings") or []
+            if w.get("spec_id") == dataset_id and served_warnings.served(w.get("code"))
+        ]
         _put(candidate, "warnings", warnings + _loose_match(res))
         readings.append(Reading(candidate=candidate, marks=_marks(res)))
     _put_candidates(out, readings, alone=alone, total=None)
@@ -1315,11 +1319,13 @@ def _warning(w: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _warnings(items: Iterable[Mapping[str, Any]] | None, spec_id: str | None) -> list[dict]:
-    """The warnings of a part or answer. One about another candidate belongs to it."""
+    """The warnings of a part or answer whose codes the contract declares
+    (`served_warnings.served`). One about another candidate belongs to it."""
     return [
         _warning(w)
         for w in items or []
         if not (w.get("spec_id") and spec_id and w["spec_id"] != spec_id)
+        and served_warnings.served(w.get("code"))
     ]
 
 

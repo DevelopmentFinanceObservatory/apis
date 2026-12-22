@@ -201,7 +201,10 @@ def test_recorded_name_reasks_and_source_cap_license_their_surface_keys(
     ]
     assert [candidate["dataset"]["id"] for candidate in part["candidates"]] == candidate_ids
     assert equality["may_differ"][congo_row["v2"]][0]["digest"] == {
-        "v1_only": {"refusal:entity_ambiguous": "name_readings_offered"},
+        "v1_only": {
+            "refusal:entity_ambiguous": "name_readings_offered",
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces",
+        },
         "v2_only": {f"candidate:{dataset}": "name_readings_offered" for dataset in candidate_ids},
     }
 

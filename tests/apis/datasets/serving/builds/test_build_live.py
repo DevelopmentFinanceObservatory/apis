@@ -262,19 +262,21 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
     header = (objects.root / version.files["csv"].object_name).read_text().splitlines()[0]
     columns = header.split(",")
     enrichment = [
-        f"recipient_{field}"
-        for field in (
-            "label",
-            "code",
-            "code_system",
-            "party_kind",
-            "type",
-            "party_class",
-            "party_whole",
-        )
+        "stat_var_label",
+        *(
+            f"recipient_{field}"
+            for field in (
+                "label",
+                "code",
+                "code_system",
+                "party_kind",
+                "type",
+                "party_class",
+                "party_whole",
+            )
+        ),
     ]
-    assert columns[-7:] == enrichment
-    assert columns[: len(columns) - 7] == list(rows[0])
+    assert columns == [*rows[0], *enrichment]
 
 
 def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, objects, caplog):

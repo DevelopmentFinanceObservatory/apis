@@ -367,14 +367,6 @@
    ],
    "warnings": [
     {
-     "code": "role_scope_defaulted",
-     "detail": "No provider was named, so the answer covers all 96 providers with data to Kenya.",
-     "params": {
-      "axis": "origin"
-     },
-     "severity": "warn"
-    },
-    {
      "code": "whole_total_available",
      "dataset": {
       "href": "/v2/datasets/spec_c9f9d816838bf8da08a3de2849783273",

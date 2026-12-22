@@ -555,16 +555,6 @@
      "segment": "assumption",
      "text": " Assumed: every provider."
     }
-   ],
-   "warnings": [
-    {
-     "code": "role_scope_defaulted",
-     "detail": "No provider was named, so the answer covers every provider with data.",
-     "params": {
-      "axis": "origin"
-     },
-     "severity": "warn"
-    }
    ]
   },
   {
@@ -964,11 +954,6 @@
     }
    ],
    "warnings": [
-    {
-     "code": "retrieval_score_weak",
-     "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
-     "severity": "info"
-    },
     {
      "code": "sums_components",
      "severity": "info"

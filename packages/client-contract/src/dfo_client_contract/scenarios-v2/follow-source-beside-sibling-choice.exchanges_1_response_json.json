@@ -188,16 +188,6 @@
    "status": "definite",
    "warnings": [
     {
-     "code": "retrieval_score_weak",
-     "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
-     "severity": "info"
-    },
-    {
-     "code": "time_window_defaulted",
-     "detail": "No years were given, so the answer covers every year with data.",
-     "severity": "warn"
-    },
-    {
      "code": "sums_components",
      "severity": "info"
     }

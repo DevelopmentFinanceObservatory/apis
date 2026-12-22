@@ -27,7 +27,7 @@ from dfo_frame_grammar import (
 )
 from PIL import Image, ImageDraw, ImageFont
 
-from dfo_apis.datasets.serving.builds.files import CODE_FIELD, CODE_SYSTEM_FIELD, LABEL_FIELD
+from dfo_apis.datasets.serving.builds.files import enrichment_requests
 from dfo_apis.v2.component_render import encoded
 from dfo_data_tools.assembler.core.ports import Continuation
 from dfo_data_tools.assembler.intents.bind import role_columns
@@ -42,15 +42,11 @@ from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 
 def _roles(*, columns: Sequence[str]) -> tuple[str, ...]:
-    """The entity-role columns of a component's served rows (`role_columns`), leaving out the
-    label, code and code system columns route 11's JSON rows add beside each role
-    (`files.enrichment_requests`)."""
+    """The entity-role columns of a component's served rows (`role_columns`), leaving out every
+    enrichment column route 11's JSON rows add beside `stat_var` and the roles, named as the
+    rows' writer names them (`files.enrichment_requests`)."""
     roles = role_columns(columns=columns)
-    beside = {
-        f"{role}_{field}"
-        for role in roles
-        for field in (LABEL_FIELD, CODE_FIELD, CODE_SYSTEM_FIELD)
-    }
+    beside = {f"{column}_{field}" for column, field in enrichment_requests(roles)}
     return tuple(role for role in roles if role not in beside)
 
 

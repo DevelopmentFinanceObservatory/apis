@@ -130,7 +130,8 @@ def test_a_page_row_has_the_csv_columns_and_cells_with_every_id_bare(
         }
     )
     enrichment = CsvEnrichment(
-        fields={"country/KEN": {"label": label, "iso3": "KEN"}}, code_index=None
+        fields={"SV_A": {"label": "Aid"}, "country/KEN": {"label": label, "iso3": "KEN"}},
+        code_index=None,
     )
     sink = io.BytesIO()
     files._write_csv(
@@ -153,6 +154,8 @@ def test_a_page_row_has_the_csv_columns_and_cells_with_every_id_bare(
         rows[0]["financingRecipient_code"],
         rows[0]["financingRecipient_code_system"],
     ) == (label, "KEN", "iso3166-1-alpha3")
+    # A variable the graph names has its name, one it does not names none.
+    assert [row["stat_var_label"] for row in rows] == ["Aid", None]
     assert "dcid:" not in written
 
 
@@ -175,7 +178,7 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
     pq.write_table(table, sink)
     sink.seek(0)
     selected = read_rows(sink, kind="table", select={})
-    fields = {"country/KEN": {"label": "Kenya", "iso3": "KEN"}}
+    fields = {"SV_A": {"label": "Aid"}, "country/KEN": {"label": "Kenya", "iso3": "KEN"}}
 
     class _Lookup:
         def lookup(self, refs, *, deadline=None):
@@ -192,6 +195,7 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
     assert isinstance(selected[0]["unit"], dict)
     assert served == page_rows(table, CsvEnrichment(fields=fields, code_index=None))
     assert (served[0]["unit"], served[0]["financingRecipient_label"]) == ("USDollar", "Kenya")
+    assert [row["stat_var_label"] for row in served] == ["Aid", None]
 
 
 def test_a_page_label_read_past_its_deadline_answers_a_retryable_503() -> None:

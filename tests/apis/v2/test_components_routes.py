@@ -472,7 +472,13 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
     response = client.get(f"/v2/components/{NOTE}")
     assert response.status_code == 200, response.text
     assert response.json()["payload"]["rows"] == [
-        {"stat_var": "Amount_ODA", "time_period": "2024", "value": 2.0, "unit": "USD"}
+        {
+            "stat_var": "Amount_ODA",
+            "time_period": "2024",
+            "value": 2.0,
+            "unit": "USD",
+            "stat_var_label": None,
+        }
     ]
 
 
@@ -945,9 +951,10 @@ def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
     store = Store()
     catalogue = object()
     store.heads[NOTE]["kind"] = "table"
+    variable = {"stat_var": "Amount_ODA", "stat_var_label": "Aid"}
     selected = {
-        1: [{"stat_var": "Amount_ODA", "time_period": "2020", "value": 12, "label": "Kenya, all"}],
-        2: [{"stat_var": "Amount_ODA", "time_period": "2024", "value": 27, "label": "Uganda"}],
+        1: [{**variable, "time_period": "2020", "value": 12, "label": "Kenya, all"}],
+        2: [{**variable, "time_period": "2024", "value": 27, "label": "Uganda"}],
     }
 
     def draw(body, component, *, runtime, legacy_frames, frozen_revision=False, preview=None):

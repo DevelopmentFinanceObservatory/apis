@@ -594,15 +594,19 @@ STORE_DEFINITION = next_request("POST", "/v2/datasets", body_schema="DatasetCrea
 
 def wire_rows(world: World, entry: dict) -> list[dict]:
     """A version's rows as route 11's format=json and a component payload serve them
-    (FrameRow): stat_var bare, beside the line's label."""
+    (FrameRow): stat_var bare with its name, null where the world names no such node, beside
+    the line's label."""
     ds = world.dataset(entry["dataset"]) or {}
     definition = ds.get("definition") or {}
     stat_var = definition.get("variable") or (definition.get("shape") or {}).get(
         "measure", "Derived_Value"
     )
+    stat_var = stat_var.removeprefix("dcid:")
+    stat_var_label = world.fixture.get("labels", {}).get(stat_var)
     return [
         {
-            "stat_var": stat_var.removeprefix("dcid:"),
+            "stat_var": stat_var,
+            "stat_var_label": stat_var_label,
             "time_period": r["period"],
             "value": r["value"],
             "unit": entry["unit"],

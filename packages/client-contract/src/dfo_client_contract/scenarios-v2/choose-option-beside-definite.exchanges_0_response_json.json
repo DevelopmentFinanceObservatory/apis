@@ -382,13 +382,6 @@
      "segment": "heading",
      "text": "Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name."
     }
-   ],
-   "warnings": [
-    {
-     "code": "retrieval_score_weak",
-     "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
-     "severity": "info"
-    }
    ]
   }
  ],

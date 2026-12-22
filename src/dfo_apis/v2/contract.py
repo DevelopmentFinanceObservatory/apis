@@ -83,6 +83,14 @@ def code_rules() -> Mapping[str, CodeRule]:
     }
 
 
+@functools.cache
+def warning_codes() -> frozenset[str]:
+    """Every warning code the contract declares (`x-warning-codes`)."""
+    return frozenset(
+        code for code, entry in document()["x-warning-codes"].items() if isinstance(entry, dict)
+    )
+
+
 def input_bounds() -> Mapping[str, int]:
     """The contract's request bounds (`x-input-bounds`), such as `body_kib` and `json_depth`."""
     return {k: v for k, v in document()["x-input-bounds"].items() if isinstance(v, int)}

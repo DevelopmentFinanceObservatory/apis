@@ -224,13 +224,6 @@
      "segment": "assumption",
      "text": " Assumed: every place."
     }
-   ],
-   "warnings": [
-    {
-     "code": "place_scope_defaulted",
-     "detail": "no place was named; the answer covers the countries with data, because the full list of places was too large or unavailable.",
-     "severity": "warn"
-    }
    ]
   }
  ],

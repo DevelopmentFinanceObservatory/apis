@@ -99,6 +99,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from dfo_apis.search.render.parts.assumptions import CLAUSE_LEAD, CLAUSE_SEPARATOR  # noqa: E402
 from dfo_apis.search.runtime.clients.spend import unmetered  # noqa: E402
+from dfo_apis.v2.answer.served_warnings import DROPPED  # noqa: E402
 from scripts import consumer_equality as eq  # noqa: E402
 from search.eval.bank import CASE_SECONDS, Bank, BankError, canonical  # noqa: E402
 
@@ -1228,6 +1229,27 @@ def _measure_as_basis(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping
     return eq.outcome(row, {"parts": [kept]}, {"parts": [b]})[0] != "different"
 
 
+def _dropped_warnings(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """v1 states a warning whose code `served_warnings.DROPPED` names, and with every such
+    warning left out of v1's parts and diagnostics the row holds equal. A v1 warning of any
+    other code that v2 lacks still differs."""
+
+    def kept(holder: Mapping[str, Any]) -> dict[str, Any]:
+        warnings = holder.get("warnings") or []
+        return {**holder, "warnings": [w for w in warnings if w.get("code") not in DROPPED]}
+
+    parts = v1.get("parts") or []
+    diagnostics = v1.get("diagnostics") or {}
+    if not any(
+        w.get("code") in DROPPED
+        for holder in (*parts, diagnostics)
+        for w in holder.get("warnings") or []
+    ):
+        return False
+    served = {**v1, "parts": [kept(p) for p in parts], "diagnostics": kept(diagnostics)}
+    return eq.outcome(row, served, v2)[0] != "different"
+
+
 CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, Any]], bool]] = {
     "contained": _contained,
     "in_detail": _in_detail,
@@ -1258,6 +1280,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "own_echo": _own_echo,
     "describe_states_no_closest_match": _describe_states_no_closest_match,
     "measure_as_basis": _measure_as_basis,
+    "dropped_warnings": _dropped_warnings,
 }
 """The checks a row entry can name: on the one-part pair a row differs on (the whole pair
 for an answer-level row), whether the difference is the one the entry approves."""
@@ -1533,6 +1556,12 @@ def _component_warning_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     return [], [f"warning:{c}" for c in _COMPONENT_FLAGS if flags.get(c) is True and c in stated]
 
 
+def _dropped_warning_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """Each warning of the v1 part whose code `served_warnings.DROPPED` names."""
+    codes = {w.get("code") for w in a.get("warnings") or []}
+    return [f"warning:{code}" for code in sorted(codes & DROPPED.keys())], []
+
+
 def _requested_window(part: Mapping[str, Any]) -> Mapping[str, Any]:
     """The v1 part's record of the years asked (`entry.identity.requested_window`)."""
     return ((part.get("entry") or {}).get("identity") or {}).get("requested_window") or {}
@@ -1582,6 +1611,7 @@ KEY_RELATIONS: dict[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Keys]]
     "gap_departures": _gap_departure_keys,
     "readings": _readings_offered_keys,
     "component_warnings": _component_warning_keys,
+    "dropped_warnings": _dropped_warning_keys,
     "served_years": _served_year_keys,
 }
 """The relations a surface entry can name: from one v1 part and its v2 part, the concrete

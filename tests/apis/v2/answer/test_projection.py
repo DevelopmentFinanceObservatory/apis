@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import gzip
 import json
+import logging
 from functools import cache
 from pathlib import Path
 from typing import Any, get_args
@@ -36,7 +37,7 @@ from dfo_apis.search.reading.words.unit_text import (
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.v2.answer import edits, projection, request_map
+from dfo_apis.v2.answer import edits, projection, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
 from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.answer.projection import (
@@ -823,16 +824,35 @@ def test_a_warning_about_a_dataset_names_it() -> None:
     _, response = _definite_wire()
     wire = response.model_dump(mode="json", exclude_none=True)
     spec_id = wire["parts"][0]["spec"]["spec_id"]
-    params = {"shown": 20, "total": 31, "order": "ranked"}
     wire["parts"][0]["warnings"] = [
-        {"code": "observations_series_truncated", "severity": "warn", "message": "m"}
-        | {"params": params, "spec_id": spec_id},
-        {"code": "retrieval_score_weak", "severity": "info", "message": "m"},
+        {"code": "date_coverage_partial", "severity": "warn", "message": "m", "spec_id": spec_id},
+        {"code": "variables_clamped", "severity": "warn", "message": "m"},
     ]
     answer = project(Resolution.model_validate(wire), context=CONTEXT)
     datasets = {w["code"]: w.get("dataset") for w in answer["parts"][0]["warnings"]}
-    assert datasets["observations_series_truncated"] == answer["parts"][0]["dataset"]
-    assert datasets["retrieval_score_weak"] is None
+    assert datasets["date_coverage_partial"] == answer["parts"][0]["dataset"]
+    assert datasets["variables_clamped"] is None
+    assert schema_errors(answer) == []
+
+
+def test_an_answer_serves_only_the_warning_codes_the_contract_declares(caplog) -> None:
+    """An engine warning the contract does not declare is left out: one `DROPPED` names
+    quietly, any other with one log line naming its code."""
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    warnings = [
+        {"code": code, "severity": "warn", "message": "m"}
+        for code in ("date_coverage_partial", "skills_not_matchable", "engine_code_unknown")
+    ]
+    wire["parts"][0]["warnings"] = warnings
+    wire.setdefault("diagnostics", {})["warnings"] = warnings
+    with caplog.at_level(logging.WARNING, logger=served_warnings.__name__):
+        answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert [w["code"] for w in answer["warnings"]] == ["date_coverage_partial"]
+    part_codes = [w["code"] for w in answer["parts"][0]["warnings"]]
+    assert "date_coverage_partial" in part_codes
+    assert not {"skills_not_matchable", "engine_code_unknown"} & set(part_codes)
+    assert [r.args for r in caplog.records] == [("engine_code_unknown",)] * 2
     assert schema_errors(answer) == []
 
 
