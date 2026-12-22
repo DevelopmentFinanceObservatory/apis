@@ -24,6 +24,7 @@ from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.components import component_pass, mapping, write
 from dfo_apis.presentation.components.withdraw import withdraw_component, withdraw_drawn_on
 from dfo_apis.presentation.components.write import Edit, PageItem, recover_component_writes
+from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.shares import slot_pass, withdrawn_cards
 from dfo_apis.presentation.store.revisions import LivePresentationStore
 from dfo_apis.presentation.store.shares import LiveShareStore
@@ -1001,7 +1002,7 @@ def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_versi
     `_DERIVED` is taken down. Its own v1 routes close, and the slots on revision 2 keep working."""
     old_id = "liveOneA"
     frames = FakeFrameStore()
-    revisions = LivePresentationStore(store=presentation)
+    revisions = LivePresentationStore(store=presentation, check=refusing_withdrawn(store))
     registry = BakedReleaseRegistry()
     first, second, third = (FrameRef(_DATASET, version) for version in (_DERIVED, _OTHER, _HEAD))
     card = exports._create(
@@ -1157,6 +1158,124 @@ def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_versi
         assert (shown.status_code, shown.json()["code"]) == (404, "frame_unavailable")
 
 
+class _CountedStore:
+    """`store`, counting its transactions, or failing each one while `down`."""
+
+    def __init__(self, store):
+        self.store, self.opened, self.down = store, 0, False
+
+    def transaction(self, **kwargs):
+        self.opened += 1
+        if self.down:
+            raise OSError("no connection")
+        return self.store.transaction(**kwargs)
+
+
+_ANALYSIS = ("ops_" + "7" * 32, "ocv_" + "7" * 32)
+_LATER_ANALYSIS = ("ops_" + "8" * 32, "ocv_" + "8" * 32)
+
+
+@pytest.mark.parametrize(
+    ("frame", "shown"),
+    [
+        ((_DATASET, _DERIVED), False),
+        (_ANALYSIS, False),
+        (_LATER_ANALYSIS, False),
+        ((_DATASET, _OTHER), True),
+    ],
+    ids=["version", "analysis", "analysis-of-an-analysis", "standing"],
+)
+def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
+    presentation, store, copies, frame, shown
+):
+    """The frame store here serves every frame, so each refusal is of the stored revision."""
+    with store.transaction() as tx:
+        _hold_v1_version(tx, *_ANALYSIS, roots=[(_DATASET, _OTHER), (_DATASET, _DERIVED)])
+        _hold_v1_version(tx, *_LATER_ANALYSIS, roots=[_ANALYSIS])
+    ref = FrameRef(*frame)
+    frames = FakeFrameStore()
+    frames.put(resolved_frame=exports._frame(ref))
+    withdrawals = _CountedStore(store)
+    cards = LivePresentationStore(store=presentation, check=refusing_withdrawn(withdrawals))
+    token = "cmw_" + "a" * 22
+    body = {"spec_id": ref.spec_id, "content_version": ref.content_version}
+    create = {
+        "intent": {**exports._INTENTS["bar_chart"], "frame_ref": body},
+        "write_token": token,
+    }
+    path = "/api/presentation/components"
+    render = {"frame": body}
+
+    with _shares_client(presentation, store, frames, cards=cards) as client:
+        created = client.post(path, json=create)
+        assert created.status_code == 201, created.text
+        card_id = created.json()["component_id"]
+        path = f"{path}/{card_id}"
+        headers = {"x-dfo-write-token": token, "x-dfo-principal": "refresh"}
+        titled = client.patch(path, json={"intent": {"title": "Later"}}, headers=headers)
+        assert titled.status_code == 200, titled.text
+        map_fixtures._share(presentation, "oldOneAb", version=ref.content_version)
+        with presentation.transaction() as tx:
+            tx.execute(
+                "UPDATE presentation.share_slot SET component_id = %s, frame_spec_id = %s "
+                "WHERE share_id = 'oldOneAb'",
+                (card_id, ref.spec_id),
+            )
+
+        def ask():
+            replies, reads = {}, {}
+            for name, request in {
+                "read": lambda: client.get(path),
+                "older": lambda: client.get(path, params={"revision": 1}),
+                "data": lambda: client.get(f"{path}/revisions/1/data"),
+                "render": lambda: client.post(
+                    f"{path}/revisions/1/render", json=render, headers=headers
+                ),
+                "render data": lambda: client.get(
+                    f"{path}/revisions/1/render/data", params=body, headers=headers
+                ),
+                "replay": lambda: client.post("/api/presentation/components", json=create),
+                "unchanged": lambda: client.patch(
+                    path, json={"intent": {"title": "Later"}}, headers=headers
+                ),
+                "slot": lambda: client.get("/api/presentation/shares/oldOneAb/slots/1"),
+            }.items():
+                withdrawals.opened = 0
+                replies[name] = request()
+                reads[name] = withdrawals.opened
+            assert set(reads.values()) == {1}, reads
+            return replies
+
+        before = ask()
+        assert {reply.status_code for reply in before.values()} == {200, 201}, {
+            name: reply.text for name, reply in before.items()
+        }
+        assert "cache-control" not in before["read"].headers
+        _takedown(store, copies, presentation)
+        after = ask()
+        withdrawals.down = True
+        unread = ask()
+
+    if shown:
+        for name in ("read", "older", "replay", "unchanged", "slot"):
+            assert after[name].content == before[name].content
+        assert {reply.status_code for reply in after.values()} == {200, 201}
+    else:
+        assert {n: (reply.status_code, reply.json()["code"]) for n, reply in after.items()} == {
+            "read": (404, "not_found"),
+            "older": (404, "not_found"),
+            "data": (404, "frame_unavailable"),
+            "render": (409, "frame_unavailable"),
+            "render data": (409, "frame_unavailable"),
+            "replay": (404, "frame_unavailable"),
+            "unchanged": (404, "frame_unavailable"),
+            "slot": (404, "frame_unavailable"),
+        }
+    assert {(reply.status_code, reply.json()["code"]) for reply in unread.values()} == {
+        (503, "service_unavailable")
+    }
+
+
 _SECOND_CARD = "cmp_second"
 
 
@@ -1188,11 +1307,12 @@ def _expire(store, version):
         )
 
 
-def _shares_client(presentation, store, frames):
+def _shares_client(presentation, store, frames, *, cards=None):
     surface = presentation_surface(
         frame_store=frames,
         dataset_store=store,
-        revision_store=LivePresentationStore(store=presentation),
+        revision_store=cards
+        or LivePresentationStore(store=presentation, check=refusing_withdrawn(store)),
         release_registry=BakedReleaseRegistry(),
         snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
         live_refresh=LiveRefreshPrincipal(header="x-dfo-principal", principal="refresh"),
@@ -1207,12 +1327,12 @@ def _shares_client(presentation, store, frames):
     )
 
 
-def _stored_card(presentation, frames, monkeypatch, version):
+def _stored_card(presentation, store, frames, monkeypatch, version):
     """Store a bar chart on `version` and make it the card that `_share` shows."""
     card = exports._create(
         member="bar_chart",
         frame_store=frames,
-        revision_store=LivePresentationStore(store=presentation),
+        revision_store=LivePresentationStore(store=presentation, check=refusing_withdrawn(store)),
         release_registry=BakedReleaseRegistry(),
         frame_ref=FrameRef(_DATASET, version),
     )
@@ -1225,7 +1345,7 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
     presentation, store, copies, monkeypatch, target
 ):
     frames = FakeFrameStore()
-    card = _stored_card(presentation, frames, monkeypatch, _OTHER)
+    card = _stored_card(presentation, store, frames, monkeypatch, _OTHER)
     live, fixed, turned = "liveOneA", "oldOneAb", "oldTwoAb"
     map_fixtures._share(presentation, live, version=_OTHER, mode="live")
     map_fixtures._share(presentation, fixed, version=_OTHER)
@@ -1305,7 +1425,7 @@ def test_a_slot_card_refuses_only_a_frame_that_was_taken_down(
 ):
     """The card has no v2 component, as on a deployment with the component features off."""
     frames = FakeFrameStore()
-    _stored_card(presentation, frames, monkeypatch, _OTHER)
+    _stored_card(presentation, store, frames, monkeypatch, _OTHER)
     map_fixtures._share(presentation, "oldOneAb", version=_OTHER)
     path = "/api/presentation/shares/oldOneAb/slots/1"
     with _shares_client(presentation, store, frames) as client:
@@ -1485,20 +1605,22 @@ def test_a_page_maps_a_later_revision_of_a_withdrawn_card_as_its_id(
         assert slot["drawn_on"]["version"] == _OTHER
 
 
-def test_remint_skips_a_card_withdrawn_by_a_takedown(presentation, store, copies, capsys):
+@pytest.mark.parametrize("mapped", [True, False])
+def test_remint_skips_a_card_withdrawn_by_a_takedown(presentation, store, copies, capsys, mapped):
     map_fixtures._card_revision(presentation, 1, _DERIVED)
     with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.component_revision SET resolved_payload = resolved_payload || %s",
             (json.dumps({"description": {"title": "Aid"}}),),
         )
-    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    if mapped:
+        assert map_fixtures._map(presentation, store, copies).deferred == 0
     _takedown(store, copies, presentation)
     capsys.readouterr()
 
     failed = run_remint_card_descriptions(
         presentation=presentation,
-        revision_store=LivePresentationStore(store=presentation),
+        revision_store=LivePresentationStore(store=presentation, check=refusing_withdrawn(store)),
         frame_store=FakeFrameStore(),
         release_registry=BakedReleaseRegistry(),
         vocabulary_source=MagicMock(),

@@ -24,6 +24,11 @@ slot or share that shows one, and refuses a card withdrawn for any cause but a t
 revision drawn on an available version stays. `MappedRevisionStore` reads them for a v2
 component copied from a card, whose own withdrawal its callers check.
 
+Every store here checks a revision as it loads it. The check its builder passes
+(`presentation.reads.withdrawn.refusing_withdrawn`) refuses one drawn on a withdrawn version, so
+no caller can give out its numbers. A caller that reads such a revision to draw it on another
+version passes a `SeesWithdrawn` member, which names its reason.
+
 `count_drawing_cards` counts the cards drawing one frame, for `datasets-maintenance
 normalise-recipes`.
 `described_heads` lists the head revisions that include a description, for
@@ -39,6 +44,7 @@ from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 from typing import cast, override
 
 from dfo_apis.presentation.store.ids import mint_component_id, mint_composition_id
@@ -71,6 +77,7 @@ __all__ = [
     "FrameHead",
     "LivePresentationStore",
     "MappedRevisionStore",
+    "SeesWithdrawn",
     "SlotRevisionStore",
     "count_drawing_cards",
     "described_heads",
@@ -132,13 +139,31 @@ def read_revision_under(
     return _row_to_record(component_id, row) if row is not None else None
 
 
+class SeesWithdrawn(Enum):
+    """Why a caller loads revisions whose version was withdrawn. Such a caller gives out nothing
+    the revision stores but its intent, and draws the values from a frame it loads."""
+
+    SLOT_REDRAW = "a share's slot or its pass draws the revision on the version the slot serves"
+    MAPPED_REDRAW = "a mapped v2 component draws the revision on the version it serves"
+
+
 class LivePresentationStore:
-    def __init__(self, *, store: DatasetStore) -> None:
+    """`store` is the presentation database. `check` runs on every revision loaded and
+    raises for one drawn on a withdrawn version, or is the reason this reader loads those."""
+
+    def __init__(
+        self, *, store: DatasetStore, check: Callable[[RevisionRecord], None] | SeesWithdrawn
+    ) -> None:
         self._store = store
+        self._check = check
 
     def for_slots(self) -> SlotRevisionStore:
-        """The reader of the revisions slots and shares show, over the same database."""
-        return SlotRevisionStore(store=self._store)
+        """The reader of the stored cards that slots show, over the same database."""
+        return SlotRevisionStore(store=self._store, check=self._check)
+
+    def for_slot_redraws(self) -> SlotRevisionStore:
+        """The reader of the revisions that slots draw on the version they serve."""
+        return SlotRevisionStore(store=self._store, check=SeesWithdrawn.SLOT_REDRAW)
 
     # -- RevisionStore ----------------------------------------------------
 
@@ -173,6 +198,8 @@ class LivePresentationStore:
             )
         if failure is not None:
             raise failure
+        if result is not None and not isinstance(self._check, SeesWithdrawn):
+            self._check(result)
         return result
 
     def _admit_read(self, tx: Transaction, *, component_id: str) -> None:

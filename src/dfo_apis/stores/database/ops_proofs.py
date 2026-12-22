@@ -143,6 +143,27 @@ def trace_frames(
     return computed & frames, (reading(unread) - computed) & frames
 
 
+def recipe_roots_of(tx: Transaction, frame: tuple[str, str]) -> set[tuple[str, str]]:
+    """Every version the recipe of the analysis `frame`, an `ops_` id with its `ocv_`, reads, and
+    those the recipes of its analysis roots read, at any depth. A recipe that is not stored, or
+    a root that names no version, adds none."""
+    rows = tx.fetch_all(
+        """
+        WITH RECURSIVE root(dataset, version) AS (
+            SELECT %s::text, %s::text
+            UNION
+            SELECT read -> 'dataset' ->> 'spec_id', read -> 'dataset' ->> 'content_version'
+            FROM root JOIN datasets.frame_recipe r
+                ON r.subject_id = root.dataset AND r.content_version = root.version,
+            jsonb_path_query(r.recipe, '$.roots[*]') AS read
+        )
+        SELECT dataset, version FROM root WHERE dataset IS NOT NULL AND version IS NOT NULL
+        """,
+        frame,
+    )
+    return {(cast(str, row["dataset"]), cast(str, row["version"])) for row in rows} - {frame}
+
+
 def insert_proven_mapping(
     tx: Transaction, *, old_id: str, new_id: str, proven: Collection[str]
 ) -> bool:
@@ -199,5 +220,6 @@ __all__ = [
     "get_proof",
     "insert_proof",
     "insert_proven_mapping",
+    "recipe_roots_of",
     "recipes_of",
 ]

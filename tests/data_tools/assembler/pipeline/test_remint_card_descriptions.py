@@ -32,7 +32,7 @@ from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
 from dfo_data_tools.assembler.pipeline.write import changed_members
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.description.records.facts import DescriptionRecord, LateField
-from tests.apis.presentation.store.conftest import FakePresentationStore
+from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
 from tests.data_tools.assembler.mint.test_accept_card_descriptions import (
     computed_frame,
     described_frame,
@@ -154,7 +154,7 @@ def world(release_registry) -> _World:
     world = _World(
         frame_store=FakeFrameStore(),
         presentation=presentation,
-        revision_store=LivePresentationStore(store=presentation),
+        revision_store=LivePresentationStore(store=presentation, check=none_withdrawn),
         descriptions=_Descriptions(),
         release_registry=release_registry,
         cards={},

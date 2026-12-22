@@ -355,9 +355,31 @@ def test_the_manifest_builder_finds_each_store_at_the_commits_own_layout(tmp_pat
         assert manifest == _expected_manifest(store)
         table = _STORES[store][0]._BOOKKEEPING_TABLE
         assert (
-            datasets_migrate.read_manifest(json.dumps(manifest), bookkeeping_table=table)
+            datasets_migrate.read_manifest(json.dumps(manifest), bookkeeping_table=table).migrations
             == manifest["migrations"]
         )
+
+
+def test_the_manifest_builder_reads_the_protections_a_commit_states(tmp_path: Path):
+    """The builder reads the lines at the commit it is given, in `src` alone, so a commit from
+    before the statement, or after a revert of its module, states nothing."""
+    repo, before = _commit_with_migrations(tmp_path, _OLD_LAYOUT)
+    for path in ("src/shares/door.py", "tests/test_door.py"):
+        (repo / path).parent.mkdir()
+        name = "hidden_cards" if path.startswith("src") else "only_a_test"
+        (repo / path).write_text(f'import re\n\nHONOURS = "{name}"\n')
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "protect")
+    stated = _git(repo, "rev-parse", "HEAD")
+
+    for commit, honours in ((before, frozenset()), (stated, {"hidden_cards"})):
+        assert _build(repo, commit, tmp_path / commit).returncode == 0
+        for store, (module, _) in _STORES.items():
+            text = (tmp_path / commit / f"{store}.json").read_text()
+            table = module._BOOKKEEPING_TABLE
+            manifest = datasets_migrate.read_manifest(text, bookkeeping_table=table)
+            assert manifest.honours == honours
+            assert ("honours" in json.loads(text)) == bool(honours)
 
 
 def test_the_manifest_builder_matches_this_trees_own_manifest(tmp_path: Path):

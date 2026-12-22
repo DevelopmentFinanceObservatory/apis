@@ -33,9 +33,12 @@ STATE = {
 }
 """The state table the fake head reports: every code the rehearsal expects."""
 PREVIOUS_FILES = {DATASETS: 64, PRESENTATION: 21}
+TRIGGERS = {
+    store: {check["trigger"] for check in checks.values()} for store, checks in STATE.items()
+}
 HEAD_ADDS = {
-    store: sorted({check["trigger"] for check in checks.values()})
-    for store, checks in STATE.items()
+    store: sorted(name for name in names if name.endswith(".sql"))
+    for store, names in TRIGGERS.items()
 }
 """The files the fake head has and the fake previous image lacks, per store."""
 
@@ -48,6 +51,7 @@ class FakeTrees:
 
     def __init__(self) -> None:
         self.adds = {store: list(files) for store, files in HEAD_ADDS.items()}
+        self.unstated = {store: sorted(TRIGGERS[store] - {*HEAD_ADDS[store]}) for store in STATE}
         self.state = {store: dict(checks) for store, checks in STATE.items()}
         self.applied = {DATASETS: 0, PRESENTATION: 0}
         self.seeded = False
@@ -97,17 +101,20 @@ class FakeTrees:
         return Ran(0, json.dumps(report), "")
 
     def _check(self, store: str) -> Ran:
-        lacked = self.adds[store]
+        lacked, unstated = self.adds[store], self.unstated[store]
         codes = []
         if self.seeded:
             codes = [
-                code for code, check in self.state[store].items() if check["trigger"] in lacked
+                code
+                for code, check in self.state[store].items()
+                if check["trigger"] in lacked + unstated
             ]
             codes += [self.extra_refusal] * bool(self.extra_refusal)
         if self.queued and store == DATASETS and rehearsal.JOB_MIGRATION in lacked:
             codes.append(rehearsal.PRECONDITION_CODE)
         if not codes:
-            return Ran(0, json.dumps({"compatible": True, "store": store, "lacked": lacked}), "")
+            outcome = {"compatible": True, "store": store, "lacked": lacked, "unstated": unstated}
+            return Ran(0, json.dumps(outcome), "")
         lines = [
             json.dumps({"refused": code, "store": store, "subject": "f", "count": 1})
             for code in codes
@@ -250,11 +257,11 @@ def test_a_queued_job_that_trips_no_precondition_fails_its_leg(
 @pytest.mark.parametrize(
     "unchanged", [(DATASETS,), (PRESENTATION,), (DATASETS, PRESENTATION)], ids="-".join
 )
-def test_a_head_that_adds_no_migration_passes(
+def test_a_head_that_adds_no_migration_or_protection_passes(
     trees: FakeTrees, tmp_path: Path, unchanged: tuple[str, ...]
 ) -> None:
     for store in unchanged:
-        trees.adds[store] = []
+        trees.adds[store] = trees.unstated[store] = []
 
     code, said = rehearse(trees, tmp_path)
 

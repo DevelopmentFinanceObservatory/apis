@@ -53,6 +53,7 @@ from dfo_data_tools.assembler.core.write_token import write_token_digest
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.assembler.testing.frames import malaria_ethiopia_resolved_frame
+from tests.apis.presentation.store.conftest import none_withdrawn
 
 _DSN = os.environ.get("DFO_PRESENTATION_STORE_LIVE_DSN")
 _BOOKKEEPING_SCHEMA = "presentation"
@@ -464,7 +465,7 @@ def presentation_store():
     _apply()
     pool = _pool(size=4)
     try:
-        yield LivePresentationStore(store=LiveDatasetStore(connections=pool))
+        yield LivePresentationStore(store=LiveDatasetStore(connections=pool), check=none_withdrawn)
     finally:
         pool.close_all()
 

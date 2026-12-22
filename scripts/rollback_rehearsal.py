@@ -28,7 +28,7 @@ The legs run in order over both stores, Datasets and Presentation:
    the previous tree wrote.
 7. v2 refusal: the head seeds one row of each v2 state kind with the v2 settings on, and its
    check against the previous manifest refuses with exactly the codes in `STATE_CODES` whose
-   trigger migration the previous image lacks, or exits 0 when it lacks none. The codes are
+   trigger, a migration or a stated protection, the previous image lacks, or exits 0 when it lacks none. The codes are
    written out here, so a state check missing from the head's table fails the leg.
 8. v2 refusal with a queued job: the head queues a v2 build job. When the previous image
    lacks `JOB_MIGRATION`, the Datasets check adds `PRECONDITION_CODE` (that migration's
@@ -124,6 +124,10 @@ STATE_CODES = {
         "v2_versions_present": "1002_v2_versions.sql",
         "v2_definitions_present": "1001_reference_gate_registry.sql",
         "account_pin_principals": "1021_v2_live_components.sql",
+        "share_withdrawals_present": "withdrawn_versions_in_shares",
+        "share_revocations_present": "withdrawn_versions_in_shares",
+        "component_card_withdrawals_present": "withdrawn_versions_in_components",
+        "component_card_revocations_present": "withdrawn_versions_in_components",
     },
     PRESENTATION: {
         "answer_shares_present": "1000_v2_component.sql",
@@ -133,7 +137,8 @@ STATE_CODES = {
         "component_withdrawals_present": "1003_component_withdrawal.sql",
     },
 }
-"""Per store, each v2 state code the head's check must refuse with and its trigger migration."""
+"""Per store, each v2 state code the head's check must refuse with and its trigger, a
+migration or a protection the image states."""
 PRECONDITION_CODE = "precondition_rows"
 """The code the Datasets check adds while a v2 job is queued over an image lacking
 `JOB_MIGRATION`."""
@@ -236,11 +241,13 @@ class Rehearsal:
     say: Callable[[str], None] = print
     lacked: dict[str, frozenset[str]] = dataclasses.field(default_factory=dict)
     """Per store, the head's files the previous image lacks, from the forward check."""
+    unstated: dict[str, frozenset[str]] = dataclasses.field(default_factory=dict)
+    """Per store, the protections the previous image does not state, from the same check."""
     _state: dict[str, dict[str, dict[str, str]]] | None = None
 
     def state_checks(self) -> dict[str, dict[str, dict[str, str]]]:
         """The head's state table (`migrate.V2_STATE`), read through the head's agent: per
-        store, each code's `sql` counting the rows behind it and its `trigger` migration."""
+        store, each code's `sql` counting the rows behind it and its `trigger`."""
         if self._state is None:
             ran = self.call(self.head, [str(AGENT), "v2-state"])
             table = last_json(ran.out)
@@ -252,10 +259,12 @@ class Rehearsal:
         return self._state
 
     def state_codes(self) -> dict[str, frozenset[str]]:
-        """Per store, the `STATE_CODES` whose trigger migration the previous image lacks."""
+        """Per store, the `STATE_CODES` whose trigger the previous image lacks."""
         return {
             store: frozenset(
-                code for code, trigger in codes.items() if trigger in self.lacked[store]
+                code
+                for code, trigger in codes.items()
+                if trigger in self.lacked[store] | self.unstated[store]
             )
             for store, codes in STATE_CODES.items()
         }
@@ -359,6 +368,7 @@ def forward(r: Rehearsal) -> dict[str, int]:
         if code != 0:
             raise LegFailed(leg, f"the head's forward check refused {store}: {lines}")
         r.lacked[store] = frozenset(lines[-1].get("lacked", []))
+        r.unstated[store] = frozenset(lines[-1].get("unstated", []))
         counts[f"{store}_compatible"] = 1
     applied = r.migrate_up(r.head, leg)
     for store in (DATASETS, PRESENTATION):

@@ -45,7 +45,7 @@ from dfo_apis.presentation.components.write import Edit, EditConflict, write_com
 from dfo_apis.presentation.config import PresentationSettings
 from dfo_apis.presentation.reads.live import LiveFrames, build_live_frame_store
 from dfo_apis.presentation.store.provider import close_shared_pool, shared_pool
-from dfo_apis.presentation.store.revisions import MappedRevisionStore
+from dfo_apis.presentation.store.revisions import MappedRevisionStore, SeesWithdrawn
 from dfo_apis.presentation.store.v2_components import Row, SubjectInactive, owner_of
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedReads
 from dfo_apis.stores.artifacts.store import Tier
@@ -783,7 +783,7 @@ class LiveComponentPass:
             shown = component_shown_rows(
                 component_id=cast(str, state["legacy_component_id"]),
                 revision=cast(int, state["legacy_revision"]),
-                revision_store=MappedRevisionStore(store=store),
+                revision_store=MappedRevisionStore(store=store, check=SeesWithdrawn.MAPPED_REDRAW),
                 frame_store=frames,
                 target_frame=FrameRef(spec_id=target.dataset_id, content_version=target.version_id),
                 release_registry=BakedReleaseRegistry(),

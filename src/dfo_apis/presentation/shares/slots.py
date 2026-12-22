@@ -777,7 +777,7 @@ def _card_document(
             get_component(
                 component_id=card.component_id,
                 revision=card.revision,
-                revision_store=deps.slot_revisions,
+                revision_store=deps.slot_cards,
             )
         )
     else:

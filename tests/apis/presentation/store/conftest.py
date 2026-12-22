@@ -718,6 +718,10 @@ def _unique_violation(constraint: str) -> _DriverError:
     )
 
 
+def none_withdrawn(record: object) -> None:
+    """The check of a store whose every version stands."""
+
+
 class FakePresentationStore:
     """A DatasetStore fake with shared state, serialized transactions, and failure injection."""
 
