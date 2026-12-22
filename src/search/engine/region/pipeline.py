@@ -1170,6 +1170,9 @@ async def _default_after_others(
     Cancellation propagates. Whichever answer stands includes both passes' step timings and
     model usage, and the dropped answer's trailing tasks are cancelled
     (`deadline.cancel_trailing_tasks`)."""
+    # The pass has not run for this part, so a mark left by a plan or a deadline that stopped
+    # another reading of it says nothing of this one.
+    started.failed = started.unfinished = False
     try:
         plan = _default_after_others_plan(result, first)
     except Exception as exc:
@@ -1181,6 +1184,7 @@ async def _default_after_others(
         _log_default_after_others(first, result, outcome=f"skipped:{plan}")
         return result
     if started.party_withdrawn:
+        started.failed = True
         _log_default_after_others(first, result, outcome="skipped:party_withdrawn")
         return result
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S

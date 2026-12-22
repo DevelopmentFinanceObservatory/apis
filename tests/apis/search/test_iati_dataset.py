@@ -1686,6 +1686,8 @@ def test_a_withdrawn_party_reading_leaves_the_crs_no_data_standing(
     (line,) = [m for m in caplog.messages if m.startswith("default_after_others ")]
     assert " outcome=skipped:party_withdrawn " in line
     _no_observations(response)
+    # Nobody searched the later dataset, so the answer may not say that none serves this.
+    assert response.parts[0].no_data.source_unsearched
 
 
 @pytest.mark.usefixtures(
