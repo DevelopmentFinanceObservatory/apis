@@ -60,6 +60,7 @@ from tests.apis.v2.test_component_write_routes_live import (
     SAVED_FRAME_ROW,
     SavedFrames,
     _writer_client,
+    saved_card_reader,  # noqa: F401 (fixture)
     saved_frame_read,
 )
 from tests.apis.v2.test_components_routes import _client
@@ -83,7 +84,7 @@ def test_periodic_mapping_is_off_by_default(monkeypatch):
     assert mapping.mapping_enabled()
 
 
-def _card_revision(presentation, revision, version):
+def _card_revision(presentation, revision, version, *, dataset=_DATASET, intent=None, drawn=None):
     with presentation.transaction() as tx:
         tx.execute(
             "INSERT INTO presentation.component (component_id) VALUES (%s) ON CONFLICT DO NOTHING",
@@ -98,9 +99,10 @@ def _card_revision(presentation, revision, version):
                 revision,
                 {
                     "type": "bar_chart",
-                    "frame_ref": {"spec_id": _DATASET, "content_version": version},
+                    **(intent or {}),
+                    "frame_ref": {"spec_id": dataset, "content_version": version},
                 },
-                {"component": {"type": "bar_chart", "chart_data": [revision]}},
+                {"component": drawn or {"type": "bar_chart", "chart_data": [revision]}},
             ),
         )
 
@@ -115,6 +117,7 @@ def _share(
     mode="snapshot",
     owner="account",
     kind="card",
+    dataset=_DATASET,
 ):
     with presentation.transaction() as tx:
         tx.execute(
@@ -135,7 +138,7 @@ def _share(
                 revision,
                 _CARD if card_revision else None,
                 card_revision,
-                _DATASET if card_revision else None,
+                dataset if card_revision else None,
                 version if card_revision else None,
             ),
         )
@@ -152,8 +155,14 @@ def _legacy_client(presentation):
     return TestClient(create_app([surface]))
 
 
-def _map(presentation, store, copies):
-    return mapping.map_components(presentation=presentation, datasets=store, copies=copies)
+def draws_alike(*_, **__):
+    """A `CardCheck` that passes every card, for versions stored without a Parquet frame."""
+
+
+def _map(presentation, store, copies, *, check=draws_alike, dry_run=False):
+    return mapping.map_components(
+        presentation=presentation, datasets=store, copies=copies, check=check, dry_run=dry_run
+    )
 
 
 _TABLE = "presentation.presentation_store_schema_migrations"
@@ -166,29 +175,32 @@ _MAPPED = [
 ]
 
 
-def _preflight_legacy_reader(presentation) -> list[tuple[str, str]]:
-    """`verify_compatible`'s refusals, as `(code, subject)`, for the image before 1000."""
+def _connect_as_migrator(presentation):
     with presentation.transaction() as tx:
         database = tx.fetch_one("SELECT current_database() AS name")["name"]
     dsn = urlsplit(os.environ["DFO_PRESENTATION_STORE_LIVE_DSN"])
+    return pg8000.legacy.connect(
+        database=database,
+        host=dsn.hostname,
+        port=dsn.port or 5432,
+        user=dsn.username,
+        password=dsn.password,
+        timeout=5,
+    )
 
-    def connect():
-        return pg8000.legacy.connect(
-            database=database,
-            host=dsn.hostname,
-            port=dsn.port or 5432,
-            user=dsn.username,
-            password=dsn.password,
-            timeout=5,
-        )
 
+def _preflight_legacy_reader(presentation) -> list[tuple[str, str]]:
+    """`verify_compatible`'s refusals, as `(code, subject)`, for the image before 1000."""
     other = {
         name: digest for name, digest in migration_manifest(MIGRATIONS_DIR).items() if name < "1000"
     }
     refusals = [
         (r.code, r.subject)
         for r in verify_compatible(
-            connect=connect, other=other, migrations_dir=MIGRATIONS_DIR, bookkeeping_table=_TABLE
+            connect=lambda: _connect_as_migrator(presentation),
+            other=other,
+            migrations_dir=MIGRATIONS_DIR,
+            bookkeeping_table=_TABLE,
         )
     ]
     return refusals
@@ -244,6 +256,121 @@ def test_saved_pages_keep_two_exact_revisions_and_frames(presentation, store, co
     assert ("component", first) in _holders(store, _DERIVED)
     assert ("component", second) in _holders(store, _OTHER)
     assert _map(presentation, store, copies).mapped == 0
+
+
+def _states(presentation):
+    with presentation.transaction() as tx:
+        return tx.fetch_all(
+            "SELECT c.id, c.kind, c.state_seq, r.revision, r.editing_state "
+            "FROM presentation.v2_component c JOIN presentation.v2_component_revision r "
+            "ON r.component_id = c.id ORDER BY c.id, r.revision"
+        )
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_card_v2_draws_differently_stays_on_v1_with_its_code(presentation, store, copies):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "liveOneA", mode="live")
+    _share(presentation, "snapOneA")
+    _share(presentation, "textOneA", kind="canvas", card_revision=None)
+    checked = []
+
+    def check(record, *, kind, intent, frame, version):
+        checked.append((record.revision, kind, dict(intent), frame, version.version_id))
+        raise mapping.MappingDeferred("values_differ", "a value differs")
+
+    planned = _map(presentation, store, copies, check=check, dry_run=True)
+    assert _states(presentation) == []
+    assert checked == [(1, "bar", {}, FrameRef(_DATASET, _DERIVED), _DERIVED)]
+    result = _map(presentation, store, copies, check=check)
+    assert result.outcomes == planned.outcomes
+    assert [(o.old_id, o.kind, o.mode, o.result, o.code) for o in result.outcomes] == [
+        (_CARD, "bar", "card", "deferred", "values_differ"),
+        ("liveOneA", "bar", "live", "deferred", "values_differ"),
+        ("snapOneA", "bar", "snapshot", "deferred", "values_differ"),
+        ("textOneA", "canvas", "snapshot", "mapped", None),
+    ]
+    assert mapping.outcome_counts(result.outcomes)[0] == {
+        "result": "deferred",
+        "code": "values_differ",
+        "kind": "bar",
+        "mode": "card",
+        "count": 1,
+    }
+    assert mapping.mapped_component_id(presentation, "liveOneA") is None
+
+    # The same ids map once the drawings agree.
+    assert _map(presentation, store, copies).deferred == 0
+    assert {row["kind"]: row["editing_state"].get("select") for row in _states(presentation)} == {
+        "bar": {"intent": {}},
+        "page": None,
+    }
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_card_mapped_without_an_intent_gets_one_in_place_once(presentation, store, copies):
+    _card_revision(presentation, 1, _DERIVED, intent={"scale": "log"})
+    _card_revision(presentation, 2, _OTHER)
+    _share(presentation, "liveOneA", mode="live")
+    _share(presentation, "snapOneA", card_revision=2, version=_DERIVED)
+    assert _map(presentation, store, copies).deferred == 0
+    complete = _states(presentation)
+    slot = mapping.mapped_component_id(presentation, "liveOneA:1")
+    connection = _connect_as_migrator(presentation)
+    connection.cursor().execute(
+        "UPDATE presentation.v2_component_revision SET editing_state = editing_state - 'select'"
+    )
+    connection.commit()
+    connection.close()
+    with presentation.transaction() as tx:
+        # A refresh since the map moved the live slot to a newer version.
+        tx.execute(
+            "UPDATE presentation.v2_component SET drawn_on = %s WHERE id = %s",
+            (_OTHER, slot),
+        )
+    before = _states(presentation)
+    checked = set()
+
+    def check(record, *, version, **_):
+        checked.add((record.revision, version.version_id))
+
+    planned = _map(presentation, store, copies, check=check, dry_run=True)
+    assert _states(presentation) == before
+    # Each revision is checked on its own frame, on the one a snapshot pins it with, and on the
+    # one a refresh has moved it to.
+    assert checked == {(1, _DERIVED), (1, _OTHER), (2, _OTHER), (2, _DERIVED)}
+
+    def refuse(*_, **__):
+        raise mapping.MappingDeferred("drawing_refused", "no")
+
+    refused = _map(presentation, store, copies, check=refuse).outcomes
+    assert [(o.old_id, o.result) for o in refused] == [
+        (_CARD, "deferred"),
+        ("liveOneA", "deferred"),
+        ("snapOneA", "deferred"),
+    ]
+    assert _states(presentation) == before
+
+    result = _map(presentation, store, copies)
+    assert result.outcomes == planned.outcomes
+    assert [(o.old_id, o.kind, o.mode, o.result) for o in result.outcomes] == [
+        (_CARD, "bar", "card", "repaired"),
+        ("liveOneA", "bar", "live", "repaired"),
+    ]
+    after = _states(presentation)
+    assert [row["editing_state"] for row in after] == [row["editing_state"] for row in complete]
+    assert [row["revision"] for row in after] == [row["revision"] for row in before]
+    with presentation.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT drawn_on FROM presentation.v2_component WHERE id = %s",
+            (mapping.mapped_component_id(presentation, "liveOneA:1"),),
+        ) == {"drawn_on": _OTHER}
+    assert _map(presentation, store, copies) == mapping.Mapped(0, 0, None)
+    assert _states(presentation) == after
 
 
 @pytest.mark.live
@@ -681,7 +808,7 @@ def test_scheduled_mapping_continues_past_an_unexpected_error(
 
     monkeypatch.setattr(mapping._Mapper, "share", map_share)
     result = mapping.map_scheduled_components(
-        presentation=presentation, datasets=store, copies=copies
+        presentation=presentation, datasets=store, copies=copies, check=draws_alike
     )
     assert result == mapping.Mapped(1, 1, None)
     [failure] = [record for record in caplog.records if record.exc_info]
@@ -735,7 +862,7 @@ def test_a_store_outage_stops_the_scan_and_leaves_its_cursor(
 
     def scan():
         return mapping.map_scheduled_components(
-            presentation=presentation, datasets=store, copies=copies
+            presentation=presentation, datasets=store, copies=copies, check=draws_alike
         )
 
     with monkeypatch.context() as patched:
@@ -970,7 +1097,7 @@ def test_unpublished_v2_page_stays_private_on_legacy_reader(presentation, store,
 
 
 @pytest.mark.live
-@pytest.mark.usefixtures("live_database")
+@pytest.mark.usefixtures("live_database", "saved_card_reader")
 @pg
 @pytest.mark.parametrize("empty", [False, True])
 @pytest.mark.parametrize("first_projection", ["before", "after", "older-mapper"])
@@ -1034,7 +1161,7 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
 
 
 @pytest.mark.live
-@pytest.mark.usefixtures("live_database")
+@pytest.mark.usefixtures("live_database", "saved_card_reader")
 @pg
 @pytest.mark.parametrize(
     "transition",
@@ -1243,7 +1370,7 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
 
 
 @pytest.mark.live
-@pytest.mark.usefixtures("live_database")
+@pytest.mark.usefixtures("live_database", "saved_card_reader")
 @pg
 @pytest.mark.parametrize("count", [30, 55])
 def test_mapped_slot_history_counts_each_draw_once_and_marks_later_withdrawals(
@@ -1312,7 +1439,7 @@ def test_mapped_slot_history_counts_each_draw_once_and_marks_later_withdrawals(
 
 
 @pytest.mark.live
-@pytest.mark.usefixtures("live_database")
+@pytest.mark.usefixtures("live_database", "saved_card_reader")
 @pg
 @pytest.mark.parametrize(
     ("bound", "entries"), [(None, 50), (45, 45)], ids=["whole-timeline", "bounded-read"]
@@ -1403,7 +1530,12 @@ def test_scheduled_mapping_reaches_later_ids_after_full_batch_of_deferrals(
             """
         )
     _share(presentation, "zzzzzzzz", card_revision=None, kind="canvas")
-    runtime = {"presentation": presentation, "datasets": store, "copies": copies}
+    runtime = {
+        "presentation": presentation,
+        "datasets": store,
+        "copies": copies,
+        "check": draws_alike,
+    }
     assert mapping.map_scheduled_components(**runtime) == mapping.Mapped(0, 500, "aa000500")
     assert mapping.map_components(**runtime, limit=1) == mapping.Mapped(0, 1, "aa000001")
     assert mapping.map_scheduled_components(**runtime) == mapping.Mapped(1, 1, None)
@@ -1418,7 +1550,12 @@ def test_scheduled_mapping_excludes_overlapping_runner_and_recovers_expired_leas
     presentation, store, copies, monkeypatch
 ):
     entered, resume = Event(), Event()
-    runtime = {"presentation": presentation, "datasets": store, "copies": copies}
+    runtime = {
+        "presentation": presentation,
+        "datasets": store,
+        "copies": copies,
+        "check": draws_alike,
+    }
 
     def mapped(*, after, **kwargs):
         assert after == "resumeFrom"
@@ -1528,7 +1665,7 @@ def test_legacy_delete_recovers_slot_holds_when_projection_has_no_page(presentat
     legacy_id = "oldOneAb"
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, legacy_id, mode="live")
-    mapper = mapping._Mapper(presentation, store, copies)
+    mapper = mapping._Mapper(presentation, store, copies, draws_alike)
     _, (row,) = mapper.read_share_revision(legacy_id, 1)
     slot = mapper.slot(f"{legacy_id}:1", 1, _CARD, 1, row)
     holder = slot_holder(legacy_id, 1)
@@ -1543,7 +1680,7 @@ def test_legacy_delete_recovers_slot_holds_when_projection_has_no_page(presentat
 
 
 @pytest.mark.live
-@pytest.mark.usefixtures("live_database")
+@pytest.mark.usefixtures("live_database", "saved_card_reader")
 @pg
 @pytest.mark.parametrize("missed", [False, True])
 def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis.maintenance import upkeep
+from dfo_apis.presentation.components.mapping import Mapped, Outcome
 
 
 def _lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
@@ -196,20 +197,30 @@ def test_recover_counts_a_failed_step_and_still_runs_the_rest(monkeypatch, capsy
     ],
     ids=["batch-with-pages-left", "last-batch", "drained", "drained-with-a-deferral"],
 )
-def test_map_components_exits_1_while_it_leaves_work(monkeypatch, drain, batches, status):
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_map_components_exits_1_while_it_leaves_work(
+    monkeypatch, tmp_path, drain, batches, status, dry_run
+):
+    applied = []
+
     class Artifacts:
         def named_copies(self, **_: object) -> object:
             return None
 
+    stays = [Outcome("old_0", "bar", "snapshot", "deferred", "values_differ", "at /rows")]
     results = iter(
-        SimpleNamespace(mapped=1, deferred=deferred, next_after=next_after)
+        Mapped(
+            1, deferred, next_after, (Outcome("old_1", "line", "live", "mapped"), *stays[:deferred])
+        )
         for deferred, next_after in batches
     )
     monkeypatch.setattr(upkeep, "LiveArtifactStore", Artifacts)
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: object())
     monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
-    monkeypatch.setattr(upkeep, "reconcile_owners", lambda presentation, owners: 0)
+    monkeypatch.setattr(
+        upkeep, "reconcile_owners", lambda presentation, owners: applied.append(owners) or 0
+    )
     monkeypatch.setattr(upkeep, "map_components", lambda **_: next(results))
     monkeypatch.setattr(
         upkeep,
@@ -217,7 +228,26 @@ def test_map_components_exits_1_while_it_leaves_work(monkeypatch, drain, batches
         lambda task, run: 1 if run(store=None, artifact_store=Artifacts()) else 0,
     )
 
+    lines: list[dict] = []
+    monkeypatch.setattr(
+        upkeep, "emit", lambda event, **line: lines.append({"event": event, **line})
+    )
+    owners = tmp_path / "owners.json"
+    owners.write_text("{}")
+
     assert (
-        upkeep.map_components_command(after="", limit=1, owner_export=None, drain=drain) == status
+        upkeep.map_components_command(
+            after="", limit=1, owner_export=owners, drain=drain, dry_run=dry_run
+        )
+        == status
     )
     assert next(results, None) is None
+    assert applied == ([] if dry_run else [{}])
+    assert {line["dry_run"] for line in lines} == {dry_run}
+    deferred = sum(count for count, _ in batches)
+    named = [line for line in lines if line["event"] == "legacy_component_stays_on_v1"]
+    assert [(line["old_id"], line["code"], line["severity"]) for line in named] == [
+        ("old_0", "values_differ", "WARNING")
+    ] * deferred
+    assert lines[-1]["event"] == "legacy_component_mapping_counts"
+    assert sum(entry["count"] for entry in lines[-1]["counts"]) == deferred + len(batches)

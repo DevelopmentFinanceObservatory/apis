@@ -1253,6 +1253,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--owner-export", type=Path, help="JSON object mapping share ids to their website owners"
     )
     mapper.add_argument("--drain", action="store_true", help="visit all remaining batches")
+    mapper.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="list and count what would map, get an intent or stay on v1, and write nothing",
+    )
     mapper.set_defaults(run=map_components_command)
     takedown = admin_tasks.add_parser(
         "takedown",

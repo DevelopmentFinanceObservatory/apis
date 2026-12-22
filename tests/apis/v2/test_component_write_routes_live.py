@@ -15,11 +15,12 @@ from fastapi import FastAPI
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.serving.builds import expiry
-from dfo_apis.presentation.components import row_projection
+from dfo_apis.presentation.components import component_pass, row_projection
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import provider
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.v2_versions import insert_withdrawal
+from dfo_apis.stores.database.v2_versions import get_version, insert_withdrawal
+from dfo_apis.v2 import component_render
 from dfo_apis.v2.components import (
     DRAWING_PATH,
     LEGACY_PATH,
@@ -84,6 +85,16 @@ def saved_frame_read(rows) -> tuple[float, str]:
     from (`SavedFrames`)."""
     (row,) = rows
     return row["value"], row["status"]
+
+
+@pytest.fixture
+def saved_card_reader(monkeypatch):
+    """Draws every mapped card through v1's saved-card reader, whose double `SavedFrames` names
+    the revision and frame it read, for versions stored without a Parquet frame."""
+    for module in (component_render, component_pass):
+        monkeypatch.setattr(
+            module, "draws_saved_card", lambda state: "legacy_component_id" in state
+        )
 
 
 def _writer_client(store, presentation, tmp_path, *, writes=True):
@@ -1939,6 +1950,7 @@ def test_a_fix_of_a_page_snapshotted_in_v1_conflicts_until_the_map_records_its_f
     assert (refused.status_code, refused.json()["pointer"]) == (400, "/require_snapshot")
 
 
+@pytest.mark.usefixtures("saved_card_reader")
 def test_curating_an_ownerless_mapped_card_keeps_its_drawing(
     store, presentation, tmp_path, monkeypatch
 ):
@@ -2381,10 +2393,111 @@ def test_a_citation_needs_a_fixed_source_and_a_signed_in_or_first_party_owner(
     assert client.get(path).json()["revision"] == 1
 
 
+_LATEST = {"anchor": "latest", "offset": 0}
+
+
+@pytest.mark.parametrize(
+    ("kind", "member", "intent"),
+    [
+        ("line", "line_chart", {"scale": "linear"}),
+        ("bar", "bar_chart", {"window": {"start": _LATEST, "end": _LATEST}}),
+        ("table", "table", {"order": {"by": "value", "direction": "descending"}}),
+        ("key_number", "stat_card", {}),
+    ],
+)
+def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
+    store, presentation, tmp_path, monkeypatch, kind, member, intent
+):
+    from dfo_apis.presentation.components.mapped_card import LiveCardCheck, _RequiredLabels
+    from tests.apis.datasets import test_component_retention_live as dataset
+    from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
+    from tests.apis.presentation.store import test_v2_component_map as legacy
+
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    body = {
+        "kind": kind,
+        "source": {"dataset": rig.dataset, "version": version},
+        "title": "Saved card",
+        "select": {"intent": intent},
+    }
+    native = client.post(_PATH, json=body, headers=headers)
+    assert native.status_code == 201, native.text
+    website = _drawing_client(presentation, rig)
+
+    def drawing(component_id):
+        read = website.get(DRAWING_PATH.format(component_id=component_id), headers=_FIRST_PARTY)
+        assert read.status_code == 200, read.text
+        return read.json()
+
+    drawn = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]["component"]
+    frame = {"version": version, "dataset": rig.dataset}
+    saved = {"type": member, "title": "Saved card", **intent}
+    legacy._card_revision(presentation, 1, **frame, intent=saved, drawn=drawn)
+    legacy._share(presentation, "livePage", mode="live", **frame)
+    legacy._share(presentation, "snapPage", **frame)
+
+    # The website's read of this rig has no label reader, so its drawings show bare ids.
+    unnamed = SimpleNamespace(lookup=lambda refs, **_: {})
+
+    class RigCheck(LiveCardCheck):
+        def _open(self):
+            keeping = SimpleNamespace(objects=rig.runtime.build_services.reads)
+            return SimpleNamespace(keeping=keeping), _RequiredLabels(unnamed)
+
+    copies = dataset.copies.__wrapped__(store, tmp_path)
+    changed = {**drawn, "title": {**drawn["title"], "text": "Another title"}}
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.component_revision SET resolved_payload = %s",
+            ({"component": changed},),
+        )
+    refused = legacy._map(presentation, store, copies, check=RigCheck(store))
+    assert [outcome.code for outcome in refused.outcomes] == ["labels_differ"] * 3
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.component_revision SET resolved_payload = %s",
+            ({"component": drawn},),
+        )
+    result = legacy._map(presentation, store, copies, check=RigCheck(store))
+    assert result.deferred == 0, result.outcomes
+
+    card, slot, live, snapshot = (
+        legacy.mapping.mapped_component_id(presentation, old)
+        for old in (legacy._CARD, "livePage:1", "livePage", "snapPage")
+    )
+    expected = native.json()
+    for component_id in (card, slot):
+        for read in (client.get(f"{_PATH}/{component_id}").json(), drawing(component_id)):
+            assert read["select"] == expected["select"] == {"intent": intent}
+            assert read["payload"]["rows"] == expected["payload"]["rows"] != []
+        chart = drawing(component_id)["payload"]["chart"]
+        assert chart["resolved_payload"]["component"] == drawn
+    revision = client.get(f"{_PATH}/{card}?revision=1").json()
+    assert revision["select"] == {"intent": intent}
+    for page in (live, snapshot):
+        (item,) = client.get(f"{_PATH}/{page}?expand=items").json()["items"]
+        assert item["select"] == {"intent": intent}
+        assert item["payload"]["rows"] == expected["payload"]["rows"]
+
+    # A live refresh draws the slot from its intent too: the pass has no saved-card reader here.
+    with store.transaction() as tx:
+        target = get_version(tx, version)
+    assert component_pass._check_draw(
+        {"id": slot, "kind": kind, "editing_state": _current_state(presentation, slot)},
+        target,
+        component_pass.PassDeps(
+            presentation, store, copies, rig.runtime.build_services.reads, definition=PASS_LABELS
+        ),
+    )
+
+
+@pytest.mark.usefixtures("saved_card_reader")
 def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     store, presentation, tmp_path, monkeypatch
 ):
-    from dfo_apis.presentation.components.mapping import map_components, mapped_component_id
+    from dfo_apis.presentation.components.mapping import mapped_component_id
     from dfo_apis.presentation.store.revisions import LivePresentationStore
     from dfo_apis.v2 import components
     from dfo_apis.v2.component_render import LegacyFrames
@@ -2393,6 +2506,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     from dfo_data_tools.assembler.pipeline.write import write_component
     from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
     from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+    from tests.apis.presentation.store.test_v2_component_map import _map
     from tests.data_tools.assembler.pipeline import test_export_component as exports
 
     owner = install_signer(tmp_path, monkeypatch)()
@@ -2431,10 +2545,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
             "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 1, %s, %s)",
             (old_share, first.component_id, first_ref.spec_id, first_ref.content_version),
         )
-    assert (
-        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
-        == 0
-    )
+    assert _map(presentation, store, fixture_copies).deferred == 0
     assert mapped_component_id(presentation, first.component_id) is not None
     old_page = mapped_component_id(presentation, old_share)
     assert old_page is not None
@@ -2497,10 +2608,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
             "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 2, %s, %s)",
             (new_share, first.component_id, second_ref.spec_id, second_ref.content_version),
         )
-    assert (
-        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
-        == 0
-    )
+    assert _map(presentation, store, fixture_copies).deferred == 0
     after = client.get(f"{_PATH}/{old_page}?expand=items")
     assert after.json()["items"][0]["payload"]["rows"] == first_rows
     mapped = mapped_component_id(presentation, new_share)
@@ -2549,10 +2657,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
             "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 2, %s, %s)",
             (live_share, first.component_id, first_ref.spec_id, first_ref.content_version),
         )
-    assert (
-        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
-        == 0
-    )
+    assert _map(presentation, store, fixture_copies).deferred == 0
     live_page = mapped_component_id(presentation, live_share)
     assert live_page is not None
     live_path = f"{_PATH}/{live_page}"
@@ -2772,6 +2877,7 @@ def test_edit_of_mapped_snapshot_keeps_the_canonical_version(
     assert ("component", saved_page) in dataset._holders(store, dataset._DERIVED)
 
 
+@pytest.mark.usefixtures("saved_card_reader")
 def test_fixing_a_mapped_live_slot_on_its_own_drawing_keeps_the_legacy_drawing(
     store, presentation, tmp_path, monkeypatch
 ):

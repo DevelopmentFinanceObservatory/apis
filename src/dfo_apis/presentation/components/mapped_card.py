@@ -1,0 +1,371 @@
+"""The `/v2` selection of a mapped v1 card, and the check that it draws what v1 draws."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import ExitStack
+from time import monotonic
+from typing import TYPE_CHECKING, Literal, Protocol, Self, cast
+
+from pyarrow import ArrowInvalid
+
+from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.presentation.components.selection import SelectionRejected, encoded
+from dfo_apis.stores.artifacts.named import ObjectMissing
+from dfo_apis.stores.database.v2_versions import Version
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.core.errors import AssemblerRefusal, ReleaseMismatch
+from dfo_data_tools.assembler.core.ports import (
+    TRANSIENT_FRAME_REASONS,
+    FrameRef,
+    FrameUnavailable,
+    RevisionRecord,
+)
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+
+if TYPE_CHECKING:
+    from dfo_apis.presentation.reads.live import LiveFrames
+    from dfo_apis.stores.database.store import DatasetStore
+    from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+
+CARD_KINDS: Mapping[str, str] = {
+    "line_chart": "line",
+    "bar_chart": "bar",
+    "stat_card": "key_number",
+    "table": "table",
+    "note_narration": "note",
+    "source_card": "source",
+}
+"""The `/v2` kind of each v1 card type."""
+
+_CHART_FIELDS = frozenset({"select", "window", "scale", "range", "order"})
+INTENT_FIELDS: Mapping[str, frozenset[str]] = {
+    "line": _CHART_FIELDS,
+    "bar": _CHART_FIELDS,
+    "table": frozenset({"select", "window", "order"}),
+    "key_number": frozenset({"select", "window", "change"}),
+}
+"""The stored intent fields that `select.intent` takes unchanged, for each kind that draws rows."""
+
+_ELSEWHERE = frozenset({"type", "frame_ref", "title"})
+"""Stored intent fields the component holds as its `kind`, `source` and `title`."""
+
+type DeferralCode = Literal[
+    "record_missing",
+    "kind_unsupported",
+    "too_many_items",
+    "frame_unmapped",
+    "intent_unsupported",
+    "drawing_refused",
+    "values_differ",
+    "periods_differ",
+    "labels_differ",
+    "units_differ",
+    "order_differs",
+    "settings_differ",
+    "saved_drawing_unavailable",
+    "labels_unread",
+    "frame_unread",
+    "version_unavailable",
+    "keep_unfinished",
+    "changed_during_map",
+    "failed",
+]
+"""Why an old id stays on its v1 reader."""
+
+
+class MappingDeferred(Exception):
+    """The old result cannot be mapped yet and stays on its legacy reader."""
+
+    def __init__(self, code: DeferralCode, detail: str) -> None:
+        self.code: DeferralCode = code
+        super().__init__(detail)
+
+
+def draws_saved_card(state: Mapping[str, object]) -> bool:
+    """Whether a component is drawn by v1's reader of its saved card. A mapped card with an
+    intent is drawn as a `/v2` chart, on a read and on a live refresh alike."""
+    select = cast("Mapping[str, object]", state.get("select") or {})
+    return "legacy_component_id" in state and "intent" not in select
+
+
+def mapped_intent(kind: str, stored: Mapping[str, object]) -> dict[str, object]:
+    """The `select.intent` of a v1 card with the stored intent `stored`.
+
+    Raises:
+        MappingDeferred: `stored` has a field that no `/v2` member takes.
+    """
+    intent = {name: value for name, value in stored.items() if name not in _ELSEWHERE}
+    if unknown := sorted(intent.keys() - INTENT_FIELDS[kind]):
+        raise MappingDeferred(
+            "intent_unsupported", f"the {kind} intent has fields with no v2 member: {unknown}"
+        )
+    return intent
+
+
+_INTERNAL = frozenset({"id", "series_id", "source_ref"})
+"""Drawing keys that identify a series or a source and that no reader sees."""
+
+_CODE_BY_KEY: Mapping[str, DeferralCode] = {
+    "value": "values_differ",
+    "series": "values_differ",
+    "points": "values_differ",
+    "rows": "values_differ",
+    "period": "periods_differ",
+    "label": "labels_differ",
+    "title": "labels_differ",
+    "dimensions": "labels_differ",
+    "unit": "units_differ",
+}
+"""The code of a difference under each drawing key. A nested key without one takes its parent's,
+and any other key is a setting."""
+
+
+def drawing_difference(
+    saved: Mapping[str, object],
+    drawn: Mapping[str, object],
+    *,
+    name_of: Callable[[str], str | None],
+) -> tuple[DeferralCode, str] | None:
+    """The first difference a reader could see between v1's drawing and the `/v2` one, as its
+    code and its place, or `None`.
+
+    Three differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
+    drawing records, since an old card predates it; and a label or unit that v1 stored as a bare
+    graph id where `/v2` shows the graph's name of that same id (`name_of`)."""
+
+    def compare(
+        old: object, new: object, code: DeferralCode, place: str
+    ) -> tuple[DeferralCode, str] | None:
+        if old == new:
+            return None
+        if isinstance(old, dict) and isinstance(new, dict):
+            for key in sorted((old.keys() | new.keys()) - _INTERNAL):
+                if key not in old and key not in _CODE_BY_KEY and code != "labels_differ":
+                    continue
+                found = compare(
+                    old.get(key), new.get(key), _CODE_BY_KEY.get(key, code), f"{place}/{key}"
+                )
+                if found is not None:
+                    return found
+            return None
+        if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
+            differences = (
+                compare(a, b, code, f"{place}/{index}")
+                for index, (a, b) in enumerate(zip(old, new, strict=True))
+            )
+            found = next((item for item in differences if item is not None), None)
+            if found is not None and sorted(map(_visible, old)) == sorted(map(_visible, new)):
+                return "order_differs", place
+            return found
+        if (
+            code in {"labels_differ", "units_differ"}
+            and isinstance(old, str)
+            and isinstance(new, str)
+            and name_of(old.removeprefix("dcid:")) == new
+        ):
+            return None
+        return code, place
+
+    return compare(_plain(saved), _plain(drawn), "settings_differ", "")
+
+
+def _plain(drawing: Mapping[str, object]) -> object:
+    return json.loads(encoded(drawing))
+
+
+def _visible(item: object) -> str:
+    """`item` without its `_INTERNAL` keys, as text that sorts."""
+
+    def strip(value: object) -> object:
+        if isinstance(value, dict):
+            return {key: strip(inner) for key, inner in value.items() if key not in _INTERNAL}
+        return [strip(inner) for inner in value] if isinstance(value, list) else value
+
+    return json.dumps(strip(item), sort_keys=True)
+
+
+class CardCheck(Protocol):
+    """Raises `MappingDeferred` unless `/v2` draws the card on `version` as v1 draws it on
+    `frame`, v1's name for the same data."""
+
+    def __call__(
+        self,
+        record: RevisionRecord,
+        *,
+        kind: str,
+        intent: Mapping[str, object],
+        frame: FrameRef,
+        version: Version,
+    ) -> None: ...
+
+
+class _LabelsUnread(Exception):
+    """The graph did not answer a label read."""
+
+
+class _RequiredLabels:
+    """An `EnrichmentLookup` whose failed read raises `_LabelsUnread`. A chart otherwise falls
+    back to bare ids, which would read as a card whose labels differ. After one failure, each
+    later read of the run fails at once."""
+
+    def __init__(self, enrichment: EnrichmentLookup) -> None:
+        self._enrichment = enrichment
+        self._failure: str | None = None
+
+    def lookup(
+        self, refs: Iterable[str], *, deadline: float | None = None
+    ) -> Mapping[str, Mapping[str, str]]:
+        from dfo_apis.presentation.components.component_pass import LABEL_READ_MAX_SECONDS
+
+        if self._failure is None:
+            try:
+                return self._enrichment.lookup(refs, deadline=monotonic() + LABEL_READ_MAX_SECONDS)
+            except (GraphReadError, GraphCapExceededError) as exc:
+                self._failure = f"the graph did not answer: {type(exc).__name__}"
+        raise _LabelsUnread(self._failure)
+
+
+class LiveCardCheck:
+    """A `CardCheck` over the live stores. The first card opens the frame readers and binds the
+    served graph release and the origin catalogue, so a run that maps nothing opens neither.
+    Leaving the `with` block releases them."""
+
+    def __init__(self, datasets: DatasetStore) -> None:
+        self._datasets = datasets
+        self._stack = ExitStack()
+        self._live: tuple[LiveFrames, _RequiredLabels] | None = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._live = None
+        self._stack.close()
+
+    def _open(self) -> tuple[LiveFrames, _RequiredLabels]:
+        from dfo_apis.presentation.config import PresentationSettings
+        from dfo_apis.presentation.reads.live import build_live_frame_store
+        from dfo_apis.stores.database.provider import close_shared_pool
+        from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+        from dfo_data_tools.indexes.binding.release import bound_served_release
+        from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+        from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+        from dfo_data_tools.release.serving.service import get_release_service
+
+        if self._live is None:
+            self._stack.enter_context(bound_served_release(get_release_service()))
+            self._stack.enter_context(bound_catalogue(get_catalogue_service().snapshot()))
+            frames = build_live_frame_store(
+                settings=PresentationSettings.from_env(), allowances=None
+            )
+            self._stack.callback(close_shared_pool)
+            self._stack.callback(frames.graph.close)
+            self._live = frames, _RequiredLabels(EnrichmentLookup(frames.graph))
+        return self._live
+
+    def __call__(
+        self,
+        record: RevisionRecord,
+        *,
+        kind: str,
+        intent: Mapping[str, object],
+        frame: FrameRef,
+        version: Version,
+    ) -> None:
+        frames, labels = self._open()
+        try:
+            drawn = self._drawn(record, kind=kind, intent=intent, version=version)
+            difference = drawing_difference(
+                _saved_drawing(record, frame, frames),
+                drawn,
+                name_of=lambda ref: labels.lookup([ref]).get(ref, {}).get("label"),
+            )
+        except _LabelsUnread as exc:
+            raise MappingDeferred("labels_unread", str(exc)) from exc
+        if difference is not None:
+            code, place = difference
+            raise MappingDeferred(
+                code, f"{_named(record)} draws differently on {version.version_id} at {place}"
+            )
+
+    def _drawn(
+        self,
+        record: RevisionRecord,
+        *,
+        kind: str,
+        intent: Mapping[str, object],
+        version: Version,
+    ) -> Mapping[str, object]:
+        from dfo_apis.presentation.components.chart import chart_intent, draw_chart
+
+        frames, labels = self._open()
+        assert frames.keeping is not None
+        state: dict[str, object] = {"select": {"intent": intent}}
+        if isinstance(title := record.stored_intent.get("title"), str):
+            state["title"] = title
+        try:
+            if "parquet" not in version.files:
+                raise SelectionRejected("version_incompatible", "The version has no frame.")
+            tier, name = keeping.file_location(version, "parquet")
+            with frames.keeping.objects[tier].open_reader(name) as stream:
+                chart = draw_chart(
+                    stream,
+                    version=version,
+                    kind=kind,
+                    intent=chart_intent(state),
+                    datasets=self._datasets,
+                    enrichment=cast("EnrichmentLookup", labels),
+                    stored_selection=True,
+                )
+        except SelectionRejected as exc:
+            raise MappingDeferred(
+                "drawing_refused",
+                f"{_named(record)} is refused on {version.version_id}: {exc.reason}: {exc.detail}",
+            ) from exc
+        except ArrowInvalid as exc:
+            raise MappingDeferred(
+                "drawing_refused", f"the frame of {version.version_id} cannot be read"
+            ) from exc
+        except ObjectMissing as exc:
+            raise MappingDeferred(
+                "frame_unread", f"the frame of {version.version_id} is not stored"
+            ) from exc
+        public = chart.at_revision(component_id="comp_" + "0" * 26, revision=1).public()
+        payload = cast("Mapping[str, object]", public["resolved_payload"])
+        return cast("Mapping[str, object]", payload["component"])
+
+
+def _named(record: RevisionRecord) -> str:
+    return f"{record.component_id} revision {record.revision}"
+
+
+def _saved_drawing(
+    record: RevisionRecord, frame: FrameRef, frames: LiveFrames
+) -> Mapping[str, object]:
+    """V1's drawing of `record` on `frame`: the stored one on the card's own frame, and v1's
+    render on any other, as a refreshed share shows it."""
+    from dfo_data_tools.assembler.pipeline.render import render_on_frame
+
+    if record.stored_intent.get("frame_ref") == {
+        "spec_id": frame.spec_id,
+        "content_version": frame.content_version,
+    }:
+        return cast("Mapping[str, object]", record.resolved_payload["component"])
+    try:
+        return render_on_frame(
+            record=record,
+            target_frame=frame,
+            frame_store=frames.frame_store,
+            release_registry=BakedReleaseRegistry(),
+        ).minted.component
+    except FrameUnavailable as exc:
+        code: DeferralCode = (
+            "frame_unread" if exc.reason in TRANSIENT_FRAME_REASONS else "saved_drawing_unavailable"
+        )
+        raise MappingDeferred(code, f"v1 cannot read {frame.content_version}") from exc
+    except (AssemblerRefusal, ReleaseMismatch) as exc:
+        raise MappingDeferred(
+            "saved_drawing_unavailable", f"v1 cannot draw {_named(record)} on {frame}: {exc}"
+        ) from exc
