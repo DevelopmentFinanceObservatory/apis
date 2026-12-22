@@ -2102,7 +2102,14 @@ def test_a_posted_base_reads_the_stored_dataset_of_its_case() -> None:
     from dfo_apis.v2.builds import stored_dataset
     from tests.apis.v2.options_support import StoredDatasets
 
-    held = StoredDefinition(spec_id="spec_x", schema_version=1, identity={})
+    held = StoredDefinition(
+        spec_id="spec_x",
+        schema_version=1,
+        identity={},
+        identity_bytes=b"{}",
+        identity_digest="sha256:replay",
+        identity_version="2",
+    )
     case = SimpleNamespace(stored=StoredDatasets({"spec_x": held}))
 
     assert stored_dataset(_CaseStore(lambda: case), "spec_x").id == "spec_x"
