@@ -26,6 +26,7 @@ from dfo_apis.presentation.components.mapped_card import (
     StatedDifference,
     mapped_intent,
 )
+from dfo_apis.presentation.components.share_slots import unshown_slots
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import (
     Edit,
@@ -80,6 +81,9 @@ type Undrawn = Literal["no_figures", "frame_gone"]
 no intent, since its drawing on that frame cannot be compared (`frame_gone`). The website keeps
 a link that shows one on its v1 page."""
 
+_SLOTS_CHECKED = "legacy_slots_checked"
+"""Set in the state of a page whose share has no slot that `unshown_slots` finds."""
+
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
@@ -87,7 +91,8 @@ class Outcome:
     card and of the card a one-card share shows, or `canvas`. `mode` is `live` or `snapshot`
     for a share and `card` for a card, which has no link of its own. `result` is `mapped`,
     `repaired` for an id mapped earlier that got the intent it lacked, `unchanged` for one that
-    still cannot get it, and `deferred`. `code` says why the id stays on v1: a `DeferralCode`
+    still cannot get it, or whose page has a slot that the share's page does not show, and
+    `deferred`. `code` says why the id stays on v1: a `DeferralCode`
     when `result` is `deferred`, and an `Undrawn` for a mapped id with an item that `/v2` draws
     without rows or an intent. `stated` names what `/v2` states otherwise about the data of the
     drawings the id shows. `slot` and `card_id` are a share's first slot that shows a card, and
@@ -291,7 +296,8 @@ def map_components(
     every frame it is shown on that `/v2` draws it as v1 does. A difference on one defers it. A
     card with a frame that is gone maps without an intent, and v1's reader still draws it. A
     card mapped earlier without an intent gets one in its stored revisions, under the same
-    check. With `dry_run` the same ids go through the same reads and
+    check. A share with a filled slot that its page never draws is deferred. One mapped earlier is
+    named and left as it is. With `dry_run` the same ids go through the same reads and
     checks, and nothing is written. The batch ends early once `time.monotonic()` passes
     `stop_at`.
 
@@ -327,14 +333,18 @@ def map_components(
         )
         holder = "component" if row["kind"] == "component" else "share"
         digest = key_digest(holder, old_id)
+        unshown, repaired, undrawn, stated = "", None, None, ()
         try:
             if row["changed"]:
                 if row["kind"] == "component":
                     mapper.card(old_id)
                 else:
                     mapper.share(old_id)
-            repaired = mapper.repair(old_id)
-            undrawn, stated = mapper.shown(old_id, cast(LegacyKind, row["kind"]))
+            if row["kind"] == "share":
+                unshown = mapper.unshown(old_id)
+            if not unshown:
+                repaired = mapper.repair(old_id)
+                undrawn, stated = mapper.shown(old_id, cast(LegacyKind, row["kind"]))
         except _DEFERRED as exc:
             code = _deferral_code(exc)
             detail = str(exc) if isinstance(exc, MappingDeferred) else failure_text(exc)
@@ -354,8 +364,12 @@ def map_components(
             outcomes.append(outcome(result="deferred", code="failed", detail=failure_text(exc)))
         else:
             result = "mapped" if row["changed"] else repaired
+            if unshown:
+                # Mapped by an earlier image. Its intents stay as they are, since the website
+                # moves a link to its component page once every item has one.
+                outcomes.append(outcome(result="unchanged", code="slot_not_shown", detail=unshown))
             # An unchanged id is listed while its link stays on v1.
-            if result in {"mapped", "repaired"} or (result == "unchanged" and undrawn):
+            elif result in {"mapped", "repaired"} or (result == "unchanged" and undrawn):
                 outcomes.append(outcome(result=result, code=undrawn, stated=stated))
         if stop_at is not None and monotonic() >= stop_at:
             break
@@ -418,8 +432,9 @@ def map_scheduled_components(
 
 
 def _candidates(tx: Transaction, *, after: str, limit: int) -> list[Row]:
-    """The old ids after `after` whose v1 row changed since it was mapped (`changed`), and those
-    that show a mapped revision without an intent, as `_REVISIONS_OF` finds them. `shape` is the card's v1
+    """The old ids after `after` whose v1 row changed since it was mapped (`changed`), those that
+    show a mapped revision without an intent, as `_REVISIONS_OF` finds them, and the shares
+    whose page has no `_SLOTS_CHECKED`. `shape` is the card's v1
     type, the type of the card a one-card share shows, or `canvas`. `slot` and `slot_card_id` are
     the first slot of a share that shows a card, and the card."""
     return tx.fetch_all(
@@ -460,6 +475,15 @@ def _candidates(tx: Transaction, *, after: str, limit: int) -> list[Row]:
             JOIN presentation.v2_component page
               ON page.id = i.page_id AND page.current_revision = i.page_revision
             JOIN presentation.v2_component_map m ON m.comp_id = page.id AND m.kind = 'share'
+            UNION ALL
+            SELECT m.old_id FROM presentation.v2_component_map m
+            JOIN presentation.v2_component page
+              ON page.id = m.comp_id AND page.withdrawn_at IS NULL
+            JOIN presentation.v2_component_revision r
+              ON r.component_id = page.id AND r.revision = page.current_revision
+            JOIN presentation.share s ON s.id = m.old_id AND s.deleted_at IS NULL
+            WHERE m.kind = 'share' AND m.authority = 'v1'
+              AND r.editing_state->'{_SLOTS_CHECKED}' IS NULL
         ), candidate AS (
             SELECT s.*, (m.old_id IS NULL OR (m.authority = 'v1' AND (
                 m.legacy_revision < s.revision OR m.legacy_owner IS DISTINCT FROM s.owner
@@ -595,6 +619,8 @@ class _Mapper:
                 v2_components.record_legacy_snapshot_slots(tx, old_id)
         source = self.source(old_id, kind="share")
         while not source.includes(source.head):
+            if unshown := self.unshown(old_id):
+                raise MappingDeferred("slot_not_shown", unshown)
             revision = min(source.head, source.mapped_revision + 1)
             row, slots = self.read_share_revision(old_id, revision)
             live = row["mode"] == "live" and revision == source.head and source.deleted_at is None
@@ -606,6 +632,8 @@ class _Mapper:
                 "legacy_share_id": old_id,
                 "legacy_share_revision": revision,
             }
+            if source.deleted_at is None:
+                state[_SLOTS_CHECKED] = True
             if live:
                 state["legacy_saved_items"] = [
                     {
@@ -638,6 +666,25 @@ class _Mapper:
             self.withdraw_share_slots(source.old_id)
         assert source.mapped_id is not None
         return source.mapped_id
+
+    def unshown(self, old_id: str) -> str:
+        """The filled slots of the share that its page on the website never draws, in words, or
+        an empty string. Every revision counts, since a page's earlier revisions can be read. A
+        deleted share has none: its page is not published, and has to learn of the deletion."""
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            share = tx.fetch_one(
+                "SELECT kind, payload, ARRAY(SELECT DISTINCT slot FROM presentation.share_slot "
+                "WHERE share_id = s.id AND component_id IS NOT NULL) AS filled "
+                "FROM presentation.share s WHERE id = %s AND deleted_at IS NULL",
+                (old_id,),
+            )
+        if share is None:
+            return ""
+        filled = cast(list[int], share["filled"])
+        slots = unshown_slots(cast(str, share["kind"]), share["payload"], filled)
+        if not slots:
+            return ""
+        return f"the share's page shows no card from slot {', '.join(map(str, slots))}"
 
     def withdraw_share_slots(self, old_id: str) -> None:
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:

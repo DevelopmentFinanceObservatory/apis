@@ -61,6 +61,7 @@ type DeferralCode = Literal[
     "record_missing",
     "kind_unsupported",
     "too_many_items",
+    "slot_not_shown",
     "frame_unmapped",
     "frame_gone",
     "intent_unsupported",
