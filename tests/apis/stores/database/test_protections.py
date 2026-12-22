@@ -34,7 +34,7 @@ _COMMON = {"register", "write"}
 """Store functions that read a marker and share their name with unrelated ones."""
 
 _BY_MIGRATION = {
-    "datasets/analysis/published.py": {"read_revocation", "read_version_state"},
+    "datasets/analysis/published.py": {"read_version_state"},
     "datasets/analysis/roots/recorded.py": {"read_version_state"},
     "datasets/doors/computed/export_files.py": {"read_version_state"},
     "datasets/doors/minting/heads.py": {"read_stored_heads"},
@@ -111,7 +111,7 @@ and lack the read."""
 
 _BY_STATEMENT = {
     "withdrawn_versions_in_components": {
-        "presentation/reads/withdrawn.py": {"withdrawn_references"},
+        "presentation/reads/withdrawn.py": {"withdrawn_frame"},
     },
     "withdrawn_versions_in_shares": {
         "presentation/components/mapping.py": {"withdrawn_references"},

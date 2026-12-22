@@ -530,7 +530,7 @@ class _VersionRecordFakeTransaction:
         cursor = _run(self._conn, sql, params)
         return [_decode_row(row) for row in cursor.fetchall()]
 
-    # `ops_proofs.frame_refusal` reads arrays and JSON paths SQLite has no form of, so its four
+    # `ops_proofs.withdrawn_frame` reads arrays and JSON paths SQLite has no form of, so its four
     # reads are answered here from the same tables. The map of pinned versions is not among
     # them, so no pair is withdrawn through it.
 

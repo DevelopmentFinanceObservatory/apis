@@ -756,6 +756,23 @@ def test_repeat_publish_of_a_revoked_pair_raises_snapshot_revoked_not_replay(dep
     assert excinfo.value.content_version == _CONTENT_VERSION
 
 
+def test_a_publish_on_a_withdrawn_input_is_refused_the_first_time_and_every_time(
+    deps: _Deps,
+) -> None:
+    source = "cv_00000000000000000000000000abc123"
+    with deps.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, withdrawn_at) "
+            "VALUES (%s, 'operator', 'wrong', %s)",
+            (source, datetime.now(UTC)),
+        )
+
+    for _ in range(2):
+        with pytest.raises(SnapshotRevoked) as excinfo:
+            deps.publish(input_content_versions=(source,))
+        assert (excinfo.value.id, excinfo.value.content_version) == (_SPEC_ID, _CONTENT_VERSION)
+
+
 def test_revocation_outranks_bytes_divergence(deps: _Deps) -> None:
     """Revocation takes precedence over byte divergence."""
     deps.publish(rows=_rows(1.0))

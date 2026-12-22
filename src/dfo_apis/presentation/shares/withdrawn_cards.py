@@ -42,8 +42,8 @@ own version does.
 A card that keeps values and names no frame, and whose component revision has no version, cannot
 be judged. It is served, and `affected_shares` lists its share as `unnamed`. So is one on an
 `ocv_` frame whose recipe, or one it reads through, is not stored. A card drawn on an
-`ocv_` frame an analysis computed from a withdrawn version is served, as its frame is, and its
-share is listed as `computed`.
+`ocv_` frame an analysis computed from a withdrawn version is served from the payload, although
+its frame's own address and a slot on it refuse, and its share is listed as `computed`.
 
 `affected_shares` finds the shares a takedown reaches, by the same reading. `find_drawings` finds
 what draws on versions a takedown leaves, such as another version of the same data.
@@ -458,7 +458,8 @@ class AffectedShares:
     several. Two lists are for a person to settle: `unnamed`, the shares with a stored card that
     names no version or an analysis frame with no stored recipe, which no takedown can judge, and
     `computed`, those that show an analysis frame computed from the version, each with those
-    frames in `computed_frames`. A read of a share in either list still answers with its rows."""
+    frames in `computed_frames`. A read of a share in either list still answers with the rows its
+    payload stores."""
 
     cards: list[str] = field(default_factory=list)
     whole: list[str] = field(default_factory=list)

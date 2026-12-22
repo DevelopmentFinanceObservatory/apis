@@ -206,7 +206,7 @@ def frames_without_inputs(tx: Transaction, frames: Set[tuple[str, str]]) -> set[
     return {(cast(str, row["dataset"]), cast(str, row["version"])) for row in rows}
 
 
-def frame_refusal(
+def withdrawn_frame(
     tx: Transaction, frames: Sequence[tuple[str, str]]
 ) -> tuple[tuple[str, str], Literal["revoked", "unknown"]] | None:
     """The first of `frames`, each a dataset or `ops_` id with its version, that may not be shown,
@@ -283,11 +283,11 @@ def insert_proven_mapping(
 __all__ = [
     "OpsProof",
     "StoredRecipe",
-    "frame_refusal",
     "frames_without_inputs",
     "get_proof",
     "insert_proof",
     "insert_proven_mapping",
     "recipe_roots_of",
     "recipes_of",
+    "withdrawn_frame",
 ]

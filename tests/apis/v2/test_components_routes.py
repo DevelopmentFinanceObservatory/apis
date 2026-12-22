@@ -6,9 +6,11 @@ import csv
 import io
 import time
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import pg8000.exceptions
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -455,6 +457,54 @@ def mapped_component(monkeypatch):
     )
     legacy = component_render.LegacyFrames(store=SimpleNamespace(), presentation=store)
     return store, legacy
+
+
+@pytest.mark.parametrize("sqlstate", [None, "42501"], ids=["no-connection", "permanent"])
+def test_a_saved_card_whose_version_read_fails_answers_for_a_retry_and_keeps_its_owners_tag(
+    mapped_component, tmp_path, monkeypatch, sqlstate
+):
+    """Only the version read fails, below the frame store the route draws from."""
+    from dfo_apis.presentation.frames.frame_store import LiveFrameStore
+    from dfo_apis.presentation.store.revisions import LivePresentationStore
+    from dfo_apis.stores.database.errors import PoolTimeoutError
+
+    store, legacy = mapped_component
+    frame = {"spec_id": "spec_example", "content_version": "version_example"}
+    record = SimpleNamespace(
+        stored_intent={"frame_ref": frame},
+        resolved_payload={"component": {"type": "bar_chart"}},
+        series_coordinates=[{"id": "s1"}],
+        created_at=NOW,
+    )
+    monkeypatch.setattr(LivePresentationStore, "read_revision", lambda *_, **__: record)
+    asked = []
+
+    def unread(*args, **_):
+        asked.append(args)
+        if sqlstate is None:
+            raise PoolTimeoutError("no free connection")
+        raise pg8000.exceptions.ProgrammingError({"C": sqlstate})
+
+    frames = LiveFrameStore(
+        snapshots=SimpleNamespace(read_version_state=unread),
+        artifacts=SimpleNamespace(),
+        graph=None,
+        reference_writer=SimpleNamespace(),
+        allowances=None,
+    )
+    client = _client(
+        store, legacy_frames=replace(legacy, store=frames), raise_server_exceptions=False
+    )
+    owner = install_signer(tmp_path, monkeypatch)()
+
+    shared, own = (client.get(f"/v2/components/{NOTE}", headers=each) for each in ({}, owner))
+
+    assert asked == [tuple(frame.values())] * 2
+    expected = (503, "service_unavailable") if sqlstate is None else (500, "internal_error")
+    assert {(reply.status_code, reply.json()["code"]) for reply in (shared, own)} == {expected}
+    if sqlstate is None:
+        assert own.headers["etag"] == own.json()["current"]
+        assert "etag" not in shared.headers
 
 
 def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_component, monkeypatch):

@@ -28,7 +28,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast
 
-from dfo_apis.stores.database.ops_proofs import frame_refusal
+from dfo_apis.stores.database.ops_proofs import withdrawn_frame
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.wire.problem import Refusal
 
@@ -483,7 +483,7 @@ class SnapshotReader(Protocol):
         A revocation of the version or its base version under `subject_id` or any id in
         `revoked_under` withdraws it, so a door that answers one version under several ids
         honours a revocation recorded under any of them. The withdrawal of any version a derived
-        frame was computed from withdraws the frame (`ops_proofs.frame_refusal`)."""
+        frame was computed from withdraws the frame (`ops_proofs.withdrawn_frame`)."""
         ...
 
     def read_versions_of(self, content_versions: Sequence[str]) -> list[StoredVersion]:
@@ -756,7 +756,7 @@ class LiveSnapshotReader:
                 or not content_version.startswith("ocv_")
             ):
                 return state
-            refusal = frame_refusal(tx, [(subject_id, content_version)])
+            refusal = withdrawn_frame(tx, [(subject_id, content_version)])
         if refusal is None:
             return state
         _, reason = refusal
