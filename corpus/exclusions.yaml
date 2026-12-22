@@ -67,10 +67,13 @@
 
 - id: exclusion-everything-but-humanitarian
   query: "everything but humanitarian aid to Kenya"
-  why: 'With the stretch blanked no measure is left: "everything ; to Kenya" reads as a catalogue question, which keeps its answer and carries the warning.'
+  why: '"Everything but humanitarian aid" is aid with one kind left out. Search does not subtract it, so the answer is total aid to Kenya.'
   tags: {theme: aid, entity: country, direction: destination_only, operation: exclusion, door: raw_text}
   expect:
-    kind: catalogue
+    definite:
+      measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
 
 - id: exclusion-debt-without-imf-credit
   query: "long-term external debt of Kenya without IMF credit in 2020"

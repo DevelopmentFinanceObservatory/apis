@@ -82,7 +82,7 @@
 - id: dq-crs-008
   tier: core
   query: World Bank IDA concessional flows to Kenya
-  why: No CRS code carries concessionality, so the concessional qualifier is refused.
+  why: The CRS is the reference for IDA flows and no CRS code carries concessionality, so the qualifier is refused. IDS records it, but an answer that mixes its flow types is wrong.
   reuse: panel/crs-009
   tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: instrument, door: raw_text, phrasing: technical, probe: [crs_quirk]}
   expect:

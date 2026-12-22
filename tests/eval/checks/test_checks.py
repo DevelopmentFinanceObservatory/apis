@@ -36,6 +36,12 @@ CRS_032_ENTITIES = [
     {"dcid": "country/DEU", "role": "origin"},
     {"dcid": "country/BRA", "role": "destination"},
 ]
+CRS_032_TOTAL = {
+    "group_id": "groups/X",
+    "role": "destination",
+    "expands": True,
+    "or_total": "country/BRA",
+}
 OECD_CRS = "provenance/OECDCreditorReportingSystem"
 CRS_032_FIRST_STAT_VAR = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow21_CRSTypeOfFinance421"
@@ -51,6 +57,19 @@ def with_spec_identity(row_id: str, **identity: Any) -> dict[str, Any]:
     """A recorded definite response with its first spec's identity fields replaced."""
     response = panel(row_id)
     response["parts"][0]["spec"]["definition"]["identity"].update(identity)
+    return response
+
+
+def with_group_total(
+    row_id: str, role: str, total: str, bound: list[str], **group: Any
+) -> dict[str, Any]:
+    """A recorded response whose group on ``role`` is read as ``total``, with ``bound`` there
+    and the group's fields replaced by ``group``."""
+    response = panel(row_id)
+    for part in response["parts"]:
+        for spec in spec_dicts(part):
+            spec["definition"]["identity"]["entities"][role] = bound
+            spec["resolved"]["entity_groups"][role].update(group, total=total)
     return response
 
 
@@ -619,6 +638,104 @@ ROWS = [
         },
         panel("crs-006"),
         FAIL,
+    ),
+    # or_total: the members still pass, the total alone passes, and any other place fails.
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [
+                    {
+                        "dcid": "EuropeanUnion",
+                        "role": "origin",
+                        "expands": True,
+                        "or_total": "EUTotal",
+                    },
+                    {"dcid": "country/ETH", "role": "destination"},
+                ]
+            }
+        },
+        panel("crs-006"),
+        PASS,
+    ),
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [
+                    {
+                        "dcid": "africa",
+                        "role": "origin",
+                        "expands": True,
+                        "or_total": "EUTotal",
+                    },
+                    {"dcid": "country/ETH", "role": "destination"},
+                ]
+            }
+        },
+        panel("crs-006"),
+        FAIL,
+    ),
+    (
+        "entities",
+        {"definite": {"entities": [*CRS_032_ENTITIES[:1], CRS_032_TOTAL]}},
+        panel("crs-032"),
+        PASS,
+    ),
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [*CRS_032_ENTITIES[:1], CRS_032_TOTAL | {"or_total": "country/FRA"}]
+            }
+        },
+        panel("crs-032"),
+        FAIL,
+    ),
+    # A group read as its total passes only when or_total names that total and it alone is bound.
+    *(
+        (
+            "entities",
+            {
+                "definite": {
+                    "entities": [
+                        {"dcid": "EuropeanUnion", "role": "origin", "expands": True} | accepted,
+                        {"dcid": "country/ETH", "role": "destination"},
+                    ]
+                }
+            },
+            with_group_total("crs-006", "origin", "EUTotal", bound),
+            verdict,
+        )
+        for accepted, bound, verdict in (
+            ({"or_total": "EUTotal"}, ["EUTotal"], PASS),
+            ({}, ["EUTotal"], FAIL),
+            ({"or_total": "OtherTotal"}, ["EUTotal"], FAIL),
+            ({"or_total": "EUTotal"}, ["OtherTotal"], FAIL),
+            ({"or_total": "EUTotal"}, ["EUTotal", "country/FRA"], FAIL),
+        )
+    ),
+    # The same rule holds for a group named by group_id or label.
+    *(
+        (
+            "entities",
+            {
+                "definite": {
+                    "entities": [
+                        {"role": "origin", "expands": True} | named | accepted,
+                        {"dcid": "country/ETH", "role": "destination"},
+                    ]
+                }
+            },
+            with_group_total("crs-006", "origin", "XTotal", ["XTotal"], ref=None, **named),
+            verdict,
+        )
+        for named in ({"group_id": "groups/X"}, {"label": "Group X"})
+        for accepted, verdict in (
+            ({"or_total": "XTotal"}, PASS),
+            ({"or_total": "OtherTotal"}, FAIL),
+            ({}, FAIL),
+        )
     ),
     # A label never matches a group the graph holds a node for.
     (

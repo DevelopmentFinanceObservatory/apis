@@ -20,12 +20,12 @@
 
 - id: dq-dac-006
   query: total ODA from all DAC countries in 2023
-  why: '"All DAC countries" names the members, as "G7 countries" does in dq-dac-007; "total" may read as a sum over them or not.'
+  why: '"All DAC countries" names the members, as "G7 countries" does in dq-dac-007; "total" may read as one figure, so DAC1''s DAC total answers too.'
   tags: {theme: aid, entity: region_group, direction: origin_only, unit: default, time: year, operation: aggregate, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     definite:
       measure: {family: dac1.oda_grant_equivalent}
-      entities: [{label: OECD Development Assistance Committee, role: origin, expands: true}]
+      entities: [{group_id: groups/OECD.DAC, role: origin, expands: true, or_total: DACCountriesTotal}]
       window: {kind: range, start: 2023, end: 2023}
 
 - id: dq-dac-007
