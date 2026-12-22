@@ -18,7 +18,7 @@ does not know, or whose version was dropped, is marked `options_unknown`. The re
 holds nor publishes it, and it leaves the other references to its id alone. The summary lists each
 such id and version. The map proves the dataset of an old id and not the version beside it, so
 whatever rewrites stored pairs must not treat the listed ones as plain. The snapshot itself has no
-versions. The summary also lists each id that gets no mapping because every reference to it is
+versions, and counts those its grouped references name (`grouped_versions`). The summary also lists each id that gets no mapping because every reference to it is
 grouped, cut or of unknown options (`no_bare_reference`).
 
 Some findings do not stop the run. The summary gives them under `reported_without_stopping`, each
@@ -32,12 +32,20 @@ with the count of its distinct ids and versions, and the run prints a line for e
 - `usage_log`: what no reference names in the website's usage log, and the ids the log holds,
   repeats included (`references`).
 - `identity_v2_versions`: see the refusal of a version below.
+- `computed_frames`: the digests of computed frames the apis collector left out of its search, by
+  column. They have the form of a dataset version and name none.
 - `definitions_withheld`: the ids whose definition a collector withheld, and apart from them those
   that no part defines (`undefined`), which the rehearsal holds.
 - `gone_objects`: the records of `ai`'s bucket that were listed and then missing at their read,
   with the ids and versions in their names. No lifecycle rule deletes from that bucket.
 - `absent`: the sources whose table the database lacks, with the known reason
-  (`identity_parts.CAN_BE_ABSENT`).
+  (`identity_parts.CAN_BE_ABSENT`). The snapshot has them too, beside the inventory that counts
+  each as 0.
+- `uncreated`: the tables the apis databases do not have yet, each with the reason. The part states
+  one only when the store's record of migrations stops before the one that creates it
+  (`identity_parts.CREATED_BY`). A source that also reads other tables is counted from those.
+- `unlisted`: the tables the apis databases have that no migration leaves there. Their columns were
+  searched.
 
 The summary also names the stores that no collector reads (`not_read`), and the run prints a line
 for each. It gives the share of each database's or bucket's ids that the Datasets database has
@@ -108,6 +116,7 @@ from dfo_apis.maintenance.identity_parts import (
     PartRefused,
     ReferenceLine,
     read_part,
+    uncreated_reason,
 )
 from dfo_data_tools.description.records.stored import VERSION_ID_PATTERN
 from scripts.identity_pilot import Reference, Snapshot
@@ -243,7 +252,9 @@ def assemble(
         "working_taxonomy": working_taxonomy,
         "aliases": aliases,
         "inventory": {source: counted[source] for source in sorted(REQUIRED_SOURCES)},
+        "absent": _absent(parts)["sources"],
         "references": references,
+        "grouped_versions": _grouped_versions(kept, references),
     }
     summary = {
         "release": release,
@@ -283,9 +294,12 @@ def assemble(
                 "count": len(identity_v2_versions),
                 "versions": identity_v2_versions,
             },
+            "computed_frames": _computed_frames(parts),
             "definitions_withheld": _withheld(parts, definitions, identity_v2=identity_v2),
             "gone_objects": _gone_objects(parts),
             "absent": _absent(parts),
+            "uncreated": _uncreated(parts),
+            "unlisted": _unlisted(parts),
         },
         "not_read": dict(NOT_READ),
         "objects": {
@@ -302,6 +316,22 @@ def assemble(
         },
     }
     return document, summary
+
+
+def _grouped_versions(
+    lines: Sequence[ReferenceLine], references: Sequence[dict[str, Any]]
+) -> dict[str, Any]:
+    """How many distinct versions the grouped `references` of `lines` name, each with its
+    dataset, and how many those of each source name."""
+    named: dict[str, set[tuple[str, str]]] = {}
+    for line, reference in zip(lines, references, strict=True):
+        if "groupby" in reference["options"] and line.content_version is not None:
+            pair = (line.spec_id, line.content_version)
+            named.setdefault(line.source, set()).add(pair)
+    return {
+        "distinct": len(set().union(*named.values())),
+        "by_source": {source: len(pairs) for source, pairs in sorted(named.items())},
+    }
 
 
 def _defines(line: ReferenceLine) -> bool:
@@ -461,6 +491,16 @@ def _withheld(
     return {"count": len(ids), "ids": sorted(ids), "undefined": sorted(ids - set(definitions))}
 
 
+def _computed_frames(parts: Sequence[Part]) -> dict[str, Any]:
+    """How many digests of computed frames the collectors left out of their search."""
+    columns = {
+        f"{part.header.store}: {column}": count
+        for part in parts
+        for column, count in part.trailer.computed_frames.items()
+    }
+    return {"count": sum(columns.values()), "columns": columns}
+
+
 def _gone_objects(parts: Sequence[Part]) -> dict[str, Any]:
     """How many bucket objects were gone before their read, and the ids and versions in their
     names."""
@@ -479,6 +519,18 @@ def _absent(parts: Sequence[Part]) -> dict[str, Any]:
         "count": len(absent),
         "sources": {source: CAN_BE_ABSENT[source][1] for source in absent},
     }
+
+
+def _uncreated(parts: Sequence[Part]) -> dict[str, Any]:
+    """The tables no migration has created yet, each with the reason."""
+    tables = sorted(table for part in parts for table in part.trailer.uncreated)
+    return {"count": len(tables), "tables": {table: uncreated_reason(table) for table in tables}}
+
+
+def _unlisted(parts: Sequence[Part]) -> dict[str, Any]:
+    """The tables no migration leaves in the databases that have them."""
+    tables = sorted(table for part in parts for table in part.trailer.unlisted)
+    return {"count": len(tables), "tables": tables}
 
 
 def store_shares(parts: Sequence[Part]) -> dict[str, dict[str, int]]:
@@ -593,9 +645,12 @@ _IN_WORDS = {
     "unnamed_frames": "ids and versions of frame objects that no reference names",
     "usage_log": "ids and versions that no reference names in the website's usage log",
     "identity_v2_versions": "versions passed as those of identity version 2 datasets",
+    "computed_frames": "digests of computed frames left out of the search for versions",
     "definitions_withheld": "ids whose definition a collector withheld",
     "gone_objects": "bucket records deleted between their listing and their read",
     "absent": "sources whose table the database lacks",
+    "uncreated": "tables that no applied migration has created yet",
+    "unlisted": "tables that no migration leaves in the database",
 }
 
 
