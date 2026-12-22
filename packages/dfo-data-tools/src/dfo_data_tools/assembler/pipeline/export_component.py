@@ -644,9 +644,9 @@ def _coordinate_key(coordinates: Mapping[str, object]) -> _CoordinateKey:
 
 
 type _ExportRow = tuple[str | None, Sequence[object]]
+"""A frame row and the card's label for its series, `None` for a row the card does not show."""
 type _SourceCells = tuple[str | None, str | None]
 """A row's `provenance` and `stat_var`, the cells its sources are read from."""
-"""A frame row and the card's label for its series, `None` for a row the card does not show."""
 
 
 @dataclass(frozen=True)

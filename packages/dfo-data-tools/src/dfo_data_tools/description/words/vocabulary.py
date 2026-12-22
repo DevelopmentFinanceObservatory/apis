@@ -236,8 +236,10 @@ class Vocabulary:
 def named_source(source: str, *names: str | None) -> str | None:
     """The first of `names` that names `source`, a source's dcid, else `None`. A name equal to
     the dcid names nothing: an import may give a node its own dcid as its name, and a mint
-    stores the dcid where it found no name."""
-    return next((name for name in names if name and name != source), None)
+    stores the dcid where it found no name. The comparison leaves out a `dcid:` prefix on
+    either side."""
+    bare = source.removeprefix("dcid:")
+    return next((name for name in names if name and name.removeprefix("dcid:") != bare), None)
 
 
 def vocabulary_revision(

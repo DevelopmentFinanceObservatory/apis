@@ -2380,6 +2380,8 @@ def test_a_counted_field_warning_names_what_it_counts_by_label(
             1, ["C1"], "The message.", "Withheld sources: 1 source.", id="one-no-label-names"
         ),
         pytest.param(1, ["A1"], "The message.", "Withheld sources: 1 source (Alpha).", id="one"),
+        # A label that is the source's own dcid names nothing.
+        pytest.param(1, ["D1"], "The message.", "Withheld sources: 1 source.", id="self-named"),
         # A message that leaves no room for a name states the count alone, in the same words.
         pytest.param(3, ["A1", "B1"], "M" * 470, "Withheld sources: 3 sources.", id="no-name-fits"),
     ],
@@ -2402,6 +2404,7 @@ def test_a_withheld_provenance_field_states_its_count_and_each_distinct_name(
         labels={
             **{f"dcid:A{i}": "Alpha" for i in range(1, 6)},
             **{f"dcid:B{i}": "Beta" for i in range(1, 3)},
+            "dcid:D1": "D1",
         },
     )
 
