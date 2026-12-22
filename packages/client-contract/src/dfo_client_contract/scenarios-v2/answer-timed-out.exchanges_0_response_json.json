@@ -325,7 +325,7 @@
    "refusal": {
     "action": "retry",
     "code": "timed_out",
-    "detail": "Search reached its time limit before answering this part. Try again, or ask a narrower question. No other dataset serves this."
+    "detail": "Search reached its time limit before answering this part. Try again, or ask a narrower question."
    },
    "sentence": "Search reached its time limit before answering this part. Try again, or ask a narrower question.",
    "status": "no_data",

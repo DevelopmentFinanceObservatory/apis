@@ -14,11 +14,12 @@ from __future__ import annotations
 import logging
 from typing import TypeGuard
 
+import httpx
 from fastapi.exceptions import RequestValidationError
 
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph import errors as graph_errors
-from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
+from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError, SdmxTransportError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import (
     UpstreamResponseError,
@@ -279,6 +280,24 @@ class GraphDeadlineFailure(GraphInfraError, graph_errors.GraphDeadlineExceededEr
 def graph_read_cut(exc: BaseException) -> TypeGuard[graph_errors.GraphDeadlineExceededError]:
     """Whether the transport cut the read before the caller's deadline."""
     return isinstance(exc, graph_errors.GraphDeadlineExceededError) and exc.read_budget_exhausted
+
+
+def may_answer_later(exc: BaseException) -> bool:
+    """Whether the read that failed with `exc` may answer when the same question is asked
+    again: it ran out of time, got no response, or got a 429 or a 5xx. The cause chain is read
+    to the first link that says which, since a wrapper can leave out the status. Every other
+    failure, such as another 4xx, the front door's 403, a size cap or a malformed body, meets
+    the same words each time."""
+    link: BaseException | None = exc
+    while link is not None:
+        if isinstance(link, (*READ_DEADLINE_ERRORS, httpx.RequestError, SdmxTransportError)):
+            return True
+        # A Gemini error has its HTTP status as `code`.
+        status = getattr(link, "upstream_status", None) or getattr(link, "code", None)
+        if isinstance(status, int):
+            return status == 429 or status >= 500
+        link = link.__cause__
+    return False
 
 
 class RoleNotDeclaredError(Exception):
