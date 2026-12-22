@@ -18,7 +18,9 @@ catalogue (`ReleaseService.refresh`, `CatalogueService.refresh`), so a swap runs
 delivery is open and Cloud Run gives the instance CPU. The two share `REFRESH_TIMEOUT_SECONDS`.
 A recheck that fails keeps what the process serves, and one that outlasts the cap carries on
 beside the run. While the release's is still running the catalogue's does not start, so no
-catalogue loads beside a release's view build. The delivery claims its row in every case.
+catalogue loads beside a release's view build. The delivery claims its row in every case. Both
+services recheck only there (`recheck_only_on_refresh`), since a swap that starts during a run
+can still be running after the response, when the instance has no CPU.
 
 The route verifies the OIDC token and claims the row (`OperationStore.claim`) for the task's
 submission, with a static lease of `LEASE_SECONDS`, under Cloud Tasks' 1,800-second dispatch
@@ -387,6 +389,8 @@ def build_worker_app(
     _worker_invoker_service_account = worker_invoker_service_account
     _catalogue = catalogue if catalogue is not None else get_catalogue_service()
     _release = release if release is not None else get_release_service()
+    _release.recheck_only_on_refresh()
+    _catalogue.recheck_only_on_refresh()
     _lock = threading.Lock()
 
     @asynccontextmanager
@@ -544,8 +548,6 @@ def build_worker_app(
         the catalogue's to a later delivery while the release's is still running."""
         started = monotonic()
         if not _release.refresh(timeout=REFRESH_TIMEOUT_SECONDS):
-            # The run's own `snapshot()` would otherwise start the catalogue's.
-            _catalogue.recheck_only_on_refresh()
             return
         spent = monotonic() - started
         _catalogue.refresh(timeout=max(0.0, REFRESH_TIMEOUT_SECONDS - spent))

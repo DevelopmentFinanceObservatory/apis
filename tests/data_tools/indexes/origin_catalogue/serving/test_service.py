@@ -232,17 +232,30 @@ def test_a_recheck_whose_thread_cannot_start_is_left_to_the_next_call(
     assert service.snapshot().build_id == "build-b"
 
 
-def test_a_due_snapshot_starts_no_recheck_after_the_first_refresh(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("only_on_refresh", "seconds_after", "build_id"),
+    [
+        pytest.param(False, 29.0, "build-a", id="inside-the-hold"),
+        pytest.param(False, 30.0, "build-b", id="after-the-hold"),
+        pytest.param(True, 30.0, "build-a", id="only-on-refresh"),
+    ],
+)
+def test_a_due_snapshot_leaves_the_recheck_to_refresh_until_its_hold_ends(
+    tmp_path: Path, only_on_refresh: bool, seconds_after: float, build_id: str
+) -> None:
     uri = _uri(tmp_path)
     publish_sample(uri)
     now = [0.0]
     service = CatalogueService(artifact_uri=uri, recheck_seconds=10, clock=lambda: now[0])
+    if only_on_refresh:
+        service.recheck_only_on_refresh()
+    now[0] = 5.0
     service.refresh(timeout=10)
     publish_sample(uri, build_id="build-b")
-    now[0] = 11.0
+    now[0] = 5.0 + seconds_after
     service.snapshot()
     service.close()
-    assert service.snapshot().build_id == "build-a"
+    assert service.snapshot().build_id == build_id
 
 
 class _CycledBuild:

@@ -8,8 +8,9 @@ reloads only when `build_id` changes. The recheck runs on a daemon thread
 started by a request, because background loops starve under
 `cpu_idle=true`. The thread starves too once no request is open, so a caller
 that can wait calls `refresh()`, which starts or joins the recheck and waits
-for it inside the caller's request. From its first call `snapshot()` starts
-no recheck. A failed reload, or a build over the memory budget, keeps
+for it inside the caller's request. `snapshot()` starts no recheck while a
+`refresh()` runs or for `REFRESH_HOLD_INTERVALS` recheck intervals after it,
+and none at all after `recheck_only_on_refresh()`. A failed reload, or a build over the memory budget, keeps
 the last good snapshot serving. Each swap runs the `on_swap` callbacks.
 
 The recheck thread collects the replaced build's cycles and refreezes the heap
@@ -50,6 +51,9 @@ logger = logging.getLogger(__name__)
 
 ARTIFACT_URI_ENV_VAR = "ORIGIN_CATALOGUE_URI"
 DEFAULT_RECHECK_SECONDS = 300.0
+# A process whose caller stops calling `refresh()` rechecks from `snapshot()` again after this
+# many recheck intervals.
+REFRESH_HOLD_INTERVALS = 3
 # Logs the first reload failure and each tenth consecutive failure.
 _FAILURE_LOG_EVERY_N = 10
 
@@ -122,9 +126,11 @@ class CatalogueService:
         # Serialises pointer reads and loads, avoiding duplicate full loads.
         self._load_lock = threading.Lock()
         self._in_flight: concurrent.futures.Future[None] | None = None
-        # Set by `recheck_only_on_refresh()` and the first `refresh()`. `snapshot()` starts no
-        # recheck afterwards.
-        self._refreshed_by_caller = False
+        # Set by `recheck_only_on_refresh()`.
+        self._recheck_only_on_refresh = False
+        # The `refresh()` calls running now, and the clock time their hold on `snapshot()` ends.
+        self._refreshing = 0
+        self._refresh_hold_until = float("-inf")
         self._consecutive_failures = 0
         self._serve_callbacks: tuple[Callable[[Catalogue], None], ...] = ()
         self._swap_callbacks: list[Callable[[], None]] = []
@@ -133,31 +139,48 @@ class CatalogueService:
 
     def snapshot(self) -> Catalogue:
         """The loaded catalogue, without waiting for I/O. Starts a due
-        recheck on a daemon thread, unless `refresh()` drives this service's
-        rechecks. Bind the result for the whole request."""
-        if not self._refreshed_by_caller and self._recheck_due():
+        recheck on a daemon thread, unless rechecks are left to `refresh()`.
+        Bind the result for the whole request."""
+        if self._recheck_due() and not self._held_for_refresh():
             self._join_or_start_recheck()
         return self._loaded.snapshot
 
     def recheck_only_on_refresh(self) -> None:
-        """Stops `snapshot()` starting rechecks, as the first `refresh()` does,
-        without starting or awaiting one."""
-        self._refreshed_by_caller = True
+        """Stops `snapshot()` starting rechecks for the life of this service.
+        For a process that calls `refresh()` before each piece of work, where a
+        recheck started during the work would outlast its request."""
+        self._recheck_only_on_refresh = True
+
+    @contextmanager
+    def hold_rechecks(self) -> Generator[None]:
+        """Stops `snapshot()` starting rechecks for the block and `REFRESH_HOLD_INTERVALS` recheck
+        intervals after it."""
+        with self._refresh_lock:
+            self._refreshing += 1
+        try:
+            yield
+        finally:
+            with self._refresh_lock:
+                self._refresh_hold_until = (
+                    self._clock() + REFRESH_HOLD_INTERVALS * self._recheck_seconds
+                )
+                self._refreshing -= 1
 
     def refresh(self, *, timeout: float) -> bool:
         """Waits up to `timeout` seconds for the recheck in flight, or for one
         it starts when one is due, so the reload runs while the caller's
-        request is open. Returns at once when there is neither. From the first
-        call, `snapshot()` starts no recheck.
+        request is open. Returns at once when there is neither. `snapshot()`
+        starts no recheck during the call or for `REFRESH_HOLD_INTERVALS`
+        recheck intervals after it returns.
 
         Returns `False` when the recheck is still running after `timeout`, else
         `True`, which a failed reload gives too: it is logged and keeps the
         served snapshot. A recheck that outlasts `timeout` carries on, and the
         next call joins it."""
-        self.recheck_only_on_refresh()
-        recheck = self._join_or_start_recheck()
-        if recheck is None or concurrent.futures.wait([recheck], timeout=timeout).done:
-            return True
+        with self.hold_rechecks():
+            recheck = self._join_or_start_recheck()
+            if recheck is None or concurrent.futures.wait([recheck], timeout=timeout).done:
+                return True
         logger.warning(
             "origin catalogue: refresh stopped waiting after %.1f s, still serving build %r "
             "while the recheck runs on",
@@ -222,6 +245,14 @@ class CatalogueService:
             future = self._in_flight
         if future is not None:
             future.result()
+
+    def _held_for_refresh(self) -> bool:
+        """Whether rechecks are left to `refresh()`, so `snapshot()` starts none."""
+        return (
+            self._recheck_only_on_refresh
+            or self._refreshing > 0
+            or self._clock() < self._refresh_hold_until
+        )
 
     def _recheck_due(self) -> bool:
         if self._recheck_seconds <= 0:

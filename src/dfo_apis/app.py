@@ -17,7 +17,8 @@ computing, so a slot check and `POST /api/datasets/analysis` of one key compute 
 `all_surfaces()` includes every surface for platform conformance tests.
 `deployed_surfaces()` returns live mounts. `DFO_WORKER_SURFACE` bypasses
 this composition and serves the worker's `/internal/` route from a separate
-ASGI app.
+ASGI app. The API app serves `GET /internal/refresh` beside its surfaces
+(`dfo_apis.serving_refresh`).
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from fastapi import FastAPI, Response
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.serving_refresh import install_serving_refresh
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.flags import lenient_bool
@@ -290,7 +292,8 @@ def _install_readiness(app: FastAPI) -> None:
 def create_app() -> FastAPI:
     """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
     `POST /internal/datasets/operations/{operation_id}/run`. Enabled API surfaces
-    share the platform's RFC 9457 envelope, code registry, and trace id. When Datasets mounts,
+    share the platform's RFC 9457 envelope, code registry, and trace id, and the API app serves
+    `GET /internal/refresh` (`install_serving_refresh`). When Datasets mounts,
     the platform names each request's delivery identity under the caller settings the Datasets
     surface resolves callers under, read once.
 
@@ -318,6 +321,7 @@ def create_app() -> FastAPI:
             title="DFO APIs",
             version="1.0",
         )
+        install_serving_refresh(app)
         if flags.warm_before_ready:
             _install_readiness(app)
     log_event(

@@ -7,7 +7,8 @@ most once per `recheck_seconds`, starts a daemon thread that reads the pointer.
 The recheck is request-triggered because background loops starve when
 `cpu_idle=true`. The thread starves too once no request is open, so a caller that can wait
 calls `refresh()`, which starts or joins the recheck and waits for it inside the caller's
-request. From its first call `snapshot()` starts no recheck. A wait that runs out logs
+request. `snapshot()` starts no recheck while a `refresh()` runs or for `REFRESH_HOLD_INTERVALS`
+recheck intervals after it, and none at all after `recheck_only_on_refresh()`. A wait that runs out logs
 `graph_release_refresh_timed_out`, and a recheck whose thread cannot start logs
 `graph_release_recheck_unstarted` and leaves the next call to try again. When the pointer has moved,
 the thread downloads and maps the new release beside the old one, then
@@ -131,6 +132,10 @@ from dfo_data_tools.release.serving.views import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_RECHECK_SECONDS = 60.0
+
+# A process whose caller stops calling `refresh()` rechecks from `snapshot()` again after this
+# many recheck intervals.
+REFRESH_HOLD_INTERVALS = 3
 
 # A ledger drain longer than this already turns waiting mints into `MintBackpressure`.
 DRAIN_WARNING_SECONDS = 30.0
@@ -525,8 +530,11 @@ class ReleaseService:
         # Serialises pointer reads and loads, so two rechecks never open one release twice.
         self._load_lock = threading.Lock()
         self._in_flight: concurrent.futures.Future[None] | None = None
-        # Set by the first `refresh()`. `snapshot()` starts no recheck afterwards.
-        self._refreshed_by_caller = False
+        # Set by `recheck_only_on_refresh()`.
+        self._recheck_only_on_refresh = False
+        # The `refresh()` calls running now, and the clock time their hold on `snapshot()` ends.
+        self._refreshing = 0
+        self._refresh_hold_until = float("-inf")
         self._hooks_lock = threading.Lock()
         self._swap_guards: tuple[Callable[[], AbstractContextManager[object]], ...] = ()
         self._swap_callbacks: tuple[Callable[[Release], None], ...] = ()
@@ -561,24 +569,46 @@ class ReleaseService:
 
     def snapshot(self) -> Release:
         """The served release, without waiting for I/O. Starts a due pointer
-        recheck in a daemon thread, unless `refresh()` drives this service's rechecks."""
-        if not self._refreshed_by_caller and self._recheck_due():
+        recheck in a daemon thread, unless rechecks are left to `refresh()`."""
+        if self._recheck_due() and not self._held_for_refresh():
             self._join_or_start_recheck()
         return self._served.release
+
+    def recheck_only_on_refresh(self) -> None:
+        """Stops `snapshot()` starting rechecks for the life of this service. For a process that
+        calls `refresh()` before each piece of work, where a recheck started during the work
+        would outlast its request."""
+        self._recheck_only_on_refresh = True
+
+    @contextmanager
+    def hold_rechecks(self) -> Generator[None]:
+        """Stops `snapshot()` starting rechecks for the block and `REFRESH_HOLD_INTERVALS` recheck
+        intervals after it."""
+        with self._refresh_lock:
+            self._refreshing += 1
+        try:
+            yield
+        finally:
+            with self._refresh_lock:
+                self._refresh_hold_until = (
+                    self._clock() + REFRESH_HOLD_INTERVALS * self._recheck_seconds
+                )
+                self._refreshing -= 1
 
     def refresh(self, *, timeout: float) -> bool:
         """Waits up to `timeout` seconds for the recheck in flight, or for one it starts when
         one is due, so the swap runs while the caller's request is open. Returns at once when
-        there is neither. From the first call, `snapshot()` starts no recheck.
+        there is neither. `snapshot()` starts no recheck during the call or for
+        `REFRESH_HOLD_INTERVALS` recheck intervals after it returns.
 
         Returns `False` when the recheck is still running after `timeout`, else `True`, which a
         failed or refused recheck gives too: it is logged and keeps the served release. A recheck
         that outlasts `timeout` carries on, and the next call joins it. The recheck enters the swap
         guards, so the caller must hold nothing they wait for."""
-        self._refreshed_by_caller = True
-        recheck = self._join_or_start_recheck()
-        if recheck is None or concurrent.futures.wait([recheck], timeout=timeout).done:
-            return True
+        with self.hold_rechecks():
+            recheck = self._join_or_start_recheck()
+            if recheck is None or concurrent.futures.wait([recheck], timeout=timeout).done:
+                return True
         log_event(
             logger,
             logging.WARNING,
@@ -698,6 +728,14 @@ class ReleaseService:
         )
         weakref.finalize(release, self._files.drop, names)
         return release, reuse
+
+    def _held_for_refresh(self) -> bool:
+        """Whether rechecks are left to `refresh()`, so `snapshot()` starts none."""
+        return (
+            self._recheck_only_on_refresh
+            or self._refreshing > 0
+            or self._clock() < self._refresh_hold_until
+        )
 
     def _recheck_due(self) -> bool:
         if self._recheck_seconds <= 0:

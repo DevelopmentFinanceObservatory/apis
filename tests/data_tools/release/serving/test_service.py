@@ -678,15 +678,43 @@ class TestRefresh:
         service.refresh(timeout=10)
         assert service.snapshot().release_id == second.release_id
 
-    def test_a_due_snapshot_starts_no_recheck_after_the_first_refresh(
+    @pytest.mark.parametrize(
+        ("only_on_refresh", "intervals_after", "swaps"),
+        [
+            pytest.param(False, 2, False, id="inside-the-hold"),
+            pytest.param(False, 3, True, id="after-the-hold"),
+            pytest.param(True, 3, False, id="only-on-refresh"),
+        ],
+    )
+    def test_a_due_snapshot_leaves_the_recheck_to_refresh_until_its_hold_ends(
+        self, root: str, local_dir: Path, only_on_refresh: bool, intervals_after: int, swaps: bool
+    ):
+        first = build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        if only_on_refresh:
+            service.recheck_only_on_refresh()
+        clock.now += _RECHECK / 2
+        service.refresh(timeout=10)
+        second = build_test_release(root, tables=_other_tables())
+
+        clock.now += _RECHECK * (intervals_after - 1)
+        served = _recheck(service, clock)
+
+        assert served.release_id == (second if swaps else first).release_id
+
+    def test_a_refresh_still_waiting_holds_the_recheck_however_long_it_has_run(
         self, root: str, local_dir: Path
     ):
         first = build_test_release(root, tables=sample_tables())
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
-        service.refresh(timeout=10)
         build_test_release(root, tables=_other_tables())
 
+        with service.hold_rechecks():
+            clock.now += _RECHECK * 10
+            assert _recheck(service, clock).release_id == first.release_id
+        # The hold counts from the end of the wait.
         assert _recheck(service, clock).release_id == first.release_id
 
 
@@ -1526,6 +1554,28 @@ class TestWorker:
 
         assert served_at_claim == [(second.release_id, "fake-catalogue")]
         assert bound == [second.release_id]
+
+    def test_the_worker_leaves_both_services_rechecks_to_refresh_before_any_delivery(
+        self, root: str, local_dir: Path
+    ):
+        first = build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        build_test_release(root, tables=_other_tables())
+        builds = iter(["loaded-build", "published-build"])
+        catalogue = CatalogueService(
+            artifact_uri="fake://origin-catalogue",
+            recheck_seconds=_RECHECK,
+            clock=clock,
+            loader=lambda _uri: FakeCatalogue(build_id=next(builds)),
+        )
+
+        build_worker_app(deps=object(), catalogue=catalogue, release=service)
+
+        assert _recheck(service, clock).release_id == first.release_id
+        catalogue.snapshot()
+        catalogue.close()
+        assert catalogue.loaded_build_id() == "loaded-build"
 
     def test_no_catalogue_load_starts_beside_a_release_swap_that_outlasts_the_cap(
         self, root: str, local_dir: Path, monkeypatch: pytest.MonkeyPatch

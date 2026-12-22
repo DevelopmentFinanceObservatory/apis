@@ -19,6 +19,8 @@ uvicorn --factory dfo_apis.app:create_app --host 0.0.0.0 --port 8083
 - Registers a merged `/codes/{code}` registry route across all mounted surface catalogues.
 - Mounts active surfaces based on runtime configuration.
 
+The API app also serves `GET /internal/refresh`, which is absent from its OpenAPI document. Cloud Run gives an instance CPU only while a request is open, so a liveness probe calls the route on every instance, and a due graph release or origin catalogue swap runs while the probe's request is open (`dfo_apis.serving_refresh`). The route waits up to 50 seconds, so give the probe a 60-second timeout. It answers 200 after a failed or unfinished swap, and the instance keeps serving what it had. While the probe runs, ordinary requests start no rechecks. If its calls stop, requests start them again after three recheck intervals. The worker app does not serve the route: it swaps before it claims an operation.
+
 ---
 
 ## Surface composition

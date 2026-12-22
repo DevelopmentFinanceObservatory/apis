@@ -31,6 +31,14 @@ class RefCountedSingleton[T]:
         self._instance: T | None = None
         self._refcount = 0
 
+    @property
+    def current(self) -> T | None:
+        """The shared instance, or `None` when none is built. Takes no holder, builds nothing and
+        does not wait for a build in progress. The caller must not release it.
+        """
+        # Read lock-free, since `acquire` keeps the lock for a whole build.
+        return self._instance
+
     def acquire(self, *args: object, **kwargs: object) -> T:
         """Return the shared instance, building it under the lock on the first acquisition."""
         with self._lock:
