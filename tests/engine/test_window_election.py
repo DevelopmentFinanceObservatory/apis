@@ -167,6 +167,8 @@ def test_a_datasets_read_with_a_range_elects_as_the_answer_does() -> None:
         slots=(),
         measured_property="count",
         population_type="Person",
+        stat_type="measuredValue",
+        measurement_denominator=None,
     )
 
     def elected(requested_window: dict) -> str | None:
@@ -343,6 +345,8 @@ def test_at_two_places_every_election_names_the_answers_one_group(
             slots=(),
             measured_property="amount",
             population_type="EconomicActivity",
+            stat_type="measuredValue",
+            measurement_denominator=None,
         ),
         code_index=get_index(),
     )
