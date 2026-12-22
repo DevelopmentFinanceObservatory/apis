@@ -1010,25 +1010,32 @@ class _ChunkedGraph(_Graph):
 
 @pytest.mark.parametrize("null_node", [False, True], ids=["refused", "null-node"])
 def test_a_failed_check_keeps_the_answers_of_the_requests_that_finished(null_node):
-    """The second of three requests fails, so the call takes the countries. The next call asks
-    for the places of that request, and for the place the graph answered with no arcs beside
-    others, which the failure left unconfirmed. Neither was remembered as absent."""
+    """The second of three requests fails. One the graph refuses leaves the call the countries,
+    and one it answers with a null node refuses the call. Either way the next call asks for the
+    places of that request, and for the place the graph answered with no arcs beside others,
+    which the failure left unconfirmed. Neither was remembered as absent."""
     places = [f"place/{n}" for n in range(6)]
     graph = _ChunkedGraph(
         failing={"place/2"}, batches=3, null_node=null_node, nodes=set(places) - {"place/5"}
     )
     availability = _Availability(data=[("A", place) for place in places])
 
-    first = read_default_presence(
-        graph=graph, availability=availability, stat_vars=[], consulted=["A"]
-    )
+    if null_node:
+        with pytest.raises(GraphReadError):
+            read_default_presence(
+                graph=graph, availability=availability, stat_vars=[], consulted=["A"]
+            )
+    else:
+        first = read_default_presence(
+            graph=graph, availability=availability, stat_vars=[], consulted=["A"]
+        )
+        assert first.unsettled == {"A"}
     graph.failing.clear()
     graph.requests.clear()
     second = read_default_presence(
         graph=graph, availability=availability, stat_vars=[], consulted=["A"]
     )
 
-    assert first.unsettled == {"A"}
     assert second.unsettled == frozenset()
     assert second.scope("A").places == tuple(places[:5])
     assert {place for request in graph.requests for place in request} == {
