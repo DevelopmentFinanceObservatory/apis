@@ -48,12 +48,13 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, fields, replace
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
 from dfo_apis.datasets.identities.adapter import to_materialisation_request
 from dfo_apis.datasets.identities.shape import StatVarShape
+from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
@@ -66,6 +67,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationError,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from search.engine.region.observations import fetch
 from search.engine.region.result import RegionResult
 from tests._covering_array import Grid, uncovered
 from tests.apis.search.support import _answer_invariants_record, _grid_cells
@@ -1111,9 +1113,11 @@ def i5_provenance_less_dispatch(run: Doors) -> list[str]:
                 found.append(
                     f"{door} cites no source and its sentence names one: {said.sentence!r}"
                 )
-            if said.preview is not None and {s.provenance for s in said.preview if s.dates} != {
-                None
-            }:
+            if (
+                said.preview is not None
+                and said.preview_omitted != OBSERVATIONS_TIMED_OUT
+                and {s.provenance for s in said.preview if s.dates} != {None}
+            ):
                 found.append(
                     f"{door} cites no source and its preview serves "
                     f"{[(s.place, s.provenance, len(s.dates)) for s in said.preview]}"
@@ -1133,7 +1137,8 @@ def i5_provenance_less_dispatch(run: Doors) -> list[str]:
 def i6_nearest_real_is_the_relaxed_answer(run: Doors) -> list[str]:
     """A nearest-real suggestion states what the same query answers with the relaxed
     binding left out, and an answer that found no observation at its named places suggests
-    exactly the Specs that query answers with."""
+    exactly the Specs that query answers with. A preview either side states as timed out is
+    not compared. One missing with no reason is."""
     cell = run.cell
     if cell.kind != "nearest_real" or cell.pin != "none":
         return []
@@ -1156,7 +1161,13 @@ def i6_nearest_real_is_the_relaxed_answer(run: Doors) -> list[str]:
     return [
         f"the suggestion against the relaxed query's answer states {difference}"
         for suggestion, direct in zip(statements(run.first), statements(relaxed), strict=True)
-        for difference in differences(suggestion, direct)
+        for difference in differences(
+            suggestion,
+            direct,
+            ignoring=_PREVIEW_FIELDS
+            if OBSERVATIONS_TIMED_OUT in (suggestion.preview_omitted, direct.preview_omitted)
+            else frozenset(),
+        )
     ]
 
 
@@ -1855,6 +1866,38 @@ def test_every_cell_holds_every_invariant(
         for invariant, check in checks_for(cell).items():
             failures += [f"{cell} | {invariant} | {message}" for message in check(run)]
     assert not failures, "\n".join(failures)
+
+
+def test_a_suggestion_whose_preview_times_out_says_so(
+    recorded_engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A suggestion's preview read that crosses its deadline leaves a stated omission, which
+    I6 accepts. I6 still reports a suggestion with neither a preview nor a reason."""
+    recorded_engine("named_pair")
+    cell = Cell(
+        "named_pair", "other_unit", "nearest_real", "none", "since", True, "none", "dcid_order"
+    )
+    run = doors(cell)
+
+    def timed_out(*_args: object, **_kwargs: object) -> NoReturn:
+        raise TimeoutError("the preview read crossed its deadline")
+
+    monkeypatch.setattr(fetch, "_preview_one", timed_out)
+    cut = run.world.first(
+        [ALAND, BLAND], DATES[cell.date], preview=True, unit_text=UNIT_TEXT[cell.unit]
+    )
+
+    (said,) = statements(cut)
+    assert said.preview_omitted == OBSERVATIONS_TIMED_OUT
+    assert i6_nearest_real_is_the_relaxed_answer(replace(run, first=cut)) == []
+
+    (spec,) = cut.specs
+    spec.resolved.observations = None
+    _STATED.pop(id(cut))
+    assert any(
+        "preview: None against" in found
+        for found in i6_nearest_real_is_the_relaxed_answer(replace(run, first=cut))
+    )
 
 
 def test_a_bulk_read_substitution_does_not_excuse_extra_pair_reads_or_serial_depth() -> None:

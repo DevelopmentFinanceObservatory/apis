@@ -24,7 +24,10 @@ import dfo_apis.search.families.places.place as place
 from dfo_apis.search.families.values import walked_members
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_TIMED_OUT,
+)
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
@@ -729,7 +732,7 @@ class _NearestRealRecorder:
         self.probe: list[float | None] = []
         self.walk: list[float | None] = []
         self.previews: list[float | None] = []
-        self.attached: list[object] = []
+        self.attached: list[Any] = []
         self._preview_error = preview_error
         self._preview = preview
 
@@ -840,13 +843,13 @@ def _timed_out_preview() -> tuple[object, Warning]:
     ],
 )
 @pytest.mark.parametrize("lost", ["raised", "omitted"])
-def test_a_timed_out_preview_is_dropped_with_its_warning(
+def test_a_timed_out_preview_is_stated_without_its_warning(
     lost: str, budget_s: float, noted: list[str], cut: list[str], monkeypatch
 ) -> None:
     """A preview read that raises past a deadline, or that `_build_observations` omits as
-    `observations_timed_out`, leaves its suggestion without a preview or warning. It is noted
-    lost, or cut when the preview's own budget ran out first, which leaves an answer that is
-    not degraded and that no cache stores."""
+    `observations_timed_out`, leaves its suggestion an omission with that reason and no
+    warning. It is noted lost, or cut when the preview's own budget ran out first, which
+    leaves an answer that is not degraded and that no cache stores."""
     monkeypatch.setattr(settings(), "fail_open_read_budget_s", budget_s)
     recorder = (
         _NearestRealRecorder(preview_error=TimeoutError("the preview ran out"))
@@ -858,5 +861,19 @@ def test_a_timed_out_preview_is_dropped_with_its_warning(
         near = asyncio.run(_nearest_real(monkeypatch, recorder))
 
     assert near is not None and [spec.spec_id for spec in near] == ["near"]
-    assert recorder.attached == []
+    ((observations, warning),) = recorder.attached
+    assert (observations.omitted.reason, warning) == (OBSERVATIONS_TIMED_OUT, None)
     assert (record.reads, record.cut) == (noted, cut)
+
+
+def test_a_failed_preview_is_stated_as_failed(monkeypatch) -> None:
+    """A preview read an upstream failure ends leaves its suggestion an omission that says
+    the read failed, and is noted lost."""
+    recorder = _NearestRealRecorder(preview_error=GraphInfraError("the graph is down"))
+
+    with recording_degraded_reads() as record:
+        asyncio.run(_nearest_real(monkeypatch, recorder))
+
+    ((observations, warning),) = recorder.attached
+    assert (observations.omitted.reason, warning) == (OBSERVATIONS_PROBE_FAILED, None)
+    assert (record.reads, record.cut) == (["nearest-real preview"], [])
