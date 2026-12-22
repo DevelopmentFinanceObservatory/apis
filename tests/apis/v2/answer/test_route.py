@@ -425,9 +425,11 @@ def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its
 
 
 @pytest.mark.parametrize("known", [True, False], ids=["withdrawn", "unchecked"])
-def test_a_refusal_whose_near_match_is_withheld_is_answered(known):
-    """The part does not show the match, so no warning names its dataset, whose definition row
-    the answer does not store."""
+@pytest.mark.parametrize("elected", [True, False], ids=["elected", "near"])
+def test_a_refusal_whose_near_match_is_withheld_is_answered(known, elected):
+    """A part names the reading Search elected, and its warning that dataset, without how many
+    series it has. It does not show a match that was only near, so no warning names that one,
+    whose definition row the answer does not store."""
     stored = Path(__file__).parents[3] / "fixtures" / "consumer_surface_recordings"
     recorded = json.loads((stored / "elected-reading-refused.json").read_bytes())["v1"]
     response = Resolution.model_validate(
@@ -435,6 +437,9 @@ def test_a_refusal_whose_near_match_is_withheld_is_answered(known):
     )
     (part,) = response.parts
     assert isinstance(part, NoDataPart)
+    assert part.no_data.elected_count
+    if not elected:
+        part.no_data.elected_count = None
     near = [
         part.no_data.flagged_match,
         part.no_data.alternate_match,
@@ -451,7 +456,12 @@ def test_a_refusal_whose_near_match_is_withheld_is_answered(known):
     _assert_contract(streamed)
     (shown,) = buffered.json()["parts"]
     assert shown["status"] == "no_data"
-    assert not set(ids) & set(SPEC_ID.findall(json.dumps(shown.get("warnings", []))))
+    code = "observations_withdrawn" if known else "withdrawal_check_failed"
+    named = {w["dataset"]["id"] for w in shown.get("warnings", []) if w["code"] == code}
+    assert named == ({shown["dataset"]["id"]} if elected else set())
+    assert ("dataset" in shown) == elected
+    assert "elected_count" not in shown["refusal"].get("params", {})
+    assert "DFO elected" not in shown["refusal"]["detail"]
 
 
 @pytest.mark.parametrize("case", ["crs-001", "crs-040", "weo-044", "ids-006", "weo-008"])

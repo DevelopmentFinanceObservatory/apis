@@ -21,6 +21,7 @@ from dfo_apis.stores.database.withdrawn_datasets import (
     USABLE_S,
     WithdrawnDatasets,
 )
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 _A, _B = frozenset({"spec_a"}), frozenset({"spec_b"})
 
@@ -110,7 +111,8 @@ def test_two_minutes_of_failed_reads_log_the_line_the_alert_reads(
     clock = SimpleNamespace(now=100.0)
 
     def stale() -> int:
-        return sum(m.startswith("withdrawn_datasets_stale ") for m in caplog.messages)
+        fields = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+        return sum(line.get("event") == "withdrawn_datasets_stale" for line in fields)
 
     async def run() -> None:
         reader = WithdrawnDatasets(clock=lambda: clock.now)

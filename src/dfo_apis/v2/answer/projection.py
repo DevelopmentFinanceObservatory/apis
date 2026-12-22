@@ -1343,7 +1343,11 @@ def _of_shown_datasets(warnings: list[dict], part: Mapping[str, Any]) -> list[di
     if not any(w["code"] in _WITHHELD for w in warnings):
         return warnings
     named = named_ids(part)
-    return [w for w in warnings if w["code"] not in _WITHHELD or w["dataset"]["id"] in named]
+    return [
+        w
+        for w in warnings
+        if w["code"] not in _WITHHELD or "dataset" not in w or w["dataset"]["id"] in named
+    ]
 
 
 def _withheld_readings(readings: PartReadings) -> list[dict]:
@@ -1999,7 +2003,8 @@ def _no_data_refusal(
                 alternatives.append({"relation": "edit", "label": unit["label"], "edit": edit})
     serving = [a["dataset"]["id"] for a in readings if a.get("dataset")]
     sentences = []
-    if (count := nd.get("elected_count")) is not None:
+    # 0 where the part is shown without its figures (`withheld_fields`): the count is theirs.
+    if count := nd.get("elected_count"):
         noun = "reading" if count == 1 else "readings"
         sentences.append(f"DFO elected {count} {noun}.")
     if message := nd.get("message"):
@@ -2014,7 +2019,7 @@ def _no_data_refusal(
         "action": _action(code),
         "detail": " ".join(sentences),
     }
-    if count is not None:
+    if count:
         refusal["params"] = {"elected_count": count}
     _put(refusal, "alternatives", alternatives)
     if serving:

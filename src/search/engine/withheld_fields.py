@@ -166,6 +166,11 @@ WARNINGS: Final[Mapping[str, bool]] = {
 `DEPARTURES`. A code the table does not list goes."""
 
 
+class UnruledField(LookupError):
+    """A model or field that `FIELDS` does not rule on. Its message holds their names alone, so
+    it can be logged."""
+
+
 class _Given(Enum):
     GIVEN = "given"
 
@@ -275,6 +280,13 @@ def _undated(
     return [option for option in offered.options if option.value.time_window is None]
 
 
+def _elected(refusal: outcomes.NoData) -> int | None:
+    """That a reading was elected, without how many series: a refusal that follows a read of the
+    data counts the members that had a value. 0 states no count, and None that no reading was
+    elected."""
+    return None if refusal.elected_count is None else 0
+
+
 def _kept_entry_warnings(entry: request.ResubmitPlaceholderEntry) -> list[envelope.Warning]:
     return [warning for warning in entry.warnings if not states_data(warning.code)]
 
@@ -352,8 +364,12 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     outcomes.NoData: _row(
         "reason cause category message gate entity_terms ambiguous_entities source_terms"
         " ambiguous_sources unit_alternatives unbound_qualifiers denominator options",
-        emptied={"elected_count": None},
-        rebuilt={"nearest_real": GIVEN, "flagged_match": GIVEN, "alternate_match": GIVEN},
+        rebuilt={
+            "nearest_real": GIVEN,
+            "flagged_match": GIVEN,
+            "alternate_match": GIVEN,
+            "elected_count": _elected,
+        },
         own="elected_count",
     ),
     outcomes.AmbiguousEntityGroup: _row("text candidates"),
@@ -694,12 +710,12 @@ def row_of(model: type[BaseModel]) -> Row | Callable[[Any], BaseModel]:
     """The row of `model`, a generic model's by its unparametrised class.
 
     Raises:
-        LookupError: the table does not list `model`.
+        UnruledField: the table does not list `model`.
     """
     origin = model.__pydantic_generic_metadata__["origin"] or model
     row = FIELDS.get(origin)
     if row is None:
-        raise LookupError(f"{origin.__name__} has no row in withheld_fields.FIELDS")
+        raise UnruledField(f"{origin.__name__} has no row in withheld_fields.FIELDS")
     return row
 
 
@@ -724,7 +740,7 @@ def without_data[M: BaseModel](model: M, **given: object) -> M:
     shown.
 
     Raises:
-        LookupError: the table does not list `model`, one of its fields or a model in it, or
+        UnruledField: the table does not list `model`, one of its fields or a model in it, or
             `given` does not hold the fields the row leaves to the caller.
     """
     row = row_of(type(model))
@@ -734,7 +750,7 @@ def without_data[M: BaseModel](model: M, **given: object) -> M:
         return model if shown == model else cast("M", shown)
     wanted = {name for name, rule in row.rebuilt.items() if rule is GIVEN}
     if given.keys() != wanted:
-        raise LookupError(f"{type(model).__name__} takes {sorted(wanted)}, not {sorted(given)}")
+        raise UnruledField(f"{type(model).__name__} takes {sorted(wanted)}, not {sorted(given)}")
     update: dict[str, object] = {}
     for name in (*type(model).model_fields, *type(model).__private_attributes__):
         held = getattr(model, name)
@@ -749,7 +765,7 @@ def without_data[M: BaseModel](model: M, **given: object) -> M:
         elif name in row.rebuilt:
             value = _shown(cast("Rebuild", row.rebuilt[name])(model))
         else:
-            raise LookupError(f"{type(model).__name__}.{name} is not in withheld_fields.FIELDS")
+            raise UnruledField(f"{type(model).__name__}.{name} is not in withheld_fields.FIELDS")
         if value is not held and value != held:
             update[name] = value
     if not update:
@@ -843,6 +859,7 @@ __all__ = [
     "GIVEN",
     "WARNINGS",
     "Row",
+    "UnruledField",
     "Whose",
     "kept_departures",
     "models_in",

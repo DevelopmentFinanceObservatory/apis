@@ -73,6 +73,7 @@ from dfo_apis.search.render.parts.candidates import candidate_differences, candi
 from dfo_apis.search.render.parts.departures import departure_tokens
 from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_apis.search.render.tokens import sentence_from_plan
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from search.engine.assemble import with_sentence
 from search.engine.envelope import iter_response_specs
 from search.engine.events import (
@@ -88,6 +89,7 @@ from search.engine.events import (
 )
 from search.engine.region.sentence_events import response_sentence_events
 from search.engine.withheld_fields import (
+    UnruledField,
     kept_departures,
     states_data,
     without_data,
@@ -105,6 +107,9 @@ _MESSAGES: Final[Mapping[ObservationsOmissionReason, str]] = {
         "Try again in a minute."
     ),
 }
+
+_FAULT: Final = "The figures of this answer are left out because of a fault on our side."
+"""What a part says that could not be rebuilt."""
 
 
 class WithdrawnReader(Protocol):
@@ -295,9 +300,12 @@ def _no_data(
     }
 
 
-def _omission_warning(reason: ObservationsOmissionReason, spec_id: str) -> Warning:
-    """The warning of a part whose figures are left out for `reason`."""
-    message = _MESSAGES[reason]
+def _omission_warning(
+    reason: ObservationsOmissionReason, spec_id: str | None, message: str | None = None
+) -> Warning:
+    """The warning of a part whose figures are left out for `reason`, in the reason's words or
+    those of `message`."""
+    message = message or _MESSAGES[reason]
     if reason == OBSERVATIONS_WITHDRAWN:
         return Warning(
             code=OBSERVATIONS_WITHDRAWN, severity="warn", message=message, spec_id=spec_id
@@ -306,20 +314,28 @@ def _omission_warning(reason: ObservationsOmissionReason, spec_id: str) -> Warni
 
 
 def _log_failure(exc: Exception, shown: str) -> None:
-    """Log where `exc` was raised and its class. Its message can quote the answer."""
+    """Log where `exc` was raised and its class, as the event an alert counts. Its message can
+    quote the answer, so only the field table's own is logged (`UnruledField`)."""
     at = traceback.extract_tb(exc.__traceback__)[-1]
-    logger.error(
-        "withholding_failed shown=%s error=%s at=%s:%s",
-        shown,
-        type(exc).__name__,
-        at.name,
-        at.lineno,
+    log_event(
+        logger,
+        logging.ERROR,
+        "withholding_failed",
+        shown=shown,
+        error=type(exc).__name__,
+        at=f"{at.name}:{at.lineno}",
+        unruled=str(exc) if isinstance(exc, UnruledField) else None,
     )
+
+
+def _bare_message(reason: ObservationsOmissionReason) -> str:
+    """Why a bare part has no figures of a dataset: its withdrawal, or else the fault."""
+    return _MESSAGES[reason] if reason == OBSERVATIONS_WITHDRAWN else _FAULT
 
 
 def _bare_spec(spec: Spec, reason: ObservationsOmissionReason) -> Spec:
     """The id, the definition and the shape of `spec`, built without its other facts."""
-    message = _MESSAGES[reason]
+    message = _bare_message(reason)
     return Spec(
         spec_id=spec.spec_id,
         definition=spec.definition,
@@ -330,7 +346,7 @@ def _bare_spec(spec: Spec, reason: ObservationsOmissionReason) -> Spec:
             entities=[],
             coverage=CoverageBare(has_data=spec.resolved.coverage.has_data),
             trace=ResolutionTrace(resolved_entities=[], resolved_sources=[], slot_filters=[]),
-            observations=withheld_observations(reason),
+            observations=omitted_observations(reason, message),
             rendered_sentence=message,
             sentence_plan=[SentenceToken(kind="text", text=message)],
         ),
@@ -339,7 +355,8 @@ def _bare_spec(spec: Spec, reason: ObservationsOmissionReason) -> Spec:
 
 def _bare_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
     """`part` with its status, its question and the definitions it answers with, and nothing
-    else. A Spec outside `withdrawn` loses its figures too, as one that was not checked."""
+    else. A Spec outside `withdrawn` loses its figures too, with the code of one that was not
+    checked and the words of a fault (`_FAULT`)."""
     reasons = {
         spec.spec_id: _reason(spec.spec_id, withdrawn) or WITHDRAWAL_CHECK_FAILED
         for spec in iter_response_specs([part])
@@ -349,9 +366,12 @@ def _bare_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
         return _bare_spec(spec, reasons[spec.spec_id])
 
     question = part.variable_text
-    warnings = [_omission_warning(reasons[s.spec_id], s.spec_id) for s in _answering_specs(part)]
-    message = _MESSAGES[WITHDRAWAL_CHECK_FAILED]
-    plan = [SentenceToken(kind="text", text=message)]
+    warnings = [
+        _omission_warning(reason, spec.spec_id, _bare_message(reason))
+        for spec in _answering_specs(part)
+        for reason in (reasons[spec.spec_id],)
+    ]
+    plan = [SentenceToken(kind="text", text=_FAULT)]
     shown: Part
     if isinstance(part, DefinitePart):
         shown = DefinitePart(
@@ -363,7 +383,7 @@ def _bare_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
             status="candidates",
             variable_text=question,
             warnings=warnings,
-            rendered_sentence=message,
+            rendered_sentence=_FAULT,
             sentence_plan=plan,
             candidates=CandidateSet(
                 ordering=held.ordering,
@@ -373,12 +393,22 @@ def _bare_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
             ),
         )
     elif isinstance(part, NoDataPart):
+        near = part.no_data
         shown = NoDataPart(
             status="no_data",
             variable_text=question,
-            rendered_sentence=message,
+            # A refusal can name no dataset, and says why it is bare all the same.
+            warnings=warnings or [_omission_warning(WITHDRAWAL_CHECK_FAILED, None, _FAULT)],
+            rendered_sentence=_FAULT,
             sentence_plan=plan,
-            no_data=NoData(reason=part.no_data.reason, message=message),
+            no_data=NoData(
+                reason=near.reason,
+                gate=near.gate,
+                message=_FAULT,
+                elected_count=None if near.elected_count is None else 0,
+                flagged_match=near.flagged_match and bare(near.flagged_match),
+                alternate_match=near.alternate_match and bare(near.alternate_match),
+            ),
         )
     else:
         shown = UnsupportedPart(

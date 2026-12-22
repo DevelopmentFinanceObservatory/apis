@@ -11,7 +11,7 @@ A failed read leaves the last set in use until it is `USABLE_S` old, and the nex
 `RETRY_S` and takes up to `COLD_BUDGET_S`, so a dial slower than `READ_BUDGET_S` still brings a
 new set. With no set, or an older one, `current` returns `None`: the caller cannot tell which
 datasets are withdrawn, and each call reads again. Reads that fail for `STALE_S` log
-`withdrawn_datasets_stale`, the line an operator's alert reads, before the set runs out.
+the event `withdrawn_datasets_stale`, which an operator's alert counts, before the set runs out.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import withdrawn_dataset_ids
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
 logger = logging.getLogger(__name__)
 
@@ -134,10 +135,12 @@ class WithdrawnDatasets:
             # The class name alone: a driver error's message can quote the statement.
             logger.warning("withdrawn_datasets_read_failed error=%s", type(exc).__name__)
             if now - self._failing_since >= STALE_S:
-                logger.error(
-                    "withdrawn_datasets_stale failing_s=%d figures_shown=%s",
-                    now - self._failing_since,
-                    self._usable(now, USABLE_S),
+                log_event(
+                    logger,
+                    logging.ERROR,
+                    "withdrawn_datasets_stale",
+                    failing_s=int(now - self._failing_since),
+                    figures_shown=self._usable(now, USABLE_S),
                 )
             return
         self._ids, self._read_at, self._failing_since = ids, started, None

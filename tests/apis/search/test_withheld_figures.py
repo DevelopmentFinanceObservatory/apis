@@ -29,6 +29,7 @@ from dfo_apis.search.models.doors.response import (
     PartSource,
     Resolution,
     ResolveResponse,
+    UnsupportedPart,
 )
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.observations import SpecObservations
@@ -70,6 +71,7 @@ from search.engine.withheld_fields import (
     FIELDS,
     WARNINGS,
     Row,
+    UnruledField,
     Whose,
     models_in,
     without_data,
@@ -360,7 +362,15 @@ def test_a_recorded_answer_goes_out_without_figures_when_nothing_could_be_checke
     assert Resolution.model_validate(dumped).model_dump(mode="json") == dumped
     with edit_checks.unchecked():
         projected = project_named(answer.shown, context=CONTEXT)
+        before = project(response, context=CONTEXT)
     assert schema_errors(projected.answer) == []
+    # A withheld part names the datasets it named before, on both APIs.
+    assert [[s.spec_id for s in iter_response_specs([p])] for p in answer.shown.parts] == [
+        [s.spec_id for s in iter_response_specs([p])] for p in response.parts
+    ]
+    assert [_named_datasets(part) for part in projected.answer["parts"]] == [
+        _named_datasets(part) for part in before["parts"]
+    ]
     # A dataset the answer names with no row of its definition fails the request.
     projected.named.rows_of(projected.answer)
     for part in projected.answer["parts"]:
@@ -377,6 +387,11 @@ def _withheld_datasets(node: dict[str, Any]) -> list[dict[str, str]]:
     """The dataset each withdrawal warning of a `/v2` part or candidate names."""
     codes = {"observations_withdrawn", "withdrawal_check_failed"}
     return [w["dataset"] for w in node.get("warnings", []) if w["code"] in codes]
+
+
+def _named_datasets(part: dict[str, Any]) -> list[object]:
+    """The dataset of a `/v2` part, then of each of its candidates."""
+    return [part.get("dataset"), *(c.get("dataset") for c in part.get("candidates", []))]
 
 
 def _recorded(case: str) -> Resolution:
@@ -634,9 +649,15 @@ def test_a_part_that_cannot_be_rebuilt_goes_out_bare_and_is_logged(
         bare += 1
         assert "withholding_failed" in caplog.text and "no ruling" not in caplog.text, case
         assert {r.levelname for r in caplog.records} == {"ERROR"}
+        assert {r.json_fields["event"] for r in caplog.records} == {"withholding_failed"}
         assert [p.status for p in answer.shown.parts] == [p.status for p in response.parts]
-        for part in answer.shown.parts:
+        for part, held in zip(answer.shown.parts, response.parts, strict=True):
             assert _left(response, part) == set(), case
+            # The check may have worked, and a fault does not clear in a minute.
+            assert "minute" not in part.model_dump_json(), case
+            # A refusal that states nothing of the data is not rebuilt.
+            if part != held and not isinstance(part, UnsupportedPart):
+                assert "withdrawal_check_failed" in {w.code for w in part.warnings}, case
         with edit_checks.unchecked():
             projected = project_named(answer.shown, context=CONTEXT)
         projected.named.rows_of(projected.answer)
@@ -851,11 +872,18 @@ def test_every_number_says_which_dataset_it_was_read_from() -> None:
     }
 
 
-def test_a_field_with_no_ruling_is_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_field_with_no_ruling_is_not_shown(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     unruled = {**FIELDS, GraphRef: Row(stays=frozenset({"ref"}))}
     monkeypatch.setattr(withheld_fields, "FIELDS", unruled)
-    with pytest.raises(LookupError):
+    with pytest.raises(UnruledField):
         without_data(GraphRef(ref="country/KEN", label="Kenya"))
+    response = _recorded("crs-001")
+    withhold(response, None)
+    # The line names the field, so whoever reads the alert knows what to rule on.
+    unruled = {record.json_fields.get("unruled") for record in caplog.records}
+    assert "GraphRef.label is not in withheld_fields.FIELDS" in unruled
 
 
 def test_every_code_says_whether_a_withheld_part_keeps_it() -> None:
