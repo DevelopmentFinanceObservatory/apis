@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, NamedTuple
 
 from dfo_apis.search.families.series.reading_coverage import CoverageYears
@@ -18,7 +18,7 @@ from dfo_apis.search.retrieval.plans.facet_election import (
     window_of,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from dfo_data_tools.indexes.series_coverage.reads.held_cut import served_until
+from dfo_data_tools.indexes.series_coverage.reads.held_cut import CutBasis, cut_basis, facet_cut
 from dfo_data_tools.materialise.facets.candidates import (
     FACET_AXES,
     FacetBinding,
@@ -112,6 +112,8 @@ class PlanSeries:
     `rows` gives the recipient and provider used to count headline coverage. It uses
     `None` for each undeclared role, and is itself `None` for a standard read. A role-bearing
     group binds every role on the shape, including open roles, as a bulk read does.
+    `_point_dates` has the dates `point_dates` counted, by its window and the catalogue
+    they were cut under.
     """
 
     stat_var: str
@@ -119,6 +121,9 @@ class PlanSeries:
     candidates: tuple[Facet, ...]
     rows: tuple[str | None, str | None] | None = None
     group: tuple[Facet, ...] = ()
+    _point_dates: dict[tuple[YearBounds, frozenset[str], CutBasis], tuple[str, ...]] = field(
+        default_factory=dict, init=False, compare=False, repr=False
+    )
 
     @property
     def key(self) -> tuple[str, str]:
@@ -140,6 +145,29 @@ class PlanSeries:
             for f in self.group
             if (dates := kept_dates(f, (f.earliest_date, f.latest_date))) is not None
         )
+
+    def point_dates(self, read: TimeWindow | None) -> tuple[str, ...]:
+        """The distinct point dates this group serves within `read`, or across all dates when
+        it is None, after applying the partial-mark rules from `read` to each facet
+        (`kept_points`). They are counted once per window and catalogue (`cut_basis`), as an
+        answer's coverage, sources and download each read them."""
+        bounds = (None, None) if read is None else (read.start_year, read.end_year)
+        include = opt_in(read)
+        key = (bounds, include, cut_basis())
+        if (counted := self._point_dates.get(key)) is None:
+            counted = tuple(
+                dict.fromkeys(
+                    d
+                    for f in self.group
+                    for d in kept_points(
+                        f,
+                        (d for d in f.dates if read is None or in_window(d, read)),
+                        include=include,
+                    )
+                )
+            )
+            self._point_dates[key] = counted
+        return counted
 
     @property
     def unservable(self) -> bool:
@@ -181,12 +209,9 @@ def kept_dates(
     first, last = dates
     if last is None:
         return dates
-    through = served_until(
-        source=provenance_axis(facet),
-        method=facet.measurement_method,
-        newest=last,
-        include=include,
-    )
+    through = facet_cut(
+        source=provenance_axis(facet), method=facet.measurement_method, include=include
+    )(last)
     if through is None:
         return None
     if through == last:
@@ -208,17 +233,8 @@ def kept_points(
     `dfo_data_tools.indexes.series_coverage.reads.held_cut.served_until`). `include`
     opts into marked periods. The rule checks each date as the mint checks each row. It also
     filters every date of a projection pair. Keep a date the rule cannot read."""
-    return [
-        d
-        for d in dates
-        if served_until(
-            source=provenance_axis(facet),
-            method=facet.measurement_method,
-            newest=d,
-            include=include,
-        )
-        == d
-    ]
+    cut = facet_cut(source=provenance_axis(facet), method=facet.measurement_method, include=include)
+    return [d for d in dates if cut(d) == d]
 
 
 type ServedDates = tuple[str | None, str | None]

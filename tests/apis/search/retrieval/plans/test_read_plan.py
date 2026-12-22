@@ -2551,6 +2551,52 @@ def test_a_monthly_facet_is_cut_at_its_source_partial_month(complete):
         assert plan_series.kept_points(facet, months, include=frozenset())[-1] == "2025-05"
 
 
+def test_a_plan_read_under_a_second_source_scope_serves_what_that_scope_serves() -> None:
+    """South marks 2025 partial and North marks nothing. A read admitting both ends the ledger's
+    series in 2024 beside the plain one, and a read of the same plan admitting North alone
+    serves the ledger's 2025. The first scope's groups stand when it reads again."""
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, bound_ledger_index
+
+    def series(provenance: str, last: int) -> PlanSeries:
+        dates = tuple(str(year) for year in range(2020, last + 1))
+        facet = Facet(
+            obs_count=len(dates),
+            earliest_date=dates[0],
+            latest_date=dates[-1],
+            facet_id=provenance,
+            provenance_id=provenance,
+            dates=dates,
+            values=(1.0,) * len(dates),
+        )
+        return PlanSeries(stat_var=provenance, role_tuple=(), candidates=(facet,), group=(facet,))
+
+    ledger, plain = series(LEDGER, 2025), series(PLAIN, 2024)
+    plan = PairPlan(
+        members=(LEDGER, PLAIN),
+        years="latest",
+        series=(ledger, plain),
+        declared=NO_DECLARED_POLICIES,
+    )
+    in_2025 = replace(plan, years=TimeWindow(start_year=2025, end_year=2025))
+    dates = {"lastDataRefreshDate": ("2026-10-29",)}
+    marked = {**dates, "partialObservationDate": ("2025",)}
+
+    def read() -> tuple[tuple[PlanSeries, ...], tuple[PlanSeries, ...], str]:
+        return plan.served, in_2025.held, ledger.point_dates(None)[-1]
+
+    with (
+        bound_ledger_index(),
+        bound_catalogue(documenting({NORTH: dates, SOUTH: marked, PLAIN: dates})),
+    ):
+        first = read()
+        with scoped_reads(frozenset({NORTH, PLAIN})):
+            assert read() == ((ledger,), (ledger,), "2025")
+        assert first == ((ledger, plain), (), "2024")
+        assert plan.served is first[0]
+
+
 def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_keeps(
     search_settings,
 ) -> None:
