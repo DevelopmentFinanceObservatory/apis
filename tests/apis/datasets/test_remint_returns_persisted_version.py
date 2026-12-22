@@ -564,6 +564,9 @@ class _RaceObservingWriter:
             entries, subject_id=subject_id, content_version=content_version
         )
 
+    def refuse_blocked(self, subject_id: str) -> None:
+        self._delegate.refuse_blocked(subject_id)
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         written = self._delegate.write_version(write, trace_id=trace_id)
         self.written.append(written)

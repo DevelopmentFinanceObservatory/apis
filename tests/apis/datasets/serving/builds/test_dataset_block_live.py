@@ -2,12 +2,13 @@
 """The block a takedown puts on the dataset of each version it withdraws
 (`stores.database.dataset_blocks`), what publication does under it, and `admin lift-block`,
 against a migrated Postgres clone. Two transactions that race are ordered by events and by the
-lock waits Postgres reports."""
+lock waits Postgres reports. The v1 writes behind `/api` are here too: they obey the same block."""
 
 from __future__ import annotations
 
 import threading
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -16,9 +17,15 @@ import pytest
 from dfo_apis.datasets.serving.builds import publication, takedown
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite
 from dfo_apis.maintenance import cli, upkeep
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.v2_versions import VersionSource
+from dfo_apis.stores.dataset_records.snapshot import FrameLineage, SnapshotRevoked
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
+from tests.apis.datasets._version_record_store import TEST_BASIS, materialisation_record
 from tests.apis.datasets.serving.builds._support import (
     build_deps,
     publish_registered,
@@ -371,3 +378,254 @@ def test_the_live_refresh_builds_no_blocked_dataset(store, jobs, buckets):
     _take_down(store, buckets)
 
     assert upkeep.stale_live_datasets(store, lambda tx: [dataset]) == []
+
+
+# v1 versions, whose ids are digests of their rows alone.
+_V1, _V1_NEXT, _V1_GROUPED = ("cv_" + digit * 32 for digit in "456")
+
+
+def _v1_record(dataset: str, version: str, *, base: str | None = None) -> VersionRecord:
+    return VersionRecord(
+        subject_id=dataset,
+        subject_kind="spec",
+        content_version=version,
+        schema_version=1,
+        facts=FrameLineage(input_content_versions=[]),
+        artifacts=(),
+        base_content_version=base,
+        frame_summed=None if base is None else False,
+    )
+
+
+def _write_version(store, dataset: str, *, read_at: datetime | None = None) -> None:
+    LiveVersionRecordWriter(store=store).write_version(
+        VersionWrite(record=_v1_record(dataset, _V1_NEXT), read_at=read_at)
+    )
+
+
+def _advance_head(store, dataset: str, *, read_at: datetime | None = None) -> None:
+    run = materialisation_record(subject_id=dataset, content_version=_V1)
+    LiveHeadStore(store=store).advance_head(
+        materialisation=replace(run, read_at=read_at),
+        family=UNKNOWN_FAMILY,
+        basis=TEST_BASIS,
+        expected_materialisation_id=None,
+    )
+
+
+def _v1_written(dataset: str) -> tuple[list[str], list[str]]:
+    """The dataset's v1 versions, and the version its head names."""
+    versions = _sql(
+        "SELECT content_version FROM datasets.version_record WHERE subject_id = %s "
+        "ORDER BY content_version",
+        dataset,
+    )
+    head = _sql("SELECT content_version FROM datasets.subject_head WHERE subject_id = %s", dataset)
+    return [row[0] for row in versions], [row[0] for row in head]
+
+
+@pytest.mark.parametrize(
+    ("write", "written"),
+    [(_write_version, ([_V1, _V1_NEXT], [])), (_advance_head, ([_V1], [_V1]))],
+    ids=["write-version", "advance-head"],
+)
+def test_a_v1_write_waits_for_a_takedown_that_began_first_and_is_refused(
+    store, jobs, buckets, monkeypatch, write, written
+):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    LiveVersionRecordWriter(store=store).record_version(_v1_record(dataset, _V1))
+    set_blocks = dataset_blocks.set_blocks
+    holds_lock, go_on = threading.Event(), threading.Event()
+
+    def paused(*args, **kwargs):
+        done = set_blocks(*args, **kwargs)
+        holds_lock.set()
+        assert go_on.wait(20)
+        return done
+
+    monkeypatch.setattr(takedown.dataset_blocks, "set_blocks", paused)
+    refusals: list[SnapshotRevoked] = []
+
+    def writing():
+        try:
+            write(store, dataset)
+        except SnapshotRevoked as exc:
+            refusals.append(exc)
+
+    taking_down = threading.Thread(target=_take_down, args=(store, buckets), daemon=True)
+    writer = threading.Thread(target=writing, daemon=True)
+    taking_down.start()
+    assert holds_lock.wait(20)
+    writer.start()
+    try:
+        _await_lock_wait(writer)
+    finally:
+        go_on.set()
+    for thread in (taking_down, writer):
+        thread.join(30)
+
+    # The refusal names the version taken down and quotes the reason, as a read of it does.
+    (refused,) = refusals
+    assert (refused.id, refused.content_version, refused.reason) == (
+        dataset,
+        _BASE,
+        "licence withdrawn",
+    )
+    assert _v1_written(dataset) == ([_V1], [])
+
+    with store.transaction() as tx:
+        dataset_blocks.lift(tx, dataset, lifted_by="ops", reason="corrected")
+        (block,) = dataset_blocks.blocks_of(tx, dataset)
+    with pytest.raises(SnapshotRevoked):
+        write(store, dataset, read_at=block.lifted_at)
+    write(store, dataset, read_at=block.lifted_at + timedelta(microseconds=1))
+    assert _v1_written(dataset) == written
+
+
+def test_a_blocked_dataset_keeps_the_v1_versions_that_stand(store, jobs, buckets):
+    """A read can record a version again, or a new grouping of one that stands. Neither adds
+    figures, so the block refuses only a new version and a grouping of a revoked one."""
+    dataset = register_definition(build_deps(store))
+    writer = LiveVersionRecordWriter(store=store)
+    _publish(store, jobs, buckets, dataset, _BASE)
+    writer.record_version(_v1_record(dataset, _V1))
+    _take_down(store, buckets)
+
+    assert writer.record_version(_v1_record(dataset, _V1)) is False
+    assert writer.record_version(_v1_record(dataset, _V1_GROUPED, base=_V1)) is True
+    with pytest.raises(SnapshotRevoked):
+        writer.record_version(_v1_record(dataset, _V1_NEXT))
+    _revoke(dataset, _V1)
+    with pytest.raises(SnapshotRevoked) as refused:
+        writer.record_version(_v1_record(dataset, _V1_NEXT, base=_V1))
+
+    assert refused.value.content_version == _V1
+    assert _v1_written(dataset) == ([_V1, _V1_GROUPED], [])
+
+
+@pytest.mark.parametrize("by", ["revocation", "alias", "map"])
+def test_a_new_grouping_and_an_analysis_over_one_are_judged_by_the_same_base(store, by):
+    """Revoking a grouping alone stops neither another grouping of its base nor an analysis over
+    it. Withdrawing the base stops both, however the store knows that it is withdrawn."""
+    deps = build_deps(store)
+    dataset = register_definition(deps)
+    served = register_definition(deps, window={"kind": "latest"})
+    writer = LiveVersionRecordWriter(store=store)
+    writer.record_version(_v1_record(dataset, _V1))
+    writer.record_version(_v1_record(dataset, _V1_GROUPED, base=_V1))
+
+    def record_both(digit: str) -> list[str]:
+        """Record a new grouping and a new analysis, and name those refused."""
+        analysis = replace(
+            _v1_record("ops_" + digit * 32, "ocv_" + digit * 32),
+            facts=FrameLineage(input_content_versions=[_V1_GROUPED]),
+        )
+        refused = []
+        for record in (_v1_record(dataset, "cv_" + digit * 32, base=_V1), analysis):
+            try:
+                writer.record_version(record)
+            except SnapshotRevoked:
+                refused.append(record.content_version[:3])
+        return refused
+
+    _revoke(dataset, _V1_GROUPED)
+    assert record_both("a") == []
+    if by == "revocation":
+        _revoke(dataset, _V1)
+    elif by == "alias":
+        _sql(
+            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+            dataset,
+            served,
+        )
+        writer.record_version(_v1_record(served, _V1))
+        _revoke(served, _V1)
+    else:
+        _sql(
+            "INSERT INTO datasets.pinned_version_map "
+            "(old_dataset, old_version, dataset_id, new_version, support) "
+            "VALUES (%s, %s, %s, %s, 'single')",
+            dataset,
+            _V1,
+            served,
+            _BASE,
+        )
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'ops', 'licence')",
+            _BASE,
+        )
+    assert record_both("b") == ["cv_", "ocv"]
+
+
+def _revoke(dataset: str, version: str) -> None:
+    _sql(
+        "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, revoked_at) "
+        "VALUES (%s, %s, 'licence', now())",
+        dataset,
+        version,
+    )
+
+
+def test_a_v1_takedown_blocks_its_own_dataset_and_a_lift_by_the_v2_id_ends_it(store, lift):
+    """Two v1 datasets have the same `cv_`. The takedown of one pair and of the version that
+    groups it blocks that dataset alone, under its v1 id and the v2 id the id map gives it."""
+    dataset = register_definition(build_deps(store))
+    old_id, other = "spec_" + "7" * 32, "spec_" + "8" * 32
+    writer = LiveVersionRecordWriter(store=store)
+    for subject in (old_id, other):
+        writer.record_version(_v1_record(subject, _V1))
+    writer.record_version(_v1_record(old_id, _V1_GROUPED, base=_V1))
+    _sql(
+        "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+        "VALUES (%s, %s, 'spec_v1', 'single')",
+        old_id,
+        dataset,
+    )
+    pairs = [(old_id, _V1), (old_id, _V1_GROUPED)]
+
+    with store.transaction() as tx:
+        assert dataset_blocks.set_blocks(tx, pairs, set_by="ops") == []
+        assert dataset_blocks.would_block(tx, pairs) == [old_id]
+    for pair in [*pairs, (other, _V1)]:
+        _revoke(*pair)
+    with store.transaction() as tx:
+        dataset_blocks.set_blocks(tx, [(other, _V1)], set_by="ops")
+        dataset_blocks.lift(tx, other, lifted_by="ops", reason="corrected")
+        blocks = dataset_blocks.set_blocks(tx, pairs, set_by="ops")
+    with store.transaction() as tx:
+        assert dataset_blocks.would_block(tx, pairs) == []
+        assert dataset_blocks.blocked_datasets(tx, [old_id, other, dataset]) == {old_id, dataset}
+
+    assert [(b.dataset_id, b.version_id, b.reason_code) for b in blocks] == [
+        (*pair, "version_withdrawn") for pair in pairs
+    ]
+    for blocked in (old_id, dataset):
+        with pytest.raises(SnapshotRevoked):
+            _write_version(store, blocked)
+    _write_version(store, other)
+
+    status, line = lift(dataset, "--apply")
+
+    assert status == 0
+    assert sorted((b["dataset"], b["version"], b["next_build"]) for b in line["blocks"]) == [
+        (*pair, "not_known") for pair in pairs
+    ]
+    _write_version(store, dataset)
+
+
+def test_one_limit_covers_every_statement_of_a_takedown(store, monkeypatch):
+    """Three waits that each end inside the limit pass it together, so a takedown cannot hold
+    the v1 writes back for as long as its locks add up to."""
+    clock = [0.0]
+    monkeypatch.setattr(v2_versions, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    with store.transaction() as tx:
+        limited = v2_versions.TimeLimited(tx, timedelta(seconds=25))
+        for now, left in ((0.0, "25s"), (10.0, "15s"), (20.0, "5s")):
+            clock[0] = now
+            row = limited.fetch_one("SELECT current_setting('statement_timeout') AS timeout")
+            assert row == {"timeout": left}
+        clock[0] = 30.0
+        with pytest.raises(v2_versions.TimeLimitPassed):
+            limited.execute("SELECT 1")

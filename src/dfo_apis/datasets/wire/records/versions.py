@@ -355,10 +355,15 @@ class VersionWrite:
     its stored judgement when this call judged none. On a version already on record whose
     stored judgement names a build, only a write judged by that build or a later one stores the
     reads its build made of the frame again (`version_store._refresh_rebuilt_reads`).
+
+    `read_at` is when the serve's build began reading its sources. A takedown's block that stood
+    at that moment or after it refuses the write (`dataset_blocks.refusing_block`), and with
+    `None` only one that stands now does.
     """
 
     record: VersionRecord
     judged_built_at: datetime | None = None
+    read_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -390,8 +395,9 @@ class VersionRecordWriter(Protocol):
 
         Raises:
             SnapshotRevoked: The version is a derived frame that is revoked, or was computed at
-                any depth from a version withdrawn when the transaction reads it. Nothing is
-                written.
+                any depth from a version withdrawn when the transaction reads it. Or it is new
+                and groups or cuts a withdrawn version or, with no base version, a takedown
+                blocks its dataset. Nothing is written.
         """
         ...
 
@@ -462,9 +468,21 @@ class VersionRecordWriter(Protocol):
         """
         ...
 
+    def refuse_blocked(self, subject_id: str) -> None:
+        """Refuse a build of `subject_id` before it starts, in one read.
+
+        Raises:
+            SnapshotRevoked: A block stands on the dataset, or on one it is derived from.
+            DatasetsStoreUnavailable: The store could not be read."""
+        ...
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         """Store `write` in one transaction. It writes the record and its links, and reads back
-        the version the response serves."""
+        the version the response serves.
+
+        Raises:
+            SnapshotRevoked: A takedown blocks the dataset, or one it is derived from. Nothing
+                is written, whether or not the version is on record."""
         ...
 
     def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
@@ -521,6 +539,10 @@ class NullVersionRecordWriter:
     def write_inventory(
         self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
     ) -> None:
+        pass
+
+    def refuse_blocked(self, subject_id: str) -> None:
+        # No store has a block to read.
         pass
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
@@ -761,7 +783,8 @@ class MaterialisationRecord:
     the rate and deflator table row digests, or `None` for an unconverted run.
     `code_index_stamp` is the code index's content hash, and `dfo_data_tools.platform.generation` the graph
     service's serving revision, `None` when unknown. The store stamps `materialised_at`.
-    `materialiser_build` names the release that ran it and is never empty.
+    `materialiser_build` names the release that ran it and is never empty. `read_at` is when the
+    run began reading its sources (`VersionWrite.read_at`), which the row does not store.
     """
 
     subject_id: str
@@ -777,6 +800,7 @@ class MaterialisationRecord:
     selection: Mapping[str, object]
     conversion: Mapping[str, object] | None
     trace_id: str | None
+    read_at: datetime | None = None
 
     def __post_init__(self) -> None:
         assert self.materialiser_build, "a materialisation run names the build that ran it"
@@ -865,6 +889,10 @@ class HeadWriter(Protocol):
         is still `running` at the fence's attempt. When it is not, the call raises
         `HeadFenceLost` and writes neither. A claim that races the write either commits first,
         and the write refuses, or waits until the write commits. `None` checks nothing.
+
+        Raises:
+            SnapshotRevoked: A takedown blocks the dataset, or one it is derived from
+                (`VersionWrite.read_at`). Neither row is written.
         """
         ...
 

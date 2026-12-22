@@ -28,7 +28,7 @@ phase. The canonical frame streams into the store from every frame chunk under `
 and the statistics under `store_statistics`.
 
 A serve's store work is a fixed set of transactions, each with one `dataset_store` borrow at
-a time: the head read its caller makes, a read of the stored version only when that head names
+a time: the head read and the block read its caller makes (`current.materialise_and_record`), a read of the stored version only when that head names
 the result's `content_version`, one write transaction for the inventory rows of the canonical
 frame and statistics, one for the version record and their links, and one for the
 materialisation row and head advance. Artifacts are stored through a `deferred` view of the
@@ -48,7 +48,9 @@ under, its dependency fingerprint, selection and conversion. The head advances i
 transaction as that insert, so the head names the run that produced it and includes its
 fingerprint for `current.serve_current`'s freshness check. A worker run's operation claim
 (`ServeDeps.head_fence`) is checked under a row lock in that transaction, and a claim another
-attempt has taken raises `HeadFenceLost` with neither row written. The caller reads the head before
+attempt has taken raises `HeadFenceLost` with neither row written. The version write and this one
+each refuse with `SnapshotRevoked` while a takedown blocks the dataset
+(`version_store.refuse_blocked_build`), so a build a takedown overtakes records nothing after it. The caller reads the head before
 materialising and passes its `content_version`, or `None`, for compare-and-set, and
 `serve_definition` returns the head it wrote (`ServedDefinition`).
 
@@ -279,6 +281,7 @@ class _BuildFacts:
     statistics_artifact: ArtifactEntryModel
     inventory: tuple[InventoryEntry, ...]
     reporter_policy_key: str
+    read_at: datetime
 
 
 @dataclass(frozen=True)
@@ -300,7 +303,8 @@ class BuiltVersion(_BuildFacts):
     counted under (`reporter_counts.FramedReporters.policy_key`), which the version row stores.
     `year_members` is the frame's year coverage (`manifest.year_members`), counted from the
     observation groups the `latest` read served while the build had them, so no served table outlives
-    the build.
+    the build. `read_at` is when the build began reading its sources, which a takedown's block is
+    compared with when the version and the run are recorded (`VersionWrite.read_at`).
     """
 
     output_profile: MeasuredProfile
@@ -787,6 +791,7 @@ def build_version(
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
     is checked before either write.
     """
+    read_at = utc_now()
     materialised = materialise_definition(
         stored=stored,
         requests=requests,
@@ -845,6 +850,7 @@ def build_version(
         statistics_artifact=statistics_artifact,
         inventory=tuple(batch.entries),
         reporter_policy_key=reporters.policy_key,
+        read_at=read_at,
     )
 
 
@@ -1238,6 +1244,7 @@ def _record_version_outcome(
                     describer=described.describer,
                 ),
                 judged_built_at=None if described.judged is None else described.judged.built_at,
+                read_at=built.read_at,
             ),
             trace_id=trace_id,
         )
@@ -1325,6 +1332,7 @@ def materialisation_record(
         selection={"facets": list(trace.facets)},
         conversion={"entries": list(trace.conversion)} if trace.conversion is not None else None,
         trace_id=trace_id,
+        read_at=built.read_at,
     )
 
 

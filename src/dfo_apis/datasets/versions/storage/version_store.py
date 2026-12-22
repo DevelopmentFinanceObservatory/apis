@@ -17,7 +17,13 @@ Every version insert goes through `_insert_version`, which also writes the versi
 record (`datasets.description_record`) in the same transaction when the record includes a
 `VersionDescriber` (`_record_description`), so a failed record insert rolls the version row back.
 Store errors become `DatasetsStoreUnavailable` after the transaction exits, except a describer's
-`DescriptionDiverges`, which propagates as raised.
+`DescriptionDiverges`, which propagates as raised, and `SnapshotRevoked`.
+
+A takedown orders itself against `record_version`, `write_version` and
+`LiveHeadStore.advance_head` by the retention lock (`v2_versions.lock_retention`), which each
+takes shared as its first statement. One that commits first leaves a block on the dataset or a
+withdrawn base or input, and the write refuses with `SnapshotRevoked`. One that comes second
+finds what the write recorded.
 
 `record_version` uses `RETURNING` to report whether its insert created the
 row. Concurrent first writes have one winner, without a racy existence read. It refuses a derived
@@ -129,6 +135,8 @@ from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailabl
 from dfo_apis.datasets.wire.warnings import REPORTER_CODES, with_verdict_in_place
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
+from dfo_apis.stores.database import dataset_blocks, v2_versions
+from dfo_apis.stores.database.pinned_map import withdrawn_references
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
@@ -450,6 +458,41 @@ _INSERT_VERSION_SQL = (
     "ON CONFLICT (subject_id, content_version) DO NOTHING "
     "RETURNING subject_id"
 )
+
+
+# The protection `verify-compatible` asks an image for before a rollback to it: its `/api` writes
+# honour the block a takedown puts on a dataset.
+HONOURS = "dataset_blocks_in_api"
+
+
+def refuse_blocked_build(tx: Transaction, subject_id: str, *, read_at: datetime | None) -> None:
+    """Raise `SnapshotRevoked`, naming the version taken down, when a block refuses a build of
+    `subject_id` that began reading at `read_at`, or that has yet to begin when it is `None`
+    (`dataset_blocks.refusing_block`). A write calls it under the retention lock."""
+    block = dataset_blocks.refusing_block(tx, subject_id, read_at=read_at)
+    if block is not None:
+        raise SnapshotRevoked(
+            id=block.dataset_id,
+            content_version=block.version_id,
+            reason=dataset_blocks.takedown_reason(tx, block),
+        )
+
+
+def _refuse_withdrawn_base(tx: Transaction, record: VersionRecord, base: str) -> None:
+    """Raise `SnapshotRevoked` when `base`, the version `record` groups or cuts, is withdrawn
+    (`pinned_map.withdrawn_references`), as an analysis over the grouping is judged."""
+    if not withdrawn_references(tx, {(record.subject_id, base)}):
+        return
+    row = tx.fetch_one(
+        "SELECT reason FROM datasets.version_revocation "
+        "WHERE subject_id = %s AND content_version = %s",
+        (record.subject_id, base),
+    )
+    raise SnapshotRevoked(
+        id=record.subject_id,
+        content_version=base,
+        reason=None if row is None else cast("str | None", row["reason"]),
+    )
 
 
 def _insert_version(
@@ -925,9 +968,17 @@ class LiveVersionRecordWriter:
         created = False
         try:
             with self._store.transaction() as tx:
+                v2_versions.lock_retention(tx)
                 created = _insert_version(tx, record, trace_id=trace_id, now=recorded_at)
                 if record.content_version.startswith("ocv_"):
                     _refuse_withdrawn(tx, record)
+                # A dataset version on record adds no figures, so a read that renders or
+                # describes it again is not refused. A new grouping of a version that stands adds
+                # none either.
+                if created and record.base_content_version is not None:
+                    _refuse_withdrawn_base(tx, record, record.base_content_version)
+                elif created:
+                    refuse_blocked_build(tx, record.subject_id, read_at=None)
         except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked):
             raise
         except Exception as exc:
@@ -964,6 +1015,22 @@ class LiveVersionRecordWriter:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
+    def refuse_blocked(self, subject_id: str) -> None:
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with self._store.transaction() as tx:
+                refuse_blocked_build(tx, subject_id, read_at=None)
+        except SnapshotRevoked:
+            raise
+        except Exception as exc:
+            failure = (
+                f"reading the blocks of subject_id {subject_id!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         now = self._now()
         record = write.record
@@ -972,6 +1039,8 @@ class LiveVersionRecordWriter:
         written: WrittenVersion | None = None
         try:
             with self._store.transaction() as tx:
+                v2_versions.lock_retention(tx)
+                refuse_blocked_build(tx, record.subject_id, read_at=write.read_at)
                 created = _insert_version(
                     tx,
                     record,
@@ -980,7 +1049,7 @@ class LiveVersionRecordWriter:
                     judged_built_at=write.judged_built_at,
                 )
                 written = WrittenVersion(created=created, state=_state(tx, record))
-        except (DescriptionDiverges, ArtifactLinkMissing):
+        except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked):
             raise
         except Exception as exc:
             failure = (

@@ -280,6 +280,9 @@ class RecordingVersionWriter:
     def write_inventory(self, entries, *, subject_id: str, content_version: str) -> None:
         self.inner.write_inventory(entries, subject_id=subject_id, content_version=content_version)
 
+    def refuse_blocked(self, subject_id: str) -> None:
+        self.inner.refuse_blocked(subject_id)
+
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         self._record(write.record)
         return self.inner.write_version(write, trace_id=trace_id)

@@ -4,7 +4,11 @@ Use this when the data must stop being served, including in citations. To remove
 
 ## Check the target
 
-Correct the graph first, then take down. While the graph holds the figures, a new question can reach them through another dataset, with another period or set of places, and a reader can make one after the takedown. The block covers the datasets of the versions withdrawn and those derived from them. The run [lists the other stored versions](#check-the-other-versions) that may hold the figures, and each one that does needs a takedown of its own. A dataset with no stored version is not covered, and neither is a build through `/api`. One dataset can also have two ids: a v1 `spec_` id and the id its definition resolves to. The block covers every id that the id map or a stored alias binds to the dataset, and the alias is stored the first time a build or a read resolves the v1 definition. An old id with neither, such as one whose definition now resolves to another id, asks the same question with no link to it, so its builds publish. Take the old ids from the incident record and check each one by hand.
+Correct the graph first, then take down. While the graph holds the figures, a new question can reach them through another dataset, with another period or set of places, and a reader can make one after the takedown. The block covers the datasets of the versions withdrawn and those derived from them. The run [lists the other stored versions](#check-the-other-versions) that may hold the figures, and each one that does needs a takedown of its own. A dataset with no stored version is not covered. One dataset can also have two ids: a v1 `spec_` id and the id its definition resolves to. The block covers every id that the id map or a stored alias binds to the dataset, and the alias is stored the first time a build or a read resolves the v1 definition. An old id with neither, such as one whose definition now resolves to another id, asks the same question with no link to it, so its builds publish. Take the old ids from the incident record and check each one by hand.
+
+The block covers `/v2` and `/api` alike. A build through `/api` of a blocked dataset answers `410 snapshot_revoked`, with the `--reason` text, and a queued one fails once with that code and is not retried. The versions that stand are served and drawn as before, and so are new groupings of them. `/api` refuses the build before it reads the source, and checks again when it records the result, for a takedown that commits in between.
+
+While the takedown waits for its locks and writes, new versions wait too, on `/v2` and `/api`. The run has 25 seconds for all of it. Past that it writes nothing, names the last lock it asked for in `waited_on` and exits 1. Run it again. The time grows with the versions withdrawn, so when hundreds are derived from the version give a longer `--time-limit SECONDS`. Above 30 seconds a waiting write can fail as `service_unavailable`, which a retry settles.
 
 Record the incident, operator, environment, dataset, exact version and reason. The `--reason` text is public: `/api` quotes it to anyone who asks for a v1 id of a withdrawn version. Keep names, contracts and other internal details in the incident record. The dry run repeats this in `reason_is_public`. Confirm the replacement version independently for a correction. Run the maintenance image as a dedicated operator with `roles/storage.objectAdmin` on both dataset buckets and access to both stores. Replacing an object with a tombstone requires create and delete permissions. Use a separate job with this service account, bind the purge secret there, and confirm the execution identity before starting. Leave the scheduled job’s permissions unchanged.
 
@@ -114,7 +118,7 @@ Versions that were not withdrawn wait for the lift too when they need a build: o
 A build that began before the takedown ends with the same refusal. Versions published before and not withdrawn are served until they expire. The run's `datasets_version_taken_down` line reports the state in four fields:
 
 - `blocked_datasets` names the datasets that are blocked.
-- `open_datasets` names those with no block that stands under any of their ids, because the takedown ran with `--source-corrected` or a block was lifted.
+- `open_datasets` names those with no block that stands under any of their ids, because the takedown ran with `--source-corrected` or a block was lifted. The field does not look at inputs: a derived dataset listed here still answers 410 while a dataset it is derived from is blocked. Lift that block too, once its source is corrected.
 - `versions_without_dataset` names versions with no record of their dataset, so nothing could be blocked for them, and the line is a `WARNING`. Take the dataset from the incident record and check it by hand.
 - `block_limits` states what a block does not cover.
 
@@ -147,7 +151,7 @@ The first command writes nothing. Its `datasets_block_lift_planned` line lists e
 | `source_changed` | reads another revision of a source. This does not prove that the figures are gone, so check the graph |
 | `not_known` | cannot be predicted: a source has no release revision, the version's row is gone, the dataset is derived, or no release could be read (`release_unread`) |
 
-`still_refused_by` names a block on a dataset this one is derived from, which needs its own lift. After `--apply` the next request builds the dataset. The withdrawn versions keep answering 410. The command exits 1 when the dataset has no block.
+`still_refused_by` names a block on a dataset this one is derived from, which needs its own lift. After `--apply` the next request builds the dataset. Through `/api`, a dataset whose newest version was taken down answers 410 until its source changes or that version is a day old. After a lift made once the corrected source is served, the source has already changed, so the next request builds. The withdrawn versions keep answering 410. The command exits 1 when the dataset has no block.
 
 A version withdrawn with no block on its dataset gets one when its takedown is run again.
 

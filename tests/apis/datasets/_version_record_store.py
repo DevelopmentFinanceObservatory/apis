@@ -134,6 +134,17 @@ CREATE TABLE datasets.artifact_inventory (
     size_bytes INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE datasets.dataset_block (
+    dataset_id TEXT NOT NULL,
+    version_id TEXT NOT NULL,
+    reason_code TEXT NOT NULL,
+    set_by TEXT NOT NULL,
+    set_at TEXT NOT NULL,
+    lifted_at TEXT,
+    lifted_by TEXT,
+    lift_reason TEXT,
+    PRIMARY KEY (dataset_id, version_id)
+);
 CREATE TABLE datasets.v2_version (
     id TEXT PRIMARY KEY,
     dataset_id TEXT NOT NULL,
@@ -499,6 +510,19 @@ def _as_pg8000(exc: sqlite3.IntegrityError) -> sqlite3.IntegrityError:
     return sqlite3.IntegrityError({"C": "23514", "n": constraint})
 
 
+def own_blocks_only(sql: str, params: Sequence[object]) -> tuple[str, Sequence[object]]:
+    """`dataset_blocks.refusing_block`'s statement over the dataset's own rows, any other
+    statement as it is. SQLite has no lateral join to walk the definitions with."""
+    if not sql.lstrip().startswith("WITH RECURSIVE tree("):
+        return sql, params
+    dataset_id, read_at, _ = params
+    return (
+        "SELECT * FROM datasets.dataset_block WHERE dataset_id = %s "
+        "AND (lifted_at IS NULL OR lifted_at >= %s) ORDER BY set_at DESC LIMIT 1",
+        (dataset_id, read_at),
+    )
+
+
 class _VersionRecordFakeTransaction:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -527,7 +551,7 @@ class _VersionRecordFakeTransaction:
         for opening, answer in self._WITHDRAWAL_READS.items():
             if sql.split()[: len(opening.split())] == opening.split():
                 return answer(self, *params)
-        cursor = _run(self._conn, sql, params)
+        cursor = _run(self._conn, *own_blocks_only(sql, params))
         return [_decode_row(row) for row in cursor.fetchall()]
 
     # `ops_proofs.withdrawn_frame` reads arrays and JSON paths SQLite has no form of, so its four

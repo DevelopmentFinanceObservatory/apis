@@ -9,7 +9,11 @@ from dfo_apis.datasets.versions.storage.version_lister import (
     placeholders,
     served_ids,
 )
-from dfo_apis.datasets.versions.storage.version_store import Clock, utc_now
+from dfo_apis.datasets.versions.storage.version_store import (
+    Clock,
+    refuse_blocked_build,
+    utc_now,
+)
 from dfo_apis.datasets.wire.records.versions import (
     HeadFence,
     HeadFenceLost,
@@ -18,7 +22,9 @@ from dfo_apis.datasets.wire.records.versions import (
     SubjectHead,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_data_tools.materialise.vocabulary.trace import (
     RecordedFamily,
@@ -148,8 +154,12 @@ class LiveHeadStore:
         row = None
         try:
             with self._store.transaction() as tx:
-                # The fence is the first statement, so the operation row is locked before any
-                # write and the transaction writes nothing when the claim has moved on.
+                # The retention lock comes before every row lock, the fence's included
+                # (`v2_versions.lock_retention`). A takedown locks job rows after it.
+                v2_versions.lock_retention(tx)
+                refuse_blocked_build(tx, subject_id, read_at=materialisation.read_at)
+                # The fence comes next, so the operation row is locked before any write and the
+                # transaction writes nothing when the claim has moved on.
                 fence_lost = fence is not None and not _holds_fence(tx, fence)
                 if not fence_lost:
                     materialisation_id = _insert_materialisation(tx, materialisation, now=now)
@@ -183,6 +193,8 @@ class LiveHeadStore:
                     )
                     if row is not None:
                         row = _judged_head(tx, subject_id)
+        except SnapshotRevoked:
+            raise
         except Exception as exc:
             failure = (
                 f"advancing head subject_id {subject_id!r} content_version "

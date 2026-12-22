@@ -447,6 +447,15 @@ _SHARES = "withdrawn_versions_in_shares"
 _CARDS = "withdrawn_versions_in_components"
 _ADDRESSES = "withdrawn_inputs_at_computed_addresses"
 _INPUTS = "withdrawn_components_and_inputs_in_shares"
+_API = "dataset_blocks_in_api"
+
+
+def _block(tx: Transaction) -> None:
+    tx.execute(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES ('spec_x', %s, 'version_withdrawn', 'ops')",
+        ("cv_" + "3" * 32,),
+    )
 
 
 @pytest.mark.parametrize(
@@ -473,6 +482,7 @@ _INPUTS = "withdrawn_components_and_inputs_in_shares"
                 "share_input_revocations_present": _INPUTS,
             },
         ),
+        (_BOOKKEEPING_TABLE, _block, {"dataset_blocks_in_api_present": _API}),
         *(
             (_PRESENTATION_TABLE, partial(_component_withdrawal, cause=cause), codes)
             for cause, codes in (
@@ -495,6 +505,7 @@ _INPUTS = "withdrawn_components_and_inputs_in_shares"
         "no-takedown",
         "withdrawal",
         "revocation",
+        "block",
         "operator",
         "owner",
         "by-takedown",
@@ -502,11 +513,11 @@ _INPUTS = "withdrawn_components_and_inputs_in_shares"
         "operator-unmapped",
     ],
 )
-def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_cards(
+def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours_it(
     store, tmp_path, capsys, table, seed, codes
 ):
     """The images hold the same migrations, so only the statement tells them apart. `codes` maps
-    each code the withdrawal gives on the store of `table` to the protection it asks for."""
+    each code the seed gives on the store of `table` to the protection it asks for."""
     if seed is not None:
         with store.transaction() as tx:
             seed(tx)
@@ -530,7 +541,7 @@ def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_ca
     ran, lines = run(silent)
     if not codes:
         asked = {
-            _BOOKKEEPING_TABLE: [_INPUTS, _ADDRESSES, _CARDS, _SHARES],
+            _BOOKKEEPING_TABLE: [_API, _INPUTS, _ADDRESSES, _CARDS, _SHARES],
             _PRESENTATION_TABLE: [_INPUTS, _SHARES],
         }
         assert (ran, lines[0]["unstated"]) == (0, asked[table])
@@ -546,8 +557,8 @@ def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_ca
     }
     assert ran == REFUSED_EXIT
     assert {line.pop("refused"): line for line in lines} == rows
-    assert run(silent | {"honours": [_ADDRESSES, _CARDS, _INPUTS, _SHARES]})[0] == 0
-    for stated in (_ADDRESSES, _CARDS, _INPUTS, _SHARES):
+    assert run(silent | {"honours": [_ADDRESSES, _API, _CARDS, _INPUTS, _SHARES]})[0] == 0
+    for stated in (_ADDRESSES, _API, _CARDS, _INPUTS, _SHARES):
         left = {code for code, protection in codes.items() if protection != stated}
         ran, lines = run(silent | {"honours": [stated]})
         assert ran == (REFUSED_EXIT if left else 0)
@@ -588,11 +599,7 @@ def test_account_pins_refuse_a_v2_image_older_than_account_labelling(store):
 def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
     """An image without 1027 would build and publish a blocked dataset."""
     with store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
-            "VALUES ('spec_x', %s, 'version_withdrawn', 'ops')",
-            ("cv_" + "3" * 32,),
-        )
+        _block(tx)
         if lifted:
             tx.execute(
                 "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
@@ -603,7 +610,14 @@ def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
         connect=connect_live, other=_head_without(migrate.MIGRATIONS_DIR, *_from("1027"))
     )
 
-    expected = [] if lifted else [("dataset_blocks_present", "1027_v2_dataset_block.sql", 1)]
+    expected = (
+        []
+        if lifted
+        else [
+            ("dataset_blocks_present", "1027_v2_dataset_block.sql", 1),
+            ("dataset_blocks_in_api_present", _API, 1),
+        ]
+    )
     assert [(r.code, r.subject, r.count) for r in refusals] == expected
 
 

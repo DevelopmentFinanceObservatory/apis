@@ -121,10 +121,15 @@ def _coverage_service() -> FakeCoverageService:
     return FakeCoverageService(index)
 
 
-def _client(*, graph: FakeMintGraphReader, transport: _CountingTransport):
+def _client(
+    *,
+    graph: FakeMintGraphReader,
+    transport: _CountingTransport,
+    version_store: FakeVersionRecordDatasetStore | None = None,
+):
     """Use real head, version, and snapshot stores over one shared SQL-backed fake store."""
     store = FakeDatasetStore()
-    version_store = FakeVersionRecordDatasetStore()
+    version_store = version_store or FakeVersionRecordDatasetStore()
     head_store = LiveHeadStore(store=version_store)
     sdmx = SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(transport))
     return make_client(
@@ -186,6 +191,45 @@ def test_spec_id_mint_primes_the_head_so_the_first_get_serves_from_it():
         graph.calls["observation_facets_batch_many"]
         == (graph_calls_after_mint["observation_facets_batch_many"])
     )
+
+
+def test_a_mint_of_a_blocked_dataset_answers_the_takedown_before_it_reads_a_source():
+    graph = _graph()
+    transport = _CountingTransport()
+    version_store = FakeVersionRecordDatasetStore()
+    client = _client(graph=graph, transport=transport, version_store=version_store)
+    spec_id, sidecar = _spec_sidecar(graph=graph)
+    taken_down = "cv_" + "a" * 32
+    with version_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by, "
+            "set_at) VALUES (%s, %s, 'version_withdrawn', 'ops', '2026-01-01')",
+            (spec_id, taken_down),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_revocation "
+            "(subject_id, content_version, reason, revoked_at) "
+            "VALUES (%s, %s, 'licence', '2026-01-01')",
+            (spec_id, taken_down),
+        )
+
+    minted = client.post(
+        "/api/datasets",
+        json={
+            "schema_version": 1,
+            "input": {"kind": "spec_id", "spec_id": spec_id, "definition": sidecar},
+            "options": {"bundle": False},
+        },
+    )
+
+    assert minted.status_code == 410, minted.text
+    problem = minted.json()
+    assert (problem["code"], problem["retryable"]) == ("snapshot_revoked", False)
+    assert taken_down in problem["detail"]
+    assert transport.n == 0
+    with version_store.transaction() as tx:
+        assert tx.fetch_all("SELECT * FROM datasets.version_record") == []
+        assert tx.fetch_all("SELECT * FROM datasets.subject_head") == []
 
 
 def test_statvar_set_single_member_mint_primes_the_head_so_the_first_get_serves_from_it():

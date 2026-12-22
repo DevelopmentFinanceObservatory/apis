@@ -529,6 +529,14 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "1027_v2_dataset_block.sql",
             "SELECT count(*) FROM datasets.dataset_block WHERE lifted_at IS NULL",
         ),
+        # An image can hold the migration and still let a request to `/api` build and publish the
+        # dataset, so it states that it refuses one.
+        StateCheck(
+            "dataset_blocks_in_api_present",
+            "dataset_blocks_in_api",
+            "SELECT count(*) FROM datasets.dataset_block WHERE lifted_at IS NULL",
+            created_by="1029_v2_dataset_block.sql",
+        ),
         # A stored share holds the numbers of the cards it shows. An image without the code that
         # hides them serves them after their version is taken down. The shares are
         # in the Presentation database, so any takedown counts, whether or not a share shows it.

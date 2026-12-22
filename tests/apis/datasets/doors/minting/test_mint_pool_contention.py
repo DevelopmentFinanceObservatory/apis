@@ -43,6 +43,7 @@ from tests.apis.datasets._version_record_store import (
     _decode_row,
     _sqlite_param,
     _to_sqlite_paramstyle,
+    own_blocks_only,
 )
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
@@ -139,6 +140,7 @@ class _TrackingCursor:
         if sql.strip().upper().startswith("SELECT PG_ADVISORY_XACT_LOCK"):
             # `_sql_lock` already serialises every transaction.
             return
+        sql, params = own_blocks_only(sql, params)
         translated_params = tuple(
             p.value if isinstance(p, Tier) else _sqlite_param(p) for p in params
         )

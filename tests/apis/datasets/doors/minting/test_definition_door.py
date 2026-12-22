@@ -301,6 +301,9 @@ class _RaisingVersionRecordWriter:
     def write_inventory(self, entries, *, subject_id, content_version) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 
+    def refuse_blocked(self, subject_id: str) -> None:
+        pass
+
     def write_version(self, write, *, trace_id: str | None = None) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
 

@@ -3,7 +3,9 @@ the dataset of each version it withdraws, so no later build publishes the withdr
 under another `cv_`.
 
 A takedown writes one row per version it withdraws, in the transaction that writes the
-withdrawal (`set_blocks`), with the retention lock held exclusive. A dataset is blocked while
+withdrawal of a v2 version or the revocation of a v1 one (`set_blocks`), with the retention lock
+held exclusive. A row is keyed by the dataset and the version together, since two v1 datasets
+can have the same `cv_`, the digest of their rows alone. A dataset is blocked while
 one of its rows is not lifted. Only `lift` lifts one, and nothing deletes one, so a block
 outlives the dataset, the version and their definitions.
 
@@ -13,13 +15,14 @@ the ids that `datasets.id_map` and `datasets.spec_alias` bind to one another, in
 as one dataset. `import_blocks` is the rule for an import of an old frame, which a lifted block
 refuses too. `blocked_datasets` reads the block of many datasets at once and follows no
 input: a takedown blocks the datasets of the derived versions it withdraws in rows of their own.
+The v1 writes behind `/api` read the same rule (`version_store.refuse_blocked_build`).
 
 Every function runs inside a caller's `Transaction`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, cast
@@ -53,47 +56,82 @@ class DatasetBlock:
 _COLUMNS = "dataset_id, version_id, reason_code, set_by, set_at, lifted_at, lifted_by, lift_reason"
 
 
+# The pairs a statement is given, as two arrays of one length.
+_NAMED = "unnest(%s::text[], %s::text[]) AS n(dataset_id, version_id)"
+
+
 def _block(row: Mapping[str, object]) -> DatasetBlock:
     return DatasetBlock(**cast("dict[str, Any]", dict(row)))
 
 
+def v2_pairs(tx: Transaction, version_ids: Sequence[str]) -> list[tuple[str, str]]:
+    """The (dataset, version) pair of each v2 version of `version_ids`, from its row, else from
+    the block an earlier takedown put on its dataset, since the daily delete can remove the row.
+    A version with neither names no dataset, so it is missing from the answer."""
+    rows = tx.fetch_all(
+        "SELECT dataset_id, id AS version_id FROM datasets.v2_version WHERE id = ANY(%s) "
+        "UNION SELECT b.dataset_id, b.version_id FROM datasets.dataset_block b "
+        "JOIN datasets.withdrawal w ON w.version_id = b.version_id WHERE b.version_id = ANY(%s) "
+        "ORDER BY dataset_id, version_id",
+        (list(version_ids),) * 2,
+    )
+    return [(cast(str, row["dataset_id"]), cast(str, row["version_id"])) for row in rows]
+
+
+def _columns(versions: Iterable[tuple[str, str]]) -> tuple[list[str], list[str]]:
+    named = sorted(set(versions))
+    return [dataset_id for dataset_id, _ in named], [version_id for _, version_id in named]
+
+
 def set_blocks(
-    tx: Transaction, version_ids: Sequence[str], *, set_by: str, source_corrected: bool = False
+    tx: Transaction,
+    versions: Iterable[tuple[str, str]],
+    *,
+    set_by: str,
+    source_corrected: bool = False,
 ) -> list[DatasetBlock]:
-    """Block the dataset of each of `version_ids`, all withdrawn, and return the blocks of all
-    of them, by dataset and version. A version blocked before keeps its row, lifted or not, so a
-    repeated takedown sets no lifted block again. A version with no row, and no block from
-    before, names no dataset, so it is missing from the answer. With `source_corrected` a new
-    row is written lifted: it refuses only the builds that began before it."""
-    if not version_ids:
+    """Block the dataset of each (dataset, version) pair of `versions`, and return the blocks of
+    those pairs, by dataset and version. The caller wrote the withdrawal of each v2 version
+    (`v2_pairs`) and the revocation of each v1 one before it. A pair with neither gets no row. A
+    pair blocked before keeps its row, lifted or not, so a repeated takedown sets no lifted block
+    again. With `source_corrected` a new row is written lifted: it refuses only the builds that
+    began before it."""
+    datasets, version_ids = _columns(versions)
+    if not datasets:
         return []
-    named = sorted(set(version_ids))
     lifted_by, lift_reason = (set_by, SOURCE_CORRECTED) if source_corrected else (None, None)
     tx.execute(
         "INSERT INTO datasets.dataset_block "
         "(dataset_id, version_id, reason_code, set_by, lifted_at, lifted_by, lift_reason) "
-        "SELECT v.dataset_id, v.id, CASE WHEN w.replaced_by IS NULL THEN 'version_withdrawn' "
-        "ELSE 'version_replaced' END, %s, CASE WHEN %s::boolean THEN now() END, %s, %s "
-        "FROM datasets.v2_version v JOIN datasets.withdrawal w ON w.version_id = v.id "
-        "WHERE v.id = ANY(%s) ORDER BY v.dataset_id, v.id "
+        "SELECT n.dataset_id, n.version_id, CASE WHEN w.replaced_by IS NULL "
+        "THEN 'version_withdrawn' ELSE 'version_replaced' END, "
+        "%s, CASE WHEN %s::boolean THEN now() END, %s, %s "
+        f"FROM {_NAMED} "
+        "LEFT JOIN datasets.v2_version v ON v.id = n.version_id AND v.dataset_id = n.dataset_id "
+        "LEFT JOIN datasets.withdrawal w ON w.version_id = v.id "
+        "LEFT JOIN datasets.version_revocation r "
+        "ON r.subject_id = n.dataset_id AND r.content_version = n.version_id "
+        "WHERE w.version_id IS NOT NULL OR r.subject_id IS NOT NULL "
+        "ORDER BY n.dataset_id, n.version_id "
         "ON CONFLICT (dataset_id, version_id) DO NOTHING",
-        (set_by, source_corrected, lifted_by, lift_reason, named),
+        (set_by, source_corrected, lifted_by, lift_reason, datasets, version_ids),
     )
     rows = tx.fetch_all(
-        f"SELECT {_COLUMNS} FROM datasets.dataset_block WHERE version_id = ANY(%s) "
-        "ORDER BY dataset_id, version_id",
-        (named,),
+        f"SELECT {_COLUMNS} FROM datasets.dataset_block JOIN {_NAMED} "
+        "USING (dataset_id, version_id) ORDER BY dataset_id, version_id",
+        (datasets, version_ids),
     )
     return [_block(row) for row in rows]
 
 
-def would_block(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
-    """The datasets `set_blocks` would write a row for if `version_ids` were withdrawn now."""
+def would_block(tx: Transaction, versions: Iterable[tuple[str, str]]) -> list[str]:
+    """The datasets `set_blocks` would write a row for if the (dataset, version) pairs of
+    `versions` were taken down now."""
     rows = tx.fetch_all(
-        "SELECT DISTINCT v.dataset_id FROM datasets.v2_version v WHERE v.id = ANY(%s) "
-        "AND NOT EXISTS (SELECT 1 FROM datasets.dataset_block b "
-        "WHERE b.dataset_id = v.dataset_id AND b.version_id = v.id) ORDER BY v.dataset_id",
-        (list(version_ids),),
+        f"SELECT DISTINCT n.dataset_id FROM {_NAMED} "
+        "WHERE NOT EXISTS (SELECT 1 FROM datasets.dataset_block b "
+        "WHERE b.dataset_id = n.dataset_id AND b.version_id = n.version_id) ORDER BY n.dataset_id",
+        _columns(versions),
     )
     return [cast(str, row["dataset_id"]) for row in rows]
 
@@ -166,6 +204,17 @@ def refusing_block(
     return None if row is None else _block(row)
 
 
+def takedown_reason(tx: Transaction, block: DatasetBlock) -> str | None:
+    """The reason given for the takedown that set `block`, which `/api` quotes."""
+    row = tx.fetch_one(
+        "SELECT reason FROM datasets.withdrawal WHERE version_id = %s "
+        "UNION ALL SELECT reason FROM datasets.version_revocation "
+        "WHERE subject_id = %s AND content_version = %s LIMIT 1",
+        (block.version_id, block.dataset_id, block.version_id),
+    )
+    return None if row is None else cast("str | None", row["reason"])
+
+
 def import_blocks(tx: Transaction, dataset_id: str) -> list[DatasetBlock]:
     """Every block that refuses an import of an old frame into `dataset_id`: each one of the
     dataset and of those it is derived from, those that stand first, then the lifted ones, the
@@ -198,8 +247,9 @@ def blocks_of(tx: Transaction, dataset_id: str) -> list[DatasetBlock]:
 def lift(
     tx: Transaction, dataset_id: str, *, lifted_by: str, reason: str
 ) -> tuple[list[DatasetBlock], list[DatasetBlock]]:
-    """Lift every block of the dataset, and every block a derived dataset got from the takedown
-    of one of its versions (`Withdrawal.inherited_from`). Return the dataset's own lifted blocks
+    """Lift every block of the dataset under both its ids, those of v1 versions that group or cut
+    another included, since they have the dataset's id, and every block a derived dataset got from
+    the takedown of one of its versions (`Withdrawal.inherited_from`). Return the dataset's own lifted blocks
     and the derived ones, each oldest first."""
     returning = (
         f"UPDATE datasets.dataset_block SET lifted_at = clock_timestamp(), lifted_by = %s, "
@@ -235,5 +285,7 @@ __all__ = [
     "lift",
     "refusing_block",
     "set_blocks",
+    "takedown_reason",
+    "v2_pairs",
     "would_block",
 ]

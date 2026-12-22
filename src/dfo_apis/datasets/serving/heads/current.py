@@ -631,7 +631,12 @@ def materialise_and_record(
     The materialisation reads under `deps.variable_breadth` with `refuse_unread`, since the
     version stores its election: a single-place tie the breadth would decide refuses
     `VariableBreadthUnreadError` when the breadth cannot be read, so every trigger of one
-    definition elects one facet."""
+    definition elects one facet.
+
+    A dataset a takedown blocks refuses with `SnapshotRevoked` before a job is queued or a
+    source is read (`VersionRecordWriter.refuse_blocked`). The writes check the block again, for
+    a takedown that commits during the build."""
+    deps.version_writer.refuse_blocked(stored.spec_id)
     try:
         ceiling = _admitted_ceiling(
             stored,

@@ -492,6 +492,14 @@ def test_run_operation_takes_one_coverage_snapshot_and_forwards_its_stamp_and_in
     ("failure", "code"),
     [
         pytest.param(lambda: SpecNotFound(id=_SUBJECT_ID), "spec_not_found", id="spec-not-found"),
+        # A takedown's block refuses the version or the head the run writes.
+        pytest.param(
+            lambda: SnapshotRevoked(
+                id=_SUBJECT_ID, content_version="cv_" + "a" * 32, reason="licence"
+            ),
+            "snapshot_revoked",
+            id="dataset-blocked",
+        ),
         # A single-place tie whose whole-variable breadth failed to build for a defect: a
         # retry would fail alike.
         pytest.param(
