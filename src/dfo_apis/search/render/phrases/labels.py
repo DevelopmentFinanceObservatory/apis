@@ -288,9 +288,9 @@ def group_members_text(dcid: str | None) -> str:
     return "its members"
 
 
-def group_text(count: int, group: EntityGroup) -> str:
+def group_text(count: int | None, group: EntityGroup) -> str:
     """Name a group of ``count`` entities: "the {n} {label} members" ("the 27 European
-    Union members").
+    Union members"). A ``count`` of None leaves the number out ("the European Union members").
 
     A group whose node is a region (`EntityGroup.ref`, `_is_region`) reads as the countries
     the membership policy applies for it: "the 54 countries in Africa".
@@ -304,8 +304,9 @@ def group_text(count: int, group: EntityGroup) -> str:
     """
     if group.whole_of:
         return group.label
+    size = "" if count is None else f"{count} "
     if _is_region(group.ref):
-        return f"the {count} countries in {group.label}"
+        return f"the {size}countries in {group.label}"
     last_word = group.label.rsplit(" ", 1)[-1].lower()
     noun = "" if last_word in _MEMBER_NOUNS else " members"
-    return f"the {count} {group.label}{noun}"
+    return f"the {size}{group.label}{noun}"

@@ -396,7 +396,8 @@ class NoData(StrictModel):
             "count). Counts the SAME variable as flagged_match whenever flagged_match is "
             "present. On gate=only_alternate_has_data, where flagged_match is absent, "
             "elected_count still counts the variable the request elected, distinct from "
-            "alternate_match's different variable."
+            "alternate_match's different variable. 0 on a part shown without its figures, "
+            "which states that a reading was elected and not how many StatVars it has."
         ),
     )
     entity_terms: list[str] = Field(

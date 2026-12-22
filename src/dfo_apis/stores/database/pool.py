@@ -35,7 +35,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 
 from dfo_apis.stores.database.bounds import CONNECT_TIMEOUT_SECONDS
-from dfo_apis.stores.database.connection import default_is_broken
+from dfo_apis.stores.database.connection import bound_socket_io, default_is_broken
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_data_tools.platform.telemetry.timings import phase
@@ -46,13 +46,14 @@ class ConnectionPool:
 
     `is_broken` decides whether an exception discards a borrowed connection.
     It defaults to `connection.default_is_broken`. `connect_timeout` is the bound `connect`
-    dials and reads under (`ConnectionSettings.connect_timeout`).
+    dials and reads under (`ConnectionSettings.connect_timeout`). `connect` takes a shorter
+    `timeout` where a borrow is given a `deadline`.
     """
 
     def __init__(
         self,
         *,
-        connect: Callable[[], DBAPIConnection],
+        connect: Callable[..., DBAPIConnection],
         size: int,
         is_broken: Callable[[BaseException], bool] = default_is_broken,
         max_idle_seconds: float = 300.0,
@@ -71,8 +72,11 @@ class ConnectionPool:
         self._semaphore = threading.Semaphore(size)
 
     @contextmanager
-    def borrow(self, *, timeout: float | None = 30.0) -> Generator[DBAPIConnection, None, None]:
-        """`timeout` bounds slot wait. Dialling and query I/O use the connection timeout."""
+    def borrow(
+        self, *, timeout: float | None = 30.0, deadline: float | None = None
+    ) -> Generator[DBAPIConnection, None, None]:
+        """`timeout` bounds slot wait. Dialling and query I/O use the connection timeout, or what
+        `deadline`, a `time.monotonic` instant, leaves of it when it starts."""
         with phase("db_pool_wait"):
             acquired = self._semaphore.acquire(timeout=timeout)
         if not acquired:
@@ -81,13 +85,15 @@ class ConnectionPool:
             )
         try:
             # Release the slot if connection creation fails.
-            conn = self._take_or_create()
+            conn = self._take_or_create(deadline)
         except BaseException:
             self._semaphore.release()
             raise
 
         broken = False
         try:
+            if deadline is not None:
+                bound_socket_io(conn, timeout=self._left(deadline))
             yield conn
         except BaseException as exc:
             try:
@@ -97,6 +103,11 @@ class ConnectionPool:
                 broken = True
             raise
         finally:
+            if deadline is not None and not broken:
+                try:
+                    bound_socket_io(conn, timeout=self.connect_timeout)
+                except Exception:
+                    broken = True
             if broken:
                 self._close_quietly(conn)
             else:
@@ -112,26 +123,38 @@ class ConnectionPool:
                 break
             self._close_quietly(conn)
 
-    def _take_or_create(self) -> DBAPIConnection:
+    def _left(self, deadline: float) -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise PoolTimeoutError("the deadline passed before the connection was ready")
+        return min(left, self.connect_timeout)
+
+    def _take_or_create(self, deadline: float | None) -> DBAPIConnection:
         while True:
+            if deadline is not None:
+                # Checked with no connection in hand, so a slow ping costs its own alone.
+                self._left(deadline)
             try:
                 conn, returned_at = self._idle.get_nowait()
             except queue.Empty:
                 with phase("db_connect"):
-                    return self._connect()
+                    if deadline is None:
+                        return self._connect()
+                    return self._connect(timeout=self._left(deadline))
             idle_for = time.monotonic() - returned_at
             if idle_for > self._max_idle_seconds:
                 self._close_quietly(conn)
                 continue
-            if idle_for > self._validate_after_idle_seconds and not self._ping(conn):
+            if idle_for > self._validate_after_idle_seconds and not self._ping(conn, deadline):
                 self._close_quietly(conn)
                 continue
             return conn
 
-    @staticmethod
-    def _ping(conn: DBAPIConnection) -> bool:
+    def _ping(self, conn: DBAPIConnection, deadline: float | None) -> bool:
         with phase("db_ping"):
             try:
+                if deadline is not None:
+                    bound_socket_io(conn, timeout=self._left(deadline))
                 cursor = conn.cursor()
                 try:
                     cursor.execute("SELECT 1")

@@ -198,7 +198,7 @@ def test_round_trip_restores_a_resolution_as_a_resolution():
     )
 
     assert restored.kind == "resolution"
-    assert json.loads(entry)["kind"] == "resolution"
+    assert json.loads(entry.split(b"\n")[0])["kind"] == "resolution"
 
 
 def test_to_entry_reported_size_is_the_real_retained_length():
@@ -212,11 +212,11 @@ def test_to_entry_reported_size_is_the_real_retained_length():
     assert size == len(entry)
 
 
-def test_to_entry_output_round_trips_through_json_loads():
+def test_an_entrys_first_line_is_the_response():
     base = _base_response()
     entry, _ = to_entry(base)
 
-    assert json.loads(entry) == base.model_dump(mode="json")
+    assert json.loads(entry.split(b"\n")[0]) == base.model_dump(mode="json")
 
 
 # ---------------------------------------------------------------------------

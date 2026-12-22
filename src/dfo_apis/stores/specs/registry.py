@@ -27,6 +27,7 @@ from typing import Protocol, cast
 
 from dfo_spec_kit import identity
 
+from dfo_apis.stores.database.connection import store_is_unavailable
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
@@ -390,6 +391,7 @@ class LiveSpecRegistry:
         # Pool timeouts map to retryable unavailability.
         # Other failures map to store errors.
         failure: str | None = None
+        transient = False
         unavailable = False
         registration: _Registration | None = None
         try:
@@ -404,11 +406,12 @@ class LiveSpecRegistry:
             unavailable = True
         except Exception as exc:
             failure = f"registering spec_id {recomputed.spec_id!r} failed: {safe_diagnostics(exc)}"
+            transient = store_is_unavailable(exc)
 
         if failure is not None:
             if unavailable:
                 raise SpecRegistryUnavailable(failure)
-            raise SpecRegistryStoreError(failure)
+            raise SpecRegistryStoreError(failure, transient=transient)
 
         assert registration is not None, "registration transaction returned no outcome"
         self._refuse_unregistered(recomputed, registration, trace_id=trace_id)
@@ -429,6 +432,7 @@ class LiveSpecRegistry:
         version = _registry_version(json.loads(served.identity_bytes))
         document = served.identity
         failure: str | None = None
+        transient = False
         unavailable = False
         quarantined_ids: set[str] = set()
         stored: StoredDefinition | None = None
@@ -471,11 +475,12 @@ class LiveSpecRegistry:
             unavailable = True
         except Exception as exc:
             failure = f"registering spec_id {served.spec_id!r} failed: {safe_diagnostics(exc)}"
+            transient = store_is_unavailable(exc)
 
         if failure is not None:
             if unavailable:
                 raise SpecRegistryUnavailable(failure)
-            raise SpecRegistryStoreError(failure)
+            raise SpecRegistryStoreError(failure, transient=transient)
 
         if quarantined_ids:
             raise IdentityQuarantined(subject_id=sorted(quarantined_ids)[0], id_kind="spec")
@@ -536,6 +541,7 @@ class LiveSpecRegistry:
 
         # Raise safe diagnostics after the except block to keep driver messages out of context.
         failure: str | None = None
+        transient = False
         try:
             with self._store.transaction() as tx:
                 tx.execute(
@@ -546,6 +552,7 @@ class LiveSpecRegistry:
                 )
         except Exception as exc:
             failure = f"quarantining {id_kind} id {subject_id!r} failed: {safe_diagnostics(exc)}"
+            transient = store_is_unavailable(exc)
 
         if failure is not None:
             logger.error(
@@ -554,4 +561,4 @@ class LiveSpecRegistry:
                 id_kind,
                 subject_id,
             )
-            raise SpecRegistryStoreError(failure)
+            raise SpecRegistryStoreError(failure, transient=transient)

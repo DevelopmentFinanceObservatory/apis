@@ -116,6 +116,7 @@ EMPTY_PREVIEW_REASONS: Final[frozenset[ObservationsOmissionReason]] = frozenset(
         "observations_windowed_scope_unsupported",
         "observations_converted_scope_unsupported",
         "observations_preview_too_large",
+        "observations_withdrawn",
     }
 )
 """Omission reasons that say the answer's selection has no preview to show,

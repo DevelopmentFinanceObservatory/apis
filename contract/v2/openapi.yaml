@@ -96,6 +96,7 @@ x-warning-codes:
   members_absent_from_graph: { severity: warn }
   membership_unverified: { severity: warn }
   observations_no_matching_source: { severity: warn }
+  observations_withdrawn: { severity: warn }
   origin_catalogue_stale: { severity: warn }
   place_scope_defaulted: { severity: warn }
   query_qualifier_dropped: { severity: degraded, optional-params: [exclusion, organisations, roles, evidence] }
@@ -113,6 +114,7 @@ x-warning-codes:
   variable_text_entity_like: { severity: warn }
   variables_clamped: { severity: warn }
   whole_total_available: { severity: info, optional-params: [total, total_label, whole_of] }
+  withdrawal_check_failed: { severity: warn }
   withheld_by_registry: { severity: warn }
 x-assumption-codes:
   description: Assumption codes of a part or candidate. An assumption has the edit that clears it when an edit can. A code listed with a value shape has its value in that shape, and Assumption requires it.
@@ -2802,6 +2804,8 @@ components:
         status:
           type: string
           const: definite
+          description: The part names one dataset. A warning may withhold its data (observations_withdrawn
+            or withdrawal_check_failed), and the part then states no figure.
     PartCandidates:
       type: object
       required:
