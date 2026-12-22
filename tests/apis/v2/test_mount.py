@@ -286,6 +286,18 @@ def test_the_search_group_fails_startup_before_the_search_lifespan_set_its_cell(
         pass
 
 
+def test_startup_loads_the_identity_rules_before_the_first_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first reader of a new instance would otherwise wait for the load. The test session
+    loads the rules too, so only the call shows it."""
+    loads: list[int] = []
+    monkeypatch.setattr(v2_mount.identity_runtime, "mint_version", lambda: 2)
+    monkeypatch.setattr(v2_mount.identity_runtime, "runtime_rules", lambda: loads.append(1))
+    with TestClient(build_v2_app([RouteGroup.SERVICE])):
+        assert loads == [1]
+
+
 def test_a_search_request_on_an_unset_cell_answers_service_unavailable() -> None:
     async def bind() -> None:
         async with bound_search_deps(SearchDepsCell()):
@@ -345,7 +357,12 @@ def test_every_other_internal_path_reaches_what_it_reaches_today() -> None:
     client = _stand_in([RouteGroup.SERVICE, RouteGroup.GRAPH])
     assert client.post("/internal/datasets/operations/op_1/run").json() == {"by": "outer"}
     assert client.get("/internal/components/sample").json() == {"by": "v2"}
-    for path in ("/internal/components/other", "/internal/presentationx", "/internal/graph"):
+    for path in (
+        "/internal/components/other",
+        "/internal/presentationx",
+        "/internal/graph",
+        "/internal/refresh",
+    ):
         assert client.get(path).json() == {"by": "outer"}, path
 
 

@@ -52,8 +52,8 @@ axis and currency. A token issued for another answers `400 request_invalid` with
 that moved answers `308`. A page is in the `short` cache class with an `ETag` and `partial`
 false. A page is `partial`, and `no-store`, when a read behind the part or behind an entity
 role's options was cut, which marks every page of the listing. It is also `partial` and
-`no-store` when the graph did not answer an edit check of the page, whose items then have no
-edit (`edit_checks.CheckScope`).
+`no-store` when the graph did not answer an edit check of the page. An item that
+needs the missing answer then has no edit (`edit_checks.CheckScope.unanswered`).
 
 A role's options are listed whole, their coverage, membership and order fixed by the reads
 behind the listing (`RoleListing`). Only the page's items are checked and given their edits
@@ -251,12 +251,12 @@ def _decorated(
 ) -> tuple[list[dict[str, Any]], dict[str, Any], bool]:
     """The items of the options `shown`, a page of `listing`, the page's `clear` member, and
     whether the graph left an edit check of the page unanswered, every edit checked by
-    `checks` in one scope serving `subject`. An item checked after an unanswered check
-    has no edit (`edit_checks.checking`)."""
+    `checks` in one scope serving `subject`. An item whose check the graph
+    left unanswered has no edit (`edit_checks.checking`)."""
     with edit_checks.checking(checks, subject=subject) as scope:
         items = listing.decorate(shown)
         clear = listing.clear()
-    return items, clear, scope.failure is not None
+    return items, clear, scope.unanswered
 
 
 async def _role_listing(
@@ -418,7 +418,10 @@ async def entity_listing(
         if base is not None:
             # One `typeOf` read for the page, covering its options and every member the role binds.
             bound = base.get("roles", {}).get(role, [])
-            _prime([*(o.value.ref.ref for o in shown if o.value.ref is not None), *bound])
+            edit_checks.prime(
+                [*(o.value.ref.ref for o in shown if o.value.ref is not None), *bound],
+                aliases=runtime.runtime_rules().aliases,
+            )
         return [
             _item(o, with_counts=False)
             | (_entity_edit(described.dataset_id, base, role, o) if o.coverage is not None else {})
@@ -433,18 +436,6 @@ async def entity_listing(
         decorate=decorate,
         clear=clear,
     )
-
-
-def _prime(dcids: list[str]) -> None:
-    """Read the `typeOf` of `dcids` in one batch through the open `edit_checks.checking`
-    scope. A read the graph does not answer marks the scope failed, so the edits checked
-    after it are not offered and the page is partial."""
-    checks = edit_checks.current()
-    if checks is None:
-        return
-    # The scope records the failure, and the edits it leaves unchecked are not offered.
-    with contextlib.suppress(ProblemError):
-        checks.prime(dcids, aliases=runtime.runtime_rules().aliases)
 
 
 def _lists_roles(exc: EngineInputError) -> bool:

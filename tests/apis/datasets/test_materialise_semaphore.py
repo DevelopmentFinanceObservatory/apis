@@ -29,6 +29,7 @@ from dfo_apis.datasets.admission.admission import (
     STALE_CHECK_SECONDS,
     RebuildFlights,
     bounded_materialise_slot,
+    limiting_materialise_waits,
 )
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, Reservation
 from dfo_apis.datasets.doors import deps as deps_module
@@ -658,6 +659,55 @@ def test_bounded_materialise_slot_caps_the_wait_at_the_nearer_deadline() -> None
         held.release()
 
 
+@pytest.mark.parametrize(("seconds", "until"), [(0.1, 60.0), (60.0, 0.1)], ids=["bound", "until"])
+def test_a_limited_wait_ends_at_the_nearer_of_its_bound_and_its_end(
+    seconds: float, until: float
+) -> None:
+    ledger = _ledger(1)
+    held = _hold(ledger)
+    assert held is not None
+    started = time.monotonic()
+    try:
+        with (
+            pytest.raises(MintBackpressure) as refused,
+            limiting_materialise_waits(seconds, until=started + until),
+            bounded_materialise_slot(
+                ledger, charge=pricing.build(ledger.build_charge), wait_seconds=30
+            ),
+        ):
+            pass
+    finally:
+        held.release()
+    assert time.monotonic() - started < 10
+    assert refused.value.for_swap is False
+
+
+def test_a_refusal_keeps_a_swap_as_its_cause_after_the_swap_has_failed() -> None:
+    ledger = _ledger(1)
+    holding, end = threading.Event(), threading.Event()
+
+    def swap() -> None:
+        with ledger.exclusive():
+            holding.set()
+            end.wait(30)
+
+    swapper = threading.Thread(target=swap)
+    swapper.start()
+    try:
+        assert holding.wait(30)
+        with (
+            pytest.raises(MintBackpressure) as refused,
+            bounded_materialise_slot(
+                ledger, charge=pricing.build(ledger.build_charge), wait_seconds=0.05
+            ),
+        ):
+            pass
+    finally:
+        end.set()
+        swapper.join()
+    assert (ledger.swapping(), refused.value.for_swap) == (False, True)
+
+
 def test_bounded_materialise_slot_with_no_deadline_waits_the_full_setting() -> None:
     """`deadline=None` (the default) leaves `wait_seconds` as the only
     bound, matching this function's pre-deadline behaviour.
@@ -1206,8 +1256,7 @@ def _swapping_release(
 
     def swap() -> None:
         clock[0] += 60
-        service.snapshot()
-        service.close()
+        service.refresh(timeout=30)
         assert service.snapshot().release_id == second.release_id
 
     return service, swap

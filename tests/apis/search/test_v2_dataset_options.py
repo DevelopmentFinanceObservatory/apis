@@ -44,7 +44,7 @@ from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.options import currency_items
 from dfo_apis.v2.search import bound_search_deps
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, GraphReadError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_documents
@@ -703,10 +703,16 @@ def test_a_page_whose_edit_check_the_graph_did_not_answer_is_partial(rig, monkey
     assert "ETag" not in response.headers
 
 
-def test_an_entity_page_whose_type_read_the_graph_did_not_answer_is_partial(rig, monkeypatch):
-    """An entity page whose one `typeOf` read the graph does not answer answers 200 as a
-    partial page, and an entity whose edit check needs that read, one no code index party or
-    membership group names, is listed with no edit, `add` or `remove`."""
+@pytest.mark.parametrize(
+    "omitted", [pytest.param(False, id="read-down"), pytest.param(True, id="one-node-omitted")]
+)
+def test_an_entity_page_whose_type_read_the_graph_did_not_answer_is_partial(
+    rig, monkeypatch, omitted: bool
+):
+    """An entity page whose `typeOf` read the graph does not answer, for every node or for one
+    it omits, answers 200 as a partial page no cache keeps. An entity whose edit check needs
+    that node, one no code index party or membership group names, is listed with no edit,
+    `add` or `remove`, and the others keep theirs when the graph omits it alone."""
     listed = options_module.role_options
     arcs = rig.graph.node_arcs_many
 
@@ -722,8 +728,10 @@ def test_an_entity_page_whose_type_read_the_graph_did_not_answer_is_partial(rig,
         )
 
     def down(dcids, *, properties, deadline=None):
-        if list(properties) == ["typeOf"]:
+        if list(properties) == ["typeOf"] and not omitted:
             raise GraphReadError("down")
+        if list(properties) == ["typeOf"] and _NOWHERE in dcids:
+            raise GraphReadError("omitted") from GraphOmittedDcidsError("again", dcids=[_NOWHERE])
         return arcs(dcids, properties=properties, deadline=deadline)
 
     monkeypatch.setattr(options_module, "role_options", nowhere)
@@ -732,8 +740,13 @@ def test_an_entity_page_whose_type_read_the_graph_did_not_answer_is_partial(rig,
         response = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
     (unknown,) = [item for item in _page(response) if item["id"] == _NOWHERE]
     assert not {"edit", "add", "remove"} & unknown.keys()
+    if omitted:
+        others = [item for item in _page(response) if item["id"] != _NOWHERE]
+        assert others
+        assert all({"edit", "add", "remove"} & item.keys() for item in others)
     assert response.json()["partial"] is True
     assert response.headers["Cache-Control"] == "no-store"
+    assert "ETag" not in response.headers
 
 
 def test_a_page_checks_the_edits_of_its_own_items_only(rig, monkeypatch):

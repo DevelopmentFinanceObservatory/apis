@@ -43,6 +43,7 @@ from dfo_apis.presentation.shares import door as shares_door
 from dfo_apis.presentation.shares.door import MAX_SHARE_PAYLOAD_BYTES, build_shares_door
 from dfo_apis.presentation.store.ids import mint_share_id
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareRecord
+from dfo_apis.presentation.store.store_errors import PresentationStoreUnavailable
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.core.write_token import (
@@ -668,6 +669,28 @@ def test_a_create_stores_its_kind_and_payload_and_reads_them_back(
 
 
 _GONE = "cv_" + "d" * 32
+_KEPT = "cv_" + "e" * 32
+
+
+def _checked_by(door: _Door, monkeypatch: pytest.MonkeyPatch, store: str) -> Any:
+    """Withdraw `_GONE`, and give the door a dataset store to read that from: none, one that
+    `fails` or one that `reads`."""
+
+    def withdrawn(tx, references):
+        if store == "fails":
+            raise ConnectionError("the datasets database is down")
+        return references & {_GONE}
+
+    monkeypatch.setattr(shares_door, "withdrawn_references", withdrawn)
+    state, slot = door.client.app.state, shares_door.SHARES_DEPS_SLOT.name
+    dataset_store = None if store == "none" else _CountingDatasetStore()
+    setattr(state, slot, replace(getattr(state, slot), dataset_store=dataset_store))
+    return dataset_store
+
+
+def _post_payload(door: _Door, payload: object, *, kind: str = "conversation", **members: object):
+    body = {"cards": [], "latest": kind == "search", "kind": kind, "payload": payload}
+    return door.client.post("/api/presentation/shares", json=body | members, headers=_HEADERS)
 
 
 @pytest.mark.parametrize(
@@ -690,20 +713,10 @@ def test_a_read_of_a_payload_naming_a_withdrawn_version_is_served_only_once_chec
     store: str,
     status: int,
 ):
-    def withdrawn(tx, references):
-        if store == "fails":
-            raise ConnectionError("the datasets database is down")
-        return references & {_GONE}
-
-    monkeypatch.setattr(shares_door, "withdrawn_references", withdrawn)
-    share_id = door.client.post(
-        "/api/presentation/shares",
-        json={"cards": [], "latest": kind == "search", "kind": kind, "payload": payload},
-        headers=_HEADERS,
-    ).json()["id"]
-    state, slot = door.client.app.state, shares_door.SHARES_DEPS_SLOT.name
-    dataset_store = None if store == "none" else _CountingDatasetStore()
-    setattr(state, slot, replace(getattr(state, slot), dataset_store=dataset_store))
+    with pytest.MonkeyPatch.context() as before:
+        before.setattr(shares_door, "_require_unwithdrawn", lambda *_, **__: None)
+        share_id = _post_payload(door, payload, kind=kind).json()["id"]
+    dataset_store = _checked_by(door, monkeypatch, store)
 
     resp = door.read(share_id)
 
@@ -719,6 +732,134 @@ def test_a_read_of_a_payload_naming_a_withdrawn_version_is_served_only_once_chec
         assert resp.json()["payload"] == payload
     else:
         assert _GONE not in resp.text
+
+
+def _stored_card(card_id: object, version: str = _KEPT, **members: object) -> dict[str, object]:
+    frame = {"spec_id": "spec_" + "a" * 32, "content_version": version}
+    return {"id": card_id, "kind": "chart", "frame": frame, "rows": [1]} | members
+
+
+_SAID = [{"role": "bot", "text": "Aid rose."}]
+_CLEAN = _stored_card("clean", ref={"component_id": "cmp_clean", "revision": 1})
+_REPLACED = _CLEAN | {"replaced": ["cmp_drew"]}
+
+
+@pytest.mark.parametrize(
+    ("payload", "issues"),
+    [
+        (
+            {"widgets": [_CLEAN, _stored_card("w1", _GONE), _stored_card(7, _GONE)]},
+            [{"pointer": "/payload/widgets/1", "member": "w1"}, {"pointer": "/payload/widgets/2"}],
+        ),
+        (
+            {
+                "widgets": [
+                    _stored_card("w1", frame=None, ref={"component_id": "cmp_drew", "revision": 1}),
+                    _stored_card("w2", frame=None, ref={"component_id": "cmp_drew", "revision": 2}),
+                ]
+            },
+            [{"pointer": "/payload/widgets/1", "member": "w2"}],
+        ),
+        ({"widgets": [_REPLACED], "messages": _SAID}, [{"pointer": "/payload"}]),
+        (
+            {
+                "widgets": [_CLEAN],
+                "messages": _SAID,
+                "activity": [{"tools": [{"widgetId": "cmp_drew"}]}],
+            },
+            [{"pointer": "/payload"}],
+        ),
+        ({"widgets": [_CLEAN], "drafts": [{"version": _GONE}]}, [{"pointer": "/payload"}]),
+        (
+            {"widgets": [_stored_card("w1", _GONE)], "drafts": [{"version": _GONE}]},
+            [{"pointer": "/payload/widgets/0", "member": "w1"}, {"pointer": "/payload"}],
+        ),
+        # Without the assistant's words, nothing the page once showed is left in it.
+        ({"widgets": [_REPLACED]}, None),
+        ({"widgets": [_CLEAN], "messages": _SAID}, None),
+    ],
+    ids=[
+        "frame",
+        "component-revision",
+        "replaced",
+        "made-by-a-step",
+        "loose",
+        "card-and-loose",
+        "replaced-without-words",
+        "clean",
+    ],
+)
+def test_a_create_refuses_a_payload_showing_withdrawn_data_and_points_at_it(
+    door: _Door, monkeypatch: pytest.MonkeyPatch, payload: object, issues: list[dict] | None
+):
+    """The second revision of `cmp_drew` drew `_GONE`."""
+
+    def drawn(self, cards):
+        return {card: {_GONE} for card in cards if card in {("cmp_drew", 2), ("cmp_drew", None)}}
+
+    monkeypatch.setattr(LiveShareStore, "card_versions", drawn)
+    _checked_by(door, monkeypatch, "reads")
+
+    resp = _post_payload(door, payload)
+
+    if issues is None:
+        assert resp.status_code == 201, resp.json()
+        return
+    body = _assert_refused(resp, status=404, code="frame_unavailable")
+    assert (body["cause"]["code"], body["retryable"]) == ("revoked", False)
+    assert body["retry_mode"] == "do_not_retry"
+    assert body["issues"] == issues
+
+
+@pytest.mark.parametrize(
+    ("store", "status", "code"),
+    [
+        ("reads", 404, "frame_unavailable"),
+        ("fails", 503, "service_unavailable"),
+        ("none", 503, "service_unavailable"),
+        ("components-fail", 503, "service_unavailable"),
+    ],
+)
+def test_a_create_refused_over_withdrawn_data_stores_pins_and_spends_nothing(
+    door: _Door, monkeypatch: pytest.MonkeyPatch, store: str, status: int, code: str
+):
+    card = _stored_card("w1", _GONE)
+    if store == "components-fail":
+        card = _stored_card("w1", frame=None, ref={"component_id": "cmp_drew", "revision": 2})
+
+        def fail(self, cards):
+            raise PresentationStoreUnavailable("the presentation database is down")
+
+        monkeypatch.setattr(LiveShareStore, "card_versions", fail)
+    _checked_by(door, monkeypatch, store)
+    monkeypatch.setattr(LiveShareStore, "create_share", lambda *_, **__: pytest.fail("stored"))
+    before = (door.frame_store.pins, list(door.allowances.held))
+    slotted = [{"component_id": door.cards["cmp_a"], "revision": 1}]
+
+    resp = _post_payload(door, {"widgets": [card]}, cards=slotted)
+
+    body = _assert_refused(resp, status=status, code=code)
+    assert body["retryable"] is (status == 503)
+    assert (door.frame_store.pins, door.allowances.held) == before
+
+
+def test_a_replayed_create_answers_its_share_after_its_data_was_withdrawn(
+    door: _Door, monkeypatch: pytest.MonkeyPatch
+):
+    token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
+    payload = {"widgets": [_stored_card("w1", _GONE)]}
+    dataset_store = _checked_by(door, monkeypatch, "reads")
+    with pytest.MonkeyPatch.context() as before:
+        before.setattr(shares_door, "withdrawn_references", lambda tx, references: set())
+        first = _post_payload(door, payload, write_token=token)
+    reads = dataset_store.transactions
+
+    again = _post_payload(door, payload, write_token=token)
+
+    assert (first.status_code, again.status_code) == (201, 201)
+    assert again.json() == first.json()
+    assert dataset_store.transactions == reads == 1
+    _assert_refused(_post_payload(door, payload), status=404, code="frame_unavailable")
 
 
 def test_a_conversation_snapshot_with_cards_pins_each_frame_and_serves_each_slot(

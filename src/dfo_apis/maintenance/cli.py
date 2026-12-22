@@ -67,6 +67,17 @@ object needs the delete right. Components and pages drawn on the versions, and c
 the edge, are left as they are, as the line says. `--by` names who took it down,
 `datasets-maintenance` when not given.
 
+The last line of a run that leaves anything undone, as every run does while
+`DFO_TAKEDOWN_COMPONENTS` is off, is `datasets_takedown_unfinished`, with counts of what the run did
+(`done`) and left (`not_done`), the steps to take (`next`) and the command to repeat (`command`).
+`admin withdraw` withdraws nothing while components are off, exits 1 and says so on its
+`datasets_maintenance_failed` line. Nothing records a refused `admin withdraw`.
+
+Every run and dry run counts the v1 cards (`cmp_`) that draw on the versions and are not withdrawn as
+`old_cards`, names them on `datasets_takedown_old_cards` lines, and exits 1 with `old_cards_unread`
+when they cannot be read. A live share slot that showed a version before and shows a clean one now is
+not withdrawn.
+
 A share keeps some cards in its stored payload. From the moment a withdrawal commits, each read
 of a share leaves out what the payload shows of that version
 (`dfo_apis.presentation.shares.withdrawn_cards`), so the takedown writes nothing to a share. It
@@ -76,12 +87,26 @@ as withdrawn, `slots` show the version in a slot, and `text` show a notice in pl
 assistant's words, since they lost or replaced a card those words may quote (`shares_text_withheld`). Two
 lists are served as before and left to a person: `unnamed` (`shares_unnamed`), with a card
 that names no version or an `ocv_` frame with no stored recipe, and `computed` (`shares_computed`), which show an `ocv_` frame an analysis
-computed from the version. An operator reads each, and runs `take-down-share` on it or revokes the
+computed from the version. Each `computed` share is still public, and has a
+`datasets_takedown_share_still_public` line with its frames and the command that removes it. An
+operator reads each, and runs `take-down-share` on it or revokes the
 `ocv_` frame. The run exits 4 until none is left, or `--accept-unnamed` and `--accept-computed`
 name the exact counts left as they are. When the shares cannot be read, the run exits 1 with
 `shares_unread` naming the error, and a second run reads them again. `--dry-run` writes nothing,
 makes the same checks and writes one `datasets_takedown_planned` line with the versions the run
-would withdraw, the same share counts and lines, and exits as the run would for those shares.
+would withdraw, the same counts and lines, and exits as the run would for those shares and versions.
+
+Every run and dry run also searches for the other stored versions that may hold the same data
+(`dfo_apis.stores.database.same_data`): other versions of the same dataset, versions of any dataset
+with equal rows, versions derived from one of those, and the inputs of the version taken down. It
+names each on a `datasets_takedown_other_version` line, and the shares, live slots and components
+that still draw on it on `datasets_takedown_other_version_draws` lines. It withdraws none of them,
+and finding some leaves the exit code as it was. The run's own line counts them: `other_versions` is 0 when every
+search ran to its end and found none, and null otherwise. `other_versions_unread` and
+`other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
+search that failed or ran out of time, which leaves the exit code alone.
+`other_versions_cut` is true when more were found than were listed. No command reverses a
+takedown, as `undo` on the line says.
 
 `admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
 that `age-operations` marked at least `expiry.DELETE_AFTER_MARK` (24 hours) earlier and that is
@@ -134,7 +159,7 @@ reads each database in one read-only repeatable-read transaction and writes to n
 for every column of both databases and searches each for ids, but for those of the two migration
 tables when its role has no grant on them, and those whose type cannot hold an id. It writes
 one `datasets_identity_references_collected` line with the count of each source, a `WARNING` when
-a column's text holds an id the part does not list. An id that only a cached answer holds is
+a column's text holds an id or a version the part does not list. An id that only a cached answer holds is
 counted under `cached_unextracted`, with no `WARNING`. It exits 1, leaving nothing at `PATH`,
 when the rows read of a source differ from its count, a bucket object is no record, a
 table is outside the `datasets` and `presentation` schemas, a column is not declared in
@@ -191,7 +216,9 @@ rerun writes nothing for a pin already migrated. A Presentation component's v1 r
 after the run ends its `hold` row on the kept version too. While a live v1 reference names the
 old pair's canonical frame, `age-operations` does not mark the kept version for deletion. It
 reads the two bucket settings, the
-runtime database settings and Presentation's database settings.
+runtime database settings, Presentation's database settings and the served graph release. It
+opens the release once, before the database, and with none to open it exits 1 with one
+`datasets_maintenance_failed` line whose `reason` is `graph_release_unavailable`.
 
 `admin backfill-cited-frames --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
 [--dry-run] [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by
@@ -228,7 +255,8 @@ passed no pair, or a refusal of the gate's stands (`inventory_empty`, `id_map_em
 `nothing_proven`). `--accept-shortfall` takes the list the gate and `migrate-pins` take.
 `--dry-run` writes nothing and names the action each pair would take, and a rerun writes nothing
 for a pair that passes. It reads `BUCKET` and writes nothing to it, so its identity needs object
-read on that bucket.
+read on that bucket. It opens the served graph release once at its start, and with none to open
+it exits 1 as `admin migrate-pins` does.
 
 `admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
 [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by hand after
@@ -322,7 +350,11 @@ version and any listing that failed. A rerun of `admin takedown` for that versio
 it, with or without its version row. Last, it reads each v1 revocation of a pair `admin
 migrate-pins` kept as a v2 version that has no withdrawal, and names each such version and its
 pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the
-version withdraws it. It writes one `datasets_recovered` line after every step, with the
+version withdraws it. It also names each takedown whose components are not all withdrawn, with
+the command that finishes it, on one `datasets_takedowns_unfinished` line: a `WARNING`, and an
+`ERROR` once the withdrawal is more than 24 hours old, which leaves the exit code alone.
+`unfinished_takedowns` on the line below is `not checked` when the job has no Presentation
+database user or the search raised. It writes one `datasets_recovered` line after every step, with the
 finished, expired and failed keeps, the dispatched, failed and undispatched jobs, the restarted
 and inserted file jobs, the task lookups made, failed and denied, whether the budget cut the
 run short, and the steps that raised (`failed_steps`). It exits 1 when a keep failed again, a job's task create failed, the
