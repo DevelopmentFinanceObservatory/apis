@@ -748,8 +748,13 @@ def test_every_table_missing_from_a_migrated_store_stops_the_run_by_name(
         ]
         if schema == "datasets":
             cases += [
-                ("datasets.v2_version", f"version = '{version}'", "a later migration is recorded"),
-                ("datasets.memo", f"version = '{memo}'", "a later migration is recorded"),
+                ("datasets.v2_version", f"version = '{version}'", "is not recorded: .*v2_dataset'"),
+                # A file numbered below one already applied, and still to apply.
+                (
+                    "datasets.memo",
+                    f"version = '{memo}'",
+                    rf"not \['{memo}'\], which create \['datasets\.memo'\]\. Apply",
+                ),
                 ("datasets.memo", f"version >= '{memo}'", "is not recorded: .*v2_version'"),
                 (
                     "datasets.memo",

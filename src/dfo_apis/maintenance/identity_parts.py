@@ -65,7 +65,8 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   `plan_rewrite_backup.row` so, where no rewrite made that table.
 - `uncreated`: each table of `EXPECTED_TABLES` the database does not have yet, with the migration
   file that creates it (`CREATED_BY`). The collector states one only when the store's own record of
-  applied migrations stops before that file, and refuses any other missing table. A source of such tables alone is `absent`, and one that also reads
+  applied migrations stops before that file, and refuses any other missing table. A part with an
+  expected table in neither `columns` nor `uncreated` is refused. A source of such tables alone is `absent`, and one that also reads
   other tables is counted from those. The apis part alone has it.
 - `unlisted`: each table the database has that no migration of `CREATED_BY` leaves there. Its
   columns are stated and searched like any other. The apis part alone has it.
@@ -775,7 +776,8 @@ def _check_counts(part: Part, *, name: str) -> None:
 
 def _check_uncreated(part: Part, *, name: str) -> None:
     """Check that each table stated as not created yet is one of `EXPECTED_TABLES`, with its
-    migration and no column, and that a source of those tables is absent exactly when its table is stated."""
+    migration and no column, that a source of those tables is absent exactly when its table is
+    stated, and that the part accounts for every other one by a column."""
     trailer = part.trailer
     if (trailer.uncreated or trailer.unlisted) and part.header.store != "apis":
         raise PartRefused(
@@ -807,6 +809,12 @@ def _check_uncreated(part: Part, *, name: str) -> None:
         raise PartRefused(
             f"{name} must state a source absent when its table is uncreated, and only then: "
             f"{differing}"
+        )
+    stated = {column.rpartition(".")[0] for column in trailer.columns} | trailer.uncreated.keys()
+    if unstated := sorted(EXPECTED_TABLES - stated):
+        raise PartRefused(
+            f"{name} has no column of these tables and does not state them uncreated: {unstated}. "
+            "Collect the part again with this version of the collector"
         )
 
 

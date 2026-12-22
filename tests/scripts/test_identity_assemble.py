@@ -14,6 +14,7 @@ from dfo_apis.maintenance.identity_parts import (
     CAN_BE_ABSENT,
     CREATED_BY,
     EXAMPLE,
+    EXPECTED_TABLES,
     ID_IN_TEXT,
     IN_TEXT,
     NOT_READ,
@@ -76,21 +77,25 @@ def part(
     **trailer: object,
 ) -> str:
     """A part whose columns are named after its sources, one each, beside those of `cached` and
-    `ungranted`. `trailer` gives other members of its trailer."""
+    `ungranted`, and for apis one of each expected table. `trailer` gives other members of its trailer."""
     counts = dict.fromkeys(SOURCES[store], 0) | (
         Counter(item.source for item in lines) + Counter(other_ids or {})
     )
+    tables = EXPECTED_TABLES if store == "apis" else ()
     end = Trailer.model_validate(
         {
             "counts": counts,
             "identity_v2": len(v2),
             "other_ids": other_ids or {},
             "rendered": len(rendered),
-            "schemas": sorted({"public"} | {name.partition(".")[0] for name in ungranted}),
+            "schemas": sorted(
+                {"public"} | {name.partition(".")[0] for name in (*ungranted, *tables)}
+            ),
             "columns": {
                 f"public.{source}": {"treatment": "read", "sources": (source,)}
                 for source in SOURCES[store]
             }
+            | {f"{table}.n": {"treatment": "type", "reason": "bigint"} for table in tables}
             | {name: {"treatment": "ungranted", "reason": "no grant"} for name in ungranted},
             "cached_ids": {
                 name: {
@@ -498,6 +503,11 @@ def test_a_source_whose_table_is_not_created_yet_is_stated_with_its_reason():
     # What a database serving version 1 alone lacks.
     lacked = {table: file for table, file in CREATED_BY.items() if file.startswith("1")}
     end = _without(apis, *sources) | {"uncreated": lacked, "unlisted": ["datasets.copied"]}
+    end["columns"] = {
+        name: column
+        for name, column in end["columns"].items()
+        if name.rpartition(".")[0] not in lacked
+    }
     document, summary = joined(_with_trailer(apis, end), *others)
     reasons = {source: CAN_BE_ABSENT[source][1] for source in sorted(sources)}
     assert document["absent"] == reasons
@@ -519,6 +529,11 @@ def test_a_source_whose_table_is_not_created_yet_is_stated_with_its_reason():
             r"does not create: \['datasets\.version_member'\]",
         ),
         ({"absent": {}}, "absent when its table is uncreated"),
+        # An older collector left out a table that no source reads.
+        (
+            {"uncreated": {t: file for t, file in lacked.items() if t != "datasets.id_map"}},
+            r"uncreated: \['datasets\.id_map'\]",
+        ),
         (
             {
                 "columns": end["columns"]

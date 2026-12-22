@@ -1104,16 +1104,18 @@ def _uncreated(
             ),
         ),
         (
-            "tables missing although a later migration is recorded",
-            (t for t, file in missing.items() if file < max(applied)),
-        ),
-        (
             "tables whose migration is not recorded",
             (t for t, file in own.items() if t in tables and file not in applied),
         ),
     ):
         if refused := sorted(names):
             raise CollectionRefused(f"{problem}: {refused}")
+    if pending := sorted({file for file in missing.values() if file < max(applied)}):
+        raise CollectionRefused(
+            f"the {schema} store has a later migration and not {pending}, which create "
+            f"{sorted(t for t, file in missing.items() if file in pending)}. Apply the pending "
+            "migrations, then run again"
+        )
     return missing
 
 
