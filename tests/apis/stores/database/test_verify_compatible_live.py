@@ -8,6 +8,7 @@ import json
 import os
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -403,6 +404,21 @@ def test_a_withdrawal_refuses_an_image_without_the_withdrawal_table(store):
     ]
 
 
+def _component_withdrawal(tx: Transaction, *, cause: str) -> None:
+    """A withdrawal of a component that a v1 card maps to. No version was taken down."""
+    _v2_component(tx)
+    tx.execute(
+        "INSERT INTO presentation.v2_component_map (old_id, comp_id, kind, legacy_revision) "
+        "VALUES ('cmp_a', %s, 'component', 1)",
+        (_COMPONENT,),
+    )
+    tx.execute(
+        "INSERT INTO presentation.component_withdrawal (component_id, state_seq, cause, "
+        "withdrawn_by, purge_tags) VALUES (%s, 2, %s, 'operator', ARRAY[%s])",
+        (_COMPONENT, cause, _COMPONENT),
+    )
+
+
 def _withdrawal(tx: Transaction) -> None:
     tx.execute(
         "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
@@ -426,16 +442,25 @@ def _revocation(tx: Transaction) -> None:
 
 
 @pytest.mark.parametrize(
-    ("seed", "code"),
+    ("table", "seed", "code"),
     [
-        (None, None),
-        (_withdrawal, "share_withdrawals_present"),
-        (_revocation, "share_revocations_present"),
+        (_BOOKKEEPING_TABLE, None, None),
+        (_BOOKKEEPING_TABLE, _withdrawal, "share_withdrawals_present"),
+        (_BOOKKEEPING_TABLE, _revocation, "share_revocations_present"),
+        *(
+            (_PRESENTATION_TABLE, partial(_component_withdrawal, cause=cause), code)
+            for cause, code in (
+                ("admin:wrong figures", "slot_withdrawals_present"),
+                ("owner_withdrawn", "slot_withdrawals_present"),
+                ("takedown:cv_1", None),
+                ("legacy_slot_empty", None),
+            )
+        ),
     ],
-    ids=["no-takedown", "withdrawal", "revocation"],
+    ids=["no-takedown", "withdrawal", "revocation", "operator", "owner", "by-takedown", "v1"],
 )
-def test_a_takedown_refuses_an_image_that_does_not_state_it_hides_withdrawn_cards(
-    store, tmp_path, capsys, seed, code
+def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_cards(
+    store, tmp_path, capsys, table, seed, code
 ):
     """The images hold the same migrations, so only the statement tells them apart."""
     if seed is not None:
@@ -443,8 +468,8 @@ def test_a_takedown_refuses_an_image_that_does_not_state_it_hides_withdrawn_card
             seed(tx)
     protection = "withdrawn_versions_in_shares"
     silent = {
-        "bookkeeping_table": _BOOKKEEPING_TABLE,
-        "migrations": migrate.migration_manifest(),
+        "bookkeeping_table": table,
+        "migrations": migrate.migration_manifest(_DIRS[table]),
     }
 
     def run(manifest: dict, direction: migrate.Direction = "rollback") -> tuple[int, list[dict]]:
@@ -453,8 +478,8 @@ def test_a_takedown_refuses_an_image_that_does_not_state_it_hides_withdrawn_card
         ran = run_compatibility_check(
             other_manifest=path,
             connect=connect_live,
-            migrations_dir=migrate.MIGRATIONS_DIR,
-            bookkeeping_table=_BOOKKEEPING_TABLE,
+            migrations_dir=_DIRS[table],
+            bookkeeping_table=table,
             direction=direction,
         )
         return ran, _lines(capsys)
@@ -464,7 +489,7 @@ def test_a_takedown_refuses_an_image_that_does_not_state_it_hides_withdrawn_card
         assert (ran, lines[0]["unstated"]) == (0, [protection])
         return
     reason = f"the other image does not state that it honours {protection}"
-    row = {"store": _BOOKKEEPING_TABLE, "subject": protection, "count": 1, "reason": reason}
+    row = {"store": table, "subject": protection, "count": 1, "reason": reason}
     assert (ran, lines) == (REFUSED_EXIT, [{"refused": code, **row}])
     assert run(silent | {"honours": [protection]})[0] == 0
     ran, lines = run(silent, "forward")

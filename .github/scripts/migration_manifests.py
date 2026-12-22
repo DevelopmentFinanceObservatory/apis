@@ -21,10 +21,12 @@ the commit has such a line, both manifests also hold `"honours": [name, ...]`, s
 is left out otherwise, so a check that predates it still reads the manifest.
 
 Usage: migration_manifests.py COMMIT OUT_DIR
+       migration_manifests.py --honours COMMIT
 
 Writes OUT_DIR/datasets.json and OUT_DIR/presentation.json and prints one line per store
 naming its directory and file count. Exits 1 with `::error::` when the commit is unknown, a
 store has no such `migrate.py` or more than one, or its directory holds no migration.
+`--honours` prints the protections COMMIT states, one to a line.
 """
 
 from __future__ import annotations
@@ -107,10 +109,14 @@ def manifests(commit: str) -> dict[str, tuple[str, dict]]:
 
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
-        print("::error::usage: migration_manifests.py COMMIT OUT_DIR")
+        print("::error::usage: migration_manifests.py COMMIT OUT_DIR, or --honours COMMIT")
         return 1
-    commit, out = argv
+    stated = argv[0] == "--honours"
+    commit = argv[1] if stated else argv[0]
     try:
+        if stated:
+            print("\n".join(_honours(commit)))
+            return 0
         found = manifests(commit)
     except (LookupError, subprocess.CalledProcessError) as exc:
         detail = (
@@ -118,6 +124,7 @@ def main(argv: list[str]) -> int:
         )
         print(f"::error::Cannot build the migration manifests of {commit}: {detail}")
         return 1
+    out = argv[1]
     Path(out).mkdir(parents=True, exist_ok=True)
     for store, (directory, manifest) in found.items():
         Path(out, f"{store}.json").write_text(json.dumps(manifest, sort_keys=True) + "\n")

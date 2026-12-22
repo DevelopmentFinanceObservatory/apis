@@ -30,6 +30,8 @@ The legs run in order over both stores, Datasets and Presentation:
    check against the previous manifest refuses with exactly the codes in `STATE_CODES` whose
    trigger, a migration or a stated protection, the previous image lacks, or exits 0 when it lacks none. The codes are
    written out here, so a state check missing from the head's table fails the leg.
+   When the previous image lacks `WITHDRAWAL_MIGRATION`, the Presentation check adds
+   `PRECONDITION_CODE`, since the approval of that migration allows no operator's withdrawal.
 8. v2 refusal with a queued job: the head queues a v2 build job. When the previous image
    lacks `JOB_MIGRATION`, the Datasets check adds `PRECONDITION_CODE` (that migration's
    approval) to the codes of leg 7.
@@ -40,9 +42,8 @@ What the rehearsal does not prove:
   the runner is a stub that finishes the row, so no v1 mint runs.
 - Both trees serve one graph release, built once by the previous tree's test support, since
   that support differs between the trees; neither tree's own release builder is checked.
-- The leg 7 seeds are shaped so no approval precondition matches (the job finished, the
-  component withdrawn by a released v1 refill), so leg 7 sees the state codes alone and leg 8
-  alone shows a precondition refusal.
+- The leg 7 seeds are shaped so no approval precondition but the withdrawal's matches (the job
+  finished), so leg 7 shows no other precondition refusal and leg 8 shows the job's.
 - It runs the two source trees with their own locked environments, not the built images.
 - Search is left out of the smoke app, since its startup warms the resolver and calls Gemini.
 - It calls each store's `migrate verify-compatible` itself. The deploy script
@@ -114,6 +115,8 @@ MANIFEST_BUILDER = Path(".github/scripts/migration_manifests.py")
 """The deploy's manifest builder, relative to the head's root."""
 JOB_MIGRATION = "1003_v2_jobs.sql"
 """The migration whose approval refuses while a v2 job is queued or running."""
+WITHDRAWAL_MIGRATION = "1003_component_withdrawal.sql"
+"""The migration whose approval refuses once an operator or owner has withdrawn a component."""
 BOOKKEEPING = {
     DATASETS: "datasets.dataset_store_schema_migrations",
     PRESENTATION: "presentation.presentation_store_schema_migrations",
@@ -132,7 +135,8 @@ STATE_CODES = {
         "v2_components_present": "1000_v2_component.sql",
         "component_writes_present": "1001_component_write.sql",
         "component_subjects_present": "1001_component_write.sql",
-        "component_withdrawals_present": "1003_component_withdrawal.sql",
+        "component_withdrawals_present": WITHDRAWAL_MIGRATION,
+        "slot_withdrawals_present": "withdrawn_versions_in_shares",
     },
 }
 """Per store, each v2 state code the head's check must refuse with and its trigger, a
@@ -457,7 +461,10 @@ def v2_refusal(r: Rehearsal) -> dict[str, int]:
     seeded = r.call(r.head, [str(AGENT), "seed-v2"], v2=True)
     if seeded.code != 0:
         raise LegFailed(leg, f"the v2 seed failed: {seeded.err[-3000:]}")
-    return expect_refusals(r, leg, r.state_codes())
+    codes = r.state_codes()
+    if WITHDRAWAL_MIGRATION in r.lacked[PRESENTATION]:
+        codes[PRESENTATION] |= {PRECONDITION_CODE}
+    return expect_refusals(r, leg, codes)
 
 
 def queued_job_refusal(r: Rehearsal) -> dict[str, int]:
