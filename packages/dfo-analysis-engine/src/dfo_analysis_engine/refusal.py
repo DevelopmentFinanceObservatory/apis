@@ -1420,6 +1420,25 @@ class Refusal:
         )
 
     @classmethod
+    def total_counted_as_party(cls, *, role: str, total: str, other: str) -> Self:
+        """`place_levels_mixed` for a mean, a maximum or a minimum that would count the group
+        total `total` as one party beside `other` (`dfo_analysis_engine.kernel.party_totals`)."""
+        return cls(
+            code=RefusalCode.PLACE_LEVELS_MIXED,
+            message=(
+                f"The {role} parties in this frame cannot be compared as single parties: {total} "
+                f"is a group total beside {other}. Filter the frame on {role!r} to the total "
+                "alone or to the parties alone, or add the role to the grouping."
+            ),
+            fix={
+                "column": kind_column(role),
+                "types": [],
+                "total": total,
+                "counted_beside": other,
+            },
+        )
+
+    @classmethod
     def rolling_anchor_unresolved(
         cls, *, detail: str, reason: str, context: Mapping[str, Any] | None = None
     ) -> Self:

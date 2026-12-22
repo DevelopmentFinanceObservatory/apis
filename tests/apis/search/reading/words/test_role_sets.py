@@ -1,0 +1,60 @@
+"""The role word a question asks for the places on the giving side by (`role_sets`)."""
+
+from __future__ import annotations
+
+import pytest
+
+from dfo_apis.search.reading.words.role_sets import giving_role
+
+
+@pytest.mark.parametrize(
+    ("query", "role"),
+    [
+        ("GDP of each donor", "donor"),
+        ("every donor's total population", "donor"),
+        ("each creditor nation's GDP", "creditor"),
+        ("GDP of all donor economies in 2020", "donor"),
+        ("donors\u2019 GDP", "donor"),
+        ("GDP in 2020 of the donor countries", "donor"),
+        ("GDP by donor please", "donor"),
+        ("government debt by creditor", "creditor"),
+        ("population by year and donor", "donor"),
+        ("GDP per donor country", "donor"),
+        ("PIB de los países donantes", "donor"),
+        ("PIB por cada acreedor en 2020", "creditor"),
+        ("PIB par pays donateur et par année", "donor"),
+        ("BIP nach Geberland", "donor"),
+    ],
+)
+def test_a_closed_form_names_the_role_the_question_uses(query, role):
+    assert giving_role(query) == role
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "GDP by country of origin",
+        # The receiving side, and the other words for a giver.
+        "remittances by recipient",
+        "health expenditure by provider",
+        "exports by exporter",
+        "loans of each lender",
+        # A rate over people.
+        "blood donations per donor",
+        "coût par donateur",
+        # A ranking has its own note.
+        "top 10 donors by GDP",
+        # A word that narrows the set, leaves it out, or makes a compound of it.
+        "bilateral donors' GDP",
+        "GDP excluding donors' GDP",
+        "GDP by donor type",
+        "GDP by non-donor",
+        "GDP of each creditor of Ghana",
+        "GDP of the donor country",
+        "GDP funded by donors",
+        "Donors Forum GDP",
+        "do all donors report GDP",
+    ],
+)
+def test_a_role_word_outside_the_closed_forms_names_none(query):
+    assert giving_role(query) is None

@@ -13,7 +13,10 @@ from dfo_analysis_engine.kernel.common import (
     UnknownEntityColumnError,
 )
 from dfo_analysis_engine.kernel.memberships import PlacesOverlapError
-from dfo_analysis_engine.kernel.party_totals import PartyTotalsUnsettledError
+from dfo_analysis_engine.kernel.party_totals import (
+    PartyTotalsUnsettledError,
+    TotalCountedAsPartyError,
+)
 from dfo_analysis_engine.paired_verbs.paired import (
     PairedNoKeyMatchedError,
     PairedUnknownColumnError,
@@ -185,6 +188,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             NonFiniteAggregateResultError,
             PlaceLevelsMixedError,
             PartyTotalsUnsettledError,
+            TotalCountedAsPartyError,
             PlacesOverlapError,
         )
     ),
@@ -372,6 +376,8 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
                 parties_value=exc.parties_value,
                 members_known=exc.members_known,
             )
+        case TotalCountedAsPartyError():
+            return Refusal.total_counted_as_party(role=exc.role, total=exc.total, other=exc.other)
         case ComposedUnitSumError():
             return Refusal.composed_unit_sum_unsupported(
                 verb=verb,

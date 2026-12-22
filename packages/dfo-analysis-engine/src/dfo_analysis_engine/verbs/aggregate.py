@@ -542,7 +542,12 @@ def checked_aggregate_input(
     pooled = pooled_roles(frame, group_by)
     if memberships is None:
         require_one_place_level(frame, pooled)
-    frame, party_exclusions = without_party_totals(frame, pooled, members=parties_of(memberships))
+    frame, party_exclusions = without_party_totals(
+        frame,
+        pooled,
+        members=parties_of(memberships),
+        counted_by=None if aggregation == "sum" else group_by,
+    )
 
     distinct_stat_vars = distinct(frame.table, STAT_VAR_COLUMN)
     if len(distinct_stat_vars) > 1 and STAT_VAR_COLUMN not in group_by:
