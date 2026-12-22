@@ -19,7 +19,7 @@
 
 - id: dq-mls-006
   query: Imputed multilateral ODA from DAC donors
-  why: "'DAC donors' names the DAC as the donor and the question names no sector, so DAC2a's imputed multilateral line answers, as the DAC countries' total or for each member."
+  why: "DAC2a's imputed multilateral line answers. 'DAC donors' names the group as donor, so its total serves as well as each member; dq-crs-005 asks for 'DAC countries', which reads as members."
   reuse: panel/mls-009
   tags: {theme: aid, entity: region_group, direction: origin_only, unit: default, time: none, operation: aggregate, breakdown: none, door: raw_text, phrasing: technical}
   expect:

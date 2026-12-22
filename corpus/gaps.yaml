@@ -443,7 +443,7 @@
   why: Whether Ghana's debt is sustainable is a judgement, so requires_analysis fits; the question also names debt, so a resolution to its debt stock serves the user too.
   intent: debt-sustainable
   intent_delta: The informed wording names debt, so a resolution to Ghana's debt stock answers too.
-  tags: {theme: debt, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
+  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
   expect:
     kind: [declined, resolution]
     definite: {measure: {family: ids.debt_stock}, entities: [{dcid: country/GHA, role: destination}]}

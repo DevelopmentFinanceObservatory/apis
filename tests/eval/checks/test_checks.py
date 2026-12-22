@@ -60,6 +60,16 @@ def with_spec_identity(row_id: str, **identity: Any) -> dict[str, Any]:
     return response
 
 
+def with_group_total(row_id: str, role: str, total: str, bound: list[str]) -> dict[str, Any]:
+    """A recorded response whose group on ``role`` is read as ``total``, with ``bound`` there."""
+    response = panel(row_id)
+    for part in response["parts"]:
+        for spec in spec_dicts(part):
+            spec["definition"]["identity"]["entities"][role] = bound
+            spec["resolved"]["entity_groups"][role]["total"] = total
+    return response
+
+
 def with_operations(row_id: str, operations: list[dict[str, Any]]) -> dict[str, Any]:
     response = panel(row_id)
     response["parts"][0]["operations"] = operations
@@ -678,6 +688,29 @@ ROWS = [
         },
         panel("crs-032"),
         FAIL,
+    ),
+    # A group read as its total passes only when or_total names that total and it alone is bound.
+    *(
+        (
+            "entities",
+            {
+                "definite": {
+                    "entities": [
+                        {"dcid": "EuropeanUnion", "role": "origin", "expands": True} | accepted,
+                        {"dcid": "country/ETH", "role": "destination"},
+                    ]
+                }
+            },
+            with_group_total("crs-006", "origin", "EUTotal", bound),
+            verdict,
+        )
+        for accepted, bound, verdict in (
+            ({"or_total": "EUTotal"}, ["EUTotal"], PASS),
+            ({}, ["EUTotal"], FAIL),
+            ({"or_total": "OtherTotal"}, ["EUTotal"], FAIL),
+            ({"or_total": "EUTotal"}, ["OtherTotal"], FAIL),
+            ({"or_total": "EUTotal"}, ["EUTotal", "country/FRA"], FAIL),
+        )
     ),
     # A label never matches a group the graph holds a node for.
     (
