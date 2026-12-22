@@ -39,6 +39,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_DIRECTION,
 )
 from dfo_apis.search.models.terms.grammar import SentenceToken
+from dfo_apis.search.models.terms.statvar import PER_SERIES_MEMBERS
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.stores.specs import runtime
@@ -67,6 +68,9 @@ ALTERNATIVE_CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "s
 """The most alternatives of each relation a part or a refusal lists. `scope` counts per axis, on
 the unit and source axes. A scope rule's axis (`SCOPE_AXES`) lists every option, so a caller
 that decides or aligns on an axis reads all of them."""
+UNIT_PER_SERIES_NAMED = 20
+"""The most series a `unit_per_series` warning names. Its `total` counts them all where there
+are more."""
 _SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
 """Each scope choice provenance as the `settled_by` of the axis's active option."""
 OPEN_AXIS_VALUES = 10
@@ -1467,18 +1471,21 @@ def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
     out += _component_warnings(res)
     facets = (res.get("facets") or {}).values()
     if any(f.get("selection") == "per_series" for f in facets):
-        series = [
+        # The plan names the members. A composite has none, so its components' preview does.
+        series = (res.get("stat_vars") or {}).get(PER_SERIES_MEMBERS) or [
             s["stat_var"]
             for s in (res.get("observations") or {}).get("series") or []
             if (s.get("stat_var") or {}).get("ref")
         ]
         if series:
-            out.append(
-                _member_warning(
-                    "unit_per_series",
-                    [{"id": s["ref"], "label": s.get("label") or s["ref"]} for s in series],
-                )
-            )
+            named = [
+                {"id": s["ref"], "label": s.get("label") or s["ref"]}
+                for s in series[:UNIT_PER_SERIES_NAMED]
+            ]
+            warning = _member_warning("unit_per_series", named)
+            if len(series) > len(named):
+                warning["params"]["total"] = len(series)
+            out.append(warning)
     return out
 
 

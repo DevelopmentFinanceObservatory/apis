@@ -170,8 +170,11 @@
    "params": [
     "members"
    ],
+   "optional-params": [
+    "total"
+   ],
    "x-members": "The series that are each served in their own unit",
-   "as a selection of one unit per series.": null
+   "as a selection of one unit per series. The first 20 are named. total counts all of them and is there only where there are more than 20.": null
   },
   "sums_components": {
    "severity": "info",
@@ -7181,6 +7184,37 @@
            "items": {
             "$ref": "#/components/schemas/LabelledNode"
            }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "unit_per_series"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "properties": {
+        "params": {
+         "type": "object",
+         "properties": {
+          "members": {
+           "maxItems": 20
+          },
+          "total": {
+           "type": "integer",
+           "minimum": 21,
+           "description": "How many series there are, where members names only the first 20. Absent where members names every one."
           }
          }
         }

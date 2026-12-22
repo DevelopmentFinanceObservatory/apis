@@ -9,6 +9,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.v2.answer import described
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 
 
 class _Parts(described.DescribedParts):
@@ -61,3 +62,29 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
 
     assert part.resolution is resolution
     assert parts.calls == calls
+
+
+@pytest.mark.parametrize(
+    ("kept", "asked", "serves"),
+    [
+        ((False, True), (False, True), True),
+        ((False, True), (False, False), False),
+        ((True, True), (False, False), True),
+        ((True, False), (False, False), True),
+        ((True, False), (False, True), False),
+    ],
+)
+def test_an_answers_part_without_coverage_serves_no_ask_that_lists_its_options(
+    kept: tuple[bool, bool], asked: tuple[bool, bool], serves: bool
+) -> None:
+    """A part described for a route 4 answer without coverage lacks the option menus. Each pair
+    is the coverage and answer flags."""
+    stored = cast(Any, SimpleNamespace(spec_id="ds1", identity_digest="d1"))
+    part = cast(Any, SimpleNamespace(cut=False, coverage=kept[0], answer=kept[1]))
+    parts = described.DescribedParts()
+    stamp = FakeGeneration(token="t").stamp().key
+    parts.keep(stamp, stored, part, release="r")
+
+    found = parts.lookup(stamp, stored, release="r", coverage=asked[0], answer=asked[1])
+
+    assert (found is part) == serves

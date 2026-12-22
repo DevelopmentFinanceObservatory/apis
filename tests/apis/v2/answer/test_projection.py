@@ -2353,6 +2353,20 @@ def test_coverage_counts_series_from_the_download_alone(
     assert {k: coverage[k] for k in ("rows", "rows_exact", "series") if k in coverage} == counts
 
 
+@pytest.mark.parametrize(("count", "total"), [(20, {}), (21, {"total": 21})])
+def test_a_unit_per_series_warning_names_twenty_series_and_counts_more(
+    count: int, total: dict[str, int]
+) -> None:
+    members = [{"ref": f"dc/{i}", "label": f"Series {i}"} for i in range(count)]
+    resolved = {
+        "facets": {"unit": {"selection": "per_series"}},
+        "stat_vars": {"per_series_members": members},
+    }
+    (warning,) = [w for w in _projected(resolved)["warnings"] if w["code"] == "unit_per_series"]
+    named = [{"id": m["ref"], "label": m["label"]} for m in members[:20]]
+    assert warning["params"] == {"members": named, **total}
+
+
 def test_a_part_with_no_provenance_facet_names_every_source_it_serves() -> None:
     resolved = {
         "facets": {"provenance": {"basis": "per_series"}},

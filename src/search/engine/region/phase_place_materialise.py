@@ -282,6 +282,7 @@ from search.engine.region.status_rule import (
     shares_role_class,
 )
 from search.engine.region.unrealisable import unbind_unrealisable
+from search.engine.region.unshown_reads import leaves_unshown_out
 from search.engine.region.value_labels import held_value_labels, named_values
 
 logger = logging.getLogger(__name__)
@@ -3732,8 +3733,9 @@ async def _suggestion_previews(
     and the observations each previewed suggestion reads, by index in `near_specs`. Only a
     buffered request previews: nearest-real suggestions have no SSE observation event. A
     suggestion minted as a composite has none (`SuggestionRead.composite`), since the rows
-    read belong to the table, not the composite."""
-    if not state.include_observations or state.stream_observations:
+    read belong to the table, not the composite. An answer that leaves the unshown out
+    previews none (`unshown_reads.leaves_unshown_out`)."""
+    if not state.include_observations or state.stream_observations or leaves_unshown_out():
         return [], {}
     entity_warnings: list[Warning] = []
     jobs: list[tuple[int, dict[str, list[str]]]] = []

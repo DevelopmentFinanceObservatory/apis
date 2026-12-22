@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from pydantic import Field
+from pydantic import Field, SerializationInfo, SerializerFunctionWrapHandler, model_serializer
 
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.grammar import GraphRef, SlotKey, SlotValue
+
+PER_SERIES_MEMBERS = "per_series_members"
+"""The serialisation context key under which a dumped `ResolvedStatVars` carries its
+`per_series_members`."""
 
 
 class StatVarSlotValue(StrictModel):
@@ -249,3 +253,23 @@ class ResolvedStatVars(StrictModel):
             "only where its entry is exact"
         ),
     )
+    per_series_members: list[GraphRef] | None = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "the StatVars the answer's read plan serves a point of, in member order, on an "
+            "answer with a facet whose selection is 'per_series'. Only the engine sets it, "
+            "and a dump carries it only under the `PER_SERIES_MEMBERS` serialisation context key"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Left unannotated because pydantic publishes a wrap serialiser's return annotation as
+        # the model's serialisation schema.
+        data = handler(self)
+        if self.per_series_members and info.context and info.context.get(PER_SERIES_MEMBERS):
+            data[PER_SERIES_MEMBERS] = [
+                {"ref": member.ref, "label": member.label} for member in self.per_series_members
+            ]
+        return data

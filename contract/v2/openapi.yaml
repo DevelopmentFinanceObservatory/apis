@@ -75,7 +75,7 @@ x-warning-codes:
   loose_match: { severity: info, params: [label] }
   members_left_out: { severity: warn, params: [members], x-members: The members of the group the answer left out. }
   group_total_differs: { severity: warn, params: [members], x-members: The members of the group whose sum differs from the group's published total. The total is the node of the group's token. }
-  unit_per_series: { severity: info, params: [members], x-members: The series that are each served in their own unit, as a selection of one unit per series. }
+  unit_per_series: { severity: info, params: [members], optional-params: [total], x-members: The series that are each served in their own unit, as a selection of one unit per series. The first 20 are named. total counts all of them and is there only where there are more than 20. }
   sums_components: { severity: info, optional-params: [members], x-members: The components the series the part states sums, where the answer lists them. }
   splices_components: { severity: info, optional-params: [members], x-members: The components the series the part states splices end to end, where the answer lists them. }
   alternates_unevaluated: { severity: info }
@@ -3268,6 +3268,21 @@ components:
                     type: array
                     minItems: 1
                     items: { $ref: "#/components/schemas/LabelledNode" }
+        - if:
+            properties:
+              code:
+                enum: [unit_per_series]
+            required: [code]
+          then:
+            properties:
+              params:
+                type: object
+                properties:
+                  members: { maxItems: 20 }
+                  total:
+                    type: integer
+                    minimum: 21
+                    description: How many series there are, where members names only the first 20. Absent where members names every one.
         - if:
             properties:
               code:

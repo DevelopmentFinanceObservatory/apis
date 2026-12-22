@@ -1816,6 +1816,16 @@ def test_a_warning_that_names_members_carries_them():
         assert schema_errors({**bare, "params": {"members": []}}, "Warning"), code
 
 
+def test_a_unit_per_series_warning_counts_the_series_past_the_twentieth():
+    members = [{"id": f"dc/{i}", "label": f"Series {i}"} for i in range(21)]
+    warning = {"code": "unit_per_series", "severity": "info"}
+    named = {"members": members[:20]}
+    assert schema_errors({**warning, "params": named}, "Warning") == []
+    assert schema_errors({**warning, "params": {**named, "total": 21}}, "Warning") == []
+    assert schema_errors({**warning, "params": {**named, "total": 20}}, "Warning")
+    assert schema_errors({**warning, "params": {"members": members}}, "Warning")
+
+
 def test_an_unsettled_currency_states_its_cause():
     bare = {"code": "exchange_rate_currency_unsettled", "severity": "warn"}
     assert schema_errors(bare, "Warning")

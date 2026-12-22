@@ -169,6 +169,7 @@ from search.engine.region.probe_results import (
 )
 from search.engine.region.refs import provenance_labels
 from search.engine.region.un_system import un_unavailable_warning
+from search.engine.region.unshown_reads import facet_menu_axes
 from search.engine.spec_build import RoleAxisFactInput
 
 logger = logging.getLogger(__name__)
@@ -1599,8 +1600,9 @@ def _facet_options(
     pins: FacetPins = NO_PINS,
     datasets: ElectedDatasets = NO_DATASETS,
     deadline: float | None,
+    axes: Sequence[FacetAxis] = get_args(FacetAxis),
 ) -> list[FacetOptions]:
-    """List the facet values a pin serves alongside the spec's other pins.
+    """List the facet values on `axes` a pin serves alongside the spec's other pins.
 
     `probe_entities` maps each bound role to its entities (`_observed_facets` reads it). A
     value is offered when pinning it together with `pins`' bindings on the other axes is
@@ -1633,10 +1635,9 @@ def _facet_options(
         national_currencies=_pinned_national_currencies(pins),
     )
     observed_by_axis = {
-        axis: (narrowed.every_unit or narrowed) if axis == "unit" else narrowed
-        for axis in get_args(FacetAxis)
+        axis: (narrowed.every_unit or narrowed) if axis == "unit" else narrowed for axis in axes
     }
-    axis_counts: dict[str, dict[str | None, int]] = {axis: {} for axis in get_args(FacetAxis)}
+    axis_counts: dict[FacetAxis, dict[str | None, int]] = {axis: {} for axis in axes}
     for axis, observed in observed_by_axis.items():
         for sv, facet, n_in_window in observed.windowed:
             dcid = facet_axis_value(facet, axis)
@@ -1657,7 +1658,7 @@ def _facet_options(
         if list(counts) == [None]:
             counts.clear()
 
-    provenance_dcids = [d for d in axis_counts["provenance"] if d is not None]
+    provenance_dcids = [d for d in axis_counts.get("provenance", {}) if d is not None]
     all_dcids = list(
         dict.fromkeys(
             d
@@ -1671,7 +1672,7 @@ def _facet_options(
     labels.update(provenance_labels(provenance_dcids, graph, deadline=deadline))
 
     result: list[FacetOptions] = []
-    for axis in get_args(FacetAxis):
+    for axis in axes:
         counts = axis_counts[axis]
         if not counts:
             continue
@@ -1704,7 +1705,8 @@ def _maybe_build_facet_options(
     coverage: CoverageIndex,
     deadline: float | None,
 ) -> tuple[list[FacetOptions], Warning | None]:
-    """Build facet options over `probe`. A graph failure returns `[]` with a warning.
+    """Build facet options over `probe`, on the axes the answer lists
+    (`unshown_reads.facet_menu_axes`). A graph failure returns `[]` with a warning.
 
     Facet options come only from observed values, so a successful empty probe returns `[]`.
     """
@@ -1719,6 +1721,7 @@ def _maybe_build_facet_options(
                 pins=probe.pins,
                 datasets=probe.datasets,
                 deadline=deadline,
+                axes=facet_menu_axes(),
             ),
             None,
         )

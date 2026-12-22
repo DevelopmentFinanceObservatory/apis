@@ -593,6 +593,7 @@ def _resolved_stat_vars(
     stated: StatedMembers | None,
     identity: BaseIdentity,
     provenance: str | None,
+    per_series_members: list[GraphRef] | None = None,
 ) -> ResolvedStatVars:
     """The wire's counts of `stat_vars` and the dates they serve.
 
@@ -603,7 +604,8 @@ def _resolved_stat_vars(
     the index or recalled, each under the dataset with it (`CodeIndex.source_codes_of`), so
     two members with the same code in a declared dataset yield one entry under that dataset's id. A
     code is ``exact`` when a part naming it would accept the Spec of
-    `identity`, which reads `provenance`, as its answer (`source_code.stands_for_code`)."""
+    `identity`, which reads `provenance`, as its answer (`source_code.stands_for_code`).
+    ``per_series_members`` pass through (`_per_series_members`)."""
     index = get_index()
     served = {sv.ref.ref for sv in stat_vars}
     return ResolvedStatVars(
@@ -628,7 +630,22 @@ def _resolved_stat_vars(
                 {pair for dcid in served for pair in index.source_codes_of(dcid)}
             )
         ],
+        per_series_members=per_series_members,
     )
+
+
+def _per_series_members(
+    stat_vars: Sequence[StatVar],
+    facets: Mapping[str, ResolvedFacet] | None,
+    plan: ReadPlan | None,
+) -> list[GraphRef] | None:
+    """The members of `stat_vars` that `plan` serves a point of (`stat_vars_with_points`), in
+    their order, where some facet of `facets` is selected per series. None for any other answer
+    and with no plan."""
+    if plan is None or all(facet.selection != "per_series" for facet in (facets or {}).values()):
+        return None
+    held = stat_vars_with_points(plan)
+    return [sv.ref for sv in stat_vars if sv.ref.ref in held]
 
 
 def bind_when_slot(slots: list[Slot], *, window: TimeWindow | None) -> list[Slot]:
@@ -1778,6 +1795,9 @@ def build_spec(
         stated=stated,
         identity=identity_doc,
         provenance=provenance.ref if provenance is not None else None,
+        per_series_members=(
+            _per_series_members(stat_vars, facets, plan) if composite is None else None
+        ),
     )
     years = data_years(plan)
     resolved_slots = apply_slot_summability(

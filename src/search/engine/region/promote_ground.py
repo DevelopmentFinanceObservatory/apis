@@ -129,6 +129,7 @@ from search.engine.region.observations.entities import (
 )
 from search.engine.region.observations.party_totals import plan_party_totals
 from search.engine.region.option_coverage import (
+    CountedSlotOptions,
     counted_slot_options,
     measure_served_counter,
     role_axis_facts_for_materialised,
@@ -158,6 +159,7 @@ from search.engine.region.scope import (
     stated_scope_members,
 )
 from search.engine.region.state import _elected_stat_vars
+from search.engine.region.unshown_reads import leaves_unshown_out
 from search.engine.region.whole_totals import whole_total_warnings
 from search.engine.spec_build import (
     AnswerIdentity,
@@ -642,16 +644,20 @@ def _ground_and_build_spec(
             None if state.definition_plan is None else plan_party_totals(state.definition_plan)
         ),
     )
-    _counted = counted_slot_options(
-        state.slot_options,
-        slots=slots,
-        shape=state.shape_draft,
-        bindings=state.bindings,
-        plan=state.narrowed_plan,
-        member_facts=_survivor_facts,
-        served_filter=_served_filter,
-        facets_pinned=pins_facets(state.inp.identity.facets),
-        conversion=_conversion,
+    _counted = (
+        CountedSlotOptions(options=[], facts=())
+        if leaves_unshown_out()
+        else counted_slot_options(
+            state.slot_options,
+            slots=slots,
+            shape=state.shape_draft,
+            bindings=state.bindings,
+            plan=state.narrowed_plan,
+            member_facts=_survivor_facts,
+            served_filter=_served_filter,
+            facets_pinned=pins_facets(state.inp.identity.facets),
+            conversion=_conversion,
+        )
     )
     slot_options = state.slot_options = _counted.options
     state.option_axis_facts = _counted.facts
