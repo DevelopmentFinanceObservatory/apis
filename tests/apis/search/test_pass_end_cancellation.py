@@ -186,9 +186,8 @@ def test_a_pass_ended_on_its_binders_doubt_cancels_the_queued_walk(
 
     monkeypatch.setattr(pipeline, "_PHASES", (_start_walk(pool), doubt, _raises))
     state = _state()
-    state.ends_on_doubt = True
 
-    asyncio.run(pipeline._run_phases(state))
+    asyncio.run(pipeline._run_phases(state, ends_on_doubt=True))
 
     assert _walk_of(state).cancelled()
     assert pool.drain() == []

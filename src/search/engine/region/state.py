@@ -1225,10 +1225,6 @@ class ResolveState:
     # Keep a place-less `no_matching_slice` deferral on the single-shape path,
     # where minting can attach its required `flagged_match`.
     force_single_shape_path: bool = False
-    # End the pass after its bind when its binder rates "none of the shapes" above its pick
-    # (`pipeline._pick_doubted`). Set on a UN pass whose answer can stand only undoubted
-    # (`pipeline._fill_gap`).
-    ends_on_doubt: bool = False
     # Set when a bound, expressible unit request should narrow this
     # variable's observation facets. None for every other request (the
     # overwhelmingly common case).

@@ -1230,7 +1230,6 @@ _COPIED_FIELDS = frozenset(
         "var_usage",
         "walked",
         "force_single_shape_path",
-        "ends_on_doubt",
         "bound_unit_outcome",
         "unit_facet_filter",
         "unit_request",

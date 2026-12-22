@@ -1433,9 +1433,9 @@ async def _fill_gap(
     send any events: the frame, shape and step events on the stream describe our pass.
 
     After a doubted answer of ours, a UN pass whose binder doubts its pick too ends after its
-    bind (`ResolveState.ends_on_doubt`), since `result` stands whatever it would read. That
-    pass is complete: it adds no warning, and leaves the part cacheable and undegraded. It
-    runs in full where `result` rests on a measure the words do not name
+    bind (`_run_phases`, `ends_on_doubt`), since `result` stands whatever it would read. That
+    pass counts as finished: only what the leg and the pass lost up to that bind marks the
+    part. It runs in full where `result` rests on a measure the words do not name
     (`RegionResult.elected_measure_unnamed`), since whether the UN answer does too is read
     from its specs.
     """
@@ -1482,11 +1482,11 @@ async def _fill_gap(
     state.shapes_found = shapes
     # `result.elected_measure_unnamed` holds only if the words do not name the UN answer's
     # measure either, which is read from the specs of a pass that runs to its end.
-    state.ends_on_doubt = doubted and not result.elected_measure_unnamed
+    ends_on_doubt = doubted and not result.elected_measure_unnamed
     t0 = now_ms()
     try:
         async with asyncio.timeout(None if bound is None else bound - time.monotonic()):
-            second = await _run_phases(state)
+            second = await _run_phases(state, ends_on_doubt=ends_on_doubt)
     except Exception as exc:
         _log_gap_fill(
             first,
@@ -1507,7 +1507,7 @@ async def _fill_gap(
         )
     un_elected = state.shape_draft
     un_doubted = _pick_doubted(state)
-    ended = state.ends_on_doubt and un_doubted
+    ended = ends_on_doubt and un_doubted
     _log_gap_fill(
         first,
         result,
@@ -1658,7 +1658,7 @@ def _log_gap_fill(
 ) -> None:
     """One line per part: our pass's status, the pool of the shape it elected
     (`ShapeDraft.pool`, `-` when it elected none), what the UN pass did (why it was
-    skipped, `ended:doubted` when it ended after its bind (`ResolveState.ends_on_doubt`), or
+    skipped, `ended:doubted` when it ended after its bind (`_run_phases`), or
     the status it reached, and its time), whether our pass's bind asked
     (`_UniversalBindOutput.ask`), which its status alone does not show once a declined
     reading or a source-named term refuses in its place, whether our pass's menu included
@@ -1734,7 +1734,7 @@ def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionRes
     )
 
 
-async def _run_phases(state: ResolveState) -> RegionResult:
+async def _run_phases(state: ResolveState, *, ends_on_doubt: bool = False) -> RegionResult:
     """Run `_PHASES` in order until one returns the terminal result. Once the pass's menu
     stands (`ResolveState.capped_shapes`), every later read goes through the catalogue scoped
     to the part's sources (`ResolveState.scope`), so a part that only excludes sources ranks
@@ -1751,7 +1751,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
     offered beside or in place of it is judged on its read at assembly
     (`phase_election.judge_answer_coverage`).
 
-    A pass told to end on its binder's doubt (`ResolveState.ends_on_doubt`) ends there as
+    With `ends_on_doubt`, a pass whose binder doubts its pick (`_pick_doubted`) ends as
     `variable_not_resolved`, before it elects, with its timing and model usage. That refusal
     is no answer to serve: the caller has one that stands over it."""
     scoped = False
@@ -1805,11 +1805,8 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                 )
                 if result is None:
                     settled = settled or phase is _phase_settle
-                    if state.ends_on_doubt and _pick_doubted(state):
-                        ended = state.no_data("variable_not_resolved", llm_usage=state.var_usage)
-                        return dataclasses.replace(
-                            ended, timing_by_step={**ended.timing_by_step, **unbooked}
-                        )
+                    if ends_on_doubt and _pick_doubted(state):
+                        return state.no_data("variable_not_resolved", llm_usage=state.var_usage)
                 else:
                     # Only a vetted election can report qualifier matches: earlier terminals
                     # may include pre-bind candidates without a forced binding or elected shape.

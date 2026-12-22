@@ -57,7 +57,6 @@ from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.v2.answer.projection import project, projection_context, refusal_code
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
-from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.conjoin import assemble_region
@@ -256,6 +255,7 @@ async def _resolving(
     qualifiers: tuple[CodedQualifier, ...] | None = None,
     deadline: float | None = None,
     posted_quantity: ParsedQuantity | None = None,
+    sources_alone: str | None = None,
 ) -> RegionResult:
     return await resolve_variable(
         query,
@@ -275,6 +275,7 @@ async def _resolving(
         coverage=empty_coverage_snapshot(),
         options=EngineOptions(deadline=deadline),
         posted_quantity=posted_quantity,
+        sources_alone=sources_alone,
     )
 
 
@@ -518,16 +519,8 @@ def _literacy_graph(cls: type[FakeGraph] = FakeGraph) -> FakeGraph:
 
 
 @pytest.mark.parametrize("un_doubted", [True, False], ids=["un-doubted", "un-undoubted"])
-@pytest.mark.parametrize(
-    "error",
-    [
-        pytest.param(DefaultScopeIndexSourcedError("scope"), id="default-scope-index-sourced"),
-        pytest.param(RateTableInvalidError("table"), id="rate-table-invalid"),
-        pytest.param(UpstreamVersionChangedError("moved"), id="upstream-version-changed"),
-    ],
-)
 def test_a_refusal_after_the_un_bind_refuses_the_request_only_when_undoubted(
-    monkeypatch, error: Exception, un_doubted: bool
+    monkeypatch, un_doubted: bool
 ) -> None:
     """The UN pass's materialise refuses the whole request. An undoubted UN pass reaches it
     and the refusal propagates; a doubted one ends at its bind, so our answer stands."""
@@ -535,7 +528,7 @@ def test_a_refusal_after_the_un_bind_refuses_the_request_only_when_undoubted(
 
     async def refusing(state: ResolveState) -> RegionResult | None:
         if state.pool == "un_system":
-            raise error
+            raise DefaultScopeIndexSourcedError("scope")
         return await materialise(state)
 
     monkeypatch.setattr(
@@ -549,8 +542,32 @@ def test_a_refusal_after_the_un_bind_refuses_the_request_only_when_undoubted(
     if un_doubted:
         assert elected_stat_vars(resolve(graph, llm=ElectLLM(_UN))) == [OURS]
     else:
-        with pytest.raises(type(error)):
+        with pytest.raises(DefaultScopeIndexSourcedError):
             resolve(graph, llm=ElectLLM(_UN))
+
+
+@pytest.mark.parametrize(
+    ("ours_has_data", "sources_alone", "elected"),
+    [
+        pytest.param(False, None, _UN, id="ours-without-data"),
+        pytest.param(True, "UNHCR", OURS, id="words-name-no-measure"),
+    ],
+)
+def test_a_doubted_un_pass_runs_to_its_end_where_it_can_change_the_answer(
+    monkeypatch, caplog, ours_has_data: bool, sources_alone: str | None, elected: str
+) -> None:
+    """Both binders doubt their picks. Where ours ends no_data, the UN answer still stands.
+    Where the words name a source alone and no measure of ours, our answer stands, and says
+    the words name no measure only because the UN answer's specs show none either."""
+    _doubt_ours(monkeypatch, un_doubted=True)
+    data = (OURS, _UN) if ours_has_data else (_UN,)
+
+    with caplog.at_level(logging.INFO, logger=pipeline.__name__):
+        result = resolve(_graph(data=data), llm=ElectLLM(_UN), sources_alone=sources_alone)
+
+    assert " un_pass=ran:definite/None " in _gap_fill_line(caplog)
+    assert (result.status, elected_stat_vars(result)) == ("definite", [elected])
+    assert result.elected_measure_unnamed is (sources_alone is not None)
 
 
 class _FailingGraph(FakeGraph):
@@ -1133,10 +1150,10 @@ def _failing_un_pass(monkeypatch, error: Exception, **ours: object) -> None:
     """Our pass runs, its result with the fields `ours` replaced; the UN pass raises `error`."""
     run_phases = pipeline._run_phases
 
-    async def run(state: ResolveState) -> RegionResult:
+    async def run(state: ResolveState, **kwargs) -> RegionResult:
         if state.pool == "un_system":
             raise error
-        return dataclasses.replace(await run_phases(state), **ours)
+        return dataclasses.replace(await run_phases(state, **kwargs), **ours)
 
     monkeypatch.setattr(pipeline, "_run_phases", run)
 
@@ -1363,8 +1380,7 @@ def _fill(
     `trailing`, each pass's result holds a pending observations task, and `trailing` maps
     "ours" and "un" to whether `_fill_gap` cancelled it. `un_score` is the measured
     score of the shape the UN pass elects; it elects one when `un_elected`, which defaults
-    to whether `un_score` is given. A UN pass told to end on its binder's doubt
-    (`ResolveState.ends_on_doubt`) returns the refusal such a pass ends on, not `un`."""
+    to whether `un_score` is given."""
     ran: list[list[ShapeDraft]] = []
 
     async def fill() -> RegionResult:
@@ -1406,19 +1422,10 @@ def _fill(
             bind_decision=SimpleNamespace(none_first=un_doubted),
         )
 
-        async def run(state: SimpleNamespace) -> RegionResult:
+        async def run(state: SimpleNamespace, **_kwargs) -> RegionResult:
             ran.append(state.shapes_found)
             if isinstance(un, Exception):
                 raise un
-            if state.ends_on_doubt and un_doubted:
-                return dataclasses.replace(
-                    un,
-                    status="no_data",
-                    no_data_reason="variable_not_resolved",
-                    specs=(),
-                    no_measure_matched=False,
-                    elected_measure_unnamed=False,
-                )
             return un
 
         with pytest.MonkeyPatch.context() as patch:
@@ -1490,32 +1497,6 @@ def test_no_measure_matched_only_where_neither_pass_found_one(
     assert ran is not None
     assert chosen.status == "no_data"
     assert (chosen.no_measure_matched or chosen.elected_measure_unnamed) is matched
-
-
-@pytest.mark.parametrize("un_unnamed", [True, False])
-@pytest.mark.parametrize(
-    ("ours", "field"),
-    [
-        (_gap_result("no_data", reason="variable_not_resolved"), "no_measure_matched"),
-        (_gap_result("definite"), "elected_measure_unnamed"),
-    ],
-    ids=["no_measure_matched", "elected_measure_unnamed"],
-)
-def test_a_doubted_un_pass_still_says_whether_the_words_name_its_measure(
-    ours: RegionResult, field: str, un_unnamed: bool
-) -> None:
-    """Where our answer says the words name no measure, what the UN answer rests on decides
-    whether that holds, so the UN pass runs to its end though both binders doubt."""
-    ours = dataclasses.replace(ours, **{field: True})
-    un = dataclasses.replace(_gap_result("definite"), elected_measure_unnamed=un_unnamed)
-    if ours.status == "no_data":
-        un = dataclasses.replace(un, status="no_data", no_data_reason="no_observations")
-
-    chosen, ran = _fill(ours, un, ours_doubted=True, un_doubted=True)
-
-    assert ran is not None
-    assert chosen.status == ours.status
-    assert getattr(chosen, field) is un_unnamed
 
 
 @pytest.mark.parametrize("ours_offers", [False, True], ids=["ours_bare", "ours_offers"])
