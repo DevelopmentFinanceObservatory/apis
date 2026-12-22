@@ -1448,6 +1448,7 @@ def test_a_frame_store_the_door_builds_pins_through_the_door_s_ledger(
     door = build_shares_door(
         share_store=LiveShareStore(store=FakePresentationStore()),
         revision_store=FakeRevisionStore(),
+        dataset_store=_CountingDatasetStore(),
         allowances=allowances,
         caller=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
     )
