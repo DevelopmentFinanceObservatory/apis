@@ -427,7 +427,7 @@ layers =
     descriptions
     frame1_backfill
     upkeep
-    warning_backfill | reconciliation | conversation_export | edge | run_outcome | identity_parts
+    warning_backfill | reconciliation | conversation_export | edge | run_outcome | identity_parts | served_release
 
 [importlinter:contract:maintenance-recipes-layers]
 name = Maintenance recipe tasks: restore above upgrades above the golden and replay checks
