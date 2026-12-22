@@ -274,9 +274,10 @@ def test_a_refused_dial_logs_no_credential(refused, stated: str, dial: str):
             database="datasets",
             user="runtime@proj.iam",
             enable_iam_auth=True,
+            store="the datasets store",
         )
 
-    assert str(raised.value) == f"failed to connect: {dial}"
+    assert str(raised.value) == f"failed to connect to the datasets store: {dial}"
     assert raised.value.__cause__ is original
     record = logging.LogRecord(
         "t",
@@ -629,6 +630,7 @@ class TestConnectCallable:
             "password": None,
             "enable_iam_auth": True,
             "timeout": 12.5,
+            "store": "the datasets store",
         }
 
     def test_plain_tcp_wiring_threads_the_optional_runtime_password_through(self, monkeypatch):

@@ -60,6 +60,7 @@ def _connect_via_connector(
     connector: _Connector,
     instance_connection_name: str,
     *,
+    store: str,
     timeout: float,
     kwargs: dict[str, object],
 ) -> DBAPIConnection:
@@ -99,7 +100,9 @@ def _connect_via_connector(
     with cv:
         if not cv.wait_for(lambda: ready, timeout=timeout):
             abandoned = True
-            raise DatasetStoreConnectionError(f"connector.connect did not return within {timeout}s")
+            raise DatasetStoreConnectionError(
+                f"failed to connect to {store}: no answer within {timeout}s"
+            )
 
     if error is not None:
         _drop_credentials(error)
@@ -189,11 +192,13 @@ def connect(
     password: str | None = None,
     enable_iam_auth: bool = False,
     timeout: float = CONNECT_TIMEOUT_SECONDS,
+    store: str = "the database",
 ) -> DBAPIConnection:
     """Open one pg8000 connection via Cloud SQL Connector or plain TCP.
 
     The connector path uses IAM when enabled. Plain TCP requires a password.
-    Transport and authentication failures become `DatasetStoreConnectionError`. An error the
+    Transport and authentication failures become `DatasetStoreConnectionError`, which names
+    `store` and no host, database or user. An error the
     server sends on the open connection states names and no values (`_keep_error_names_only`).
     """
     try:
@@ -208,6 +213,7 @@ def connect(
             conn = _connect_via_connector(
                 cast(_Connector, connector),
                 instance_connection_name,
+                store=store,
                 timeout=timeout,
                 kwargs=kwargs,
             )
@@ -233,7 +239,7 @@ def connect(
     except Exception as exc:
         status = getattr(exc, "status", None) or extract_sqlstate(exc)
         raise DatasetStoreConnectionError(
-            f"failed to connect: {type(exc).__name__}" + (f" {status}" if status else "")
+            f"failed to connect to {store}: {type(exc).__name__}" + (f" {status}" if status else "")
         ) from exc
 
 
@@ -270,6 +276,8 @@ class BaseConnectionSettings(BaseSettings):
     model_config = SettingsConfigDict(frozen=True)
 
     config_error: ClassVar[type[Exception]] = DatasetStoreConfigError
+    store_name: ClassVar[str] = "the datasets store"
+    """What a failed connection calls the store."""
 
     instance_connection_name: str | None = None
     host: str = "127.0.0.1"
@@ -343,6 +351,7 @@ class BaseConnectionSettings(BaseSettings):
                 password=self.password,
                 enable_iam_auth=self.enable_iam_auth,
                 timeout=self.connect_timeout,
+                store=self.store_name,
             )
 
         return _connect

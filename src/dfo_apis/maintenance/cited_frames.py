@@ -162,6 +162,7 @@ from dfo_apis.maintenance.cited_gate import (
     cited_sources,
     classify,
     emit_accepts,
+    holder_label,
     missing_objects,
     pairs_outcome,
     unmatched_among,
@@ -548,7 +549,7 @@ def _keep_stored(
             mapped = pinned_map.get_pinned_mapping(tx, spec_id, old_id)
         version_id = old_id if mapped is None else mapped.new_version
     holders = sorted(named.required_holders())
-    listed = ", ".join(f"{holder.kind}:{holder.id}" for holder in holders)
+    listed = ", ".join(holder_label(holder) for holder in holders)
     if dry_run:
         return Action.KEPT, f"{version_id} is kept for {listed}", 0
     placed = 0
@@ -619,7 +620,7 @@ def settle_share_holder(holder: Holder, *, slots: SlotDeps) -> Job | None:
 
     named = holder_slot(holder.id)
     if named is None:
-        raise ValueError(f"{holder.id} names no share slot")
+        raise ValueError(f"{holder_label(holder)} names no share slot")
     return settle_slot(*named, slots)
 
 

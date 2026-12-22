@@ -114,6 +114,7 @@ from typing import NamedTuple
 from pydantic import ValidationError
 
 from dfo_apis.datasets.serving.builds.keeping import Holder
+from dfo_apis.datasets.serving.builds.share_holds import holder_slot
 from dfo_apis.maintenance import pin_migration
 from dfo_apis.maintenance.conversation_export import (
     ConversationExport,
@@ -154,7 +155,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
-from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text, key_digest
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +172,18 @@ codebook. The prepared xlsx and bundle are left out."""
 def ai_frame_object_name(spec_id: str, content_version: str) -> str:
     """The name under which `ai`'s frame bucket keeps the frame of `spec_id@content_version`."""
     return f"{AI_FRAME_PREFIX}/{spec_id}/{content_version}.parquet"
+
+
+def holder_label(holder: Holder) -> str:
+    """How a report names `holder`: `pin:cited-frames` as it is, and any other by its kind and
+    the digest of its id, since a share's or a component's id opens it and a pin's names its
+    caller. A share slot is the digest of the share's id and the slot."""
+    if holder == CITED_FRAMES_HOLDER:
+        return f"{holder.kind}:{holder.id}"
+    if holder.kind == "share" and (named := holder_slot(holder.id)) is not None:
+        share_id, slot = named
+        return f"share digest {key_digest(share_id)} slot {slot}"
+    return f"{holder.kind} digest {key_digest(holder.id)}"
 
 
 class GateClass(StrEnum):
@@ -830,7 +843,7 @@ def _mapped(
         )
     if missing := _objects_present(row, pinned, frozenset(row.files)):
         return missing
-    if lacking := sorted(f"{holder.kind}:{holder.id}" for holder in required - holds):
+    if lacking := sorted(holder_label(holder) for holder in required - holds):
         return (
             GateClass.KEPT_UNHELD,
             f"{version_id} is kept with no live hold of {', '.join(lacking)}",
@@ -1052,6 +1065,7 @@ __all__ = [
     "cited_sources",
     "classify",
     "emit_accepts",
+    "holder_label",
     "is_accepted",
     "missing_objects",
     "pairs_outcome",
