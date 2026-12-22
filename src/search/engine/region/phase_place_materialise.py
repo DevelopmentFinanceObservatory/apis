@@ -161,9 +161,9 @@ from search.engine.envelope import _emit_step, now_ms
 from search.engine.region.alternate_guard import AlternateJudge, DerivedReading, query_pins
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.availability import (
-    _shape_group_key,
     has_data_where_asked,
     read_coverage,
+    reading_key,
     series_at_places,
 )
 from search.engine.region.candidate_options import _elected_sibling_warning
@@ -177,6 +177,7 @@ from search.engine.region.candidates import (
     walk_alternate,
 )
 from search.engine.region.coverage_series import requested_window
+from search.engine.region.currency_pair import keys_by_currency_pair
 from search.engine.region.decisions import (
     PlaceSetNotAdmittedError,
     PlaceSetRefusedError,
@@ -620,7 +621,11 @@ async def _settle_breakdown(state: ResolveState) -> None:
     `max_candidates`, a cut the candidate set states (`ResolveState.breakdown_truncated`,
     `CandidateSet.truncated`). The first is installed as the elected shape. Each other is
     offered beside it as a `breakdown` candidate (`ResolveState.breakdown_rivals`). A lone
-    copy answers alone, narrower than asked (`standard_members.Narrow.lone_signature`)."""
+    copy answers alone, narrower than asked (`standard_members.Narrow.lone_signature`).
+
+    An exchange rate whose question names several currencies offers a copy per currency in
+    the same way (`_offer_currencies`)."""
+    _offer_currencies(state)
     decision = state.breakdown
     if not isinstance(decision, Candidates):
         return
@@ -639,6 +644,21 @@ async def _settle_breakdown(state: ResolveState) -> None:
     for copy, copy_bindings, _signature in others:
         state.breakdown_rivals[len(state.capped_shapes)] = copy_bindings
         state.capped_shapes.append(copy)
+
+
+def _offer_currencies(state: ResolveState) -> None:
+    """Offer beside an elected exchange rate a copy of its shape bound to each other currency
+    the question names (`CurrencyReading.rivals`), capped at `max_candidates` with the
+    elected one. An answer states one unit, and each currency's rate has its own."""
+    reading = state.currency_reading
+    if reading is None or not keys_by_currency_pair(state.shape_draft):
+        return
+    rivals = reading.rivals(state.bindings)
+    kept = rivals[: settings().max_candidates - 1]
+    state.breakdown_truncated = len(kept) < len(rivals)
+    for bindings in kept:
+        state.breakdown_rivals[len(state.capped_shapes)] = bindings
+        state.capped_shapes.append(state.shape_draft)
 
 
 def elect_breakdown(
@@ -2960,7 +2980,9 @@ async def _reelect_zero_observation_sibling(
     )
     # The role-class election can replace a sibling's shape, so its group key, which the
     # election leaves unchanged, maps a result back to its menu index.
-    _index_by_group = {_shape_group_key(_walked[i].shape): i for i in _walked}
+    _index_by_group = {
+        reading_key(walked.shape, walked.alternate.bindings): i for i, walked in _walked.items()
+    }
     # An over-cap sibling is unevaluated. Keep the elected no-observations result rather
     # than treating that sibling as disproven or surfacing a cap refusal. It stands whatever
     # the stand-ins read.
@@ -2968,7 +2990,7 @@ async def _reelect_zero_observation_sibling(
         _carry_readings(readings, compared=())
         return mat_result
     _with_data = {
-        _index_by_group[_shape_group_key(cand.shape)]: cand
+        _index_by_group[reading_key(cand.shape, cand.bindings)]: cand
         for _scope_read in _scope_results
         for cand in _scope_read.candidates
     }
@@ -2992,7 +3014,7 @@ async def _reelect_zero_observation_sibling(
         return mat_result
     if _winner is not None:
         no_data_label = state.shape_draft.label
-        index = _index_by_group[_shape_group_key(_winner.shape)]
+        index = _index_by_group[reading_key(_winner.shape, _winner.bindings)]
         replayed = await _replayed_election(
             state,
             index,

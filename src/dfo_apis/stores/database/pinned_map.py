@@ -13,12 +13,16 @@ Every function runs inside a caller's `Transaction`.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import MappingSupport
+
+type VersionReference = str | tuple[str, str]
+"""How stored content names a version: a v2 `cv_`, or a dataset with a version, the form a v1
+version needs."""
 
 _COLUMNS = "old_dataset, old_version, dataset_id, new_version, support"
 
@@ -144,6 +148,87 @@ def legacy_content_versions(tx: Transaction, version_ids: Sequence[str]) -> list
         (list(version_ids),),
     )
     return [cast(str, row["old_version"]) for row in rows]
+
+
+def version_references(tx: Transaction, version_ids: Sequence[str]) -> set[VersionReference]:
+    """Every reference that names one of the v2 `version_ids`: the `cv_` itself, each v1
+    pair the map maps to it, under the old dataset and under the v2 dataset
+    (`pinned_version_under`), and each v1 version that groups or cuts such a pair
+    (`version_record.base_content_version`), whose own pair has no row in the map. A pair is also
+    named under every posted id bound to its dataset (`datasets.spec_alias`)."""
+    if not version_ids:
+        return set()
+    rows = tx.fetch_all(
+        """
+        WITH mapped AS (
+            SELECT old_dataset, dataset_id, old_version FROM datasets.pinned_version_map
+            WHERE new_version = ANY(%s)
+        ), pair AS (
+            SELECT old_dataset AS dataset, old_version AS version FROM mapped
+            UNION SELECT dataset_id, old_version FROM mapped
+            UNION SELECT r.subject_id, r.content_version
+            FROM mapped m JOIN datasets.version_record r
+                ON r.subject_id = m.old_dataset AND r.base_content_version = m.old_version
+        )
+        SELECT dataset, version FROM pair
+        UNION SELECT a.posted_spec_id, p.version
+        FROM pair p JOIN datasets.spec_alias a ON a.served_spec_id = p.dataset
+        """,
+        (list(version_ids),),
+    )
+    return set(version_ids) | {
+        (cast(str, row["dataset"]), cast(str, row["version"])) for row in rows
+    }
+
+
+def withdrawn_references(
+    tx: Transaction, references: Set[VersionReference]
+) -> set[VersionReference]:
+    """The `references` that name a withdrawn version. A `cv_` is withdrawn when it has a
+    `withdrawal` row. A v1 pair is when the pair, or the version it groups or cuts, is revoked
+    (`datasets.version_revocation`) or is mapped to a withdrawn version. As for a v1 read, a
+    pair under a posted id is also looked up under each served id bound to it."""
+    versions = sorted(ref for ref in references if isinstance(ref, str))
+    pairs = sorted(ref for ref in references if not isinstance(ref, str))
+    found: set[VersionReference] = set()
+    if versions:
+        rows = tx.fetch_all(
+            "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s)", (versions,)
+        )
+        found.update(cast(str, row["version_id"]) for row in rows)
+    if pairs:
+        datasets, old_versions = zip(*pairs, strict=True)
+        rows = tx.fetch_all(
+            """
+            WITH frame AS (
+                SELECT dataset, version FROM unnest(%s::text[], %s::text[]) AS f(dataset, version)
+            ), subject AS (
+                SELECT dataset, version, dataset AS id FROM frame
+                UNION SELECT f.dataset, f.version, a.served_spec_id
+                FROM frame f JOIN datasets.spec_alias a ON a.posted_spec_id = f.dataset
+            ), held AS (
+                SELECT dataset, version, id, version AS held_version FROM subject
+                UNION SELECT s.dataset, s.version, s.id, r.base_content_version
+                FROM subject s JOIN subject o USING (dataset, version)
+                JOIN datasets.version_record r
+                    ON r.subject_id = o.id AND r.content_version = o.version
+                WHERE r.base_content_version IS NOT NULL
+            )
+            SELECT DISTINCT dataset, version FROM held h
+            WHERE EXISTS (
+                SELECT 1 FROM datasets.version_revocation x
+                WHERE x.subject_id = h.id AND x.content_version = h.held_version
+            ) OR EXISTS (
+                SELECT 1 FROM datasets.pinned_version_map m
+                JOIN datasets.withdrawal w ON w.version_id = m.new_version
+                WHERE m.old_version = h.held_version
+                AND (m.old_dataset = h.id OR m.dataset_id = h.id)
+            )
+            """,
+            (list(datasets), list(old_versions)),
+        )
+        found.update((cast(str, row["dataset"]), cast(str, row["version"])) for row in rows)
+    return found
 
 
 def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:

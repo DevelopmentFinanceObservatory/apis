@@ -21,7 +21,7 @@ from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.components import component_pass, mapping, write
 from dfo_apis.presentation.components.withdraw import withdraw_component, withdraw_drawn_on
 from dfo_apis.presentation.components.write import Edit, PageItem, recover_component_writes
-from dfo_apis.presentation.shares import slot_pass
+from dfo_apis.presentation.shares import slot_pass, withdrawn_cards
 from dfo_apis.presentation.store.revisions import LivePresentationStore
 from dfo_apis.presentation.store.shares import LiveShareStore
 from dfo_apis.presentation.store.v2_components import Owner, fence_subject
@@ -626,7 +626,7 @@ def test_operator_withdraw_finishes_once_and_uses_its_own_audit_tags(
     [
         ("off", 4),
         ("off-count-unread", 4),
-        ("off-without-a-presentation-user", 4),
+        ("off-without-a-presentation-user", 1),
         ("on-with-the-edge-purge-off", 0),
     ],
 )
@@ -634,8 +634,8 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
     presentation, store, copies, monkeypatch, capsys, components, exit_code
 ):
     """A card draws on the version. With component takedown off, the run counts it, leaves it
-    drawn and exits `TAKEDOWN_AFTERMATH_NOT_RUN`, and so it does when the count cannot be read,
-    a job with no Presentation database user among them.
+    drawn and exits `TAKEDOWN_AFTERMATH_NOT_RUN`, and so it does when the count cannot be read.
+    A job with no Presentation database user cannot read the shares either, and exits 1.
     With component takedown on and the edge purge off, as a deployment with no edge cache sets
     it, the run withdraws the card and exits 0."""
     import json
@@ -688,7 +688,8 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
         for line in capsys.readouterr().out.splitlines()
         if '"datasets_version_taken_down"' in line
     ]
-    assert (line["state"], line["severity"]) == ("purged", "WARNING" if exit_code else "INFO")
+    severity = {0: "INFO", 1: "ERROR", 4: "WARNING"}[exit_code]
+    assert (line["state"], line["severity"]) == ("purged", severity)
     if components == "off":
         assert line["drawn_components"] >= 1
     elif components == "off-count-unread":
@@ -697,6 +698,7 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
     elif components == "off-without-a-presentation-user":
         assert line["drawn_components"] is None
         assert "PRESENTATION_STORE_RUNTIME_DB_USER" in line["drawn_components_unread"]
+        assert "PRESENTATION_STORE_RUNTIME_DB_USER" in line["shares_unread"]
     else:
         assert line["components_withdrawn"]
 
@@ -917,6 +919,7 @@ def _expire(store, version):
 def _shares_client(presentation, store, frames):
     surface = presentation_surface(
         frame_store=frames,
+        dataset_store=store,
         revision_store=LivePresentationStore(store=presentation),
         release_registry=BakedReleaseRegistry(),
         snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
@@ -1223,3 +1226,355 @@ def test_remint_skips_a_card_withdrawn_by_a_takedown(presentation, store, copies
         "skipped": 1,
         "failed": 0,
     }
+
+
+_OLD_DATASET = "spec_" + "b" * 32
+_OLD_VERSION = "cv_" + "e" * 32
+
+
+def _chat_card(card_id, frame=None, **members):
+    """A card as the website stores one with no slot: its values beside the frame it drew."""
+    named = {"frame": {"spec_id": frame[0], "content_version": frame[1]}} if frame else {}
+    data = {"rows": [{"year": 2020, "value": f"rows of {card_id}"}]}
+    return {"id": card_id, "kind": "chart", "turn": 1, "data": data, **named, **members}
+
+
+_ASKED = {"role": "user", "text": "How did it change?", "turn": 1, "harnessTurn": 0}
+_ANSWERED = {"role": "user", "text": "Since 2010", "answer": True, "turn": 2}
+_CLICKED = "assistant: why 55.3 million?"
+_TYPED = {"id": "typed", "kind": "text", "title": "Mine", "body": "What I make of it"}
+
+
+def _conversation(*widgets, made="cmp_unstored", **members):
+    """The payload of a "Chat + Canvas" share, in the members the website stores. Each text the
+    assistant wrote says so."""
+    return {
+        "title": "How did it change?",
+        "messages": [
+            _ASKED,
+            {
+                "role": "bot",
+                "text": "assistant: it rose to 55.3 million",
+                "followups": [_CLICKED],
+                "chips": [{"kind": "apply_choice", "label": "assistant: per 55.3 million"}],
+                "plan": {"summary": "assistant: compare 55.3 million"},
+            },
+            {**_ANSWERED, "asked": "assistant: since when did it reach 55.3 million?"},
+            {"role": "user", "text": _CLICKED, "turn": 3},
+            {"role": "user", "text": "assistant: per 55.3 million", "turn": 4},
+        ],
+        "activity": [
+            {
+                "turn": 1,
+                "prompt": _ASKED["text"],
+                "tools": [
+                    {"id": "s1", "name": "Reading data", "state": "complete"},
+                    {"id": "s2", "name": "Drawing", "summary": "assistant: 55.3 million"},
+                    {"id": "s3", "name": "assistant: at 55.3 million", "widgetId": made},
+                ],
+            },
+            {"turn": 3, "prompt": _CLICKED, "tools": []},
+        ],
+        "textCards": [_TYPED],
+        "widgets": list(widgets),
+        "titles": {widget["id"]: f"title of {widget['id']}" for widget in widgets},
+        "notes": {widget["id"]: f"note of {widget['id']}" for widget in widgets},
+        **members,
+    }
+
+
+def _takedown_lines(monkeypatch, capsys, store, copies, presentation):
+    """Run `admin takedown` of `_INPUT` over the test's stores, giving its exit status and lines."""
+    from dfo_apis.maintenance import upkeep
+
+    buckets = {Tier.working: copies.source, Tier.pinned: copies.target}
+    monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "true")
+    monkeypatch.setenv("DFO_EDGE_PURGE_DATASET_FILES", "false")
+    monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime")
+    monkeypatch.setattr(
+        upkeep,
+        "MaintenanceSettings",
+        lambda: SimpleNamespace(artifact_bucket_working="working", artifact_bucket_pinned="pinned"),
+    )
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: store.connections)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: presentation.connections)
+    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
+    monkeypatch.setattr(
+        upkeep,
+        "LiveArtifactStore",
+        lambda **kwargs: SimpleNamespace(named_objects=buckets.__getitem__),
+    )
+
+    def run(*, dry_run=False, **accepted):
+        capsys.readouterr()
+        status = upkeep.takedown_command(
+            version=_INPUT,
+            reason="withdrawn",
+            by="operator",
+            replaced_by=None,
+            dry_run=dry_run,
+            **accepted,
+        )
+        out = capsys.readouterr().out
+        assert "rows of" not in out
+        return status, [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+
+    return run
+
+
+def _hold_v1_version(tx, dataset, version, *, base=None, roots=None):
+    """Record a v1 version, one that groups `base`, or an analysis frame computed from `roots`."""
+    tx.execute(
+        "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+        "schema_version, immutable_body, recorded_at, base_content_version) "
+        "VALUES (%s, 'spec', %s, 1, '{}', now(), %s)",
+        (dataset, version, base),
+    )
+    if roots is not None:
+        recipe = {"roots": [{"dataset": {"spec_id": s, "content_version": v}} for s, v in roots]}
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
+            "replay_key, recipe, recorded_at) VALUES (%s, %s, %s, %s, %s, now())",
+            (dataset, version, version, version, recipe),
+        )
+
+
+def _withheld_words(page):
+    """Assert `page` has none of the assistant's words and all of the person's."""
+    assert "assistant:" not in json.dumps(page)
+    asked, reply, answered, *clicked = page["messages"]
+    assert [message["turn"] for message in clicked] == [3, 4]
+    assert (asked, answered) == (_ASKED, _ANSWERED)
+    assert reply.keys() == {"role", "text"}
+    assert page["textCards"] == [_TYPED]
+    entry, _ = page["activity"]
+    assert entry["prompt"] == _ASKED["text"]
+    assert [tool["name"] for tool in entry["tools"][:2]] == ["Reading data", "Drawing"]
+
+
+def _reported(lines, event):
+    """The share counts of the `event` line and the share ids named, by where they show it."""
+    [line] = [line for line in lines if line.get("event") == event]
+    named = {}
+    for each in lines:
+        if each.get("event") == "datasets_takedown_shares":
+            named.setdefault(each["shown_in"], []).extend(each["share_ids"])
+    counts = [line[f"shares_{name}"] for name in ("text_withheld", "unnamed", "computed")]
+    assert counts == [len(named.get(name, ())) for name in ("text", "unnamed", "computed")]
+    return line["shares_affected"], {
+        shown_in: set(share_ids) for shown_in, share_ids in named.items()
+    }
+
+
+def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_versions(
+    presentation, store, copies, monkeypatch, capsys
+):
+    """Each share is stored before the takedown, all but two with their rows in their payload and
+    no slot. The run takes down `_INPUT`, from which `_DERIVED` is derived."""
+    from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
+
+    posted = "spec_" + "d" * 32
+    grouped = (_OLD_DATASET, "cv_" + "9" * 32)
+    step, computed, elsewhere, lost_step, untraced = (
+        ("ops_" + c * 32, "ocv_" + c * 32) for c in "78956"
+    )
+    with store.transaction() as tx:
+        insert_pinned_mapping(
+            tx, PinnedMapping(_OLD_DATASET, _OLD_VERSION, _DATASET, _DERIVED, "rows_equal")
+        )
+        for dataset in (_OLD_DATASET, posted):
+            tx.execute(
+                "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+                "identity_digest) VALUES (%s, 'spec1', %s, '')",
+                (dataset, dataset.encode()),
+            )
+        tx.execute(
+            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+            (posted, _OLD_DATASET),
+        )
+        _hold_v1_version(tx, _OLD_DATASET, _OLD_VERSION)
+        _hold_v1_version(tx, *grouped, base=_OLD_VERSION)
+        _hold_v1_version(tx, *step, roots=[grouped])
+        _hold_v1_version(tx, *computed, roots=[(_DATASET, _OTHER), step])
+        _hold_v1_version(tx, *elsewhere, roots=[(_DATASET, _OTHER)])
+        # A recipe is stored for this frame and not for the one it reads.
+        _hold_v1_version(tx, *untraced, roots=[(_DATASET, _OTHER), lost_step])
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    drawn = _write(
+        presentation, store, copies, _SOURCE.model_copy(update={"cite": None, "counts": ()})
+    )
+    ref_v1 = {"component_id": map_fixtures._CARD, "revision": 1}
+    ref_v2 = {"component_id": drawn.component_id, "revision": drawn.revision}
+    withdrawn = [
+        _chat_card("named", (_DATASET, _INPUT)),
+        _chat_card("derived", (_DATASET, _DERIVED)),
+        _chat_card("mapped", (_OLD_DATASET, _OLD_VERSION)),
+        _chat_card("posted", (posted, _OLD_VERSION)),
+        _chat_card("grouped", grouped),
+        _chat_card("posted-grouped", (posted, grouped[1])),
+        _chat_card("ref-v1", ref=ref_v1),
+        # A v1 version in a link has no dataset beside it, so the component revision decides.
+        _chat_card("ref-linked", ref=ref_v1, info={"url": f"https://x.test/{_OLD_VERSION}"}),
+        _chat_card("ref-v2", ref=ref_v2),
+    ]
+    clean = [
+        _chat_card("clean", (_DATASET, _OTHER)),
+        # An old version id names a version only beside its dataset.
+        _chat_card("same-id", ("spec_" + "c" * 32, _OLD_VERSION)),
+        _chat_card("elsewhere", elsewhere),
+        {"id": "note", "kind": "text", "turn": 1, "title": "Note", "body": "assistant: 55.3"},
+    ]
+    payloads = {
+        "cards": _conversation(*withdrawn, *clean),
+        "loose": _conversation(clean[0], drafts=[{"version": _DERIVED, "rows": [1]}]),
+        "no-widgets": [{"frame": withdrawn[2]["frame"], "rows": [1]}],
+        "clean": _conversation(*clean),
+        "unnamed": _conversation(_chat_card("unnamed")),
+        "computed": _conversation(_chat_card("computed", computed)),
+        "untraced": _conversation(_chat_card("untraced", untraced)),
+        "no-recipe": _conversation(_chat_card("no-recipe", lost_step)),
+        # The card shown drew on a clean version, and one the page once showed on a withdrawn one.
+        "replaced": _conversation({**clean[0], "replaced": [drawn.component_id]}),
+        "remade": _conversation(clean[0], made=map_fixtures._CARD),
+    }
+    # One share to a payload search, two to a listing, so the run pages through all of them.
+    monkeypatch.setattr(withdrawn_cards, "_PAGE_SHARES", 2)
+    monkeypatch.setattr(withdrawn_cards, "_BATCH_BYTES", 1)
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+
+    with _shares_client(presentation, store, FakeFrameStore()) as client:
+
+        def create(payload):
+            made = client.post(
+                "/api/presentation/shares",
+                json={"cards": [], "latest": False, "kind": "conversation", "payload": payload},
+            )
+            assert made.status_code == 201, made.text
+            return made.json()["id"]
+
+        def read(share_id):
+            return client.get(f"/api/presentation/shares/{share_id}")
+
+        ids = {name: create(payload) for name, payload in payloads.items()}
+        # The card of each is in a slot, and one of the two has words about it.
+        slotted, talked = "oldOneAb", "oldTwoAb"
+        map_fixtures._share(presentation, slotted, version=_DERIVED)
+        map_fixtures._share(presentation, talked, version=_DERIVED, kind="conversation")
+        payloads["talked"] = _conversation({"id": "held", "kind": "chart", "turn": 1, "slot": 0})
+        ids["talked"] = talked
+        with presentation.transaction() as tx:
+            tx.execute(
+                "UPDATE presentation.share SET payload = %s WHERE id = %s",
+                (json.dumps(payloads["talked"]), talked),
+            )
+        expected = (
+            7,
+            {
+                "cards": {ids["cards"]},
+                "whole": {ids["loose"], ids["no-widgets"]},
+                "slots": {slotted, talked},
+                "text": {ids["cards"], talked, ids["replaced"], ids["remade"]},
+                "unnamed": {ids["unnamed"], ids["untraced"], ids["no-recipe"]},
+                "computed": {ids["computed"]},
+            },
+        )
+
+        status, lines = run(dry_run=True)
+        assert status == 4
+        assert _reported(lines, "datasets_takedown_planned") == expected
+        with store.transaction() as tx:
+            assert tx.fetch_one("SELECT 1 FROM datasets.withdrawal") is None
+        for name, payload in payloads.items():
+            assert read(ids[name]).json()["payload"] == payload
+
+        # Only the exact counts settle the shares no run can clear.
+        for accepted, exit_code in (
+            ({}, 4),
+            ({"accept_unnamed": 3}, 4),
+            ({"accept_unnamed": 3, "accept_computed": 2}, 4),
+            ({"accept_unnamed": 3, "accept_computed": 1}, 0),
+        ):
+            status, lines = run(**accepted)
+            assert status == exit_code
+            assert _reported(lines, "datasets_version_taken_down") == expected
+
+        # A share made after the takedown from the same payload is read by the same rule.
+        for share_id in (ids["cards"], create(payloads["cards"])):
+            page = read(share_id).json()["payload"]
+            lost = [widget["id"] for widget in withdrawn]
+            kept = [widget["id"] for widget in clean]
+            assert [widget["id"] for widget in page["widgets"]] == lost + kept
+            assert {widget["kind"] for widget in page["widgets"][: len(lost)]} == {"text"}
+            assert not any(f"rows of {card}" in json.dumps(page) for card in lost)
+            assert page["widgets"][len(lost) : -1] == clean[:-1]
+            _withheld_words(page)
+            assert set(page["titles"]) == set(page["notes"]) == set(kept)
+        for share_id in (ids["loose"], ids["no-widgets"], create(payloads["loose"])):
+            refused = read(share_id)
+            assert (refused.status_code, refused.json()["code"]) == (404, "frame_unavailable")
+            assert refused.json()["cause"]["code"] == "revoked"
+        page = read(talked).json()["payload"]
+        _withheld_words(page)
+        assert page["widgets"] == payloads["talked"]["widgets"]
+        for name in ("replaced", "remade"):
+            page = read(ids[name]).json()["payload"]
+            _withheld_words(page)
+            assert page["widgets"] == payloads[name]["widgets"]
+        for name in ("clean", "unnamed", "computed", "untraced", "no-recipe"):
+            assert read(ids[name]).json()["payload"] == payloads[name]
+
+        # Revoking the analysis frame withholds its card, which settles its share.
+        with store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+                "revoked_at) VALUES (%s, %s, 'computed from a withdrawn version', now())",
+                computed,
+            )
+        assert "rows of computed" not in read(ids["computed"]).text
+        status, lines = run(accept_unnamed=3)
+        assert status == 0
+        assert "computed" not in _reported(lines, "datasets_version_taken_down")[1]
+
+
+def test_a_takedown_that_cannot_read_the_shares_exits_1_and_a_rerun_names_them(
+    presentation, store, copies, monkeypatch, capsys
+):
+    drawn = _write(
+        presentation, store, copies, _SOURCE.model_copy(update={"cite": None, "counts": ()})
+    )
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    with _shares_client(presentation, store, FakeFrameStore()) as client:
+        payload = _conversation(_chat_card("named", (_DATASET, _INPUT)))
+        share_id = client.post(
+            "/api/presentation/shares",
+            json={"cards": [], "latest": False, "kind": "conversation", "payload": payload},
+        ).json()["id"]
+
+    withdrawn_first = []
+
+    def broken(tx, share_id):
+        row = tx.fetch_one(
+            "SELECT withdrawn_at FROM presentation.v2_component WHERE id = %s",
+            (drawn.component_id,),
+        )
+        withdrawn_first.append(row["withdrawn_at"] is not None)
+        raise RuntimeError("a driver message with rows of named")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(withdrawn_cards, "_stored_reading", broken)
+        for dry_run in (True, False):
+            status, lines = run(dry_run=dry_run)
+            assert status == 1
+            assert [line["shares_unread"] for line in lines if "shares_unread" in line] == [
+                "RuntimeError"
+            ]
+    # The run withdraws the components before it reads the shares, which can take long.
+    assert withdrawn_first == [False, True]
+
+    status, lines = run()
+    assert status == 0
+    assert _reported(lines, "datasets_version_taken_down") == (
+        1,
+        {"cards": {share_id}, "text": {share_id}},
+    )
