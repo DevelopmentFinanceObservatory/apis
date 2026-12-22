@@ -23,6 +23,7 @@ import jsonschema
 import pyarrow.parquet as pq
 import pytest
 
+from dfo_apis.citations import cite_as
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.builds.build import derived_facts
@@ -223,9 +224,11 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
         "retention": "temporary",
         "expires_at": "2026-12-18T00:00:00Z",
         "files": {
-            name: entry | {"href": f"/v2/datasets/x/versions/y/data?format={name}"}
+            name: entry
+            | {"href": f"/v2/datasets/x/versions/y/data?format={name}", "state": "stored"}
             for name, entry in files.items()
         },
+        "cite_as": cite_as(version.version_id, site="https://observatory.example"),
     }
     errors = sorted(_version_facts_validator().iter_errors(body), key=str)
     assert not errors, [f"{list(error.absolute_path)}: {error.message}" for error in errors]
