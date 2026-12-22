@@ -132,7 +132,7 @@ def test_no_statement_names_a_personal_column_and_each_database_is_read_in_one_s
         assert "REPEATABLE READ, READ ONLY" in store.statements[0]
         assert "statement_timeout" in store.statements[1]
         # `id` is a share's address, and here a version's.
-        versions = "SELECT id FROM datasets.v2_version"
+        versions = "SELECT id, dataset_id FROM datasets.v2_version"
         for sql in (sql for sql in store.statements[2:] if not sql.endswith(versions)):
             # A selected column is a bare word: string literals hold JSON keys, and an alias
             # follows AS. A search returns the ids it matches and no other text.

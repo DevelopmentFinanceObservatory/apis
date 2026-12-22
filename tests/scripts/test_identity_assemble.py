@@ -27,7 +27,8 @@ from dfo_apis.maintenance.identity_parts import (
     read_part,
     split_match,
 )
-from scripts.identity_assemble import assemble
+from dfo_apis.stores.specs.runtime import runtime_rules
+from scripts.identity_assemble import assemble, main
 from scripts.identity_pilot import Snapshot, pilot
 
 _AT = datetime(2026, 1, 5, tzinfo=UTC)
@@ -244,7 +245,7 @@ def test_an_id_that_only_cached_answers_hold_is_counted_and_does_not_stop_the_ru
     cached = {"datasets.memo.payload": (_UNKNOWN, _OLD), "datasets.memo.datasets": (_UNKNOWN,)}
     apis = part("apis", *APIS[1:], cached=cached)
     _, summary = joined(apis, part("ai", *AI[:1]), part("website"))
-    assert summary["cached_only"] == {
+    assert summary["reported_without_stopping"]["cached_only"] == {
         "count": 1,
         "ids": [_UNKNOWN],
         "versions": [],
@@ -277,7 +278,10 @@ def test_a_version_found_in_text_passes_when_a_part_names_it_or_the_operator_acc
         _, summary = joined(*parts)
         assert summary["accepted_unextracted_versions"] == {}
         passed = {entry: ["website"]} if entry.startswith(_V2) else {}
-        assert summary["identity_v2_versions"] == passed
+        assert summary["reported_without_stopping"]["identity_v2_versions"] == {
+            "count": len(passed),
+            "versions": passed,
+        }
         with pytest.raises(PartRefused, match="accepted versions"):
             joined(*parts, accept_unextracted_versions=[entry])
     else:
@@ -287,16 +291,78 @@ def test_a_version_found_in_text_passes_when_a_part_names_it_or_the_operator_acc
         assert summary["accepted_unextracted_versions"] == {entry: ["website"]}
 
 
+def test_a_version_is_reported_with_each_store_and_column_that_holds_it():
+    parts = (
+        part(
+            "apis",
+            *APIS,
+            unextracted_versions=(_CARD,),
+            version_columns={_CARD: ("public.anchors", "public.mint_records")},
+        ),
+        part("ai"),
+        part("website", unextracted_versions=(_CARD,)),
+    )
+    with pytest.raises(PartRefused, match=r"apis: public\.anchors.*apis: public\.mint_records"):
+        joined(*parts)
+    _, summary = joined(*parts, accept_unextracted_versions=[_CARD])
+    places = ["apis: public.anchors", "apis: public.mint_records", "website"]
+    assert summary["accepted_unextracted_versions"] == {_CARD: places}
+
+
+def test_a_version_of_another_identity_v2_dataset_is_listed_and_does_not_stop_the_run():
+    entry = f"{_OLD}@{_CARD}"
+    apis = part("apis", *APIS, identity_v2_versions=(entry,))
+    _, summary = joined(apis, part("ai"), part("website"))
+    assert summary["reported_without_stopping"]["identity_v2_versions"] == {
+        "count": 1,
+        "versions": {entry: ["apis"]},
+    }
+
+
 def test_a_frame_object_no_reference_names_is_reported_unless_a_column_holds_it_too():
     pair = f"{_UNKNOWN}@{_CARD}"
-    frames = {"ids": (_UNKNOWN,), "versions": (pair, f"{_OLD}@{_FRAME}")}
-    apis = part("apis", *APIS, unnamed_frames=frames)
+    # A line names the second pair, and the third is a frame of an identity version 2 dataset.
+    versions = (pair, f"{_OLD}@{_FRAME}", f"{_V2}@{_CARD}")
+    frames = {"ids": (_UNKNOWN,), "versions": versions}
+    apis = part("apis", *APIS, v2=(_V2,), unnamed_frames=frames)
     _, summary = joined(apis, part("ai"), part("website"))
-    assert summary["unnamed_frames"] == {"count": 1, "ids": [_UNKNOWN], "versions": [pair]}
+    assert summary["reported_without_stopping"]["unnamed_frames"] == {
+        "count": 2,
+        "ids": [_UNKNOWN],
+        "versions": [pair],
+    }
 
     held = part("apis", *APIS, unnamed_frames=frames, unextracted_versions=(pair,))
     with pytest.raises(PartRefused, match="versions no reference names"):
         joined(held, part("ai"), part("website"))
+
+
+def test_the_command_prints_a_count_for_each_class_that_did_not_stop_it(tmp_path, capsys):
+    release = runtime_rules().baseline.release
+    assert release is not None
+    frames = {"ids": (_UNKNOWN,), "versions": (f"{_UNKNOWN}@{_CARD}",)}
+    texts = {
+        "apis": part("apis", *APIS, release=release, unnamed_frames=frames),
+        "ai": part("ai", release=release, definitions_withheld=(_UNKNOWN,)),
+        "website": part("website", release=release),
+    }
+    for name, text in texts.items():
+        (tmp_path / name).write_text(text)
+
+    paths = [str(tmp_path / name) for name in texts]
+    assert main([*paths, "--out", str(tmp_path / "snapshot.json")]) == 0
+    captured = capsys.readouterr()
+    classes = json.loads(captured.out)["reported_without_stopping"]
+    lines = captured.err.splitlines()
+    assert len(lines) == len(classes)
+    counts = {
+        name: next(int(n) for n in re.findall(r"\b\d+\b", line))
+        for name in classes
+        for line in lines
+        if line.endswith(f"({name})")
+    }
+    assert counts == {name: stated["count"] for name, stated in classes.items()}
+    assert (counts["unnamed_frames"], counts["definitions_withheld"]) == (2, 1)
 
 
 def test_the_usage_log_is_reported_and_does_not_stop_the_run():
@@ -307,15 +373,22 @@ def test_the_usage_log_is_reported_and_does_not_stop_the_run():
     }
     apis = part("apis", *APIS)
     _, summary = joined(apis, part("ai"), part("website", usage_log={"event.props": usage}))
-    assert summary["usage_log"] == {
-        "event.props": {"references": 9, "ids": [_UNKNOWN], "versions": [_CARD]}
+    assert summary["reported_without_stopping"]["usage_log"] == {
+        "references": 9,
+        "count": 2,
+        "ids": [_UNKNOWN],
+        "versions": [_CARD],
     }
 
 
 def test_withheld_definitions_are_listed_and_those_no_part_defines_apart():
     website = part("website", *WEBSITE, definitions_withheld=(_UNKNOWN, _OLD, _V2))
     _, summary = joined(part("apis", *APIS, v2=(_V2,)), part("ai"), website)
-    assert summary["definitions_withheld"] == {"ids": [_UNKNOWN, _OLD], "undefined": [_UNKNOWN]}
+    assert summary["reported_without_stopping"]["definitions_withheld"] == {
+        "count": 2,
+        "ids": [_UNKNOWN, _OLD],
+        "undefined": [_UNKNOWN],
+    }
 
 
 @pytest.mark.parametrize("dropped", [False, True], ids=["row", "table-dropped"])
@@ -541,6 +614,14 @@ def _trailer(edit) -> list[str]:
             id="unnamed-frames-in-the-ai-part",
         ),
         pytest.param(
+            part("ai", identity_v2_versions=(_FRAME,)).splitlines(),
+            id="apis-versions-in-the-ai-part",
+        ),
+        pytest.param(
+            _trailer(lambda end: end.update(version_columns={_CARD: ["public.share.data"]})),
+            id="column-of-an-unlisted-version",
+        ),
+        pytest.param(
             _trailer(lambda end: end["schemas"].append("archive")), id="schema-with-no-column"
         ),
         pytest.param(
@@ -596,6 +677,14 @@ def test_the_text_pattern_finds_an_id_inside_a_longer_name(text, ids):
         (f"see [A](/api/datasets/{_OLD}/{_CARD}).", [(_OLD, _CARD)]),
         (f"/v2/datasets/{_OLD}/versions/{_CARD}/data", [(_OLD, _CARD)]),
         (f"/data?spec={_OLD}&v={_CARD}", [(_OLD, _CARD)]),
+        (f"/data?spec={_OLD}&amp;v={_CARD}", [(_OLD, _CARD)]),
+        (f"%2Fdatasets%2F{_OLD}%2F{_CARD}", [(_OLD, _CARD)]),
+        (json.dumps({"spec_id": _OLD, "content_version": _CARD}), [(_OLD, _CARD)]),
+        (
+            json.dumps(json.dumps({"spec_id": _OLD, "content_version": _CARD})),
+            [(_OLD, _CARD)],
+        ),
+        (json.dumps({"content_version": _CARD, "spec_id": _OLD}), [(None, _CARD), (_OLD, None)]),
         (f"{_OLD}, then {_CARD}", [(_OLD, None), (None, _CARD)]),
         (f"{_OLD}/{_CARD}0", [(_OLD, None)]),
         (f"{_CARD},{_FRAME}", [(None, _CARD), (None, _FRAME)]),

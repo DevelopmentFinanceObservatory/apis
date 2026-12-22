@@ -90,9 +90,17 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   of them so. Compressed or encoded bytes are decoded first.
 - `unextracted_versions`: each version the text of a searched column holds and no line names, in
   the same search as the ids (`IN_TEXT`). It is required, and empty when there is none. A version
-  that follows its id in a link or a key is listed as `<id>@<version>`, unless a line has that id
-  with that version. Any other is listed alone, unless a line has that version. The assembler
-  refuses each one until a line of another part names it or the operator accepts it by value.
+  that directly follows its id is listed as `<id>@<version>`, unless a line has that id with that
+  version. Any other is listed alone, unless a line has that version. The forms that follow are a
+  link, plain or with `%2F` or `&amp;`, a key, and a JSON object whose `content_version` is the
+  member after the id. A version before its id, or with another member between the two, is alone.
+  The assembler refuses each one until a line of another part names it or the operator accepts it
+  by value.
+- `version_columns`: the columns each of `unextracted_versions` was found in. A part can leave it
+  out, and the refusal then names the store alone.
+- `identity_v2_versions`: each `<id>@<version>` whose version is one of an identity version 2
+  dataset other than that id. It is no version of the id, and the assembler reports it and does
+  not stop. The apis part alone has it, since apis alone stores those versions.
 - `definitions_withheld`: the ids whose definition the collector left out, each once, because the
   document could hold something other than an identity. It is required, and empty when there is
   none. The assembler lists them, and apart from them those no part defines.
@@ -103,8 +111,10 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   does not stop. An id that another column holds unnamed is in that column's `unextracted` too,
   and stops it. The part of another store with this member is refused.
 - `unnamed_frames`: the ids and versions in the names of the frame objects of `ai`'s bucket
-  (`FRAME_OBJECTS`) that no line names. An object outlives the record of its mint, and one that no
-  record names is no reference. The column's own `unextracted` is then empty, and its versions are
+  (`FRAME_OBJECTS`) that no line names. apis serves an id and a version from its registry and
+  its version records alone, whose rows are lines, so it cannot serve one of these. The list is no list of
+  files to delete, since a derived frame's object can hold the only copy of its op-spec. The
+  column's own `unextracted` is then empty, and its versions are
   not in `unextracted_versions`. The assembler reports them and does not stop, unless another
   column holds the same one unnamed. The apis part alone has it.
 - `cached_ids`: the same for the rows of a cache that expires (`CachedIds`), which `text_ids` and
@@ -209,11 +219,13 @@ ID_IN_TEXT = f"({_ID}){_END}"
 comes before, so `source_spec_<hex>` and an id after an escaped newline match. A word that ends
 in `ops_` and six hex digits matches too, and an operator accepts it by name."""
 
-IN_TEXT = (
-    f"(?:{_ID}){_END}"
-    f"(?:(?:/versions/|[/@:,|]|[?&](?:v|version|content_version)=)(?:{_VERSION}){_END})?"
-    f"|(?:{_VERSION}){_END}"
+_BETWEEN = (
+    "/versions/|[/@:,|]|%2[Ff]|(?:[?&]|&amp;)(?:v|version|content_version)="
+    # A member of a JSON object, its quotes escaped where the object is in a string.
+    r'|\\*", ?\\*"content_version\\*": ?\\*"'
 )
+
+IN_TEXT = f"(?:{_ID}){_END}(?:(?:{_BETWEEN})(?:{_VERSION}){_END})?|(?:{_VERSION}){_END}"
 """An id, an id and the version that follows it, or a version alone, in the same syntax
 (`split_match`). It finds every id `ID_IN_TEXT` finds. It has no capturing group, since Postgres
 takes five times as long to fill three."""
@@ -467,6 +479,8 @@ class Trailer(_Line):
     columns: dict[str, Column]
     text_ids: dict[str, TextIds]
     unextracted_versions: tuple[VersionInText, ...]
+    version_columns: dict[str, tuple[str, ...]] | None = None
+    identity_v2_versions: tuple[VersionInText, ...] = ()
     definitions_withheld: tuple[SpecId, ...]
     usage_log: dict[Literal["event.props"], UsageLog] = Field(default_factory=dict)
     unnamed_frames: UnnamedFrames | None = None
@@ -614,6 +628,13 @@ def _check_columns(part: Part, *, name: str) -> None:
         raise PartRefused(
             f"{name} must state the columns of exactly the schemas it lists: {sorted(differing)}"
         )
+    if trailer.version_columns is not None and (
+        trailer.version_columns.keys() != set(trailer.unextracted_versions)
+        or not set().union(*trailer.version_columns.values()) <= trailer.columns.keys()
+    ):
+        raise PartRefused(f"{name} must state columns of exactly the versions it lists")
+    if trailer.identity_v2_versions and part.header.store != "apis":
+        raise PartRefused(f"{name} states versions of apis, which the apis part alone has")
     if trailer.usage_log and part.header.store != "website":
         raise PartRefused(f"{name} states a usage log, which the website's part alone has")
     if trailer.unnamed_frames is not None and part.header.store != "apis":

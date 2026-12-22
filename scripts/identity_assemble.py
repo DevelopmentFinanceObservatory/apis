@@ -21,14 +21,19 @@ whatever rewrites stored pairs must not treat the listed ones as plain. The snap
 versions. The summary also lists each id that gets no mapping because every reference to it is
 grouped, cut or of unknown options (`no_bare_reference`).
 
-An id or a version that no reference names and that only cached answers hold does not stop the run.
-The answers expire within 168 hours, and the summary gives the count, the ids, the versions and the
-latest expiry (`cached_only`). A frame object that no reference names does not stop it, since the
-object outlives the record of its mint (`unnamed_frames`). The website's usage log does not stop it either, and the summary
-gives its counts, ids and versions (`usage_log`).
+Some findings do not stop the run. The summary gives them under `reported_without_stopping`, each
+with the count of its distinct ids and versions, and the run prints a line for each to stderr:
 
-The summary lists the ids whose definition a collector withheld, and apart from them those that no
-part defines (`definitions_withheld`). The rehearsal holds the latter.
+- `cached_only`: what only cached answers hold. The answers expire within 168 hours, and the
+  summary gives the latest expiry.
+- `unnamed_frames`: the frame objects no reference names. apis has no record of the id, or none
+  of it at that version, so it cannot serve what the name states. The list is no list of files to delete, since a derived frame's object can hold
+  the only copy of its op-spec. A pair whose id is recorded at identity version 2 is left out.
+- `usage_log`: what no reference names in the website's usage log, and the ids the log holds,
+  repeats included (`references`).
+- `identity_v2_versions`: see the refusal of a version below.
+- `definitions_withheld`: the ids whose definition a collector withheld, and apart from them those
+  that no part defines (`undefined`), which the rehearsal holds.
 
 A reference to an id recorded at identity version 2 is left out, since it needs no import, and
 the inventory counts what is left. The summary printed at the end counts what was left out, the
@@ -47,8 +52,10 @@ The run refuses, writes nothing and exits 1 when:
 - a column's text holds a version that no reference of any part names. It is given as
   `<id>@<version>` where the text has the id before it, and a reference names it only when it has
   both. `--accept-unextracted-version VALUE` passes one, by the value the refusal gives.
-  A version whose id is recorded at identity version 2 passes, and the summary lists it
-  (`identity_v2_versions`), since the text can put a version after an id that is not its own,
+  The refusal names each store and column that holds it, and the acceptance covers them all. A
+  version whose id is recorded at identity version 2 passes, and so does a version of an identity
+  version 2 dataset after another id. The summary lists both (`identity_v2_versions`), since the
+  text can put a version after an id that is not its own,
 - an accepted id or version is in no column's text, or a reference names it,
 - a column is `ungranted` and is none of `identity_parts.UNGRANTED`, which hold the names and
   checksums of migration files. `--accept-ungranted STORE.COLUMN` passes one, named as the refusal names it,
@@ -226,21 +233,20 @@ def assemble(
         "versions_dropped": sum(line.version_dropped is True for line in kept),
         "accepted_unextracted": accepted,
         "accepted_unextracted_versions": accepted_versions,
-        "identity_v2_versions": identity_v2_versions,
-        "unnamed_frames": _unnamed_frames(parts, named=named | named_versions),
-        "cached_only": _cached_only(
-            parts, known=named | accepted.keys() | named_versions | accepted_versions.keys()
-        ),
-        "usage_log": {
-            column: {
-                "references": usage.references,
-                "ids": sorted(set(usage.ids) - named),
-                "versions": sorted(set(usage.versions) - named_versions),
-            }
-            for part in parts
-            for column, usage in part.trailer.usage_log.items()
+        "reported_without_stopping": {
+            "cached_only": _cached_only(
+                parts, known=named | accepted.keys() | named_versions | accepted_versions.keys()
+            ),
+            "unnamed_frames": _unnamed_frames(
+                parts, named=named | named_versions, identity_v2=identity_v2
+            ),
+            "usage_log": _usage_log(parts, named=named | named_versions),
+            "identity_v2_versions": {
+                "count": len(identity_v2_versions),
+                "versions": identity_v2_versions,
+            },
+            "definitions_withheld": _withheld(parts, definitions, identity_v2=identity_v2),
         },
-        "definitions_withheld": _withheld(parts, definitions, identity_v2=identity_v2),
         "objects": {
             f"{part.header.store}.{prefix}": stated.model_dump()
             for part in parts
@@ -350,40 +356,68 @@ def _check_versions(
     identity_v2: Collection[str],
     accepted: Collection[str],
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    """The stores each accepted version was found in, by its entry, and the same of each version
-    that passes because its id is recorded at identity version 2."""
+    """Where each accepted version was found, by its entry, and the same of each version that
+    passes because its id or the version itself is of identity version 2. A place is a store and
+    its column, or the store alone when its part does not state the columns."""
     unnamed: dict[str, list[str]] = {}
     passed: dict[str, list[str]] = {}
     for part in parts:
-        for entry in sorted(set(part.trailer.unextracted_versions) - set(named)):
+        store = part.header.store
+        columns = part.trailer.version_columns or {}
+        for entry in set(part.trailer.unextracted_versions) - set(named):
             kept = passed if entry.rpartition("@")[0] in identity_v2 else unnamed
-            kept.setdefault(entry, []).append(part.header.store)
+            places = [f"{store}: {column}" for column in columns.get(entry, ())]
+            kept.setdefault(entry, []).extend(places or [store])
+        for entry in set(part.trailer.identity_v2_versions) - set(named):
+            passed.setdefault(entry, []).append(store)
     if left := {entry: sorted(unnamed[entry]) for entry in sorted(unnamed.keys() - set(accepted))}:
         raise PartRefused(f"text holds versions no reference names: {left}")
     if unused := sorted(set(accepted) - unnamed.keys()):
         raise PartRefused(f"accepted versions that are named, or in no column's text: {unused}")
     return (
-        {entry: sorted(stores) for entry, stores in sorted(unnamed.items())},
-        {entry: sorted(stores) for entry, stores in sorted(passed.items())},
+        {entry: sorted(places) for entry, places in sorted(unnamed.items())},
+        {entry: sorted(places) for entry, places in sorted(passed.items())},
     )
 
 
-def _unnamed_frames(parts: Sequence[Part], *, named: Collection[str]) -> dict[str, Any]:
-    """The ids and versions of the frame objects no part names, and the count of the versions."""
+def _listed(ids: Iterable[str], versions: Iterable[str]) -> dict[str, Any]:
+    ids, versions = sorted(set(ids)), sorted(set(versions))
+    return {"count": len(ids) + len(versions), "ids": ids, "versions": versions}
+
+
+def _unnamed_frames(
+    parts: Sequence[Part], *, named: Collection[str], identity_v2: Collection[str]
+) -> dict[str, Any]:
+    """The ids and versions of the frame objects no part names, but for the frames of an identity
+    version 2 dataset."""
     frames = [part.trailer.unnamed_frames for part in parts if part.trailer.unnamed_frames]
-    ids = {spec_id for stated in frames for spec_id in stated.ids} - set(named)
     versions = {version for stated in frames for version in stated.versions} - set(named)
-    return {"count": len(versions), "ids": sorted(ids), "versions": sorted(versions)}
+    return _listed(
+        {spec_id for stated in frames for spec_id in stated.ids} - set(named),
+        (entry for entry in versions if entry.rpartition("@")[0] not in identity_v2),
+    )
+
+
+def _usage_log(parts: Sequence[Part], *, named: Collection[str]) -> dict[str, Any]:
+    """The ids and versions of the usage log that no part names, and all the ids it holds."""
+    logs = [usage for part in parts for usage in part.trailer.usage_log.values()]
+    return {
+        "references": sum(usage.references for usage in logs),
+        **_listed(
+            {spec_id for usage in logs for spec_id in usage.ids} - set(named),
+            {version for usage in logs for version in usage.versions} - set(named),
+        ),
+    }
 
 
 def _withheld(
     parts: Sequence[Part], definitions: Collection[str], *, identity_v2: Collection[str]
-) -> dict[str, list[str]]:
+) -> dict[str, Any]:
     """The version 1 ids whose definition a collector withheld, and those of them no part defines.
     A collector withholds every identity version 2 definition, which needs no import."""
     ids = {spec_id for part in parts for spec_id in part.trailer.definitions_withheld}
     ids -= set(identity_v2)
-    return {"ids": sorted(ids), "undefined": sorted(ids - set(definitions))}
+    return {"count": len(ids), "ids": sorted(ids), "undefined": sorted(ids - set(definitions))}
 
 
 def _check_ungranted(parts: Sequence[Part], *, accepted: Collection[str]) -> dict[str, str]:
@@ -415,14 +449,29 @@ def _cached_only(parts: Sequence[Part], *, known: Collection[str]) -> dict[str, 
         and (left := {*ids.unextracted, *ids.unextracted_versions} - set(known))
     ]
     found = {entry for _, left in held for entry in left}
-    ids = sorted(entry for entry in found if _VERSION_ID.fullmatch(entry))
+    ids = {entry for entry in found if _VERSION_ID.fullmatch(entry)}
     latest = max((expiry for expiry, _ in held), default=None)
     return {
-        "count": len(ids),
-        "ids": ids,
-        "versions": sorted(found - set(ids)),
+        **_listed(ids, found - ids),
         "latest_expiry": None if latest is None else latest.isoformat(),
     }
+
+
+_IN_WORDS = {
+    "cached_only": "ids and versions that only cached answers hold",
+    "unnamed_frames": "ids and versions of frame objects that no reference names",
+    "usage_log": "ids and versions that no reference names in the website's usage log",
+    "identity_v2_versions": "versions passed as those of identity version 2 datasets",
+    "definitions_withheld": "ids whose definition a collector withheld",
+}
+
+
+def _reported(classes: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """A line for each class of `reported_without_stopping`."""
+    return [
+        f"did not stop the run: {stated['count']} {_IN_WORDS[name]} ({name})"
+        for name, stated in classes.items()
+    ]
 
 
 def _no_bare_reference(references: Iterable[dict[str, Any]]) -> list[str]:
@@ -517,6 +566,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         json.dumps({**summary, "snapshot_sha256": hashlib.sha256(data).hexdigest()}, sort_keys=True)
     )
+    for line in _reported(summary["reported_without_stopping"]):
+        print(line, file=sys.stderr)
     return 0
 
 

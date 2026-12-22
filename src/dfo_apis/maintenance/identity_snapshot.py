@@ -81,8 +81,8 @@ FETCH_ROWS = 200
 """The rows one `FETCH` of a cursor reads."""
 
 SEARCH_ROWS = 20
-"""The rows one `FETCH` searches as text. Postgres takes about 50 microseconds for each id it
-finds, so 20 rows with 8,000 ids each take some 8 seconds."""
+"""The rows one `FETCH` searches as text. Postgres takes about 70 microseconds for each id it
+finds with a version, so 20 rows with 8,000 of them each take some 12 seconds."""
 
 BUCKET_READS = 16
 """The bucket objects read at a time."""
@@ -569,7 +569,7 @@ BUCKET_COLUMNS = MappingProxyType(
         f"ai_bucket.{_ANCHORS}": Column(treatment="read", sources=("anchors",)),
         FRAME_OBJECTS: Column(
             treatment="unread",
-            reason="the names of frame objects, which outlive the records of their mints. The "
+            reason="the names of frame objects, which are no record that apis serves an id from. The "
             "names are searched, and no frame is read",
         ),
     }
@@ -624,8 +624,8 @@ class _Collected:
     """The ids lines name, the versions they name, and each id and version of one line as
     `<id>@<version>`."""
     identity_v2: set[str] = field(default_factory=set)
-    v2_versions: set[str] = field(default_factory=set)
-    """The versions of identity version 2 datasets, which need no import."""
+    v2_versions: dict[str, str] = field(default_factory=dict)
+    """The dataset of each version of an identity version 2 dataset. Neither needs an import."""
     rendered: int = 0
     schemas: set[str] = field(default_factory=set)
     columns: dict[str, Column] = field(default_factory=dict)
@@ -683,17 +683,24 @@ class _Collected:
         self.read_at[store] = (started, datetime.now(UTC))
 
     def unnamed_versions(self, found: _Found) -> list[str]:
-        """The versions of `found` that no line names, but for those of identity version 2."""
+        """The versions of `found` that no line names, but for one of an identity version 2
+        dataset that stands alone or after its own dataset."""
         return sorted(
             entry
             for entry in found.versions - self.named
-            if entry.rpartition("@")[2] not in self.v2_versions
+            if (dataset := self.v2_versions.get(entry.rpartition("@")[2])) is None
+            or entry.rpartition("@")[0] not in {"", dataset}
         )
 
     def trailer(self) -> Trailer:
         accounted = self.named | self.identity_v2
         frames = self.found.get(FRAME_OBJECTS, _Found())
-        in_columns = [found for column, found in self.found.items() if column != FRAME_OBJECTS]
+        in_columns: dict[str, list[str]] = {}
+        for column, found in sorted(self.found.items()):
+            for entry in self.unnamed_versions(found) if column != FRAME_OBJECTS else ():
+                in_columns.setdefault(entry, []).append(column)
+        misplaced = {e for e in in_columns if e.rpartition("@")[2] in self.v2_versions}
+        unextracted = sorted(in_columns.keys() - misplaced)
         return Trailer(
             counts=self.counts,
             collections=dict(self.collections),
@@ -713,9 +720,9 @@ class _Collected:
                 )
                 for column, found in self.found.items()
             },
-            unextracted_versions=tuple(
-                sorted({v for found in in_columns for v in self.unnamed_versions(found)})
-            ),
+            unextracted_versions=tuple(unextracted),
+            version_columns={entry: tuple(in_columns[entry]) for entry in unextracted},
+            identity_v2_versions=tuple(sorted(misplaced)),
             definitions_withheld=(),
             unnamed_frames=UnnamedFrames(
                 ids=tuple(sorted(frames.ids - accounted)),
@@ -972,8 +979,8 @@ def collect_databases(
     with collected.timed("datasets"), _snapshot(datasets) as tx:
         for row in _stream(tx, _IDENTITY_V2_SQL, rows=FETCH_ROWS):
             collected.note_v2(cast(str, row["id"]))
-        for row in _stream(tx, "SELECT id FROM datasets.v2_version", rows=FETCH_ROWS):
-            collected.v2_versions.add(cast(str, row["id"]))
+        for row in _stream(tx, "SELECT id, dataset_id FROM datasets.v2_version", rows=FETCH_ROWS):
+            collected.v2_versions[cast(str, row["id"])] = cast(str, row["dataset_id"])
         _collect_schema(tx, collected, "datasets", DATASETS_SOURCES)
         _collect_rendered(tx, collected)
         collected.counts.update(dict.fromkeys(ABSENT, 0))

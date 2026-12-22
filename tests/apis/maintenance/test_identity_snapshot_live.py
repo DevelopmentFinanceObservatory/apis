@@ -141,7 +141,9 @@ def _fill_datasets(store: LiveDatasetStore) -> None:
                 {
                     "other": f"source_{_ONLY_IN_TEXT}",
                     # A line names the first pair, and the id of the second with other versions.
-                    "links": f"/{_OLD}/{_CV} /{_OLD}/{_LINKED} {_ALONE} {_CV_V2}",
+                    "links": f"/{_OLD}/{_CV} /{_OLD}/{_LINKED} {_ALONE} {_CV_V2} "
+                    f"/{_V2}/{_CV_V2} /{_OLD}/{_CV_V2}",
+                    "pair": {"spec_id": _OPS, "content_version": _FRAME},
                 },
             ),
             (_OLD, _DERIVED, _CV, {}),
@@ -276,7 +278,8 @@ def test_the_part_lists_every_reference_and_no_private_text(
     )
 
     text = out.getvalue()
-    for private in (_PRIVATE, "abcd1234", "col_1", "spec_damaged", "c1"):
+    for private in (_PRIVATE, "abcd1234", "col_1", "spec_damaged", 'c1"'):
+        # A random key can start with `c1`, so that one is matched whole.
         assert f'"{private}' not in text
     part = read_part(text.splitlines(), name="apis")
     listed = Counter(
@@ -336,7 +339,17 @@ def test_the_part_lists_every_reference_and_no_private_text(
         "datasets.memo.payload": (_ONLY_CACHED,),
         "datasets.memo.datasets": (_ONLY_CACHED,),
     }
-    assert part.trailer.unextracted_versions == (_ALONE, f"{_OLD}@{_LINKED}")
+    # A line names the version of the second under another id.
+    assert part.trailer.unextracted_versions == (
+        _ALONE,
+        f"{_OPS}@{_FRAME}",
+        f"{_OLD}@{_LINKED}",
+    )
+    assert part.trailer.version_columns is not None
+    assert set(part.trailer.version_columns.values()) == {
+        ("datasets.version_record.immutable_body",)
+    }
+    assert part.trailer.identity_v2_versions == (f"{_OLD}@{_CV_V2}",)
     assert part.trailer.definitions_withheld == ()
     assert cached["datasets.memo.payload"].unextracted_versions == (f"{_ONLY_CACHED}@{_CV_CACHED}",)
     assert cached["datasets.memo.payload"].occurrences == 2
