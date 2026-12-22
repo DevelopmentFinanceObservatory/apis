@@ -303,16 +303,16 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1025_v2_version_rows_digest.sql"): RollbackApproval(
         "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766"
     ),
+    # One more read grant to the reference gate's role. The prior image reads and writes as before.
+    (_BOOKKEEPING_TABLE, "1028_reference_gate_pinned_map.sql"): RollbackApproval(
+        "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be"
+    ),
     # A new table the prior image never names, and an index on `spec_alias`, whose rows it reads
     # and writes as before. The prior image runs beside both and enforces no block: it
     # publishes new versions of a blocked dataset, which `dataset_blocks_present` refuses. The
     # versions taken down stay withdrawn.
-    (_BOOKKEEPING_TABLE, "1027_v2_dataset_block.sql"): RollbackApproval(
+    (_BOOKKEEPING_TABLE, "1029_v2_dataset_block.sql"): RollbackApproval(
         "8867e91bebdf21cf0f0a37f5026fc93c0bc945f3eaa7e6f9ed7ba8507219f441"
-    ),
-    # One more read grant to the reference gate's role. The prior image reads and writes as before.
-    (_BOOKKEEPING_TABLE, "1028_reference_gate_pinned_map.sql"): RollbackApproval(
-        "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be"
     ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
@@ -370,16 +370,16 @@ _ROLLBACK_SAFE = {
     (_PRESENTATION_TABLE, "1006_citation_kind_cite_flags.sql"): RollbackApproval(
         "bcc284884b1191d1fb6ae7aee6702e81dcca8e69296cba783c30278318c8755a"
     ),
-    # One new function that only the mapper calls, and two indexes. The earlier image draws a mapped card from its
-    # saved v1 card, whether or not its state has an intent.
-    (_PRESENTATION_TABLE, "1007_component_intent_fill.sql"): RollbackApproval(
-        "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d"
-    ),
     # Nullable columns and a function the earlier image never names. A cause the function wrote
     # reads as any operator's does, and an image can lack the code that hides a stored card for
     # one: `operator_withdrawals_present` refuses that image.
     (_PRESENTATION_TABLE, "1008_operator_withdrawal.sql"): RollbackApproval(
         "3e4281db1a039f55a16d60c8c0106c06718fa64ac1b9f89d56e68545fa78cdf6"
+    ),
+    # One new function that only the mapper calls, and two indexes. The earlier image draws a mapped card from its
+    # saved v1 card, whether or not its state has an intent.
+    (_PRESENTATION_TABLE, "1009_component_intent_fill.sql"): RollbackApproval(
+        "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d"
     ),
 }
 
@@ -526,7 +526,7 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
         # again under another version. A lifted block refuses nothing.
         StateCheck(
             "dataset_blocks_present",
-            "1027_v2_dataset_block.sql",
+            "1029_v2_dataset_block.sql",
             "SELECT count(*) FROM datasets.dataset_block WHERE lifted_at IS NULL",
         ),
         # An image can hold the migration and still let a request to `/api` build and publish the

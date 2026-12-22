@@ -1014,7 +1014,7 @@ Among 10,000 stored shares, a digest fits the right one and, about one time in s
 
 Do these steps in this order in every environment that keeps its data:
 
-1. Deploy an image that has migration `1007_component_intent_fill.sql`, before `DFO_V2_MOUNT_COMPONENTS` is on for the maintenance job and before anyone runs the map by hand. An earlier image maps cards without `select.intent`. The website draws a table or key number from the intent, and moves an old link to its component page only when every item has rows and an intent.
+1. Deploy an image that has migration `1009_component_intent_fill.sql`, before `DFO_V2_MOUNT_COMPONENTS` is on for the maintenance job and before anyone runs the map by hand. An earlier image maps cards without `select.intent`. The website draws a table or key number from the intent, and moves an old link to its component page only when every item has rows and an intent.
 1. Run `admin load-id-map`, `admin migrate-pins` and `admin backfill-cited-frames`. A share that refreshed onto a frame built by v1 has no `/v2` version until the back-fill writes one, and is deferred as `frame_unmapped` before that.
 1. Run the dry run and read its counts.
 

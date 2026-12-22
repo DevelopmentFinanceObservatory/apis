@@ -1,4 +1,4 @@
-"""Rows of `datasets.dataset_block` (`1027_v2_dataset_block.sql`): the block a takedown puts on
+"""Rows of `datasets.dataset_block` (`1029_v2_dataset_block.sql`): the block a takedown puts on
 the dataset of each version it withdraws, so no later build publishes the withdrawn figures
 under another `cv_`.
 
