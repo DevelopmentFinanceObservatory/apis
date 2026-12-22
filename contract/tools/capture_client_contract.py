@@ -2604,6 +2604,19 @@ _PROXY_ROUTE_REMOVED = {
     "action": "stop",
     "next": [{"method": "GET", "href": "/v2/openapi.json"}],
 }
+# The proxy's 403 for a publishable key used from an origin outside its allowed
+# list or with no Origin header, and for a call from a web page on another site
+# that sends a key other than a publishable one. It is not retryable either: the same key from
+# the same origin gets the same answer.
+_PROXY_ORIGIN_NOT_ALLOWED = {
+    **_proxy_problem(
+        "origin_not_allowed",
+        403,
+        "Forbidden",
+        "This API key cannot be used from this origin. Add the origin to the key's allowed origins.",
+    ),
+    "retryable": False,
+}
 
 
 @dataclass(frozen=True)
@@ -2719,6 +2732,19 @@ def _proxy_410(parent: dict[str, Any], ctx: Context) -> Derived:
     classes = {row["code"]: row["class"] for row in rows if "class" in row}
     error = refusal_error(
         410, _PROXY_ROUTE_REMOVED, ctx.actions, _PROXY_HEADERS, proxy_classes=classes
+    ).outcome(ctx.client_codes)
+    return Derived(copy.deepcopy(parent["call"]), [refused], [error])
+
+
+def _proxy_403(parent: dict[str, Any], ctx: Context) -> Derived:
+    """The proxy's 403 origin_not_allowed answers the search, which raises it
+    unretried."""
+    first = parent["exchanges"][0]
+    refused = _refusal(
+        first["request"], 403, dict(_PROXY_ORIGIN_NOT_ALLOWED), _PROXY_HEADERS
+    )
+    error = refusal_error(
+        403, _PROXY_ORIGIN_NOT_ALLOWED, ctx.actions, _PROXY_HEADERS
     ).outcome(ctx.client_codes)
     return Derived(copy.deepcopy(parent["call"]), [refused], [error])
 
@@ -4730,6 +4756,18 @@ SYNTHETIC = (
         "actions.json, so the client raises the class its proxy-codes.json row names, "
         "ContractError, with no retry.",
         _proxy_410,
+    ),
+    Synthetic(
+        "search-proxy-origin-not-allowed",
+        "search-place-ambiguous",
+        "The website proxy's own 403 origin_not_allowed problem document, retryable false, "
+        "answers the search.",
+        "The proxy refuses a publishable key used from an origin outside its allowed list or "
+        "with no Origin header, and a call from a web page on another site that sends a key "
+        "other than a publishable one, with a 403 problem document that says retryable false, so the "
+        "client raises it with no retry: PermissionDeniedError, the class of its status, with "
+        "its code, origin_not_allowed, and its trace id.",
+        _proxy_403,
     ),
     Synthetic(
         "fetch-retry-after-504",
