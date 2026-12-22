@@ -124,7 +124,12 @@ def search_deps(
 ) -> SearchDeps:
     """Assemble dependencies, using `live_graph` for `materialise_graph` and
     `UNKNOWN_GENERATION` for an unset generation provider. Other values pass through unchanged.
+
+    A check for withdrawn datasets reads which dataset each source row of a cached answer
+    states, so the response cache then stores it (`ResponseCache.row_identities`).
     """
+    if withdrawn_datasets is not None and response_cache is not None:
+        response_cache.row_identities = True
     return SearchDeps(
         graph=graph,
         resolver=resolver,

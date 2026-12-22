@@ -86,10 +86,11 @@ class PartSourceYears(StrictModel):
 _WIRE_IDENTITY: TypeAdapter[BaseIdentity] = TypeAdapter(WireIdentity)
 
 ROW_IDENTITY = "row_identity"
-"""The serialisation context key under which a dumped `PartSource` carries its `identity`."""
+"""The serialisation context key under which a dumped `PartSource` carries its `identity` and
+`spec_id`."""
 
 ROW_IDENTITY_CONTEXT = {ROW_IDENTITY: True}
-"""The serialisation context that dumps each source row's `identity` (`PartSource.identity`)."""
+"""The serialisation context that dumps each source row's `identity` and `spec_id`."""
 
 
 class PartSource(StrictModel):
@@ -232,14 +233,28 @@ class PartSource(StrictModel):
             "`ROW_IDENTITY_CONTEXT` serialisation context"
         ),
     )
+    spec_id: SkipJsonSchema[str | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "the spec_id of the Spec this row answers, whose `years` and `series` it states, "
+            "set on every offered equivalent row. It differs from the id of `identity` where "
+            "that asks a composite for its latest year. Only the engine sets it, and a dump "
+            "carries it as it carries `identity`. No answer sends it, so it is no `DatasetRef`"
+        ),
+    )
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
         # Left unannotated because pydantic publishes a wrap serialiser's return annotation as
-        # the model's serialisation schema. The v1 wire leaves `identity` out. A caller that
-        # reads rows of a part with no words passes `ROW_IDENTITY_CONTEXT` to see it.
+        # the model's serialisation schema. The v1 wire leaves `identity` and `spec_id` out. A
+        # caller that reads them passes `ROW_IDENTITY_CONTEXT`.
         data = handler(self)
-        if self.identity is not None and info.context and info.context.get(ROW_IDENTITY):
+        if not (info.context and info.context.get(ROW_IDENTITY)):
+            return data
+        if self.spec_id is not None:
+            data["spec_id"] = self.spec_id
+        if self.identity is not None:
             data["identity"] = _WIRE_IDENTITY.dump_python(
                 self.identity,
                 mode="json" if info.mode_is_json() else "python",

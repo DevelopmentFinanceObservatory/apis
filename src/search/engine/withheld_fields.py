@@ -6,15 +6,20 @@ stays when it holds what the reader asked, the definition that reading bound, a 
 a licence or a state, or a count that follows from the definition alone. `without_data` builds
 the shown copy from the table and raises on a field the table does not list, so a field added to
 a model is shown only once someone has ruled on it.
+
+A part that keeps its figures can still state one of another dataset, such as the years of an
+equivalent source. The table therefore says of every number whose it is (`Whose`), and
+`without_others` empties those of a withdrawn dataset wherever a model names it.
 """
 
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Final, cast
+from functools import cache
+from typing import Any, Final, TypeAliasType, cast, get_args
 
 from pydantic import BaseModel
 
@@ -28,6 +33,7 @@ from dfo_apis.search.models.spec import (
     spec,
     trace,
 )
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms import definition, entity, grammar, identity, statvar
 from dfo_apis.search.models.terms.vocab import DepartureCode
 from dfo_apis.search.reading import frame
@@ -150,7 +156,7 @@ WARNINGS: Final[Mapping[str, bool]] = {
     "unit_conversion_unavailable": True,
     "variable_text_entity_like": True,
     "variables_clamped": True,
-    # States the years another reading has data in.
+    # Says another reading holds data.
     "whole_total_available": False,
     "withdrawal_check_failed": True,
     # Says what a read of the data found.
@@ -171,17 +177,32 @@ than the model that holds it: which Specs are withheld, and why."""
 type Rebuild = Callable[[Any], object]
 
 
+class Whose(Enum):
+    """The dataset a number, a year or a count was read from."""
+
+    OWN = "the dataset of the Spec or part that holds the model"
+    OTHER = "a dataset the model names (`Row.datasets`), which can be another than the part's"
+    UNNAMED = "can be another dataset than the part's, and the model does not say which"
+    HOLDER = "whichever the field holding the model speaks of"
+    NONE = "no dataset: the question, the definition, the code index or the service"
+
+
 @dataclass(frozen=True, slots=True)
 class Row:
     """What becomes of each field of one model, its private attributes included.
 
     `stays` keeps the value, and the models in it follow their own rows. `emptied` replaces it by
     the neutral value named. `rebuilt` replaces it by what a function makes of the model, or by
-    what the caller gives (`GIVEN`), and the models in the function's result follow their rows."""
+    what the caller gives (`GIVEN`), and the models in the function's result follow their rows.
+
+    `figures` says whose each number of the model is. `datasets` gives the ids of the datasets
+    its `Whose.OTHER` fields were read from, and none when the model does not know them."""
 
     stays: frozenset[str]
     emptied: Mapping[str, object] = field(default_factory=dict)
     rebuilt: Mapping[str, Rebuild | _Given] = field(default_factory=dict)
+    figures: Mapping[str, Whose] = field(default_factory=dict)
+    datasets: Callable[[Any], Sequence[str]] | None = None
 
 
 def _row(
@@ -189,8 +210,22 @@ def _row(
     *,
     emptied: Mapping[str, object] | None = None,
     rebuilt: Mapping[str, Rebuild | _Given] | None = None,
+    own: str = "",
+    other: str = "",
+    unnamed: str = "",
+    holder: str = "",
+    none: str = "",
+    datasets: Callable[[Any], Sequence[str]] | None = None,
 ) -> Row:
-    return Row(frozenset(stays.split()), emptied or {}, rebuilt or {})
+    named = {
+        Whose.OWN: own,
+        Whose.OTHER: other,
+        Whose.UNNAMED: unnamed,
+        Whose.HOLDER: holder,
+        Whose.NONE: none,
+    }
+    figures = {name: whose for whose, names in named.items() for name in names.split()}
+    return Row(frozenset(stays.split()), emptied or {}, rebuilt or {}, figures, datasets)
 
 
 def states_data(code: str) -> bool:
@@ -275,14 +310,16 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     response.DeclinedAnswer: _row(f"{_ANSWER_ROW} diagnostics scope reason"),
     response.Scope: _row("place sources"),
     response.ScopeSource: _row("ref label kind"),
-    response.StudioRoute: _row("target mode probability"),
+    response.StudioRoute: _row("target mode probability", none="probability"),
     response.Skill: _row("id name description content_version"),
     envelope.QueryEcho: _row("entry_path raw_query normalized_query extract_skipped"),
     envelope.Diagnostics: _row(
-        "engine_build trace_id timing_ms llm_usage timed_out", rebuilt={"warnings": GIVEN}
+        "engine_build trace_id timing_ms llm_usage timed_out",
+        rebuilt={"warnings": GIVEN},
+        none="llm_usage",
     ),
-    envelope.Timing: _row("total by_step"),
-    envelope.Warning: _row("code severity message spec_id params"),
+    envelope.Timing: _row("total by_step", none="total by_step"),
+    envelope.Warning: _row("code severity message spec_id params", own="params"),
     response.DefinitePart: _row(
         f"{_PART} asked sources excluded_sources",
         # The Spec holds a definite part's sentence.
@@ -304,15 +341,20 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     response.EntityRefs: _row("text refs"),
     response.PartSource: _row(
         "key label kind current status reason measure_label measure_differs caveats request"
-        " identity",
+        " identity spec_id",
         emptied={"years": None, "series": None},
+        other="years series",
+        datasets=lambda source: [source.spec_id] if source.spec_id else [],
     ),
-    outcomes.CandidateSet: _row("ordering max_candidates truncated", rebuilt={"specs": GIVEN}),
+    outcomes.CandidateSet: _row(
+        "ordering max_candidates truncated", rebuilt={"specs": GIVEN}, none="max_candidates"
+    ),
     outcomes.NoData: _row(
         "reason cause category message gate entity_terms ambiguous_entities source_terms"
         " ambiguous_sources unit_alternatives unbound_qualifiers denominator options",
         emptied={"elected_count": None},
         rebuilt={"nearest_real": GIVEN, "flagged_match": GIVEN, "alternate_match": GIVEN},
+        own="elected_count",
     ),
     outcomes.AmbiguousEntityGroup: _row("text candidates"),
     outcomes.AmbiguousEntityCandidate: _row("ref label kind"),
@@ -320,8 +362,8 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     outcomes.AmbiguousSourceCandidate: _row("ref label kind"),
     outcomes.UnitAlternative: _row("currency label"),
     outcomes.NoDataDenominator: _row("asked found"),
-    outcomes.NoDataOption: _row("mentions label data_query entity_choice"),
-    departure.Departure: _row("code binding_ref asked shown text"),
+    outcomes.NoDataOption: _row("mentions label data_query entity_choice", none="entity_choice"),
+    departure.Departure: _row("code binding_ref asked shown text", unnamed="text"),
     assumption.Assumption: _row("kind binding_ref text refs asked"),
     # What the reader asked, and the requests that ask it again.
     request.ParsedInput: _row(
@@ -333,10 +375,10 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     ),
     request.ParsedEntity: _row("text name role_text dcid members excluded"),
     request.SourceMention: _row("text ref polarity"),
-    request.Operation: _row("verb phrase over target_year"),
-    request.ParsedDate: _row("kind start end years"),
-    request.ParsedUnit: _row("currency prices base_year"),
-    request.ParsedQuantity: _row("form base scale"),
+    request.Operation: _row("verb phrase over target_year", none="target_year"),
+    request.ParsedDate: _row("kind start end years", none="start end years"),
+    request.ParsedUnit: _row("currency prices base_year", none="base_year"),
+    request.ParsedQuantity: _row("form base scale", none="scale"),
     request.PartOrigin: _row("identity entity_groups assumptions asked publishers offers"),
     request.OriginPublisher: _row("ref label"),
     request.DatasetResubmitInput: _row("kind entries raw_query"),
@@ -391,9 +433,11 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     identity.IdentityBindingExact: _row("state ref"),
     identity.IdentityWindowAll: _row("include kind"),
     identity.IdentityWindowLatest: _row("include kind"),
-    identity.IdentityWindowRange: _row("include kind start_year end_year"),
+    identity.IdentityWindowRange: _row(
+        "include kind start_year end_year", none="start_year end_year"
+    ),
     identity.IdentityFacetValueRequest: _row("state request"),
-    identity.IdentityUnitRequest: _row("currency prices base_year"),
+    identity.IdentityUnitRequest: _row("currency prices base_year", none="base_year"),
     identity.IdentityCurrencyRole: _row("role"),
     identity.IdentityFacetValueAbsent: _row("state ref"),
     identity.IdentityFacetValueNationalCurrency: _row("state national_currency"),
@@ -439,12 +483,14 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
             "open_axis_facts": _agreed,
             **_SENTENCE,
         },
+        own="coverage headline observations years_with_data",
     ),
     grammar.Shape: _row(
         # `member_count` is the size of the definition's family.
         "shape_id label population_type measured_property stat_type measurement_qualifier"
         " measurement_denominator measurement_denominator_unresolved slot_keys member_count"
-        " member_digest refine_supported data_commons upstream"
+        " member_digest refine_supported data_commons upstream",
+        none="member_count",
     ),
     grammar.GraphRef: _row("ref label"),
     grammar.SlotKey: _row("axis property label"),
@@ -452,16 +498,17 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     grammar.ShapeUpstream: _row("source data_commons"),
     grammar.SourceRef: _row("ref label"),
     grammar.ProvenanceRef: _row("ref label source data_commons documentation"),
-    grammar.Slot: _row("key binding expansion summable"),
-    grammar.BindingValue: _row("kind value"),
-    grammar.SlotValue: _row("ref value_kind time_window literal"),
-    grammar.TimeWindow: _row("start_year end_year include"),
-    grammar.BindingSet: _row("kind values set_ref"),
+    grammar.Slot: _row("key binding expansion summable", own="binding"),
+    grammar.BindingValue: _row("kind value", holder="value"),
+    grammar.SlotValue: _row("ref value_kind time_window literal", holder="time_window"),
+    grammar.TimeWindow: _row("start_year end_year include", holder="start_year end_year"),
+    grammar.BindingSet: _row("kind values set_ref", holder="values"),
     grammar.BindingUnbound: _row("kind"),
     grammar.Expansion: _row("added"),
     grammar.SentenceToken: _row(
         "kind text axis segment property_dcid role entity_choice binding_ref entity_refs states"
-        " distinguishes part_index"
+        " distinguishes part_index",
+        none="entity_choice part_index",
     ),
     statvar.ResolvedStatVars: _row(
         # `served_count` follows from the definition. `member_count` counts the members with
@@ -469,13 +516,16 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         "served_count sums_components splices_components",
         emptied={"member_count": 0, "member_count_exact": False, "data_date_range": None},
         rebuilt={"source_codes": _own_codes},
+        own="data_date_range member_count served_count",
     ),
     statvar.SourceCode: _row("provenance code exact"),
     coverage.CoverageExact: _bare,
     coverage.CoverageBreadth: _bare,
     coverage.CoverageBare: _bare,
     resolved_facts.DownloadFacts: _row(
-        "licence", emptied={"rows": None, "rows_exact": False, "series": None, "window": None}
+        "licence",
+        emptied={"rows": None, "rows_exact": False, "series": None, "window": None},
+        own="rows series window",
     ),
     resolved_facts.DownloadLicence: _row("label"),
     resolved_facts.ResolvedScope: _row("axis members"),
@@ -486,6 +536,8 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     resolved_facts.SpecAlternativeMeasure: _row(
         "definition label axis measure_axis_values",
         emptied={"served_rows": None, "served_rows_exact": None},
+        other="served_rows served_rows_exact",
+        datasets=lambda measure: [measure.definition.spec_id],
     ),
     resolved_facts.MeasureAxisValue: _row("axis value"),
     resolved_facts.RelatedMeasure: _row("stat_var definition"),
@@ -493,16 +545,20 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         # `distinct_count` is 1 beside the shared value and 0 without one.
         "property varies value distinct_count",
         emptied={"undeclared_count": 0, "values": []},
+        own="distinct_count undeclared_count values",
     ),
     resolved_facts.RoleAxisFact: _row(
         "role holds_multilaterals",
         emptied={"member_count": None, "residual_count": None, "members_available": False},
+        own="member_count residual_count",
     ),
     resolved_facts.UnitConversion: _row(
         # `default_base_year` is the service's setting. Each currency states the served years it
         # converts.
         "default_base_year role_currencies deflation_basis",
         emptied={"currencies": []},
+        own="currencies",
+        none="default_base_year",
     ),
     resolved_facts.PriceBasisRoute: _row("prices via"),
     options.SlotOptions: _row("key truncated source", rebuilt=_OFFERED),
@@ -511,48 +567,70 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     options.SlotOption: _row(
         "value coverage relation parent party_kind",
         emptied={"member_count": None, "served_rows": None, "served_rows_exact": None},
+        own="value",
+        unnamed="coverage served_rows",
+        none="member_count",
     ),
     trace.ResolutionTrace: _row(
         "resolved_entities resolved_sources slot_filters query_qualifiers requested_window"
         " capability_version stated_form",
         # Name the series that hold data, and the tables a conversion read.
         emptied={"default_reading": None, "conversion": None},
+        own="conversion default_reading",
+        none="requested_window",
     ),
     trace.ResolvedFilter: _row("key binding_kind refs provenance"),
     trace.ResolvedQualifier: _row(
-        "text named slot disposition start end evidence operation selected held_by"
+        "text named slot disposition start end evidence operation selected held_by",
+        none="start end",
     ),
     scope.PartScope: _row(
         "id base rule_version entries dropped_entries choices compiled ledger derived"
     ),
     scope.Entry: _row("axis option_id provenance concept origin"),
-    scope.TextOrigin: _row("kind text start end"),
+    scope.TextOrigin: _row("kind text start end", none="start end"),
     scope.ChoiceOrigin: _row("kind choice_id"),
     scope.DroppedEntry: _row("entry code cause"),
     scope.ScopeChoice: _row("id axis rule provenance active options"),
-    scope.Option: _row("option_id binding availability", rebuilt={"label": label_without_years}),
-    scope.SlotBinding: _row("kind slot state refs", emptied={"window": None}),
+    scope.Option: _row(
+        "option_id binding availability", rebuilt={"label": label_without_years}, unnamed="label"
+    ),
+    scope.SlotBinding: _row("kind slot state refs", emptied={"window": None}, unnamed="window"),
     scope.EntitiesBinding: _row("kind role add"),
     scope.ShapeBinding: _row("kind measured_property netting_basis provenance"),
-    scope.ProviderBinding: _row("kind scope provenance", emptied={"window": None}),
+    scope.ProviderBinding: _row(
+        "kind scope provenance", emptied={"window": None}, unnamed="window"
+    ),
     scope.SideBinding: _row("kind role refs"),
-    scope.OptionAvailability: _row("status code detail", emptied={"years": None}),
+    scope.OptionAvailability: _row("status code detail", emptied={"years": None}, unnamed="years"),
     scope.CompiledScope: _row("spec_id identity components"),
     scope.Component: _row(
         "role provenance identity",
         emptied={"periods": None, "content_version": None, "stat_vars": None},
+        other="periods content_version stat_vars",
+        datasets=lambda component: [identity_spec_id(component.identity)],
     ),
-    scope.LedgerStep: _row("axis prior applied revision"),
+    scope.LedgerStep: _row("axis prior applied revision", none="revision"),
     scope.DerivedWhole: _row(
-        "axis kind part whole alternatives rebind", emptied={"years": None, "members": None}
+        "axis kind part whole alternatives rebind",
+        emptied={"years": None, "members": None},
+        # Both figures serve the years.
+        other="years members",
+        datasets=lambda derived: [derived.part.spec_id, derived.whole.spec_id],
     ),
     scope.DerivedSide: _row("spec_id option_id provider populations"),
     # The stream. The events before the `response` state the question and the reading of it.
-    events.RouteEvent: _row("kind target mode probability trace_id"),
-    events.StepEvent: _row("kind variable_index step ran ms"),
-    events.InterpretationEvent: _row("kind variables entities dates expected_results part_texts"),
-    extracted_date.ExtractedDate: _row("kind start end relative trailing_years"),
-    events.FrameEvent: _row("kind variable_index frame denominators_on_offer"),
+    events.RouteEvent: _row("kind target mode probability trace_id", none="probability"),
+    events.StepEvent: _row("kind variable_index step ran ms", none="variable_index ms"),
+    events.InterpretationEvent: _row(
+        "kind variables entities dates expected_results part_texts", none="expected_results"
+    ),
+    extracted_date.ExtractedDate: _row(
+        "kind start end relative trailing_years", none="trailing_years"
+    ),
+    events.FrameEvent: _row(
+        "kind variable_index frame denominators_on_offer", none="variable_index"
+    ),
     frame.Frame: _row(
         "variable places window unit sources operations open_roles price_basis measure"
         " normalisation unresolved"
@@ -566,10 +644,13 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     frame.Unresolved: _row("kind subject readings"),
     events.ShapeEvent: _row(
         "kind provisional variable_index shape_id label slot_keys sentence_plan slot_options"
-        " refine_supported"
+        " refine_supported",
+        none="variable_index",
     ),
     events.SentenceEvent: _row(
-        "kind variable_index spec_id", rebuilt={"sentence_plan": GIVEN, "slots": GIVEN}
+        "kind variable_index spec_id",
+        rebuilt={"sentence_plan": GIVEN, "slots": GIVEN},
+        none="variable_index",
     ),
     events.ResponseEvent: _row("kind", rebuilt={"response": GIVEN}),
     events.SlotOptionsEvent: _row("kind spec_id key truncated", rebuilt=_OFFERED),
@@ -578,21 +659,28 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         "kind spec_id role scope anchor_ref truncated", rebuilt=_OFFERED
     ),
     events.FacetOptionsEvent: _row("kind spec_id axis truncated sources", rebuilt=_OFFERED),
-    events.PartSources: _row("part_index sources"),
+    events.PartSources: _row("part_index sources", none="part_index"),
     events.ObservationsEvent: _row(
-        "kind spec_id _degraded", emptied={"headline": None}, rebuilt={"observations": GIVEN}
+        "kind spec_id _degraded",
+        emptied={"headline": None},
+        rebuilt={"observations": GIVEN},
+        own="headline observations",
     ),
     events.DoneEvent: _row(
         "kind elapsed_ms timed_out degraded_leg trace_id telemetry",
         rebuilt={"warnings": GIVEN, "late_departures": GIVEN},
+        none="elapsed_ms",
     ),
-    events.DoneTelemetry: _row("llm_usage"),
+    events.DoneTelemetry: _row("llm_usage", none="llm_usage"),
     events.LateDepartures: _row(
-        "part_index spec_id", rebuilt={"departures": lambda late: kept_departures(late.departures)}
+        "part_index spec_id",
+        rebuilt={"departures": lambda late: kept_departures(late.departures)},
+        none="part_index",
     ),
     events.ErrorEvent: _row(
         "type title status detail code pointer alternatives truncated issues cause constraint_id"
-        " ceiling_kind count cap limit_name retry_mode trace_id capability_version retryable kind"
+        " ceiling_kind count cap limit_name retry_mode trace_id capability_version retryable kind",
+        none="status count cap",
     ),
     problem.Alternative: _row("ref label"),
     problem.ProblemIssue: _row("pointer member axis alternatives truncated code detail"),
@@ -675,14 +763,91 @@ def without_data[M: BaseModel](model: M, **given: object) -> M:
     return shown
 
 
+def models_in(annotation: object) -> Iterator[type[BaseModel]]:
+    """Every model a field annotated `annotation` can hold itself, less those inside them."""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        yield annotation
+    if isinstance(annotation, TypeAliasType):
+        yield from models_in(annotation.__value__)
+    for argument in get_args(annotation):
+        yield from models_in(argument)
+
+
+@cache
+def _speaks_of_others(model: type[BaseModel]) -> bool:
+    """Whether `model`, or a model inside it, has a figure of a dataset it names."""
+    unread, seen = [model], set()
+    while unread:
+        held = unread.pop()
+        origin = held.__pydantic_generic_metadata__["origin"] or held
+        row = FIELDS.get(origin)
+        if held in seen or not isinstance(row, Row):
+            continue
+        if row.datasets is not None:
+            return True
+        seen.add(held)
+        unread += [m for info in held.model_fields.values() for m in models_in(info.annotation)]
+    return False
+
+
+@cache
+def _ways_to_others(model: type[BaseModel]) -> tuple[str, ...]:
+    """The fields of `model` that can hold a figure of a dataset named inside them."""
+    return tuple(
+        name
+        for name, info in model.model_fields.items()
+        if any(_speaks_of_others(inner) for inner in models_in(info.annotation))
+    )
+
+
+def without_others[T](value: T, withdrawn: frozenset[str] | None) -> T:
+    """`value` with no figure of a dataset of `withdrawn` that a model in it names, or of any
+    dataset it names when `withdrawn` is None, and `value` itself when nothing changes. The
+    model keeps its names. One that does not know its dataset loses the figures too, unless
+    nothing is withdrawn."""
+    if withdrawn is not None and not withdrawn:
+        return value
+    if isinstance(value, Mapping):
+        held = {key: without_others(item, withdrawn) for key, item in value.items()}
+        return cast("T", held) if any(held[key] is not value[key] for key in value) else value
+    if isinstance(value, list | tuple):
+        items = [without_others(item, withdrawn) for item in value]
+        if all(new is old for new, old in zip(items, value, strict=True)):
+            return value
+        return cast("T", items if isinstance(value, list) else tuple(items))
+    if not isinstance(value, BaseModel):
+        return value
+    update: dict[str, object] = {}
+    row = row_of(type(value))
+    if isinstance(row, Row) and row.datasets is not None:
+        stated = {
+            name: row.emptied[name]
+            for name, whose in row.figures.items()
+            if whose is Whose.OTHER and getattr(value, name) != row.emptied[name]
+        }
+        if stated:
+            named = row.datasets(value)
+            if withdrawn is None or not named or not withdrawn.isdisjoint(named):
+                update |= stated
+    for name in _ways_to_others(type(value)):
+        held = getattr(value, name)
+        shown = without_others(held, withdrawn)
+        if shown is not held:
+            update[name] = shown
+    return value.model_copy(update=update) if update else value
+
+
 __all__ = [
     "DEPARTURES",
     "FIELDS",
     "GIVEN",
     "WARNINGS",
     "Row",
+    "Whose",
     "kept_departures",
+    "models_in",
     "row_of",
     "states_data",
     "without_data",
+    "without_others",
 ]

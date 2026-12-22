@@ -11,6 +11,10 @@ says why in `resolved.observations.omitted`, and has the `Warning` of the same c
 - `withdrawal_check_failed` for every dataset, when no set can be had. The answer goes out
   without figures, since it cannot tell which of them are withdrawn.
 
+A part that keeps its figures can name another dataset beside them: a source with its years, a
+measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
+part and every later event, and the name stays (`withheld_fields.without_others`).
+
 What an answer says of the question stays: the definition, the names it bound, the options it
 offers beside the answer and the count of readings.
 
@@ -83,7 +87,12 @@ from search.engine.events import (
     SlotOptionsEvent,
 )
 from search.engine.region.sentence_events import response_sentence_events
-from search.engine.withheld_fields import kept_departures, states_data, without_data
+from search.engine.withheld_fields import (
+    kept_departures,
+    states_data,
+    without_data,
+    without_others,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -390,6 +399,7 @@ def withhold_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part
 
 
 def _withhold_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
+    part = without_others(part, withdrawn)
     reasons = {
         spec.spec_id: reason
         for spec in iter_response_specs([part])
@@ -444,6 +454,10 @@ def withhold(
         return Withheld(response, reasons, frozenset())
     withheld = frozenset(index for index, outcome in enumerate(outcomes) if outcome.parts)
     parts = [outcome.shown for outcome in outcomes]
+    if not reasons and not withheld:
+        # Rows beside the parts' own figures changed, and no sentence or warning states those.
+        shown = response.model_copy(update={"parts": parts})
+        return Withheld(shown, reasons, withheld)
     try:
         shown = _answer(response, parts, reasons, withheld)
     except Exception as exc:
@@ -524,12 +538,14 @@ def _sentences(response: ResolveResponse) -> list[SentenceEvent]:
         return []
 
 
-def _trailing(event: Event, answer: Withheld[ResolveResponse]) -> Event | None:
+def _trailing(
+    event: Event, answer: Withheld[ResolveResponse], withdrawn: frozenset[str] | None
+) -> Event | None:
     """`event`, sent after the `response` event of `answer`, without the figures it withholds,
     or None when it cannot be rebuilt. The `done` event then goes without its warnings and late
     departures, since a stream ends with it."""
     try:
-        return _trailing_event(event, answer)
+        return _trailing_event(event, answer, withdrawn)
     except Exception as exc:
         if not isinstance(event, DoneEvent):
             _log_failure(exc, "no_event")
@@ -544,7 +560,12 @@ def _trailing(event: Event, answer: Withheld[ResolveResponse]) -> Event | None:
         )
 
 
-def _trailing_event(event: Event, answer: Withheld[ResolveResponse]) -> Event:
+def _trailing_event(
+    event: Event, answer: Withheld[ResolveResponse], withdrawn: frozenset[str] | None
+) -> Event:
+    event = without_others(event, withdrawn)
+    if not answer.reasons and not answer.parts:
+        return event
     if isinstance(event, ObservationsEvent):
         reason = answer.reasons.get(event.spec_id)
         return (
@@ -582,20 +603,20 @@ async def withholding(
     datasets.begin()
     held: list[SentenceEvent] = []
     answer: Withheld[ResolveResponse] | None = None
-    changed = False
+    withdrawn: frozenset[str] | None = None
     async with aclosing(events) as stream:
         async for event in stream:
             if isinstance(event, SentenceEvent):
                 held.append(event)
                 continue
             if isinstance(event, ResponseEvent):
-                answer = withhold(event.response, await datasets.current())
-                changed = answer.shown is not event.response
-                if changed:
+                withdrawn = await datasets.current()
+                answer = withhold(event.response, withdrawn)
+                if answer.shown is not event.response:
                     held = _sentences(answer.shown) if held else []
                     event = event.model_copy(update={"response": answer.shown})
-            elif answer is not None and changed:
-                event = _trailing(event, answer)
+            elif answer is not None:
+                event = _trailing(event, answer, withdrawn)
             for sentence in held:
                 yield sentence
             held = []

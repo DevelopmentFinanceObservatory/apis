@@ -16,19 +16,30 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from dfo_apis.search.models.doors.request import ParsedInput, ResolveOptions
+from dfo_apis.search.models.doors.request import (
+    ParsedInput,
+    ResolveOptions,
+    ResubmitIdentityEntry,
+)
 from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
     Part,
+    PartSource,
     Resolution,
     ResolveResponse,
 )
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.observations import SpecObservations
 from dfo_apis.search.models.spec.resolved_facts import DownloadFacts, DownloadLicence
-from dfo_apis.search.models.spec.scope import Option, OptionAvailability
+from dfo_apis.search.models.spec.scope import (
+    DerivedSide,
+    DerivedWhole,
+    Option,
+    OptionAvailability,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import DepartureCode
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -48,12 +59,22 @@ from search.engine.events import (
     Event,
     FacetOptionsEvent,
     ObservationsEvent,
+    PartSources,
     ResponseEvent,
     SentenceEvent,
     SlotOptionsEvent,
 )
 from search.engine.response_cache_keys import from_entry, to_entry
-from search.engine.withheld_fields import DEPARTURES, FIELDS, WARNINGS, Row, without_data
+from search.engine.withheld_fields import (
+    DEPARTURES,
+    FIELDS,
+    WARNINGS,
+    Row,
+    Whose,
+    models_in,
+    without_data,
+    without_others,
+)
 from search.engine.withheld_figures import withhold, withholding
 from tests.apis.search import test_composite_answer as composite
 from tests.apis.search import test_dac2a_destination_populations as dac2a
@@ -65,6 +86,12 @@ from tests.apis.search.support._harness import (
     parse_sse,
 )
 from tests.apis.search.support._search_app import search_app
+from tests.apis.search.test_minted_sources import (
+    _coverage,  # noqa: F401  # fixture
+    _extender_release,  # noqa: F401  # fixture
+    listing,  # noqa: F401  # fixture
+)
+from tests.apis.search.test_v1_cache_and_options_at_defaults import _oda_to_kenya
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
 from tests.apis.v2.answer.test_projection import PANEL
 from tests.fixtures import FakeGraph, make_resolver
@@ -205,12 +232,35 @@ def _recorded_answers() -> list[tuple[str, Resolution]]:
         _RECORDINGS / "consumer_surface_recordings",
         _CONTRACT / "client" / "scenarios",
     )
-    return PANEL + [
+    answers = PANEL + [
         (path.stem, answer)
         for folder in folders
         for path in sorted(folder.glob("*.json"))
         for answer in _resolutions(json.loads(path.read_bytes()))
     ]
+    return [(case, _with_source_ids(answer)) for case, answer in answers]
+
+
+def _with_source_ids(response: Resolution) -> Resolution:
+    """`response` with the id the engine gives each source row that states years, which no
+    recording holds: the part's own on the current row, else that of the identity it posts."""
+
+    def named(row: PartSource, index: int, part: DefinitePart | NoDataPart) -> PartSource:
+        entry = row.request.entries[index] if row.request else None
+        if row.years is None:
+            return row
+        if row.current and isinstance(part, DefinitePart):
+            return row.model_copy(update={"spec_id": part.spec.spec_id})
+        assert isinstance(entry, ResubmitIdentityEntry)
+        return row.model_copy(update={"spec_id": identity_spec_id(entry.identity)})
+
+    parts = [
+        part.model_copy(update={"sources": [named(row, index, part) for row in part.sources]})
+        if isinstance(part, DefinitePart | NoDataPart)
+        else part
+        for index, part in enumerate(response.parts)
+    ]
+    return response.model_copy(update={"parts": parts})
 
 
 RECORDED = _recorded_answers()
@@ -408,6 +458,128 @@ def test_a_part_keeps_its_figures_beside_a_withdrawn_equivalent_reading() -> Non
         assert project(shown, context=CONTEXT) == project(response, context=CONTEXT)
 
 
+_SOURCE_FIXTURES = ("_coverage", "_extender_release", "listing")
+
+
+@pytest.mark.usefixtures(*_SOURCE_FIXTURES)
+def test_a_part_with_its_figures_lists_a_withdrawn_source_without_years() -> None:
+    """ODA to Kenya reads DAC2a and lists IATI, whose dataset is withdrawn, beside it. The row
+    keeps its name and its request, in the answer and in the event that lists the sources again,
+    and the rest of the part stays. `/v2` states no year of a source."""
+    response = _oda_to_kenya()
+    assert isinstance(response, Resolution)
+    (before,) = response.parts
+    assert isinstance(before, DefinitePart)
+    (row,) = [row for row in before.sources if row.years is not None and not row.current]
+    assert row.series is not None and row.spec_id is not None
+    assert row.spec_id != before.spec.spec_id
+    listed = FacetOptionsEvent(
+        spec_id=before.spec.spec_id,
+        axis="provenance",
+        options=[],
+        truncated=False,
+        sources=[PartSources(part_index=0, sources=before.sources)],
+    )
+    events: list[Event] = [ResponseEvent(response=response), listed]
+
+    async def through() -> list[Event]:
+        return [event async for event in withholding(_replay(events), _Reader({row.spec_id}))]
+
+    first, second = asyncio.run(through())
+
+    assert isinstance(first, ResponseEvent) and isinstance(second, FacetOptionsEvent)
+    (after,) = first.response.parts
+    assert isinstance(after, DefinitePart) and second.sources is not None
+    bare = row.model_copy(update={"years": None, "series": None})
+    for rows in (after.sources, second.sources[0].sources):
+        assert rows == [bare if source is row else source for source in before.sources]
+    assert after == before.model_copy(update={"sources": after.sources})
+    assert first.response.rendered_sentence == response.rendered_sentence
+    with edit_checks.unchecked():
+        answer = project(first.response, context=CONTEXT)
+        assert answer == project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+
+
+@pytest.mark.usefixtures(*_SOURCE_FIXTURES)
+def test_a_cached_answer_still_says_which_dataset_each_source_states(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Where withdrawn datasets are checked, with `/v2` mounted or not. A takedown of an
+    unrelated dataset then leaves every source its years."""
+    cache = two_part_deps(monkeypatch, _Reader(())).response_cache
+    assert cache is not None
+    _oda_to_kenya(cache)
+    cached = _oda_to_kenya(cache)
+    assert cache.stats().hits == 1
+    assert withhold(cached, frozenset({"spec_" + "0" * 32})).shown is cached
+
+
+def _beside(part: Part) -> dict[str, set[tuple[str, str]]]:
+    """The years and counts `part` states of each dataset it does not answer with, by the
+    dataset's id, each with the place it stands at."""
+    found: dict[str, set[tuple[str, str]]] = {}
+
+    def add(spec_id: str | None, place: str, *stated: object) -> None:
+        assert spec_id is not None
+        dumped = [s.model_dump() if isinstance(s, BaseModel) else s for s in stated]
+        numbers = {(f"{place}.{path}", number) for path, number in _numbers(dumped)}
+        found.setdefault(spec_id, set()).update(numbers)
+
+    for index, row in enumerate(getattr(part, "sources", [])):
+        if row.years is not None:
+            add(row.spec_id, f"source {index}", row.years, row.series)
+    for spec in iter_response_specs([part]):
+        for index, measure in enumerate(spec.resolved.alternative_measures or ()):
+            add(measure.definition.spec_id, f"{spec.spec_id} {index}", measure.served_rows)
+        scope = spec.resolved.scope_choices
+        if scope is None:
+            continue
+        for index, component in enumerate(scope.compiled.components):
+            place = f"{spec.spec_id} component {index}"
+            spans = [list(span) for span in component.periods or ()]
+            add(identity_spec_id(component.identity), place, spans, component.stat_vars)
+        if scope.derived is not None:
+            spans = [list(span) for span in scope.derived.years or ()]
+            for side in (scope.derived.part, scope.derived.whole):
+                add(side.spec_id, f"{spec.spec_id} derived", spans)
+    answering = {spec.spec_id for spec in iter_response_specs([part])}
+    return {key: numbers for key, numbers in found.items() if numbers and key not in answering}
+
+
+def test_a_recorded_part_states_nothing_of_another_dataset_that_is_withdrawn() -> None:
+    """Every dataset a recorded part names beside its own is withdrawn in turn. Its years and
+    counts go, and those of the other datasets, the part's figures and its sentence stay."""
+    places: Counter[str] = Counter()
+    for case, response in RECORDED:
+        for index, part in enumerate(response.parts):
+            stated = _beside(part)
+            for spec_id, numbers in stated.items():
+                shown = withhold(response, frozenset({spec_id})).shown
+                assert isinstance(shown, Resolution)
+                after = shown.parts[index]
+                left = _beside(after)
+                assert spec_id not in left, case
+                for other in stated.keys() - {spec_id}:
+                    # A derived whole states one span of years for two datasets.
+                    lost = {place for place, _ in stated[other] - left.get(other, set())}
+                    assert all("derived" in place for place in lost), case
+                assert after.rendered_sentence == part.rendered_sentence, case
+                if isinstance(part, DefinitePart):
+                    assert isinstance(after, DefinitePart)
+                    resolved = after.spec.resolved
+                    assert resolved.headline == part.spec.resolved.headline, case
+                    assert resolved.coverage == part.spec.resolved.coverage, case
+                places.update(
+                    {
+                        next((k for k in ("source", "component", "derived") if k in p), "measure")
+                        for p, _ in numbers
+                    }
+                )
+    # The recordings hold no derived whole.
+    assert places.keys() >= {"source", "component", "measure"}, places
+
+
 @pytest.mark.parametrize("known", [True, False], ids=["withdrawn", "unchecked"])
 def test_a_candidate_keeps_its_figures_beside_its_own_withdrawn_equivalent_reading(
     known: bool,
@@ -578,19 +750,10 @@ def test_a_withheld_provider_option_states_no_year(option: Option) -> None:
     assert shown.option_id == option.option_id
 
 
-def _models(annotation: object) -> Iterator[type[BaseModel]]:
-    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        yield annotation
-    if isinstance(annotation, TypeAliasType):
-        yield from _models(annotation.__value__)
-    for argument in get_args(annotation):
-        yield from _models(argument)
-
-
 def test_every_field_an_answer_or_its_stream_can_hold_has_a_ruling() -> None:
     """A field added to one of these models, or to a new one inside them, fails here until
     `withheld_fields.FIELDS` says what becomes of it."""
-    unread, seen = list(_models(Event)), set()
+    unread, seen = list(models_in(Event)), set()
     unruled: set[str] = set()
     while unread:
         model = unread.pop()
@@ -612,13 +775,80 @@ def test_every_field_an_answer_or_its_stream_can_hold_has_a_ruling() -> None:
             inner
             for name, info in fields.items()
             if name not in row.emptied
-            for inner in _models(info.annotation)
+            for inner in models_in(info.annotation)
         ]
     # A withheld Spec's preview is built new, from the reason alone.
     assert unruled == {SpecObservations.__name__}
     # A row for a model nothing holds rules on nothing.
     held_models = {m.__pydantic_generic_metadata__["origin"] or m for m in seen}
     assert FIELDS.keys() - held_models == set()
+
+
+def test_a_figure_of_two_datasets_or_of_an_unknown_one_goes() -> None:
+    """A derived whole states the years its part and its whole both serve. A row that does not
+    know its dataset cannot be checked, and stays while nothing is withdrawn."""
+    ids = ["spec_" + digit * 32 for digit in "123"]
+    part, whole = (
+        DerivedSide(spec_id=spec_id, option_id="provider:bilateral", populations={})
+        for spec_id in ids[:2]
+    )
+    derived = DerivedWhole(
+        axis="provider", kind="option", part=part, whole=whole, years=[(2015, 2020)]
+    )
+    assert [without_others(derived, frozenset({i})).years for i in ids[:2]] == [None, None]
+    assert without_others(derived, frozenset({ids[2]})) is derived
+
+    row = PartSource.model_validate(
+        {"key": "dataset/x", "label": "x", "kind": "equivalent", "current": False}
+        | {"status": "offered", "years": {"first": 2015, "last": 2020}, "series": 3}
+    )
+    bare = without_others(row, frozenset({ids[2]}))
+    assert (bare.label, bare.years, bare.series) == ("x", None, None)
+    assert without_others(row, frozenset()) is row
+
+
+def _holds_a_number(annotation: object) -> bool:
+    """Whether a field annotated `annotation` holds a number, a model of numbers that takes its
+    dataset from the field, or a model the table does not list."""
+    if isinstance(annotation, TypeAliasType):
+        return _holds_a_number(annotation.__value__)
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        origin = annotation.__pydantic_generic_metadata__["origin"] or annotation
+        row = FIELDS.get(origin)
+        return not isinstance(row, Row) or Whose.HOLDER in row.figures.values()
+    return annotation in (int, float) or any(map(_holds_a_number, get_args(annotation)))
+
+
+def test_every_number_says_which_dataset_it_was_read_from() -> None:
+    """A field that can hold a number fails here until its row in `withheld_fields.FIELDS` says
+    whether it may speak of another dataset than the part's own, and how that one is named."""
+    undecided, unnamed = set(), set()
+    for model, row in FIELDS.items():
+        if not isinstance(row, Row):
+            continue
+        fields = model.model_fields
+        numbers = {name for name, info in fields.items() if _holds_a_number(info.annotation)}
+        undecided |= {f"{model.__name__}.{name}" for name in numbers - row.figures.keys()}
+        assert row.figures.keys() <= fields.keys() | model.__private_attributes__.keys()
+        others = {name for name, whose in row.figures.items() if whose is Whose.OTHER}
+        assert others <= row.emptied.keys()
+        assert bool(others) == (row.datasets is not None)
+        unnamed |= {
+            f"{model.__name__}.{name}"
+            for name, whose in row.figures.items()
+            if whose is Whose.UNNAMED
+        }
+    assert undecided == set()
+    # These reach a reader of a part beside a withdrawn dataset, since no row names it.
+    assert unnamed == {
+        "Departure.text",
+        "Option.label",
+        "OptionAvailability.years",
+        "ProviderBinding.window",
+        "SlotBinding.window",
+        "SlotOption.coverage",
+        "SlotOption.served_rows",
+    }
 
 
 def test_a_field_with_no_ruling_is_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
