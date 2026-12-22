@@ -1,5 +1,8 @@
 """Every module that honours a takedown, a withdrawal, or a deleted account is known to the
-rollback check: by a migration that shipped with it, or by the `HONOURS` line it holds."""
+rollback check: by a migration that shipped with it, or by the `HONOURS` line it holds.
+
+The test compares modules. It misses a new use inside a module already listed in
+`_BY_MIGRATION`, and any change inside the stores or the maintenance tasks (`_WRITERS`)."""
 
 from __future__ import annotations
 
