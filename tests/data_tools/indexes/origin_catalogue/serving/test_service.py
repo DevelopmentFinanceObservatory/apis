@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import json
+import threading
 import weakref
 from pathlib import Path
 
@@ -151,6 +152,66 @@ def test_snapshot_current_waits_for_a_published_build(tmp_path: Path) -> None:
     publish_sample(uri, build_id="build-b")
     assert service.snapshot_current().build_id == "build-b"
     assert service.snapshot().build_id == "build-b"
+
+
+def test_refresh_serves_a_due_build_on_return_and_joins_a_load_that_outlasts_it(
+    tmp_path: Path,
+) -> None:
+    uri = _uri(tmp_path)
+    publish_sample(uri)
+    gate = threading.Event()
+    loads: list[str] = []
+
+    def loader(u: str) -> CatalogueSnapshot:
+        loads.append(u)
+        if len(loads) > 1:
+            assert gate.wait(10)
+        return load_catalogue(u)
+
+    now = [0.0]
+    service = CatalogueService(
+        artifact_uri=uri, recheck_seconds=10, clock=lambda: now[0], loader=loader
+    )
+    publish_sample(uri, build_id="build-b")
+    service.refresh(timeout=10)
+    assert service.snapshot().build_id == "build-a"
+
+    now[0] = 11.0
+    service.refresh(timeout=0.01)
+    assert service.snapshot().build_id == "build-a"
+
+    joined = threading.Thread(target=service.refresh, kwargs={"timeout": 10})
+    joined.start()
+    gate.set()
+    joined.join(10)
+    assert service.snapshot().build_id == "build-b"
+    assert len(loads) == 2
+
+
+def test_a_failed_reload_in_refresh_keeps_the_last_good_snapshot(tmp_path: Path) -> None:
+    uri = _uri(tmp_path)
+    publish_sample(uri)
+    now = [0.0]
+    service = CatalogueService(artifact_uri=uri, recheck_seconds=10, clock=lambda: now[0])
+    first = service.snapshot()
+    publish_sample(uri, build_id="build-b")
+    (tmp_path / "catalogue" / FORMAT_ROOT / "versions" / "build-b" / "topics.parquet").unlink()
+    now[0] = 11.0
+    service.refresh(timeout=10)
+    assert service.snapshot() is first
+
+
+def test_a_due_snapshot_starts_no_recheck_after_the_first_refresh(tmp_path: Path) -> None:
+    uri = _uri(tmp_path)
+    publish_sample(uri)
+    now = [0.0]
+    service = CatalogueService(artifact_uri=uri, recheck_seconds=10, clock=lambda: now[0])
+    service.refresh(timeout=10)
+    publish_sample(uri, build_id="build-b")
+    now[0] = 11.0
+    service.snapshot()
+    service.close()
+    assert service.snapshot().build_id == "build-a"
 
 
 class _CycledBuild:

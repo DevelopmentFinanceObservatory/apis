@@ -13,6 +13,12 @@ cache (`dfo_apis.datasets.runtime.profile_breadth`), and one byte ledger that ad
 (`ledger.ByteLedger.single`), which every operation's materialisation reserves from. Each run's
 `DefinitionDeps` pairs them with the code index read under the run's bindings. Materialisation runs in a worker thread.
 
+Before it claims, the route waits for a due recheck of the graph release and then of the origin
+catalogue (`ReleaseService.refresh`, `CatalogueService.refresh`), so a swap runs while the
+delivery is open and Cloud Run gives the instance CPU. The two share `REFRESH_TIMEOUT_SECONDS`.
+A recheck that fails keeps what the process serves, one that outlasts the cap carries on beside
+the run, and the delivery claims its row either way.
+
 The route verifies the OIDC token and claims the row (`OperationStore.claim`) for the task's
 submission, with a static lease of `LEASE_SECONDS`, under Cloud Tasks' 1,800-second dispatch
 deadline. A delivery that finds the row inside another attempt's lease answers 409. A delivery that
@@ -26,8 +32,8 @@ when it is the one the row names, otherwise the published build
 (`CatalogueService.snapshot_current`), so an operation submitted under a build newer than this
 instance's loaded one runs under the newer admission. A row with no build also takes the published
 build. A failed catalogue read is a transient failure of the claimed attempt. With
-`GRAPH_RELEASE_URI` set, the operation also runs under the release the process serves when the
-delivery arrives, whichever release served its submission, and a release swap has the run's
+`GRAPH_RELEASE_URI` set, the operation also runs under the release the process serves after that
+recheck, whichever release served its submission, and a release swap has the run's
 permit.
 
 A run's place in the attempt cap (`DATASETS_OPERATION_MAX_ATTEMPTS`) is the larger of two counts:
@@ -165,6 +171,10 @@ monotonic = time.monotonic
 
 WORKER_PLACE_SCOPE_MEMO_NAME = "datasets_worker.default_place_scope"
 """The default-scope memo's registration name on the shared graph generation."""
+
+REFRESH_TIMEOUT_SECONDS = 120.0
+"""The longest a delivery waits for the release and catalogue rechecks before it claims. With
+`LEASE_SECONDS` it stays under Cloud Tasks' 1,800-second dispatch deadline."""
 
 RUN_ROUTE_PATH = "/internal/datasets/operations/{operation_id}/run"
 
@@ -528,6 +538,14 @@ def build_worker_app(
             finally:
                 _close_live()
 
+    def _refresh_serving() -> None:
+        """Waits for a due release recheck, then a due catalogue recheck, under one cap. A
+        release recheck that uses the whole cap still lets the catalogue's start."""
+        started = time.monotonic()
+        _release.refresh(timeout=REFRESH_TIMEOUT_SECONDS)
+        spent = time.monotonic() - started
+        _catalogue.refresh(timeout=max(0.0, REFRESH_TIMEOUT_SECONDS - spent))
+
     async def _schedule_retry(
         operation: Operation,
         *,
@@ -684,6 +702,9 @@ def build_worker_app(
             return JSONResponse({"detail": "missing or invalid submission_count"}, status_code=400)
         retry_count = _cloud_tasks_retry_count(request)
         final_delivery = retry_count >= _max_attempts - 1
+        # Before the claim, so the wait spends none of the lease, and before the run reserves
+        # from the ledger, which a release swap takes whole.
+        await asyncio.to_thread(_refresh_serving)
         # Protects tests that issue concurrent claims through a thread pool.
         with _lock:
             # The claim records whether a later run is due, which decides whether a poll past

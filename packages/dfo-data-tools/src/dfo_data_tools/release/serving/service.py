@@ -5,7 +5,9 @@ under the surface's guard.
 construction. `snapshot()` returns the served release without I/O and, at
 most once per `recheck_seconds`, starts a daemon thread that reads the pointer.
 The recheck is request-triggered because background loops starve when
-`cpu_idle=true`. When the pointer has moved,
+`cpu_idle=true`. The thread starves too once no request is open, so a caller that can wait
+calls `refresh()`, which starts or joins the recheck and waits for it inside the caller's
+request. From its first call `snapshot()` starts no recheck. When the pointer has moved,
 the thread downloads and maps the new release beside the old one, then
 enters every registered swap guard to build its views and flip the served
 release. The download does not need any guard, since the local directory is an
@@ -492,8 +494,8 @@ type SwapStage = Callable[[Manifest], Callable[[Release], None]]
 
 
 class ReleaseService:
-    """Opens the published release at construction and swaps to a newer one in
-    the background.
+    """Opens the published release at construction and swaps to a newer one on a
+    recheck thread, which `snapshot()` starts and leaves running, or `refresh()` waits for.
 
     `recheck_seconds <= 0` disables the recheck. Each release builds its serving views and its
     origin view as it opens. Construction raises `FileNotFoundError` when no release is
@@ -521,6 +523,8 @@ class ReleaseService:
         # Serialises pointer reads and loads, so two rechecks never open one release twice.
         self._load_lock = threading.Lock()
         self._in_flight: concurrent.futures.Future[None] | None = None
+        # Set by the first `refresh()`. `snapshot()` starts no recheck afterwards.
+        self._refreshed_by_caller = False
         self._hooks_lock = threading.Lock()
         self._swap_guards: tuple[Callable[[], AbstractContextManager[object]], ...] = ()
         self._swap_callbacks: tuple[Callable[[Release], None], ...] = ()
@@ -555,9 +559,23 @@ class ReleaseService:
 
     def snapshot(self) -> Release:
         """The served release, without waiting for I/O. Starts a due pointer
-        recheck in a daemon thread."""
-        self._maybe_start_recheck()
+        recheck in a daemon thread, unless `refresh()` drives this service's rechecks."""
+        if not self._refreshed_by_caller and self._recheck_due():
+            self._join_or_start_recheck()
         return self._served.release
+
+    def refresh(self, *, timeout: float) -> None:
+        """Waits up to `timeout` seconds for the recheck in flight, or for one it starts when
+        one is due, so the swap runs while the caller's request is open. Returns at once when
+        there is neither. From the first call, `snapshot()` starts no recheck.
+
+        A failed or refused recheck is logged and keeps the served release. A recheck that
+        outlasts `timeout` carries on, and the next call joins it. The recheck enters the swap
+        guards, so the caller must hold nothing they wait for."""
+        self._refreshed_by_caller = True
+        recheck = self._join_or_start_recheck()
+        if recheck is not None:
+            concurrent.futures.wait([recheck], timeout=timeout)
 
     def serves(self, release: Release) -> bool:
         """Whether `release` is the served release, without starting a recheck."""
@@ -669,19 +687,25 @@ class ReleaseService:
         weakref.finalize(release, self._files.drop, names)
         return release, reuse
 
-    def _maybe_start_recheck(self) -> None:
+    def _recheck_due(self) -> bool:
         if self._recheck_seconds <= 0:
-            return
-        if self._clock() - self._served.checked_at < self._recheck_seconds:
-            return
+            return False
+        return self._clock() - self._served.checked_at >= self._recheck_seconds
+
+    def _join_or_start_recheck(self) -> concurrent.futures.Future[None] | None:
+        """The recheck in flight, or one started here when one is due, else `None`."""
         with self._refresh_lock:
             if self._in_flight is not None:
-                return
+                return self._in_flight
+            # Read under the lock, so a recheck that has just ended is not run again.
+            if not self._recheck_due():
+                return None
             future: concurrent.futures.Future[None] = concurrent.futures.Future()
             self._in_flight = future
         threading.Thread(
             target=self._run_recheck, args=(future,), daemon=True, name="graph-release-recheck"
         ).start()
+        return future
 
     def _run_recheck(self, future: concurrent.futures.Future[None]) -> None:
         try:

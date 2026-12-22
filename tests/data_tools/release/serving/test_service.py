@@ -569,6 +569,95 @@ class TestService:
         assert {path.name for path in tmp_path.iterdir()} == {"shared"}
 
 
+class _GatedLoader:
+    """Opens releases as `open_release` does, holding each load after the first until `gate`
+    is set."""
+
+    def __init__(self) -> None:
+        self.gate = threading.Event()
+        self.loading = threading.Event()
+        self.loads = 0
+
+    def __call__(
+        self, root_uri: str, *, local_dir: Path, release_id: str | None = None
+    ) -> LoadedRelease:
+        self.loads += 1
+        if self.loads > 1:
+            self.loading.set()
+            assert self.gate.wait(10)
+        return open_release(root_uri, local_dir=local_dir, release_id=release_id)
+
+
+@pytest.mark.usefixtures("_views_stubbed")
+class TestRefresh:
+    def test_a_due_swap_is_served_when_refresh_returns_and_not_before_it_is_due(
+        self, root: str, local_dir: Path
+    ):
+        first = build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        second = build_test_release(root, tables=_other_tables())
+
+        service.refresh(timeout=10)
+        assert service.snapshot().release_id == first.release_id
+
+        clock.now += _RECHECK
+        service.refresh(timeout=10)
+        assert service.snapshot().release_id == second.release_id
+
+    def test_a_timed_out_refresh_leaves_the_load_for_the_next_caller_to_join(
+        self, root: str, local_dir: Path
+    ):
+        first = build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        loader = _GatedLoader()
+        service = _service(root, local_dir, clock=clock, loader=loader)
+        second = build_test_release(root, tables=_other_tables())
+        clock.now += _RECHECK
+
+        service.refresh(timeout=0.01)
+        assert service.snapshot().release_id == first.release_id
+        assert loader.loading.wait(10)
+
+        joined = threading.Thread(target=service.refresh, kwargs={"timeout": 10})
+        joined.start()
+        loader.gate.set()
+        joined.join(10)
+
+        assert service.snapshot().release_id == second.release_id
+        assert loader.loads == 2
+
+    def test_a_failed_load_keeps_the_served_release_and_does_not_raise(
+        self, root: str, local_dir: Path
+    ):
+        first = build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+
+        def loader(root_uri: str, *, local_dir: Path, release_id: str | None = None):
+            if release_id is not None:
+                raise OSError("bucket unreachable")
+            return open_release(root_uri, local_dir=local_dir, release_id=release_id)
+
+        service = _service(root, local_dir, clock=clock, loader=loader)
+        build_test_release(root, tables=_other_tables())
+        clock.now += _RECHECK
+
+        service.refresh(timeout=10)
+
+        assert service.snapshot().release_id == first.release_id
+
+    def test_a_due_snapshot_starts_no_recheck_after_the_first_refresh(
+        self, root: str, local_dir: Path
+    ):
+        first = build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        service.refresh(timeout=10)
+        build_test_release(root, tables=_other_tables())
+
+        assert _recheck(service, clock).release_id == first.release_id
+
+
 @pytest.mark.usefixtures("_views_stubbed")
 class TestRefusal:
     @pytest.fixture(autouse=True)
@@ -1324,8 +1413,28 @@ def _every_dependency_injected() -> dict[str, object]:
 
 @pytest.mark.usefixtures("_views_stubbed")
 class TestWorker:
-    def _bound_release(self, release: ReleaseService) -> list[str]:
-        operation_store = LiveOperationStore(store=FakeOperationDatasetStore())
+    def _store_reading_at_claim[T](
+        self, read: Callable[[], T]
+    ) -> tuple[LiveOperationStore, list[T]]:
+        """An operation store, and the list each claim appends `read()` to before it runs."""
+        readings: list[T] = []
+
+        class ReadingStore(LiveOperationStore):
+            def claim(self, *args, **kwargs):
+                readings.append(read())
+                return super().claim(*args, **kwargs)
+
+        return ReadingStore(store=FakeOperationDatasetStore()), readings
+
+    def _bound_release(
+        self,
+        release: ReleaseService,
+        *,
+        catalogue: CatalogueService | None = None,
+        operation_store: LiveOperationStore | None = None,
+    ) -> list[str]:
+        if operation_store is None:
+            operation_store = LiveOperationStore(store=FakeOperationDatasetStore())
         operation_id = _submit(operation_store)
         bound: list[str] = []
 
@@ -1340,7 +1449,7 @@ class TestWorker:
             worker_url="https://worker.example.org",
             worker_invoker_service_account="invoker@example.iam.gserviceaccount.com",
             run_in_thread=run,
-            catalogue=_catalogue_service(),
+            catalogue=catalogue if catalogue is not None else _catalogue_service(),
             release=release,
         )
         response = TestClient(app).post(
@@ -1361,6 +1470,54 @@ class TestWorker:
         _recheck(service, clock)
 
         assert self._bound_release(service) == [second.release_id]
+
+    def test_a_delivery_swaps_the_release_and_the_catalogue_before_it_claims(
+        self, root: str, local_dir: Path
+    ):
+        build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        second = build_test_release(root, tables=_other_tables())
+        builds = iter(["loaded-build", "fake-catalogue"])
+        catalogue = CatalogueService(
+            artifact_uri="fake://origin-catalogue",
+            recheck_seconds=_RECHECK,
+            clock=clock,
+            loader=lambda _uri: FakeCatalogue(build_id=next(builds)),
+        )
+        clock.now += _RECHECK
+        operation_store, served_at_claim = self._store_reading_at_claim(
+            lambda: (service._served.release.release_id, catalogue.loaded_build_id())
+        )
+
+        bound = self._bound_release(service, catalogue=catalogue, operation_store=operation_store)
+
+        assert served_at_claim == [(second.release_id, "fake-catalogue")]
+        assert bound == [second.release_id]
+
+    def test_a_delivery_runs_on_the_served_release_when_its_reload_fails(
+        self, root: str, local_dir: Path
+    ):
+        first = build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        attempts: list[str] = []
+
+        def loader(root_uri: str, *, local_dir: Path, release_id: str | None = None):
+            if release_id is not None:
+                attempts.append(release_id)
+                raise OSError("bucket unreachable")
+            return open_release(root_uri, local_dir=local_dir, release_id=release_id)
+
+        service = _service(root, local_dir, clock=clock, loader=loader)
+        second = build_test_release(root, tables=_other_tables())
+        clock.now += _RECHECK
+
+        operation_store, attempts_at_claim = self._store_reading_at_claim(lambda: list(attempts))
+
+        bound = self._bound_release(service, operation_store=operation_store)
+
+        assert attempts_at_claim == [[second.release_id]]
+        assert bound == [first.release_id]
 
 
 def test_opening_a_release_checks_its_destination_populations_against_its_coverage(
