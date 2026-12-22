@@ -56,7 +56,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.models.terms.base import ROW_IDENTITY, ROW_IDENTITY_CONTEXT
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.statvar import SentenceFacts
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document
 from dfo_apis.search.reading.words.normalise import normalise_query
@@ -135,6 +135,7 @@ def scope_document(
     bundle: bool = False,
     studio_routing: bool = False,
     party_totals_left_out: bool = False,
+    unshown_left_out: bool = False,
     counts_bound_options: bool = False,
     row_identities: bool = False,
     unread_base_warned: bool = False,
@@ -170,11 +171,15 @@ def scope_document(
     leave party totals out of their previews
     (`observations.party_totals.leaves_party_totals_out`), as route 4's do. The member
     appears only when it is true, so a version 1 request keys as it did without it.
+    `unshown_left_out` is whether its answers leave out the previews and menus route 4 does
+    not show (`region.unshown_reads.leaves_unshown_out`), so such an answer never serves a
+    request that shows them. The member appears only when it is true.
     `row_identities` is whether the entry stores its source rows' identities (`to_entry`),
     so an entry stored without them never serves a process whose `/v2` routes read them. The
     member appears only when it is true.
     `counts_bound_options` is whether its answers count the other values of a bound slot
-    (`bound_options.counts_bound_options`), as routes 4 and 7 do, and appears only when true.
+    (`bound_options.counts_bound_options`), as route 7's and the description of a base do,
+    and appears only when true.
     `unread_base_warned` is whether the request warns of a posted base it reads no base from
     (`unread_base.warns_unread_bases`), as route 4's do, so a warned answer never serves a
     version 1 request. The member appears only when it is true.
@@ -202,6 +207,8 @@ def scope_document(
     } | ({"definition_rows": True} if definition_rows else {})
     if party_totals_left_out:
         document["party_totals_left_out"] = True
+    if unshown_left_out:
+        document["unshown_left_out"] = True
     if counts_bound_options:
         document["counts_bound_options"] = True
     if row_identities:
@@ -340,6 +347,7 @@ def part_memo_key(
     un_system_enabled: bool,
     today: str,
     party_totals_left_out: bool = False,
+    unshown_left_out: bool = False,
     counts_bound_options: bool = False,
 ) -> str:
     """Key one resubmitted identity's region in the part memo.
@@ -362,7 +370,9 @@ def part_memo_key(
     regions that do not make any model call (`region.resolve_spec_resubmit`), so the binder a
     request was routed to is not in the key. `party_totals_left_out`, whether the request's
     fresh answers leave party totals out (`observations.party_totals.leaves_party_totals_out`),
-    which a spec1 payload's preview reads, enters only when true, and so does
+    which a spec1 payload's preview reads, enters only when true, and so do
+    `unshown_left_out`, whether its answers leave out the previews and menus route 4 does not
+    show (`region.unshown_reads.leaves_unshown_out`), and
     `counts_bound_options`, whether its answers count the other values of a bound slot
     (`bound_options.counts_bound_options`)."""
     document: dict[str, object] = {
@@ -389,6 +399,8 @@ def part_memo_key(
         document["preview_years"] = sorted(preview_years)
     if party_totals_left_out:
         document["party_totals_left_out"] = True
+    if unshown_left_out:
+        document["unshown_left_out"] = True
     if counts_bound_options:
         document["counts_bound_options"] = True
     return _digest("m", document)
@@ -452,15 +464,15 @@ def _restate_renderer_facts(response: ResolveResponse, line: bytes) -> None:
 
 
 def to_entry(response: ResolveResponse, *, row_identities: bool = False) -> tuple[bytes, int]:
-    """Encode a finished response of any kind and return its retained byte length.
+    """Encode a finished response of any kind and return its byte length.
 
     The first line is the response as the wire sends it. The second holds what the renderer
     reads of its Specs (`_with_renderer_facts`).
 
     The bytes include `kind`, so `from_entry` restores the same kind. With `row_identities`
-    they also include every source row's `identity` (`ROW_IDENTITY_CONTEXT`), which the `/v2`
-    projection of a restored row reads. The store keeps these bytes. A parsed-dict size estimate would undercount
-    memory by 2.65 to 2.75 times on recorded responses.
+    they also include every source row's `identity` and the other fields `ROW_IDENTITY` names, which
+    the `/v2` projection of a restored answer reads. The durable memo stores these bytes, and the
+    response cache compresses them (`response_cache_flow._Final`).
     """
     context = ROW_IDENTITY_CONTEXT if row_identities else None
     encoded = response.model_dump_json(context=context).encode("utf-8")
@@ -482,7 +494,7 @@ def from_entry(
     Replace `query_echo` and `diagnostics` so wording, trace id, timing, and
     usage describe this hit. Stored warnings retain unchanged. A `None`
     query keeps the stored echo, which a parsed request's key covers whole. JSON
-    validation reads the retained bytes directly. `timing_by_step` is omitted
+    validation reads the plain bytes directly. `timing_by_step` is omitted
     when the hit has no named cache step.
     """
     body, _, facts = entry.partition(b"\n")
@@ -542,8 +554,8 @@ def to_bundle(events: Sequence[Event], *, row_identities: bool = False) -> tuple
 
     The bytes use the SSE surface (`serialize_sse`'s context and null rule), so a restored
     event serialises to the frame the first run sent. With `row_identities` they keep every
-    source row's `identity` (`ROW_IDENTITY`), which that frame omits. A second line holds what
-    the renderer reads of the response's Specs (`_with_renderer_facts`).
+    source row's `identity` and the other fields `ROW_IDENTITY` names, which that frame omits. A
+    second line holds what the renderer reads of the response's Specs (`_with_renderer_facts`).
     """
     *streamed, done = events
     assert isinstance(done, DoneEvent)
@@ -555,7 +567,7 @@ def to_bundle(events: Sequence[Event], *, row_identities: bool = False) -> tuple
     )
     context: dict[str, object] = {"surface": "sse"}
     if row_identities:
-        context[ROW_IDENTITY] = True
+        context |= ROW_IDENTITY_CONTEXT
     encoded = bundle.model_dump_json(exclude_none=True, context=context).encode()
     encoded = _with_renderer_facts(encoded, response.response)
     return encoded, len(encoded)

@@ -100,6 +100,7 @@ from search.engine.region.probe_results import (
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions, ResolveState
+from search.engine.region.unshown_reads import leaves_unshown_out, leaving_unshown_out
 from search.engine.response_cache_memo import PartMemo
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
@@ -157,6 +158,8 @@ class _Components:
         self.statuses: dict[str, str] = {}
         self.calls: list[tuple[ResubmitIdentityPayload, EngineOptions]] = []
         self.scopes: list[frozenset[str] | None] = []
+        # Whether each preview read ran leaving the unshown out.
+        self.left_out: list[bool] = []
         # Each component's held years, `_WINDOW` where unnamed, and the latest points a
         # preview keeps of the years its window asks for and its options keep
         # (`EngineOptions.preview_years`), every point where None.
@@ -175,6 +178,8 @@ class _Components:
     ) -> RegionResult:
         self.calls.append((inp, options))
         self.scopes.append(current_catalogue().scope)
+        if options.include_observations:
+            self.left_out.append(leaves_unshown_out())
         name = _STAT_VARS[_provenance(inp.identity)]
         if name in self.failures:
             raise self.failures[name]
@@ -338,11 +343,16 @@ def test_a_streamed_composite_answer_previews_both_components_after_the_response
     assert [(w.code, w.spec_id) for w in _done(events).warnings] == [(_PARTIAL.code, spec.spec_id)]
 
 
+@pytest.mark.parametrize("left_out", [False, True], ids=["shown", "unshown-left-out"])
 @pytest.mark.parametrize("door", ["fresh", "resubmit"])
-def test_a_buffered_composite_answer_embeds_the_composed_preview(monkeypatch, door):
-    first, _ = streamed_composite(monkeypatch)
+def test_a_buffered_composite_answer_embeds_the_composed_preview(monkeypatch, door, left_out):
+    """Each component reads its preview with the unshown shown, whatever its composite shows."""
+    first, components = streamed_composite(monkeypatch)
 
-    response = offline_resolve(_request(door, first), **composite_clients())
+    with leaving_unshown_out(left_out):
+        response = offline_resolve(_request(door, first), **composite_clients())
+
+    assert components.left_out == [False, False]
 
     assert isinstance(response, Resolution)
     (part,) = response.parts
