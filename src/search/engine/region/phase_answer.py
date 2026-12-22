@@ -201,6 +201,7 @@ from search.engine.region.scope import (
     build_scope,
     fetch_scope_members,
     scope_axis,
+    scope_unsettled,
     stated_scope_members,
 )
 from search.engine.region.scope_decision import (
@@ -1291,7 +1292,13 @@ def _build_definite_spec(
     scope_member_dcids = stated_scope_members(mat_result, state.elected_plan)
     if scope_member_dcids is not None:
         scope_labels, scope_types = fetch_scope_members(scope_member_dcids, graph=state.graph)
-        scope = build_scope(scope_axis(mat_result), scope_member_dcids, scope_labels, scope_types)
+        scope = build_scope(
+            scope_axis(mat_result),
+            scope_member_dcids,
+            scope_labels,
+            scope_types,
+            unsettled=scope_unsettled(mat_result),
+        )
 
     # Assemble the Spec from the expanded slots (`_assemble_definite_answer`).
     # Grounding reads the family before assembly starts.

@@ -24,11 +24,13 @@ from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     CatalogueAnswer,
     DeclinedAnswer,
+    DefinitePart,
     Resolution,
     ResolveResponse,
     StudioRoute,
 )
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.spec.resolved_facts import ResolvedScope
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
 from dfo_apis.search.reading.words.unit_text import (
@@ -524,6 +526,48 @@ def test_the_total_counts_the_currencies_the_cap_left_out(
     changed = response.model_copy(update={"parts": [cut, *response.parts[1:]]})
     projected = project(changed, context=CONTEXT)["parts"][0]
     assert (len(projected["candidates"]), projected["candidates_total"]) == (2, total)
+
+
+def _fell_back(spec: Any) -> Any:
+    """`spec` over a default place scope whose check did not settle."""
+    scope = ResolvedScope(axis="observationAbout", members=[], unsettled=True)
+    return spec.model_copy(update={"resolved": spec.resolved.model_copy(update={"scope": scope})})
+
+
+def test_a_definite_part_whose_place_check_did_not_settle_is_partial() -> None:
+    _, response = _definite_wire()
+    part = response.parts[0]
+    assert isinstance(part, DefinitePart)
+    cut = part.model_copy(update={"spec": _fell_back(part.spec)})
+    whole, partial = (
+        project(response.model_copy(update={"parts": [p]}), context=CONTEXT)["parts"][0]
+        for p in (part, cut)
+    )
+    assert "partial" not in whole
+    assert partial.pop("partial") is True
+    assert "unsettled" not in json.dumps(partial)
+
+
+@pytest.mark.parametrize(("cap", "partial"), [(1, False), (2, True)])
+def test_a_candidates_part_is_partial_when_a_reading_it_shows_did_not_settle(
+    monkeypatch: pytest.MonkeyPatch, cap: int, partial: bool
+) -> None:
+    """The second reading fell back, and the cap decides whether the part shows it."""
+    response = _scenario("choose-candidate-two-parts")[0]
+    assert isinstance(response, Resolution)
+    part = response.parts[0]
+    assert isinstance(part, CandidatesPart)
+    first, second = part.candidates.specs
+    candidates = part.candidates.model_copy(update={"specs": [first, _fell_back(second)]})
+    cut = part.model_copy(update={"candidates": candidates})
+    monkeypatch.setattr(projection, "MAX_CANDIDATES", cap)
+
+    changed = response.model_copy(update={"parts": [cut, *response.parts[1:]]})
+    projected = project(changed, context=CONTEXT)["parts"]
+
+    assert len(projected[0]["candidates"]) == cap
+    assert projected[0].get("partial", False) is partial
+    assert "partial" not in projected[1]
 
 
 def test_a_unit_alternative_replaces_only_the_currency_of_the_elected_unit() -> None:

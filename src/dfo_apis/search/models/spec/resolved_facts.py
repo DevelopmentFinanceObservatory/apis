@@ -3,9 +3,16 @@ from __future__ import annotations
 from typing import Literal, Protocol
 
 from dfo_frame_grammar import DeflationBasis
-from pydantic import Field, model_validator
+from pydantic import (
+    Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
+from pydantic.json_schema import SkipJsonSchema
 
-from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.base import ROW_IDENTITY, StrictModel
 from dfo_apis.search.models.terms.definition import SpecDefinition
 from dfo_apis.search.models.terms.entity import ResolvedEntity, is_none
 from dfo_apis.search.models.terms.grammar import DataCommonsRef, GraphRef, SourceRef, TimeWindow
@@ -206,6 +213,24 @@ class ResolvedScope(StrictModel):
             "None when the graph has neither"
         )
     )
+    unsettled: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether members are the countries with data because a read of the full list of "
+            "places timed out or failed in this request, so a later one may answer over more "
+            "places. Only the engine sets it, and a dump carries it only under the "
+            "`ROW_IDENTITY_CONTEXT` serialisation context"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Left unannotated for the reason `PartSource._serialize` gives.
+        data = handler(self)
+        if self.unsettled and info.context and info.context.get(ROW_IDENTITY):
+            data["unsettled"] = True
+        return data
 
 
 class MeasureAxisValue(StrictModel):

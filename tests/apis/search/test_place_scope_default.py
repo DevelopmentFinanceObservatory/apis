@@ -7,6 +7,7 @@ selection and data checks, not shape ranking.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import threading
 import time
@@ -26,6 +27,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     PLACE_SCOPE_DEFAULTED,
 )
 from dfo_apis.search.models.spec.coverage import CoverageExact
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.render.plan import render_sentence_plan
@@ -35,7 +37,7 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads import default_presence, place_scope
 from search.engine.region.pipeline import (
     resolve_variable,
 )
@@ -1403,3 +1405,30 @@ def test_a_slow_scope_read_cannot_carry_the_request_past_its_deadline(answer):
             availability.release.set()
 
     asyncio.run(deadline_passes_during_the_read())
+
+
+@pytest.mark.parametrize("unsettled", [False, True], ids=["settled", "fell-back"])
+@pytest.mark.parametrize("held", [True, False], ids=["definite", "no-data"])
+def test_an_answer_on_a_countries_fallback_says_so_to_the_engine_alone(
+    monkeypatch, held: bool, unsettled: bool
+) -> None:
+    """A definite answer's scope and a refusal's search are marked when the place check fell
+    back for this request alone, the part is degraded, and the v1 wire has neither mark."""
+    read = default_presence.read_default_presence
+
+    def presence(**kwargs):
+        found = read(**kwargs)
+        return dataclasses.replace(found, unsettled=frozenset({SV} if unsettled else ()))
+
+    monkeypatch.setattr(default_presence, "read_default_presence", presence)
+    result = run(graph=make_graph(obs={f"{SV}|country/A1": _one_point("2020")} if held else {}))
+
+    assert result.degraded is unsettled
+    if held:
+        scope = result.spec.resolved.scope
+        assert scope is not None and scope.unsettled is unsettled
+        assert "unsettled" not in scope.model_dump()
+        assert scope.model_dump(context=ROW_IDENTITY_CONTEXT).get("unsettled", False) is unsettled
+    else:
+        assert result.no_data_reason == "no_observations"
+        assert result.search_unfinished is unsettled

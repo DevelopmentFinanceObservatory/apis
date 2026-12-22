@@ -292,7 +292,8 @@ def _resolution(
 def _unfinished(p: Mapping[str, Any]) -> bool:
     """Whether the no_data part `p` rests on a search that did not finish and may when the
     question is asked again: its reason is `timed_out`, the engine says so of a refusal the
-    reader can act on (`NoData.search_unfinished`), or a UN read of named variables failed
+    reader can act on or of one whose place check did not settle
+    (`NoData.search_unfinished`), or a UN read of named variables failed
     (`un_system_unavailable`). The part is `partial`."""
     nd = p.get("no_data") or {}
     return p["status"] == "no_data" and (
@@ -300,6 +301,12 @@ def _unfinished(p: Mapping[str, Any]) -> bool:
         or bool(nd.get("search_unfinished"))
         or any((w.get("params") or {}).get("variables") for w in _un_unavailable(p))
     )
+
+
+def _unsettled(res: Mapping[str, Any]) -> bool:
+    """Whether the reading `res` resolves covers the countries with data alone because its
+    place check did not settle (`ResolvedScope.unsettled`)."""
+    return bool((res.get("scope") or {}).get("unsettled"))
 
 
 def _un_unavailable(p: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -356,8 +363,8 @@ def _part(
     base_id, document, base = part.dataset_id, part.document, part.base
     nd = p.get("no_data") or {}
     unfinished = _unfinished(p)
-    partial = partial or bool(readings and readings.partial) or unfinished
     res = spec.get("resolved") or {}
+    partial = partial or bool(readings and readings.partial) or unfinished or _unsettled(res)
     own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
     if flagged:
         own_plan, own_sentence = None, None
@@ -408,9 +415,9 @@ def _part(
     _put(out, "coverage", coverage)
     _put(out, "members", _members(res))
     if readings and readings.definite:
-        _name_candidates(out, readings, alone=alone)
+        partial |= _name_candidates(out, readings, alone=alone)
     elif status == "candidates":
-        _candidates(out, p, alone=alone)
+        partial |= _candidates(out, p, alone=alone)
     if status == "definite":
         _put(out, "open_axes", _open_axes(res))
         _put(out, "entity_axes", _entity_axes(res))
@@ -1290,7 +1297,9 @@ def _licence_url(provenance: str) -> str | None:
 # ---------------------------------------------------------------- candidates
 
 
-def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> None:
+def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> bool:
+    """One candidate per reading the engine offers, and whether one the part shows is
+    unsettled (`_put_candidates`)."""
     specs = (p.get("candidates") or {}).get("specs") or []
     reading_assumptions = p.get("reading_assumptions") or {}
     readings = []
@@ -1312,8 +1321,8 @@ def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> No
             if w.get("spec_id") == dataset_id and served_warnings.served(w.get("code"))
         ]
         _put(candidate, "warnings", warnings + _loose_match(res))
-        readings.append(Reading(candidate=candidate, marks=_marks(res)))
-    _put_candidates(out, readings, alone=alone, total=_currencies_fitting(p))
+        readings.append(Reading(candidate=candidate, marks=_marks(res), unsettled=_unsettled(res)))
+    return _put_candidates(out, readings, alone=alone, total=_currencies_fitting(p))
 
 
 def _currencies_fitting(p: Mapping[str, Any]) -> int | None:
@@ -1330,13 +1339,13 @@ def _currencies_fitting(p: Mapping[str, Any]) -> int | None:
     return max(stated, default=None)
 
 
-def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool) -> None:
+def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool) -> bool:
     """One candidate per definite reading of a part's ambiguous names, stated as the
     definite part answering that reading states its dataset, sentence, assumptions and
-    warnings."""
+    warnings, and whether one the part shows is unsettled (`_put_candidates`)."""
     out_readings = []
     for part in readings.definite:
-        d = part.model_dump(mode="json", exclude_none=True)
+        d = part.model_dump(mode="json", exclude_none=True, context=ROW_IDENTITY_CONTEXT)
         spec = d["spec"]
         dataset_id, document = _named(spec)
         res = spec.get("resolved") or {}
@@ -1350,19 +1359,24 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
             [_assumption(a, dataset_id, base) for a in d.get("assumptions") or []],
         )
         _put(candidate, "warnings", _warnings(d.get("warnings"), dataset_id) + _loose_match(res))
-        out_readings.append(Reading(candidate=candidate, marks=_marks(res)))
-    _put_candidates(out, out_readings, alone=alone, total=readings.total)
+        out_readings.append(
+            Reading(candidate=candidate, marks=_marks(res), unsettled=_unsettled(res))
+        )
+    return _put_candidates(out, out_readings, alone=alone, total=readings.total)
 
 
 def _put_candidates(
     out: dict[str, Any], readings: Sequence[Reading], *, alone: bool, total: int | None
-) -> None:
-    """The part's candidates, distinct and capped, and `candidates_total`, the larger of
-    `total` and the number of distinct candidates."""
+) -> bool:
+    """Put the part's candidates, distinct and capped, and `candidates_total`, the larger of
+    `total` and the number of distinct candidates. Return whether the place check of a
+    candidate put there did not settle."""
     distinct = distinct_sentences(readings)
     cap = MAX_CANDIDATES_ALONE if alone else MAX_CANDIDATES
     out["candidates"] = distinct[:cap]
     out["candidates_total"] = max(len(distinct), total or 0)
+    unsettled = {reading.dataset_id for reading in readings if reading.unsettled}
+    return any(c["dataset"]["id"] in unsettled for c in out["candidates"])
 
 
 def _marks(res: Mapping[str, Any]) -> tuple[Mark, ...]:
