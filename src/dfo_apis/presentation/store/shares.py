@@ -74,7 +74,8 @@ its retry with the first share. Driver failures become `PresentationStoreUnavail
 failure's SQLSTATE.
 
 `MAX_SHARE_PAYLOAD_BYTES` bounds the payload a share stores, which the shares door and the
-website import both apply through `payload_refusal`.
+website import both apply through `payload_refusal`. The bound counts numbers at their stored
+length: `jsonb` keeps every number as a plain decimal, without an exponent.
 
 `live_share_frames` lists the slots of each live share's latest revision that name a frame, for
 `datasets-maintenance normalise-recipes --accept`, which counts the live slots drawing each
@@ -84,6 +85,7 @@ accepted frame, and for `datasets-maintenance list-frame-references`.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
@@ -179,13 +181,39 @@ MAX_SHARE_CARDS = 24
 
 
 MAX_SHARE_PAYLOAD_BYTES = 10 * 1024 * 1024
-"""The largest `payload` a share stores, as compact UTF-8 JSON (10 MiB, the website's limit)."""
+"""The largest `payload` a share stores, as compact UTF-8 JSON with its numbers at their stored
+length (10 MiB, the website's limit)."""
+
+# A string, or a number with an exponent as `json.dumps` writes one: one digit, its fraction and
+# the exponent. The string alternative keeps text that looks like a number from matching.
+_STRING_OR_EXPONENT = re.compile(
+    r'"[^"\\]*+(?:\\.[^"\\]*+)*+"|[0-9](?:\.([0-9]++))?+e([+-][0-9]++)'
+)
+
+
+def _written_out(text: str) -> int:
+    """How many characters the numbers of `text`, which `json.dumps` wrote, gain when each is
+    written as `jsonb` returns it: a plain decimal. A number without an exponent gains none."""
+    gained = 0
+    for match in _STRING_OR_EXPONENT.finditer(text):
+        if match[2] is None:
+            continue
+        fraction, exponent = len(match[1] or ""), int(match[2])
+        if exponent < 0:
+            length = len("0.") + fraction - exponent
+        else:
+            left = max(0, fraction - exponent)
+            length = 1 + exponent + (len(".") + left if left else 0)
+        gained += length - len(match[0])
+    return gained
 
 
 def payload_refusal(payload: object) -> str | None:
     """Why a share cannot store `payload`, or `None` when it can. A share refuses a payload
-    whose compact UTF-8 JSON is over `MAX_SHARE_PAYLOAD_BYTES`."""
-    size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode())
+    whose compact UTF-8 JSON, each number counted at its stored length, is over
+    `MAX_SHARE_PAYLOAD_BYTES`."""
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    size = len(text.encode()) + _written_out(text)
     if size <= MAX_SHARE_PAYLOAD_BYTES:
         return None
     return f"the payload is {size} bytes, over the {MAX_SHARE_PAYLOAD_BYTES}-byte bound"
