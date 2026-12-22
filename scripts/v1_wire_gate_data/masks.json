@@ -404,6 +404,346 @@
    "pattern": "/replay/datasets/mint-population-kenya/15/body/pinned/pinned_at",
    "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time of the pin"
+  },
+  {
+   "pattern": "/replay/datasets/analysis-anchor-root-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/analysis-root-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/analysis-sum/*/body/manifest/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "a retention time counted from the wall-clock time of the write"
+  },
+  {
+   "pattern": "/replay/datasets/analysis-sum/*/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "a retention time counted from the wall-clock time of the write"
+  },
+  {
+   "pattern": "/replay/datasets/definition-options/*/body/trace/confirmed_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "the wall-clock time the mint was confirmed"
+  },
+  {
+   "pattern": "/replay/datasets/definition-options-mismatch/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/derived-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/export-frame-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/export-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/frame-publish/*/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "a retention time counted from the wall-clock time of the write"
+  },
+  {
+   "pattern": "/replay/datasets/frame-publish-refused/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/frame-refresh-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/frame-refresh-refused/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/malformed-definition/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/malformed-file/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/malformed-id/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/malformed-observations/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/malformed-options/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/malformed-pin/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/malformed-version/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/mint-queued/*/body/manifest/artifacts/*/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "the wall-clock time of the write in this run"
+  },
+  {
+   "pattern": "/replay/datasets/mint-queued/*/body/manifest/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "a retention time counted from the wall-clock time of the write"
+  },
+  {
+   "pattern": "/replay/datasets/mint-queued/*/body/manifest/trace/confirmed_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "the wall-clock time the mint was confirmed"
+  },
+  {
+   "pattern": "/replay/datasets/mint-queued/*/body/artifacts/*/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "the wall-clock time of the write in this run"
+  },
+  {
+   "pattern": "/replay/datasets/mint-queued/*/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "a retention time counted from the wall-clock time of the write"
+  },
+  {
+   "pattern": "/replay/datasets/recipe-write-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/register-mismatch/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/presentation/component/*/body/affordance",
+   "shape": "Revise this component with PATCH /api/presentation/components/cmp_[0-9A-HJKMNP-TV-Z]{26}, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_[0-9A-HJKMNP-TV-Z]{26}\\.",
+   "why": "a sentence naming the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/component/*/body/component_id",
+   "shape": "cmp_[0-9A-HJKMNP-TV-Z]{26}",
+   "why": "the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/component/*/body/resolved_payload/component_id",
+   "shape": "cmp_[0-9A-HJKMNP-TV-Z]{26}",
+   "why": "the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/component/*/body/resolved_payload/description/cite/component_id",
+   "shape": "cmp_[0-9A-HJKMNP-TV-Z]{26}",
+   "why": "the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/component/*/body/resolved_payload/description/describes/component_id",
+   "shape": "cmp_[0-9A-HJKMNP-TV-Z]{26}",
+   "why": "the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/component/*/body/resolved_payload/provenance/generated_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "the wall-clock time the card was drawn"
+  },
+  {
+   "pattern": "/replay/presentation/component/*/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "a retention time counted from the wall-clock time of the write"
+  },
+  {
+   "pattern": "/replay/presentation/component/*/body/write_token",
+   "shape": "cmw_[A-Za-z0-9_-]{22}",
+   "why": "the random component write token"
+  },
+  {
+   "pattern": "/replay/presentation/component/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/presentation/component/*/body/detail",
+   "shape": "writing component 'cmp_[0-9A-HJKMNP-TV-Z]{26}' needs its write token in x-dfo-write-token fix: create a new component with POST /api/presentation/components; read this one first with GET /api/presentation/components/cmp_[0-9A-HJKMNP-TV-Z]{26} to reuse its intent",
+   "why": "a sentence naming the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/component-data-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/presentation/component-intent-invalid/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/presentation/component-render-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/presentation/mint-population-kenya/*/body/artifacts/*/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "the wall-clock time of the write in this run"
+  },
+  {
+   "pattern": "/replay/presentation/mint-population-kenya/*/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "a retention time counted from the wall-clock time of the write"
+  },
+  {
+   "pattern": "/replay/presentation/mint-population-kenya/*/body/trace/confirmed_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "the wall-clock time the mint was confirmed"
+  },
+  {
+   "pattern": "/replay/presentation/share-import-refused/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/affordance",
+   "shape": "Revise this component with PATCH /api/presentation/components/cmp_[0-9A-HJKMNP-TV-Z]{26}, sending only the fields to change and this reply's write_token as x-dfo-write-token, or read it back with GET /api/presentation/components/cmp_[0-9A-HJKMNP-TV-Z]{26}\\.",
+   "why": "a sentence naming the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/component_id",
+   "shape": "cmp_[0-9A-HJKMNP-TV-Z]{26}",
+   "why": "the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/resolved_payload/component_id",
+   "shape": "cmp_[0-9A-HJKMNP-TV-Z]{26}",
+   "why": "the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/resolved_payload/description/cite/component_id",
+   "shape": "cmp_[0-9A-HJKMNP-TV-Z]{26}",
+   "why": "the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/resolved_payload/description/describes/component_id",
+   "shape": "cmp_[0-9A-HJKMNP-TV-Z]{26}",
+   "why": "the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/resolved_payload/provenance/generated_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "the wall-clock time the card was drawn"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "a retention time counted from the wall-clock time of the write"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/write_token",
+   "shape": "cmw_[A-Za-z0-9_-]{22}",
+   "why": "the random component write token"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/slots/*/card/component_id",
+   "shape": "cmp_[0-9A-HJKMNP-TV-Z]{26}",
+   "why": "the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/headers/etag",
+   "shape": "(W/)?\"[0-9a-f]{32}\"",
+   "why": "a hash that covers the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/headers/x-dfo-checked-at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "the wall-clock time of the slot's newest-data check"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/served/*/component_id",
+   "shape": "cmp_[0-9A-HJKMNP-TV-Z]{26}",
+   "why": "the random component id"
+  },
+  {
+   "pattern": "/replay/presentation/share-of-a-card/*/body/served/*/first_served_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
+   "why": "the wall-clock time the slot first served the frame"
+  },
+  {
+   "pattern": "/replay/presentation/share-sample-refused/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/graph/resolve-empty/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/graph/schema-check-empty/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/graph/schema-search-empty/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/graph/schema-usage-base-not-served/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/graph/skill-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/graph/skill-resource-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/graph/variables-not-served/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/catalogue/variables-origin-invalid/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/catalogue/variables-source-miss/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
+   "why": "a random per-request trace id"
   }
  ]
 }

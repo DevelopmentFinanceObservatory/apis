@@ -397,12 +397,12 @@ def test_a_tree_that_fails_to_start_names_the_missing_setting(stderr: str, named
     assert first.endswith(f"[missing setting: {named}]")
 
 
-def test_a_seed_step_writes_from_the_first_answer_and_answers_nothing() -> None:
+def test_steps_take_values_from_the_first_answer_and_a_seed_answers_nothing() -> None:
     from scripts import v1_wire_gate_probe as probe
 
     class Client:
-        def request(self, method: str, path: str, **_: object) -> httpx.Response:
-            return httpx.Response(200, json={"id": "s1", "path": path})
+        def request(self, method: str, path: str, **sent: object) -> httpx.Response:
+            return httpx.Response(200, json={"id": "s1", "path": path, "sent": sent.get("json")})
 
     seeded = []
     rows = probe.answer_all(
@@ -414,14 +414,21 @@ def test_a_seed_step_writes_from_the_first_answer_and_answers_nothing() -> None:
                 "path": "/make",
                 "then": [
                     {"seed": "revoke", "fields": {"subject_id": "{/body/id}"}},
-                    {"method": "GET", "path": "/read/{/body/id}"},
+                    {
+                        "method": "PUT",
+                        "path": "/write/{/body/id}",
+                        "body": {"cards": [{"id": "{/body/id}", "revision": 1}]},
+                    },
                 ],
             }
         ],
         lambda name, fields: seeded.append((name, fields)),
     )
     assert seeded == [("revoke", {"subject_id": "s1"})]
-    assert [answer["body"]["path"] for answer in rows[0]["answers"]] == ["/make", "/read/s1"]
+    assert [(a["body"]["path"], a["body"]["sent"]) for a in rows[0]["answers"]] == [
+        ("/make", None),
+        ("/write/s1", {"cards": [{"id": "s1", "revision": 1}]}),
+    ]
 
 
 @pytest.mark.parametrize("library", [httpx, httpx2], ids=["httpx", "httpx2"])

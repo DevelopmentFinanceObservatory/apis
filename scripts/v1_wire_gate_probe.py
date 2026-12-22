@@ -312,15 +312,27 @@ def pointed(document: Any, pointer: str) -> Any:
 
 
 def filled(read: dict[str, Any], first: dict[str, Any]) -> dict[str, Any]:
-    """`read` with each `{<json pointer>}` in its path and header values taken from the
-    first answer."""
+    """`read` with each `{<json pointer>}` in its path, header values, seed fields and body
+    strings taken from the first answer."""
 
     def fill(text: str) -> str:
         return POINTER_FIELD.sub(lambda match: str(pointed(first, match.group(1))), text)
 
+    def fill_body(value: Any) -> Any:
+        if isinstance(value, str):
+            return fill(value)
+        if isinstance(value, list):
+            return [fill_body(item) for item in value]
+        if isinstance(value, dict):
+            return {name: fill_body(item) for name, item in value.items()}
+        return value
+
     headers = {name: fill(value) for name, value in (read.get("headers") or {}).items()}
     fields = {name: fill(value) for name, value in (read.get("fields") or {}).items()}
-    return {**read, "path": fill(read["path"]), "headers": headers, "fields": fields}
+    taken = {**read, "path": fill(read["path"]), "headers": headers, "fields": fields}
+    if "body" in read:
+        taken["body"] = fill_body(read["body"])
+    return taken
 
 
 def answer_all(
@@ -329,8 +341,8 @@ def answer_all(
     seed: Callable[[str, dict[str, str]], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Answer each request once, or twice when it is marked `repeat` (a miss, then a
-    hit), then each step named in `then`. A step is a read, whose path and headers may
-    name values of the first answer by JSON pointer, as in
+    hit), then each step named in `then`. A step is a read, whose path, headers and body
+    may name values of the first answer by JSON pointer, as in
     `/api/datasets/{/body/dataset_id}`, a fetch, `{"fetch": <path>}`, which answers the
     digests of the bytes the path serves (`fetched`), or a seed, `{"seed": <name>, "fields": {...}}`,
     which writes state no v1 request can write through the leg's `seed` and answers

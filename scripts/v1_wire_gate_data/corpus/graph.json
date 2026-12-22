@@ -85,5 +85,189 @@
   ],
   "method": "GET",
   "path": "/api/graph/node/africa/members?relation=countries"
+ },
+ {
+  "id": "schema",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/schema"
+ },
+ {
+  "id": "schema-terms-un-system",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/schema/terms/un_system"
+ },
+ {
+  "id": "schema-usage-base-not-served",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/graph/schema/usage/base"
+ },
+ {
+  "id": "variables-not-served",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/graph/variables"
+ },
+ {
+  "id": "schema-check",
+  "expect": [
+   200
+  ],
+  "method": "POST",
+  "path": "/api/graph/schema/check",
+  "body": {
+   "rows": [
+    {
+     "dcid": "Amount_FinancialFlow_v1WireGate",
+     "population_type": "FinancialFlow",
+     "measured_property": "amount",
+     "stat_type": "measuredValue",
+     "measurement_qualifier": "Nominal",
+     "constraint_properties": {
+      "financialFlowType": "Disbursement"
+     },
+     "observation_properties": [
+      "financingProvider",
+      "financingRecipient"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "schema-check-finding",
+  "expect": [
+   200
+  ],
+  "method": "POST",
+  "path": "/api/graph/schema/check",
+  "body": {
+   "rows": [
+    {
+     "dcid": "Amount_FinancialFlow_v1WireGate",
+     "population_type": "Person",
+     "measured_property": "amount",
+     "stat_type": "measuredValue",
+     "measurement_qualifier": "Nominal",
+     "constraint_properties": {
+      "financialFlowType": "Disbursement"
+     },
+     "observation_properties": [
+      "financingProvider",
+      "financingRecipient"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "schema-check-empty",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/graph/schema/check",
+  "body": {
+   "rows": []
+  }
+ },
+ {
+  "id": "schema-search-empty",
+  "expect": [
+   400
+  ],
+  "method": "GET",
+  "path": "/api/graph/schema/search?q="
+ },
+ {
+  "id": "sources",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/sources"
+ },
+ {
+  "id": "resolve-code-not-found",
+  "expect": [
+   200
+  ],
+  "method": "POST",
+  "path": "/api/graph/resolve",
+  "body": {
+   "texts": [
+    "Kenya"
+   ],
+   "kinds": [
+    "code"
+   ]
+  }
+ },
+ {
+  "id": "resolve-empty",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/graph/resolve",
+  "body": {}
+ },
+ {
+  "id": "skills-healthz",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/skills/healthz"
+ },
+ {
+  "id": "skills",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/skills"
+ },
+ {
+  "id": "skill",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/skills/debt-concepts"
+ },
+ {
+  "id": "skill-resource",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/skills/debt-concepts/resources/SKILL.md"
+ },
+ {
+  "id": "skill-miss",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/skills/no-such-skill"
+ },
+ {
+  "id": "skill-resource-miss",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/skills/debt-concepts/resources/no-such-file.md"
  }
 ]
