@@ -10,7 +10,7 @@ outlives the dataset, the version and their definitions.
 `refusing_block` is the rule for builds. It reads every dataset the build's definition is
 derived from, so a dataset is refused while one below it is blocked. Every function here takes
 the ids that `datasets.id_map` and `datasets.spec_alias` bind to one another, in either direction,
-as one dataset. `import_block` is the rule for an import of an old frame, which a lifted block
+as one dataset. `import_blocks` is the rule for an import of an old frame, which a lifted block
 refuses too. `blocked_datasets` reads the block of many datasets at once and follows no
 input: a takedown blocks the datasets of the derived versions it withdraws in rows of their own.
 
@@ -166,17 +166,16 @@ def refusing_block(
     return None if row is None else _block(row)
 
 
-def import_block(tx: Transaction, dataset_id: str) -> DatasetBlock | None:
-    """The block that refuses an import of an old frame into `dataset_id`, `None` when the dataset
-    and those it is derived from have none: one that stands, else a lifted one, the dataset's own
-    and the newest first. An import reads no source, so a corrected source says nothing of the
-    frame's values and a lift does not admit them."""
-    row = tx.fetch_one(
-        f"{_TREE} ORDER BY b.lifted_at IS NOT NULL, b.dataset_id <> %s, b.set_at DESC, "
-        "b.dataset_id, b.version_id LIMIT 1",
-        (dataset_id, dataset_id),
+def import_blocks(tx: Transaction, dataset_id: str) -> list[DatasetBlock]:
+    """Every block that refuses an import of an old frame into `dataset_id`: each one of the
+    dataset and of those it is derived from, those that stand first, then the lifted ones, the
+    newest first. An import reads no source, so a corrected source says nothing of the frame's
+    values and a lift does not admit them."""
+    rows = tx.fetch_all(
+        f"{_TREE} ORDER BY b.lifted_at IS NOT NULL, b.set_at DESC, b.dataset_id, b.version_id",
+        (dataset_id,),
     )
-    return None if row is None else _block(row)
+    return [_block(row) for row in rows]
 
 
 # The dataset's rows under every one of its ids.
@@ -232,7 +231,7 @@ __all__ = [
     "DatasetBlock",
     "blocked_datasets",
     "blocks_of",
-    "import_block",
+    "import_blocks",
     "lift",
     "refusing_block",
     "set_blocks",

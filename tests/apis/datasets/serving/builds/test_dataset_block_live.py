@@ -206,8 +206,9 @@ def test_a_lift_that_commits_while_a_publication_waits_does_not_admit_it(store, 
 @pytest.mark.parametrize("binding", ["id_map", "spec_alias"])
 def test_a_block_covers_the_dataset_under_its_other_id(store, jobs, buckets, binding, blocked):
     """Two ids of one dataset, bound by the id map or by an alias. A takedown under either refuses
-    a build under the other and of a dataset derived from the other, and a lift under the other
-    opens both."""
+    a build under the other and of a dataset derived from the other, a later takedown under the
+    other whose source is corrected does not call it open, and a lift under the other opens
+    both."""
     deps = build_deps(store)
     ids = {
         "old": register_definition(deps),
@@ -236,9 +237,13 @@ def test_a_block_covers_the_dataset_under_its_other_id(store, jobs, buckets, bin
             ids["new"],
         )
     _publish(store, jobs, buckets, ids[blocked], _BASE)
+    _publish(store, jobs, buckets, other, _DERIVED)
     _take_down(store, buckets)
 
     refused = _publish_next(store, jobs, other)
+    corrected = _take_down(store, buckets, version_id=_DERIVED, source_corrected=True)
+    fields = upkeep._block_fields(corrected)
+    assert (fields["blocked_datasets"], fields["open_datasets"]) == ([other], [])
 
     assert isinstance(refused, Refused)
     assert refused.problem["code"] == "version_withdrawn"

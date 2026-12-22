@@ -43,6 +43,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
     NotBlocked,
     Reconciled,
+    Takedown,
     TakedownLockTimeout,
     TakedownRefused,
     lift_block,
@@ -1525,15 +1526,16 @@ def _plan_takedown(
     return TAKEDOWN_AFTERMATH_NOT_RUN if shares.owed else 0
 
 
-def _block_fields(blocks: Sequence[DatasetBlock], versions: Iterable[str]) -> dict[str, object]:
-    """`fields` for the takedown's own line: the datasets of `versions`, the versions it reached,
-    that are blocked now, those open because a block was lifted or never needed, and the
-    versions whose dataset no row names, for which no block could be set."""
-    blocked = {block.dataset_id for block in blocks if block.lifted_at is None}
+def _block_fields(outcome: Takedown) -> dict[str, object]:
+    """`fields` for the takedown's own line: the datasets of the versions it reached that are
+    blocked now, under any of their ids, those open because a block was lifted or never needed,
+    and the versions whose dataset no row names, for which no block could be set."""
+    blocks, blocked = outcome.blocks, outcome.blocked_datasets
+    versions = {*outcome.withdrawn, *outcome.already}
     return {
         "blocked_datasets": sorted(blocked),
         "open_datasets": sorted({block.dataset_id for block in blocks} - blocked),
-        "versions_without_dataset": sorted({*versions} - {block.version_id for block in blocks}),
+        "versions_without_dataset": sorted(versions - {block.version_id for block in blocks}),
         "block_limits": _BLOCK_LIMITS,
     }
 
@@ -1553,7 +1555,7 @@ def lift_block_command(*, dataset: str, reason: str, by: str, apply: bool = Fals
     try:
         serving = ServingRelease.of(get_release_service().snapshot())
     except Exception as exc:
-        fields["release_unread"] = f"{type(exc).__name__}: {exc}"
+        fields["release_unread"] = failure_text(exc)
     store = LiveDatasetStore(connections=shared_pool())
     try:
         lifted = lift_block(
@@ -1565,7 +1567,7 @@ def lift_block_command(*, dataset: str, reason: str, by: str, apply: bool = Fals
             severity="ERROR",
             task="lift-block",
             dataset=dataset,
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     finally:
@@ -1778,7 +1780,7 @@ def takedown_command(
         close_shared_pool()
     unread = not shares.read or not others.read or cards.left is None
     failed = bool(outcome.failed) or aftermath_failed or unread
-    blocks = _block_fields(outcome.blocks, [*outcome.withdrawn, *outcome.already])
+    blocks = _block_fields(outcome)
     emit(
         "datasets_version_taken_down",
         severity="ERROR"

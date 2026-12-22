@@ -977,7 +977,7 @@ def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
     export = _export((_OLD, old, _SERVED))
     real = keeping.store_in_place
 
-    def unregistered(store, *, version, mapping, lost=None):
+    def unregistered(store, *, version, **_):
         raise keeping.DatasetUnregistered(version.dataset_id)
 
     monkeypatch.setattr(keeping, "store_in_place", unregistered)
@@ -1238,7 +1238,7 @@ def test_a_frame_of_a_dataset_with_a_block_is_imported_only_once_accepted_by_nam
                 "content_version": old,
                 "action": "dataset_blocked",
                 "dataset": target,
-                "block": block,
+                "blocked_by": [{"dataset": target, "version": "cv_" + "8" * 32, "block": block}],
             }.items()
         )
 
@@ -1263,7 +1263,7 @@ def test_a_takedown_of_the_kept_version_revokes_its_pair_though_it_blocks_the_da
     old, kept = _pin(store, rig, target=target, **pins)
     refusal = keeping.import_refusal
 
-    def after_the_takedown(tx, dataset_id):
+    def after_the_takedown(tx, dataset_id, **named):
         monkeypatch.setattr(keeping, "import_refusal", refusal)
         _sql(
             "INSERT INTO datasets.withdrawal (version_id, reason, withdrawn_by) "
@@ -1276,7 +1276,7 @@ def test_a_takedown_of_the_kept_version_revokes_its_pair_though_it_blocks_the_da
             dataset_id,
             kept,
         )
-        return refusal(tx, dataset_id)
+        return refusal(tx, dataset_id, **named)
 
     monkeypatch.setattr(keeping, "import_refusal", after_the_takedown)
 

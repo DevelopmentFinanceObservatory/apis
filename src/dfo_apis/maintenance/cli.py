@@ -123,12 +123,14 @@ the takedown's `--reason` to anyone who asks for a v1 id of the version, as the 
 
 `admin migrate-pins` and `admin backfill-cited-frames` import no version of a dataset that has a
 block, one that stands or a lifted one, since a corrected source does not correct an old frame. They
-leave the pin or the pair as `dataset_blocked` and go on. Its line names the `dataset`, the
-`blocked_dataset` with the version taken down (`blocked_by_version`), and in `block` whether the
-block `stands` or was `lifted`. `--dry-run` writes the same line for each. `--accept-blocked
-DATASET_ID@VERSION_ID=REASON`, repeated for each, takes one by name once its values are compared
-with the withdrawn ones, and writes a `datasets_blocked_import_accepted` `WARNING` line with the
-reason.
+leave the pin or the pair as `dataset_blocked` and go on. Its line names the `dataset` and, in
+`blocked_by`, every block of it: the `dataset` and `version` taken down, and whether the `block`
+`stands` or was `lifted`. `--dry-run` writes the same line for each. `--accept-blocked
+DATASET_ID@VERSION_ID=REASON`, repeated for each, takes the pair a line gives as `subject_id` and
+`content_version`, once its values are compared with those of every version in `blocked_by`. It
+writes a `datasets_blocked_import_accepted` `WARNING` line with the reason and the same
+`blocked_by`, and refuses a block set after that line. An entry whose pair no block refused in the
+run gets a `datasets_blocked_import_accept_unmatched` `WARNING` line. Both lines have `dry_run`.
 
 `admin lift-block spec_... --reason TEXT [--by NAME] [--apply]` runs by hand, once the source is
 corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
@@ -1219,8 +1221,8 @@ def _accepts_blocked(parser: argparse.ArgumentParser) -> None:
         action="append",
         type=cited_accept_flag,
         metavar="DATASET_ID@VERSION_ID=REASON",
-        help="take one old frame of a dataset a takedown blocked, once its values are compared "
-        "with the withdrawn ones",
+        help="take one old frame of a dataset a takedown blocked, named by the subject_id and "
+        "content_version of its line, once its values are compared with every withdrawn version",
     )
 
 

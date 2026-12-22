@@ -75,19 +75,19 @@ Versions that were not withdrawn wait for the lift too when they need a build: o
 A build that began before the takedown ends with the same refusal. Versions published before and not withdrawn are served until they expire. The run's `datasets_version_taken_down` line reports the state in four fields:
 
 - `blocked_datasets` names the datasets that are blocked.
-- `open_datasets` names those that take new versions, because the takedown ran with `--source-corrected` or a block was lifted.
+- `open_datasets` names those with no block that stands under any of their ids, because the takedown ran with `--source-corrected` or a block was lifted.
 - `versions_without_dataset` names versions with no record of their dataset, so nothing could be blocked for them, and the line is a `WARNING`. Take the dataset from the incident record and check it by hand.
 - `block_limits` states what a block does not cover.
 
-`admin migrate-pins` and `admin backfill-cited-frames` import old frames, and a corrected source does not correct an old frame. So they refuse a frame of any dataset that has a block, one that stands or a lifted one, `--source-corrected` included. They report the pin or pair as `dataset_blocked` and go on with the rest, and exit 1 while one is left. Run either with `--dry-run` first. It writes one line for each, `datasets_pin_unmigrated` or `datasets_cited_frame_skipped`, with the pair, its `dataset`, the version taken down in `blocked_by_version`, and `block`, which is `stands` or `lifted`.
+`admin migrate-pins` and `admin backfill-cited-frames` import old frames, and a corrected source does not correct an old frame. So they refuse a frame of any dataset that has a block, one that stands or a lifted one, `--source-corrected` included. They report the pin or pair as `dataset_blocked` and go on with the rest, and exit 1 while one is left. Run either with `--dry-run` first. It writes one line for each, `datasets_pin_unmigrated` or `datasets_cited_frame_skipped`, with the pair in `subject_id` and `content_version`, its `dataset`, and `blocked_by`, which lists every version taken down that blocks it, each with its `dataset`, `version` and `block`, `stands` or `lifted`.
 
-Compare the values of each frame with the withdrawn ones. If the frame holds none of them, name it on the next run, once per frame:
+Compare the values of each frame with those of every version in `blocked_by`. If the frame holds none of them, name it on the next run, once per frame, by the `subject_id` and `content_version` of its line. The `dataset` and the versions in `blocked_by` are other ids, and the flag does not take them.
 
 ```sh
-datasets-maintenance admin migrate-pins --accept-blocked "$DATASET@$VERSION=$REASON"
+datasets-maintenance admin migrate-pins --accept-blocked "$SUBJECT_ID@$CONTENT_VERSION=$REASON"
 ```
 
-`backfill-cited-frames` takes the same flag. If the frame holds a withdrawn value, leave it out and settle what cites it.
+`backfill-cited-frames` takes the same flag. An acceptance holds only for the versions that the last dry run listed. After another takedown, run `--dry-run` again and compare again before you repeat the command. Each frame taken gets a `datasets_blocked_import_accepted` line with the same `blocked_by`. An entry that matched no refused frame gets `datasets_blocked_import_accept_unmatched`: check its two ids. If the frame holds a withdrawn value, leave it out and settle what cites it.
 
 The dry run lists the datasets it `would_block`. A repeat of the command leaves an existing block as it is, lifted or not.
 

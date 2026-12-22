@@ -1393,34 +1393,45 @@ def test_a_pin_of_a_dataset_with_a_block_is_left_until_it_is_accepted_by_name(
             "SELECT files -> 'csv' ->> 'object' FROM datasets.v2_version WHERE id = %s", kept
         )
         (rig.files.objects.root / name).unlink()
-    withdrawn = "cv_" + "8" * 32
-    _sql(
-        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
-        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
-        dataset,
-        withdrawn,
-    )
+    first, second = "cv_" + "8" * 32, "cv_" + "9" * 32
+    for withdrawn in (first, second):
+        _sql(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+            dataset,
+            withdrawn,
+        )
     if block == "lifted":
         _sql(
             "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
-            "lift_reason = 'corrected'"
+            "lift_reason = 'corrected' WHERE version_id = %s",
+            first,
         )
     lines: list[dict[str, object]] = []
     monkeypatch.setattr(
         pin_migration, "emit", lambda event, **fields: lines.append(fields | {"event": event})
     )
     before = _state()
+    blocked_by = [
+        {"dataset": dataset, "version": second, "block": "stands"},
+        {"dataset": dataset, "version": first, "block": block},
+    ]
     other = {(_OLD, "cv_" + "7" * 32): "another pin"}
 
     runs = [_migrate(store, rig, dry_run=True), _migrate(store, rig, accept_blocked=other)]
     if row != "lost":
         with monkeypatch.context() as late:
             # The block commits after the first check, and `store_in_place` reads it.
-            answers = [lambda tx, dataset_id: None, keeping.import_refusal]
-            late.setattr(keeping, "import_refusal", lambda *given: answers.pop(0)(*given))
+            answers = [lambda tx, dataset_id, **_: None, keeping.import_refusal]
+            late.setattr(
+                keeping, "import_refusal", lambda *given, **named: answers.pop(0)(*given, **named)
+            )
             runs.append(_migrate(store, rig))
         assert answers == []
 
+    assert [(line["event"], line["subject_id"], line["content_version"]) for line in lines] == [
+        ("datasets_blocked_import_accept_unmatched", *pair) for pair in other
+    ]
     for run in runs:
         assert _counts(run) == {"dataset_blocked": 1}
         lines.clear()
@@ -1433,21 +1444,85 @@ def test_a_pin_of_a_dataset_with_a_block_is_left_until_it_is_accepted_by_name(
                 "content_version": old,
                 "outcome": "dataset_blocked",
                 "dataset": dataset,
-                "blocked_dataset": dataset,
-                "blocked_by_version": withdrawn,
-                "block": block,
+                "blocked_by": blocked_by,
             }.items()
         )
     assert _state() == before
-    lines.clear()
     accepted = {(_OLD, old): "no withdrawn value"}
-    assert _counts(_migrate(store, rig, accept_blocked=accepted)) == {"migrated": 1}
-    (line,) = lines
-    assert (line["event"], line["reason"], line["block"]) == (
-        "datasets_blocked_import_accepted",
-        "no withdrawn value",
-        block,
+    for dry in (True, False):
+        lines.clear()
+        run = _migrate(store, rig, dry_run=dry, accept_blocked=accepted)
+        assert _counts(run) == {"migrated": 1}
+        (line,) = lines
+        assert (line["event"], line["reason"], line["dry_run"], line["blocked_by"]) == (
+            "datasets_blocked_import_accepted",
+            "no withdrawn value",
+            dry,
+            blocked_by,
+        )
+
+
+def test_an_accepted_pin_is_refused_by_a_takedown_the_run_did_not_list(
+    store, tmp_path: Path, monkeypatch
+):
+    """Another version is taken down after the run lists the blocks and before it stores the
+    frame. The operator did not compare the frame with that version, so nothing is stored."""
+    rig = _rig(store, tmp_path)
+    dataset = _other_dataset(rig)
+    old, kept = _pin(store, rig, target=dataset)
+
+    def block(version_id: str) -> None:
+        _sql(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+            dataset,
+            version_id,
+        )
+
+    first, late = "cv_" + "8" * 32, "cv_" + "9" * 32
+    block(first)
+    read = keeping.import_refusal
+
+    def then_another_takedown(tx, dataset_id, **named):
+        monkeypatch.setattr(keeping, "import_refusal", read)
+        refusal = read(tx, dataset_id, **named)
+        block(late)
+        return refusal
+
+    monkeypatch.setattr(keeping, "import_refusal", then_another_takedown)
+    (left,) = _migrate(store, rig, accept_blocked={(_OLD, old): "no withdrawn value"}).skipped
+
+    assert left.outcome.value == "dataset_blocked"
+    assert left.blocked is not None
+    assert {(each["dataset"], each["version"]) for each in left.blocked["blocked_by"]} == {
+        (dataset, first),
+        (dataset, late),
+    }
+    assert _sql("SELECT count(*) FROM datasets.v2_version WHERE id = %s", kept) == [(0,)]
+
+
+def test_a_dry_run_names_a_blocked_pin_whose_built_version_lost_only_its_codebook(
+    store, tmp_path: Path
+):
+    """The keep copies every file a read needs, the codebook included, so a built version without
+    it is stored again from the frame, and a dry run refuses it as the run does."""
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=rig.dataset)
+    _sql(
+        "UPDATE datasets.v2_version SET files = files || jsonb_build_object('codes', "
+        "jsonb_set(files -> 'csv', '{object}', to_jsonb('gone/codes.csv'::text))) WHERE id = %s",
+        kept,
     )
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        rig.dataset,
+        "cv_" + "8" * 32,
+    )
+
+    assert [_counts(_migrate(store, rig, dry_run=dry)) for dry in (True, False)] == [
+        {"dataset_blocked": 1}
+    ] * 2
 
 
 def test_the_kept_series_fold_continuations_by_the_rule_the_stored_facts_use(

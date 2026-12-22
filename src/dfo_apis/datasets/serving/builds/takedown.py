@@ -166,7 +166,8 @@ class Takedown:
     `failed` each listing, read or write that failed. `withdrawing` lists the versions of the
     closure that have no purge row. The rest are `purged`. `blocks` has the block of each version
     of the closure as it stands after the run, one from an earlier run or one lifted since
-    included."""
+    included, and `blocked_datasets` those of their datasets that a standing block refuses, under
+    whichever of the dataset's ids it was set."""
 
     version_id: str
     replaced_by: str | None = None
@@ -179,6 +180,7 @@ class Takedown:
     failed: list[str] = field(default_factory=list)
     withdrawing: list[str] = field(default_factory=list)
     blocks: list[DatasetBlock] = field(default_factory=list)
+    blocked_datasets: frozenset[str] = frozenset()
 
 
 def take_down(
@@ -323,6 +325,9 @@ def _withdraw_closure(
     outcome.already = [version_id for version_id in closure if not inserted_by_version[version_id]]
     outcome.blocks = dataset_blocks.set_blocks(
         tx, closure, set_by=withdrawn_by, source_corrected=source_corrected
+    )
+    outcome.blocked_datasets = dataset_blocks.blocked_datasets(
+        tx, [block.dataset_id for block in outcome.blocks]
     )
     if outcome.withdrawn:
         waits.append("the dataset rows whose latest version the closure has")
