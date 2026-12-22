@@ -13,7 +13,7 @@ import logging
 import os
 import threading
 import weakref
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -53,12 +53,14 @@ from dfo_apis.datasets.serving.builds.publication import (
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
+from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import (
     JOB_MAX_ATTEMPTS,
     Job,
     LiveJobStore,
     rebuild_mode,
 )
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -130,6 +132,13 @@ def jobs(store) -> LiveJobStore:
 @pytest.fixture
 def objects(tmp_path: Path) -> DirectoryObjects:
     return DirectoryObjects(tmp_path / "bucket")
+
+
+# The first deferral of the job for a release swap, moved an hour back.
+_FIRST_DEFERRED_AN_HOUR_AGO = (
+    "UPDATE datasets.operation SET resume_state = jsonb_set(resume_state, "
+    "'{swap_deferred_since}', to_jsonb(now() - interval '1 hour')) WHERE id = %s"
+)
 
 
 def _claimed(
@@ -1557,5 +1566,80 @@ def test_a_worker_build_refused_for_a_full_ledger_fails_for_a_retry_and_logs_wha
     )
     events = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
     assert [event for event in events if event.get("event") == "datasets_job_ledger_refused"] == [
-        {"event": "datasets_job_ledger_refused", "job_kind": "build", "ask_bytes": charge}
+        {
+            "event": "datasets_job_ledger_refused",
+            "job_id": job.id,
+            "job_kind": "build",
+            "ask_bytes": charge,
+        }
+    ]
+
+
+def test_a_job_a_swap_keeps_refusing_is_flagged_and_ends_an_hour_after_its_first_deferral(
+    store, jobs, objects, caplog
+):
+    """Each deferral restarts the operation deadline and is dispatched, and the first dispatch
+    fails, which leaves the job for the `recover` task."""
+    caplog.set_level(logging.INFO)
+    deps = build_deps(store)
+    ledger = ByteLedger.single(deps.settings.materialise_build_charge_bytes)
+    deps = replace(
+        deps,
+        materialise_ledger=ledger,
+        settings=deps.settings.model_copy(update={"materialise_wait_seconds": 0.05}),
+    )
+    tasks = FakeTaskClient()
+
+    def lost(job: Job) -> None:
+        raise RuntimeError("the queue did not answer")
+
+    def deliver(job: Job, dispatch: Callable[[Job], object] = lambda job: None) -> Job:
+        run_build_job(
+            job=job,
+            job_store=jobs,
+            deps=deps,
+            services=BuildServices(store=store, objects=objects, dispatch=dispatch),
+        )
+        delivered = jobs.get(job.id)
+        assert delivered is not None
+        return delivered
+
+    def claim(job: Job) -> Job:
+        claimed = jobs.claim(job.id, submission_count=job.submission_count)
+        assert claimed is not None
+        return claimed
+
+    with ledger.exclusive():
+        first = deliver(_claimed(jobs, register_definition(deps)), lost)
+        assert (first.status, first.dispatched_at) == ("queued", None)
+        _sql(
+            "UPDATE datasets.operation SET updated_at = now() - interval '1 hour' WHERE id = %s",
+            first.id,
+        )
+        recover_jobs(job_store=jobs, task_client=tasks)
+        assert tasks.enqueued == [(first.id, first.submission_count)]
+        second = deliver(claim(first))
+        third = deliver(claim(second))
+        _sql(_FIRST_DEFERRED_AN_HOUR_AGO, first.id)
+        ended = deliver(claim(third))
+
+    assert [job.status for job in (first, second, third)] == ["queued"] * 3
+    assert first.swap_deferred_since == third.swap_deferred_since is not None
+    assert ended.problem is not None
+    assert (ended.status, ended.problem["code"], ended.problem["action"]) == (
+        "failed",
+        "service_unavailable",
+        "retry",
+    )
+    flagged = [
+        (record.levelno, fields["job_id"], fields["deferrals"], fields["ended"])
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, {})).get("event")
+        == "datasets_job_swap_deferred"
+    ]
+    assert flagged == [
+        (logging.INFO, first.id, 1, False),
+        (logging.INFO, first.id, 2, False),
+        (logging.WARNING, first.id, 3, False),
+        (logging.WARNING, first.id, 3, True),
     ]

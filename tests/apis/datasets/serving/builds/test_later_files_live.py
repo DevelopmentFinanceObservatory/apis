@@ -192,6 +192,13 @@ def _file_jobs(dataset: str, version_id: str) -> dict[str, tuple[str, str, str |
     return {row[0]: (row[1], row[2], row[3], row[4]) for row in rows}
 
 
+# The first deferral of the job for a release swap, moved an hour back.
+_FIRST_DEFERRED_AN_HOUR_AGO = (
+    "UPDATE datasets.operation SET resume_state = jsonb_set(resume_state, "
+    "'{swap_deferred_since}', to_jsonb(now() - interval '1 hour')) WHERE id = %s"
+)
+
+
 def _run_file(
     jobs: LiveJobStore,
     store,
@@ -715,12 +722,13 @@ def test_a_file_job_renders_under_the_ledger_charge(store, jobs, objects, servic
     assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
     events = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
     assert [event for event in events if event.get("event") == v2_jobs.LEDGER_REFUSED] == [
-        {"event": v2_jobs.LEDGER_REFUSED, "job_kind": "xlsx", "ask_bytes": charge}
+        {"event": v2_jobs.LEDGER_REFUSED, "job_id": job_id, "job_kind": "xlsx", "ask_bytes": charge}
     ]
 
 
+@pytest.mark.parametrize("kind", ["xlsx", "bundle"])
 def test_a_file_job_refused_by_a_release_swap_goes_back_to_the_queue_and_spends_no_attempt(
-    store, jobs, services
+    store, jobs, services, kind
 ):
     dataset, version_id = _published(store, jobs, services)
     dispatched: list[Job] = []
@@ -732,7 +740,7 @@ def test_a_file_job_refused_by_a_release_swap_goes_back_to_the_queue_and_spends_
         materialise_ledger=ledger,
         settings=deps.settings.model_copy(update={"materialise_wait_seconds": 0.05}),
     )
-    job_id = _file_jobs(dataset, version_id)["bundle"][0]
+    job_id = _file_jobs(dataset, version_id)[kind][0]
 
     with ledger.exclusive():
         refused = _run_file(jobs, store, services, job_id, deps=deps)
@@ -741,6 +749,18 @@ def test_a_file_job_refused_by_a_release_swap_goes_back_to_the_queue_and_spends_
     assert [(job.id, job.submission_count) for job in dispatched] == [
         (job_id, refused.submission_count)
     ]
+
+    _sql(_FIRST_DEFERRED_AN_HOUR_AGO, job_id)
+    with ledger.exclusive():
+        ended = _run_file(jobs, store, services, job_id, deps=deps)
+    assert ended.problem is not None
+    assert (ended.status, ended.problem["code"], ended.problem["action"]) == (
+        "failed",
+        "service_unavailable",
+        "retry",
+    )
+    restarted = {job.id: job for job in jobs.retry_failed_file_jobs(limit=10)}[job_id]
+    assert (restarted.swap_deferrals, restarted.swap_deferred_since) == (0, None)
     assert _run_file(jobs, store, services, job_id, deps=deps).status == "succeeded"
 
 

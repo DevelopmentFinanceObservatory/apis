@@ -329,7 +329,7 @@ class Reservation:
                 if self.exclusive or self._released or keep < 0:
                     raise ValueError("a held, shared reservation shrinks to at most what it holds")
                 if ledger._swaps:
-                    raise MintBackpressure()
+                    raise MintBackpressure(for_swap=True)
                 finalizer = weakref.finalize(owner, ledger._give_back, self._release_item())
                 handed = HandedBytes(finalizer)
                 ledger._hand_over(handed, self, kept=min(keep, self.ask))

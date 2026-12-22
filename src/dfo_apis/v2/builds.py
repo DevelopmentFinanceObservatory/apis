@@ -79,8 +79,10 @@ already has `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_
 An inline build runs only while its request is in flight, since the service has CPU only then.
 The build hands its own job to the worker (`v2_jobs.InlineStop`, `_hand_off`) once its
 request's wait deadline has passed or the route has stopped it, when it next adds rows or when
-it raises, before it can fail the job, and at once when the ledger refuses it its bytes, for
-want of room or for a release swap: the job moves to `pending` on a new submission
+it raises, before it can fail the job, and when the ledger refuses it its bytes, for want of room
+or for a release swap, after a wait of at most `INLINE_LEDGER_WAIT_SECONDS` that ends with the
+request's own. A derived build whose input's job is live elsewhere, or was handed off so, is handed
+off too, to run once that job has finished. The job moves to `pending` on a new submission
 (`LiveJobStore.hand_off`, which spends none of the job's attempts) and is dispatched to the
 worker (`dispatch.dispatch_job_if_due`). It goes to the background queue when the request
 that started it was anonymous, and to the queue `dispatch.job_queue` gives otherwise; the row
@@ -109,12 +111,13 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Literal
 
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_apis.datasets.admission.admission import within_sync_budget
+from dfo_apis.datasets.admission.admission import limiting_materialise_waits, within_sync_budget
 from dfo_apis.datasets.admission.class_executor import Seat
 from dfo_apis.datasets.admission.classes import WorkClass, current_classes
 from dfo_apis.datasets.admission.ledger import ByteLedger
@@ -132,6 +135,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     not_buildable_problem,
     run_build_job,
     tree_estimate,
+    wait_over,
 )
 from dfo_apis.datasets.serving.builds.build import build_charge
 from dfo_apis.datasets.serving.builds.engine_query import (
@@ -187,6 +191,10 @@ CAPACITY_RETRY_AFTER_SECONDS = 3
 # How long route 8 waits for an inline build it stopped to end before it answers, and how long
 # past the request's wait deadline the build's own reads and work may run.
 INLINE_STOP_SECONDS = 2.0
+# How long an inline build waits for ledger bytes before it goes to the worker. A small build
+# often frees room in this time, and past it the worker, which has a ledger of its own, can
+# start the build while the request still waits for it.
+INLINE_LEDGER_WAIT_SECONDS = 2.0
 
 type Priority = Literal["foreground", "background"]
 
@@ -325,26 +333,28 @@ def _refuse_cut_over_cap(
 def _inline_build(runtime: DatasetsRuntime, run: InlineRun) -> None:
     """Run the reserved inline build until `run.stopped`, when it hands its job off
     (`_hand_off`), its reads and work ending `INLINE_STOP_SECONDS` after the request's wait
-    deadline."""
+    deadline. It waits for ledger bytes at most `INLINE_LEDGER_WAIT_SECONDS`, and never past that
+    wait deadline."""
     deadline = run.deadline + INLINE_STOP_SECONDS
     try:
-        run_build_job(
-            inline=True,
-            job=run.job,
-            job_store=runtime.job_store,
-            # The attempt's recheck reads the synchronous budget route 8 admitted it by.
-            deps=replace(
-                runtime.definition_deps(),
-                settings=runtime.settings,
-                deadline=deadline,
-                work_deadline=deadline,
-            ),
-            services=runtime.build_services,
-            stop=InlineStop(
-                stopped=run.stopped,
-                hand_off=lambda job: _hand_off(runtime, job, priority=run.priority),
-            ),
-        )
+        with limiting_materialise_waits(INLINE_LEDGER_WAIT_SECONDS, until=run.deadline):
+            run_build_job(
+                inline=True,
+                job=run.job,
+                job_store=runtime.job_store,
+                # The attempt's recheck reads the synchronous budget route 8 admitted it by.
+                deps=replace(
+                    runtime.definition_deps(),
+                    settings=runtime.settings,
+                    deadline=deadline,
+                    work_deadline=deadline,
+                ),
+                services=runtime.build_services,
+                stop=InlineStop(
+                    stopped=run.stopped,
+                    hand_off=partial(_hand_off, runtime, priority=run.priority),
+                ),
+            )
     except Exception:
         logger.exception("v2 inline build of job %r raised", run.job.id)
 
@@ -496,14 +506,24 @@ def _joined_only(
     )
 
 
-def _hand_off(runtime: DatasetsRuntime, job: Job, *, priority: Priority | None) -> None:
+def _hand_off(
+    runtime: DatasetsRuntime,
+    job: Job,
+    *,
+    priority: Priority | None,
+    waiting_on: str | None = None,
+) -> None:
     """Hand `job`, the inline run's job or an input job its derived build runs, to the worker
     from the build's own thread (`LiveJobStore.hand_off`, at the run's `priority`), and
-    dispatch it when the hand-off left it queued (`dispatch_job_if_due`). A refused hand-off means another writer settled the job,
+    dispatch it when the hand-off left it queued (`dispatch_job_if_due`). A job `waiting_on`
+    another is left for that job's finish to dispatch, unless it has finished already. A refused hand-off means another writer settled the job,
     and a job the hand-off failed at a cap is not dispatched. A store that does not answer is
     logged, and the job's lease lapses into its recovery."""
     try:
-        handed = runtime.job_store.hand_off(job.id, attempt=job.attempt_count, priority=priority)
+        handed = runtime.job_store.hand_off(
+            job.id, attempt=job.attempt_count, priority=priority, waiting_on=waiting_on
+        )
+        due = waiting_on is None or wait_over(waiting_on, job_store=runtime.job_store)
     except DatasetsStoreUnavailable:
         logger.warning(
             "v2 inline build of job %r: its hand-off to the worker failed; its lease lapses "
@@ -512,7 +532,7 @@ def _hand_off(runtime: DatasetsRuntime, job: Job, *, priority: Priority | None) 
             exc_info=True,
         )
         return
-    if handed is not None and handed.state == "pending":
+    if due and handed is not None and handed.state == "pending":
         dispatch_job_if_due(handed, job_store=runtime.job_store, task_client=runtime.task_client)
 
 
