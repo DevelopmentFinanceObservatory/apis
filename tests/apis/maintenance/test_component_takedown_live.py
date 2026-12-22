@@ -792,7 +792,7 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     from dfo_apis.maintenance import cli, upkeep
 
     given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_unnamed": 2}
-    given["withdraw_live_slots"] = True
+    given |= {"source_corrected": True, "withdraw_live_slots": True}
     command = upkeep._command_line("admin", "takedown", _INPUT, **given)
     parsed = {}
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)
@@ -1161,10 +1161,12 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
         assert (plan["live_slots_lost"], plan["live_slots_unscheduled"]) == (0, count)
         assert ("live_slots_unscheduled_next" in plan) is (count > 0)
     if draws is None:
-        status, [refused] = run()
+        status, [refused] = run(source_corrected=True)
         assert (status, refused["event"]) == (1, "datasets_maintenance_failed")
         assert refused["live_slots_unscheduled"] == 1
         assert refused["live_slots_unscheduled_next"] == plan["live_slots_unscheduled_next"]
+        # The command keeps every choice the refused run was given.
+        assert " --source-corrected " in refused["command"]
         assert refused["command"].endswith(" --withdraw-live-slots")
         with store.transaction() as tx:
             assert not tx.fetch_all("SELECT 1 FROM datasets.withdrawal")

@@ -1,10 +1,12 @@
 # Take down a version and its derivatives
 
-Use this when the data must stop being served, including in citations. To remove a single drawing, use [component withdrawal](withdraw.md). A takedown survives a rebuild of the same version. No command reverses it: a withdrawal is kept for good, and deleting its rows brings back only part of what it hid. Other versions can hold the same values and stay served. The run [names them](#check-the-other-versions) and withdraws none of them. A takedown does not change the graph, so search and a new build can still show the same figures until they are corrected there.
+Use this when the data must stop being served, including in citations. To remove a single drawing, use [component withdrawal](withdraw.md). A takedown survives a rebuild of the same version. It also [blocks the dataset](#correct-the-source-and-lift-the-block) of each version it withdraws, so no later build publishes the same figures under another version id. No command reverses the withdrawal: it is kept for good, and deleting its rows brings back only part of what it hid. Other versions can hold the same values and stay served. The run [names them](#check-the-other-versions) and withdraws none of them. A takedown does not change the graph, so search can still show the same figures, and so can a build of a dataset that is not blocked, until they are corrected there.
 
 ## Check the target
 
-Record the incident, operator, environment, dataset, exact version and reason. Confirm the replacement version independently for a correction. Run the maintenance image as a dedicated operator with `roles/storage.objectAdmin` on both dataset buckets and access to both stores. Replacing an object with a tombstone requires create and delete permissions. Use a separate job with this service account, bind the purge secret there, and confirm the execution identity before starting. Leave the scheduled job’s permissions unchanged.
+Correct the graph first, then take down. While the graph holds the figures, a new question can reach them through another dataset, with another period or set of places, and a reader can make one after the takedown. The block covers the datasets of the versions withdrawn and those derived from them. The run [lists the other stored versions](#check-the-other-versions) that may hold the figures, and each one that does needs a takedown of its own. A dataset with no stored version is not covered, and neither is a build through `/api`. One dataset can also have two ids: a v1 `spec_` id and the id its definition resolves to. The block covers every id that the id map or a stored alias binds to the dataset, and the alias is stored the first time a build or a read resolves the v1 definition. An old id with neither, such as one whose definition now resolves to another id, asks the same question with no link to it, so its builds publish. Take the old ids from the incident record and check each one by hand.
+
+Record the incident, operator, environment, dataset, exact version and reason. The `--reason` text is public: `/api` quotes it to anyone who asks for a v1 id of a withdrawn version. Keep names, contracts and other internal details in the incident record. The dry run repeats this in `reason_is_public`. Confirm the replacement version independently for a correction. Run the maintenance image as a dedicated operator with `roles/storage.objectAdmin` on both dataset buckets and access to both stores. Replacing an object with a tombstone requires create and delete permissions. Use a separate job with this service account, bind the purge secret there, and confirm the execution identity before starting. Leave the scheduled job’s permissions unchanged.
 
 For component coverage, check `DFO_TAKEDOWN_COMPONENTS=true`, `DFO_EDGE_PURGE_DATASET_FILES=true` and the [website purge credentials](purge.md) before starting. Keep the token out of the command and logs.
 
@@ -28,7 +30,7 @@ Read `live_slots_unscheduled` on the `datasets_takedown_planned` line before the
 
 Read `live_slots_lost` beside it. It counts the live slots that no component pass can move, most often because the version is the latest of its dataset. A takedown withdraws them for good, with component writes on or off, and does not refuse. To keep them, publish the corrected version first, when the incident allows the wait, and repeat the dry run: the slots that can move to it leave this count. A 0 in `live_slots_unscheduled` alone does not mean that every live slot is kept.
 
-Read `live_slots_waiting` on the `datasets_takedown_planned` line, and on the `datasets_version_taken_down` line of the run. It names the live slots that an earlier takedown left to move to a version this one withdraws. They answer 410 until the dataset has a newer version. After taking down a head, let the dataset build again before you repeat an earlier takedown that `recover` names, since a repeat before that withdraws the slots for good. The slots do not change the exit code. When they cannot be read, the field is null and `live_slots_waiting_unread` names the error.
+Read `live_slots_waiting` on the `datasets_takedown_planned` line, and on the `datasets_version_taken_down` line of the run. It names the live slots that an earlier takedown left to move to a version this one withdraws. They answer 410 until the dataset has a newer version. The takedown blocks the dataset, so it builds again only once you [lift the block](#correct-the-source-and-lift-the-block). After taking down a head, lift the block and let the dataset build before you repeat an earlier takedown that `recover` names, since a repeat before that withdraws the slots for good. The slots do not change the exit code. When they cannot be read, the field is null and `live_slots_waiting_unread` names the error.
 
 The `datasets_takedown_planned` line lists the versions the run would withdraw and counts the shares that show them, and the `datasets_takedown_shares` lines name the shares. `cards` lose stored cards, `whole` answer as withdrawn, `slots` show the version in a slot, and `text` show a notice in place of the assistant's words or lose a share title copied from a withdrawn card, or the title or note a person gave a card in a slot. `computed` names the shares that show an `ocv_` frame an analysis computed from the version. A card on such a frame is withheld as one on the version is.
 
@@ -103,13 +105,59 @@ Look at each version named and decide on it by itself. While it is served, `/api
 
 A live slot on the withdrawn version can move to another version after the run. Rerun the same command once live cards have refreshed, and check the list again.
 
+## Correct the source and lift the block
+
+While a dataset is blocked, a request that would build it, build a dataset derived from it, or rebuild one of its versions answers 410 before any graph read, and queues no job. The code is `version_withdrawn`, and the answer names the version taken down, with no link to a replacement. When the request names the withdrawn version itself, to rebuild it or as a fixed input of a definition, and that version was replaced, the code is `version_replaced` and the answer links to the replacement.
+
+Versions that were not withdrawn wait for the lift too when they need a build: one that lost a file, and an expired one that a reader cites. Their 410 then names the version taken down, which is another version than the one asked for.
+
+A build that began before the takedown ends with the same refusal. Versions published before and not withdrawn are served until they expire. The run's `datasets_version_taken_down` line reports the state in four fields:
+
+- `blocked_datasets` names the datasets that are blocked.
+- `open_datasets` names those with no block that stands under any of their ids, because the takedown ran with `--source-corrected` or a block was lifted.
+- `versions_without_dataset` names versions with no record of their dataset, so nothing could be blocked for them, and the line is a `WARNING`. Take the dataset from the incident record and check it by hand.
+- `block_limits` states what a block does not cover.
+
+`admin migrate-pins` and `admin backfill-cited-frames` import old frames, and a corrected source does not correct an old frame. So they refuse a frame of any dataset that has a block, one that stands or a lifted one, `--source-corrected` included. They report the pin or pair as `dataset_blocked` and go on with the rest, and exit 1 while one is left. Run either with `--dry-run` first. It writes one line for each, `datasets_pin_unmigrated` or `datasets_cited_frame_skipped`, with the pair in `subject_id` and `content_version`, its `dataset`, and `blocked_by`, which lists every version taken down that blocks it, each with its `dataset`, `version` and `block`, `stands` or `lifted`.
+
+Compare the values of each frame with those of every version in `blocked_by`. If the frame holds none of them, name it on the next run, once per frame, by the `subject_id` and `content_version` of its line. The `dataset` and the versions in `blocked_by` are other ids, and the flag does not take them.
+
+```sh
+datasets-maintenance admin migrate-pins --accept-blocked "$SUBJECT_ID@$CONTENT_VERSION=$REASON"
+```
+
+`backfill-cited-frames` takes the same flag. An acceptance holds only for the versions that the last dry run listed. After another takedown, run `--dry-run` again and compare again before you repeat the command. Each frame taken gets a `datasets_blocked_import_accepted` line with the same `blocked_by`. An entry that matched no refused frame gets `datasets_blocked_import_accept_unmatched`: check its two ids. If the frame holds a withdrawn value, leave it out and settle what cites it.
+
+The dry run lists the datasets it `would_block`. A repeat of the command leaves an existing block as it is, lifted or not.
+
+If the source is corrected before the takedown, add `--source-corrected`. The datasets then stay open, and only a build that began before the takedown is refused. `--replaced-by` sends readers to another version and does not state that the source is corrected, so the block is set with it too.
+
+Lift only once the corrected release is the one served. Builds keep what they read from the graph under the served release, so a build after an earlier lift can read the old figures again. Then preview the lift and apply it:
+
+```sh
+datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON"
+datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON" --apply
+```
+
+The first command writes nothing. Its `datasets_block_lift_planned` line lists each block with the version it was set for, who set it and when, and the blocks that takedowns of this dataset put on derived datasets, which are lifted with it. `next_build` compares the sources the withdrawn version read with the release the job reads:
+
+| `next_build` | A build now |
+| --- | --- |
+| `same_withdrawn_version` | makes the withdrawn version again and is refused, because every source has the same revision |
+| `source_changed` | reads another revision of a source. This does not prove that the figures are gone, so check the graph |
+| `not_known` | cannot be predicted: a source has no release revision, the version's row is gone, the dataset is derived, or no release could be read (`release_unread`) |
+
+`still_refused_by` names a block on a dataset this one is derived from, which needs its own lift. After `--apply` the next request builds the dataset. The withdrawn versions keep answering 410. The command exits 1 when the dataset has no block.
+
+A version withdrawn with no block on its dataset gets one when its takedown is run again.
+
 ## Run and verify
 
 ```sh
 datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON"
 ```
 
-For a correction add `--replaced-by "$REPLACEMENT"`. Retain the job execution id, arguments and `datasets_version_taken_down` record. Check descendants, revoked pairs, failed writes, affected components and pages, purge tags and the dataset tag count. Review any soft-deleted pinned objects under the incident's retention requirements.
+For a correction add `--replaced-by "$REPLACEMENT"`. Retain the job execution id, arguments and `datasets_version_taken_down` record, with the `blocked_datasets` it names. Check descendants, revoked pairs, failed writes, affected components and pages, purge tags and the dataset tag count. Review any soft-deleted pinned objects under the incident's retention requirements.
 
 Require exit 0 and `state=purged`. Confirm that the origin refuses reads of the original and derived versions, including downloads, with 410. Check the replacement link when present. An analysis frame computed from the version, or from another analysis of it, answers 410 at its own `/api/datasets` addresses, and 404 with cause `revoked` where Presentation shows it. A download link signed before the takedown works for up to five minutes. A browser or proxy that read a version's description before the takedown can show it for up to 60 seconds. A takedown withdraws the whole card, including a later clean revision, because earlier drawings remain addressable. A live share slot is the exception: one that showed the version before and shows a clean version now stays up, and its earlier revision gives no rows: the JSON read has no `payload` and the CSV read answers 410. A slot that still shows the version under `/v2` while its dataset has a newer, clean head stays up as well. `components_moving` names it, a component pass job moves it, and its `/v2` address answers 410 until then. This needs `DFO_V2_COMPONENT_WRITES=true` on the maintenance job, and without it the takedown withdraws the slot. If the job ends without moving it, `recover` names the takedown as unfinished. The repeated command withdraws the slot when the job completed, since the card cannot be drawn on the head, and queues the job again when it failed. A slot whose job fails every time stays at 410 until you [withdraw it](withdraw.md). To republish a clean drawing, verify its sources and create a new card. Expect 410 for public cards and for the owner of a private card. Other readers see 404 for private cards. Check the [withdrawal record](withdraw.md) for each affected ID. An expanded page must still open with the removed item represented by its id. A takedown can stop the reference gate, and dfo-ai's deploy with it: a card or live slot on the version, or on an analysis computed from it, is `artifact_missing` in the gate's list until the card is replaced or its frame is accepted there ([Recipe migration to schema version 2](README.md#recipe-migration-to-schema-version-2)). Verify the [cached paths](purge.md) separately.
 
@@ -121,7 +169,7 @@ A run that leaves anything undone ends with a `datasets_takedown_unfinished` lin
 
 `admin withdraw` does nothing under that setting. It exits 1, and its `datasets_maintenance_failed` line has `hidden`, `not_done`, `next` and `command`. Nothing records the refusal, so keep the command with the incident.
 
-`recover` names each takedown with components left on a `datasets_takedowns_unfinished` line, with the command that finishes it. The command queues a failed component pass again. A live slot that waits for a head withdrawn since is lost if the command runs before the dataset's next build, so let the dataset build first. The line is an `ERROR` once the withdrawal is more than 24 hours old, and the exit code of `recover` does not change. The command has no `--accept-unnamed`, because no store keeps that count: the run asks for it again and exits 4 until it is given. `recover` does not name a takedown with nothing left but one of these, so check the last line of the run for them:
+`recover` names each takedown with components left on a `datasets_takedowns_unfinished` line, with the command that finishes it. The command queues a failed component pass again. A live slot that waits for a head withdrawn since is lost if the command runs before the dataset's next build, so [lift the block](#correct-the-source-and-lift-the-block) and let the dataset build first. The line is an `ERROR` once the withdrawal is more than 24 hours old, and the exit code of `recover` does not change. The command has no `--accept-unnamed`, because no store keeps that count: the run asks for it again and exits 4 until it is given. `recover` does not name a takedown with nothing left but one of these, so check the last line of the run for them:
 
 - a skipped edge purge
 - a page that draws on the version, since a takedown withdraws no page

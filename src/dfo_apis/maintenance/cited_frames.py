@@ -103,7 +103,11 @@ version with a live `hold` row under that lock has a keep copying its objects, s
 deleted or written, and the action is refused as `keep_in_flight` until a rerun finds the keep
 finished or ended. An unexpired imported version missing an object, a tombstone reading as
 missing, has its files placed again the same way and keeps its `expires_at`, which the names'
-registrations already bound. The action is `placed_again`.
+registrations already bound. The action is `placed_again`. Where the dataset has
+a block, one that stands or a lifted one (`dataset_blocks.import_blocks`), nothing is imported,
+placed again or kept from `ai`'s copy, and the action is refused as `dataset_blocked`: a corrected
+source does not correct the frame. `--accept-blocked` takes one such pair by name, once its values
+are compared with the withdrawn ones.
 
 A pair the run cannot keep ends in a failing class, so the gate fails the cutover on it.
 
@@ -175,12 +179,14 @@ from dfo_apis.maintenance.conversation_export import (
     read_conversation_export,
 )
 from dfo_apis.maintenance.pin_migration import (
+    BlockAccepts,
     KeepInFlight,
     KeptFileDiffers,
     Pin,
     PinBasis,
     PinSkipped,
     WorkingWrites,
+    blocked_accepts,
     component_ids,
     keep_planned,
     kept_files,
@@ -246,6 +252,7 @@ class Action(StrEnum):
     FRAME1_ONLY = "frame1_only"
     ROWS_UNPROVEN = "rows_unproven"
     WITHDRAWN = "withdrawn"
+    DATASET_BLOCKED = "dataset_blocked"
     MAPPING_CONFLICT = "mapping_conflict"
     KEPT_EXPIRED = "kept_expired"
     KEEP_FAILED = "keep_failed"
@@ -285,12 +292,13 @@ _IMPORTED = frozenset(
 
 @dataclass(frozen=True)
 class BackfilledPair:
-    """One pair: the action taken, or that would be taken, with its evidence, and the pair's
-    class after it (`judged`)."""
+    """One pair: the action taken, or that would be taken, with its evidence, the pair's class
+    after it (`judged`), and what refused the action when that was a block of the dataset."""
 
     judged: Judged
     action: Action
     action_detail: str
+    blocked: Mapping[str, object] | None = None
 
 
 @dataclass
@@ -359,8 +367,11 @@ class CitedFrameBackfill:
 
 
 class _Refused(Exception):
-    def __init__(self, action: Action, detail: str) -> None:
+    def __init__(
+        self, action: Action, detail: str, *, blocked: Mapping[str, object] | None = None
+    ) -> None:
         super().__init__(detail)
+        self.blocked = blocked
         self.action = action
         self.detail = detail
 
@@ -387,6 +398,7 @@ def backfill_cited_frames(
     settle: Callable[[Holder], Job | None] | None = None,
     accepts: Mapping[FramePair, str] | None = None,
     accept_shortfalls: Collection[str] = (),
+    accept_blocked: Mapping[FramePair, str] | None = None,
 ) -> CitedFrameBackfill:
     """Class each pair of the gate's inventory, act on it, and class it again, as the module
     docstring states. `snapshots` reads the v1 records, `pinned` reads the pinned bucket,
@@ -401,7 +413,8 @@ def backfill_cited_frames(
     the version the slot serves then; a pass job it inserts goes to `dispatch`. `accepts` maps
     each pair the operator accepts to its reason, and `accept_shortfalls` names the classes
     the operator accepts (`run_outcome.shortfall_codes`). The run records the baselines it
-    could not establish over the final classes (`cited_gate.baseline_refusals`). With
+    could not establish over the final classes (`cited_gate.baseline_refusals`). `accept_blocked`
+    maps each pair an operator takes in spite of a block of its dataset to the reason. With
     `dry_run` nothing is written, and each pair keeps the class it has.
 
     Raises:
@@ -432,9 +445,11 @@ def backfill_cited_frames(
     backfill = CitedFrameBackfill(
         accepts=dict(accepts or {}), accepted_shortfalls=accepted_shortfalls
     )
+    accepts_blocked = BlockAccepts("backfill-cited-frames", accept_blocked or {}, dry_run=dry_run)
     for pair, named in sources.items():
         judged = classify_pair(pair, named)
         action, detail = Action.NONE, ""
+        blocked: Mapping[str, object] | None = None
         try:
             if judged.kept and judged.gate_class is GateClass.OBJECTS_MISSING:
                 detail = (
@@ -458,6 +473,7 @@ def backfill_cited_frames(
                     ai_frames=ai_frames,
                     copies=copies,
                     dry_run=dry_run,
+                    accepts=accepts_blocked,
                 )
                 backfill.holds_placed += placed
                 if action is Action.BACKFILLED:
@@ -484,6 +500,7 @@ def backfill_cited_frames(
                     ai_frames=ai_frames,
                     copies=copies,
                     dry_run=dry_run,
+                    accepts=accepts_blocked,
                     from_apis=True,
                 )
                 backfill.holds_placed += placed
@@ -501,21 +518,23 @@ def backfill_cited_frames(
                     working_writes=working_writes,
                     ai_frames=ai_frames,
                     dry_run=dry_run,
+                    accepts=accepts_blocked,
                 )
                 if action in WRITES:
                     _, kept, placed = keep_stored(pair, named, version_id=version_id)
                     backfill.holds_placed += placed
                     detail = f"{detail}; then {kept}"
         except PinSkipped as skip:
-            action, detail = _action(skip.outcome), skip.detail
+            action, detail, blocked = _action(skip.outcome), skip.detail, skip.blocked
         except _Refused as refused:
-            action, detail = refused.action, refused.detail
+            action, detail, blocked = refused.action, refused.detail, refused.blocked
         except Exception as exc:
             logger.exception("backfilling the cited frame %s@%s raised", *pair)
             action, detail = Action.ERROR, failure_text(exc)
         if action is not Action.NONE and not dry_run:
             judged = classify_pair(pair, named)
-        backfill.pairs.append(BackfilledPair(judged, action, detail))
+        backfill.pairs.append(BackfilledPair(judged, action, detail, blocked))
+    accepts_blocked.emit_unmatched()
     backfill.refusals = baseline_refusals(store, [pair.judged for pair in backfill.pairs])
     return backfill
 
@@ -639,6 +658,7 @@ def _import(
     working_writes: WorkingWrites,
     ai_frames: NamedReads,
     dry_run: bool,
+    accepts: BlockAccepts | None = None,
 ) -> tuple[Action, str, str | None]:
     """Import `pair` as an unkept version, or place again the objects its unexpired import
     lost, or with `dry_run` only judge which, as the module docstring states. Return the action,
@@ -646,8 +666,8 @@ def _import(
 
     Raises:
         PinSkipped: An outcome the pin migration's checks give for the v1 record or the rows.
-        _Refused: `objects_missing`, `withdrawn`, `mapping_conflict`, `kept_expired`,
-            `keep_in_flight` or `keep_failed`.
+        _Refused: `objects_missing`, `withdrawn`, `dataset_blocked`, `mapping_conflict`,
+            `kept_expired`, `keep_in_flight` or `keep_failed`.
     """
     spec_id, old_id = pair
     with store.transaction() as tx:
@@ -678,6 +698,8 @@ def _import(
     planned = planned_keep(pin, basis, frame, rows_sha256=rows_sha256, files=files)
     version, mapping = planned.version, planned.mapping
     with store.transaction() as tx:
+        # Read before the withdrawal, as `pin_migration.keep_planned` does.
+        refusal = keeping.import_refusal(tx, version.dataset_id)
         row = v2_versions.get_version(tx, version_id)
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         held = row is not None and bool(v2_versions.live_holds(tx, version_id))
@@ -700,6 +722,11 @@ def _import(
     complete = (
         row is not None and serves and (row.kept_at is not None or not _missing(working, row))
     )
+    accepted_blocks: Collection[tuple[str, str]] = ()
+    if refusal is not None and not complete:
+        if accepts is None or not accepts.take(mapping, refusal):
+            raise _Refused(Action.DATASET_BLOCKED, failure_text(refusal), blocked=refusal.fields)
+        accepted_blocks = refusal.pairs
     if row is not None and serves and not complete:
         action, detail = Action.PLACED_AGAIN, f"{version_id} lost a working object"
     else:
@@ -713,7 +740,13 @@ def _import(
         # A row that lost an object takes the files placed again in place of the ones it
         # names, which differ when the encoder writes other bytes.
         lost = row.files if row is not None and serves and not complete else None
-        keeping.store_in_place(store, version=version, mapping=mapping, lost=lost)
+        keeping.store_in_place(
+            store,
+            version=version,
+            mapping=mapping,
+            lost=lost,
+            accepted_blocks=accepted_blocks,
+        )
         with store.transaction() as tx:
             stored = v2_versions.get_version(tx, version_id)
         if stored is not None and stored.kept_at is None and (missing := _missing(working, stored)):
@@ -726,6 +759,8 @@ def _import(
         # a staging tombstone come before it.
         _map_withdrawn(store, mapping)
         raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn") from None
+    except keeping.DatasetBlocked as exc:
+        raise _Refused(Action.DATASET_BLOCKED, failure_text(exc), blocked=exc.fields) from None
     except keeping.MappingConflict:
         raise _Refused(
             Action.MAPPING_CONFLICT, f"the pinned map has {spec_id}@{old_id} elsewhere"
@@ -815,6 +850,7 @@ def _backfill(
     ai_frames: NamedReads,
     copies: NamedCopies,
     dry_run: bool,
+    accepts: BlockAccepts,
     from_apis: bool = False,
 ) -> tuple[Action, int, str]:
     """Keep `pin`'s frame from `ai`'s copy, staged in the working bucket through `working` and
@@ -884,7 +920,9 @@ def _backfill(
         planned,
         copies=copies,
         dry_run=dry_run,
+        working=working,
         working_writes=working_writes,
+        accepts=accepts,
         stage_files=partial(place_kept_files, working, working_writes, files, encoded),
     )
     return _action(outcome), placed, source
@@ -899,6 +937,7 @@ def backfill_cited_frames_command(
     inventory: Callable[[DatasetStore, DatasetStore], Iterable[CitingReference | FramePair]],
     accepts: Sequence[AcceptEntry] | None = None,
     accept_shortfalls: Sequence[str] | None = None,
+    accept_blocked: Sequence[AcceptEntry] | None = None,
 ) -> int:
     """Run `backfill_cited_frames` over the runtime store, the two artefact buckets, `ai`'s
     frame bucket `ai_bucket`, the conversation export `conversation_export` in that bucket,
@@ -908,7 +947,9 @@ def backfill_cited_frames_command(
     passes). A share slot's holder is settled through `slot_pass.settle_slot`. The whole run
     reads the one graph release the process serves when it starts
     (`served_release.bind_served_release`). `accepts` are the operator's accept entries, and
-    `accept_shortfalls` the classes the operator accepts, as the gate takes them. Writes one
+    `accept_shortfalls` the classes the operator accepts, as the gate takes them. `accept_blocked`
+    names the pairs taken in spite of a block of their dataset, each with the operator's reason, and
+    gets the lines of `pin_migration.BlockAccepts`. Writes one
     `datasets_cited_frame_skipped` `WARNING` line per pair whose final class fails the gate or
     whose action was refused, with the action, the final class and the evidence for each, the accepted and unmatched accept
     lines the gate writes (`cited_gate.emit_accepts`), the accepted and refused lines of its
@@ -1013,6 +1054,7 @@ def backfill_cited_frames_command(
                 settle=settle,
                 accepts=accepted,
                 accept_shortfalls=shortfalls,
+                accept_blocked=blocked_accepts(accept_blocked),
             )
         except Exception as exc:
             logger.exception("reading the backfill's inventory failed")
@@ -1046,6 +1088,7 @@ def report_backfill(
             action_detail=done.action_detail,
             gate_class=done.judged.gate_class.value,
             detail=done.judged.detail,
+            **({} if done.blocked is None else done.blocked),
         )
     emit_accepts(backfill.accepted, backfill.unmatched_accepts)
     outcome = backfill.outcome

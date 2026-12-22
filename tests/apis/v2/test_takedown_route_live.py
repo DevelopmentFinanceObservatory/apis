@@ -1,6 +1,7 @@
 """Route 8 after a takedown (`builds.takedown`, `dfo_apis.v2.builds`), in process over a
-migrated Postgres clone: a dataset whose latest version was withdrawn builds once, and a build
-of the same bytes answers the `410`, uploads nothing and ends the stale mark, and a version
+migrated Postgres clone: a dataset whose latest version was withdrawn is blocked, and answers
+the `410` with no build; one the takedown left open builds once, and a build of the same bytes
+answers the `410`, uploads nothing and ends the stale mark; and a version
 withdrawn after route 8 read it answers the `410` in place of its facts."""
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.test_versions_live import (
+    _SIGNED_IN,
     _built,
     _enable_v2_identity,
     _promotable,
@@ -55,10 +57,11 @@ def store() -> Iterator[LiveDatasetStore]:
 
 
 @pytest.mark.parametrize(
-    ("replaced_by", "code"), [(None, "version_withdrawn"), (_REPLACEMENT, "version_replaced")]
+    ("replaced_by", "own_code"), [(None, "version_withdrawn"), (_REPLACEMENT, "version_replaced")]
 )
-def test_a_withdrawn_latest_builds_once_then_answers_its_410(
-    store, tmp_path: Path, replaced_by, code
+@pytest.mark.parametrize("source_corrected", [False, True])
+def test_a_withdrawn_latest_answers_its_410_and_builds_once_at_most(
+    store, tmp_path: Path, replaced_by, own_code, source_corrected
 ):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
@@ -81,6 +84,7 @@ def test_a_withdrawn_latest_builds_once_then_answers_its_410(
         reason="licence withdrawn",
         withdrawn_by="ops",
         replaced_by=replaced_by,
+        source_corrected=source_corrected,
     )
     assert outcome.stale == [rig.dataset]
     assert buckets[Tier.working].live_names() == []
@@ -90,7 +94,7 @@ def test_a_withdrawn_latest_builds_once_then_answers_its_410(
 
     expected_next = (
         None
-        if replaced_by is None
+        if replaced_by is None or not source_corrected
         else [
             {
                 "method": "GET",
@@ -98,19 +102,67 @@ def test_a_withdrawn_latest_builds_once_then_answers_its_410(
             }
         ]
     )
+    # The block answers for itself, whatever the withdrawn version's own code.
+    code = own_code if source_corrected else "version_withdrawn"
     for response in (rebuilt, again):
         assert response.status_code == 410, response.text
         assert response.json()["code"] == code
         assert response.json().get("next") == expected_next
-    # The first request built the same bytes, refused them before uploading, and ended the
-    # stale mark.
+    # Under the block neither request leaves a job. With the source corrected the first one built
+    # the same bytes, refused them before uploading, and ended the stale mark.
     assert buckets[Tier.working].live_names() == []
-    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(2,)]
+    builds = 2 if source_corrected else 1
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(builds,)]
     assert _sql(
         "SELECT stale_at IS NULL, checked_at IS NOT NULL, latest_version "
         "FROM datasets.v2_dataset WHERE dataset_id = %s",
         rig.dataset,
-    ) == [(True, True, cv)]
+    ) == [(source_corrected, True, cv)]
+
+
+def test_every_refusal_of_a_blocked_build_is_version_withdrawn(store, tmp_path: Path):
+    """A replaced version's dataset answers `version_replaced` where a client names the version,
+    and `version_withdrawn` wherever the block refuses a build: at once on route 8 for the
+    latest and for a rebuild of another version, with the head stale or fresh, and on the read
+    of a job queued before the takedown."""
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    first = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
+    assert rig.run_worker(first["id"]).status == "succeeded"
+    ((cv,),) = _sql("SELECT latest_version FROM datasets.v2_dataset")
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, inputs, expires_at) SELECT %s, dataset_id, built_at, "
+        "read_at - interval '1 hour', release, release_read_at - interval '1 hour', facts, "
+        "'{}', '{}', expires_at FROM datasets.v2_version WHERE id = %s",
+        _REPLACEMENT,
+        cv,
+    )
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+    queued = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+    assert queued.status_code == 202, queued.text
+    take_down(
+        store,
+        {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned},
+        version_id=cv,
+        reason="licence withdrawn",
+        withdrawn_by="ops",
+        replaced_by=_REPLACEMENT,
+    )
+
+    assert rig.run_worker(queued.json()["id"]).status == "failed"
+    job = rig.client.get(queued.headers["location"], headers={"Prefer": "wait=0"}).json()
+    problems = [job["problem"]]
+    for mark in ("now()", "NULL"):
+        _sql(f"UPDATE datasets.v2_dataset SET stale_at = {mark}")
+        for body in ("{}", _rebuild(_REPLACEMENT)):
+            response = rig.post(headers=_SIGNED_IN, body=body)
+            assert response.status_code == 410, response.text
+            problems.append(response.json())
+
+    assert [problem["code"] for problem in problems] == ["version_withdrawn"] * 5
+    assert not any("next" in problem or "cause" in problem for problem in problems)
+    named = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}")
+    assert (named.status_code, named.json()["code"]) == (410, "version_replaced")
 
 
 def _withdraw(version_id: str) -> None:
@@ -219,3 +271,5 @@ def test_a_rebuild_distinguishes_withdrawal_from_expiry(
         assert refused.status_code == 410, refused.text
         assert refused.json()["code"] == "version_withdrawn"
         assert working.live_names() == []
+    # The block outlives the dataset, so no request left a job.
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", rig.dataset) == [(0,)]

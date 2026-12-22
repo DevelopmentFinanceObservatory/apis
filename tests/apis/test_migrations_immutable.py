@@ -193,6 +193,7 @@ _DATASET_STORE = {
     "1024_v2_version_unmarked_facts.sql": "c65d939f834a72e68f30fafcd12f8da5566bfde383612154fbbfd0d5a4af03cf",
     "1025_v2_version_rows_digest.sql": "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766",
     "1028_reference_gate_pinned_map.sql": "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be",
+    "1029_v2_dataset_block.sql": "8867e91bebdf21cf0f0a37f5026fc93c0bc945f3eaa7e6f9ed7ba8507219f441",
 }
 
 _PRESENTATION_STORE = {
