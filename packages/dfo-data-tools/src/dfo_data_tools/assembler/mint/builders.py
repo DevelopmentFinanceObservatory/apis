@@ -29,9 +29,10 @@ from dfo_data_tools.assembler.core.select import has_arrayed_dimension
 from dfo_data_tools.assembler.intents.bind import BoundSeries, role_columns, series_label_parts
 from dfo_data_tools.assembler.intents.order import value_order
 from dfo_data_tools.assembler.intents.resolve import ResolvedSeries
-from dfo_data_tools.assembler.mint.provenance import ChangeLeftOut
+from dfo_data_tools.assembler.mint.provenance import ChangeLeftOut, source_names
+from dfo_data_tools.description.text.citation import join_sources
 from dfo_data_tools.materialise.output.unit_cells import composed_unit_words
-from dfo_data_tools.platform.vocabulary.columns import column_title
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN, column_title
 
 _TITLE_MAX = 200
 _TEXT_MAX = 2000
@@ -511,6 +512,17 @@ def _coordinate_label(*, labels: Mapping[str, str], value: str | None) -> str:
     return labels.get(value, value)[:LABEL_MAX]
 
 
+def _source_label(
+    *, resolved_frame: ResolvedFrame, provenance: str | None, bound: BoundSeries
+) -> str:
+    """A table row's label for its `provenance` coordinate: the frame's label of it, else the
+    names of the sources its version cites the row by, as a composite's component tables."""
+    label = resolved_frame.labels.get(provenance) if provenance is not None else None
+    if provenance is None or (label and label != provenance):
+        return _coordinate_label(labels=resolved_frame.labels, value=provenance)
+    return join_sources(source_names(bound.source_refs, resolved_frame=resolved_frame))[:LABEL_MAX]
+
+
 def _unit_dimension_label(
     *, labels: Mapping[str, str], value: str | None, bound_unit: object
 ) -> str:
@@ -565,6 +577,12 @@ def build_table(
                 labels=resolved_frame.labels,
                 value=coordinates.get(UNIT_COLUMN),
                 bound_unit=bound.unit,
+            )
+        if PROVENANCE_COLUMN in dimensions:
+            dimensions[PROVENANCE_COLUMN] = _source_label(
+                resolved_frame=resolved_frame,
+                provenance=coordinates.get(PROVENANCE_COLUMN),
+                bound=bound,
             )
         for name in extra_role_names:
             value = coordinates.get(name)

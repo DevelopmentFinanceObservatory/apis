@@ -112,7 +112,7 @@ def test_same_dimension_totals_paired_apart_give_different_facts_for_a_health_ca
         "recipient",
         "measurementMethod",
     ]
-    assert facts[0].series[0].source == "src_oecd_crs"
+    assert facts[0].series[0].sources == ["src_oecd_crs"]
     assert facts[0].entity_columns == ["recipient"]
 
 
