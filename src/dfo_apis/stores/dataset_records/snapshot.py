@@ -91,6 +91,11 @@ class SnapshotRevoked(Refusal):
         super().__init__(detail)
 
 
+class BuildBlocked(SnapshotRevoked):
+    """A build of a dataset that a takedown blocks, naming the version taken down. A caller
+    reads it as `SnapshotRevoked`. An operator can lift the block."""
+
+
 class ArtifactNotFound(Refusal):
     """The digest is absent from this version's artefacts.
 
