@@ -24,45 +24,6 @@ from dfo_apis.presentation.wire.path_params import (
 )
 from dfo_data_tools.assembler.core.ports import FrameRef, RevisionStore
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
-from dfo_data_tools.platform.wire.problem import PROBLEM_JSON
-
-# The create's 404 in the OpenAPI document. `cards` belongs to this route alone, so it stands
-# beside the shared `ProblemDetails` schema.
-SHARE_CREATE_NOT_FOUND: dict[str, object] = {
-    "description": "A card the create names does not exist (not_found), or the share would show "
-    "data that was withdrawn (frame_unavailable with cause revoked).",
-    "content": {
-        PROBLEM_JSON: {
-            "schema": {
-                "allOf": [
-                    {"$ref": "#/components/schemas/ProblemDetails"},
-                    {
-                        "type": "object",
-                        "properties": {
-                            "cards": {
-                                "type": "array",
-                                "minItems": 1,
-                                "description": "The stored cards in payload.widgets that show "
-                                "withdrawn data, in their order there. Absent when the withdrawn "
-                                "data is outside those cards, and from any other refusal.",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "id": {
-                                            "type": "string",
-                                            "description": "The card's id in payload.widgets.",
-                                        }
-                                    },
-                                    "required": ["id"],
-                                },
-                            }
-                        },
-                    },
-                ]
-            }
-        }
-    },
-}
 
 _FRESHNESS_HEADER = "x-dfo-freshness"
 

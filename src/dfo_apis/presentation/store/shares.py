@@ -84,7 +84,7 @@ accepted frame, and for `datasets-maintenance list-frame-references`.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol, cast
@@ -102,7 +102,6 @@ from dfo_apis.presentation.store.v2_components import (
     legacy_withdrawals,
     record_legacy_share_withdrawal,
     record_legacy_snapshot_slots,
-    withdrawn_components,
 )
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -617,15 +616,6 @@ class ShareStore(Protocol):
         """
         ...
 
-    def withdrawn_components(self, component_ids: Set[str]) -> set[str]:
-        """Which of `component_ids` name a component whose values were withdrawn
-        (`v2_components.withdrawn_components`).
-
-        Raises:
-            PresentationStoreUnavailable: The store failed.
-        """
-        ...
-
     def served_frames(
         self, *, share_id: str, limit: int, before: ServedPosition | None = None
     ) -> ServedPage:
@@ -884,12 +874,6 @@ class LiveShareStore:
     ) -> dict[CardRevision, set[VersionReference]]:
         return self._in_transaction(
             "reading the versions of a share's cards", lambda tx: card_versions(tx, cards)
-        )
-
-    def withdrawn_components(self, component_ids: Set[str]) -> set[str]:
-        return self._in_transaction(
-            "reading the withdrawn components of a share's cards",
-            lambda tx: withdrawn_components(tx, sorted(component_ids)),
         )
 
     def slot_withdrawals(self, *, share_id: str, slot: int, card: ShareCard) -> tuple[str, ...]:

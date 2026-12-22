@@ -5,10 +5,9 @@ A payload is JSON the website wrote. A card with no slot keeps its values there,
 `widgets`, beside the frame it was drawn on. Every read of a payload goes through
 `withhold`, which compares the versions the payload names with those withdrawn at that moment.
 A create goes through `require_unwithdrawn`, which makes the same comparison and raises where
-`withhold` would change or withhold the payload. It also refuses a card that stores the values of
-a component that was itself withdrawn (`ShareStore.withdrawn_components`), which a read serves.
-An import stores the payload as given, and its reads withhold. An expired version is not a
-withdrawn one.
+`withhold` would change or withhold the payload. An import stores the payload as given, and its
+reads withhold. An expired version is not a withdrawn one, and a card of a withdrawn component
+whose version stands is served, so both are stored.
 
 The rows stay in the database, and no write can bring them back to a reader. A takedown writes
 a withdrawal for each version derived from the one it names, so a card drawn on a derived
@@ -102,11 +101,13 @@ class ShareWithheld(Exception):
 
 
 class PayloadWithdrawn(Exception):
-    """A payload to store shows withdrawn data. `cards` has the ids of the cards in `widgets` at
-    fault, without those that have no string id, and is empty when the fault is elsewhere."""
+    """A payload to store shows withdrawn data. `cards` has the id, or None for a card with no
+    string id, of each card at fault by its index in `widgets`, in order, and `elsewhere` is
+    whether something outside those cards is at fault."""
 
-    def __init__(self, cards: Sequence[str]) -> None:
-        self.cards = tuple(cards)
+    def __init__(self, cards: Mapping[int, str | None], *, elsewhere: bool) -> None:
+        self.cards = cards
+        self.elsewhere = elsewhere
         super().__init__("the payload shows data that was withdrawn")
 
 
@@ -115,15 +116,13 @@ class PayloadReading:
     """The versions a payload names: `cards` by index in `widgets`, `loose` outside a card.
     `untied` has the cards that keep values and name no frame, each with the component revision
     it names, if any. `worded` is whether the payload has words the assistant wrote, and `shown`
-    has every revision of the components it says the page has shown, which matter to them alone.
-    `stored` has the component id of each card that keeps values and names one."""
+    has every revision of the components it says the page has shown, which matter to them alone."""
 
     cards: Mapping[int, Set[VersionReference]]
     loose: Set[VersionReference]
     untied: Mapping[int, CardRevision | None]
     worded: bool = False
     shown: Sequence[CardRevision] = ()
-    stored: Mapping[int, str] = field(default_factory=dict)
 
     @property
     def references(self) -> set[VersionReference]:
@@ -176,18 +175,12 @@ def _references(value: object, *, whole: bool) -> set[VersionReference]:
     return found
 
 
-def _component_id(widget: Mapping[str, object]) -> str | None:
-    ref = widget.get("ref")
-    component_id = ref.get("component_id") if isinstance(ref, Mapping) else None
-    return component_id if isinstance(component_id, str) else None
-
-
 def _component_revision(widget: Mapping[str, object]) -> CardRevision | None:
-    component_id = _component_id(widget)
-    if component_id is None:
+    ref = widget.get("ref")
+    if not isinstance(ref, Mapping):
         return None
-    revision = cast("Mapping[str, object]", widget["ref"]).get("revision")
-    if type(revision) is not int:
+    component_id, revision = ref.get("component_id"), ref.get("revision")
+    if not isinstance(component_id, str) or type(revision) is not int:
         return None
     # A revision outside Postgres's `integer` names no stored revision.
     return (component_id, revision) if 0 < revision < 2**31 else None
@@ -204,7 +197,6 @@ def read_payload(payload: object, *, kind: ShareKind) -> PayloadReading:
             rest.pop(name, None)
     cards: dict[int, Set[VersionReference]] = {}
     untied: dict[int, CardRevision | None] = {}
-    stored: dict[int, str] = {}
     widgets = rest.get("widgets")
     if isinstance(widgets, list):
         other = []
@@ -216,12 +208,8 @@ def read_payload(payload: object, *, kind: ShareKind) -> PayloadReading:
             else:
                 if named := _references(widget, whole=False):
                     cards[index] = named
-                if not any(widget.get(name) for name in _VALUE_MEMBERS):
-                    continue
-                if not _names_frame(widget):
+                if not _names_frame(widget) and any(widget.get(name) for name in _VALUE_MEMBERS):
                     untied[index] = _component_revision(widget)
-                if (component_id := _component_id(widget)) is not None:
-                    stored[index] = component_id
         rest["widgets"] = other
     worded = kind != "search" and _wordless(payload) != payload
     return PayloadReading(
@@ -230,7 +218,6 @@ def read_payload(payload: object, *, kind: ShareKind) -> PayloadReading:
         untied=untied,
         worded=worded,
         shown=[(component, None) for component in _shown_components(payload)] if worded else (),
-        stored=stored,
     )
 
 
@@ -395,26 +382,24 @@ def require_unwithdrawn(
     slots: Sequence[ShareCard],
     drawn: DrawnVersions,
     withdrawn: WithdrawnVersions,
-    components: Callable[[Set[str]], Set[str]],
 ) -> None:
-    """Refuse a payload that a read of its share would change or withhold (`withhold`), or that
-    stores the values of a withdrawn component. `components` reads which of the component ids
-    given are withdrawn, and is called only for a payload with such a card.
+    """Refuse exactly the payload that `withhold` would change or withhold.
 
     Raises:
         PayloadWithdrawn: The payload shows withdrawn data.
     """
     reading = read_payload(payload, kind=kind)
     found = _withdrawals(reading, slots=slots, drawn=drawn, withdrawn=withdrawn)
-    gone = components(set(reading.stored.values())) if reading.stored else frozenset()
-    lost = found.cards | {index for index, card in reading.stored.items() if card in gone}
-    if not lost and not found.loose and not found.quoted:
+    elsewhere = found.loose or found.quoted
+    if not found.cards and not elsewhere:
         return
-    if not lost:
-        raise PayloadWithdrawn(())
-    widgets = cast("list[Mapping[str, object]]", cast("Mapping[str, object]", payload)["widgets"])
-    ids = (widgets[index].get("id") for index in sorted(lost))
-    raise PayloadWithdrawn(list(dict.fromkeys(each for each in ids if isinstance(each, str))))
+    cards: dict[int, str | None] = {}
+    if found.cards:
+        page = cast("Mapping[str, list[Mapping[str, object]]]", payload)
+        for index in sorted(found.cards):
+            card_id = page["widgets"][index].get("id")
+            cards[index] = card_id if isinstance(card_id, str) else None
+    raise PayloadWithdrawn(cards, elsewhere=elsewhere)
 
 
 def withhold(

@@ -342,37 +342,6 @@ def hides_v1_drawing(cause: str) -> bool:
     }
 
 
-# The causes that retire a page, or a slot of one, and pass to the components of its slots.
-_PAGE_RETIRED = frozenset({"legacy_share_deleted", "legacy_deleted", "share_taken_down"})
-
-
-def withdraws_values(cause: str) -> bool:
-    """Whether a withdrawal of a component is of what the component shows, so a new share may not
-    store its values. A takedown is judged by the version each revision drew. An owner who takes a
-    share down withdraws the components of its slots with it, and a card another person copied
-    from one keeps its values."""
-    return hides_v1_drawing(cause) and cause not in _PAGE_RETIRED
-
-
-def withdrawn_components(tx: Transaction, component_ids: Sequence[str]) -> set[str]:
-    """Which of `component_ids`, each a v1 card's or a component's own, name a component whose
-    values were withdrawn (`withdraws_values`)."""
-    if (
-        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
-        is None
-    ):
-        return set()
-    rows = tx.fetch_all(
-        "SELECT w.component_id AS id, w.cause FROM presentation.component_withdrawal w "
-        "WHERE w.component_id = ANY(%s) "
-        "UNION ALL SELECT m.old_id AS id, w.cause FROM presentation.v2_component_map m "
-        "JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id "
-        "WHERE m.old_id = ANY(%s) AND m.kind = 'component'",
-        (list(component_ids), list(component_ids)),
-    )
-    return {cast(str, row["id"]) for row in rows if withdraws_values(cast(str, row["cause"]))}
-
-
 def legacy_withdrawals(tx: Transaction, old_ids: Sequence[str]) -> tuple[str, ...]:
     """The causes of the withdrawals of the components these v1 cards and slots map to. A slot's
     old id is its share id and number, joined by a colon."""

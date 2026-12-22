@@ -954,8 +954,7 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
 ):
     frames = FakeFrameStore()
     card = _stored_card(presentation, frames, monkeypatch, _OTHER)
-    live, fixed, turned, unshared = "liveOneA", "oldOneAb", "oldTwoAb", "liveTwoA"
-    map_fixtures._share(presentation, unshared, version=_OTHER, mode="live")
+    live, fixed, turned = "liveOneA", "oldOneAb", "oldTwoAb"
     map_fixtures._share(presentation, live, version=_OTHER, mode="live")
     map_fixtures._share(presentation, fixed, version=_OTHER)
     map_fixtures._share(presentation, turned, version=_OTHER, mode="live")
@@ -1015,36 +1014,17 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
         )
         assert replaced.status_code == (404 if target == "card" else 200), replaced.text
 
-        # A copy of the values of what was withdrawn is refused too, by either id. One whose slot
-        # went with its share or its live data is not.
-        LiveShareStore(store=presentation).delete_share(share_id=unshared)
-        with presentation.transaction() as tx:
-            slots = {
-                row["cause"]: row["comp_id"]
-                for row in tx.fetch_all(
-                    "SELECT m.comp_id, w.cause FROM presentation.v2_component_map m "
-                    "JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id "
-                    "WHERE m.old_id = ANY(%s)",
-                    ([f"{unshared}:1", f"{turned}:1"],),
-                )
-            }
-        copied = {
-            "withdrawn": component,
-            "unshared": slots["legacy_share_deleted"],
-            "snapshotted": slots["legacy_share_snapshotted"],
-            "v1-card": card.component_id,
-        }
-        widgets = [
-            _chat_card(name, (_DATASET, _OTHER), ref={"component_id": each, "revision": 1})
-            for name, each in copied.items()
-        ]
+        # A stored card of the withdrawn component is served while its version stands, so it is
+        # stored too.
+        ref = {"component_id": component, "revision": 1}
+        widgets = [_chat_card("w1", (_DATASET, _OTHER), ref=ref)]
         made = client.post(
             "/api/presentation/shares",
             json={"cards": [], "latest": False, "kind": "canvas", "payload": {"widgets": widgets}},
         )
-        assert made.status_code == 404, made.text
-        lost = ["withdrawn", "v1-card"] if target == "card" else ["withdrawn"]
-        assert made.json()["cards"] == [{"id": name} for name in lost]
+        assert made.status_code == 201, made.text
+        shown = client.get(f"/api/presentation/shares/{made.json()['id']}")
+        assert shown.json()["payload"] == {"widgets": widgets}
 
 
 @pytest.mark.parametrize("gone", ["withdrawn", "withdrawn-and-deleted", "expired", "deleted"])
@@ -1537,17 +1517,18 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         # A create refuses what a read withholds, by the same rule, and names the cards.
         lost = [widget["id"] for widget in withdrawn]
         kept = [widget["id"] for widget in clean]
-        for name, cards in (
-            ("cards", lost),
-            ("loose", None),
-            ("no-widgets", None),
-            ("replaced", None),
-            ("remade", None),
+        elsewhere = [("/payload", None)]
+        for name, issues in (
+            ("cards", [(f"/payload/widgets/{n}", card) for n, card in enumerate(lost)]),
+            ("loose", elsewhere),
+            ("no-widgets", elsewhere),
+            ("replaced", elsewhere),
+            ("remade", elsewhere),
         ):
             refused = post(payloads[name])
             assert (refused.status_code, refused.json()["code"]) == (404, "frame_unavailable")
-            named = refused.json().get("cards")
-            assert (named and [card["id"] for card in named]) == cards, name
+            named = [(issue["pointer"], issue.get("member")) for issue in refused.json()["issues"]]
+            assert named == issues, name
         # An expired version is not a withdrawn one.
         with store.transaction() as tx:
             tx.execute(
