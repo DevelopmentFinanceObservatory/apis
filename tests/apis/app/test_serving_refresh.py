@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import dfo_apis.app as service
+from dfo_apis import serving_refresh
 from dfo_apis.serving_refresh import install_serving_refresh
 from dfo_data_tools.indexes.origin_catalogue.serving import service as catalogue_serving
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
@@ -155,6 +156,26 @@ def test_a_second_call_joins_the_wait_and_the_loop_stays_free(nothing_served) ->
             proceed.set()
         assert first.result(5).status_code == second.result(5).status_code == 200
     assert len(calls) == 1
+
+
+def test_calls_answer_at_the_cap_while_the_wait_runs_on(nothing_served, monkeypatch) -> None:
+    monkeypatch.setattr(serving_refresh, "REFRESH_TIMEOUT_SECONDS", 0.05)
+    app = FastAPI()
+    install_serving_refresh(app)
+    proceed = threading.Event()
+    calls: list[float] = []
+
+    class Stuck:
+        def refresh(self, *, timeout: float) -> bool:
+            calls.append(timeout)
+            return proceed.wait(5)
+
+    with TestClient(app) as client, release_serving.singleton.poisoned_for_test(Stuck()):
+        try:
+            assert [client.get(PATH).status_code for _ in range(2)] == [200, 200]
+            assert not proceed.is_set() and len(calls) == 1
+        finally:
+            proceed.set()
 
 
 def test_a_release_swaps_beside_a_due_catalogue_under_the_graph_guard(client, tmp_path) -> None:

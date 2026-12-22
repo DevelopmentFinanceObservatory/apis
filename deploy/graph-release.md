@@ -100,7 +100,7 @@ Point a local service's `GRAPH_RELEASE_URI` at `file:///tmp/graph-release-local`
 
 ## Serving from a release
 
-Every serving process, the apis service, the datasets worker and the search catalogue job among them, opens the pointer's release at startup with its serving views and its origin view, binds it to each request and operation, and swaps to a newer one when a recheck finds the pointer moved (`dfo_data_tools.release.serving.service.get_release_service`). A request starts the recheck and does not wait for it, except on the datasets worker, which waits up to 120 seconds for the swap before it claims an operation (`ReleaseService.refresh`). Without `GRAPH_RELEASE_URI` it raises `ReleaseUriMissingError`; with no release published there, or one whose views do not build, it fails startup too.
+Every serving process, the apis service, the datasets worker and the search catalogue job among them, opens the pointer's release at startup with its serving views and its origin view, binds it to each request and operation, and swaps to a newer one when a recheck finds the pointer moved (`dfo_data_tools.release.serving.service.get_release_service`). A request starts the recheck and does not wait for it, except on the datasets worker, which waits up to 120 seconds for the swap before it claims an operation (`ReleaseService.refresh`), and on the API's `GET /internal/refresh`, which waits up to 50 seconds for a Cloud Run liveness probe (`dfo_apis.serving_refresh`). Without `GRAPH_RELEASE_URI` it raises `ReleaseUriMissingError`; with no release published there, or one whose views do not build, it fails startup too.
 
 The serving views are the code index, the measure index and the coverage index (`dfo_data_tools.indexes.code_index.model.shared.get_index`, `dfo_data_tools.indexes.series_coverage.shared.get_coverage_service`). The coverage stamp and build id a request records are the release id. No coverage and code index compatibility check runs, since both come from one release. With no release bound, a code index or coverage read raises `ReleaseNotBound`.
 
@@ -115,6 +115,8 @@ The origin view (`dfo_data_tools.release.serving.origin`) gives the origin catal
 ## Rollback floor
 
 Rolling back the apis service, the datasets worker or the search catalogue job to an older image needs the environment that image reads. An image older than `4be674b7d` cannot open a release. Images from `4be674b7d` read `GRAPH_RELEASE_COVERAGE`, and images from `7175fe98e` also read `GRAPH_RELEASE_ORIGIN`; each serves from the release only with its flags set to `1`. The `infra` repository therefore keeps `GRAPH_RELEASE_URI`, `GRAPH_RELEASE_COVERAGE=1` and `GRAPH_RELEASE_ORIGIN=1` set on all three, though the current image reads only `GRAPH_RELEASE_URI`. `4be674b7d` is the oldest image a rollback can reach.
+
+An image without `GET /internal/refresh` answers the API's liveness probe with 404, and Cloud Run restarts each instance after five failures. Before rolling the apis service back to such an image, set `apis_refresh_probe` to false in the `infra` repository's apis stack and apply it. A deploy changes the image alone and leaves the probe in place.
 
 A rollback outside the deploy workflow to an image of the previous format starts only if a release of that format was published, which holds only when the previous format's PR deployed on its own first. When two format bumps reach dev in one deploy, the earlier format has no pointer and that image fails at startup.
 
