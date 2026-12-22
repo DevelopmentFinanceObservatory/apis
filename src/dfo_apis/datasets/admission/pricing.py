@@ -513,6 +513,11 @@ LOW_CARDINALITY_GROUPS = 80_000
 # Bytes a join uses per output row, beside its roots: the worst measured, 1,399 a row of its
 # 2 x 250,000-row output, times 1.25. A join writes at most `join_output_rows` rows.
 JOIN_BYTES_PER_OUTPUT_ROW = 1_750
+# Bytes a row of what a run's values add up takes (`dfo_analysis_engine.run.amounts`), while a sum
+# compares two sets of them: the worst measured, 886, times 1.25. It is two sides over 300,000 rows
+# and two years with seven role columns, group totals beside members on both flow roles, sectors
+# that change sides from one year to the other, and a reporter that one side alone names.
+AMOUNT_BYTES_PER_ROW = 1_110
 # What a run has beside its roots and the engine: the store of its output, written a row
 # group at a time, and its digest, as a render from a stored frame has them.
 ANALYSIS_BASE_BYTES = STORED_RENDER_BASE_BYTES
@@ -597,10 +602,19 @@ def join_output_rows(step: Step, *, max_join_rows: int) -> int:
     return min(max_join_rows, 2 * min(known))
 
 
-def analysis_bytes(*, roots: Sequence[RootRead], steps: Sequence[Step], max_join_rows: int) -> int:
+def analysis_bytes(
+    *,
+    roots: Sequence[RootRead],
+    steps: Sequence[Step],
+    max_join_rows: int,
+    amount_rows: int = 0,
+    beside: int = 0,
+) -> int:
     """The bytes a run over `roots` of `steps` needs: `ANALYSIS_BASE_BYTES`, each root's read,
     the engine term (the root rows times `engine_bytes_per_row`) and, for each join,
-    `JOIN_BYTES_PER_OUTPUT_ROW` times the most rows it writes (`join_output_rows`)."""
+    `JOIN_BYTES_PER_OUTPUT_ROW` times the most rows it writes (`join_output_rows`). A run that
+    states what its values add up holds `amount_rows` rows of it, and `beside` is what its
+    caller holds through the run."""
     rows = sum(root.rows for root in roots)
     return (
         ANALYSIS_BASE_BYTES
@@ -611,6 +625,8 @@ def analysis_bytes(*, roots: Sequence[RootRead], steps: Sequence[Step], max_join
             for step in steps
             if step.verb is Verb.JOIN
         )
+        + amount_rows * AMOUNT_BYTES_PER_ROW
+        + beside
     )
 
 
@@ -621,6 +637,8 @@ def analysis(
     max_join_rows: int,
     cap: int | None,
     kind: PriceKind = PriceKind.analysis,
+    amount_rows: int = 0,
+    beside: int = 0,
 ) -> Price:
     """An analysis run, or with `kind` a verification, over `roots` (`analysis_bytes`).
 
@@ -628,10 +646,18 @@ def analysis(
         CapacityOverCeiling: `bytes`, when the price passes `cap` (`class_cap`), naming the root
             rows and the most root rows such a tree fits.
     """
-    held = analysis_bytes(roots=roots, steps=steps, max_join_rows=max_join_rows)
+    held = analysis_bytes(
+        roots=roots,
+        steps=steps,
+        max_join_rows=max_join_rows,
+        amount_rows=amount_rows,
+        beside=beside,
+    )
     if cap is not None and held > cap:
         rows = sum(root.rows for root in roots)
         per_row = STORED_RENDER_BYTES_PER_ROW + engine_bytes_per_row(steps, roots)
+        if rows and amount_rows:
+            per_row += amount_rows * AMOUNT_BYTES_PER_ROW // rows
         fixed = held - rows * per_row
         most = max(0, (cap - fixed) // per_row)
         detail = (

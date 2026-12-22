@@ -58,6 +58,17 @@ A sum also needs the members of each total, to tell whether the parties beside i
 membership policy. The facts name each party a step left out, with how many rows
 (`left_out_warnings`).
 
+No column says which places include one another either, so a sum or a mean over places asks
+`place_overlaps.PlaceOverlaps` and refuses two that share amounts, such as World beside Kenya
+(`dfo_analysis_engine.kernel.memberships`). It reads the graph only for the places it adds up.
+
+A step that sums places or parties away states what each of its values adds up, so a later step
+adds no amount twice (`dfo_analysis_engine.run.amounts`). A derived version stores no such
+statement, so before a tree that adds values is priced, each derived input is computed once more
+from its own definition and recorded inputs, under a reservation of its own
+(`StoredVersions.read_inputs_again`). Where that cannot be done, what the input's values add up
+is not known, and a sum or a difference of them is refused.
+
 A root read summed over statistical variables, an input whose lines keep a slot or an
 `aggregate` by a role at a level, is its version's canonical frame summed as v1 renders the
 same `groupby` (`grouped_frame`), so each kept axis is a `stat_var_<axis>` column rolled up
@@ -69,8 +80,9 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
@@ -80,6 +92,10 @@ import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, build_frame_from_arrow, stream_frame_sha256
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 
+from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
+from dfo_analysis_engine.kernel.party_totals import PartyCells
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.run.amounts import NOT_KNOWN, grown, onto, summed_from
 from dfo_analysis_engine.run.evaluate import EvaluatedStep
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -93,16 +109,22 @@ from dfo_analysis_engine.vocabulary.place_type import (
 )
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.admission.ledger import ByteLedger, CapacityOverCeiling
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.place_overlaps import PlaceOverlaps
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     derived_request,
     growth_inputs,
     input_root,
+    is_difference,
+    path_to,
+    reads_two_roots,
     steps_running,
     subtree_request,
+    takes_from_a_difference,
 )
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
 from dfo_apis.datasets.analysis.runner.computing import (
@@ -114,12 +136,19 @@ from dfo_apis.datasets.analysis.runner.computing import (
 from dfo_apis.datasets.analysis.runner.planning import column_for, role_columns
 from dfo_apis.datasets.analysis.runner.requests import (
     STAT_VAR_WORD,
+    AnalysisTooLarge,
     DatasetRoot,
     LocatedRoot,
     ResolvedRoot,
     SpecRoot,
 )
-from dfo_apis.datasets.frames.groupby import recorded_fold_groups
+from dfo_apis.datasets.frames.decode import build_decode_plan
+from dfo_apis.datasets.frames.groupby import (
+    levels_in_frame,
+    recorded_fold_groups,
+    roll_up_levels,
+)
+from dfo_apis.datasets.render.collapse import KEPT_AXIS_PREFIX
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
@@ -199,6 +228,8 @@ from dfo_data_tools.materialise.vocabulary.continued_series import (
 )
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
+logger = logging.getLogger(__name__)
+
 HALF_RULE = "half1"
 
 _RANK = "rank"
@@ -213,6 +244,37 @@ _PARTY_COLUMNS = (
     (PARTY_CLASS_FIELD, class_column),
     (PARTY_WHOLE_FIELD, whole_column),
 )
+
+
+# The steps that keep the rows of their input, each naming the amounts it counts.
+_ROW_KEEPING_OPS = frozenset({"filter", "growth", _RANK})
+
+
+def _adds(step: Mapping[str, Any]) -> bool:
+    """Whether `step` adds values of its inputs."""
+    return step["op"] in ("aggregate", "share") or (
+        step["op"] == "compare" and step["operation"] == "sum"
+    )
+
+
+def _checks_amounts(steps: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether one of `steps` checks what the values it combines add up (`run.amounts`)."""
+    return any(map(_adds, steps)) or takes_from_a_difference(steps)
+
+
+@dataclass(frozen=True)
+class _Grown:
+    """A derived version whose rows are growths that name what they compare."""
+
+    relative: bool
+
+
+@dataclass(frozen=True)
+class _ComputedAgain:
+    """A derived version's `frame` as its definition computes it, and what its rows add up."""
+
+    frame: Frame
+    amounts: Amounts | None
 
 
 class InputUnreadable(RuntimeError):
@@ -335,15 +397,205 @@ class StoredVersions:
     deadline: float | None = None
     versions: dict[str, Version] = field(default_factory=dict)
     ops: frozenset[str] = frozenset()
+    # What the rows of each derived input add up, `None` where a row names its one amount.
+    computed_again: dict[str, _ComputedAgain | _Grown | None] = field(default_factory=dict)
+    # Whether a run may add up rows of two roots. A summed root's rows have a label of the
+    # dataset's own and codes of one level, which say nothing of what another root's count.
+    compares: bool = False
     temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
+    # What the rows of each summed root read add up, by its content version.
+    summed: dict[str, Amounts] = field(default_factory=dict, init=False)
 
     def reading(self, definition: Mapping[str, Any]) -> StoredVersions:
         """This source for a run of the derived `definition`'s steps."""
-        return replace(self, ops=frozenset(step["op"] for step in definition["steps"]))
+        return replace(
+            self,
+            ops=frozenset(step["op"] for step in definition["steps"]),
+            compares=reads_two_roots(definition) and _checks_amounts(definition["steps"]),
+        )
 
-    def party_members(self, total: str) -> frozenset[str] | None:
-        """The members of `total` (`total_members`)."""
-        return None if self.groupby_index is None else total_members(self.groupby_index, total)
+    @property
+    def held_bytes(self) -> int:
+        """The bytes of what `read_inputs_again` keeps, which a run's price counts."""
+        return sum(
+            again.frame.table.nbytes
+            + (
+                0
+                if again.amounts is None or again.amounts.cells is None
+                else again.amounts.cells.nbytes
+            )
+            for again in self.computed_again.values()
+            if isinstance(again, _ComputedAgain)
+        )
+
+    @functools.cached_property
+    def memberships(self) -> Memberships:
+        """The members of each party total (`total_members`), which places overlap, and what the
+        rows of a derived input add up (`read_inputs_again`)."""
+        index = self.groupby_index
+        return Memberships(
+            parties=lambda total: None if index is None else total_members(index, total),
+            places=PlaceOverlaps(enrichment=self.enrichment, deadline=self.deadline),
+            party=self._party,
+            stored=self._stored_amounts,
+        )
+
+    def _party(self, role: str, ref: str, period: str, provenance: str | None) -> PartyCells:
+        if self.groupby_index is None:
+            return PartyCells()
+        cell = functools.partial(
+            row_party_cell,
+            ref=ref,
+            role=role,
+            parties=self.groupby_index.parties,
+            period=period,
+            provenance=provenance,
+        )
+        return PartyCells(kind=cell(PARTY_KIND_FIELD), party_class=cell(PARTY_CLASS_FIELD))
+
+    def _stored_amounts(self, version_id: str, frame: Frame) -> Amounts | None:
+        """What the rows of the root `version_id` add up, not known for a derived version
+        `read_inputs_again` did not compute. A summed root is named by a pair of its own, and
+        only a base version is read summed (`summed`)."""
+        if version_id in self.summed:
+            return self.summed[version_id]
+        version = self.versions.get(version_id)
+        if version is None or not version.inputs:
+            return None
+        if version_id not in self.computed_again:
+            return NOT_KNOWN
+        again = self.computed_again[version_id]
+        if isinstance(again, _Grown):
+            return grown(frame, relative=again.relative)
+        return None if again is None else onto(frame, again.frame, again.amounts)
+
+    def read_inputs_again(
+        self,
+        definition: Mapping[str, Any],
+        versions: Mapping[str, InputVersion],
+        *,
+        permit: Permit = nullcontext,
+        ledger: ByteLedger | None = None,
+    ) -> None:
+        """Compute each derived version among `versions` again from its definition and the inputs
+        it recorded, for what its rows add up, when a step of `definition` checks it. Each run
+        holds `permit` of its own price. A version whose run cannot be made is left out, so what
+        its rows add up is not known, and a step that checks it is refused."""
+        steps = definition["steps"]
+        if _checks_amounts(steps) or (
+            any(step["op"] == "compare" for step in steps)
+            and any(map(self._subtracts, versions.values()))
+        ):
+            self._read_again(versions, permit=permit, ledger=ledger)
+            return
+        # No step adds, and what one takes away holds no difference, so nothing is checked.
+        for version in versions.values():
+            self.computed_again.setdefault(version.version_id, None)
+
+    def _subtracts(self, version: InputVersion) -> bool:
+        """Whether `version` is computed through a difference or a growth, its inputs included, or
+        its definition cannot be read to tell."""
+        row = self.version(version.version_id)
+        if not row.inputs:
+            return False
+        inputs = self._recorded_inputs(row)
+        try:
+            definition, _ = self.recorded_definition(row, inputs)
+        except InputUnreadable:
+            return True
+        return any(map(is_difference, definition["steps"])) or any(
+            map(self._subtracts, inputs.values())
+        )
+
+    def _recorded_inputs(self, version: Version) -> dict[str, InputVersion]:
+        return {
+            name: InputVersion(
+                dataset_id=self.version(version_id).dataset_id, version_id=version_id
+            )
+            for name, version_id in version.inputs.items()
+        }
+
+    def _read_again(
+        self,
+        versions: Mapping[str, InputVersion],
+        *,
+        permit: Permit,
+        ledger: ByteLedger | None,
+    ) -> None:
+        for version_id in sorted({version.version_id for version in versions.values()}):
+            if version_id in self.computed_again or not self.version(version_id).inputs:
+                continue
+            try:
+                self.computed_again[version_id] = self._computed_again(
+                    self.version(version_id), permit=permit, ledger=ledger
+                )
+            except (
+                AnalysisRefused,
+                AnalysisTooLarge,
+                CapacityOverCeiling,
+                DefinitionNotBuildable,
+                InputUnreadable,
+            ) as exc:
+                logger.warning(
+                    "What the rows of %s add up is not known: %s", version_id, type(exc).__name__
+                )
+
+    def recorded_definition(
+        self, version: Version, versions: Mapping[str, InputVersion]
+    ) -> tuple[dict[str, Any], dict[str, Lines]]:
+        """The derived definition `version` was built from, and the lines of its inputs at
+        `versions`."""
+        with self.store.transaction() as tx:
+            _, stored = read_stored_definitions(tx, [version.dataset_id])
+            definition = derived_definition(stored.get(version.dataset_id))
+            if definition is None:
+                raise InputUnreadable(f"{version.dataset_id} has no derived definition")
+            return definition, input_lines(tx, definition, versions=versions)
+
+    def _computed_again(
+        self, version: Version, *, permit: Permit, ledger: ByteLedger | None
+    ) -> _ComputedAgain | _Grown | None:
+        versions = self._recorded_inputs(version)
+        definition, lines = self.recorded_definition(version, versions)
+        steps = definition["steps"]
+        source = replace(self.reading(definition), compares=True)
+        source._read_again(versions, permit=permit, ledger=ledger)
+        if (
+            len(versions) == 1
+            and all(step["op"] in _ROW_KEEPING_OPS for step in steps)
+            and not any(each.slots for each in lines.values())
+        ):
+            # A growth has no growth below it, so a version has one at most.
+            [name] = versions
+            below = versions[name].version_id
+            kept = self.computed_again.get(below) if self.version(below).inputs else None
+            growths = [
+                _Grown(step["operation"] == "relative") for step in steps if step["op"] == "growth"
+            ]
+            if kept is None and (not self.version(below).inputs or below in self.computed_again):
+                return growths[0] if growths else None
+            if isinstance(kept, _Grown):
+                return kept
+        recorded = Recorded.of(version.resolved_periods)
+        if any(name not in recorded.growth_from for name, _ in growth_inputs(definition)):
+            raise InputUnreadable(f"version {version.version_id} records no growth start")
+        return compute_analysis(
+            derived_request(
+                definition,
+                versions=versions,
+                lines=lines,
+                growth_from=recorded.growth_from,
+                period=recorded.period,
+            ),
+            source=source,
+            permit=permit,
+            ledger=ledger,
+            memberships=replace(source.memberships, with_result=True),
+            beside=self.held_bytes,
+            then=lambda computed: _ComputedAgain(
+                frame=computed.evaluation.frame, amounts=computed.evaluation.amounts
+            ),
+        )
 
     @property
     def code_index(self) -> None:
@@ -418,15 +670,28 @@ class StoredVersions:
         records bound (`fold_groups`), one a row where they bound none."""
         version = self.version(str(root.source))
         rows = self.rows(version)
-        located = replace(LocatedRoot.of(root), rows=rows)
+        located = replace(LocatedRoot.of(root), rows=rows, amount_rows=self._amount_rows(version))
         groupby = root.rendering.get("groupby")
         if groupby is None:
             return located
+        if self.compares:
+            located = replace(located, amount_rows=rows)
         groups = self.fold_groups(version, groupby, rows=rows)
         return replace(
             located,
             read_bytes=pricing.grouped_read_bytes(rows, groups=groups),
         )
+
+    def _amount_rows(self, version: Version) -> int | None:
+        """The rows that state what the rows of `version` add up (`read_inputs_again`)."""
+        again = self.computed_again.get(version.version_id)
+        if again is None:
+            return None
+        if isinstance(again, _Grown):
+            return 2 * self.rows(version)
+        if again.amounts is None or again.amounts.cells is None:
+            return again.frame.num_rows
+        return again.amounts.cells.num_rows
 
     def fold_groups(self, version: Version, groupby: Mapping[str, Any], *, rows: int) -> int | None:
         """The most groups `groupby` keeps of `version`'s frame of `rows` rows, from the stored
@@ -463,8 +728,9 @@ class StoredVersions:
         """The canonical frame `version` stored, summed by `groupby` when it states one
         (`grouped_frame`)."""
         frame = self.stored_frame(version)
-        if groupby is None:
-            return frame
+        return frame if groupby is None else self._summed(frame, version, groupby=groupby)
+
+    def _summed(self, frame: Frame, version: Version, *, groupby: Mapping[str, Any]) -> Frame:
         if self.groupby_index is None:
             raise InputUnreadable("a summed root needs the code index")
         return grouped_frame(
@@ -473,7 +739,15 @@ class StoredVersions:
 
     def read(self, root: LocatedRoot) -> Frame:
         version = self.version(str(root.source))
-        frame = self.root_frame(version, groupby=root.rendering.get("groupby"))
+        groupby = root.rendering.get("groupby")
+        if groupby is None or not self.compares:
+            frame = self.root_frame(version, groupby=groupby)
+        else:
+            stored = self.stored_frame(version)
+            frame = self._summed(stored, version, groupby=groupby)
+            self.summed[root.frame.content_version] = summed_amounts(
+                frame, stored, groupby=groupby, code_index=self.groupby_index
+            )
         columns = {name for name, _ in _PARTY_COLUMNS} if self.ops & _PARTY_OPS else set()
         if _RANK in self.ops:
             columns.add(type_column(PLACE_ROLE))
@@ -508,21 +782,17 @@ def total_members(code_index: CodeIndex, total: str) -> frozenset[str] | None:
     inside the party total `total`, with those `PARTIES_COUNTED_IN_TOTALS` adds, `None` where
     they declare none. A regional total includes
     aid to states outside the United Nations, to territories and to former states, so the
-    members come from every country projection (`COUNTRY_PROJECTIONS`). The policy is imported
+    members come from every country projection (`countries_of`). The policy is imported
     here, as `requests.policy_members` imports it, since building it loads resolvekit."""
-    from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_PROJECTIONS
+    from dfo_data_tools.indexes.entity_resolution.pack.place_members import countries_of
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     row = code_index.parties.get(total)
     policy = shared_membership_policy()
-    if row is None or row.totals is None or row.totals not in policy:
+    if row is None or row.totals is None:
         return None
-    answers = (
-        policy.members(row.totals, projection=projection).members
-        for projection in COUNTRY_PROJECTIONS
-    )
-    members = frozenset().union(*(held for held in answers if isinstance(held, tuple)))
-    if not members:
+    members = countries_of(policy, row.totals)
+    if members is None:
         return None
     return members.union(row.residuals, PARTIES_COUNTED_IN_TOTALS.get(total, ()))
 
@@ -653,6 +923,31 @@ def grouped_frame(
     return result.collapse.frame
 
 
+def summed_amounts(
+    summed: Frame, stored: Frame, *, groupby: Mapping[str, Any], code_index: CodeIndex | None
+) -> Amounts:
+    """What each row of `summed`, the `grouped_frame` of `stored`, adds up: the rows of `stored`
+    with its codes, each under its own statistical variable. The summed rows are under a variable
+    named for the dataset, so the same data in two datasets compares equal by these alone."""
+    if code_index is None:
+        return Amounts(cells=None, own=True)
+    table = stored.table
+    plan = build_decode_plan(stored, index=code_index)
+    if plan is not None:
+        systems = [system for _, system in plan.requests]
+        levels = levels_in_frame(levels=groupby.get("levels"), decoded_code_systems=systems)
+        lookup = (
+            roll_up_levels(plan.lookup, index=code_index, levels=levels) if levels else plan.lookup
+        )
+        refs = table.column(STAT_VAR_WORD).cast(pa.string()).combine_chunks().dictionary_encode()
+        for system in systems:
+            codes = [lookup.get(ref, {}).get(system) for ref in refs.dictionary.to_pylist()]
+            table = table.append_column(
+                f"{KEPT_AXIS_PREFIX}{system}", pa.array(codes, pa.string()).take(refs.indices)
+            )
+    return summed_from(summed, stored, coded=table)
+
+
 def _distinct(table: Any, column: str) -> tuple[str, ...]:
     if column not in table.column_names:
         return ()
@@ -732,6 +1027,9 @@ def build_derived(
     ).reading(definition)
     with services.store.transaction() as tx:
         lines = input_lines(tx, definition, versions=versions)
+    source.read_inputs_again(
+        definition, versions, permit=derived_permit(deps), ledger=deps.materialise_ledger
+    )
     growth_from = dict(recorded.growth_from)
     for step_name, input_name in growth_inputs(definition):
         if step_name not in growth_from:
@@ -842,7 +1140,8 @@ def build_derived(
         source=source,
         permit=derived_permit(deps),
         ledger=deps.materialise_ledger,
-        party_members=source.party_members,
+        memberships=source.memberships,
+        beside=source.held_bytes,
         then=written,
     )
     if isinstance(built, _Withdrawn):
@@ -947,18 +1246,27 @@ def _start(
             steps=[],
             max_join_rows=DEFAULT_BOUNDS.max_join_rows,
             cap=pricing.class_cap(deps.materialise_ledger),
+            beside=source.held_bytes,
         )
         with permit(price):
             start = start_of(source.root_frame(version, groupby=groupby))
     else:
-        start = compute_analysis(
-            request,
-            source=source,
-            permit=permit,
-            ledger=deps.materialise_ledger,
-            party_members=source.party_members,
-            then=lambda computed: start_of(computed.evaluation.frame),
-        )
+        try:
+            start = compute_analysis(
+                request,
+                source=source,
+                permit=permit,
+                ledger=deps.materialise_ledger,
+                memberships=source.memberships,
+                beside=source.held_bytes,
+                then=lambda computed: start_of(computed.evaluation.frame),
+            )
+        except AnalysisRefused as refused:
+            # The run computed the steps up to `input_name` alone.
+            above = path_to(definition, input_name)
+            if refused.path is not None:
+                refused.path = None if above is None else (*above, *refused.path)
+            raise
     if start is None:
         raise DefinitionNotBuildable(
             f"No period of {input_name} has a value for half its lines to start a growth from."
