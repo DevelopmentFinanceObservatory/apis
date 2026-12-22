@@ -1195,12 +1195,10 @@ def _relaxations_presence(
     """The presence the relaxations of a default-scoped answer are probed over: `ctx.presence`
     topped up, in one presence read (`place.read_default_presence`), with what each relaxation's
     resolve, its shape under its relaxed bindings, reads at its scope and `ctx.presence` lacks
-    (`TakerStatVars.covered`). A walk can widen a relaxation's family past the members the request's
-    read covered, and a relaxed binding can widen a family's served members. The read consults
-    the members each relaxation's resolve serves (`TakerStatVars.served`), whose scopes its
-    suggestion's reading takes, and probes the rest. Off a default scope, or with every member
-    covered and none it consults unsettled (`ConsultedPresence.lacks`), `ctx.presence` itself. A
-    read lost to `degraded_reads.LOST_READ_ERRORS` leaves `ctx.presence`, and a relaxation whose
+    (`taker_stat_vars`). A walk can widen a relaxation's family past the members the request's
+    read covered, and a relaxed binding can widen a family's served members. Off a default
+    scope, or with every member covered and none unsettled (`ConsultedPresence.lacks`),
+    `ctx.presence` itself. A read lost to `degraded_reads.LOST_READ_ERRORS` leaves `ctx.presence`, and a relaxation whose
     members it lacks yields no suggestion. Any other error propagates."""
     from dfo_apis.search.families.places.place import read_default_presence
     from search.engine.region.state import taker_stat_vars
@@ -1211,33 +1209,23 @@ def _relaxations_presence(
     role_keys = entity_role_keys(
         ctx.place.roles.resolved_entities, open_axes=ctx.place.roles.open_axes
     )
-    elected = [
-        taker_stat_vars(relaxation[0], relaxation[1], role_keys)
-        for relaxation in relaxations
-        if relaxation is not None
-    ]
-    deciding = frozenset(sv for each in elected for sv in each.served)
     missing = list(
         dict.fromkeys(
             sv
-            for each in elected
-            for sv in each.covered
-            if presence.lacks(sv, consulted=sv in deciding)
+            for relaxation in relaxations
+            if relaxation is not None
+            for sv in taker_stat_vars(relaxation[0], relaxation[1], role_keys)
+            if presence.lacks(sv)
         )
     )
-    served = list(
-        dict.fromkeys(
-            sv for each in elected for sv in each.served if presence.lacks(sv, consulted=True)
-        )
-    )
-    if not missing and not served:
+    if not missing:
         return presence
     with fail_open_reads("nearest-real presence", budget_s=settings().nearest_real_budget_s):
         return read_default_presence(
             graph=ctx.graph,
             sdmx=ctx.sdmx,
             stat_vars=missing,
-            consulted=served,
+            consulted=missing,
             known=presence,
             deadline=ctx.deadline,
         )
@@ -1636,9 +1624,9 @@ def _suggest_nearest_real(
     shape has data at that node. A role-bearing shape confirms it against coverage at the
     context's probe places (else its observation destination) and origins; a standard shape resolves it through
     `standard.standard_resolve` over the context's entities and probe places, or `presence`
-    on a default scope. The request's presence read covers every recalled member, so the
-    relaxed queries read no scope beside the walks. One read after them adds the members
-    the walks add (`_relaxations_presence`). A suggestion is what the standard route
+    on a default scope. The request's presence read covers the members its answer
+    serves. One read after the walks adds the members the relaxed queries serve
+    (`_relaxations_presence`). A suggestion is what the standard route
     answers: a placeless shape's relaxation is probed over the default scope of the members
     it admits and settled on the statistical variables it serves, as a resubmit of the suggestion is.
     Each suggestion is read over its settled context (`SuggestionRead.place`). A
@@ -1735,9 +1723,8 @@ def _suggest_nearest_real(
         relaxations.append((relaxed, relaxation))
     # One round of walks, so the no-data path waits for one walk: there is one relaxation,
     # and so at most one walk, per value or set binding outside where, when and source, at
-    # most one per slot key of the shape. The request's presence read covers every recalled
-    # member, so no scope is read beside the walks; a walk that settles a family can add
-    # members, whose presence one read after the walks adds.
+    # most one per slot key of the shape. One presence read after the walks adds the
+    # members the relaxed queries serve and the request's read left out.
     walked = _walked_relaxations(ctx, [relaxed for relaxed, _relaxation in relaxations])
     ctx = dataclasses.replace(
         ctx,

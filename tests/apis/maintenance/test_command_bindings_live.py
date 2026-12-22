@@ -96,6 +96,9 @@ COMMANDS: dict[str, Run | str] = {
     "admin purge": Run("--question aid", idle="no answer is remembered"),
     "admin delete-expired-pinned": Run(idle="no version has expired"),
     "admin takedown": Run("{kept} --reason test --dry-run"),
+    "admin lift-block": Run(
+        f"{_UNPINNED} --reason test --by test", exits=1, because="the dataset has no block"
+    ),
     "admin withdraw": Run(
         "comp_00000000000000000000000000 --reason test --by test",
         exits=1,

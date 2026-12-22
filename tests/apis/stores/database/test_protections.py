@@ -33,7 +33,7 @@ _STORES = _WRITERS[1:]
 _QUERY = "a query"
 """Stands for a marker table named in a module's own query."""
 
-_COMMON = {"register", "write"}
+_COMMON = {"lift", "register", "write"}
 """Store functions that read a marker and share their name with unrelated ones."""
 
 _BY_MIGRATION = {
@@ -69,6 +69,7 @@ _BY_MIGRATION = {
         "insert_withdrawal",
         "revoke_pinned_pairs",
         "revoked_unwithdrawn",
+        "set_blocks",
         "unpurged",
         "withdrawals_of",
     },

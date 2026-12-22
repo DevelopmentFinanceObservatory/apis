@@ -127,7 +127,7 @@ from search.engine.region.state import (
     EngineOptions,
     ResolveState,
     _elected_stat_vars,
-    presence_stat_vars,
+    taker_stat_vars,
 )
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import subject_place_roles
@@ -911,12 +911,12 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
             [_IMF_GG],
             id="stand-in-members",
         ),
-        # The members the answer serves lead the presence read, ahead of the recalled
-        # member the availability check probes, so the read waits for them first.
+        # The presence read covers the member the answer serves and leaves out the recalled
+        # one, whose scope no decision reads.
         pytest.param(
-            lambda shape: presence_stat_vars(shape, [_imf()], RoleKeys()),
-            [_IMF_GG, _BONDS],
-            id="presence-read-served-first",
+            lambda shape: list(taker_stat_vars(shape, [_imf()], RoleKeys())),
+            [_IMF_GG],
+            id="presence-read-served-alone",
         ),
         pytest.param(_sibling_walk_seeds, [(_BONDS,)], id="sibling-walk-seeds-recalled"),
         pytest.param(
@@ -1088,8 +1088,8 @@ def test_unbinding_reads_the_presence_the_relaxed_resolve_needs(
     client: LiveGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The elected bindings, bondholders and general government, match no member of the
-    held debt family together, so the presence read under them covers the recalled
-    bondholder member alone. Unbinding the creditor leaves the general-government member
+    held debt family together, so the presence read under them covers no member.
+    Unbinding the creditor leaves the general-government member
     to answer, and the presence is topped up with its scope before the shape is resolved
     again (`_cover_unbound`)."""
     shape = _debt_by_creditor_and_debtor(client, bind_catalogue)
@@ -1123,7 +1123,7 @@ def test_unbinding_reads_the_presence_the_relaxed_resolve_needs(
 
     asyncio.run(_cover_unbound(cast("ResolveState", state)))
 
-    assert read == [_BONDS]
+    assert read == []
     assert asked == [[_IMF_GG]]
     assert set(default_scope_members(shape, [debtor], ())) <= set(
         raw_presence(state.default_presence).scopes
@@ -1573,9 +1573,10 @@ def test_the_election_read_consults_every_stat_var_a_decision_can_read(
     consulted: list[str],
 ) -> None:
     """Two takers of the held debt family, one bound to the IMF and one binding nothing. The
-    presence read consults the members each serves. It probes the recalled bondholder member,
-    which no decision over the takers reads, unless the shape recalled through it stands as
-    an alternate beside them, whose D the status rule reads over its recalled members."""
+    presence read consults the members each serves. It leaves out the recalled bondholder
+    member, whose scope no decision over the takers reads, unless the shape recalled through
+    it stands as an alternate beside them, whose D the status rule reads over its recalled
+    members."""
     shape = _held_debt_shape(client, bind_catalogue)
     roles = cast("PlaceAssignment", SimpleNamespace(sets={}, role_keys=RoleKeys()))
     takers = [(shape, [_imf()], roles), (shape, [], roles)]
@@ -1608,14 +1609,14 @@ def test_the_election_read_consults_every_stat_var_a_decision_can_read(
     with held_family_memo():
         asyncio.run(elect())
 
-    assert reads == [{"consulted": consulted, "stat_vars": [_IMF_GG, _BONDS, _TOTAL]}]
+    assert reads == [{"consulted": consulted, "stat_vars": consulted}]
 
 
 def test_each_default_scope_taker_is_elected_once_off_the_event_loop(
     client: LiveGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A sibling narrowed from the held debt family takes a default scope. Its served and
-    covered StatVars are elected once, in a worker thread, however many of the readers on
+    """A sibling narrowed from the held debt family takes a default scope. Its
+    StatVars are elected once, in a worker thread, however many of the readers on
     the event loop read them: the presence read's StatVars, its lack check and the place
     context's StatVars (`_read_taker_stat_vars`)."""
     sibling = _unbound_sibling(_held_debt_shape(client, bind_catalogue))

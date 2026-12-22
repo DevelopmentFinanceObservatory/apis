@@ -41,10 +41,10 @@ def dcp_settings(*, recording: bool) -> Iterator[None]:
         yield
 
 
-# Search settings that bound a read, a walk or a request by time, raised while recording
-# so each recorded walk and read runs to its end. Replay keeps the code defaults: its answers
-# are instant, so no deadline fires on either tree.
-RECORD_BOUNDS = {
+# Search settings that bound a read, a walk or a request by time, raised so that each walk and
+# read runs to its end. Recording waits for a live graph. In replay a busy machine can start a
+# read after its default bound has passed, and the answer then lacks what that read serves.
+RAISED_BOUNDS = {
     "SEARCH_FAIL_OPEN_READ_BUDGET_S": "120",
     "SEARCH_NEAREST_REAL_BUDGET_S": "120",
     "SEARCH_GRAPH_TIMEOUT_S": "300",
@@ -55,21 +55,18 @@ RECORD_BOUNDS = {
     "SEARCH_RELATED_MEASURES_TIMEOUT_S": "120",
 }
 # The Graph surface's schema warm deadline, a code constant, raised the same way.
-RECORD_SCHEMA_WARM_SECONDS = 900.0
+RAISED_SCHEMA_WARM_SECONDS = 900.0
 
 
 @contextlib.contextmanager
-def record_bounds_lifted(*, recording: bool) -> Iterator[None]:
-    if not recording:
-        yield
-        return
-    with patch.dict(os.environ, RECORD_BOUNDS):
+def bounds_raised() -> Iterator[None]:
+    with patch.dict(os.environ, RAISED_BOUNDS):
         # Search reads its settings once at import, so the raised bounds take a fresh copy.
         config = importlib.import_module("dfo_apis.search.runtime.config")
         graph_app = importlib.import_module("dfo_apis.graph.app")
         with (
             patch.object(config, "SETTINGS", config.SearchSettings()),
-            patch.object(graph_app, "SCHEMA_WARM_TIMEOUT_SECONDS", RECORD_SCHEMA_WARM_SECONDS),
+            patch.object(graph_app, "SCHEMA_WARM_TIMEOUT_SECONDS", RAISED_SCHEMA_WARM_SECONDS),
         ):
             yield
 
@@ -78,7 +75,7 @@ def record_bounds_lifted(*, recording: bool) -> Iterator[None]:
 def recorded_inputs(data: Path, leg: str, *, recording: bool) -> Iterator[None]:
     with (
         dcp_settings(recording=recording),
-        record_bounds_lifted(recording=recording),
+        bounds_raised(),
         transport.leg_recording(data, leg, recording=recording),
     ):
         yield

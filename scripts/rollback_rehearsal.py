@@ -127,6 +127,7 @@ STATE_CODES = {
         "v2_versions_present": "1002_v2_versions.sql",
         "v2_definitions_present": "1001_reference_gate_registry.sql",
         "account_pin_principals": "1021_v2_live_components.sql",
+        "dataset_blocks_present": "1029_v2_dataset_block.sql",
         "share_withdrawals_present": "withdrawn_versions_in_shares",
         "share_revocations_present": "withdrawn_versions_in_shares",
         "component_card_withdrawals_present": "withdrawn_versions_in_components",

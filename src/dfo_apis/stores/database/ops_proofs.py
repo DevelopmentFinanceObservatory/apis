@@ -97,16 +97,25 @@ def trace_frames(
     tx: Transaction, frames: Set[tuple[str, str]], versions: Set[VersionReference]
 ) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
     """Two sets of the analysis `frames`, each an `ops_` id with its `ocv_`. The first has those
-    computed, at any depth, from one of `versions` (`recipe_roots_of`). The second has the others
-    that cannot be judged, since the store cannot name the inputs of the frame, or of an analysis
-    it was computed from (`frames_without_inputs`)."""
-    roots = recipe_roots_of(tx, frames)
+    computed, at any depth, from one of `versions`. A sum or cut counts as itself and as the
+    version it was made from (`recipe_roots_of` gives the second alone): a takedown looks for
+    versions with the withdrawn rows, and a sum can have them when its base does not. The second
+    has the others that cannot be judged, since the store cannot name the inputs of the frame, or
+    of an analysis it was computed from (`frames_without_inputs`)."""
+    inputs = _read_inputs(tx, frames)
     computed = {
         frame
-        for frame, read in roots.items()
-        if any(root in versions or root[1] in versions for root in read)
+        for frame, read in inputs.items()
+        if any(
+            (dataset, version) in versions or version in versions
+            for dataset, base, named in read
+            for version in (base, named)
+        )
     }
-    read = {frame: {frame} | found for frame, found in roots.items()}
+    read = {
+        frame: {frame, *((dataset, base) for dataset, base, _ in found)}
+        for frame, found in inputs.items()
+    }
     analyses = {pair for pairs in read.values() for pair in pairs if pair[1].startswith("ocv_")}
     unnamed = frames_without_inputs(tx, analyses)
     return computed, {frame for frame, pairs in read.items() if pairs & unnamed} - computed
@@ -121,37 +130,58 @@ def recipe_roots_of(
     a frame stored without a recipe has too. The record names an input by its version alone, so an
     input gives a pair for each dataset recorded at that version, or one with an empty dataset for
     none. A sum or cut of a version, in either, gives that version in its own place: a render makes
-    it again, so revoking it alone withdraws no analysis (conformance C121a).
+    it again, so revoking it alone withdraws no analysis (conformance C121a). A root named by a
+    posted id finds the sum recorded under a served id bound to it (`datasets.spec_alias`).
     `frames_without_inputs` says which frames neither covers. One statement reads them all."""
-    roots: dict[tuple[str, str], set[tuple[str, str]]] = {frame: set() for frame in frames}
+    return {
+        frame: {(dataset, base) for dataset, base, _ in read}
+        for frame, read in _read_inputs(tx, frames).items()
+    }
+
+
+def _read_inputs(
+    tx: Transaction, frames: Set[tuple[str, str]]
+) -> dict[tuple[str, str], set[tuple[str, str, str]]]:
+    """The roots of `recipe_roots_of`, each its dataset, its version, and the version the recipe
+    or the record names, which is another one when it names a sum or cut."""
+    roots: dict[tuple[str, str], set[tuple[str, str, str]]] = {frame: set() for frame in frames}
     if not frames:
         return roots
     datasets, versions = zip(*sorted(frames), strict=True)
     rows = tx.fetch_all(
         """
-        WITH RECURSIVE root(frame_dataset, frame_version, dataset, version) AS (
-            SELECT dataset, version, dataset, version
+        WITH RECURSIVE root(frame_dataset, frame_version, dataset, version, named) AS (
+            SELECT dataset, version, dataset, version, version
             FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version)
             UNION
-            SELECT frame_dataset, frame_version, read.dataset, read.version
+            SELECT frame_dataset, frame_version, read.dataset, read.version, read.named
             FROM root CROSS JOIN LATERAL (
-                SELECT named -> 'dataset' ->> 'spec_id',
-                    coalesce(held.base_content_version, named -> 'dataset' ->> 'content_version')
+                SELECT source.dataset, coalesce(held.base_content_version, source.version),
+                    source.version
                 FROM datasets.frame_recipe r
-                CROSS JOIN LATERAL jsonb_path_query(r.recipe, '$.roots[*]') AS named
-                LEFT JOIN datasets.version_record held
-                    ON held.subject_id = named -> 'dataset' ->> 'spec_id'
-                    AND held.content_version = named -> 'dataset' ->> 'content_version'
+                CROSS JOIN LATERAL jsonb_path_query(r.recipe, '$.roots[*]') AS item
+                CROSS JOIN LATERAL (
+                    SELECT item -> 'dataset' ->> 'spec_id', item -> 'dataset' ->> 'content_version'
+                ) AS source(dataset, version)
+                LEFT JOIN LATERAL (
+                    SELECT v.base_content_version FROM (
+                        SELECT source.dataset
+                        UNION SELECT a.served_spec_id FROM datasets.spec_alias a
+                        WHERE a.posted_spec_id = source.dataset
+                    ) AS subject(id)
+                    JOIN datasets.version_record v
+                        ON v.subject_id = subject.id AND v.content_version = source.version
+                ) AS held ON true
                 WHERE r.subject_id = root.dataset AND r.content_version = root.version
                 UNION ALL
                 SELECT coalesce(held.subject_id, ''),
-                    coalesce(held.base_content_version, input.version)
+                    coalesce(held.base_content_version, input.version), input.version
                 FROM datasets.version_record v
                 CROSS JOIN LATERAL
                     jsonb_array_elements_text(v.input_content_versions) AS input(version)
                 LEFT JOIN datasets.version_record held ON held.content_version = input.version
                 WHERE v.subject_id = root.dataset AND v.content_version = root.version
-            ) AS read(dataset, version)
+            ) AS read(dataset, version, named)
         )
         SELECT * FROM root WHERE dataset IS NOT NULL AND version IS NOT NULL
         """,
@@ -161,7 +191,7 @@ def recipe_roots_of(
         frame = (cast(str, row["frame_dataset"]), cast(str, row["frame_version"]))
         root = (cast(str, row["dataset"]), cast(str, row["version"]))
         if root != frame:
-            roots[frame].add(root)
+            roots[frame].add((*root, cast(str, row["named"])))
     return roots
 
 

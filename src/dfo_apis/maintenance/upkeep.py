@@ -40,12 +40,15 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     live_slot_pass_enabled,
     slot_digest,
 )
-from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
+    NotBlocked,
     Reconciled,
+    Takedown,
     TakedownLockTimeout,
     TakedownRefused,
+    lift_block,
     planned_closure,
     reconcile_withdrawn,
     take_down,
@@ -134,6 +137,7 @@ from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
 from dfo_apis.stores.database import (
     component_live,
+    dataset_blocks,
     ops_proofs,
     pinned_map,
     same_data,
@@ -141,6 +145,7 @@ from dfo_apis.stores.database import (
     withdrawals,
 )
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
+from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
@@ -170,6 +175,7 @@ from dfo_data_tools.platform.telemetry.job_output import (
     failure_trace,
 )
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
+from dfo_data_tools.release.serving.service import get_release_service
 
 
 class MaintenanceSettings(BaseSettings):
@@ -754,7 +760,8 @@ def map_components_command(
 def stale_live_datasets(
     store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
 ) -> list[str]:
-    """Return stale live datasets oldest first, regardless of holder kind."""
+    """Return stale live datasets oldest first, regardless of holder kind. A dataset a block
+    refuses (`dataset_blocks.refusing_block`) is left out, since no build of it publishes."""
     stale: list[v2_versions.Dataset] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
@@ -762,7 +769,10 @@ def stale_live_datasets(
             head = v2_versions.get_head(tx, dataset_id)
             if head is None or head.dataset.latest_version is None:
                 continue
-            if dataset_stale_reason(tx, head, serving=None, now=now) is not None:
+            if (
+                dataset_stale_reason(tx, head, serving=None, now=now) is not None
+                and dataset_blocks.refusing_block(tx, dataset_id) is None
+            ):
                 stale.append(head.dataset)
     stale.sort(key=lambda d: (d.head_read_at is not None, d.head_read_at, d.dataset_id))
     return [dataset.dataset_id for dataset in stale]
@@ -1235,8 +1245,9 @@ def _planned_slots(store: DatasetStore, versions: Sequence[str]) -> dict[str, ob
 # What an operator does about slots that waited for a version this takedown withdraws.
 _WAITING_NEXT = (
     "an earlier takedown left these live share slots to move to a version this one withdraws: "
-    "let the dataset build again, which moves them, before you repeat the earlier takedown that "
-    "`recover` names, since that repeat can withdraw them for good"
+    "correct the source, lift the dataset's block with `admin lift-block`, and let the dataset "
+    "build again, which moves them, before you repeat the earlier takedown that `recover` names, "
+    "since that repeat can withdraw them for good"
 )
 
 
@@ -1484,6 +1495,19 @@ def _report_shares(
 
 
 _NO_UNDO = "no command reverses a takedown: a withdrawal is kept for good"
+
+_REASON_IS_PUBLIC = (
+    "`/api` quotes the reason to anyone who asks for a v1 id of a version withdrawn, so write "
+    "nothing in it that must stay internal"
+)
+
+_BLOCK_LIMITS = (
+    "a block stops new versions of the datasets named and of those derived from them. While the "
+    "graph still has the figures, a new question can reach them in another dataset, with another "
+    "period or set of places. Correct the graph first, and take down each version listed that "
+    "has them. A dataset with no stored version is not blocked, and neither is an old id that "
+    "neither the id map nor a stored alias binds to a blocked dataset"
+)
 
 # How many `datasets_takedown_other_version` lines one run writes. Versions still drawn on come
 # first, so a cut list leaves out the undrawn ones before any other.
@@ -1890,13 +1914,17 @@ def _named_by_shares(
     ]
 
 
-def _plan_takedown(*, version: str, replaced_by: str | None, accept_unnamed: int) -> int:
+def _plan_takedown(
+    *, version: str, replaced_by: str | None, accept_unnamed: int, source_corrected: bool
+) -> int:
     """Write what a takedown of `version` would withdraw, the shares it would reach and the
     other versions that may hold the same data, on one `datasets_takedown_planned` line, and
     write nothing to a store. It exits as the takedown would for those shares and versions."""
     store = LiveDatasetStore(connections=shared_pool())
     try:
         closure = planned_closure(store, version_id=version, replaced_by=replaced_by)
+        with store.transaction() as tx:
+            would_block = [] if source_corrected else dataset_blocks.would_block(tx, closure)
         reached = _reached_versions(store, version, closure)
         artifacts, withdrawn = None, overlaps.WithdrawnRows()
         try:
@@ -1941,6 +1969,9 @@ def _plan_takedown(*, version: str, replaced_by: str | None, accept_unnamed: int
         replaced_by=replaced_by,
         dry_run=True,
         versions=closure,
+        would_block=would_block,
+        block_limits=_BLOCK_LIMITS,
+        reason_is_public=_REASON_IS_PUBLIC,
         undo=_NO_UNDO,
         **slots,
         **waiting,
@@ -1951,6 +1982,82 @@ def _plan_takedown(*, version: str, replaced_by: str | None, accept_unnamed: int
     if not read:
         return 1
     return TAKEDOWN_AFTERMATH_NOT_RUN if shares.owed else 0
+
+
+def _block_fields(outcome: Takedown) -> dict[str, object]:
+    """`fields` for the takedown's own line: the datasets of the versions it reached that are
+    blocked now, under any of their ids, those open because a block was lifted or never needed,
+    and the versions whose dataset no row names, for which no block could be set."""
+    blocks, blocked = outcome.blocks, outcome.blocked_datasets
+    versions = {*outcome.withdrawn, *outcome.already}
+    return {
+        "blocked_datasets": sorted(blocked),
+        "open_datasets": sorted({block.dataset_id for block in blocks} - blocked),
+        "versions_without_dataset": sorted(versions - {block.version_id for block in blocks}),
+        "block_limits": _BLOCK_LIMITS,
+    }
+
+
+def lift_block_command(*, dataset: str, reason: str, by: str, apply: bool = False) -> int:
+    """Lift the block of `dataset` and those its takedowns put on datasets derived from it
+    (`takedown.lift_block`). Writes one `datasets_block_lifted` line, or without `apply`
+    `datasets_block_lift_planned` and nothing to the store: each block with its version, who set
+    it and when, and `next_build`, what the served release says of a build now
+    (`takedown.NextBuild`). `still_refused_by` names a block on a dataset it is derived from.
+    The line is a `WARNING` when a build would make the withdrawn version again or is still
+    refused. A release that cannot be read leaves `next_build` `not_known`, with the error in
+    `release_unread`. A dataset with no block writes one `datasets_maintenance_failed` line and
+    exits 1."""
+    fields: dict[str, object] = {}
+    serving: ServingRelease | None = None
+    try:
+        serving = ServingRelease.of(get_release_service().snapshot())
+    except Exception as exc:
+        fields["release_unread"] = failure_text(exc)
+    store = LiveDatasetStore(connections=shared_pool())
+    try:
+        lifted = lift_block(
+            store, dataset, lifted_by=by, reason=reason, serving=serving, apply=apply
+        )
+    except NotBlocked as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="lift-block",
+            dataset=dataset,
+            error=failure_text(exc),
+        )
+        return 1
+    finally:
+        close_shared_pool()
+
+    def described(block: DatasetBlock) -> dict[str, object]:
+        return {
+            "dataset": block.dataset_id,
+            "version": block.version_id,
+            "reason_code": block.reason_code,
+            "set_by": block.set_by,
+            "set_at": block.set_at.isoformat(),
+        }
+
+    refused = lifted.still_refused_by
+    emit(
+        "datasets_block_lifted" if apply else "datasets_block_lift_planned",
+        severity="WARNING"
+        if refused is not None or "same_withdrawn_version" in lifted.next_build.values()
+        else "INFO",
+        dataset=dataset,
+        dry_run=not apply,
+        blocks=[
+            described(block) | {"next_build": lifted.next_build[block.version_id]}
+            for block in lifted.blocks
+        ],
+        derived_blocks=[described(block) for block in lifted.derived],
+        still_refused_by=None if refused is None else described(refused),
+        withdrawals="kept: the versions taken down stay withdrawn for good",
+        **fields,
+    )
+    return 0
 
 
 def _takedown_impact(
@@ -2009,6 +2116,7 @@ def takedown_command(
     replaced_by: str | None,
     by: str,
     dry_run: bool = False,
+    source_corrected: bool = False,
     accept_unnamed: int = 0,
     withdraw_live_slots: bool = False,
 ) -> int:
@@ -2030,7 +2138,11 @@ def takedown_command(
     run also names the other versions that may hold the same data and what draws on them
     (`_report_other_versions`), withdraws none of them, and exits 1 when they could not be read.
     What it finds there does not change the exit code otherwise. Nor do the live slots that waited
-    to move to a version it withdraws, which it names (`_waiting_fields`). With
+    to move to a version it withdraws, which it names (`_waiting_fields`). The takedown blocks the
+    dataset of each version it withdraws, unless `source_corrected` says that the source no
+    longer has the figures, and the line names the datasets blocked and left open
+    (`_block_fields`). The line is at least a `WARNING` when a version names no dataset, since
+    nothing could be blocked for it. With
     `dry_run` it writes nothing at all (`_plan_takedown`). A run the takedown refuses, or one
     that waited past `takedown.TAKEDOWN_LOCK_TIMEOUT` for a lock, writes one
     `datasets_maintenance_failed` line, the latter naming the lock in `waited_on`, and exits
@@ -2043,7 +2155,10 @@ def takedown_command(
     `withdraw_live_slots` accepts it (`_refuses_live_slots`)."""
     if dry_run:
         return _plan_takedown(
-            version=version, replaced_by=replaced_by, accept_unnamed=accept_unnamed
+            version=version,
+            replaced_by=replaced_by,
+            accept_unnamed=accept_unnamed,
+            source_corrected=source_corrected,
         )
     try:
         settings = MaintenanceSettings()
@@ -2065,7 +2180,11 @@ def takedown_command(
     aftermath_failed = False
     withdrawn = overlaps.WithdrawnRows()
     try:
-        accepted = {"replaced_by": replaced_by, "accept_unnamed": accept_unnamed}
+        accepted = {
+            "source_corrected": source_corrected,
+            "replaced_by": replaced_by,
+            "accept_unnamed": accept_unnamed,
+        }
         if (
             components_on
             and not withdraw_live_slots
@@ -2086,6 +2205,7 @@ def takedown_command(
             reason=reason,
             withdrawn_by=by,
             replaced_by=replaced_by,
+            source_corrected=source_corrected,
             before_files=read_rows,
         )
         reached = _reached_versions(store, version, [*outcome.withdrawn, *outcome.already])
@@ -2149,6 +2269,7 @@ def takedown_command(
         close_shared_pool()
     unread = not shares.read or not others.read or cards.left is None
     failed = bool(outcome.failed) or aftermath_failed or unread
+    blocks = _block_fields(outcome)
     emit(
         "datasets_version_taken_down",
         severity="ERROR"
@@ -2158,6 +2279,7 @@ def takedown_command(
         or shares.owed
         or others.check
         or cards.left
+        or blocks["versions_without_dataset"]
         or waiting["live_slots_waiting"] != []
         else "INFO",
         version=outcome.version_id,
@@ -2172,6 +2294,7 @@ def takedown_command(
         failed_writes=outcome.failed,
         soft_deleted_pinned=outcome.soft_deleted,
         undo=_NO_UNDO,
+        **blocks,
         **waiting,
         **cards.fields,
         **shares.fields,
@@ -2243,6 +2366,7 @@ def takedown_command(
                 version,
                 reason=reason,
                 by=by,
+                source_corrected=source_corrected,
                 replaced_by=replaced_by,
                 accept_unnamed=accept_unnamed,
                 withdraw_live_slots=withdraw_live_slots,
