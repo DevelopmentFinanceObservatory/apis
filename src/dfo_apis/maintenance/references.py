@@ -828,7 +828,7 @@ _GCS_SCHEME = "gs://"
 FRAME_REFERENCES_MEDIA_TYPE = "application/x-ndjson"
 
 
-def _references_out(value: str) -> Path | GcsObject:
+def references_out(value: str) -> Path | GcsObject:
     """The `--out` of `list-frame-references`: a `gs://bucket/object` URI naming both parts,
     else a local path.
 
@@ -869,7 +869,7 @@ def artifact_objects() -> ObjectHeld:
 def list_frame_references(accept: Sequence[str], out: str | None) -> int:
     """Run `run_list_frame_references` over both runtime databases into a scratch file, then
     copy the file to stdout, to a new local file `out` names, or to the new `gs://` object it
-    names (`_upload_references`). A local `out` naming an existing file fails before the run
+    names (`upload_references`). A local `out` naming an existing file fails before the run
     reads anything. Every target is written once the run has read every reference, so a failed
     read writes nothing, a failed copy deletes the local file it began, and the copy streams, so
     memory does not grow with the list. Any failure, a malformed `--accept` (`accepted_references`), an `out` naming
@@ -954,7 +954,7 @@ def _listed(
     try:
         exceptions = accepted()
         object_checks = FrameReferenceSettings().frame_reference_object_checks
-        target = None if out is None else _references_out(out)
+        target = None if out is None else references_out(out)
         if isinstance(target, Path) and target.exists():
             raise FileExistsError(f"{target} exists; name a new file")
         with ExitStack() as stack:
@@ -987,7 +987,7 @@ def _listed(
                         target.unlink()
                         raise
             else:
-                _upload_references(target, scratch)
+                upload_references(target, scratch)
     except Exception as exc:
         emit(
             "datasets_maintenance_failed",
@@ -1016,7 +1016,7 @@ _UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
 list in memory, not the whole list."""
 
 
-def _upload_references(target: GcsObject, source: Path) -> None:
+def upload_references(target: GcsObject, source: Path) -> None:
     """Create the object `target` with the bytes of the file `source`, streamed a chunk at a
     time, only when no object has its name (`if_generation_match=0`). When one does, the
     write stands only if that object's CRC32C is the file's: the client retries an upload whose

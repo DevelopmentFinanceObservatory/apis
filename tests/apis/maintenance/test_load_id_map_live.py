@@ -74,6 +74,7 @@ _SOURCE = "spec_" + "a" * 32
 _HELD = "spec_" + "b" * 32
 _AMBIGUOUS = "spec_" + "c" * 32
 _UNPUBLISHABLE = "spec_" + "9" * 32
+_NEVER_BARE = "spec_" + "8" * 32
 _NEW = "spec_" + "d" * 32
 _OTHER_NEW = "spec_" + "e" * 32
 _RELEASE = "f" * 64
@@ -144,6 +145,7 @@ def _rehearsal(
         {"key": "first", "spec_id": _AMBIGUOUS, "definition": None},
         {"key": "second", "spec_id": _AMBIGUOUS, "definition": None},
         {"key": "pending", "spec_id": _UNPUBLISHABLE, "definition": None},
+        {"key": "unknown", "spec_id": _NEVER_BARE, "definition": None, "options_unknown": True},
     ]
     outcomes = {
         "mapped": {"status": "publishable", "support": "bytes_equal", "candidate": target},
@@ -153,6 +155,7 @@ def _rehearsal(
         "first": {"status": "publishable", "support": "single", "candidate": _NEW},
         "second": {"status": "publishable", "support": "single", "candidate": _OTHER_NEW},
         "pending": {"status": "pending", "support": "single", "candidate": _NEW},
+        "unknown": {"status": "options_unknown"},
     }
     taxonomy = json.loads((_CONTRACT / "taxonomy.fixture.json").read_text())
     report = tmp_path / "report.json"
@@ -194,6 +197,7 @@ def test_a_rehearsal_reduces_to_its_publishable_bare_ids(tmp_path: Path):
         {_AMBIGUOUS},
         {_UNPUBLISHABLE},
     )
+    assert reduction.no_bare_reference == {_NEVER_BARE}
     assert rehearsal.aliases == {}
 
 
@@ -282,6 +286,31 @@ def test_the_command_refuses_a_rehearsal_before_opening_the_database(
     )
     (line,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert line["refusal"] == refusal
+
+
+def test_the_command_lists_the_ids_no_reference_names_bare(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    capsys: pytest.CaptureFixture[str],
+):
+    report, snapshot = _rehearsal(tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    _bucket(monkeypatch, tmp_path)
+    monkeypatch.setattr(upkeep, "serving_digest", lambda rehearsal: "digest")
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    counts = upkeep.IdMapLoad(*[0] * len(upkeep.IdMapLoad._fields))
+    monkeypatch.setattr(upkeep, "load_id_map", lambda store, rehearsal: counts)
+
+    pins = [*_pinned("report", report), *_pinned("snapshot", snapshot)]
+    assert main(["admin", "load-id-map", "--bucket", "inputs", *pins]) == 0
+    listed, loaded = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (listed["event"], listed["old_ids"]) == (
+        "datasets_id_map_no_bare_reference",
+        [_NEVER_BARE],
+    )
+    assert loaded["event"] == "datasets_id_map_loaded"
 
 
 @pytest.mark.parametrize(
@@ -380,6 +409,7 @@ def test_a_load_stores_each_target_so_the_redirect_answers_200_and_reruns_write_
         unproven=0,
         skipped_ambiguous=1,
         skipped_held=1,
+        no_bare_reference=1,
     )
     assert second == first._replace(
         loaded=0,

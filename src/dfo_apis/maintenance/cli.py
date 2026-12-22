@@ -96,7 +96,9 @@ dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded`
 `IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, a report naming
 another snapshot by SHA-256 (`snapshot_sha256`), two that name different releases, identity
 version 2 off, a snapshot whose cutover taxonomy or aliases differ from those the image
-serves (refusal `rehearsal_taxonomy_differs`), or any refused mapping. The load writes no `ops_` mapping. `admin prove-ops
+serves (refusal `rehearsal_taxonomy_differs`), or any refused mapping. It lists the old ids that
+get no mapping because every reference to them has a rendering option or unknown options on
+`datasets_id_map_no_bare_reference` lines, up to 1,000 a line. The load writes no `ops_` mapping. `admin prove-ops
 --map` writes it in the run that proved it. An `ops_` id counts as `already_present` when the
 map has that redirect, `conflicting` when it has another, and `unproven` when it has none.
 A mapping replaces any set-aside record of its old id. Every old id with a `held` reference is
@@ -105,6 +107,24 @@ the image serves (`IdentityRules.import_digest`). It replaces a record made unde
 taxonomy. An old id the map has is refused there as conflicting. Route 5's import form
 answers a `datasets.held_id` record's reason whatever its digest. This load alone writes or replaces
 `datasets.held_id` records.
+
+`admin collect-identity-references --ai-bucket BUCKET --out PATH` runs by hand, before the
+rehearsal `admin load-id-map` loads. It writes the apis part of the rehearsal's snapshot
+(`dfo_apis.maintenance.identity_snapshot`), whose format `dfo_apis.maintenance.identity_parts`
+defines, to a new local file or a new `gs://bucket/object`. The part lists each version 1 dataset
+id and each `ops_` id the Datasets and Presentation databases and the mint and anchor records of
+`ai`'s frame bucket `BUCKET` hold, under a random key, with no owner, title, token or text. It
+reads each database in one read-only repeatable-read transaction and writes to neither. It accounts
+for every column of both databases and searches each for ids, but for those of the two migration
+tables when its role has no grant on them, and those whose type cannot hold an id. It writes
+one `datasets_identity_references_collected` line with the count of each source, a `WARNING` when
+a column's text holds an id the part does not list. An id that only a cached answer holds is
+counted under `cached_unextracted`, with no `WARNING`. It exits 1, leaving nothing at `PATH`,
+when the rows read of a source differ from its count, a bucket object is no record, a
+table is outside the `datasets` and `presentation` schemas, a column is not declared in
+`dfo_apis.maintenance.identity_snapshot` or its role has no grant on it, or a read or the write fails.
+A failure during the reads prints no database message, which can quote a stored value. It reads the runtime database settings of both
+stores, and its identity needs object read and list on `BUCKET`.
 
 `admin prove-ops --bucket BUCKET --snapshot OBJECT --snapshot-sha256 HEX [--dry-run | --map]`
 runs by hand, reading and refusing the snapshot as `admin load-id-map` does, after `admin load-id-map` and the
@@ -1047,6 +1067,7 @@ from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_party_kind_coverage,
     backfill_reporters_combined,
 )
+from dfo_apis.maintenance.identity_snapshot import collect_identity_references_command
 from dfo_apis.maintenance.pin_migration import migrate_pins_command
 from dfo_apis.maintenance.prove_ops import prove_ops_command
 from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES
@@ -1207,6 +1228,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _pinned_inputs(load_id_map, "report", "snapshot")
     load_id_map.set_defaults(run=load_id_map_command)
+    collect = admin_tasks.add_parser(
+        "collect-identity-references",
+        help="write the version 1 references both databases and ai's frame bucket store, as the "
+        "apis part of an identity rehearsal's snapshot; writes to no database",
+    )
+    collect.add_argument("--ai-bucket", required=True, metavar="BUCKET")
+    collect.add_argument(
+        "--out", required=True, metavar="PATH_OR_GS_URI", help="a new file or gs:// object"
+    )
+    collect.set_defaults(run=collect_identity_references_command)
     prove_ops = admin_tasks.add_parser(
         "prove-ops",
         help="prove that the legacy ops_ recipes a rehearsal snapshot references compute "
