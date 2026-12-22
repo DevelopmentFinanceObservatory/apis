@@ -17,6 +17,7 @@ from dfo_apis.search.models.doors.options_door import (
 )
 from dfo_apis.search.models.parts.warning_codes import (
     OPTION_COVERAGE_PROBE_FAILED,
+    OPTION_COVERAGE_TIMED_OUT,
     UN_SYSTEM_UNAVAILABLE,
 )
 from dfo_apis.search.models.spec.coverage import (
@@ -40,7 +41,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, GraphCapExceededError, GraphInfraError
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.binding.catalogue import (
@@ -1386,13 +1387,15 @@ class TestDirectionalOptionsRouteWiring:
 
 
 class _FailingFacetsGraphReader(FakeGraphReader):
+    lost: GraphReadError = GraphReadError("simulated transport error during the coverage probe")
+
     def observation_facets_batch(self, *, stat_var, entities, deadline: float | None = None):
-        raise GraphReadError("simulated transport error during the coverage probe")
+        raise self.lost
 
     def observation_facets_batch_many(
         self, *, stat_vars, entities, needs_dates: bool = False, deadline: float | None = None
     ):
-        raise GraphReadError("simulated transport error during the coverage probe")
+        raise self.lost
 
 
 class TestFacetBoundMembershipFetchFailsClosed:
@@ -1471,17 +1474,19 @@ class TestFacetBoundMembershipFetchFailsClosed:
 
 
 class TestCoverageProbeFailsOpen:
-    @pytest.mark.parametrize("failing", ["facets", "declarations"])
+    @pytest.mark.parametrize("failing", ["facets", "facets-late", "declarations"])
     def test_observation_about_probe_failure_fails_open_with_a_warning(self, monkeypatch, failing):
         """The facet read or the read of the members' declared defaults fails, and the
         options come back without coverage, which would otherwise count each place's rows
-        under a method its mint does not serve."""
+        under a method its mint does not serve. A read past its deadline is stated as one."""
         req = _place_request(entities={"observationAbout": ["country/GTM"]}, include_coverage=True)
         graph = _place_graph()
-        if failing == "facets":
+        if failing.startswith("facets"):
             materialise_graph = _FailingFacetsGraphReader(
                 arcs=_LIFE_EXPECTANCY_ARCS, subjects=_subjects_from_arcs(_LIFE_EXPECTANCY_ARCS)
             )
+            if failing == "facets-late":
+                materialise_graph.lost = GraphDeadlineExceededError("late")
         else:
             materialise_graph = _materialise_graph_for(graph, arcs=_LIFE_EXPECTANCY_ARCS)
 
@@ -1504,7 +1509,8 @@ class TestCoverageProbeFailsOpen:
         assert payload["options"]["items"], "the candidate place list must still be returned"
         assert all("coverage" not in item for item in payload["options"]["items"])
         codes = [w["code"] for w in payload["diagnostics"]["warnings"]]
-        assert OPTION_COVERAGE_PROBE_FAILED in codes
+        late = failing == "facets-late"
+        assert (OPTION_COVERAGE_TIMED_OUT if late else OPTION_COVERAGE_PROBE_FAILED) in codes
 
 
 # ---------------------------------------------------------------------------

@@ -50,10 +50,6 @@ from dfo_apis.search.families.values.walked_members import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.parts.warning_codes import (
-    OPTION_COVERAGE_PROBE_FAILED,
-    OPTION_COVERAGE_TIMED_OUT,
-)
 from dfo_apis.search.models.spec.options import (
     EntityOptions,
     FacetOptions,
@@ -171,6 +167,7 @@ from search.engine.region.observations.party_totals import (
 from search.engine.region.probe_results import (
     _OptionEvent,
     _OptionProbeResult,
+    lost_probe,
 )
 from search.engine.region.refs import provenance_labels
 from search.engine.region.un_system import un_unavailable_warning
@@ -1186,17 +1183,6 @@ _LOST_PROBE_ERRORS = (*READ_DEADLINE_ERRORS, GraphInfraError)
 they stand."""
 
 
-def _lost_probe(exc: Exception, probe: str, left: str) -> Warning:
-    """The warning on a `probe` lost to `exc`, under `OPTION_COVERAGE_TIMED_OUT` where it
-    crossed a deadline, else `OPTION_COVERAGE_PROBE_FAILED`. `left` ends its message."""
-    timed_out = isinstance(exc, READ_DEADLINE_ERRORS)
-    return Warning(
-        code=OPTION_COVERAGE_TIMED_OUT if timed_out else OPTION_COVERAGE_PROBE_FAILED,
-        severity="warn",
-        message=f"{probe} {'ran past its deadline' if timed_out else 'failed'}{left}",
-    )
-
-
 def _maybe_enrich_slot_options(
     shape_draft: ShapeDraft,
     bindings: list[SlotBindingDraft],
@@ -1222,7 +1208,7 @@ def _maybe_enrich_slot_options(
     the slot's current value (`_counted_from_probe`). A menu left empty is dropped.
     Disabled coverage, a missing `materialise_graph`, or nothing to probe returns inputs
     unchanged. A lost read (`_LOST_PROBE_ERRORS`) also returns the original options with its
-    warning (`_lost_probe`), distinguishing failure from an empty result.
+    warning (`probe_results.lost_probe`), distinguishing failure from an empty result.
     A member counts only the facets of the dataset elected once its option is bound to the
     family query `bindings`, the role keys of `entities` and `open_axes` state, else of the
     family they elect (`standard_option_coverage`). `facets_pinned`, whether the answer's identity binds
@@ -1255,7 +1241,7 @@ def _maybe_enrich_slot_options(
             shape_draft.shape_id,
             exc_info=True,
         )
-        return slot_options, _lost_probe(
+        return slot_options, lost_probe(
             exc,
             "option coverage probe",
             f" for shape {shape_draft.shape_id!r}; slot options returned without coverage.",
@@ -1290,7 +1276,7 @@ def _build_and_enrich_entity_options(
     Raw options retain known dcids with dcid labels for streamed probes. Coverage enables real
     labels in response options. Disabled coverage returns empty response lists, while role facts
     and counts are available on `ResolvedSpec`. A lost label read returns raw options with its
-    warning (`_lost_probe`). Empty facts return two empty lists and no warning.
+    warning (`probe_results.lost_probe`). Empty facts return two empty lists and no warning.
     The shared call signature includes `role_entities` and `entities`. Confirmed populations
     come from `role_axis_facts`, and their party kinds from the datasets of `sv_dcids`.
     """
@@ -1310,7 +1296,7 @@ def _build_and_enrich_entity_options(
         return (
             raw,
             raw,
-            _lost_probe(
+            lost_probe(
                 exc,
                 "entity options label probe",
                 f" for shape {shape_draft.shape_id!r}; entity options returned with dcid-only "
@@ -1380,7 +1366,7 @@ def _stream_slot_options_events(
                     exc_info=True,
                 )
                 enriched_entities = entity_options
-                entity_warn = _lost_probe(
+                entity_warn = lost_probe(
                     exc,
                     "entity options label probe",
                     f" for spec {spec_id!r}; entity options returned with dcid-only labels.",
@@ -1742,7 +1728,7 @@ def _maybe_build_facet_options(
             probe.probe_entities,
             exc_info=True,
         )
-        return [], _lost_probe(exc, "facet options build", "; facet_options was not populated.")
+        return [], lost_probe(exc, "facet options build", "; facet_options was not populated.")
 
 
 # Probe inputs follow _stream_slot_options_events' positional fields, then its

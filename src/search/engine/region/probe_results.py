@@ -1,6 +1,11 @@
 from __future__ import annotations
 
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import (
+    OPTION_COVERAGE_PROBE_FAILED,
+    OPTION_COVERAGE_TIMED_OUT,
+)
+from dfo_apis.search.runtime.errors import READ_DEADLINE_ERRORS
 from search.engine.events import (
     EntityOptionsEvent,
     FacetOptionsEvent,
@@ -19,3 +24,14 @@ _OptionProbeResult = tuple[tuple[_OptionEvent, ...], tuple[Warning, ...]]
 # SpecObservations. An omitted preview is recorded in its `omitted` field.
 # Its task relaunch rules differ from option coverage.
 _ObsProbeResult = tuple[tuple[ObservationsEvent, ...], tuple[Warning, ...]]
+
+
+def lost_probe(exc: Exception, probe: str, left: str) -> Warning:
+    """The warning on a `probe` lost to `exc`, under `OPTION_COVERAGE_TIMED_OUT` where it
+    crossed a deadline, else `OPTION_COVERAGE_PROBE_FAILED`. `left` ends its message."""
+    timed_out = isinstance(exc, READ_DEADLINE_ERRORS)
+    return Warning(
+        code=OPTION_COVERAGE_TIMED_OUT if timed_out else OPTION_COVERAGE_PROBE_FAILED,
+        severity="warn",
+        message=f"{probe} {'ran past its deadline' if timed_out else 'failed'}{left}",
+    )
