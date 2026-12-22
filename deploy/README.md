@@ -494,21 +494,38 @@ The run withdraws the version and every version derived from it in one transacti
 
 The rehearsal reads one snapshot of every version 1 reference the services store. `admin collect-identity-references --ai-bucket BUCKET --out PATH` writes the part that the Datasets and Presentation databases and `ai`'s frame bucket hold, and reads both databases without writing to either. It stops on a column that `src/dfo_apis/maintenance/identity_snapshot.py` neither reads nor excuses, and names it: declare the column there, then run again. It also stops on a table outside the `datasets` and `presentation` schemas, and on a declared column its role has no grant on, except those of the two migration tables. `ai` and the website each write a part of their own database. `src/dfo_apis/maintenance/identity_parts.py` defines the part format and lists the sources each service counts.
 
-Read the release label first, from the apis revision the collector runs. The other two collectors take it as `--release`, and the assembler refuses a part that names another:
+Use one apis commit for the release label, the apis collector, the assembler and the rehearsal: the commit of the image that will run `admin load-id-map`, which refuses a rehearsal made under another cutover taxonomy. That is the image `JOB_DATASETS_MAINTENANCE` holds, and its config names the commit as `DFO_BUILD_COMMIT`. In an apis checkout, with the environment's values for the variables:
 
 ```sh
+IMAGE=$(gcloud run jobs describe "$JOB_DATASETS_MAINTENANCE" --region="$REGION" \
+  --project="$PROJECT_ID" --format='value(template.template.containers[0].image)')
+COMMIT=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' |
+  jq -r '(if has("config") then . else ."linux/amd64" end).config.Env[]
+    | select(startswith("DFO_BUILD_COMMIT=")) | sub("^DFO_BUILD_COMMIT="; "")')
+git checkout --detach "$COMMIT"
 RELEASE=$(gzip -dc src/dfo_apis/stores/specs/taxonomy/cutover.json.gz | jq -r .release)
 ```
 
-Then write the three parts, each in its own service's image and environment. `OUT` is a new local file or a new `gs://` object:
+The commit must have `src/dfo_apis/maintenance/identity_snapshot.py`. When the environment serves an older image, point the job at the new one for the run and back afterwards, as [Frame1 conversion before the decode cap](#frame1-conversion-before-the-decode-cap) does, and read `IMAGE` while it is on the new one. The other two collectors take the label as `--release`, and the assembler refuses a part that names another.
+
+Each part goes to a new `gs://` object that its job's account can create, or to a new local file. A local file in a Cloud Run job is lost when the job ends. dfo-infra's v2 branch defines these jobs and grants:
+
+- apis: `JOB_DATASETS_MAINTENANCE` runs as the apis runtime account, which can create objects in the working bucket, `DATASETS_ARTIFACT_BUCKET_WORKING`. That bucket's 30-day lifecycle rule removes the part. The collector also reads `ai`'s frame bucket, `$PROJECT_ID-ai-materialisation-store`, which needs `datasets_backfill_reads_ai_frames` set to `true` in the environment's apis stack ([Cited frames](#cited-frames)). It is `false` by default and no environment sets it.
+- `ai`: no job of its own is defined. The `$SERVICE_AI-cited-frames-export` job runs `python` as `ai`'s runtime account with `ai`'s database settings, and that account can create objects in the frame bucket. Its arguments can name this module, once the job is on an image that has it. [Cited frames](#cited-frames) shows how to point the job at an image.
+- website: the Library share check job runs as the website's runtime account, which no stack lets create an object in any bucket. Grant it `roles/storage.objectCreator` on a bucket of your choice, `WEBSITE_BUCKET` below, before the run. The v2 environment has no Library share check job, so the website's collector has no job to run in there.
 
 ```sh
-datasets-maintenance admin collect-identity-references --ai-bucket "$AI_BUCKET" --out "$OUT"
-python -m harness.identity_references_export --release "$RELEASE" --out "$OUT"
-node dist/collect-identity-references.cjs --release "$RELEASE" --out "$OUT"
+AI_BUCKET="$PROJECT_ID-ai-materialisation-store"
+RUN="identity-$(date -u +%Y%m%dT%H%M%SZ)"
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" --wait \
+  --args=admin,collect-identity-references,--ai-bucket=$AI_BUCKET,--out=gs://$DATASETS_ARTIFACT_BUCKET_WORKING/maintenance-inputs/$RUN/apis.jsonl
+gcloud run jobs execute "$SERVICE_AI-cited-frames-export" --region="$REGION" --project="$PROJECT_ID" --wait \
+  --args=-m,harness.identity_references_export,--release,$RELEASE,--out,gs://$AI_BUCKET/exports/$RUN/ai.jsonl
+gcloud run jobs execute "$LIBRARY_SHARE_CHECK_JOB_WEBSITE" --region="$REGION" --project="$PROJECT_ID" --wait \
+  --args=dist/collect-identity-references.cjs,--release,$RELEASE,--out,gs://$WEBSITE_BUCKET/$RUN/website.jsonl
 ```
 
-The second runs in dfo-ai, whose `deploy/README.md` describes it under "Identity reference export". The third runs in dfo-website, whose `docs/development.md` describes it under "Identity reference collector". Download the parts to a private workspace, join them offline, and rehearse the result:
+dfo-ai's `deploy/README.md` describes its command under "Identity reference export", and dfo-website's `docs/development.md` describes its own under "Identity reference collector". Download the parts to a private workspace, join them offline, and rehearse the result:
 
 ```sh
 uv run python -m scripts.identity_assemble apis.jsonl ai.jsonl website.jsonl --out snapshot.json
