@@ -67,6 +67,22 @@ def test_import_digest_is_the_same_in_every_process():
     assert len(digests.pop()) == 64
 
 
+def test_a_cold_load_of_the_packaged_rules_stays_within_its_cpu_allowance():
+    """The session loads the rules before any test, so only a fresh process shows what a new
+    instance spends on them. CPU time leaves out the wait for a busy runner."""
+    script = (
+        "import time\n"
+        "from dfo_apis.stores.specs import runtime\n"
+        "started = time.process_time()\n"
+        "runtime.runtime_rules()\n"
+        "print(time.process_time() - started)\n"
+    )
+    seconds = subprocess.run(
+        [sys.executable, "-c", script], check=True, capture_output=True, text=True
+    ).stdout
+    assert float(seconds) < 10
+
+
 def test_packaged_taxonomy_names_its_release_and_covers_served_five_tuples():
     runtime.runtime_rules.cache_clear()
     rules = runtime.runtime_rules()

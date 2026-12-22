@@ -1,5 +1,6 @@
-"""Every live test file runs in some workflow step that gives it a database, and every
-path-filtered workflow starts on a change to the live files it runs.
+"""Every live test file runs in some workflow step that gives it a database, every such step
+is in a workflow that ci.yml calls and nothing else starts, and no path filter holds ci.yml
+back.
 
 A test without its DSN skips, so `pytest tests` in ci.yml passes a live file without running
 it. A skip reaches a test through a mark or a fixture, so a file is live when:
@@ -18,9 +19,7 @@ fixture reaches its tests, so without a database they fail or pass, and never sk
 
 A step covers a file when its `run` passes pytest the file or a directory holding it, no
 `--ignore` drops it, neither the step nor its job is `if: false`, and the step's or its
-job's `env` sets every DSN the file and the `tests` modules it imports read. A workflow with
-a `paths` filter must match each live file one of its steps runs, so a change to that file
-alone starts the run.
+job's `env` sets every DSN the file and the `tests` modules it imports read.
 
 The check parses about 1,400 test modules, which takes about 5 s, once per run. It does
 not collect the tests: collecting the whole tree is slower, and a fixture's skip only shows
@@ -317,35 +316,11 @@ def _covers(step: _Step, file: str) -> bool:
     return _under(step.paths, file) and not _under(step.ignored, file)
 
 
-def _glob(pattern: str) -> re.Pattern[str]:
-    """A GitHub Actions `paths` pattern as a regular expression."""
-    wildcards = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
-    parts = re.split(r"(\*\*/?|\*|\?)", pattern)
-    return re.compile("".join(wildcards.get(part, re.escape(part)) for part in parts))
-
-
-def _filters(root: Path, workflow: str) -> dict[str, list[str]]:
-    """Each event's `paths` list in a workflow, for the events that filter by path."""
-    document = yaml.safe_load((root / ".github" / "workflows" / workflow).read_text())
+def _events(workflow: str) -> dict[str, dict | None]:
+    """A workflow's triggers, each with its settings."""
+    document = yaml.safe_load((_ROOT / ".github" / "workflows" / workflow).read_text())
     # YAML 1.1 reads a bare `on` key as true.
-    events = document.get("on", document.get(True))
-    if not isinstance(events, dict):
-        return {}
-    return {
-        event: config["paths"]
-        for event, config in events.items()
-        if isinstance(config, dict) and "paths" in config
-    }
-
-
-def _matches(patterns: list[str], file: str) -> bool:
-    """Whether a `paths` list starts a run on a change to `file`: the last pattern that
-    matches decides, and a `!` pattern excludes."""
-    matched = False
-    for pattern in patterns:
-        if _glob(pattern.removeprefix("!")).fullmatch(file):
-            matched = not pattern.startswith("!")
-    return matched
+    return document[True]
 
 
 def _uncovered(root: Path) -> list[str]:
@@ -357,24 +332,31 @@ def _uncovered(root: Path) -> list[str]:
     )
 
 
-def _unfiltered(root: Path) -> list[str]:
-    files = _live_test_files(root)
-    return sorted(
-        f"{step.workflow} {event} paths miss {file}"
-        for step in _covering_steps(root)
-        for event, patterns in _filters(root, step.workflow).items()
-        for file in files
-        if _covers(step, file) and not _matches(patterns, file)
-    )
-
-
 def test_every_live_test_file_runs_in_a_step_that_sets_its_dsns():
     assert _live_test_files(), "no live test file found"
     assert _uncovered(_ROOT) == []
 
 
-def test_each_path_filtered_workflow_starts_on_the_live_files_it_runs():
-    assert _unfiltered(_ROOT) == []
+def test_ci_alone_starts_every_workflow_that_runs_live_tests():
+    """A workflow ci.yml does not call can fail and block nothing. One with a trigger of its
+    own as well runs twice."""
+    files = _live_test_files(_ROOT)
+    running = {
+        step.workflow
+        for step in _covering_steps(_ROOT)
+        if any(dsns <= step.env and _covers(step, file) for file, dsns in files.items())
+    }
+    jobs = yaml.safe_load((_ROOT / ".github" / "workflows" / "ci.yml").read_text())["jobs"]
+    called = {Path(job["uses"]).name for job in jobs.values() if "uses" in job}
+    assert running and running <= called
+    assert [name for name in running if list(_events(name)) != ["workflow_call"]] == []
+
+
+def test_no_path_filter_holds_ci_back():
+    """A change outside the filter would merge with no live test run."""
+    events = _events("ci.yml")
+    assert {"push", "pull_request"} <= set(events)
+    assert not [event for event, settings in events.items() if "paths" in str(settings)]
 
 
 _LIVE = (
@@ -386,8 +368,8 @@ _CONFTEST = (
 )
 
 
-def _workflow(root: Path, step: dict, paths: list[str]) -> None:
-    workflow = {"on": {"push": {"paths": paths}}, "jobs": {"live": {"steps": [step]}}}
+def _workflow(root: Path, step: dict) -> None:
+    workflow = {"on": "push", "jobs": {"live": {"steps": [step]}}}
     (root / ".github" / "workflows").mkdir(parents=True)
     (root / ".github" / "workflows" / "live.yml").write_text(yaml.safe_dump(workflow))
 
@@ -449,25 +431,5 @@ def test_the_check_finds_a_live_file_each_way_it_escapes(
     for name, text in files.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(text)
-    _workflow(tmp_path, {"name": "live", "env": {"A_LIVE_DSN": "x"}} | step, ["tests/**"])
+    _workflow(tmp_path, {"name": "live", "env": {"A_LIVE_DSN": "x"}} | step)
     assert _uncovered(tmp_path) == uncovered
-
-
-@pytest.mark.parametrize(
-    ("patterns", "missed"),
-    [
-        (["tests/**"], []),
-        (["tests/x/test_a.py"], []),
-        (["tests/x/*.py"], []),
-        (["src/**"], ["live.yml push paths miss tests/x/test_a.py"]),
-        (["tests/**", "!tests/x/**"], ["live.yml push paths miss tests/x/test_a.py"]),
-    ],
-    ids=["globstar", "exact", "star", "other-tree", "negated"],
-)
-def test_a_paths_filter_must_match_each_live_file_its_steps_run(
-    tmp_path: Path, patterns: list[str], missed: list[str]
-):
-    (tmp_path / "tests" / "x").mkdir(parents=True)
-    (tmp_path / "tests" / "x" / "test_a.py").write_text(_LIVE)
-    _workflow(tmp_path, {"env": {"A_LIVE_DSN": "x"}, "run": "pytest tests/x"}, patterns)
-    assert _unfiltered(tmp_path) == missed
