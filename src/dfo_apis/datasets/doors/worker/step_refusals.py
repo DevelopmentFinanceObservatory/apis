@@ -197,6 +197,7 @@ def levels_mixed_detail(refusal: Refusal, *, verb: str | None, lines: Mapping[st
         return (
             f"{found} Add a filter step on {word} that keeps {fix['total']} alone or the others "
             f"alone. An input that lists {word} in open_roles can set party_totals to left_out."
+            + (f" Or keep {word} in the step's by." if "counted_beside" in fix else "")
         )
     first = f"{opening}, then " if unnamed else ""
     if is_party and (members := fix.get("example_members")):
@@ -227,6 +228,11 @@ def _inputs(names: Sequence[str]) -> str:
 
 
 def _unsettled_total(fix: Mapping[str, Any], *, word: str) -> str:
+    if other := fix.get("counted_beside"):
+        return (
+            f"{fix['total']} is a group total beside {other}, and a mean, max or min would count "
+            f"it as one {word}."
+        )
     total, value, period = fix["total"], fix["total_value"], fix["period"]
     others, count = _listed(fix["example_members"]), fix["member_count"]
     beside = f"the {count} {word}s beside it" if count > 3 else others

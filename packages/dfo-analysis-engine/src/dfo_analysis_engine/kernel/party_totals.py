@@ -18,10 +18,19 @@ total, their classes differ, the one is not a declared member of the other, or t
 members of two totals differ throughout.
 
 A role a verb keys by adds nothing across its parties. It leaves out the totals a sum would
-leave out or refuse, so each member keeps its row.
+leave out or refuse, so each member keeps its row. The verb still adds a total's own rows, such as
+DAC countries to Nigeria and to Kenya, so a total stays on all the rows added into one figure or
+on none: it stays where a sum would keep it on any of them.
+
+A mean, a maximum and a minimum count each party once, so a total beside any other party would
+count as one of them. `refuse_totals_counted_as_parties` refuses it after the rule above, which
+leaves such a verb's unsettled totals in place for it.
 
 A sum over two party roles at once can also add a total on the one to a total on the other: all
 donors to Kenya, and Germany to Africa. `refuse_crossed_totals` refuses two such rows.
+
+A row with no measurement method or source is read beside those that state the frame's one
+method or source (`_cells_with_totals`), as `kernel.common.resolve_facets` adds them.
 """
 
 from __future__ import annotations
@@ -29,15 +38,19 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import cache
+from itertools import pairwise
 from math import fsum
-from typing import cast, get_args
+from typing import Literal, cast, get_args
 
 import pyarrow as pa
 from dfo_frame_grammar import array_kernel
 from dfo_frame_grammar.grammar import (
+    FACET_IDENTITY_COLUMNS,
     REPORTING_ORGANISATION_COLUMN,
+    STAT_VAR_COLUMN,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
+    UNIT_COLUMN,
     VALUE_COLUMN,
 )
 
@@ -55,6 +68,9 @@ from dfo_analysis_engine.vocabulary.place_type import (
 type PartyMembers = Callable[[str], frozenset[str] | None]
 """The parties and unallocated residuals inside the total named, as role cells name them, or
 `None` where none are declared."""
+
+type Unsettled = Literal["refuse", "leave_out", "keep"]
+"""What becomes of a total that parties of its cell may lie inside and do not add up to."""
 
 # How far the parties of a cell may be from a total they stand for, relative to the larger of
 # the total and the sum of their sizes. Published totals equal the sum of their published
@@ -96,6 +112,19 @@ class PartyTotalsUnsettledError(Exception):
         super().__init__(
             f"the total {total!r} of {role!r} is summed beside {self.overlapping[:3]!r} in "
             f"{period}, which may lie inside it"
+        )
+
+
+class TotalCountedAsPartyError(Exception):
+    """A mean, maximum or minimum over `role` would count the group total `total` as one party
+    beside `other`. Maps to the `place_levels_mixed` refusal."""
+
+    def __init__(self, *, role: str, total: str, other: str) -> None:
+        self.role = role
+        self.total = total
+        self.other = other
+        super().__init__(
+            f"the total {total!r} of {role!r} would count as one party beside {other!r}"
         )
 
 
@@ -144,9 +173,11 @@ def _adds_up(parties: Iterable[_Party], total: _Party) -> bool:
     return bool(values) and abs(fsum(values) - total.value) <= _SAME_TOTAL * size
 
 
-def _left_out_of(cell: Sequence[_Party], *, role: str, period: str, keyed: bool) -> set[str]:
-    """The totals of `cell` a sum leaves out, as the module docstring describes. `keyed` leaves
-    out a total it would refuse."""
+def _left_out_of(
+    cell: Sequence[_Party], *, role: str, period: str, unsettled: Unsettled
+) -> set[str]:
+    """The totals of `cell` a sum leaves out, as the module docstring describes, with `unsettled`
+    for a total it would refuse."""
     kept = [party for party in cell if not party.is_total]
     totals = [party for party in cell if party.is_total]
     left_out: set[str] = set()
@@ -172,8 +203,11 @@ def _left_out_of(cell: Sequence[_Party], *, role: str, period: str, keyed: bool)
             kept.append(total)
             continue
         held = all(total.surely_holds(party) for party in overlapping)
-        if keyed or (held and _adds_up(overlapping, total)):
+        if unsettled == "leave_out" or (held and _adds_up(overlapping, total)):
             left_out.add(total.ref)
+            continue
+        if unsettled == "keep":
+            kept.append(total)
             continue
         raise PartyTotalsUnsettledError(
             role=role,
@@ -187,14 +221,24 @@ def _left_out_of(cell: Sequence[_Party], *, role: str, period: str, keyed: bool)
     return left_out
 
 
-def totals_left_out(table: pa.Table, *, role: str, members: PartyMembers, keyed: bool) -> pa.Array:
-    """Which rows of `table` are totals of `role` that a sum over it leaves out. `table` has
-    `role`'s kind column.
+def totals_left_out(
+    table: pa.Table,
+    *,
+    role: str,
+    members: PartyMembers,
+    unsettled: Unsettled = "refuse",
+    keyed_by: Sequence[str] | None = None,
+) -> pa.Array:
+    """Which rows of `table` are totals of `role` that a verb over it leaves out: a sum, or with
+    `keyed_by` a verb that groups its rows by those columns, `role` among them, and leaves out
+    the totals a sum would refuse. `table` has `role`'s kind column.
 
     Raises:
         PartyTotalsUnsettledError: The parties of a cell do not settle one of its totals.
     """
     members = cache(members)
+    if keyed_by is not None:
+        unsettled = "leave_out"
     dropped = [False] * table.num_rows
     for rows in _cells_with_totals(table, (role,)):
         frame = table.take(rows)
@@ -209,11 +253,52 @@ def totals_left_out(table: pa.Table, *, role: str, members: PartyMembers, keyed:
             [_together(same) for same in merged.values()],
             role=role,
             period=_period(frame),
-            keyed=keyed,
+            unsettled=unsettled,
         )
         for position, party in zip(rows.to_pylist(), cell, strict=True):
             dropped[cast("int", position)] = party.ref in left_out
+    if keyed_by is not None and any(dropped):
+        for rows in _figures(table, (role, *keyed_by)):
+            whole = all(dropped[row] for row in rows)
+            for row in rows:
+                dropped[row] = whole
     return pa.array(dropped, type=pa.bool_())
+
+
+def _figures(table: pa.Table, by: Sequence[str]) -> Iterable[list[int]]:
+    """The row positions of each figure a verb grouping by `by` reduces: the rows sharing those
+    columns, a variable and a unit."""
+    columns = dict.fromkeys((*by, STAT_VAR_COLUMN, UNIT_COLUMN))
+    groups = group_rows(table, [column for column in columns if column in table.column_names])
+    indices = cast("list[int]", groups.indices.to_pylist())
+    for start, end in pairwise(groups.offsets):
+        yield indices[start:end]
+
+
+def refuse_totals_counted_as_parties(
+    table: pa.Table, roles: Sequence[str], *, by: Sequence[str]
+) -> None:
+    """Refuse a total on one of `roles` that a mean, a maximum or a minimum of `table` by `by`
+    would count as one party beside another.
+
+    Raises:
+        TotalCountedAsPartyError: Naming the total and the first other party beside it.
+    """
+    for role in roles:
+        if count_distinct(table, role) < 2:
+            continue
+        refs = cast("list[str]", table.column(role).to_pylist())
+        kinds = table.column(kind_column(role)).to_pylist()
+        if TOTAL_KIND not in kinds:
+            continue
+        for rows in _figures(table, by):
+            parties = sorted({refs[row] for row in rows})
+            totals = sorted({refs[row] for row in rows if kinds[row] == TOTAL_KIND})
+            if totals and len(parties) > 1:
+                # Beside a party that is no total where there is one.
+                total = totals[0]
+                other = next((party for party in parties if party not in totals), totals[-1])
+                raise TotalCountedAsPartyError(role=role, total=total, other=other)
 
 
 def refuse_crossed_totals(table: pa.Table, roles: Sequence[str], *, members: PartyMembers) -> None:
@@ -268,8 +353,16 @@ def _overlaps(parties: Iterable[_Party]) -> list[tuple[_Party, _Party]]:
 
 def _cells_with_totals(table: pa.Table, roles: Sequence[str]) -> Iterable[pa.Array]:
     """The row positions of each cell of `table` that has two rows or more and a total on one
-    of `roles`: the rows sharing every column but `roles`, what describes them, and the value."""
-    left = _NOT_IN_CELL.union(roles, *(enrichment_columns(role) for role in roles))
+    of `roles`: the rows sharing every column but `roles`, what describes them, and the value. A
+    method or source is one of the columns only where `table` states two of them, since a row
+    that states none counts beside those that state the one."""
+    one_stated = {
+        column
+        for column in FACET_IDENTITY_COLUMNS
+        if column in table.column_names
+        and len(array_kernel("drop_null", table.column(column).unique())) < 2
+    }
+    left = _NOT_IN_CELL.union(roles, one_stated, *(enrichment_columns(role) for role in roles))
     groups: Groups = group_rows(
         table, [column for column in table.column_names if column not in left]
     )
@@ -280,7 +373,7 @@ def _cells_with_totals(table: pa.Table, roles: Sequence[str]) -> Iterable[pa.Arr
             "or", is_total, array_kernel("equal", kinds, pa.scalar(TOTAL_KIND, pa.string()))
         )
     in_order = cast("list[bool]", is_total.take(groups.indices).to_pylist())
-    for start, end in zip(groups.offsets, groups.offsets[1:], strict=False):
+    for start, end in pairwise(groups.offsets):
         if end - start > 1 and any(in_order[start:end]):
             yield groups.indices.slice(start, end - start)
 
@@ -334,6 +427,8 @@ def _together(rows: Sequence[_Party]) -> _Party:
 __all__ = [
     "PartyMembers",
     "PartyTotalsUnsettledError",
+    "TotalCountedAsPartyError",
     "refuse_crossed_totals",
+    "refuse_totals_counted_as_parties",
     "totals_left_out",
 ]
