@@ -20,7 +20,12 @@ import pg8000.exceptions
 import pg8000.legacy
 import pytest
 
-from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, apply_pending
+from dfo_apis.stores.database.migrate import (
+    MIGRATIONS_DIR,
+    apply_pending,
+    migration_manifest,
+    verify_compatible,
+)
 from tests.apis.stores.database.live_database import SERVER_DSN, cluster_lock, connect_to
 
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
@@ -328,3 +333,56 @@ def test_component_settlement_migrates_over_existing_daily_counts(tmp_path: Path
             role=_WORKER,
         )
         assert run("SELECT total FROM datasets.permanent_bytes", role=_WORKER) == [(0,)]
+
+
+@pytest.mark.parametrize(
+    ("kept", "shortened", "sqlstate"),
+    [
+        ("statement_timeout = '10s'", ("lock_timeout = '5s'", "lock_timeout = '50ms'"), "55P03"),
+        (
+            "lock_timeout = '5s'",
+            ("statement_timeout = '10s'", "statement_timeout = '50ms'"),
+            "57014",
+        ),
+    ],
+    ids=["lock", "build"],
+)
+def test_a_rows_digest_index_past_its_time_limit_is_rolled_back_and_applies_on_the_next_deploy(
+    tmp_path: Path, kept: str, shortened: tuple[str, str], sqlstate: str
+) -> None:
+    """A write under way keeps the build waiting past the shortened limit. The failed run records
+    and leaves nothing, and the prior image's writes go on. The next run applies the file, and the
+    file after it runs with neither limit. The prior image is then approved to run beside it."""
+    name, after = "1025_v2_version_rows_digest.sql", "1026_after.sql"
+    with staged_database(tmp_path, first=name, seed_v1=False) as (run, apply):
+        staged = tmp_path / "migrations"
+        [(database,)] = run("SELECT current_database()")
+        connect = connect_to(database)
+        prior = migration_manifest(staged)
+        source = (MIGRATIONS_DIR / name).read_text()
+        assert kept in source and shortened[0] in source
+        (staged / name).write_text(source.replace(*shortened))
+        written = "UPDATE datasets.v2_version SET built_at = now()"
+        writer = connect()
+        try:
+            writer.cursor().execute(written)
+            with pytest.raises(pg8000.exceptions.DatabaseError) as failed:
+                apply(())
+        finally:
+            writer.close()
+        assert cast(dict, failed.value.args[0])["C"] == sqlstate
+        found = "SELECT to_regclass('datasets.v2_version_rows_sha256') IS NOT NULL"
+        assert run(found) == [(False,)]
+        run(written)
+
+        (staged / after).write_text(
+            "CREATE TABLE datasets.after_index AS SELECT current_setting('lock_timeout') AS waits, "
+            "current_setting('statement_timeout') AS runs;"
+        )
+        assert apply((name,)) == [name, after]
+        assert run(found) == [(True,)]
+        assert run("SELECT waits, runs FROM datasets.after_index") == [("0", "0")]
+        run(written)
+        (staged / after).unlink()
+        run("DELETE FROM datasets.dataset_store_schema_migrations WHERE version = %s", after)
+        assert verify_compatible(connect=connect, other=prior, migrations_dir=staged) == []

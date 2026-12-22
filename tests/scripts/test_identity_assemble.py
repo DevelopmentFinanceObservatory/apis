@@ -11,8 +11,11 @@ import pytest
 from dfo_spec_kit import identity
 
 from dfo_apis.maintenance.identity_parts import (
+    CAN_BE_ABSENT,
     EXAMPLE,
     ID_IN_TEXT,
+    IN_TEXT,
+    NOT_READ,
     SOURCES,
     UNGRANTED,
     Header,
@@ -24,8 +27,10 @@ from dfo_apis.maintenance.identity_parts import (
     Trailer,
     encode,
     read_part,
+    split_match,
 )
-from scripts.identity_assemble import assemble
+from dfo_apis.stores.specs.runtime import runtime_rules
+from scripts.identity_assemble import assemble, main, unmatched_stores
 from scripts.identity_pilot import Snapshot, pilot
 
 _AT = datetime(2026, 1, 5, tzinfo=UTC)
@@ -66,9 +71,10 @@ def part(
     other_ids: dict[str, int] | None = None,
     cached: dict[str, tuple[str, ...]] | None = None,
     ungranted: tuple[str, ...] = (),
+    **trailer: object,
 ) -> str:
     """A part whose columns are named after its sources, one each, beside those of `cached` and
-    `ungranted`."""
+    `ungranted`. `trailer` gives other members of its trailer."""
     counts = dict.fromkeys(SOURCES[store], 0) | (
         Counter(item.source for item in lines) + Counter(other_ids or {})
     )
@@ -102,6 +108,9 @@ def part(
                 for source in SOURCES[store]
             },
             "read_at": {store: (_AT, _AT)},
+            "unextracted_versions": (),
+            "definitions_withheld": (),
+            **trailer,
         }
     )
     header = Header.model_validate({"store": store, "release": release, "started_at": _AT})
@@ -126,7 +135,9 @@ WEBSITE = (line(7, "share_ref", _UNKNOWN),)
 
 
 def joined(*texts: str, **options: object):
+    """The join, with every store accepted that needs it unless `accept_stores` is given."""
     parts = [read_part(text.splitlines(), name=f"part {i}") for i, text in enumerate(texts)]
+    options.setdefault("accept_stores", unmatched_stores(parts))
     return assemble(parts, taxonomy=_TAXONOMY, working_taxonomy=_TAXONOMY, aliases={}, **options)
 
 
@@ -197,6 +208,19 @@ def test_the_join_makes_a_snapshot_the_rehearsal_accepts():
             id="ungranted-column",
         ),
         pytest.param(
+            (
+                part("apis", *APIS),
+                part("ai"),
+                part(
+                    "website",
+                    unextracted={"share.data": (_UNKNOWN,)},
+                    usage_log={"event.props": {"references": 1, "ids": (_UNKNOWN,)}},
+                ),
+            ),
+            "no reference names",
+            id="id-in-the-usage-log-and-in-text",
+        ),
+        pytest.param(
             (part("apis", *APIS), part("ai", other_ids={"turn_specs": 1}), part("website")),
             "name no spec_",
             id="damaged-id",
@@ -225,23 +249,280 @@ def test_an_id_that_only_cached_answers_hold_is_counted_and_does_not_stop_the_ru
     cached = {"datasets.memo.payload": (_UNKNOWN, _OLD), "datasets.memo.datasets": (_UNKNOWN,)}
     apis = part("apis", *APIS[1:], cached=cached)
     _, summary = joined(apis, part("ai", *AI[:1]), part("website"))
-    assert summary["cached_only"] == {
+    assert summary["reported_without_stopping"]["cached_only"] == {
         "count": 1,
         "ids": [_UNKNOWN],
+        "versions": [],
         "latest_expiry": _AT.isoformat(),
+    }
+
+
+@pytest.mark.parametrize(
+    ("entry", "named"),
+    [
+        pytest.param(f"{_OLD}@{_FRAME}", True, id="pair-another-part-names"),
+        pytest.param(_FRAME, True, id="version-another-part-names"),
+        # The card names another version of the id than the link in the text.
+        pytest.param(f"{_OLD}@{_CARD}", False, id="other-version-of-a-named-id"),
+        pytest.param(f"{_UNKNOWN}@{_FRAME}", False, id="named-version-of-another-id"),
+        pytest.param(_CARD, False, id="version-alone"),
+        pytest.param("xcv_" + "1" * 12, False, id="version-of-another-form"),
+        pytest.param(f"{_V2}@{_CARD}", True, id="identity-v2"),
+    ],
+)
+def test_a_version_found_in_text_passes_when_a_part_names_it_or_the_operator_accepts_it(
+    entry, named
+):
+    parts = (
+        part("apis", *APIS, v2=(_V2,)),
+        part("ai"),
+        part("website", unextracted_versions=(entry,)),
+    )
+    if named:
+        _, summary = joined(*parts)
+        assert summary["accepted_unextracted_versions"] == {}
+        passed = {entry: ["website"]} if entry.startswith(_V2) else {}
+        assert summary["reported_without_stopping"]["identity_v2_versions"] == {
+            "count": len(passed),
+            "versions": passed,
+        }
+        with pytest.raises(PartRefused, match="accepted versions"):
+            joined(*parts, accept_unextracted_versions=[entry])
+    else:
+        with pytest.raises(PartRefused, match=entry):
+            joined(*parts)
+        _, summary = joined(*parts, accept_unextracted_versions=[entry])
+        assert summary["accepted_unextracted_versions"] == {entry: ["website"]}
+
+
+def test_a_version_is_reported_with_each_store_and_column_that_holds_it():
+    parts = (
+        part(
+            "apis",
+            *APIS,
+            unextracted_versions=(_CARD,),
+            version_columns={_CARD: ("public.anchors", "public.mint_records")},
+        ),
+        part("ai"),
+        part("website", unextracted_versions=(_CARD,)),
+    )
+    with pytest.raises(PartRefused, match=r"apis: public\.anchors.*apis: public\.mint_records"):
+        joined(*parts)
+    _, summary = joined(*parts, accept_unextracted_versions=[_CARD])
+    places = ["apis: public.anchors", "apis: public.mint_records", "website"]
+    assert summary["accepted_unextracted_versions"] == {_CARD: places}
+
+
+def test_a_version_of_another_identity_v2_dataset_is_listed_and_does_not_stop_the_run():
+    entry = f"{_OLD}@{_CARD}"
+    apis = part("apis", *APIS, identity_v2_versions=(entry,))
+    _, summary = joined(apis, part("ai"), part("website"))
+    assert summary["reported_without_stopping"]["identity_v2_versions"] == {
+        "count": 1,
+        "versions": {entry: ["apis"]},
+    }
+
+
+def test_a_frame_object_no_reference_names_is_reported_unless_a_column_holds_it_too():
+    pair = f"{_UNKNOWN}@{_CARD}"
+    # A line names the second pair, and the third is a frame of an identity version 2 dataset.
+    versions = (pair, f"{_OLD}@{_FRAME}", f"{_V2}@{_CARD}")
+    frames = {"ids": (_UNKNOWN,), "versions": versions}
+    apis = part("apis", *APIS, v2=(_V2,), unnamed_frames=frames)
+    _, summary = joined(apis, part("ai"), part("website"))
+    assert summary["reported_without_stopping"]["unnamed_frames"] == {
+        "count": 2,
+        "ids": [_UNKNOWN],
+        "versions": [pair],
+    }
+
+    held = part("apis", *APIS, unnamed_frames=frames, unextracted_versions=(pair,))
+    with pytest.raises(PartRefused, match="versions no reference names"):
+        joined(held, part("ai"), part("website"))
+
+
+def test_the_command_prints_a_count_for_each_class_that_did_not_stop_it(tmp_path, capsys):
+    release = runtime_rules().baseline.release
+    assert release is not None
+    frames = {"ids": (_UNKNOWN,), "versions": (f"{_UNKNOWN}@{_CARD}",)}
+    texts = {
+        "apis": part("apis", *APIS, release=release, unnamed_frames=frames),
+        "ai": part("ai", release=release, definitions_withheld=(_UNKNOWN,)),
+        "website": part("website", release=release),
+    }
+    for name, text in texts.items():
+        (tmp_path / name).write_text(text)
+
+    paths = [str(tmp_path / name) for name in texts]
+    accepted = ("--accept-store", "ai.public", "--accept-store", "website.public")
+    assert main([*paths, "--out", str(tmp_path / "snapshot.json"), *accepted]) == 0
+    captured = capsys.readouterr()
+    classes = json.loads(captured.out)["reported_without_stopping"]
+    lines = captured.err.splitlines()
+    stores = {"apis.public": "1 of 2", "ai.public": "0 of 0", "website.public": "0 of 0"}
+    assert len(lines) == len(classes) + len(NOT_READ) + len(stores)
+    assert all(f"{store}: {share} ids known" in lines for store, share in stores.items())
+    assert all(any(store in line for line in lines) for store in NOT_READ)
+    counts = {
+        name: next(int(n) for n in re.findall(r"\b\d+\b", line))
+        for name in classes
+        for line in lines
+        if line.endswith(f"({name})")
+    }
+    assert counts == {name: stated["count"] for name, stated in classes.items()}
+    assert (counts["unnamed_frames"], counts["definitions_withheld"]) == (2, 1)
+
+
+def test_an_environment_with_no_version_1_reference_is_refused_in_words(tmp_path, capsys):
+    release = runtime_rules().baseline.release
+    assert release is not None
+    texts = {
+        "apis": part("apis", line(1, "v2_version", _V2), release=release, v2=(_V2,)),
+        "ai": part("ai", line(2, "turn_specs", _V2), release=release),
+        "website": part("website", release=release),
+    }
+    for name, text in texts.items():
+        (tmp_path / name).write_text(text)
+
+    out = tmp_path / "snapshot.json"
+    assert main([*(str(tmp_path / name) for name in texts), "--out", str(out)]) == 1
+    printed = capsys.readouterr().err
+    assert "no version 1 reference is left. 2 references" in printed
+    assert "ai.public: 1 of 1 ids known" in printed.splitlines()
+    assert not out.exists()
+
+
+def test_the_usage_log_is_reported_and_does_not_stop_the_run():
+    usage = {
+        "references": 9,
+        "ids": (_UNKNOWN, _OLD),
+        "versions": (f"{_OLD}@{_FRAME}", _CARD),
+    }
+    apis = part("apis", *APIS)
+    _, summary = joined(apis, part("ai"), part("website", usage_log={"event.props": usage}))
+    assert summary["reported_without_stopping"]["usage_log"] == {
+        "references": 9,
+        "count": 2,
+        "ids": [_UNKNOWN],
+        "versions": [_CARD],
+    }
+
+
+def test_withheld_definitions_are_listed_and_those_no_part_defines_apart():
+    website = part("website", *WEBSITE, definitions_withheld=(_UNKNOWN, _OLD, _V2))
+    _, summary = joined(part("apis", *APIS, v2=(_V2,)), part("ai"), website)
+    assert summary["reported_without_stopping"]["definitions_withheld"] == {
+        "count": 2,
+        "ids": [_UNKNOWN, _OLD],
+        "undefined": [_UNKNOWN],
+    }
+
+
+def _without(text: str, *sources: str) -> dict:
+    """The trailer of `text` with `sources` stated absent and no column of theirs."""
+    end = json.loads(text.splitlines()[-1])
+    for source in sources:
+        del end["columns"][f"public.{source}"], end["text_ids"][f"public.{source}"]
+    return end | {"absent": dict.fromkeys(sources, "gone")}
+
+
+def _with_trailer(text: str, end: dict) -> str:
+    return "\n".join([*text.splitlines()[:-1], json.dumps(end)])
+
+
+def test_a_source_is_absent_only_where_its_table_can_be():
+    apis, website = part("apis", *APIS), part("website", *WEBSITE)
+    ai = part("ai", *AI)
+    backup = "plan_rewrite_backup.row"
+    dropped = _without(ai, backup)
+    document, summary = joined(apis, _with_trailer(ai, dropped), website)
+    assert document["inventory"][backup] == 0
+    assert summary["reported_without_stopping"]["absent"] == {
+        "count": 1,
+        "sources": {backup: CAN_BE_ABSENT[backup][1]},
+    }
+
+    held = {"public.plan_rewrite_backup.id": {"treatment": "type", "reason": "bigint"}}
+    listed = dropped | {"columns": dropped["columns"] | held}
+    with pytest.raises(PartRefused, match="whose table it lists"):
+        joined(apis, _with_trailer(ai, listed), website)
+
+    empty = part("ai")
+    gone = _without(empty, *SOURCES["ai"])
+    gone |= {"columns": held, "schemas": ["public"]}
+    with pytest.raises(PartRefused, match=r"every database has: .*'turn_specs'"):
+        joined(apis, _with_trailer(empty, gone), website)
+
+
+@pytest.mark.parametrize(
+    ("ai", "reason"),
+    [
+        pytest.param((), "no reference", id="empty"),
+        pytest.param((line(5, "turn_specs", _UNKNOWN),), "0 of 1 ids", id="other-ids"),
+        pytest.param(
+            (
+                line(5, "turn_specs", _OLD),
+                line(6, "turn_specs", _UNKNOWN),
+                line(8, "turn_specs", "spec_" + "1" * 32),
+                line(9, "turn_frame_lineage", _OLD),
+            ),
+            "1 of 3 ids",
+            id="below-half",
+        ),
+        pytest.param(
+            (line(5, "turn_specs", "ops_" + "1" * 10),), "0 of 1 ids", id="other-derived-ids"
+        ),
+    ],
+)
+def test_a_store_that_could_be_the_wrong_one_is_refused_until_accepted(ai, reason):
+    parts = (part("apis", *APIS), part("ai", *ai), part("website", line(7, "share_ref", _OLD)))
+    with pytest.raises(PartRefused, match=rf"wrong ones: {{'ai\.public': '{reason}"):
+        joined(*parts, accept_stores=())
+    _, summary = joined(*parts, accept_stores=["ai.public"])
+    assert summary["accepted_stores"].keys() == {"ai.public"}
+    with pytest.raises(PartRefused, match="need no acceptance"):
+        joined(*parts, accept_stores=["ai.public", "website.public"])
+
+
+@pytest.mark.parametrize(
+    ("ids", "share"),
+    [
+        pytest.param((_OLD,), (1, 1), id="one-id"),
+        pytest.param((_OLD, _UNKNOWN), (1, 2), id="half"),
+        pytest.param((_OLD, _V2, _UNKNOWN), (2, 3), id="above-half-with-an-identity-v2-id"),
+        pytest.param((_OLD, "ops_" + "1" * 10, "ops_" + "2" * 10), (1, 1), id="unpublished-frames"),
+    ],
+)
+def test_a_store_with_half_of_its_ids_recorded_passes_with_its_share(ids, share):
+    ai = part("ai", *(line(10 + n, "turn_specs", spec_id) for n, spec_id in enumerate(ids)))
+    website = part("website", line(7, "share_ref", _OLD))
+    _, summary = joined(part("apis", *APIS, v2=(_V2,)), ai, website, accept_stores=())
+    assert summary["accepted_stores"] == {}
+    assert tuple(summary["store_shares"]["ai.public"].values()) == share
+
+
+def test_a_bucket_object_gone_before_its_read_is_reported_with_the_ids_of_its_name():
+    pair = f"{_OLD}@{_FRAME}"
+    gone = {"listed": 3, "gone": 2, "gone_ids": (_OLD,), "gone_versions": (pair,)}
+    apis = part("apis", *APIS, objects={"mints/": gone})
+    _, summary = joined(apis, part("ai"), part("website"))
+    assert summary["reported_without_stopping"]["gone_objects"] == {
+        "count": 2,
+        "ids": [_OLD],
+        "versions": [pair],
     }
 
 
 def test_a_column_with_no_grant_passes_when_apis_is_known_to_lack_it_or_the_operator_accepts_it():
     parts = (
-        part("apis", *APIS, ungranted=tuple(UNGRANTED)),
+        part("apis", *APIS, ungranted=tuple(UNGRANTED["apis"])),
         part("ai", ungranted=("public.turns.body",)),
-        part("website"),
+        part("website", ungranted=tuple(UNGRANTED["website"])),
     )
     _, summary = joined(*parts, accept_ungranted=["ai.public.turns.body"])
     assert summary["columns_not_searched"].keys() == {
         "ai.public.turns.body",
-        *(f"apis.{column}" for column in UNGRANTED),
+        *(f"{store}.{column}" for store, columns in UNGRANTED.items() for column in columns),
     }
     with pytest.raises(PartRefused, match="need no acceptance"):
         joined(*parts, accept_ungranted=["ai.public.turns.body", "ai.public.turns.other"])
@@ -271,6 +552,12 @@ def test_the_summary_lists_the_ids_no_reference_names_bare():
             (),
             {},
             id="raw-version",
+        ),
+        pytest.param(
+            (line(9, "v2_version", _OLD, content_version=_CARD, options={}),),
+            (),
+            {},
+            id="version-v2-built",
         ),
         pytest.param(
             (line(9, "version_records", _OLD, content_version=_CARD),),
@@ -323,13 +610,18 @@ def test_a_card_pair_takes_the_options_apis_knows_or_is_held_as_unknown(known, r
     # A `version_records` row of an unknown version is a reference too.
     count = 0 if options is not None else 1 + len(known)
     if count:
-        with pytest.raises(PartRefused, match="unknown options"):
+        with pytest.raises(PartRefused, match=r"unknown options.*'turn_frame_lineage': 1"):
             joined(*parts)
     document, summary = joined(*parts, accept_options_unknown=count)
     reference = next(ref for ref in document["references"] if ref["key"] == card.key)
     assert reference["options_unknown"] is (options is None)
     assert reference["options"] == (options or {})
-    pair = {"spec_id": _OLD, "content_version": _CARD, "references": count}
+    pair = {
+        "spec_id": _OLD,
+        "content_version": _CARD,
+        "references": count,
+        "sources": {"turn_frame_lineage": 1} | dict.fromkeys((row.source for row in known), 1),
+    }
     assert summary["options_unknown"]["pairs"] == ([pair] if count else [])
     outcomes = pilot(Snapshot.model_validate(document))["references"]
     if options is None:
@@ -419,6 +711,36 @@ def _trailer(edit) -> list[str]:
             id="column-excused-as-a-secret",
         ),
         pytest.param(_trailer(lambda end: end.pop("schemas")), id="no-schemas"),
+        pytest.param(_trailer(lambda end: end.pop("unextracted_versions")), id="no-version-search"),
+        pytest.param(
+            _trailer(lambda end: end.pop("definitions_withheld")), id="no-withheld-definitions"
+        ),
+        pytest.param(
+            _trailer(lambda end: end["unextracted_versions"].append("Private")),
+            id="text-as-version",
+        ),
+        pytest.param(
+            _trailer(
+                lambda end: end.update(usage_log={"share.data": {"references": 0, "ids": []}})
+            ),
+            id="usage-log-of-another-column",
+        ),
+        pytest.param(
+            part("ai", usage_log={"event.props": {"references": 0, "ids": ()}}).splitlines(),
+            id="usage-log-in-the-ai-part",
+        ),
+        pytest.param(
+            part("ai", unnamed_frames={"ids": (), "versions": ()}).splitlines(),
+            id="unnamed-frames-in-the-ai-part",
+        ),
+        pytest.param(
+            part("ai", identity_v2_versions=(_FRAME,)).splitlines(),
+            id="apis-versions-in-the-ai-part",
+        ),
+        pytest.param(
+            _trailer(lambda end: end.update(version_columns={_CARD: ["public.share.data"]})),
+            id="column-of-an-unlisted-version",
+        ),
         pytest.param(
             _trailer(lambda end: end["schemas"].append("archive")), id="schema-with-no-column"
         ),
@@ -467,3 +789,26 @@ def test_the_documented_example_is_a_part():
 )
 def test_the_text_pattern_finds_an_id_inside_a_longer_name(text, ids):
     assert re.findall(ID_IN_TEXT, text) == ids
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        (f"see [A](/api/datasets/{_OLD}/{_CARD}).", [(_OLD, _CARD)]),
+        (f"/v2/datasets/{_OLD}/versions/{_CARD}/data", [(_OLD, _CARD)]),
+        (f"/data?spec={_OLD}&v={_CARD}", [(_OLD, _CARD)]),
+        (f"/data?spec={_OLD}&amp;v={_CARD}", [(_OLD, _CARD)]),
+        (f"%2Fdatasets%2F{_OLD}%2F{_CARD}", [(_OLD, _CARD)]),
+        (json.dumps({"spec_id": _OLD, "content_version": _CARD}), [(_OLD, _CARD)]),
+        (
+            json.dumps(json.dumps({"spec_id": _OLD, "content_version": _CARD})),
+            [(_OLD, _CARD)],
+        ),
+        (json.dumps({"content_version": _CARD, "spec_id": _OLD}), [(None, _CARD), (_OLD, None)]),
+        (f"{_OLD}, then {_CARD}", [(_OLD, None), (None, _CARD)]),
+        (f"{_OLD}/{_CARD}0", [(_OLD, None)]),
+        (f"{_CARD},{_FRAME}", [(None, _CARD), (None, _FRAME)]),
+    ],
+)
+def test_the_text_pattern_pairs_a_version_with_the_id_before_it(text, found):
+    assert [split_match(match) for match in re.findall(IN_TEXT, text)] == found

@@ -634,6 +634,7 @@ class _Mapper:
     def slot_history(
         self, old_id: str, card_id: str, revision: int, *, slot_revision: int
     ) -> tuple[dict[str, object], ...]:
+        """The frames the slot served, newest first, without those withdrawn by now."""
         share_id, slot = old_id.split(":", 1)
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             rows = tx.fetch_all(
@@ -658,7 +659,12 @@ class _Mapper:
                     "revision": slot_revision,
                 }
             )
-        return tuple(history)
+        served: set[pinned_map.VersionReference] = {
+            cast(str, entry["version"]) for entry in history
+        }
+        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
+            withdrawn = pinned_map.withdrawn_references(tx, served)
+        return tuple(entry for entry in history if entry["version"] not in withdrawn)
 
     def resolve(self, frame: Frame) -> v2_versions.Version:
         spec_id, version_id = frame

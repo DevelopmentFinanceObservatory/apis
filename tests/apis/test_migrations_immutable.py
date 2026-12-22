@@ -191,6 +191,7 @@ _DATASET_STORE = {
     "1022_daily_count_reserved.sql": "9583c90f417e67f2519b700d616378415e7605f5446d76451f49f672fc2dfe98",
     "1023_v2_version_stored_facts.sql": "d1889db2bb9375eebe61b7f698670de6fdf6e3b6d90e3758a6d4ac08290289f4",
     "1024_v2_version_unmarked_facts.sql": "c65d939f834a72e68f30fafcd12f8da5566bfde383612154fbbfd0d5a4af03cf",
+    "1025_v2_version_rows_digest.sql": "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766",
 }
 
 _PRESENTATION_STORE = {

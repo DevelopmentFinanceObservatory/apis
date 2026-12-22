@@ -121,6 +121,7 @@ _RECOVER_STEPS = (
     "reconcile_withdrawn",
     "_overdue",
     "unwithdrawn_revocations",
+    "unfinished_takedowns",
 )
 """The names `upkeep.run_recover` calls its steps by, in order. `_overdue` is the
 `withdrawn_before` step."""
@@ -139,6 +140,7 @@ def _recover_steps(monkeypatch) -> list[str]:
         "reconcile_withdrawn": upkeep.Reconciled(unpurged=["cv_" + "1" * 32]),
         "_overdue": [],
         "unwithdrawn_revocations": [],
+        "unfinished_takedowns": [],
     }
 
     def recorded(name: str):

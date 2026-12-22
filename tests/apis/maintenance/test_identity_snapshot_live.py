@@ -60,6 +60,8 @@ _ONLY_CACHED, _IN_DEFINITION = "spec_" + "7" * 32, "spec_" + "8" * 32
 _OPS = "ops_" + "5" * 12
 _CV, _FRAME, _OCV = "cv_" + "a" * 32, "cv_" + "b" * 32, "ocv_" + "c" * 12
 _DERIVED, _UNRECORDED = "cv_" + "d" * 32, "cv_" + "e" * 32
+_LINKED, _ALONE = "cv_" + "1" * 32, "ocv_" + "2" * 12
+_CV_V2, _CV_CACHED = "cv_" + "3" * 32, "cv_" + "4" * 32
 _DIGEST = "sha256:" + "f" * 64
 _GROUPBY = {"by": ["time_period"], "op": "sum"}
 _PAIR = {"spec_id": _OLD, "content_version": _CV}
@@ -119,11 +121,31 @@ def _fill_datasets(store: LiveDatasetStore) -> None:
             (
                 b"\xff\x00" + _ONLY_CACHED.encode(),
                 [_ONLY_CACHED, _OLD],
-                _ONLY_CACHED.encode(),
+                f"{_ONLY_CACHED}/{_CV_CACHED}".encode(),
             ),
         )
+        tx.execute(
+            "INSERT INTO datasets.v2_dataset (dataset_id, identity_version) VALUES (%s, '2')",
+            (_V2,),
+        )
+        tx.execute(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files) VALUES (%s, %s, now(), now(), 'r', now(), '{}', '{}')",
+            (_CV_V2, _V2),
+        )
         for subject, version, base, body in (
-            (_OLD, _CV, None, {"other": f"source_{_ONLY_IN_TEXT}"}),
+            (
+                _OLD,
+                _CV,
+                None,
+                {
+                    "other": f"source_{_ONLY_IN_TEXT}",
+                    # A line names the first pair, and the id of the second with other versions.
+                    "links": f"/{_OLD}/{_CV} /{_OLD}/{_LINKED} {_ALONE} {_CV_V2} "
+                    f"/{_V2}/{_CV_V2} /{_OLD}/{_CV_V2}",
+                    "pair": {"spec_id": _OPS, "content_version": _FRAME},
+                },
+            ),
             (_OLD, _DERIVED, _CV, {}),
             (_OLD, _UNRECORDED, _CV, {}),
             (_V2, _CV, None, {}),
@@ -256,7 +278,8 @@ def test_the_part_lists_every_reference_and_no_private_text(
     )
 
     text = out.getvalue()
-    for private in (_PRIVATE, "abcd1234", "col_1", "spec_damaged", "c1"):
+    for private in (_PRIVATE, "abcd1234", "col_1", "spec_damaged", 'c1"'):
+        # A random key can start with `c1`, so that one is matched whole.
         assert f'"{private}' not in text
     part = read_part(text.splitlines(), name="apis")
     listed = Counter(
@@ -272,6 +295,7 @@ def test_the_part_lists_every_reference_and_no_private_text(
         ("version_records", _OLD, _UNRECORDED, "unknown"): 1,
         ("version_records", _V2, _CV, "plain"): 1,
         ("version_records", _OPS, _OCV, "plain"): 1,
+        ("v2_version", _V2, _CV_V2, "plain"): 1,
         ("rendering_name", _OLD, _FRAME, "groupby"): 1,
         ("rendering_name", _OLD, _DERIVED, "groupby"): 1,
         ("spec_alias", _OLD, None, "unknown"): 2,
@@ -316,8 +340,86 @@ def test_the_part_lists_every_reference_and_no_private_text(
         "datasets.memo.payload": (_ONLY_CACHED,),
         "datasets.memo.datasets": (_ONLY_CACHED,),
     }
+    # A line names the version of the second under another id.
+    assert part.trailer.unextracted_versions == (
+        _ALONE,
+        f"{_OPS}@{_FRAME}",
+        f"{_OLD}@{_LINKED}",
+    )
+    assert part.trailer.version_columns is not None
+    assert set(part.trailer.version_columns.values()) == {
+        ("datasets.version_record.immutable_body",)
+    }
+    assert part.trailer.identity_v2_versions == (f"{_OLD}@{_CV_V2}",)
+    assert part.trailer.definitions_withheld == ()
+    assert cached["datasets.memo.payload"].unextracted_versions == (f"{_ONLY_CACHED}@{_CV_CACHED}",)
     assert cached["datasets.memo.payload"].occurrences == 2
     assert cached["datasets.memo.payload"].latest_expiry == datetime(2026, 1, 2, tzinfo=UTC)
+
+
+def test_a_version_of_a_v1_dataset_that_only_the_v2_tables_hold_is_a_reference(
+    datasets,
+    presentation,  # noqa: F811
+):
+    held, drawn, stray = ("cv_" + digit * 32 for digit in "567")
+    with datasets.transaction() as tx:
+        for spec_id, version in ((_OLD, "spec1"), (_V2, "2")):
+            tx.execute(
+                "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+                "identity_digest, trace_id) VALUES (%s, %s, %s, 'd', 't')",
+                (spec_id, version, b"{}"),
+            )
+            tx.execute("INSERT INTO datasets.v2_dataset VALUES (%s, %s)", (spec_id, version))
+        for version, dataset in ((held, _OLD), (_CV_V2, _V2)):
+            tx.execute(
+                "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+                "release_read_at, facts, files) VALUES (%s, %s, now(), now(), 'r', now(), %s, '{}')",
+                # The text puts the version after an id that is not its own.
+                (version, dataset, {"links": f"/{_V2}/{held} /{_OLD}/{_CV_V2}"}),
+            )
+    pinned, live = "comp_" + "0" * 26, "comp_" + "1" * 26
+    with presentation.transaction() as tx:
+        for component, version, drawing, history in (
+            (pinned, held, held, []),
+            # The dataset's row of the drawn version is gone, and so is that of an earlier one.
+            (live, None, drawn, [{"version": stray}]),
+        ):
+            source = {"dataset": _OLD} | ({"version": version} if version else {})
+            tx.execute(
+                "INSERT INTO presentation.v2_component (id, kind, published, current_revision, "
+                "state_seq, source_dataset, source_version, drawn_on, drawn_since, history) "
+                "VALUES (%s, 'line', true, 1, 1, %s, %s, %s, now(), %s::jsonb)",
+                (component, _OLD, version, drawing, json.dumps(history)),
+            )
+            tx.execute(
+                "INSERT INTO presentation.v2_component_revision (component_id, revision, "
+                "editing_state, drawn_version) VALUES (%s, 1, %s, %s)",
+                (component, {"kind": "line", "title": _PRIVATE, "source": source}, drawing),
+            )
+    out = io.StringIO()
+    collect_part(
+        out, release="rel-1", datasets=datasets, presentation=presentation, objects=_NoObjects()
+    )
+
+    assert _PRIVATE not in out.getvalue()
+    part = read_part(out.getvalue().splitlines(), name="apis")
+    listed = Counter(
+        (line.source, line.spec_id, line.content_version, _kind(line.options))
+        for line in part.references
+        if line.source.startswith("v2_")
+    )
+    assert listed == {
+        ("v2_version", _OLD, held, "plain"): 1,
+        ("v2_version", _V2, _CV_V2, "plain"): 1,
+        ("v2_component", _OLD, held, "unknown"): 2,
+        ("v2_component", _OLD, drawn, "unknown"): 2,
+    }
+    # A version of a version 1 dataset stops the assembler where nothing names it as stored.
+    assert part.trailer.version_columns == {
+        stray: ("presentation.v2_component.history",),
+        f"{_V2}@{held}": ("datasets.v2_version.facts",),
+    }
+    assert part.trailer.identity_v2_versions == (f"{_OLD}@{_CV_V2}",)
 
 
 def _alter(*statements: str) -> None:
@@ -357,7 +459,7 @@ def test_every_declared_column_exists_and_anything_undeclared_stops_the_run(
         # With a grant, the column is searched as any other.
         _alter("GRANT SELECT ON datasets.dataset_store_schema_migrations TO PUBLIC")
         assert not {name for name in _ungranted(collect()) if name.startswith("datasets.")}
-    assert _ungranted(trailer) <= UNGRANTED
+    assert _ungranted(trailer) <= UNGRANTED["apis"]
 
     _alter("ALTER TABLE datasets.version_record ADD COLUMN snapcol_new jsonb")
     with pytest.raises(CollectionRefused, match=r"\['datasets\.version_record\.snapcol_new'\]"):
