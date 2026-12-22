@@ -144,7 +144,6 @@ from search.engine.region.phase_election import (
 from search.engine.region.phase_intake import (
     _phase_check_entities,
     _phase_derive_shapes,
-    _phase_read_currencies,
     _phase_recall,
     _phase_resolve_places,
     un_pool_shapes,
@@ -1957,7 +1956,6 @@ async def _end_related_reads(state: ResolveState) -> None:
 # no convertible facet can be selected, for the second.
 # `resolve_variable` runs `_phase_recall` once, before the phases.
 _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = (
-    _phase_read_currencies,
     _phase_resolve_places,
     _phase_check_entities,
     _phase_derive_shapes,
@@ -1974,7 +1972,7 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
 # The phases that run before `_phase_prune_and_rank`, and call no binder. A terminal one of
 # them returns is decided before any reading is offered (`RegionResult.binder_awaited`).
 _BINDER_FREE_PHASES = frozenset(
-    {_phase_read_currencies, _phase_resolve_places, _phase_check_entities, _phase_derive_shapes}
+    {_phase_resolve_places, _phase_check_entities, _phase_derive_shapes}
 )
 
 

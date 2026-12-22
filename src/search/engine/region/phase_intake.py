@@ -149,7 +149,7 @@ async def _phase_recall(state: ResolveState) -> None:
     )
 
 
-async def _phase_read_currencies(state: ResolveState) -> RegionResult | None:
+async def _read_part_currencies(state: ResolveState) -> RegionResult | None:
     """Read which currencies the part names, when recall's best candidate measures an
     exchange rate and its family is keyed by a pair of currencies
     (`currency_pair.recalled_families`), and refuse ``qualifier_not_bound`` on a pair or a
@@ -250,8 +250,9 @@ def _drop_currency_words(state: ResolveState, reading: CurrencyReading) -> None:
     state.state_frame()
 
 
-async def _phase_resolve_places(state: ResolveState) -> None:
-    """Build the place set of every name recall resolved (`state.place_sets`).
+async def _phase_resolve_places(state: ResolveState) -> RegionResult | None:
+    """Read the currencies the part names (`_read_part_currencies`), whose refusal ends the
+    part, then build the place set of every name recall resolved (`state.place_sets`).
 
     A group is a set of its resolver-confirmed members, with the group's node when the
     resolver returned one. An empty or oversized group does not get any set, so its name stays
@@ -280,6 +281,11 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     phrase's stretches naming a party a place set binds are read once, from the committed
     names (`ResolveState.party_alias_spans`, `bound_party_spans`).
     """
+    # Before any place is read, since a currency's words can look like a place.
+    refused = await _read_part_currencies(state)
+    if refused is not None:
+        return refused
+
     # The type checker narrows locals, while state attributes need this explicit cast.
     rcl = cast(Recall, state.rcl)
 

@@ -1247,7 +1247,7 @@ class ResolveState:
     # Country-level entity names recall() alone resolved. None before recall runs.
     rcl: Recall | None = None
     # The currencies the part names, on a part recall reads as an exchange rate
-    # (`phase_intake._phase_read_currencies`). They decide the currency slots of every shape
+    # (`phase_intake._read_part_currencies`). They decide the currency slots of every shape
     # the part settles on. None on any other part.
     currency_reading: CurrencyReading | None = None
     # Pre-expansion Country dcids from recall. Derive_shapes uses this original set.

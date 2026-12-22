@@ -36,7 +36,7 @@ from search.engine.region import currency_pair, phase_intake
 from search.engine.region.availability import reading_key
 from search.engine.region.currency_pair import currency_families
 from search.engine.region.phase_election import _settle_reply
-from search.engine.region.phase_intake import _phase_read_currencies
+from search.engine.region.phase_intake import _read_part_currencies
 from search.engine.region.phase_place_materialise import _offer_currencies
 from search.engine.region.pipeline import _admitted_phrases, _stating_currencies
 from search.engine.region.place_set import PlaceSet
@@ -201,7 +201,7 @@ def _resolve(
         for dcid, score in (("ExchangeRate_Currency_Standardized", 0.58), (_dcid("USD"), 0.5))
     ]
     state.rcl = Recall(candidates=hits, resolutions={})
-    return state, asyncio.run(_phase_read_currencies(state))
+    return state, asyncio.run(_read_part_currencies(state))
 
 
 def _codes(state: ResolveState) -> list[str]:

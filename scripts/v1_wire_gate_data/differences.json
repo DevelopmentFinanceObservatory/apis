@@ -415,7 +415,7 @@
   {
    "pointer": "/replay/search/json-schema/0/headers/etag",
    "base": "\"699053bfa7b7ffab\"",
-   "head": "\"25b6797d08d23d73\"",
+   "head": "\"34954cdc37ed5df8\"",
    "why": "The ETag is the hash of the schema document's gzip bytes. The base's document states two misplaced descriptions, because the gate builds the OpenAPI document before it builds this leg's app, and the head's does not. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's document in both trees. The value holds for the zlib of the CI runner; another zlib compresses the same document to other bytes."
   },
   {
@@ -433,7 +433,7 @@
   {
    "pointer": "/replay/search/json-schema/1/headers/etag",
    "base": "\"699053bfa7b7ffab\"",
-   "head": "\"25b6797d08d23d73\"",
+   "head": "\"34954cdc37ed5df8\"",
    "why": "The ETag is the hash of the schema document's gzip bytes. The base's document states two misplaced descriptions, because the gate builds the OpenAPI document before it builds this leg's app, and the head's does not. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's document in both trees. The value holds for the zlib of the CI runner; another zlib compresses the same document to other bytes."
   },
   {
