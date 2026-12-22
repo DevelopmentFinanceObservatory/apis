@@ -48,7 +48,7 @@ from dfo_data_tools.indexes.code_index.model.composites import provenance_datase
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
-from dfo_data_tools.platform.runtime.config import RouteEmissionSettings
+from dfo_data_tools.platform.runtime.config import emits_v2_paths
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role
 from dfo_data_tools.platform.wire.links import source_documentation_path
 
@@ -1005,7 +1005,7 @@ def source_entry(source: SourceEvidence, *, series: int | None, words: Words, pa
 
 def documentation_link(ref: str) -> str:
     """The Graph API route of the document of the source `ref` names."""
-    return source_documentation_path(ref, v2=RouteEmissionSettings().emit_v2_paths)
+    return source_documentation_path(ref, v2=emits_v2_paths())
 
 
 def source_name(source: SourceEvidence, words: Words) -> str:

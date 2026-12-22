@@ -1,0 +1,65 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "GDP and aid of every donor",
+  "user_message": "GDP and aid of every donor",
+  "parts": [
+   {
+    "variable_text": "GDP",
+    "open_roles": [
+     "origin"
+    ]
+   },
+   {
+    "variable_text": "aid",
+    "open_roles": [
+     "origin"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   },
+   {
+    "measure": "aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 77.08646403625607,
+  "generate": 76.40064402949065
+ }
+}

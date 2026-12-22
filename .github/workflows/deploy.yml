@@ -96,11 +96,14 @@ name: Deploy
 # `verify-compatible`, for both stores, against the other image's migration
 # manifest (.github/scripts/deploy_compatibility.sh). A forward deploy runs it
 # in the incoming image against the serving image's manifest before either
-# `migrate up`. A rollback runs it in the serving image against the target's
+# `migrate up`. A rollback runs it in the newest image deployed here, the one
+# the migration jobs hold, against the target's
 # manifest, which git builds from the target commit, once before the build,
 # again right before the target's apis revision is staged, and a last time
 # right before traffic moves, and runs no migration job of the target. A refusal, or a check that could not run, stops the run unless
-# the dispatch's override_compatibility names the commit it deploys.
+# the dispatch's override_compatibility passes it (deploy/README.md). No value
+# passes a code in `NEVER_OVERRIDE` (src/dfo_apis/stores/database/migrate.py)
+# or a deploy that drops a protection the serving commit states.
 
 on:
   workflow_call:
@@ -111,7 +114,7 @@ on:
         required: true
       rollback:
         description: >-
-          On a dispatch, deploy target_sha once the serving image's
+          On a dispatch, deploy target_sha once the newest deployed image's
           verify-compatible approves it for both stores, and run no migration
         type: boolean
         default: false
@@ -123,9 +126,10 @@ on:
         default: ""
       override_compatibility:
         description: >-
-          On a dispatch, the full commit this run deploys, typed to proceed
-          when the compatibility check refuses or cannot run. Empty runs the
-          check strictly; any other value fails the run.
+          On a dispatch, the full commit this run deploys, to pass a refusal
+          that may be overridden, or that commit and the word unread, to also
+          pass what the compatibility check could not read
+          (deploy/README.md). Any other value but empty fails the run.
         type: string
         default: ""
 
@@ -399,10 +403,10 @@ jobs:
           username: oauth2accesstoken
           password: ${{ steps.auth.outputs.access_token }}
 
-      # A rollback first asks the serving image whether the target can run
-      # beside both stores, before the build and the catalogue steps, so a
-      # refusal costs no build. The serving image's `verify-compatible` runs as
-      # an execution of each migration job pointed at that image, against the
+      # A rollback first asks the newest image deployed here whether the target
+      # can run beside both stores, before the build and the catalogue steps, so
+      # a refusal costs no build. That image is the one each migration job holds,
+      # and its `verify-compatible` runs as an execution of the job, against the
       # target's manifest, which git builds from the target commit. A target
       # equal to the serving image's build commit means an earlier run moved
       # traffic, and the step passes so the rerun carries on. The step outputs
@@ -476,7 +480,7 @@ jobs:
       # against the serving image's manifest, which git builds from the
       # serving image's DFO_BUILD_COMMIT. The first deploy of v2 code over a
       # pre-v2 serving image passes it as any other deploy does. A rollback
-      # skips it: its checks run in the serving image. See
+      # skips it: its checks run in the image each migration job holds. See
       # .github/scripts/deploy_compatibility.sh.
       #
       # Both migration Cloud Run Jobs carry lifecycle.ignore_changes on their
@@ -1382,8 +1386,11 @@ jobs:
       # A deploy that fails or is cancelled before the move would otherwise
       # leave the jobs it pointed at the new image there: the graph release and
       # search catalogue jobs refreshing roots the serving image does not read,
-      # the origin catalogue candidate job, the maintenance job running its
-      # tasks on its schedule, and the two migration jobs. On a rollback that
+      # the origin catalogue candidate job, and the maintenance job running its
+      # tasks on its schedule. The two migration jobs stay as they are: they have
+      # no schedule, and a rollback's check runs in the image they hold, which
+      # must stay the newest one deployed when an older one serves. The forward
+      # check returns them itself when it stops a deploy. On a rollback that
       # would leave the target's code running beside a store the second check
       # refused. This step runs after a failure or a cancellation whenever the
       # traffic move did not succeed, and points each of those jobs at the image
@@ -1402,7 +1409,6 @@ jobs:
           JOBS: >-
             ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}
             ${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }} ${{ vars.JOB_DATASETS_MAINTENANCE }}
-            ${{ vars.JOB_DATASETS_MIGRATE }} ${{ vars.JOB_PRESENTATION_MIGRATE }}
           WORKER: ${{ vars.SERVICE_WORKER }}
           WORKER_STEP: ${{ steps.worker.outcome }}
           STAGE_STEP: ${{ steps.stage.outcome }}

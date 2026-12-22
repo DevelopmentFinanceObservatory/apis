@@ -348,12 +348,35 @@ def seed_v2() -> int:
             "VALUES (%s, 'sha256:rehearsal', %s, %s, 'pin', now())",
             ("account:rehearsal@proj.iam.gserviceaccount.com", dataset, version),
         )
+        # The block a takedown of an earlier version of the dataset leaves.
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES (%s, %s, 'version_withdrawn', 'rehearsal')",
+            (dataset, "cv_" + "e" * 32),
+        )
+        # A takedown of the version, purged: 1017_v2_version_write.sql's precondition matches a
+        # withdrawal with no purge row, and the leg asserts the state codes alone.
+        tx.execute(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, revoked_at) "
+            "VALUES (%s, %s, now())",
+            (dataset, version),
+        )
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'rehearsal', 'rehearsal')",
+            (version,),
+        )
+        tx.execute(
+            "INSERT INTO datasets.withdrawal_purge (version_id, withdrawn_at, listed_at, "
+            "verified_by) SELECT version_id, withdrawn_at, now(), 'rehearsal' "
+            "FROM datasets.withdrawal"
+        )
     presentation = LiveDatasetStore(connections=presentation_pool())
     with presentation.transaction() as tx:
         tx.execute(
-            # A component withdrawn by a released v1 slot refill: the approvals of
-            # 1002_v2_component_map.sql and 1003_component_withdrawal.sql allow it, so the
-            # leg sees the state codes alone.
+            # A component an operator withdrew, mapped to a v1 card. The approval of
+            # 1003_component_withdrawal.sql refuses it with `precondition_rows`, and that of
+            # 1002_v2_component_map.sql allows it.
             "INSERT INTO presentation.v2_component (id, kind, published, current_revision, "
             "state_seq, withdrawn_at) VALUES (%s, 'chart', true, 1, 2, now())",
             (component,),
@@ -376,8 +399,13 @@ def seed_v2() -> int:
         tx.execute(
             "INSERT INTO presentation.component_withdrawal (component_id, state_seq, cause, "
             "withdrawn_by, purge_tags, released_at) "
-            "VALUES (%s, 2, 'legacy_slot_empty', 'v1', ARRAY[%s], now())",
+            "VALUES (%s, 2, 'admin:rehearsal', 'rehearsal', ARRAY[%s], now())",
             (component, component),
+        )
+        tx.execute(
+            "INSERT INTO presentation.v2_component_map (old_id, comp_id, kind, legacy_revision) "
+            "VALUES ('cmp_rehearsal', %s, 'component', 1)",
+            (component,),
         )
     # A live share of a v2 answer, stored through the head's share store with the payload
     # `search_parts.answer_payload` writes for a live part: no version, so only the share
@@ -409,7 +437,7 @@ def seed_v2() -> int:
             ],
         },
     )
-    print(json.dumps({"seeded": 9}))
+    print(json.dumps({"seeded": 11}))
     return 0
 
 
@@ -434,7 +462,7 @@ def queue_v2_job() -> int:
 
 def v2_state() -> int:
     """Print the tree's state table, `migrate.V2_STATE`: per store, each code's SQL and the
-    migration whose absence from the other manifest triggers it."""
+    migration or protection whose absence from the other manifest triggers it."""
     from dfo_apis.stores.database.migrate import V2_STATE
 
     table = {

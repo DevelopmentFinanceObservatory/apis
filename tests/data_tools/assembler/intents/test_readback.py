@@ -1252,6 +1252,7 @@ def test_get_component_by_a_revision_number_past_the_head_raises_revision_not_fo
     assert excinfo.value.component_id == component_id
     assert excinfo.value.revision == revision
     assert str(revision) in excinfo.value.detail
+    assert component_id in excinfo.value.detail and component_id not in str(excinfo.value)
     assert "2" in excinfo.value.detail
 
 

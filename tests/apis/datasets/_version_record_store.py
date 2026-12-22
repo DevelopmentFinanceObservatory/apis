@@ -10,9 +10,10 @@ import json
 import re
 import sqlite3
 import threading
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime
+from typing import ClassVar
 
 from dfo_apis.datasets.versions.storage.version_lister import ROLE_COLUMNS_SQL
 from dfo_apis.datasets.wire.records.versions import MaterialisationRecord, Trigger
@@ -132,6 +133,17 @@ CREATE TABLE datasets.artifact_inventory (
     artifact_digest TEXT PRIMARY KEY,
     size_bytes INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE datasets.dataset_block (
+    dataset_id TEXT NOT NULL,
+    version_id TEXT NOT NULL,
+    reason_code TEXT NOT NULL,
+    set_by TEXT NOT NULL,
+    set_at TEXT NOT NULL,
+    lifted_at TEXT,
+    lifted_by TEXT,
+    lift_reason TEXT,
+    PRIMARY KEY (dataset_id, version_id)
 );
 CREATE TABLE datasets.v2_version (
     id TEXT PRIMARY KEY,
@@ -452,6 +464,7 @@ _TIMESTAMP_COLUMNS = frozenset(
         "submitted_at",
         "read_at",
         "run_at",
+        "now",
     }
 )
 _BOOL_COLUMNS = frozenset({"retryable", "final_delivery", "frame_summed"})
@@ -498,6 +511,56 @@ def _as_pg8000(exc: sqlite3.IntegrityError) -> sqlite3.IntegrityError:
     return sqlite3.IntegrityError({"C": "23514", "n": constraint})
 
 
+def write_functions(conn: sqlite3.Connection) -> None:
+    """Give `conn` what a version write calls: `now()`, and `set_config` for its bound on lock
+    waits, which sets nothing, since the fake takes no database lock."""
+    conn.create_function("now", 0, lambda: utc_now().isoformat())
+    conn.create_function("set_config", 3, lambda _name, value, _local: value)
+
+
+def block_dataset(store: FakeVersionRecordDatasetStore, dataset_id: str) -> str:
+    """Block `dataset_id` as a takedown does, and return the version taken down."""
+    version = "cv_" + "a" * 32
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by, "
+            "set_at) VALUES (%s, %s, 'version_withdrawn', 'ops', '2026-01-01')",
+            (dataset_id, version),
+        )
+    return version
+
+
+def take_down(store: FakeVersionRecordDatasetStore, dataset_id: str, version: str) -> None:
+    """Withdraw `version` and block its dataset, as a takedown does."""
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation "
+            "(subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'licence', %s)",
+            (dataset_id, version, utc_now()),
+        )
+    block_dataset(store, dataset_id)
+
+
+def lift_blocks(store: FakeVersionRecordDatasetStore) -> None:
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.dataset_block SET lifted_at = %s, lifted_by = 'ops'", (utc_now(),)
+        )
+
+
+def own_blocks_only(sql: str, params: Sequence[object]) -> tuple[str, Sequence[object]]:
+    """`dataset_blocks.refusing_block`'s statement over the dataset's own rows, any other
+    statement as it is. SQLite has no lateral join to walk the definitions with."""
+    if not sql.lstrip().startswith("WITH RECURSIVE tree("):
+        return sql, params
+    dataset_id, read_at, _ = params
+    return (
+        "SELECT * FROM datasets.dataset_block WHERE dataset_id = %s "
+        "AND (lifted_at IS NULL OR lifted_at >= %s) ORDER BY set_at DESC LIMIT 1",
+        (dataset_id, read_at),
+    )
+
+
 class _VersionRecordFakeTransaction:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -523,8 +586,119 @@ class _VersionRecordFakeTransaction:
         return rows[0]
 
     def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]:
-        cursor = _run(self._conn, sql, params)
+        for opening, answer in self._WITHDRAWAL_READS.items():
+            if sql.split()[: len(opening.split())] == opening.split():
+                return answer(self, *params)
+        cursor = _run(self._conn, *own_blocks_only(sql, params))
         return [_decode_row(row) for row in cursor.fetchall()]
+
+    # `ops_proofs.withdrawn_frame` reads arrays and JSON paths SQLite has no form of, so its four
+    # reads are answered here from the same tables. The map of pinned versions is not among
+    # them, so no pair is withdrawn through it.
+
+    def _inputs(self, dataset: str, version: str) -> tuple[list[tuple[object, object]], list[str]]:
+        """The roots the frame's recipe names, and the versions its record lists."""
+        recipe = self._conn.execute(
+            "SELECT recipe FROM datasets.frame_recipe WHERE subject_id = ? AND content_version = ?",
+            (dataset, version),
+        ).fetchone()
+        roots = json.loads(recipe[0]).get("roots") or [] if recipe else []
+        named = [root.get("dataset") or {} for root in roots if isinstance(root, dict)]
+        record = self._conn.execute(
+            "SELECT input_content_versions FROM datasets.version_record "
+            "WHERE subject_id = ? AND content_version = ?",
+            (dataset, version),
+        ).fetchone()
+        listed = json.loads(record[0]) if record and record[0] else []
+        return [(root.get("spec_id"), root.get("content_version")) for root in named], listed
+
+    def _recipe_roots(self, datasets: list[str], versions: list[str]) -> list[Mapping[str, object]]:
+        return [
+            {
+                "frame_dataset": dataset,
+                "frame_version": version,
+                "dataset": d,
+                "version": v,
+                "named": n,
+            }
+            for dataset, version in zip(datasets, versions, strict=True)
+            for d, v, n in self._roots_of_frame(dataset, version)
+        ]
+
+    def _roots_of_frame(self, dataset: str, version: str) -> set[tuple[str, str, str]]:
+        found, unread = {(dataset, version, version)}, [(dataset, version, version)]
+        while unread:
+            roots, listed = self._inputs(*unread.pop()[:2])
+            named = []
+            for d, v in roots:
+                bases = self._conn.execute(
+                    "SELECT base_content_version FROM datasets.version_record "
+                    "WHERE content_version = ? AND (subject_id = ? OR subject_id IN "
+                    "(SELECT served_spec_id FROM datasets.spec_alias WHERE posted_spec_id = ?))",
+                    (v, d, d),
+                ).fetchall()
+                if d is not None and v is not None:
+                    named += [(str(d), str(base[0] or v), str(v)) for base in bases or [(None,)]]
+            for each in listed:
+                holders = self._conn.execute(
+                    "SELECT subject_id, coalesce(base_content_version, content_version) "
+                    "FROM datasets.version_record WHERE content_version = ?",
+                    (each,),
+                ).fetchall()
+                named += [(holder[0], holder[1], each) for holder in holders] or [("", each, each)]
+            unread += (new := set(named) - found)
+            found |= new
+        return found
+
+    def _without_inputs(
+        self, datasets: list[str], versions: list[str]
+    ) -> list[Mapping[str, object]]:
+        rows: list[Mapping[str, object]] = []
+        for dataset, version in zip(datasets, versions, strict=True):
+            roots, listed = self._inputs(dataset, version)
+            if not listed and (not roots or any(None in root for root in roots)):
+                rows.append({"dataset": dataset, "version": version})
+        return rows
+
+    def _withdrawn_versions(self, versions: list[str]) -> list[Mapping[str, object]]:
+        held = {row[0] for row in self._conn.execute("SELECT version_id FROM datasets.withdrawal")}
+        return [{"version_id": version} for version in versions if version in held]
+
+    def _revoked_pairs(
+        self, datasets: list[str], versions: list[str]
+    ) -> list[Mapping[str, object]]:
+        revoked = {
+            tuple(row)
+            for row in self._conn.execute(
+                "SELECT subject_id, content_version FROM datasets.version_revocation"
+            )
+        }
+        rows: list[Mapping[str, object]] = []
+        for dataset, version in zip(datasets, versions, strict=True):
+            served = self._conn.execute(
+                "SELECT served_spec_id FROM datasets.spec_alias WHERE posted_spec_id = ?",
+                (dataset,),
+            ).fetchall()
+            ids = [dataset, *(row[0] for row in served)]
+            held = {version}
+            for each in ids:
+                base = self._conn.execute(
+                    "SELECT base_content_version FROM datasets.version_record "
+                    "WHERE subject_id = ? AND content_version = ?",
+                    (each, version),
+                ).fetchone()
+                if base and base[0]:
+                    held.add(base[0])
+            if any((each, one) in revoked for each in ids for one in held):
+                rows.append({"dataset": dataset, "version": version})
+        return rows
+
+    _WITHDRAWAL_READS: ClassVar[Mapping[str, Callable[..., list[Mapping[str, object]]]]] = {
+        "WITH RECURSIVE root(frame_dataset, frame_version, dataset, version, named)": _recipe_roots,
+        "SELECT dataset, version FROM unnest(%s::text[], %s::text[]) AS": _without_inputs,
+        "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s)": _withdrawn_versions,
+        "WITH frame AS (": _revoked_pairs,
+    }
 
 
 class FakeVersionRecordDatasetStore:
@@ -539,6 +713,7 @@ class FakeVersionRecordDatasetStore:
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.create_function("lease_end", 2, _lease_end, deterministic=True)
         database_clock(self._conn, utc_now)
+        write_functions(self._conn)
         self._conn.create_function("role_columns", 1, _role_columns, deterministic=True)
         self._conn.create_function("jsonb_contains", 2, _jsonb_contains, deterministic=True)
         self._conn.execute("ATTACH DATABASE ':memory:' AS datasets")

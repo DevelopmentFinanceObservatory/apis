@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 import httpx
@@ -300,6 +301,9 @@ class _RaisingVersionRecordWriter:
 
     def write_inventory(self, entries, *, subject_id, content_version) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")
+
+    def refuse_blocked(self, subject_id: str) -> datetime:
+        return datetime.now(UTC)
 
     def write_version(self, write, *, trace_id: str | None = None) -> None:
         raise DatasetsStoreUnavailable("exemplar diagnostics")

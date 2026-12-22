@@ -40,6 +40,7 @@ from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.response_cache_memo import PartMemo
+from search.engine.withheld_figures import WithdrawnReader
 
 
 class SearchDepsNotSet(EngineInfraError):
@@ -92,6 +93,9 @@ class SearchDeps:
     # Set while `DFO_V2_DEFINITION_ROWS` is on: every answer's definition rows are stored
     # before the answer is sent (`definition_rows.definitions_first`).
     definition_rows: DefinitionWriter | None = None
+    # Set where the app has a Datasets store: every answer leaves out the figures of a dataset
+    # whose current stored version is withdrawn (`withheld_figures`).
+    withdrawn_datasets: WithdrawnReader | None = None
 
 
 def search_deps(
@@ -116,10 +120,16 @@ def search_deps(
     search_catalogue: SearchCatalogueService | None = None,
     variable_breadth: VariableBreadthReader | None = None,
     definition_rows: DefinitionWriter | None = None,
+    withdrawn_datasets: WithdrawnReader | None = None,
 ) -> SearchDeps:
     """Assemble dependencies, using `live_graph` for `materialise_graph` and
     `UNKNOWN_GENERATION` for an unset generation provider. Other values pass through unchanged.
+
+    A check for withdrawn datasets reads which dataset each source row of a cached answer
+    states, so the response cache then stores it (`ResponseCache.row_identities`).
     """
+    if withdrawn_datasets is not None and response_cache is not None:
+        response_cache.row_identities = True
     return SearchDeps(
         graph=graph,
         resolver=resolver,
@@ -140,6 +150,7 @@ def search_deps(
         search_catalogue=search_catalogue,
         variable_breadth=variable_breadth,
         definition_rows=definition_rows,
+        withdrawn_datasets=withdrawn_datasets,
     )
 
 

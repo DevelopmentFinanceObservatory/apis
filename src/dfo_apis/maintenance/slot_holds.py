@@ -8,8 +8,8 @@ was taken down, became a snapshot or dropped the card gets the `hold` rows its s
 Each pass job a settle inserts is dispatched as it is inserted.
 
 While `DFO_V2_LIVE_SLOT_PASS` is on, it then reads each dataset a version of which has a live
-`hold` row of kind `share` (`share_holds.held_datasets`) whose head is stale by the shared rule
-(`staleness.dataset_stale_reason`, with no serving release). It visits them oldest head
+`hold` row of kind `share` (`share_holds.held_datasets`) a build is due for by the shared rule
+(`staleness.dataset_build_reason`, with no serving release). It visits them oldest head
 observation first (`head_read_at`, a dataset with none first, then by id), and for each creates
 or joins a `latest` build at `background` priority and dispatches it at once, so a worker can
 run it while the rest are inserted. A slot read runs no check while the pass keeps it, so this
@@ -85,6 +85,7 @@ from dfo_apis.stores.database.provider import close_shared_pool as close_dataset
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import failure_text, key_digest
 
 __all__ = [
     "ANSWER_HOLD_GRACE",
@@ -146,8 +147,8 @@ def _release_orphaned_answer_keeps(
                 emit(
                     "datasets_answer_keep_release_failed",
                     severity="ERROR",
-                    share=share_id,
-                    error=repr(exc),
+                    share_digest=key_digest("share", share_id),
+                    error=failure_text(exc),
                 )
         if standing[share_id]:
             continue
@@ -158,9 +159,9 @@ def _release_orphaned_answer_keeps(
             emit(
                 "datasets_answer_keep_release_failed",
                 severity="ERROR",
-                share=share_id,
+                share_digest=key_digest("share", share_id),
                 version=version_id,
-                error=repr(exc),
+                error=failure_text(exc),
             )
             continue
         released += 1
@@ -274,9 +275,9 @@ def run_reconcile_slot_holds(
             emit(
                 "datasets_slot_settle_failed",
                 severity="ERROR",
-                share=share_id,
+                share_digest=key_digest("share", share_id),
                 slot=slot,
-                error=repr(exc),
+                error=failure_text(exc),
             )
             continue
         settled += 1
@@ -320,7 +321,7 @@ def reconcile_slot_holds_command() -> int:
             "datasets_maintenance_failed",
             severity="ERROR",
             task="reconcile-slot-holds",
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     task_client = build_live_task_client(

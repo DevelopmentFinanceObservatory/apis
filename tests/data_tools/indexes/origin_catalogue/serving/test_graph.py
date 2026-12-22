@@ -2017,6 +2017,12 @@ def test_un_reads_note_refused_places_for_the_callers_record(
 
     assert record.places() == ("country/USA",)
 
+    sent = len(graph.requests)
+    with recording_un_blocked_places() as later:
+        client.observation_facets_batch([UN_MORTALITY], ["country/KEN", "country/USA"])
+    assert later.places() == ("country/USA",)
+    assert len(graph.requests) == sent  # the facet cache answered
+
 
 def test_a_refused_place_the_catalogue_found_is_noted_once_a_read_names_it(
     graph: Graph, client: OriginGraphClient, bind_catalogue

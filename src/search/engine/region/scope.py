@@ -29,15 +29,24 @@ def scope_axis(mat_result: Materialised) -> EntityRoleKey:
     return "observationAbout"
 
 
+def scope_unsettled(mat_result: Materialised) -> bool:
+    """Whether the default place scope of the statistical variables the answer serves is a
+    countries fallback this request alone took (`DefaultPlaceScope.settled`)."""
+    return mat_result.default_scope is not None and not mat_result.default_scope.settled
+
+
 def build_scope(
     axis: EntityRoleKey,
     member_dcids: list[str],
     labels: dict[str, str],
     types: dict[str, str],
+    *,
+    unsettled: bool = False,
 ) -> ResolvedScope:
     """Build a scope. Missing labels or types remain `None`. A place scope
     (`observationAbout`) is in `scope_places` order, by dcid with Earth last, as the datasets
-    door states a default scope. A discovered role scope is sorted by dcid."""
+    door states a default scope. A discovered role scope is sorted by dcid. `unsettled` is
+    `scope_unsettled` of the answer's resolve."""
     ordered = scope_places(member_dcids) if axis == "observationAbout" else sorted(member_dcids)
     return ResolvedScope(
         axis=axis,
@@ -50,6 +59,7 @@ def build_scope(
             )
             for dcid in ordered
         ],
+        unsettled=unsettled,
     )
 
 

@@ -6,7 +6,7 @@
   route 9 item with `stale`, or `null` when it has none or the latest is withdrawn, the
   `sentence` of that latest version's facts, `checked_at` once a build confirmed it, and the
   link to its versions, with `Cache-Tag` naming the latest version. `stale` is `true` when
-  the head is stale by the rule route 8 builds by (`staleness.dataset_stale_reason`). A
+  the head is stale (`staleness.dataset_stale_reason`). A
   quarantined id answers `409 identity_quarantined`. The dataset is looked up read-only
   (`known.known_definition`). A dataset known only through a definition row an answer stored
   is served from that row while it hashes to the id, with `latest_version` `null`. The GET
@@ -715,8 +715,8 @@ def dataset_body(
     (`stored_definition`), since a version 1 definition has no public form in the contract's
     schema. A dataset known only by its definition row has no dataset row, so no latest version.
     `sentence` is the latest version's, and is left out while the dataset has none.
-    `latest_version.stale` is route 8's rule (`staleness.dataset_stale_reason`) under the
-    serving release `serving`."""
+    `latest_version.stale` is whether the head is stale (`staleness.dataset_stale_reason`)
+    under the serving release `serving`, also while route 8 leaves its next build for later."""
     dataset_id = known.dataset.id
     body: dict[str, Any] = {"id": dataset_id}
     definition = stored_definition(known)

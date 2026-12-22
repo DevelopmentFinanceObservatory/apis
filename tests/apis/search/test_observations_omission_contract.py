@@ -59,6 +59,8 @@ _EXPECTED_REASONS = frozenset(
         "observations_nothing_to_probe",
         "observations_clients_unavailable",
         "observations_no_points",
+        "observations_withdrawn",
+        "withdrawal_check_failed",
     }
 )
 

@@ -99,6 +99,7 @@ from dfo_apis.presentation.reads.newest_frames import (
 )
 from dfo_apis.presentation.reads.retention import stated_retention
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
 from dfo_apis.presentation.store.revisions import (
@@ -176,7 +177,7 @@ from dfo_data_tools.platform.wire.caller import (
     CallerUnresolved,
     resolve_caller,
 )
-from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec, refused
+from dfo_data_tools.platform.wire.problem import PROBLEM_JSON, Alternative, ProblemSpec, refused
 from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 
 # Includes the write token a create returned; a revise, or a create into an existing
@@ -309,7 +310,7 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
     if isinstance(exc, DraftNotFound):
         return refused(
             "not_found",
-            detail=str(exc),
+            detail=exc.detail,
             retryable=retryable_for("not_found"),
         )
     if isinstance(exc, RevisionNotFound):
@@ -521,7 +522,8 @@ def build_components_door(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        # The live frame store and the limit ledger each borrow the datasets pool once.
+        # The revision store, the live frame store and the limit ledger each borrow the
+        # datasets pool once.
         dataset_borrows = 0
         opened_presentation_pool = False
         owned_graph = None
@@ -543,8 +545,11 @@ def build_components_door(
             if revision_store is None:
                 connections = presentation_shared_pool()
                 opened_presentation_pool = True
+                datasets = LiveDatasetStore(connections=dataset_shared_pool())
+                dataset_borrows += 1
                 deps.revision_store = LivePresentationStore(
-                    store=LiveDatasetStore(connections=connections)
+                    store=LiveDatasetStore(connections=connections),
+                    check=refusing_withdrawn(datasets),
                 )
             if frame_store is None:
                 settings = PresentationSettings.from_env()
@@ -707,7 +712,18 @@ def build_components_door(
 
     @router.get(
         COMPONENT_PATH,
-        responses={200: {"model": ComponentReadResponse}},
+        responses={
+            200: {"model": ComponentReadResponse},
+            404: {
+                "description": "not_found: no such component or revision, or the component was "
+                "withdrawn by its owner or an operator. frame_unavailable: with cause revoked, "
+                "the data the card shows was withdrawn; with cause unknown, there is no record "
+                "of what its analysis was computed from.",
+                "content": {
+                    PROBLEM_JSON: {"schema": {"$ref": "#/components/schemas/ProblemDetails"}}
+                },
+            },
+        },
     )
     async def read_component(
         component_id: ComponentIdPath,
@@ -723,7 +739,12 @@ def build_components_door(
             )
             stored_intent = cast("Mapping[str, object]", document["stored_intent"])
             retention = _frame_ref_retention(stored_intent.get("frame_ref"))
-            return JSONResponse({**document, "retention": retention}, status_code=200)
+            return JSONResponse(
+                {**document, "retention": retention},
+                status_code=200,
+                # A takedown withholds a card already read, so a cache asks again before each use.
+                headers={"Cache-Control": "private, no-cache"},
+            )
 
         return await _run(job)
 
@@ -794,6 +815,9 @@ def build_components_door(
             COMPONENT_READ_ENDPOINT: (
                 *LOOKUP_EXEMPLARS,
                 *STORE_EXEMPLARS,
+                # The read checks the stored revision's frame and loads none.
+                FrameUnavailable(reason="revoked", detail="exemplar"),
+                FrameUnavailable(reason="unknown", detail="exemplar"),
                 ReleaseMismatch(catalog_version="2020.1.0", detail="exemplar"),
             ),
             COMPONENT_DATA_ENDPOINT: (

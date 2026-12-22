@@ -1344,7 +1344,8 @@ def dependencies(
     `None` when any records none or another. `composites` has `composite`'s provenance and
     `digest`, the digest of the declaration it was composed by. `donor_membership` is the one
     any component records, and `stated_units` has each unit any component's members state,
-    as `dependencies.refreshed_dependencies` reads them from the component requests."""
+    as `dependencies.refreshed_dependencies` reads them from the component requests.
+    `scope_unsettled` is true when any component's is."""
     fingerprints = [component.result.dependencies for component in components]
     imported = {fingerprint.imported_data for fingerprint in fingerprints}
 
@@ -1367,6 +1368,7 @@ def dependencies(
             (f.donor_membership for f in fingerprints if f.donor_membership is not None), None
         ),
         stated_units=cast("tuple[tuple[str, str], ...]", merged("stated_units")),
+        scope_unsettled=any(f.scope_unsettled for f in fingerprints),
     )
 
 

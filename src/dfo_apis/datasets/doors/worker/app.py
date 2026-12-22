@@ -176,7 +176,10 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
-from dfo_data_tools.platform.runtime.config import request_metrics_enabled
+from dfo_data_tools.platform.runtime.config import (
+    env_validation_error_message,
+    request_metrics_enabled,
+)
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.web.request_metrics import RequestMetricsMiddleware
@@ -303,7 +306,9 @@ class WorkerSettings(BaseSettings):
         try:
             return cls()
         except ValidationError as exc:
-            raise DatasetsConfigError(str(exc)) from exc
+            raise DatasetsConfigError(
+                env_validation_error_message(exc, env_prefix="", settings=cls)
+            ) from None
 
 
 class RetryQueueSettings(BaseSettings):
@@ -322,7 +327,9 @@ class RetryQueueSettings(BaseSettings):
         try:
             return cls()
         except ValidationError as exc:
-            raise DatasetsConfigError(str(exc)) from exc
+            raise DatasetsConfigError(
+                env_validation_error_message(exc, env_prefix="", settings=cls)
+            ) from None
 
 
 def _live_build_services(

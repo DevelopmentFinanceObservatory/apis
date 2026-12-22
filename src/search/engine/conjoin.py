@@ -76,6 +76,7 @@ from search.engine.assemble import (
     build_definite_part,
     build_no_data_part,
     build_unsupported_part,
+    closest_shown,
     skills_index_unavailable_warning,
 )
 from search.engine.envelope import make_diagnostics, make_query_echo, make_response, now_ms
@@ -278,16 +279,16 @@ def asked_form(region: RegionResult) -> ParsedPart | None:
 
 def _typed_role_sets(region: RegionResult) -> list[str]:
     """The sets of places a typed part names by a role word ("all donors", "all recipient
-    countries"; `whole_sets.whole_set`), in its restatement's words. Empty for a part a caller
-    posted, and where the refusal already says how to ask for a population
-    (`_unlisted_populations`)."""
+    countries"; `whole_sets.whole_set`), in the question's words (`RegionResult.words_of`).
+    Empty for a part a caller posted, and where the refusal already says how to ask for a
+    population (`_unlisted_populations`)."""
     if not region.members_in_words or region.restatement is None or _unlisted_populations(region):
         return []
     return [
-        entity.text
+        words
         for entity in region.restatement.entities or ()
         if not entity.excluded
-        and (named := whole_set(entity.text)) is not None
+        and (named := whole_set(words := region.words_of(entity.identity))) is not None
         and named.role is not None
     ]
 
@@ -755,7 +756,8 @@ def _held_instead_options(region: RegionResult, part: ParsedPart) -> list[NoData
     ratio = f"{text} per person" if held.per == "person" and not names_ratio(text) else text
     options: list[NoDataOption | None] = []
     if held.ratio_held:
-        by_base = list(dict.fromkeys([*(part.open_roles or ()), held.base_axis]))
+        others = [w for w in part.open_roles or () if role_axis_for_text(w) != held.base_axis]
+        by_base = [*others, held.base_axis]
         parties = _directed_parties(region, directed, unstated=named)
         options.append(
             _option(
@@ -994,6 +996,8 @@ def _status_part(
                 for warning in region.unapplied_qualifier_warnings
                 if warning in envelope_warnings
             ],
+            search_unfinished=region.search_unfinished,
+            closest_only=closest_shown(region, representative),
         )
     if region.status == "candidates":
         # Each reading states its conversion offer, so a null one during a catalogue
@@ -1019,23 +1023,28 @@ def _status_part(
             skills_index=skills_index,
             # Part-wide facts come from warnings without a spec id. Facts for particular
             # readings stay on the warnings tagged with their spec ids.
-            departure_facts=surviving_facts(
-                raised,
-                [
-                    w
-                    for w in (
-                        *region.warnings,
-                        *region.unapplied_qualifier_warnings,
-                        *envelope_warnings,
-                    )
-                    if w.spec_id is None
-                ],
+            departure_facts=(
+                *surviving_facts(
+                    raised,
+                    [
+                        w
+                        for w in (
+                            *region.warnings,
+                            *region.unapplied_qualifier_warnings,
+                            *envelope_warnings,
+                        )
+                        if w.spec_id is None
+                    ],
+                ),
+                *region.inferred_facts,
             ),
             reading_facts=region.unpublished_whole_facts,
             request_words=region.entity_words is not None,
             name_corrections=region.name_corrections,
             asked_axes=region.every_member_axes,
             assumption_echoes=region.reading_assumption_echoes,
+            search_unfinished=region.search_unfinished,
+            closest_only=region.closest_only,
         )
     if region.status == "unsupported":
         assert region.unsupported is not None, (
@@ -1114,6 +1123,9 @@ def _status_part(
         source_code_refusal=region.source_code_refusal,
         members_in_words=region.members_in_words,
         role_sets=_typed_role_sets(region),
+        source_unanswered=region.source_unanswered,
+        search_unfinished=region.search_unfinished,
+        source_unsearched=region.source_unsearched,
     )
 
 

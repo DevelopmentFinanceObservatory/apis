@@ -15,6 +15,7 @@ import dataclasses
 import logging
 import threading
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -26,12 +27,17 @@ from dfo_apis.datasets.serving.operations.head_check import HEAD_CHECK_OPTIONS
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool
+from dfo_apis.datasets.serving.reads import serve
+from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.doors.minting.test_definition_door import (
     _CSV_HEADER,
     _RECIPIENT,
+    _SCOPE,
     _STAT_VAR,
     _STAT_VAR_REF,
     _mint_one_spec,
@@ -193,6 +199,41 @@ def test_a_get_past_the_window_serves_the_head_at_once_and_submits_its_check(
         "pending",
         0,
     )
+
+
+def test_a_store_down_after_a_failed_repair_refuses_with_a_retryable_503(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """One outage fails the repair of a head built over the countries alone and the read of the
+    version that head would answer with."""
+    rig = _Rig()
+    head = rig.head_store.head_for(rig.spec_id)
+    rig.head_store._heads[rig.spec_id] = dataclasses.replace(
+        head, dependencies={**(head.dependencies or {}), "scope_unsettled": True}
+    )
+    rig.head_store.age_head(rig.spec_id, age=_PAST_INTERVAL)
+
+    @contextmanager
+    def no_connection(*_args, **_kwargs):
+        raise PoolTimeoutError("no connection freed up within 30.0s (pool size 1)")
+        yield
+
+    def fail_the_build(**_kwargs):
+        monkeypatch.setattr(FakeVersionRecordDatasetStore, "transaction", no_connection)
+        raise GraphReadError("the graph did not answer", upstream_status=503)
+
+    monkeypatch.setattr(serve, "build_version", fail_the_build)
+    resp = rig.client.post(
+        "/api/datasets",
+        json={
+            "schema_version": 1,
+            "input": {"kind": "statvar_set", "statvars": [_STAT_VAR_REF], "scope": _SCOPE},
+            "options": {"bundle": False},
+        },
+    )
+
+    assert resp.status_code == 503, resp.text
+    assert (resp.json()["code"], resp.json()["retryable"]) == ("service_unavailable", True)
 
 
 def test_a_get_inside_the_window_answers_current_and_submits_nothing():

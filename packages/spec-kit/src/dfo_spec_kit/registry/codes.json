@@ -3496,6 +3496,14 @@
           "http_status": 404
         },
         {
+          "endpoint": "presentation.component_read",
+          "operations": [
+            "GET /api/presentation/components/{component_id}"
+          ],
+          "channel": "problem_details",
+          "http_status": 404
+        },
+        {
           "endpoint": "presentation.component_data",
           "operations": [
             "GET /api/presentation/components/{component_id}/revisions/{revision}/data"
@@ -5440,6 +5448,41 @@
           "endpoint": "datasets.observations",
           "operations": [
             "GET /api/datasets/{id}/{content_version}/observations"
+          ],
+          "channel": "observations_omission_reason"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "observations_withdrawn",
+      "classification": "warning",
+      "definition": "The current stored version of the dataset is withdrawn, so the answer states what was asked and shows none of its figures: no value, no count of rows, series or members, and no year of the data. It holds until a version that is not withdrawn becomes the latest.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "search.resolve",
+          "operations": [
+            "POST /api/search/resolve"
+          ],
+          "doors": [
+            "raw_text",
+            "parsed",
+            "dataset_resubmit"
+          ],
+          "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "search.resolve",
+          "operations": [
+            "POST /api/search/resolve"
+          ],
+          "doors": [
+            "raw_text",
+            "parsed",
+            "dataset_resubmit"
           ],
           "channel": "observations_omission_reason"
         }
@@ -11778,6 +11821,41 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "withdrawal_check_failed",
+      "classification": "warning",
+      "definition": "The answer leaves out the dataset's figures, as it does for a withdrawn one, because it could not check whether the dataset's current stored version is withdrawn, or because a fault stopped it from being shown without them. It states what was asked. After a failed check the same request succeeds once the check does. Without a dataset, the warning says that a fault left options beside the answer without their rows and years. The answer then keeps its own figures.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "search.resolve",
+          "operations": [
+            "POST /api/search/resolve"
+          ],
+          "doors": [
+            "raw_text",
+            "parsed",
+            "dataset_resubmit"
+          ],
+          "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "search.resolve",
+          "operations": [
+            "POST /api/search/resolve"
+          ],
+          "doors": [
+            "raw_text",
+            "parsed",
+            "dataset_resubmit"
+          ],
+          "channel": "observations_omission_reason"
         }
       ],
       "lifecycle": "active"

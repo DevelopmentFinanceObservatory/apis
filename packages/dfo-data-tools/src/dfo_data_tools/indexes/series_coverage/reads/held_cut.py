@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import logging
 import weakref
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, lru_cache, partial
 from typing import cast
 
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from dfo_data_tools.indexes.binding.catalogue import current_build_id, current_source_scope
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.kernels.year_masks import (
@@ -22,9 +23,11 @@ from dfo_data_tools.indexes.series_coverage.kernels.year_masks import (
 from dfo_data_tools.indexes.series_coverage.schema import FACET_COLUMN, FacetMetadata, YearHorizon
 from dfo_data_tools.indexes.source_facts.held_back import (
     HELD_KINDS,
+    Judgement,
     cut_catalogue,
     held_back,
-    judge,
+    judge_facet,
+    judge_period,
     last_period_before,
 )
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection
@@ -75,17 +78,59 @@ def served_until(
         CatalogueNotBound: `include` does not name `"partial"` and no origin catalogue is
             bound (`held_back.cut_catalogue`).
     """
+    return facet_cut(source=source, method=method, include=include)(newest)
+
+
+def facet_cut(
+    *, source: str | None, method: str | None, include: frozenset[str] = frozenset()
+) -> Callable[[str], str | None]:
+    """`served_until` of a facet of `source` under `method`, as a function of the period
+    alone, for a read of many of its periods: the source is judged here, once, against the
+    catalogue bound now (`held_back.judge_facet`).
+
+    Raises:
+        CatalogueNotBound: as `served_until` does.
+    """
     if include >= HELD_KINDS:
-        return newest
+        return _whole
     if "partial" in include:
-        return None if is_projection(source, method) else newest
-    judgement = judge(source=source, method=method, period=newest, catalogue=cut_catalogue())
-    if judgement is None or not held_back(judgement, include=include):
-        return newest
-    if judgement.status == "projected":
-        return None
-    through = last_period_before(judgement, period=newest)
-    return newest if through is None else through
+        return _nothing if is_projection(source, method) else _whole
+    judged = judge_facet(source=source, method=method, catalogue=cut_catalogue())
+    if judged is None or not held_back(judged, include=include):
+        return _whole
+    if judged.partial_period is None:
+        return _nothing
+    return partial(_served_under, judged.partial_period)
+
+
+def _whole(period: str) -> str:
+    return period
+
+
+def _nothing(_period: str) -> None:
+    return None
+
+
+@lru_cache(maxsize=16_384)
+def _served_under(mark: str, period: str) -> str:
+    """The newest period, at the grain of `period`, that a source marked partial at `mark`
+    serves of a facet ending at `period`. The two strings alone decide it."""
+    judgement = judge_period(Judgement(status="partial", partial_period=mark), period)
+    if judgement is None:
+        return period
+    return last_period_before(judgement, period=period) or period
+
+
+type CutBasis = tuple[str, frozenset[str] | None]
+"""What a cut depends on that can differ between two reads of one request (`cut_basis`)."""
+
+
+def cut_basis() -> CutBasis:
+    """The bound catalogue's build and source scope, which decide the partial mark `facet_cut`
+    judges a source by: a scope admitting some members of a dataset judges it by theirs alone
+    (`member_folds.admitted_members`). A value kept from a cut is kept under this. The build is
+    empty where no catalogue is bound."""
+    return current_build_id(default=str), current_source_scope()
 
 
 @dataclass(frozen=True, slots=True)

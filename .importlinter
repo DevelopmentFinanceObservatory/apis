@@ -427,6 +427,7 @@ layers =
     descriptions
     frame1_backfill
     upkeep
+    overlaps
     warning_backfill | reconciliation | conversation_export | edge | run_outcome | identity_parts | served_release
 
 [importlinter:contract:maintenance-recipes-layers]
@@ -541,7 +542,7 @@ containers = dfo_apis.presentation.shares
 exhaustive = True
 layers =
     door
-    search_parts
+    search_parts | mapped_titles
     access | models | responses | slot_pass | withdrawn_cards
     slots
 ignore_imports =
@@ -748,13 +749,13 @@ ignore_imports =
     dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.matches.exclusion_admission
 
 [importlinter:contract:search-reading-words-layers]
-name = Search reading.words: posted_unit on top, dates, negation, time_bind, unit_text below it, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, word_runs, written_phrase at the bottom
+name = Search reading.words: posted_unit on top, dates, negation, role_sets, time_bind, unit_text below it, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, word_runs, written_phrase at the bottom
 type = layers
 containers = dfo_apis.search.reading.words
 exhaustive = True
 layers =
     posted_unit
-    dates | negation | time_bind | unit_text
+    dates | negation | role_sets | time_bind | unit_text
     entity_text | extracted_date | function_words | normalise | role_text | unit_lexicon | word_runs | written_phrase
 
 [importlinter:contract:search-render-layers]
@@ -968,6 +969,8 @@ ignore_imports =
     dfo_apis.v2.options -> dfo_apis.v2.search
     dfo_apis.v2.options -> search.engine.app
     dfo_apis.v2.options -> search.engine.deps
+    # Route 7 leaves out a withdrawn dataset's figures by the rule the answers follow.
+    dfo_apis.v2.options -> search.engine.withheld_figures
     # Route 7 shares route 4's projection, whose query writes a part's member phrases as the
     # parsed door reads them (`PURPOSE_PHRASE`).
     dfo_apis.v2.answer.part_ask -> search.engine.entry.parsed_fields

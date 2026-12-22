@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from contextlib import nullcontext
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -39,6 +41,7 @@ from tests.apis.v2.answer.test_route import (
     Definitions,
     Ledger,
     Reply,
+    Withdrawn,
     _assert_contract,
     _assert_stream_equals_buffer,
     _both,
@@ -87,6 +90,22 @@ def test_a_base_alone_is_its_described_part_on_both_transports(rig: Rig):
     assert "closest_match" not in {d["code"] for d in part.get("departures", [])}
     # The second request is served from the kept part: one describe, without coverage.
     assert rig.describes == [False]
+
+
+def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig: Rig):
+    """The describe is kept from before the takedown, and the answer follows the set."""
+    dataset_id = GERMANY_TO_GUATEMALA.spec_id
+    app = _app(rig, Definitions(), Ledger())
+    before = asyncio.run(call(app, _base(dataset_id))).json()
+    deps = replace(rig.cell.get(), withdrawn_datasets=Withdrawn(dataset_id))
+    rig.cell.set(deps, request_scope=nullcontext)
+
+    after = asyncio.run(call(app, _base(dataset_id))).json()
+
+    assert rig.describes == [False]
+    codes = [{w["code"] for w in body["parts"][0].get("warnings", [])} for body in (before, after)]
+    assert ["observations_withdrawn" in found for found in codes] == [False, True]
+    assert after["parts"][0]["dataset"] == before["parts"][0]["dataset"]
 
 
 def test_a_base_with_skip_cache_describes_again_past_a_kept_part(rig: Rig):

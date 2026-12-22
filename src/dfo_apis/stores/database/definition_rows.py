@@ -82,7 +82,7 @@ def _lock_ids(tx: Transaction, dataset_ids: Collection[str]) -> None:
 
 
 class DeadlinePassed(TimeoutError):
-    """A statement was due after its deadline, so none started."""
+    """The deadline passed before a statement started or while it ran, so it gave no rows."""
 
 
 def bound_statement(tx: Transaction, deadline: float | None) -> None:

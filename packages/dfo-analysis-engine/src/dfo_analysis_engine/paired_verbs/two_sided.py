@@ -61,6 +61,7 @@ from dfo_analysis_engine.kernel.common import (
     validate_entity_columns,
     without_party_totals,
 )
+from dfo_analysis_engine.kernel.party_totals import PartyMembers
 from dfo_analysis_engine.verbs.aggregate import (
     ComposedUnitSumError,
     refuse_untyped_code_groups,
@@ -275,6 +276,7 @@ def sum_side(
     by: Sequence[str],
     pinned_unit: UnitCell | None,
     numerator_by: Sequence[str] = (),
+    party_members: PartyMembers | None = None,
 ) -> SideSums:
     """Narrow `frame` to `entity`'s rows, resolve unit/facets over
     exactly that slice, then sum (`sums.summed_total`) every remaining row sharing
@@ -309,8 +311,11 @@ def sum_side(
     frame, party_exclusions = without_party_totals(
         frame,
         (column for column in role_columns(frame) if column not in entity),
-        keyed=(*by, *numerator_by),
+        # The rule `party_members` selects gives a role the same rows whether a side keys by it
+        # or sums it, so a denominator's sum over a numerator's key is checked as a sum.
+        keyed=by if party_members is not None else (*by, *numerator_by),
         side=side,
+        members=party_members,
     )
     # `exclude_unitless=True`: a row leaving `unit` unbound is excluded from
     # this side's sum, consistent with the policy `aggregate` applies.

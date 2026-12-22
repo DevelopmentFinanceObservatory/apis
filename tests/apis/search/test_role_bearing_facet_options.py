@@ -9,6 +9,7 @@ a null ref.
 from __future__ import annotations
 
 import json
+from functools import partial
 
 import pytest
 from pydantic import TypeAdapter
@@ -26,8 +27,10 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.facet_refusals import candidate_facet_refusal, role_index_facets
-from search.engine.region.option_coverage import _facet_options
+from search.engine.region.facet_probe import facet_probe
+from search.engine.region.option_coverage import _facet_options, _maybe_build_facet_options
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
+from search.engine.region.unshown_reads import leaving_unshown_out
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._harness import (
     ObsFacetFixture,
@@ -128,6 +131,24 @@ def test_named_pair_offers_only_that_pairs_facets(monkeypatch):
         "unit": [_USD],
     }
     assert all(fo.source == "observed" and not fo.truncated for fo in options)
+
+
+def test_an_answer_that_leaves_the_unshown_out_lists_its_publishers_alone(monkeypatch):
+    """A route 4 part names other publishers from the provenance menu and shows no other."""
+    read = partial(
+        _maybe_build_facet_options,
+        facet_probe([_SV], _PAIR, years=None),
+        graph=_graph_without_facet_reads(monkeypatch),
+        coverage=_index(),
+        deadline=None,
+    )
+    shown, _ = read()
+    with leaving_unshown_out():
+        left, warning = read()
+
+    assert warning is None
+    assert left == [menu for menu in shown if menu.axis == "provenance"] != []
+    assert len(shown) == 3
 
 
 def test_open_creditor_axis_offers_every_creditors_facets_at_the_bound_debtor(monkeypatch):

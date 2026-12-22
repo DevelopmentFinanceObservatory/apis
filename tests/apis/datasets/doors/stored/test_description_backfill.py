@@ -62,6 +62,7 @@ from dfo_data_tools.materialise.frames.statistics import (
     compute_series_statistics_table,
 )
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._description_doubles import (
     FAMILY_AXIS,
@@ -841,9 +842,15 @@ def _unbackfillable_body(fault: str) -> dict[str, Any]:
     return body
 
 
-@pytest.mark.parametrize("fault", ["ValueError", "AttributeError"])
+@pytest.mark.parametrize(
+    ("fault", "stated"),
+    [
+        ("ValueError", "ValueError"),
+        ("AttributeError", "AttributeError: 'str' object has no attribute 'get'"),
+    ],
+)
 def test_a_version_that_cannot_be_backfilled_is_logged_and_skipped(
-    fault: str, capsys: pytest.CaptureFixture[str]
+    fault: str, stated: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A body the builders cannot read is a defect of that version alone, whatever it raises:
     it stays without a record, logged with its traceback, while the next one gains its own,
@@ -866,8 +873,8 @@ def test_a_version_that_cannot_be_backfilled_is_logged_and_skipped(
     assert [(line["subject_id"], line["content_version"]) for line in failed] == [
         (_SPEC_ID, unbackfillable)
     ]
-    assert failed[0]["error"].startswith(f"{fault}:")
-    assert f"\n{fault}: " in failed[0]["traceback"]
+    assert failed[0]["error"] == stated
+    assert failed[0]["traceback"].endswith(f"\n{stated}")
     assert [
         (line["backfilled"], line["failed"])
         for line in lines
@@ -984,7 +991,9 @@ def test_a_run_that_reads_no_version_fails_only_on_a_failure_a_retry_clears(
     (failed,) = [line for line in lines if line["event"] == "datasets_description_backfill_failed"]
     assert failed["transient"] is transient
     if error is not None:
-        assert failed["error"].startswith(f"{type(error).__name__}: ")
+        sqlstate = extract_sqlstate(error)
+        stated = f" sqlstate={sqlstate}" if sqlstate else f": {error}"
+        assert failed["error"] == f"{type(error).__name__}{stated}"
     assert [
         (line["failed"], line["transient"])
         for line in lines

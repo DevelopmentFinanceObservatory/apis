@@ -443,16 +443,16 @@ def test_bundle_validates_and_documents_its_sources_columns_and_codes(
     route = f"{_SITE_URL}/api/presentation/components/{created.component_id}/revisions/1/data"
 
     assert exported.media_type == "application/zip"
-    assert exported.file_name == "dfo_stat-var-recipient-provenance_2026-10-05_csv_r1.zip"
+    assert exported.file_name == "dfo_malaria-grant-disbursements_2026-10-05_csv_r1.zip"
     assert sorted(files) == [
         "CITATION.cff",
         "README.md",
         "SOURCES.md",
         "data/codes.csv",
-        "data/stat-var-recipient-provenance.csv",
+        "data/malaria-grant-disbursements.csv",
         "datapackage.json",
     ]
-    assert len(_csv_rows(files["data/stat-var-recipient-provenance.csv"])) == len(
+    assert len(_csv_rows(files["data/malaria-grant-disbursements.csv"])) == len(
         _shown(created.resolved_payload["component"])
     )
     assert descriptor["created"] == "2026-10-05T04:30:00Z"
@@ -901,8 +901,9 @@ def test_a_revision_read_without_its_creation_time_refuses(
     records = revision_store._revisions[created.component_id]
     records[-1] = dataclasses.replace(records[-1], created_at=None)
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError) as raised:
         _export(created, frame_store=frame_store, revision_store=revision_store, bundle=True)
+    assert created.component_id not in str(raised.value)
 
 
 def test_an_ops_frame_exports(frame_store, revision_store, release_registry):
@@ -969,8 +970,10 @@ def test_a_frame_missing_a_shown_row_refuses(frame_store, revision_store, releas
     ]
     frame_store.put(resolved_frame=dataclasses.replace(frame, frame={**frame.frame, "rows": kept}))
 
-    with pytest.raises(ComponentExportMismatch):
+    with pytest.raises(ComponentExportMismatch) as refused:
         _export(created, frame_store=frame_store, revision_store=revision_store)
+    assert refused.value.component_id == created.component_id
+    assert created.component_id not in str(refused.value)
 
 
 _CONSTANT_USD = {"currency": "USD", "prices": "constant", "base_year": 2024}
@@ -1456,7 +1459,7 @@ def test_a_bundle_on_a_target_frame_is_dated_by_that_frame_and_names_no_reproduc
     descriptor = _validated(tmp_path, files)
 
     saved = f"{_SITE_URL}/api/presentation/components/{created.component_id}/revisions/1/data"
-    assert exported.file_name == "dfo_stat-var-recipient-provenance_2026-10-06_csv_r1.zip"
+    assert exported.file_name == "dfo_malaria-grant-disbursements_2026-10-06_csv_r1.zip"
     assert descriptor["dfo"]["prepared_at"] == "2026-10-06T00:00:00Z"
     assert descriptor["dfo"]["component"]["frame_ref"] == _frame_ref_body(_TARGET_FRAME_REF)
     assert "reproducing_call" not in descriptor["dfo"]
@@ -1846,6 +1849,11 @@ def test_the_shown_rows_refuse_a_card_as_its_export_does(
         export_component_data(**common, format="parquet", bundle=False, site_url=_SITE_URL)
 
     assert (type(shown.value), str(shown.value)) == (type(exported.value), str(exported.value))
+    detail = getattr(exported.value, "detail", None)
+    assert getattr(shown.value, "detail", None) == detail
+    assert created.component_id not in str(exported.value)
+    if spoil in (_without_coordinates, _without_row_ids):
+        assert created.component_id in detail
 
 
 @pytest.mark.parametrize("target", [False, True], ids=["stored-frame", "target-frame"])

@@ -296,7 +296,7 @@ def test_a_second_create_into_the_same_composition_appends_and_advances_composit
 def _live_store_client(release: CatalogueRelease) -> TestClient:
     """A client over `LivePresentationStore` and the SQL-shaped fake database."""
     from dfo_apis.presentation.store.revisions import LivePresentationStore
-    from tests.apis.presentation.store.conftest import FakePresentationStore
+    from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
 
     frame_store = FakeFrameStore()
     frame_store.put(resolved_frame=malaria_ethiopia_resolved_frame())
@@ -304,7 +304,9 @@ def _live_store_client(release: CatalogueRelease) -> TestClient:
         [
             presentation_surface(
                 frame_store=frame_store,
-                revision_store=LivePresentationStore(store=FakePresentationStore()),
+                revision_store=LivePresentationStore(
+                    store=FakePresentationStore(), check=none_withdrawn
+                ),
                 release_registry=FakeReleaseRegistry(release=release),
             )
         ]

@@ -37,7 +37,7 @@ from typing import Any, Literal
 from cachetools import TLRUCache
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_apis.search.models.doors.response import Part, Resolution
+from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Part, Resolution
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
@@ -122,7 +122,9 @@ class NotDescribed(Exception):
 type _Key = tuple[str, str, str, str, bool, bool]
 
 _SERVING_FLAGS = ((True, True), (True, False), (False, True), (False, False))
-"""The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first."""
+"""The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first.
+An entry read for an answer without coverage lacks the option menus (`describe_resolution`), so
+it serves only the same ask."""
 
 
 class DescribedParts:
@@ -145,13 +147,15 @@ class DescribedParts:
         answer: bool = False,
     ) -> DescribedPart | None:
         """The kept part for the ask under `stamp` and the release content key `release`, an
-        entry with coverage or answer reads serving an ask without them."""
+        entry with coverage serving an ask without it, and one with coverage and answer reads
+        any ask."""
         key = (stamp, release, stored.spec_id, stored.identity_digest)
         with self._lock:
             for flags in _SERVING_FLAGS:
                 if (
                     flags[0] >= coverage
                     and flags[1] >= answer
+                    and (flags != (False, True) or answer)
                     and (found := self._entries.get((*key, *flags)))
                 ):
                     return found
@@ -308,11 +312,25 @@ def _not_described_kind(stored: StoredDefinition) -> NotDescribedKind:
 def _cut(resolution: Resolution) -> bool:
     """Whether a read behind `resolution` was cut: the run timed out, or a warning marks a
     read that failed or ran past its deadline, by the rule the response cache applies
-    (`is_storable`). A UN refusal counts as cut whatever the catalogue build refused."""
-    return not is_storable(
+    (`is_storable`). A UN refusal counts as cut whatever the catalogue build refused. So does
+    a part whose place check did not settle, which no warning marks (`_unsettled`)."""
+    return any(map(_unsettled, resolution.parts)) or not is_storable(
         resolution,
         timed_out=bool(resolution.diagnostics.timed_out),
         degraded_leg=False,
         refused_at_build=frozenset(),
         skills_index_incomplete=False,
     )
+
+
+def _unsettled(part: Part) -> bool:
+    """Whether `part` stands on the countries fallback one request took: a reading whose
+    scope is `ResolvedScope.unsettled`, or a refusal that is `NoData.search_unfinished`."""
+    if isinstance(part, NoDataPart):
+        spec = part.no_data.flagged_match
+        unfinished = part.no_data.search_unfinished
+    else:
+        spec = part.spec if isinstance(part, DefinitePart) else None
+        unfinished = False
+    scope = spec.resolved.scope if spec is not None else None
+    return unfinished or (scope is not None and scope.unsettled)
