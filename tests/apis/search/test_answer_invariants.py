@@ -54,10 +54,14 @@ import pytest
 
 from dfo_apis.datasets.identities.adapter import to_materialisation_request
 from dfo_apis.datasets.identities.shape import StatVarShape
-from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_TIMED_OUT,
+)
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
@@ -1868,11 +1872,12 @@ def test_every_cell_holds_every_invariant(
     assert not failures, "\n".join(failures)
 
 
+@pytest.mark.parametrize("cut_short", [TimeoutError, GraphDeadlineExceededError])
 def test_a_suggestion_whose_preview_times_out_says_so(
-    recorded_engine, monkeypatch: pytest.MonkeyPatch
+    recorded_engine, monkeypatch: pytest.MonkeyPatch, cut_short: type[Exception]
 ) -> None:
-    """A suggestion's preview read that crosses its deadline leaves a stated omission, which
-    I6 accepts. I6 still reports a suggestion with neither a preview nor a reason."""
+    """A suggestion's preview read that crosses its deadline, at SDMX or at the graph, leaves
+    a stated omission and no warning, which I6 accepts. I6 still reports a suggestion with neither a preview nor a reason."""
     recorded_engine("named_pair")
     cell = Cell(
         "named_pair", "other_unit", "nearest_real", "none", "since", True, "none", "dcid_order"
@@ -1880,15 +1885,21 @@ def test_a_suggestion_whose_preview_times_out_says_so(
     run = doors(cell)
 
     def timed_out(*_args: object, **_kwargs: object) -> NoReturn:
-        raise TimeoutError("the preview read crossed its deadline")
+        raise cut_short("the preview read crossed its deadline")
 
-    monkeypatch.setattr(fetch, "_preview_one", timed_out)
-    cut = run.world.first(
-        [ALAND, BLAND], DATES[cell.date], preview=True, unit_text=UNIT_TEXT[cell.unit]
-    )
+    # Only the suggestion's door times out: the relaxed query's answer is cached for the grid.
+    with monkeypatch.context() as patched:
+        patched.setattr(fetch, "_preview_one", timed_out)
+        cut = run.world.first(
+            [ALAND, BLAND], DATES[cell.date], preview=True, unit_text=UNIT_TEXT[cell.unit]
+        )
 
     (said,) = statements(cut)
     assert said.preview_omitted == OBSERVATIONS_TIMED_OUT
+    assert not {w.code for w in cut.result.warnings} & {
+        OBSERVATIONS_TIMED_OUT,
+        OBSERVATIONS_PROBE_FAILED,
+    }
     assert i6_nearest_real_is_the_relaxed_answer(replace(run, first=cut)) == []
 
     (spec,) = cut.specs

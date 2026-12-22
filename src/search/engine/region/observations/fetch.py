@@ -115,6 +115,7 @@ from dfo_apis.search.runtime.observation_settings import (
     observation_settings,
 )
 from dfo_data_tools.datacommons.graph.errors import (
+    GraphDeadlineExceededError,
     GraphReadError,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -1322,8 +1323,10 @@ def _collect_pair_results(
       `UpstreamVersionChangedError` propagate because they invalidate shared recipe tables.
       `MaterialisationUsageError` propagates as a code error.
     - `UPSTREAM_READ_ERRORS` (`GraphReadError`, `SdmxClientError`, `UpstreamResponseError`)
-      count as hard failures and identify the failing read. `TimeoutError` has a separate count for upstream
-      deadline expiry. Engine checkpoints occur outside the worker and propagate.
+      count as hard failures and identify the failing read. `TimeoutError` and
+      `GraphDeadlineExceededError`, the `GraphReadError` of a read that ran out of time,
+      have a separate count for upstream deadline expiry. Engine checkpoints occur outside
+      the worker and propagate.
 
     Materialise elects among the member's planned group alone, with or without a unit
     request. A result whose selections dispatched a facet outside that group is a plan
@@ -1415,6 +1418,15 @@ def _collect_pair_results(
                 exc.unit,
             )
             continue
+        except (TimeoutError, GraphDeadlineExceededError):
+            logger.warning(
+                "observation preview read sv=%r role_tuple=%r crossed the request deadline",
+                sv,
+                bound,
+                exc_info=True,
+            )
+            timed_out_pairs += count
+            continue
         except UPSTREAM_READ_ERRORS as exc:
             logger.warning(
                 "observation preview read sv=%r role_tuple=%r failed",
@@ -1424,15 +1436,6 @@ def _collect_pair_results(
             )
             hard_failed_pairs += count
             hard_failed_reads.add(_read_named_by(exc))
-            continue
-        except TimeoutError:
-            logger.warning(
-                "observation preview read sv=%r role_tuple=%r crossed the request deadline",
-                sv,
-                bound,
-                exc_info=True,
-            )
-            timed_out_pairs += count
             continue
         if dispatch.years == "latest":
             assert isinstance(result, PreparedPreview)
@@ -1502,12 +1505,12 @@ def _collect_pair_results(
                 conversion_rejected_pairs += count
                 conversion_rejected_cause = f"facet_binding_unsupported:{exc.unit}"
                 continue
+            except (TimeoutError, GraphDeadlineExceededError):
+                timed_out_pairs += count
+                continue
             except UPSTREAM_READ_ERRORS:
                 hard_failed_pairs += count
                 hard_failed_reads.add(_READ_UPSTREAM_RESPONSE)
-                continue
-            except TimeoutError:
-                timed_out_pairs += count
                 continue
             if not _dispatched_facet_ids(result) <= dispatch.group_ids:
                 plan_mismatched_pairs += count

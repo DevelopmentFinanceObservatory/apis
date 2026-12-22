@@ -110,7 +110,8 @@ UPSTREAM_READ_ERRORS = (
 graph read, a deadline the graph read crossed among them (`GraphDeadlineExceededError`),
 an SDMX read, or an upstream answer materialise could not use. A preview read counts them
 as failed reads and omits what they leave unread, beside `TimeoutError` for the shared
-SDMX deadline (`observations.fetch`, `observations.bulk_conversion`)."""
+SDMX deadline (`observations.fetch`, `observations.bulk_conversion`). `observations.fetch`
+counts a graph read's crossed deadline with `TimeoutError`."""
 
 
 def classify_refusal(exc: BaseException) -> ProblemSpec | None:

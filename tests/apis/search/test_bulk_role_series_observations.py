@@ -44,7 +44,7 @@ from dfo_apis.search.retrieval.plans.read_plan import read_in_years
 from dfo_apis.search.runtime.observation_settings import (
     observation_settings,
 )
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
@@ -1527,6 +1527,9 @@ def test_series_read_failure_returns_bulk_fetch_failed(monkeypatch):
     [
         pytest.param(GraphReadError("transient"), OBSERVATIONS_BULK_FETCH_FAILED, id="graph"),
         pytest.param(TimeoutError("deadline"), OBSERVATIONS_TIMED_OUT, id="deadline"),
+        pytest.param(
+            GraphDeadlineExceededError("cut"), OBSERVATIONS_TIMED_OUT, id="graph-deadline"
+        ),
     ],
 )
 def test_a_converted_role_read_whose_conversion_read_fails_omits_the_preview(
