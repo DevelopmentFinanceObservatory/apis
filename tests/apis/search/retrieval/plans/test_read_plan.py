@@ -2601,6 +2601,7 @@ def test_a_plan_serves_what_each_scope_and_build_serves_and_counts_it_once(monke
         assert plan.served is first[0]
         assert plan.held is plan.held
         assert ledger.point_dates(None) is ledger.point_dates(None)
+        assert plan_series.opt_in(None) is plan_series.opt_in(in_2025.years)
         judged, judge_facet = [], held_cut.judge_facet
         monkeypatch.setattr(
             held_cut, "judge_facet", lambda **kw: judged.append(kw) or judge_facet(**kw)

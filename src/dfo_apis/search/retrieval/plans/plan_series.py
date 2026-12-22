@@ -89,11 +89,14 @@ def plan_window(years: PlanYears) -> RequestedWindow:
     )
 
 
+_NO_OPT_IN: frozenset[HeldKind] = frozenset()
+
+
 def opt_in(years: PlanYears) -> frozenset[HeldKind]:
     """The excluded years a read of `years` serves (`TimeWindow.include`): empty for
     `latest` or every date, which Search never opts in. Every empty set is the one shared
     object, since each kept count holds it (`PlanSeries.point_dates`)."""
-    return (years.opt_in if isinstance(years, TimeWindow) else None) or frozenset()
+    return (years.opt_in if isinstance(years, TimeWindow) else None) or _NO_OPT_IN
 
 
 @dataclass(frozen=True)

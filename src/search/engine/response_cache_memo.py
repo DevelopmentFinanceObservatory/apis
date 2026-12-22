@@ -57,8 +57,9 @@ def region_bytes(region: RegionResult, *, limit: int | None = None) -> int:
     referenced by an index, counts in full, so the weight errs high. The walk stops once the total passes
     `limit`, returning a total over it, so weighing a region the memo refuses does not cost any more
     than weighing one it keeps. A plan keeps the groups and dates it counts after the region is
-    stored (`PairPlan.held`, `PlanSeries.point_dates`), which this weight leaves out. With
-    them a region takes four times its weight at the most."""
+    stored (`PairPlan.held`, `PlanSeries.point_dates`), which this weight leaves out. They
+    add about 40% to a region of long series, and up to about three times its weight to one whose
+    series hold one date each."""
     return heap_bytes(region, shared=_SHARED, limit=limit)
 
 
