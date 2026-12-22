@@ -274,7 +274,8 @@ def serve_current(
     need artefact-store reads. Past that window a head older than `head_max_age` rebuilds,
     which catches corrections no fingerprint member sees. Otherwise `resolve_requests` runs
     once and one graph read compares the head's dependency fingerprint: a match confirms the
-    head and serves it, or the winner when another call advanced it first. A head with no
+    head and serves it, or the winner when another call advanced it first. A head whose version
+    is revoked is not compared, and rebuilds unless a takedown blocks the dataset. A head with no
     fingerprint, a changed fingerprint, or a head that cannot render the request rebuilds with
     the observed head as `expected_head`, so a concurrent head update is never overwritten. The
     rebuild names its `rebuild_reason` on the timings line.

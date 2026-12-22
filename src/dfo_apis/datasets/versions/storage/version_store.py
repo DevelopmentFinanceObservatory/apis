@@ -1020,25 +1020,6 @@ def _as_stored(value: object) -> object:
     return json.loads(json.dumps(value))
 
 
-def _log_files_left(record: VersionRecord, objects: Mapping[str, bool]) -> None:
-    """Name the `objects` of a version stored revoked, those that a version still served links too
-    apart."""
-    version = f"{record.subject_id}@{record.content_version}"
-    for elsewhere in sorted(set(objects.values())):
-        logger.warning(
-            "Datasets build of %s stored files of a version that is taken down",
-            version,
-            extra={
-                JSON_FIELDS_ATTR: {
-                    "event": "datasets_takedown_files_left",
-                    "version": version,
-                    "linked_elsewhere": elsewhere,
-                    "objects": [each for each, linked in objects.items() if linked is elsewhere],
-                }
-            },
-        )
-
-
 class LiveVersionRecordWriter:
     def __init__(self, *, store: DatasetStore, now: Clock = utc_now) -> None:
         self._store = store
@@ -1118,7 +1099,6 @@ class LiveVersionRecordWriter:
         failure: str | None = None
         sqlstate: str | None = None
         written: WrittenVersion | None = None
-        objects: dict[str, bool] = {}
         try:
             with self._store.transaction() as tx:
                 lock_for_write(tx)
@@ -1134,9 +1114,6 @@ class LiveVersionRecordWriter:
                 if created and record.base_content_version is not None:
                     _refuse_withdrawn_base(tx, record, record.base_content_version)
                 written = WrittenVersion(created=created, state=_state(tx, record))
-                if written.state.revocation is not None:
-                    pair = (record.subject_id, record.content_version)
-                    objects = withdrawals.api_objects(tx, [pair])
         except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked):
             raise
         except Exception as exc:
@@ -1148,8 +1125,41 @@ class LiveVersionRecordWriter:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         assert written is not None
-        _log_files_left(record, objects)
+        if written.state.revocation is not None:
+            self._log_files_left(record)
         return written
+
+    def _log_files_left(self, record: VersionRecord) -> None:
+        """Name the objects of a version stored revoked and those this build wrote, which can have
+        other bytes than the file the version links. An object that a version still served needs
+        too is named apart. The version is committed, so a failed read is logged by its type and
+        changes nothing else."""
+        version = f"{record.subject_id}@{record.content_version}"
+        lines: list[dict[str, object]] = []
+        try:
+            with self._store.transaction() as tx:
+                found = withdrawals.api_objects(
+                    tx,
+                    [(record.subject_id, record.content_version)],
+                    digests={artifact.artifact_digest for artifact in record.artifacts},
+                )
+            for elsewhere in sorted(set(found.values())):
+                objects = [each for each, needed in found.items() if needed is elsewhere]
+                lines.append({"linked_elsewhere": elsewhere, "objects": objects})
+        except Exception as exc:
+            lines = [{"objects": None, "objects_unread": type(exc).__name__}]
+        for fields in lines:
+            logger.warning(
+                "Datasets build of %s stored files of a version that is taken down",
+                version,
+                extra={
+                    JSON_FIELDS_ATTR: {
+                        "event": "datasets_takedown_files_left",
+                        "version": version,
+                        **fields,
+                    }
+                },
+            )
 
     def record_artifact(
         self,

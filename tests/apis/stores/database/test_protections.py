@@ -67,12 +67,12 @@ _BY_MIGRATION = {
     "datasets/serving/builds/takedown.py": {
         "get_withdrawal",
         "insert_withdrawal",
-        "revoke_pinned_pairs",
         "revoked_unwithdrawn",
         "set_blocks",
         "unpurged",
         "withdrawals_of",
     },
+    "datasets/serving/heads/render_ahead.py": {_QUERY},
     "datasets/serving/operations/jobs.py": {"withdrawn_condition"},
     "datasets/serving/reads/persisted_responses.py": {"read_version_state"},
     "datasets/serving/reads/stored_reads.py": {"read_version_state"},
@@ -122,6 +122,13 @@ _BY_STATEMENT = {
     },
     "withdrawn_rows_in_api": {
         "datasets/serving/builds/keeping.py": {"withdrawn_references"},
+        "datasets/serving/builds/takedown.py": {
+            "api_family",
+            "revoke_api_versions",
+            "revoke_pairs",
+            "standing_unjudged",
+            "under_other_ids",
+        },
         "datasets/serving/reads/serve.py": {"write_version"},
     },
     "withdrawn_inputs_at_computed_addresses": {

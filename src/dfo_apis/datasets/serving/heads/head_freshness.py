@@ -204,6 +204,10 @@ _YEAR_COVERAGE = "year_coverage"
 _LABELS_INCOMPLETE = "labels_incomplete"
 
 
+# A head whose version is revoked answers nothing, so matching sources do not keep it.
+_REVOKED = "revoked"
+
+
 # A head whose members serve at different `latest` years rebuilds under the fingerprint
 # member that records those years, the reason the fingerprint check gives the same cause.
 _LATEST_YEARS = "latest_years"
@@ -283,7 +287,12 @@ def judge_head(
     `coverage` run under the definition's pinned provenances
     (`adapter.definition_read_scope`), as its materialisation does. A head whose version's
     labels were not read rebuilds once it has stood a recheck window (`_labels_repair_due`),
-    fresh or not, with no fingerprint read."""
+    fresh or not, with no fingerprint read. A head whose version is revoked
+    (`SubjectHead.revoked`) is never confirmed: past the recheck window it rebuilds with no
+    fingerprint read, since a correction can leave every fingerprint member as it was. A
+    rebuild that finds the withdrawn rows again moves the head's timestamps, so it is the only
+    one in its window. While a takedown blocks the dataset the rebuild is refused before it
+    reads a source (`current.materialise_and_record`)."""
     subject_id = stored.spec_id
     if head is None:
         return Freshness(head=None, rebuild_reason=_NO_HEAD)
@@ -299,6 +308,8 @@ def judge_head(
         return Freshness(head=None, rebuild_reason=_MAX_AGE)
     if _labels_repair_due(head, now=now, deps=deps):
         return Freshness(head=None, rebuild_reason=_LABELS_INCOMPLETE)
+    if head.revoked:
+        return Freshness(head=None, rebuild_reason=_REVOKED)
     with (
         definition_read_scope(stored.identity, code_index=deps.code_index),
         phase("fingerprint"),

@@ -42,17 +42,22 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.builds.takedown import (
+    API_VERSION,
     RELIST_AFTER_PURGE,
     TAKEDOWN_TIME_LIMIT,
+    HeldByV2,
     NotBlocked,
     Reconciled,
     Takedown,
     TakedownLockTimeout,
     TakedownRefused,
     lift_block,
+    planned_api_takedown,
     planned_closure,
     reconcile_withdrawn,
     take_down,
+    take_down_api,
+    unsearched_beside,
     unwithdrawn_revocations,
 )
 from dfo_apis.datasets.serving.operations.dispatch import (
@@ -1117,7 +1122,9 @@ TAKEDOWN_WITHDRAWING = 3
 # `admin takedown`'s exit status when every version it reached is `purged` while
 # `DFO_TAKEDOWN_COMPONENTS` is off and a component or page not yet withdrawn draws on the
 # versions, or the count of those could not be read. The incident stays open until a run with
-# component takedown on, or one that finds nothing drawn, exits 0.
+# component takedown on, or one that finds nothing drawn, exits 0. It is also the status while a
+# share is left for a person to settle, or a v2 version with the same rows stands under another id
+# of the dataset.
 TAKEDOWN_AFTERMATH_NOT_RUN = 4
 
 
@@ -1339,28 +1346,36 @@ def _drawn_rows(versions: Sequence[str]) -> list[Mapping[str, object]]:
         close_presentation_pool()
 
 
-def old_cards_on(store: DatasetStore, versions: Sequence[str]) -> list[str]:
-    """The v1 cards not withdrawn that drew on one of `versions`, or on a v1 pair mapped to one,
-    read from Presentation's database (`withdrawn_cards.old_cards`).
+def old_cards_on(store: DatasetStore, versions: Set[pinned_map.VersionReference]) -> list[str]:
+    """The v1 cards not withdrawn that drew on one of `versions`, read from Presentation's
+    database (`withdrawn_cards.old_cards`).
 
     Raises:
         ValueError: `PRESENTATION_STORE_RUNTIME_DB_USER` is unset.
         Exception: The cards could not be read.
     """
     _require_presentation_user()
-    with store.transaction() as tx:
-        references = pinned_map.version_references(tx, versions)
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
     try:
         with presentation.transaction() as tx:
-            return old_cards(tx, references)
+            return old_cards(tx, versions)
     finally:
         close_presentation_pool()
 
 
-def shares_showing(store: DatasetStore, versions: Sequence[str]) -> AffectedShares:
-    """The shares that show one of `versions`, or a v1 pair mapped to one, read from
-    Presentation's database (`withdrawn_cards.affected_shares`).
+def _references_of(
+    tx: Transaction, versions: Iterable[pinned_map.VersionReference]
+) -> set[pinned_map.VersionReference]:
+    """`versions`, and for each v2 one the v1 pairs that hold its rows."""
+    named = set(versions)
+    return named | pinned_map.version_references(tx, [v for v in named if isinstance(v, str)])
+
+
+def shares_showing(
+    store: DatasetStore, versions: Iterable[pinned_map.VersionReference]
+) -> AffectedShares:
+    """The shares that show one of `versions`, or a v1 pair that holds the rows of a v2 one, read
+    from Presentation's database (`withdrawn_cards.affected_shares`).
 
     Raises:
         ValueError: `PRESENTATION_STORE_RUNTIME_DB_USER` is unset.
@@ -1368,7 +1383,7 @@ def shares_showing(store: DatasetStore, versions: Sequence[str]) -> AffectedShar
     """
     _require_presentation_user()
     with store.transaction() as tx:
-        references = pinned_map.version_references(tx, versions)
+        references = _references_of(tx, versions)
 
     def trace(frames: FramePairs) -> tuple[FramePairs, FramePairs]:
         with store.transaction() as tx:
@@ -1412,11 +1427,22 @@ class _CardsReport:
     left: int | None
 
 
-def _report_old_cards(store: DatasetStore, version: str, reached: Sequence[str]) -> _CardsReport:
+def _report_old_cards(
+    store: DatasetStore, version: str, reached: Iterable[pinned_map.VersionReference]
+) -> _CardsReport:
     """Name the v1 cards that draw on the versions in `reached` and are not withdrawn, on
-    `datasets_takedown_old_cards` lines."""
+    `datasets_takedown_old_cards` lines. One on a v1 version no map row names has no v2 component
+    to withdraw, and its own read refuses a revoked version, so `old_cards_closed` counts it."""
+    named = set(reached)
+    v2 = [each for each in named if isinstance(each, str)]
     try:
-        cards = old_cards_on(store, reached)
+        with store.transaction() as tx:
+            found = pinned_map.api_versions(tx, v2)
+        drawn: set[pinned_map.VersionReference] = set(v2)
+        drawn |= {ref for each in found.values() for ref in each.references(each.mapped)}
+        closed = named | {ref for each in found.values() for ref in each.references(each.pairs)}
+        cards = old_cards_on(store, drawn)
+        refused = set(old_cards_on(store, closed - drawn)) - set(cards)
     except Exception as exc:
         return _CardsReport({"old_cards": None, "old_cards_unread": _unread(exc)}, left=None)
     for start in range(0, len(cards), _SHARE_IDS_PER_LINE):
@@ -1426,11 +1452,78 @@ def _report_old_cards(store: DatasetStore, version: str, reached: Sequence[str])
             version=version,
             component_ids=cards[start : start + _SHARE_IDS_PER_LINE],
         )
-    return _CardsReport({"old_cards": len(cards)}, left=len(cards))
+    return _CardsReport(
+        {"old_cards": len(cards), "old_cards_closed": len(refused)}, left=len(cards)
+    )
+
+
+def _unsearched_fields(unsearched: Mapping[str, str]) -> dict[str, object]:
+    """The versions behind `/api` still served that the run could not compare with the rows
+    withdrawn, each with why, and their count. 0 says that every one was compared."""
+    return {
+        "api_versions_unsearched": len(unsearched),
+        "api_versions_unsearched_named": dict(unsearched),
+    }
+
+
+# What an operator needs to know of the files a takedown leaves.
+_FILES_LEFT = (
+    "a file of an `/api` version stays in its bucket, since another version can have the same one. "
+    "No address of ours gives it any more. A signed address given out before the run does until it "
+    "expires. Delete an object by hand only when `linked_elsewhere` is false"
+)
+
+
+def _report_api_files(
+    store: DatasetStore, version: str, pairs: Set[tuple[str, str]]
+) -> tuple[dict[str, object], bool]:
+    """Name the stored objects of the v1 `pairs`, which a takedown revokes and leaves in place, on
+    `datasets_takedown_files_left` lines, those that a version still served links too apart.
+    Return `fields` for the takedown's own line and whether the objects were read."""
+    try:
+        with store.transaction() as tx:
+            found = withdrawals.api_objects(tx, pairs)
+    except Exception as exc:
+        return {"api_files_left": None, "api_files_left_unread": _unread(exc)}, False
+    for elsewhere in (False, True):
+        objects = [each for each, linked in found.items() if linked is elsewhere]
+        for start in range(0, len(objects), _SHARE_IDS_PER_LINE):
+            emit(
+                "datasets_takedown_files_left",
+                version=version,
+                linked_elsewhere=elsewhere,
+                objects=objects[start : start + _SHARE_IDS_PER_LINE],
+                why=_FILES_LEFT,
+            )
+    return {"api_files_left": len(found)}, True
+
+
+@dataclass(frozen=True)
+class _NextTakedown:
+    """The dry run that comes next for another version, with the `reason` and `by` of this run."""
+
+    reason: str
+    by: str
+
+    def command(self, version: str, dataset: str | None, *, v2: bool) -> str | None:
+        """`None` for a version with no record, and for an analysis, which has no takedown of its
+        own: it closes with a version it was computed from."""
+        if v2:
+            name = version
+        elif dataset is not None and API_VERSION.fullmatch(f"{dataset}@{version}"):
+            name = f"{dataset}@{version}"
+        else:
+            return None
+        return _command_line(
+            "admin", "takedown", name, reason=self.reason, by=self.by, dry_run=True
+        )
 
 
 def _report_shares(
-    store: DatasetStore, version: str, reached: Sequence[str], accept_unnamed: int
+    store: DatasetStore,
+    version: str,
+    reached: Iterable[pinned_map.VersionReference],
+    accept_unnamed: int,
 ) -> _SharesReport:
     """Name the shares that show the versions in `reached` on `datasets_takedown_shares` lines.
     A share that shows an analysis frame whose inputs are not recorded has a
@@ -1605,18 +1698,23 @@ def _report_other_versions(
     artifacts: overlaps.Artifacts | None,
     withdrawn: overlaps.WithdrawnRows,
     shares: _SharesReport,
+    *,
+    next_run: _NextTakedown,
+    api: pinned_map.ApiFamily | None = None,
 ) -> _OthersReport:
-    """Name the versions outside `reached` that may show the same values: those tied to it
+    """Name the versions outside `reached`, the v2 versions a takedown reaches, or the v1 ones
+    `api`, that may show the same values: those tied to it
     (`_find_same_data`), then the public ones with some of its rows (`_find_overlaps`), each
     with how many of the `withdrawn` rows it holds. `other_versions_searched` says what was
     searched and `other_versions_result` what came of it (`_search_result`)."""
-    for each in set(reached) - withdrawn.unread.keys() - withdrawn.read:
+    taken = [*reached, *([api.root[1]] if api is not None else [])]
+    for each in set(taken) - withdrawn.unread.keys() - withdrawn.read:
         withdrawn.unread[each] = "not_read"
-    same = _find_same_data(store, version, reached)
+    same = _find_same_data(store, version, reached, api)
     public, candidates, error = PublicVersions(), overlaps.Candidates([], 0), None
     try:
         public = public_now()
-        candidates = _find_overlaps(store, public, reached, withdrawn, same)
+        candidates = _find_overlaps(store, public, taken, withdrawn, same, api)
     except Exception as exc:
         error = _unread(exc)
     tied = [
@@ -1632,10 +1730,17 @@ def _report_other_versions(
     drawn, undrawn = tied[: same.drawn_on], tied[same.drawn_on :]
     compared = overlaps.compare(store, artifacts, withdrawn, [*drawn, *candidates.found, *undrawn])
     end = len(compared) - len(undrawn)
-    tied_report = _report_same_data(version, same, [*compared[: len(drawn)], *compared[end:]])
+    tied_report = _report_same_data(
+        version, same, [*compared[: len(drawn)], *compared[end:]], next_run
+    )
     if error is None:
         some = _report_overlaps(
-            version, public, compared[len(drawn) : end], candidates.other_variables, withdrawn
+            version,
+            public,
+            compared[len(drawn) : end],
+            candidates.other_variables,
+            withdrawn,
+            next_run,
         )
     else:
         some = _OthersReport(
@@ -1701,12 +1806,14 @@ def _find_overlaps(
     reached: Sequence[str],
     withdrawn: overlaps.WithdrawnRows,
     same: _SameData,
+    api: pinned_map.ApiFamily | None,
 ) -> overlaps.Candidates:
     """The public versions to compare that the first search did not name."""
     known = same.known
     if not known:
         with store.transaction() as tx:
             known = pinned_map.version_references(tx, reached)
+        known |= api.references if api is not None else set()
     unrecorded: dict[str, set[str]] = {}
     for other, by_kind in same.others:
         if other.why == "named_by_share":
@@ -1729,9 +1836,11 @@ def _report_overlaps(
     compared: Sequence[overlaps.Compared],
     other_variables: int,
     withdrawn: overlaps.WithdrawnRows,
+    next_run: _NextTakedown,
 ) -> _OthersReport:
     """Name each version `compared` that has some of the withdrawn rows, or whose rows were not
-    compared, one `datasets_takedown_overlap` line each, and what shows each on
+    compared, one `datasets_takedown_overlap` line each with the `command` that would take it down,
+    and what shows each on
     `datasets_takedown_overlap_draws` lines (`overlaps`). It withdraws none of them."""
     counts = Counter(each.verdict for each in compared)
     named = [each for each in compared if each.verdict != "none"]
@@ -1757,6 +1866,7 @@ def _report_overlaps(
             withdrawn_rows_in_it=each.shared,
             rows=each.rows,
             not_compared=each.reason,
+            command=next_run.command(other.version, other.dataset, v2=other.v2),
             shown_beside=other.held,
             same_variable=other.common,
             **{kind: len(ids) for kind, ids in shown_by.items()},
@@ -1778,10 +1888,12 @@ def _report_overlaps(
     return _OthersReport(fields, end=True, check=bool(named))
 
 
-def _find_same_data(store: DatasetStore, version: str, reached: Sequence[str]) -> _SameData:
+def _find_same_data(
+    store: DatasetStore, version: str, reached: Sequence[str], api: pinned_map.ApiFamily | None
+) -> _SameData:
     """The versions outside `reached` that may hold the same data, and what draws on each."""
     try:
-        data = same_data.find_same_data(store, version, reached)
+        data = same_data.find_same_data(store, version, reached, api=api)
     except Exception as exc:
         return _SameData(error=_unread(exc))
     others = list(data.others)
@@ -1823,10 +1935,13 @@ def _find_same_data(store: DatasetStore, version: str, reached: Sequence[str]) -
 
 
 def _report_same_data(
-    version: str, same: _SameData, compared: Sequence[overlaps.Compared]
+    version: str,
+    same: _SameData,
+    compared: Sequence[overlaps.Compared],
+    next_run: _NextTakedown,
 ) -> _OthersReport:
     """Name the versions of `same`, one `datasets_takedown_other_version` line each with what its
-    row of `compared` says, and what draws on each on `datasets_takedown_other_version_draws`
+    row of `compared` says and the `command` that would take it down, and what draws on each on `datasets_takedown_other_version_draws`
     lines. It withdraws none of them. `other_versions` is `None` unless every search ran to its
     end, so 0 means that none was found, and `other_versions_found` counts what was found either
     way. A search that only this report needs (`same_data.SEARCHES`) leaves the list incomplete
@@ -1849,6 +1964,11 @@ def _report_same_data(
             withdrawn_rows_in_it=row.shared,
             rows=row.rows,
             not_compared=row.reason,
+            command=None
+            if other.why == "named_by_share"
+            else next_run.command(
+                other.version, other.dataset, v2=other.version in other.references
+            ),
             **{kind: None if unread else len(ids) for kind, ids in by_kind.items()},
         )
         for kind, ids in by_kind.items():
@@ -1916,7 +2036,12 @@ def _named_by_shares(
 
 
 def _plan_takedown(
-    *, version: str, replaced_by: str | None, accept_unnamed: int, source_corrected: bool
+    *,
+    version: str,
+    replaced_by: str | None,
+    accept_unnamed: int,
+    source_corrected: bool,
+    next_run: _NextTakedown,
 ) -> int:
     """Write what a takedown of `version` would withdraw, the shares it would reach and the
     other versions that may hold the same data, on one `datasets_takedown_planned` line, and
@@ -1930,6 +2055,11 @@ def _plan_takedown(
                 if source_corrected
                 else dataset_blocks.would_block(tx, dataset_blocks.v2_pairs(tx, closure))
             )
+            api = pinned_map.api_versions(tx, closure)
+            pairs = set().union(*(each.pairs for each in api.values()))
+            would_revoke = pairs - pinned_map.revoked_pairs(tx, pairs)
+            unsearched = pinned_map.versions_unsearched(tx, api)
+            refused_in_v2, standing_in_v2 = pinned_map.under_other_ids(tx, api)
         reached = _reached_versions(store, version, closure)
         artifacts, withdrawn = None, overlaps.WithdrawnRows()
         try:
@@ -1944,7 +2074,10 @@ def _plan_takedown(
         waiting = _waiting_fields(store, reached)
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accept_unnamed)
-        others = _report_other_versions(store, version, reached, artifacts, withdrawn, shares)
+        files, files_read = _report_api_files(store, version, pairs)
+        others = _report_other_versions(
+            store, version, reached, artifacts, withdrawn, shares, next_run=next_run
+        )
     except TakedownRefused as exc:
         emit(
             "datasets_maintenance_failed",
@@ -1957,14 +2090,22 @@ def _plan_takedown(
     finally:
         close_shared_pool()
     unscheduled = slots["live_slots_unscheduled"]
-    read = shares.read and others.read and cards.left is not None and unscheduled is not None
+    read = (
+        shares.read
+        and others.read
+        and files_read
+        and cards.left is not None
+        and unscheduled is not None
+    )
     emit(
         "datasets_takedown_planned",
         severity="ERROR"
         if not read
         else "WARNING"
         if shares.owed
+        or standing_in_v2
         or others.check
+        or unsearched
         or cards.left
         or unscheduled
         or slots["live_slots_lost"]
@@ -1975,6 +2116,10 @@ def _plan_takedown(
         dry_run=True,
         versions=closure,
         would_block=would_block,
+        would_revoke=sorted(f"{dataset}@{old}" for dataset, old in would_revoke),
+        refused_in_v2=refused_in_v2,
+        standing_in_v2=standing_in_v2,
+        **_unsearched_fields(unsearched),
         block_limits=_BLOCK_LIMITS,
         reason_is_public=_REASON_IS_PUBLIC,
         undo=_NO_UNDO,
@@ -1982,11 +2127,12 @@ def _plan_takedown(
         **waiting,
         **cards.fields,
         **shares.fields,
+        **files,
         **others.fields,
     )
     if not read:
         return 1
-    return TAKEDOWN_AFTERMATH_NOT_RUN if shares.owed else 0
+    return TAKEDOWN_AFTERMATH_NOT_RUN if standing_in_v2 or shares.owed else 0
 
 
 def _block_fields(outcome: Takedown) -> dict[str, object]:
@@ -2097,21 +2243,186 @@ def _takedown_impact(
         failed = True
         emit("datasets_component_takedown_failed", severity="ERROR", error=type(exc).__name__)
 
-    purged = 0
+    purged = _purge_edge(file_tags, edge)
+    return impact, purged or 0, failed or purged is None or bool(impact.failed)
+
+
+def _purge_edge(content_versions: list[str], edge: EdgePurge | None) -> int | None:
+    """Purge the cached files of `content_versions` and return how many tags went, 0 without an
+    `edge`, or `None` when the purge failed, which a line says."""
     if edge is None:
-        emit("dataset_file_purge_skipped", content_versions=file_tags)
-    else:
-        try:
-            purged = purge_dataset_files(file_tags, config=edge)
-        except EdgePurgeFailed as exc:
-            failed = True
-            emit(
-                "dataset_file_purge_failed",
-                severity="ERROR",
-                error=failure_text(exc),
-                content_versions=file_tags,
+        emit("dataset_file_purge_skipped", content_versions=content_versions)
+        return 0
+    try:
+        return purge_dataset_files(content_versions, config=edge)
+    except EdgePurgeFailed as exc:
+        emit(
+            "dataset_file_purge_failed",
+            severity="ERROR",
+            error=failure_text(exc),
+            content_versions=content_versions,
+        )
+        return None
+
+
+def _take_down_api(
+    *,
+    version: str,
+    reason: str,
+    by: str,
+    dry_run: bool,
+    source_corrected: bool,
+    accept_unnamed: int,
+    time_limit: int,
+) -> int:
+    """`takedown_command` for the v1 `version`, `DATASET@VERSION` (`builds.takedown.take_down_api`).
+    It revokes the version, every version of the dataset with the same rows, and what groups or
+    cuts one, withdraws the v2 ids the rows would get, which `refused_in_v2` lists, blocks the
+    dataset, and purges the edge while component takedown is on. No component
+    can draw on such a version, since a card moves to v2 with a version v2 has, and the old cards
+    and the shares withhold it as they are read. It writes the lines the v2 form writes, the last
+    one with `state` `revoked`, and names each file it leaves (`_report_api_files`). It exits 1
+    when it refused, or could not read a report, purge the edge or settle a file,
+    `TAKEDOWN_WITHDRAWING` while a v2 build of the rows has a file left, `TAKEDOWN_AFTERMATH_NOT_RUN`
+    while an unnamed share is owed a decision, and 0 otherwise. A version whose rows a standing v2
+    version has is refused with the command that takes that one down."""
+    dataset, _, content_version = version.partition("@")
+    pair = (dataset, content_version)
+    next_run = _NextTakedown(reason=reason, by=by)
+    store = LiveDatasetStore(connections=shared_pool())
+    outcome, purged, done = None, 0, []
+    try:
+        components_on = not dry_run and _ComponentTakedownSettings().dfo_takedown_components
+        edge = configured_purge() if components_on else None
+        artifacts = _live_artifacts(store, MaintenanceSettings())
+        if dry_run:
+            family = planned_api_takedown(store, pair)
+        else:
+            outcome = take_down_api(
+                store,
+                {tier: artifacts.named_objects(tier) for tier in Tier},
+                pair,
+                reason=reason,
+                withdrawn_by=by,
+                source_corrected=source_corrected,
+                time_limit=timedelta(seconds=time_limit),
             )
-    return impact, purged, failed or bool(impact.failed)
+            family = outcome.family
+            purged = _purge_edge(sorted({old for _, old in family.pairs}), edge)
+            done = [f"{len(family.pairs)} versions behind /api are revoked"]
+        with store.transaction() as tx:
+            would_revoke = family.pairs - pinned_map.revoked_pairs(tx, family.pairs)
+            unsearched = unsearched_beside(tx, family)
+            would_block = (
+                []
+                if source_corrected or not dry_run
+                else dataset_blocks.would_block(tx, family.bases)
+            )
+        withdrawn = overlaps.read_withdrawn(store, artifacts, [family.root])
+        cards = _report_old_cards(store, version, family.references)
+        shares = _report_shares(store, version, family.references, accept_unnamed)
+        files, files_read = _report_api_files(store, version, family.pairs)
+        others = _report_other_versions(
+            store, version, [], artifacts, withdrawn, shares, next_run=next_run, api=family
+        )
+    except (ValidationError, EdgePurgeFailed, TakedownRefused) as exc:
+        fields: dict[str, object] = {}
+        if isinstance(exc, HeldByV2):
+            fields["next"] = [next_run.command(each, None, v2=True) for each in exc.versions]
+        elif isinstance(exc, TakedownLockTimeout):
+            fields["waited_on"] = exc.waited_on
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="takedown",
+            version=version,
+            error=failure_text(exc),
+            **fields,
+        )
+        return 1
+    finally:
+        close_shared_pool()
+    failed = not (shares.read and others.read and files_read) or cards.left is None
+    failed = failed or purged is None or bool(outcome and outcome.failed)
+    fields = {
+        "version": version,
+        "base_version": "@".join(family.root),
+        "reason_is_public": _REASON_IS_PUBLIC,
+        "undo": _NO_UNDO,
+        "block_limits": _BLOCK_LIMITS,
+        "refused_in_v2": family.v2_versions,
+        **_unsearched_fields(unsearched),
+        **cards.fields,
+        **shares.fields,
+        **files,
+        **others.fields,
+    }
+    check = shares.owed or others.check or unsearched
+    severity = "ERROR" if failed else "WARNING" if check else "INFO"
+    if outcome is None:
+        emit(
+            "datasets_takedown_planned",
+            severity=severity,
+            dry_run=True,
+            would_revoke=sorted("@".join(each) for each in would_revoke),
+            would_block=would_block,
+            **fields,
+        )
+    else:
+        emit(
+            "datasets_version_taken_down",
+            severity=severity,
+            state="revoked",
+            revoked_pairs=["@".join(each) for each in outcome.revoked],
+            already_revoked=["@".join(each) for each in outcome.already],
+            withdrawn=outcome.withdrawn,
+            withdrawing=outcome.withdrawing,
+            failed_writes=outcome.failed,
+            blocked_datasets=sorted(outcome.blocked_datasets),
+            open_datasets=sorted(
+                {block.dataset_id for block in outcome.blocks} - outcome.blocked_datasets
+            ),
+            dataset_tags_purged=purged,
+            **fields,
+        )
+        not_done = list(shares.not_done)
+        if outcome.withdrawing:
+            not_done.append("a /v2 build of the rows left a file in a bucket")
+        if not components_on:
+            not_done.append("copies cached at the edge are not purged")
+        elif purged is None:
+            not_done.append("purging the edge failed")
+        if not others.read:
+            not_done.append("the search for other versions of the data did not finish")
+        if cards.left is None:
+            not_done.append("the old cards (cmp_) that draw on these versions could not be read")
+        if not files_read:
+            not_done.append("the files left in the buckets could not be read")
+        if not_done:
+            emit(
+                "datasets_takedown_unfinished",
+                severity="WARNING",
+                version=version,
+                versions=sorted("@".join(each) for each in family.pairs),
+                done=[*done, *shares.done],
+                not_done=not_done,
+                next=["correct the cause and repeat this command"] if components_on else [_REPEAT],
+                command=_command_line(
+                    "admin",
+                    "takedown",
+                    version,
+                    reason=reason,
+                    by=by,
+                    source_corrected=source_corrected,
+                    accept_unnamed=accept_unnamed,
+                    time_limit=time_limit,
+                ),
+            )
+    if failed:
+        return 1
+    if outcome is not None and outcome.withdrawing:
+        return TAKEDOWN_WITHDRAWING
+    return TAKEDOWN_AFTERMATH_NOT_RUN if shares.owed else 0
 
 
 def takedown_command(
@@ -2135,8 +2446,9 @@ def takedown_command(
     version is `withdrawing`, `TAKEDOWN_AFTERMATH_NOT_RUN` once all are `purged` while
     component takedown is off and a component or page not yet withdrawn draws on the versions
     it reached, or that count could not be read, or while shares are left that only a person can
-    settle (`unnamed`) and `accept_unnamed` does not name their exact count, and 0 once all are `purged` otherwise. With
-    component takedown off, the run counts those components and pages (`drawn_components`) and
+    settle (`unnamed`) and `accept_unnamed` does not name their exact count, or while a version
+    with the same rows stands under another id of the dataset (`standing_in_v2`), and 0 once all
+    are `purged` otherwise. With component takedown off, the run counts those components and pages (`drawn_components`) and
     writes the count as `drawn_components` on the line, or `drawn_components_unread` with the
     error when it could not be read. Every run also counts and names the shares that show the
     versions it reached (`_report_shares`), and exits 1 when they could not be read. A share
@@ -2158,13 +2470,38 @@ def takedown_command(
     `datasets_takedown_unfinished` last: what it did, what it did not, and the command to
     repeat. While component takedown is on and no component pass is scheduled, a run that would
     withdraw live slots a pass could move stops before it writes anything and exits 1, unless
-    `withdraw_live_slots` accepts it (`_refuses_live_slots`)."""
+    `withdraw_live_slots` accepts it (`_refuses_live_slots`).
+
+    A `version` written `DATASET@VERSION` is one behind `/api` (`_take_down_api`). `replaced_by` is
+    refused for it, since a v1 revocation has no place for one."""
+    if "@" in version:
+        if replaced_by is not None:
+            emit(
+                "datasets_maintenance_failed",
+                severity="ERROR",
+                task="takedown",
+                version=version,
+                error="--replaced-by names no replacement for a version behind /api, whose "
+                "refusal has no link to one: run the command without it",
+            )
+            return 1
+        return _take_down_api(
+            version=version,
+            reason=reason,
+            by=by,
+            dry_run=dry_run,
+            source_corrected=source_corrected,
+            accept_unnamed=accept_unnamed,
+            time_limit=time_limit,
+        )
+    next_run = _NextTakedown(reason=reason, by=by)
     if dry_run:
         return _plan_takedown(
             version=version,
             replaced_by=replaced_by,
             accept_unnamed=accept_unnamed,
             source_corrected=source_corrected,
+            next_run=next_run,
         )
     try:
         settings = MaintenanceSettings()
@@ -2252,7 +2589,13 @@ def takedown_command(
         waiting = _waiting_fields(store, reached)
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accept_unnamed)
-        others = _report_other_versions(store, version, reached, artifacts, withdrawn, shares)
+        with store.transaction() as tx:
+            api = pinned_map.api_versions(tx, reached)
+        pairs = set().union(*(each.pairs for each in api.values()))
+        files, files_read = _report_api_files(store, version, pairs)
+        others = _report_other_versions(
+            store, version, reached, artifacts, withdrawn, shares, next_run=next_run
+        )
     except TakedownLockTimeout as exc:
         emit(
             "datasets_maintenance_failed",
@@ -2275,7 +2618,7 @@ def takedown_command(
         return 1
     finally:
         close_shared_pool()
-    unread = not shares.read or not others.read or cards.left is None
+    unread = not shares.read or not others.read or not files_read or cards.left is None
     failed = bool(outcome.failed) or aftermath_failed or unread
     blocks = _block_fields(outcome)
     emit(
@@ -2284,8 +2627,10 @@ def takedown_command(
         if failed
         else "WARNING"
         if aftermath_owed
+        or outcome.standing_in_v2
         or shares.owed
         or others.check
+        or outcome.unsearched
         or cards.left
         or blocks["versions_without_dataset"]
         or waiting["live_slots_waiting"] != []
@@ -2298,6 +2643,9 @@ def takedown_command(
         already_withdrawn=outcome.already,
         stale_datasets=outcome.stale,
         revoked_pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in outcome.revoked],
+        refused_in_v2=outcome.refused_in_v2,
+        standing_in_v2=outcome.standing_in_v2,
+        **_unsearched_fields(outcome.unsearched),
         tombstoned_objects=len(outcome.tombstoned),
         failed_writes=outcome.failed,
         soft_deleted_pinned=outcome.soft_deleted,
@@ -2306,6 +2654,7 @@ def takedown_command(
         **waiting,
         **cards.fields,
         **shares.fields,
+        **files,
         **others.fields,
         **aftermath,
     )
@@ -2343,9 +2692,18 @@ def takedown_command(
         )
     if not others.read:
         not_done.append("the search for other versions of the data did not finish")
+    if outcome.standing_in_v2:
+        not_done.append(
+            f"{len(outcome.standing_in_v2)} /v2 versions with the same rows, under another id of "
+            "the dataset, are still served"
+        )
     not_done += shares.not_done
     if not_done:
         steps = [] if components_on else [_REPEAT]
+        steps += [
+            f"take down {each} as well: `{next_run.command(each, None, v2=True)}`"
+            for each in outcome.standing_in_v2
+        ]
         if components_on and impact.unscheduled and not withdraw_live_slots:
             # They became movable after the check that refuses such a run, so they were left up.
             steps.append(_UNSCHEDULED_NEXT)
@@ -2382,7 +2740,8 @@ def takedown_command(
         return 1
     if outcome.withdrawing:
         return TAKEDOWN_WITHDRAWING
-    return TAKEDOWN_AFTERMATH_NOT_RUN if aftermath_owed or shares.owed else 0
+    owed = aftermath_owed or outcome.standing_in_v2 or shares.owed
+    return TAKEDOWN_AFTERMATH_NOT_RUN if owed else 0
 
 
 def withdraw_component_command(*, component_id: str, reason: str, by: str) -> int:

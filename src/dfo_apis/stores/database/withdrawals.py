@@ -110,9 +110,13 @@ def insert_purge(
     return row is not None
 
 
-def api_objects(tx: Transaction, pairs: Collection[tuple[str, str]]) -> dict[str, bool]:
-    """The stored objects that the v1 (dataset, version) `pairs` link, by `gs://` address in order,
-    each with whether a version outside `pairs` that is not revoked links it too."""
+def api_objects(
+    tx: Transaction, pairs: Collection[tuple[str, str]], *, digests: Collection[str] = ()
+) -> dict[str, bool]:
+    """The stored objects that the v1 (dataset, version) `pairs` link, and those of `digests`, by
+    `gs://` address in order. Each comes with whether a version outside `pairs` that is not
+    revoked needs it too: it links the object, or a live `artifact_reference` row of it does, as
+    for the export of a computed frame, which has no link."""
     if not pairs:
         return {}
     datasets, versions = zip(*sorted(pairs), strict=True)
@@ -120,9 +124,14 @@ def api_objects(tx: Transaction, pairs: Collection[tuple[str, str]]) -> dict[str
         "WITH taken AS (SELECT * FROM unnest(%s::text[], %s::text[]) AS n(dataset, version)), "
         "linked AS (SELECT DISTINCT va.artifact_digest FROM datasets.version_artifact va "
         "JOIN taken ON va.subject_id = taken.dataset "
-        "AND va.content_version = taken.version) "
+        "AND va.content_version = taken.version "
+        "UNION SELECT digest FROM unnest(%s::text[]) AS d(digest)), "
+        "needed AS (SELECT artifact_digest, subject_id, content_version "
+        "FROM datasets.version_artifact "
+        "UNION ALL SELECT artifact_digest, subject_id, content_version "
+        "FROM datasets.artifact_reference WHERE removed_at IS NULL) "
         "SELECT DISTINCT 'gs://' || al.bucket || '/' || al.object_name AS object, "
-        "EXISTS (SELECT 1 FROM datasets.version_artifact o "
+        "EXISTS (SELECT 1 FROM needed o "
         "WHERE o.artifact_digest = al.artifact_digest "
         "AND NOT EXISTS (SELECT 1 FROM taken WHERE taken.dataset = o.subject_id "
         "AND taken.version = o.content_version) "
@@ -130,7 +139,7 @@ def api_objects(tx: Transaction, pairs: Collection[tuple[str, str]]) -> dict[str
         "WHERE x.subject_id = o.subject_id AND x.content_version = o.content_version)) "
         "AS elsewhere FROM linked JOIN datasets.artifact_location al "
         "ON al.artifact_digest = linked.artifact_digest ORDER BY object",
-        (list(datasets), list(versions)),
+        (list(datasets), list(versions), sorted(digests)),
     )
     return {cast(str, row["object"]): bool(row["elsewhere"]) for row in rows}
 

@@ -388,7 +388,8 @@ def _failed(subject_id: str, head: str, entry: ReadRendering, cause: object) -> 
 
 def heads_read_since(store: DatasetStore, *, read_since: datetime) -> list[tuple[str, str]]:
     """Each dataset's `(subject_id, head content_version)` whose links an analysis root read
-    since `read_since`, by the dataset's latest read, latest first.
+    since `read_since`, by the dataset's latest read, latest first. A head on a revoked version is
+    left out, since nothing can be rendered from it.
 
     Raises:
         DatasetsStoreUnavailable: The read failed.
@@ -401,7 +402,9 @@ def heads_read_since(store: DatasetStore, *, read_since: datetime) -> list[tuple
                 "SELECT sh.subject_id, sh.content_version, MAX(vah.read_at) AS read_at "
                 "FROM datasets.subject_head sh "
                 "JOIN datasets.version_artifact_head vah ON vah.subject_id = sh.subject_id "
-                "WHERE vah.read_at >= %s "
+                "WHERE vah.read_at >= %s AND NOT EXISTS ("
+                "SELECT 1 FROM datasets.version_revocation x WHERE x.subject_id = sh.subject_id "
+                "AND x.content_version = sh.content_version) "
                 "GROUP BY sh.subject_id, sh.content_version "
                 "ORDER BY MAX(vah.read_at) DESC, sh.subject_id",
                 (read_since,),

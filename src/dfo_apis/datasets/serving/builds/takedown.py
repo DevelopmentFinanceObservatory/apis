@@ -35,10 +35,15 @@ takedown`), and proving a version's objects are tombstones (`recover`).
    other version in the closure inherits it: its row carries `withdrawn_by`
    `lineage:<named cv>` (`v2_versions.LINEAGE_PREFIX`), the run's `reason`, and no
    `replaced_by`. A version is withdrawn when its own row exists, and no read follows
-   inputs. The transaction marks stale every dataset whose `latest_version` is a version whose
+   inputs. The transaction also withdraws the id a build of the same rows would get under each
+   other id of the dataset (`pinned_map.under_other_ids`), as `take_down_api` does, so v2 refuses
+   the rows after a lift whichever id it builds them under. A version that already stands under
+   one of them needs its own takedown, and is named in `Takedown.standing_in_v2`. The transaction marks stale every dataset whose `latest_version` is a version whose
    row is new, locking the dataset rows in `dataset_id` order, the order route 5 and the daily
-   delete take them. For each version in the closure it writes the v1 revocation of each
-   v1 pair the pinned map maps to it (`pinned_map.revoke_pinned_pairs`), ends every live
+   delete take them. It writes the v1 revocation of each v1 pair that holds the rows of a version
+   in the closure under one of its dataset's ids, mapped or not, and of each grouping or cut of
+   one (`pinned_map.api_versions`), since `/api` serves those and builds groupings from them. A
+   pair of another dataset with equal rows stays. For each version in the closure it ends every live
    `hold` row while the version has no `kept_at`, so no keep of it finishes, and fails every
    live file job of it with the `410` a build of it fails with (`jobs.fail_live_file_jobs`).
    `latest_version` stays: route 8 builds a stale dataset again, and a build of the same bytes
@@ -111,6 +116,9 @@ from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 logger = logging.getLogger(__name__)
 
 VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
+API_VERSION = re.compile(r"spec_[0-9a-f]{32}@cv_[0-9a-f]{32}")
+"""How an operator names a version behind `/api`: its id is the digest of the rows alone, which two
+datasets can share, so it goes with the dataset's."""
 
 # The SQLSTATE of a statement past `statement_timeout`.
 _QUERY_CANCELED = "57014"
@@ -169,10 +177,15 @@ class Reconciled:
 class Takedown:
     """What one takedown did. `withdrawn` lists the versions of the closure this run withdrew,
     `already` those withdrawn before, `stale` the datasets it marked stale, `revoked` the v1
-    pairs it revoked, `tombstoned` the tombstones it wrote as `tier:name`, `soft_deleted` the
-    pinned objects a tombstone replaced, whose old generation the operator removes, and
-    `failed` each listing, read or write that failed. `withdrawing` lists the versions of the
-    closure that have no purge row. The rest are `purged`. `blocks` has the block of each version
+    pairs it revoked, `unsearched` the v1 versions still served that it could not compare
+    with the rows withdrawn, with why (`pinned_map.versions_unsearched`), `refused_in_v2` the ids
+    that v2 refuses to build the rows under, which no version has, and `standing_in_v2`
+    the versions with the same rows under another id of the dataset, which stay served until each is
+    taken down (`pinned_map.under_other_ids`),
+    `tombstoned` the tombstones it wrote as `tier:name`, `soft_deleted` the pinned objects a
+    tombstone replaced, whose old generation the operator removes, and `failed` each listing, read
+    or write that failed. `withdrawing` lists the versions of the closure, and the ids of
+    `refused_in_v2`, that have no purge row. The rest are `purged`. `blocks` has the block of each version
     of the closure as it stands after the run, one from an earlier run or one lifted since
     included, and `blocked_datasets` those of their datasets that a standing block refuses, under
     whichever of the dataset's ids it was set."""
@@ -183,6 +196,9 @@ class Takedown:
     already: list[str] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)
     revoked: list[pinned_map.PinnedPair] = field(default_factory=list)
+    unsearched: dict[str, str] = field(default_factory=dict)
+    refused_in_v2: list[str] = field(default_factory=list)
+    standing_in_v2: list[str] = field(default_factory=list)
     tombstoned: list[str] = field(default_factory=list)
     soft_deleted: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
@@ -246,8 +262,9 @@ def take_down(
         except Exception as exc:
             # A driver's message can quote a row, so the line has the error's type alone.
             logger.error("reading the files of %s failed: %s", version_id, type(exc).__name__)
+    withdrawn = [*reached, *outcome.refused_in_v2]
     reconciled = reconcile_withdrawn(
-        store, buckets, tombstone=True, verified_by="admin takedown", versions=reached
+        store, buckets, tombstone=True, verified_by="admin takedown", versions=withdrawn
     )
     outcome.tombstoned = reconciled.tombstoned
     outcome.soft_deleted = [
@@ -255,8 +272,157 @@ def take_down(
     ]
     outcome.failed = reconciled.failed
     with store.transaction(deadline=bounded_deadline(None)) as tx:
-        outcome.withdrawing = [row.version_id for row in withdrawals.unpurged(tx, reached)]
+        outcome.withdrawing = [row.version_id for row in withdrawals.unpurged(tx, withdrawn)]
     return outcome
+
+
+class HeldByV2(TakedownRefused):
+    """The v1 version has the rows of the v2 `versions`, which stand. A takedown of those reaches
+    it, and the v2 files and cards with it."""
+
+    def __init__(self, pair: tuple[str, str], versions: Sequence[str]) -> None:
+        super().__init__(
+            f"{'@'.join(pair)} holds the rows of {', '.join(versions)}, which stands in /v2: take "
+            "that down, which revokes this version too"
+        )
+        self.versions = list(versions)
+
+
+@dataclass(frozen=True)
+class ApiTakedown:
+    """What a takedown of a v1 version did. `revoked` are the pairs of the `family` this run
+    revoked, `already` those revoked before, `withdrawn` the v2 ids of the rows it withdrew,
+    `withdrawing` those of the family's with no purge row yet, `failed` each listing or write
+    of theirs that failed, and `unsearched`, `blocks` and `blocked_datasets` are
+    `Takedown`'s."""
+
+    family: pinned_map.ApiFamily
+    revoked: Sequence[tuple[str, str]]
+    already: Sequence[tuple[str, str]]
+    withdrawn: Sequence[str]
+    withdrawing: Sequence[str]
+    failed: Sequence[str]
+    unsearched: Mapping[str, str]
+    blocks: Sequence[DatasetBlock]
+    blocked_datasets: frozenset[str]
+
+
+def _api_family(tx: Transaction, pair: tuple[str, str]) -> pinned_map.ApiFamily:
+    family = pinned_map.api_family(tx, *pair)
+    if family is None:
+        raise TakedownRefused(f"no version behind /api is recorded as {'@'.join(pair)}")
+    if family.standing:
+        raise HeldByV2(pair, family.standing)
+    return family
+
+
+def planned_api_takedown(store: DatasetStore, pair: tuple[str, str]) -> pinned_map.ApiFamily:
+    """What `take_down_api` of the v1 (dataset, version) `pair` would revoke now. It takes no lock
+    and writes nothing.
+
+    Raises:
+        TakedownRefused: `take_down_api` would refuse the run.
+    """
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
+        return _api_family(tx, pair)
+
+
+def unsearched_beside(tx: Transaction, family: pinned_map.ApiFamily) -> dict[str, str]:
+    """The v1 versions still served that a takedown of `family` could not compare with its rows,
+    with why (`pinned_map.Unjudged`), and the named version itself when its digest is not known,
+    since no v2 withdrawal can then cover the rows."""
+    named: dict[str, str] = {} if family.rows_sha256 else {"@".join(family.root): "digest"}
+    return named | pinned_map.standing_unjudged(tx, family.unjudged)
+
+
+def take_down_api(
+    store: DatasetStore,
+    buckets: Mapping[Tier, NamedDeletes],
+    pair: tuple[str, str],
+    *,
+    reason: str,
+    withdrawn_by: str,
+    source_corrected: bool = False,
+    time_limit: timedelta = TAKEDOWN_TIME_LIMIT,
+) -> ApiTakedown:
+    """Revoke the v1 (dataset, version) `pair` and what `pinned_map.api_family` ties to it, and
+    block the dataset, in one transaction under the retention lock held exclusive. A pair that
+    groups or cuts another takes down the one it was made from, since the sum alone withdraws no
+    figure. It also withdraws the v2 version a build of the rows would make under each id of the
+    dataset, which has no version row, so v2 refuses them after a lift as v1 does. A v2 build that is
+    writing files at that moment has them tombstoned (`reconcile_withdrawn`), and is refused.
+    The v1 files stay: a v1 file is named by the digest of its bytes, so another version can
+    have the same one. `source_corrected` and `time_limit` are `take_down`'s.
+
+    Raises:
+        ValueError: `reason` or `withdrawn_by` is empty, `withdrawn_by` starts with
+            `v2_versions.LINEAGE_PREFIX`, or `buckets` lacks a tier.
+        HeldByV2: a v2 version of the dataset with equal rows stands.
+        TakedownRefused: no record of the pair. A refused run writes nothing.
+        TakedownLockTimeout: the transaction passed its time limit, and wrote nothing.
+    """
+    if not reason.strip() or not withdrawn_by.strip():
+        raise ValueError("a takedown needs a reason and who took it down")
+    if withdrawn_by.startswith(v2_versions.LINEAGE_PREFIX):
+        raise ValueError(f"{v2_versions.LINEAGE_PREFIX!r} names an inherited withdrawal")
+    _require_every_tier(buckets)
+    waited_on = "the retention lock"
+    try:
+        with store.transaction(deadline=bounded_deadline(None)) as raw:
+            tx = v2_versions.TimeLimited(raw, time_limit)
+            v2_versions.lock_retention(tx, exclusive=True)
+            waited_on = "the v1 version rows of the dataset, or the write locks of its rows' v2 ids"
+            family = _api_family(tx, pair)
+            write_grants.lock_version_writes(tx, family.v2_versions)
+            withdrawn = _refuse_rows(
+                tx, family.v2_versions, withdrawn_by=withdrawn_by, reason=reason
+            )
+            revoked = pinned_map.revoke_pairs(tx, [(*each, reason) for each in family.pairs])
+            unsearched = unsearched_beside(tx, family)
+            blocks = dataset_blocks.set_blocks(
+                tx, family.bases, set_by=withdrawn_by, source_corrected=source_corrected
+            )
+            blocked = dataset_blocks.blocked_datasets(tx, [block.dataset_id for block in blocks])
+    except Exception as exc:
+        if isinstance(exc, v2_versions.TimeLimitPassed) or extract_sqlstate(exc) == _QUERY_CANCELED:
+            raise TakedownLockTimeout("@".join(pair), waited_on, time_limit) from exc
+        raise
+    reconciled = reconcile_withdrawn(
+        store, buckets, tombstone=True, verified_by="admin takedown", versions=family.v2_versions
+    )
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
+        withdrawing = [row.version_id for row in withdrawals.unpurged(tx, family.v2_versions)]
+    return ApiTakedown(
+        family=family,
+        withdrawn=withdrawn,
+        withdrawing=withdrawing,
+        failed=reconciled.failed,
+        revoked=sorted(revoked),
+        already=sorted(family.pairs - revoked),
+        unsearched=unsearched,
+        blocks=blocks,
+        blocked_datasets=blocked,
+    )
+
+
+def _refuse_rows(
+    tx: Transaction,
+    versions: Sequence[str],
+    *,
+    withdrawn_by: str,
+    reason: str,
+    replaced_by: str | None = None,
+) -> list[str]:
+    """Withdraw each of `versions`, the ids a v2 build of the withdrawn rows gets under the ids of
+    the dataset, so v2 refuses the rows after a lift under any of them. None has a version that
+    stands, and the caller holds their write locks. Return those not withdrawn before."""
+    return [
+        each
+        for each in versions
+        if v2_versions.insert_withdrawal(
+            tx, version_id=each, withdrawn_by=withdrawn_by, reason=reason, replaced_by=replaced_by
+        )
+    ]
 
 
 def _check_ids(version_id: str, replaced_by: str | None) -> None:
@@ -313,8 +479,11 @@ def _withdraw_closure(
     v2_versions.lock_retention(tx, exclusive=True)
     derived = v2_versions.derived_closure(tx, root)
     closure = [root, *derived]
-    waits.append(f"the write locks of {', '.join(sorted(closure))}")
-    write_grants.lock_version_writes(tx, closure)
+    found = pinned_map.api_versions(tx, closure)
+    outcome.refused_in_v2, outcome.standing_in_v2 = pinned_map.under_other_ids(tx, found)
+    writes = sorted([*closure, *outcome.refused_in_v2])
+    waits.append(f"the write locks of {', '.join(writes)}")
+    write_grants.lock_version_writes(tx, writes)
     # The replacement's row is locked in the same id-ordered pass as the closure's.
     locked = sorted({*closure, *([outcome.replaced_by] if outcome.replaced_by else [])})
     waits.append(f"the version rows of {', '.join(locked)}")
@@ -331,6 +500,13 @@ def _withdraw_closure(
     stored = v2_versions.get_withdrawal(tx, root)
     assert stored is not None
     _decide(tx, outcome, stored=stored, inserted=inserted, derived=derived, rows=rows)
+    _refuse_rows(
+        tx,
+        outcome.refused_in_v2,
+        withdrawn_by=withdrawn_by,
+        reason=reason,
+        replaced_by=outcome.replaced_by,
+    )
     inserted_by_version = {root: inserted}
     for version_id in derived:
         inserted_by_version[version_id] = v2_versions.insert_withdrawal(
@@ -353,11 +529,13 @@ def _withdraw_closure(
     if outcome.withdrawn:
         waits.append("the dataset rows whose latest version the closure has")
         outcome.stale = v2_versions.mark_stale_where_latest(tx, outcome.withdrawn)
-    waits.append("the hold, pinned map and file job rows of the closure")
+    waits.append("the hold, v1 version and file job rows of the closure")
+    outcome.unsearched = pinned_map.versions_unsearched(tx, found)
+    reasons = {row.version_id: row.reason for row in v2_versions.withdrawals_of(tx, closure)}
+    outcome.revoked = pinned_map.revoke_api_versions(tx, reasons, found=found)
     for version_id in closure:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         assert withdrawal is not None
-        outcome.revoked += pinned_map.revoke_pinned_pairs(tx, version_id, reason=withdrawal.reason)
         v2_versions.release_unkept_holds(tx, version_id)
         fail_live_file_jobs(
             tx,
@@ -620,9 +798,12 @@ def unwithdrawn_revocations(store: DatasetStore) -> list[pinned_map.PinnedPair]:
 
 
 __all__ = [
+    "API_VERSION",
     "RELIST_AFTER_PURGE",
     "TAKEDOWN_TIME_LIMIT",
     "VERSION_ID",
+    "ApiTakedown",
+    "HeldByV2",
     "LiftedBlock",
     "NextBuild",
     "NotBlocked",
@@ -631,8 +812,11 @@ __all__ = [
     "TakedownLockTimeout",
     "TakedownRefused",
     "lift_block",
+    "planned_api_takedown",
     "planned_closure",
     "reconcile_withdrawn",
     "take_down",
+    "take_down_api",
+    "unsearched_beside",
     "unwithdrawn_revocations",
 ]

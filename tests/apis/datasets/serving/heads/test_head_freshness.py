@@ -50,7 +50,11 @@ from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWr
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
-from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import (
+    EVERY_FACTS_ROW,
+    LiveSnapshotReader,
+    SnapshotRevoked,
+)
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -76,7 +80,10 @@ from dfo_data_tools.release.serving.service import Release
 from dfo_data_tools.release.serving.views import CODE_INDEX_PART, DECLARATIONS_PART
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets._version_record_store import (
+    FakeVersionRecordDatasetStore,
+    block_dataset,
+)
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
     _CSV_BODY,
     _FACET,
@@ -319,6 +326,41 @@ def test_past_the_recheck_window_an_unchanged_fingerprint_costs_one_graph_read(v
     assert fields["sdmx_requests"] == "0"
     head = rig.deps.head_store.read_head(rig.stored.spec_id)
     assert head is not None and head.confirmed_at == rig.clock.at
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "blocked", "builds"),
+    [
+        pytest.param(_RECHECK - timedelta(seconds=1), False, 0, id="inside-the-window"),
+        pytest.param(_RECHECK + timedelta(seconds=1), False, 1, id="past-the-window"),
+        pytest.param(_RECHECK + timedelta(seconds=1), True, 0, id="blocked"),
+    ],
+)
+def test_a_revoked_head_is_not_confirmed_by_an_unchanged_source(
+    version_store, elapsed: timedelta, blocked: bool, builds: int
+):
+    """The refresh date stays as it was. A revoked head past the recheck window rebuilds once,
+    and that build starts a new window. A blocked dataset reads no source."""
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    runs = rig.materialisation_runs()
+    with version_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation "
+            "(subject_id, content_version, reason, revoked_at) VALUES (%s, %s, %s, %s)",
+            (rig.stored.spec_id, minted.content_version, "error", rig.clock.at),
+        )
+    if blocked:
+        block_dataset(version_store, rig.stored.spec_id)
+    rig.clock.at += elapsed
+    rig.reset_counts()
+
+    for _ in range(3):
+        with pytest.raises(SnapshotRevoked):
+            rig.serve()
+
+    assert rig.materialisation_runs() - runs == builds
+    assert (rig.transport.requests > 0) == bool(builds)
 
 
 _FIRST_FAMILY = MemberFamily(digest="a" * 64, count=3)
