@@ -748,7 +748,11 @@ def test_every_table_missing_from_a_migrated_store_stops_the_run_by_name(
         ]
         if schema == "datasets":
             cases += [
-                ("datasets.v2_version", f"version = '{version}'", "v2_dataset'.*missing: .*v2_version'"),
+                (
+                    "datasets.v2_version",
+                    f"version = '{version}'",
+                    "v2_dataset'.*missing: .*v2_version'",
+                ),
                 # A file numbered below one already applied, and still to apply.
                 (
                     "datasets.memo",
