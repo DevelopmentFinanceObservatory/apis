@@ -9,7 +9,7 @@
 # take as SERVING_COMMIT) is a rollback, and a serving commit that is an
 # ancestor of TARGET is a forward deploy. MODE, the run's rollback input, must
 # agree, or the script fails with exit 1 naming the direction. Diverged
-# commits, or a serving image without a known build commit, are unchecked.
+# commits, or a serving image without a known build commit, are unread.
 #
 # MODE=forward runs the check in the incoming image, CHECKER, against the
 # serving commit's manifest, before either `migrate up`. MODE=rollback runs it
@@ -37,34 +37,42 @@
 # line, migration_manifests.py) that the serving commit or the image a
 # migration job has states, as a revert of that code does. The check itself
 # cannot see this: it runs in the incoming image, which no longer knows the
-# protection. The refusal does not read whether the store has rows that need it.
+# protection. The refusal does not read whether the store has rows that need
+# it. When the serving commit states the protection, no override passes the
+# refusal.
 #
-# The check's exit status, read from the execution's task, decides: 0
-# approves, 3 refuses for reasons an operator may override (REFUSED_EXIT), 20
-# to 99 refuses for a code that no override passes, and anything else, 4
-# (UNCHECKED_EXIT) included, means the check could not run. Each status from 20
-# on stands for one code (`NEVER_OVERRIDE` in
-# src/dfo_apis/stores/database/migrate.py, `never_override_code` here). When
-# several stand, the status names one and the execution's log lists them all.
-# An image from before those statuses exits 3 for every refusal, so the script
-# cannot tell its codes apart and the override passes them. A failure prints its class, the
-# execution's name and a `gcloud logging read` query an operator can paste to
-# see the execution's JSON lines, which name each code; the script reads no
-# logs. A forward approval prints the same query, since its `warning` lines
-# live in the execution's log alone. A manifest longer than Cloud Run's limit
-# for one environment variable value (MAX_MANIFEST_BYTES) is unchecked before
-# its execution starts. Any
-# state it cannot check (split traffic, an unreadable service, job or image, a
-# serving image that changed since the first rollback check, a commit the
-# clone lacks, a manifest that cannot be built) counts as unchecked. Nothing
-# proceeds on a check that did not run.
+# The check's exit status, read from the execution's task, decides. 0 approves.
+# 10 to 19 refuses for a code an operator may override, and 20 to 99 for a code
+# that no override passes. Each of those statuses stands for one code
+# (`OVERRIDABLE` and `NEVER_OVERRIDE` in
+# src/dfo_apis/stores/database/migrate.py, `code_name` here). When several
+# stand, the status names one and the execution's log lists them all. 3 comes
+# from an image from before those statuses, which gives it for every refusal, so
+# its codes cannot be told apart. It counts as unread, as does anything else, 4
+# included, which means the check could not run. The status is read once more
+# when the first read gives nothing.
 #
-# OVERRIDE is the run's typed override_compatibility input. It must be empty or
-# the full commit TARGET names; any other value fails at once. Equal to TARGET,
-# it turns each refusal and each unchecked store into a warning naming what it
-# overrode, and the script exits 0. When a store refuses for a code that no
-# override passes, it changes nothing and the script exits 5. It does not
-# change a direction that disagrees with MODE.
+# A failure prints its class, the execution's name and a `gcloud logging read`
+# query an operator can paste to see the execution's JSON lines, which name each
+# code; the script reads no logs. A forward approval prints the same query,
+# since its `warning` lines live in the execution's log alone. A manifest longer
+# than Cloud Run's limit for one environment variable value
+# (MAX_MANIFEST_BYTES) is unread before its execution starts. Any state it
+# cannot check (split traffic, an unreadable service, job or image, a serving
+# image that changed since the first rollback check, a commit the clone lacks, a
+# manifest that cannot be built) counts as unread. Nothing proceeds on a check
+# that did not run.
+#
+# OVERRIDE is the run's typed override_compatibility input. It must be empty,
+# the full commit TARGET names, or that commit, one space and the word `unread`.
+# Any other value fails at once. The commit alone passes the refusals an
+# operator may override, and the first deploy over a fresh project's placeholder
+# image. `slot_withdrawals_present` is one of those refusals only when TARGET
+# hides withdrawn cards in shares and predates the line that says so
+# (`hides_cards_unstated`). With `unread` it also passes what the check could not
+# read, whatever stands there. Neither passes a code that no override passes, or
+# a direction that disagrees with MODE. Each failure the override passes prints a
+# warning.
 #
 # Env:
 #   MODE              forward or rollback -- required
@@ -89,17 +97,24 @@
 # `outcome=rerun` for a rollback whose target already serves or
 # `outcome=serving_changed` when a later check finds another image serving.
 # Exits 0 when both stores approve, the override covers every failure, or a
-# rollback's target already serves; 5 when a store refused for a code that no
-# override passes, whatever OVERRIDE is; 3 when a store refused; 4 when no
-# store refused and one went unchecked; and 1 on an override that names another
-# commit, a direction that disagrees with MODE, a migration job a forward deploy
-# could not read or point at CHECKER, or a job it could not return.
+# rollback's target already serves; 5 on a refusal that no override passes,
+# whatever OVERRIDE is; 3 on any other refusal; 4 when nothing refused and
+# something went unread; and 1 on an override of another form or commit, a
+# direction that disagrees with MODE, a migration job a forward deploy could not
+# read or point at CHECKER, or a job it could not return.
 
 set -euo pipefail
 
 REFUSED_EXIT=3
 UNCHECKED_EXIT=4
 NEVER_OVERRIDE_EXIT=5
+# The check's status in an image from before each code had its own.
+OLD_REFUSED_EXIT=3
+# The first commit with the whole protection of shares, and the one that states
+# it (`HONOURS = "withdrawn_versions_in_shares"`).
+SHARES_PROTECTED=9a682acbe61d9c3dff59722e0c003dceec18db0a
+SHARES_STATED=699197f2bbdab1420ca779577500ff6a8a39bc8e
+MAY_STAND="A code no override passes may stand in it, and withdrawn data may be shown again."
 # Cloud Run's limit for one environment variable value, in bytes.
 MAX_MANIFEST_BYTES=32768
 
@@ -114,14 +129,21 @@ MAX_MANIFEST_BYTES=32768
 OVERRIDE="${OVERRIDE:-}"
 here="$(dirname "$0")"
 
-if [ -n "$OVERRIDE" ] && [ "$OVERRIDE" != "$TARGET" ]; then
-  echo "::error::override_compatibility does not name the commit this run deploys ($TARGET). Type that full commit to override the compatibility check, or leave it empty."
-  exit 1
-fi
+accept_unread=false
+case "$OVERRIDE" in
+  "" | "$TARGET") ;;
+  "$TARGET unread") accept_unread=true ;;
+  *)
+    echo "::error::override_compatibility does not name the commit this run deploys ($TARGET). Type that full commit to override the compatibility check, the commit and the word unread to pass a store it could not read too, or leave it empty (deploy/README.md)."
+    exit 1
+    ;;
+esac
 
-# Prints the code a check's exit status from 20 on stands for.
-never_override_code() {
+# Prints the code a check's exit status from 10 on stands for.
+code_name() {
   case "$1" in
+    10) echo slot_withdrawals_present ;;
+    11) echo migration_digest_differs ;;
     20) echo v2_jobs_present ;;
     21) echo v2_versions_present ;;
     22) echo v2_definitions_present ;;
@@ -150,15 +172,22 @@ never_override_code() {
 }
 
 refused=0
-unchecked=0
+unread=0
+checked=0
 failures=()
-# Each store and code that stops the run whatever the override says.
+# Each refusal that stops the run whatever the override says.
 standing=()
 fail() {
-  # $1 refused or unchecked, $2 the message.
-  if [ "$1" = refused ]; then refused=$((refused + 1)); else unchecked=$((unchecked + 1)); fi
+  # $1 refused, unread, or placeholder, which the commit alone passes; $2 the message.
+  case "$1" in
+    refused) refused=$((refused + 1)) ;;
+    unread) unread=$((unread + 1)) ;;
+  esac
   failures+=("$2")
   echo "::error::$2"
+}
+unread_store() {
+  fail unread "$1 This store was not read. $MAY_STAND"
 }
 
 finish() {
@@ -173,15 +202,23 @@ finish() {
     done
     exit "$NEVER_OVERRIDE_EXIT"
   fi
-  if [ -n "$OVERRIDE" ]; then
+  # The run ended before the check of either store.
+  if [ "$unread" -gt 0 ] && [ "$checked" -eq 0 ]; then
+    echo "::error::Neither store was read. A code no override passes may stand in them, and withdrawn data may be shown again."
+  fi
+  if [ -n "$OVERRIDE" ] && { [ "$unread" -eq 0 ] || [ "$accept_unread" = true ]; }; then
     [ "$MODE" = forward ] && keep=true
     for failure in "${failures[@]}"; do
       echo "::warning::override_compatibility=$OVERRIDE overrode: $failure"
     done
-    echo "::warning::The compatibility check was overridden for $TARGET: $refused refused and $unchecked unchecked store(s) above."
+    echo "::warning::The compatibility check was overridden for $TARGET: ${#failures[@]} failure(s) above, $unread of them unread."
     exit 0
   fi
-  echo "::error::The compatibility check stopped the run: $refused refused and $unchecked unchecked store(s). To proceed anyway, dispatch again with override_compatibility set to $TARGET (deploy/README.md)."
+  if [ "$unread" -gt 0 ]; then
+    echo "::error::The compatibility check stopped the run: ${#failures[@]} failure(s), $unread of them unread. Fix what could not be read and dispatch again. To proceed without it, and accept that withdrawn data may be shown again, dispatch with override_compatibility set to '$TARGET unread' (deploy/README.md)."
+  else
+    echo "::error::The compatibility check stopped the run: ${#failures[@]} failure(s). To proceed anyway, dispatch again with override_compatibility set to $TARGET (deploy/README.md)."
+  fi
   if [ "$refused" -gt 0 ]; then exit "$REFUSED_EXIT"; fi
   exit "$UNCHECKED_EXIT"
 }
@@ -191,10 +228,10 @@ read_serving() {
   local rc=0
   serving="$("$here/serving_image.sh")" || rc=$?
   if [ "$rc" -eq 3 ]; then
-    fail unchecked "Traffic on '$SERVICE' is split across images, so no one image serves."
+    fail unread "Traffic on '$SERVICE' is split across images, so no one image serves."
     return 1
   elif [ "$rc" -ne 0 ]; then
-    fail unchecked "Could not read the image '$SERVICE' serves."
+    fail unread "Could not read the image '$SERVICE' serves."
     return 1
   fi
 }
@@ -218,6 +255,13 @@ ancestor() {
   git merge-base --is-ancestor "$1" "$2" 2>/dev/null
 }
 
+# Whether TARGET hides withdrawn cards in shares and predates the line that says
+# so. A target that holds the line's commit and does not state the protection
+# has reverted it.
+hides_cards_unstated() {
+  ancestor "$SHARES_PROTECTED" "$TARGET" && ! ancestor "$SHARES_STATED" "$TARGET"
+}
+
 case "$MODE" in
   forward | rollback) ;;
   *)
@@ -231,17 +275,19 @@ esac
 read_serving || finish
 if [ -n "${SERVING_IMAGE:-}" ] && [ "$serving" != "$SERVING_IMAGE" ]; then
   echo "outcome=serving_changed" >>"$GITHUB_OUTPUT"
-  fail unchecked "'$SERVICE' serves ${serving##*/}, not ${SERVING_IMAGE##*/}, which the first check read."
+  fail unread "'$SERVICE' serves ${serving##*/}, not ${SERVING_IMAGE##*/}, which the first check read."
   finish
 fi
 echo "serving=$serving" >>"$GITHUB_OUTPUT"
 # The later rollback checks take the serving commit the first one read, so they
 # make no registry read on a login that may have expired.
+config_read=true
 if [ -n "${SERVING_IMAGE:-}" ]; then
   serving_commit="${SERVING_COMMIT:-}"
 elif ! serving_commit="$(build_commit "$serving")"; then
   echo "::warning::Could not read the config of ${serving##*/} from the registry; the error is above."
   serving_commit=""
+  config_read=false
 fi
 [[ "$serving_commit" =~ ^[0-9a-f]{40}$ ]] || serving_commit=""
 echo "serving_commit=$serving_commit" >>"$GITHUB_OUTPUT"
@@ -263,18 +309,22 @@ fi
 # serving commit that is an ancestor of the target is a forward deploy.
 direction=""
 if ! git cat-file -e "${TARGET}^{commit}" 2>/dev/null; then
-  fail unchecked "Commit $TARGET is not in this clone, so its direction and migrations cannot be read."
+  fail unread "Commit $TARGET is not in this clone, so its direction and migrations cannot be read."
   finish
+elif [[ "$MODE" = forward && "$serving" =~ ^gcr\.io/cloudrun/hello([:@].*)?$ ]]; then
+  fail placeholder "'$SERVICE' serves the placeholder image ${serving##*/} of a fresh project, which names no build commit, so there is nothing to compare."
+elif [ "$config_read" = false ]; then
+  fail unread "The config of the serving image ${serving##*/} could not be read, so neither its direction nor its migrations can be."
 elif [ -z "$serving_commit" ]; then
-  fail unchecked "The serving image ${serving##*/} names no build commit, so neither its direction nor its migrations can be read."
+  fail unread "The serving image ${serving##*/} names no build commit, so neither its direction nor its migrations can be read."
 elif ! git cat-file -e "${serving_commit}^{commit}" 2>/dev/null; then
-  fail unchecked "The serving commit $serving_commit is not in this clone, so its direction and migrations cannot be read."
+  fail unread "The serving commit $serving_commit is not in this clone, so its direction and migrations cannot be read."
 elif [ "$serving_commit" = "$TARGET" ] || ancestor "$serving_commit" "$TARGET"; then
   direction=forward
 elif ancestor "$TARGET" "$serving_commit"; then
   direction=rollback
 else
-  fail unchecked "$TARGET and the serving commit $serving_commit have diverged: neither is an ancestor of the other."
+  fail unread "$TARGET and the serving commit $serving_commit have diverged: neither is an ancestor of the other."
 fi
 echo "direction=${direction:-unknown}" >>"$GITHUB_OUTPUT"
 if [ -n "$direction" ] && [ "$direction" != "$MODE" ]; then
@@ -285,8 +335,9 @@ if [ -n "$direction" ] && [ "$direction" != "$MODE" ]; then
   fi
   exit 1
 fi
-# Only the typed override carries an unknown direction on to the check.
-[ -n "$direction" ] || [ -n "$OVERRIDE" ] || finish
+# Only the override that accepts unread state carries an unknown direction on to
+# the check.
+[ -n "$direction" ] || [ "$accept_unread" = true ] || finish
 
 # The manifest comes from one commit, named here and nowhere else: the serving
 # commit on a forward deploy, TARGET on a rollback. A manifest carries no image
@@ -301,25 +352,31 @@ fi
 
 manifests="$(mktemp -d)"
 if ! git cat-file -e "${other}^{commit}" 2>/dev/null; then
-  fail unchecked "Commit $other is not in this clone, so its migrations cannot be read."
+  fail unread "Commit $other is not in this clone, so its migrations cannot be read."
   finish
 fi
 if ! python3 "$here/migration_manifests.py" "$other" "$manifests"; then
-  fail unchecked "Could not build the migration manifests of $other."
+  fail unread "Could not build the migration manifests of $other."
   finish
 fi
 
-# Fails when TARGET lacks a protection commit $1 states.
+# Fails when TARGET lacks a protection commit $1 states. No override passes one
+# that the serving commit states.
 keeps_protections() {
   local stated held name
   if ! stated="$(python3 "$here/migration_manifests.py" --honours "$1")" ||
     ! held="$(python3 "$here/migration_manifests.py" --honours "$TARGET")"; then
-    fail unchecked "Could not read the protections $1 and $TARGET state."
+    fail unread "Could not read the protections $1 and $TARGET state. The deploy may drop one, and withdrawn data may be shown again."
     return 0
   fi
   while read -r name; do
     if [ -n "$name" ] && ! grep -qxF "$name" <<<"$held"; then
-      fail refused "$TARGET does not state the protection '$name', which $1, already deployed here, states. It would serve what that protection withholds."
+      if [ "$1" = "$serving_commit" ]; then
+        standing+=("The protection '$name', which $TARGET drops,")
+        fail refused "$TARGET does not state the protection '$name', which the serving commit $1 states. It would serve what that protection withholds. Deploy a commit that keeps it. After a rollback to a commit without the protection, only the image of the migration jobs states it, and override_compatibility then passes this refusal."
+      else
+        fail refused "$TARGET does not state the protection '$name', which $1, the commit of a migration job's image, states. The serving commit $serving_commit does not state it. Either $1 never served, or it served before a rollback. The image that serves now lacks the protection too."
+      fi
     fi
   done <<<"$stated"
 }
@@ -332,6 +389,7 @@ restore=()
 keep=false
 # shellcheck disable=SC2329 # the EXIT trap calls it
 restore_jobs() {
+  trap '' INT TERM
   local entry failed=0
   [ "$keep" = true ] && return 0
   for entry in ${restore[@]+"${restore[@]}"}; do
@@ -353,17 +411,32 @@ trap 'exit 130' INT TERM
 
 # A forward deploy runs `up` on these jobs next, so a job the script could not
 # read or point at the incoming image stops the run whatever the override says.
-# A rollback counts it as unchecked.
+# A rollback counts it as unread.
 lost() {
   if [ "$MODE" = forward ]; then
     echo "::error::$1 The override does not cover a migration job the deploy cannot move."
     exit 1
   fi
-  fail unchecked "$1"
+  unread_store "$1"
   return 1
 }
 
-checked=0
+# Reads how the task of execution $1 ended: `succeeded` is 1 when it approved,
+# and `code` is its exit status otherwise.
+read_outcome() {
+  succeeded="$(gcloud run jobs executions describe "$1" \
+    --region="$REGION" \
+    --project="$PROJECT_ID" \
+    --format='value(status.succeededCount)')" || succeeded=""
+  code=""
+  [ "$succeeded" != 1 ] || return 0
+  code="$(gcloud run jobs executions tasks list \
+    --execution="$1" \
+    --region="$REGION" \
+    --project="$PROJECT_ID" \
+    --format='value(status.lastAttemptResult.exitCode)')" || code=""
+}
+
 for store in datasets presentation; do
   checked=$((checked + 1))
   if [ "$store" = datasets ]; then
@@ -382,13 +455,17 @@ for store in datasets presentation; do
   if [ -z "${SERVING_IMAGE:-}" ]; then
     newest="$(build_commit "$before")" || newest=""
     if ! [[ "$newest" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "${newest}^{commit}" 2>/dev/null; then
-      fail unchecked "The image ${before##*/} of '$job' names no build commit this clone holds, so the newest deployed code is unknown."
-      [ "$MODE" = forward ] || continue
+      reason="The image ${before##*/} of '$job' names no build commit this clone holds, or could not be read, so the newest deployed code is unknown."
+      if [ "$MODE" = rollback ]; then
+        unread_store "$reason"
+        continue
+      fi
+      fail unread "$reason The deploy may drop a protection it states, and withdrawn data may be shown again."
     elif [ "$MODE" = forward ]; then
       [ "$newest" = "$serving_commit" ] || [ "$newest" = "${compared:-}" ] || keeps_protections "$newest"
       compared="$newest"
     elif [ -n "$serving_commit" ] && ! ancestor "$serving_commit" "$newest"; then
-      fail unchecked "The image of '$job' was built from $newest, which does not hold the serving commit $serving_commit, so it may not know what that image added. Point '$job' at the serving image and dispatch again."
+      unread_store "The image of '$job' was built from $newest, which does not hold the serving commit $serving_commit, so it may not know what that image added. Point '$job' at the serving image and dispatch again."
       continue
     fi
   fi
@@ -409,12 +486,12 @@ for store in datasets presentation; do
   echo "The $store check runs in ${checker##*/} against the migrations of $other."
   manifest="$(tr -d '\n' <"$manifests/$store.json")"
   if [[ "$manifest" == *@* ]]; then
-    fail unchecked "The $store manifest of $other holds an '@', the delimiter of the execution's variables."
+    unread_store "The $store manifest of $other holds an '@', the delimiter of the execution's variables."
     continue
   fi
   size="$(printf '%s' "$manifest" | wc -c | tr -d ' ')"
   if [ "$size" -gt "$MAX_MANIFEST_BYTES" ]; then
-    fail unchecked "The $store manifest of $other is $size bytes, over Cloud Run's $MAX_MANIFEST_BYTES-byte limit for one environment variable value, so no check ran."
+    unread_store "The $store manifest of $other is $size bytes, over Cloud Run's $MAX_MANIFEST_BYTES-byte limit for one environment variable value, so no check ran."
     continue
   fi
   execution="$(gcloud run jobs execute "$job" \
@@ -425,7 +502,7 @@ for store in datasets presentation; do
     --args="-m,$module,verify-compatible,--other-manifest-env,DFO_OTHER_MANIFEST,--direction,$MODE" \
     --format='value(metadata.name)')" || execution=""
   if [ -z "$execution" ]; then
-    fail unchecked "The $store compatibility check execution of '$job' did not start."
+    unread_store "The $store compatibility check execution of '$job' did not start."
     continue
   fi
   deadline=$((SECONDS + ${WAIT_SECONDS:-1800}))
@@ -441,13 +518,14 @@ for store in datasets presentation; do
     fi
   done
   if [ -z "$finished" ]; then
-    fail unchecked "The $store compatibility check execution $execution did not finish."
+    unread_store "The $store compatibility check execution $execution did not finish."
     continue
   fi
-  succeeded="$(gcloud run jobs executions describe "$execution" \
-    --region="$REGION" \
-    --project="$PROJECT_ID" \
-    --format='value(status.succeededCount)')" || succeeded=""
+  read_outcome "$execution"
+  if [ "$succeeded" != 1 ] && [ -z "$code" ]; then
+    sleep "${POLL_SECONDS:-10}"
+    read_outcome "$execution"
+  fi
   query="gcloud logging read 'labels.\"run.googleapis.com/execution_name\"=\"$execution\"' --project=$PROJECT_ID --freshness=1d --format='value(jsonPayload,textPayload)'"
   if [ "$succeeded" = 1 ]; then
     if [ "$MODE" = forward ]; then
@@ -457,19 +535,20 @@ for store in datasets presentation; do
     fi
     continue
   fi
-  code="$(gcloud run jobs executions tasks list \
-    --execution="$execution" \
-    --region="$REGION" \
-    --project="$PROJECT_ID" \
-    --format='value(status.lastAttemptResult.exitCode)')" || code=""
-  if [ "$code" = "$REFUSED_EXIT" ]; then
-    fail refused "$store: refused (exit $code) in execution $execution. Its refused lines name each code: $query"
-  elif [[ "$code" =~ ^[2-9][0-9]$ ]]; then
-    name="$(never_override_code "$code")"
+  where="in execution $execution. Its refused lines name each code: $query"
+  if [[ "$code" =~ ^[1-9][0-9]$ ]]; then name="$(code_name "$code")"; fi
+  if [[ "$code" =~ ^[2-9][0-9]$ ]]; then
     standing+=("$store: $name")
-    fail refused "$store: refused (exit $code, $name) in execution $execution. Its refused lines name each code: $query"
+    fail refused "$store: refused (exit $code, $name) $where"
+  elif [ "$code" = 10 ] && ! hides_cards_unstated; then
+    standing+=("$store: $name")
+    fail refused "$store: refused (exit $code, $name), and $TARGET is no commit that hides withdrawn cards in shares and predates the line that says so, $where"
+  elif [ "$code" = 10 ] || [ "$code" = 11 ]; then
+    fail refused "$store: refused (exit $code, $name) $where"
+  elif [ "$code" = "$OLD_REFUSED_EXIT" ]; then
+    fail unread "$store: refused (exit $code) by ${checker##*/}, an image from before each code had its own exit status, so the codes could not be told apart. A code no override passes may stand among them, and withdrawn data may be shown again. Read them $where"
   else
-    fail unchecked "$store: unchecked (exit ${code:-unknown}) in execution $execution. Its unchecked line names the error: $query"
+    unread_store "$store: unchecked (exit ${code:-unknown}) in execution $execution. Its unchecked line names the error: $query"
   fi
 done
 [ "$checked" -eq 2 ] || {

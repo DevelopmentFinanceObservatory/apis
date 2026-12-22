@@ -7,6 +7,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -453,17 +455,20 @@ _BEFORE = "host/repo/dfo-apis@sha256:before"
 
 # Stands in for `gcloud run`; any other command fails. State: the service's traffic, each
 # job's task exit status (None succeeds), the image every migration job ran before, and the
-# calls that fail.
+# calls that fail, and the one during which the run is cancelled.
 _GCLOUD = """#!/usr/bin/env python3
-import json, sys
+import json, os, signal, sys
 from pathlib import Path
 
 state_path = Path({state!r})
 state = json.loads(state_path.read_text())
 args = sys.argv[1:]
 state["calls"].append(args)
+again = args in state["calls"][:-1]
 state_path.write_text(json.dumps(state))
 words = " ".join(args)
+if state["cancel"] and words.startswith(state["cancel"]):
+    os.kill(os.getppid(), signal.SIGTERM)
 if any(words.startswith(prefix) for prefix in state["fail"]):
     sys.exit(1)
 if words.startswith("run services describe"):
@@ -484,7 +489,9 @@ elif words.startswith("run jobs executions describe"):
         print("1" if state["exits"].get(job) is None else "0")
 elif words.startswith("run jobs executions tasks list"):
     execution = next(a.split("=", 1)[1] for a in args if a.startswith("--execution="))
-    print(state["exits"][execution.removesuffix("-x")])
+    code = state["exits"][execution.removesuffix("-x")]
+    # A list gives each read in turn: its first entry, then its second for good.
+    print(code[again] if isinstance(code, list) else code)
 else:
     sys.exit(2)
 """
@@ -510,9 +517,12 @@ def _check(
     target: str,
     serving_commit: str,
     newest: str | None = None,
-    exits: dict[str, int | None] | None = None,
+    exits: dict[str, int | list[int | str] | None] | None = None,
+    scripts: Path = _SCRIPTS,
+    image: str = _SERVING,
     traffic: list[dict] | None = None,
     fail: list[str] | None = None,
+    cancel: str = "",
     **env: str,
 ) -> tuple[subprocess.CompletedProcess, list[list[str]], str]:
     """Run the script. Both migration jobs hold an image built from `newest`, which is the serving
@@ -524,10 +534,11 @@ def _check(
         json.dumps(
             {
                 "traffic": traffic or [{"revisionName": "apis-1", "percent": 100}],
-                "revisions": {"apis-1": _SERVING, "apis-2": "host/repo/dfo-apis@sha256:other"},
+                "revisions": {"apis-1": image, "apis-2": "host/repo/dfo-apis@sha256:other"},
                 "exits": exits or {},
                 "before": _BEFORE,
                 "fail": fail or [],
+                "cancel": cancel,
                 "calls": [],
             }
         )
@@ -538,7 +549,7 @@ def _check(
     output = tmp_path / "output"
     output.write_text("")
     ran = subprocess.run(
-        ["bash", str(_SCRIPTS / "deploy_compatibility.sh")],
+        ["bash", str(scripts / "deploy_compatibility.sh")],
         cwd=repo,
         env={
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
@@ -666,8 +677,8 @@ def test_a_rollback_is_unchecked_when_the_migration_jobs_image_may_not_know_the_
 @pytest.mark.parametrize("states", ["serving", "newest"])
 def test_a_forward_deploy_that_drops_a_stated_protection_is_refused(tmp_path: Path, states: str):
     """The incoming image no longer knows the protection, so its own check approves. `newest` is a
-    revert pushed after a rollback to an image from before the protection. A deploy that keeps
-    the protection, or adds it, passes."""
+    revert pushed after a rollback to an image from before the protection, and the one an override
+    passes. A deploy that keeps the protection, or adds it, passes."""
     repo, first, _ = _history(tmp_path)
     module = repo / "src" / "guard.py"
 
@@ -696,13 +707,15 @@ def test_a_forward_deploy_that_drops_a_stated_protection_is_refused(tmp_path: Pa
 
     assert deploy(kept)[0].returncode == 0
     ran, calls = deploy(reverted)
-    assert ran.returncode == 3
+    assert ran.returncode == (5 if states == "serving" else 3)
     assert ran.stdout.count(f"::error::{reverted} does not state the protection 'hides_rows'") == 1
     assert _updates(calls)[-2:] == [
         ("migrate-datasets", f"--image={_BEFORE}"),
         ("migrate-presentation", f"--image={_BEFORE}"),
     ]
-    assert deploy(reverted, OVERRIDE=reverted)[0].returncode == 0
+    passed = 5 if states == "serving" else 0
+    for override in (reverted, f"{reverted} unread"):
+        assert deploy(reverted, OVERRIDE=override)[0].returncode == passed
 
     ran, _, _ = _check(
         tmp_path, repo, mode="forward", target=stated, serving_commit=first, newest=first
@@ -766,7 +779,7 @@ def test_a_run_whose_rollback_input_disagrees_with_the_commits_is_refused(
     assert _updates(calls) == []
 
 
-def test_diverged_commits_are_unchecked_unless_overridden(tmp_path: Path):
+def test_diverged_commits_need_the_override_that_accepts_unread_state(tmp_path: Path):
     repo, older, newer = _history(tmp_path)
     _git(repo, "checkout", "-q", "-b", "side", older)
     (repo / "side.txt").write_text("side\n")
@@ -779,8 +792,19 @@ def test_diverged_commits_are_unchecked_unless_overridden(tmp_path: Path):
     assert _outputs(output)["direction"] == "unknown"
     assert _executions(calls) == []
 
-    ran, calls, output = _check(
+    ran, calls, _ = _check(
         tmp_path, repo, mode="rollback", target=side, serving_commit=newer, OVERRIDE=side
+    )
+    assert ran.returncode == 4
+    assert _executions(calls) == []
+
+    ran, calls, output = _check(
+        tmp_path,
+        repo,
+        mode="rollback",
+        target=side,
+        serving_commit=newer,
+        OVERRIDE=f"{side} unread",
     )
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert _outputs(output)["direction"] == "unknown"
@@ -843,15 +867,15 @@ def test_the_later_rollback_checks_read_the_service_again_and_not_the_registry(t
 @pytest.mark.parametrize(
     ("exits", "code", "failures"),
     [
-        pytest.param({"migrate-datasets": 3}, 3, [("datasets", "refused", 3)], id="refused"),
+        pytest.param({"migrate-datasets": 11}, 3, [("datasets", "refused", 11)], id="refused"),
         pytest.param(
             {"migrate-presentation": 4}, 4, [("presentation", "unchecked", 4)], id="unchecked"
         ),
         pytest.param({"migrate-datasets": 1}, 4, [("datasets", "unchecked", 1)], id="other"),
         pytest.param(
-            {"migrate-datasets": 4, "migrate-presentation": 3},
+            {"migrate-datasets": 4, "migrate-presentation": 11},
             3,
-            [("datasets", "unchecked", 4), ("presentation", "refused", 3)],
+            [("datasets", "unchecked", 4), ("presentation", "refused", 11)],
             id="both",
         ),
     ],
@@ -860,7 +884,7 @@ def test_the_later_rollback_checks_read_the_service_again_and_not_the_registry(t
 def test_a_refusal_or_an_unchecked_store_stops_the_run(
     tmp_path: Path, exits: dict, code: int, failures: list, mode: str
 ):
-    """The task's exit status decides: 3 refuses and 4 or 1 is unchecked. Both stop
+    """The task's exit status decides: 11 refuses and 4 or 1 is unchecked. Both stop
     the step after both stores ran, each naming its class, its execution and a log query an
     operator can paste, and both migration jobs are left on the image they ran. The script
     reads no logs itself."""
@@ -874,17 +898,33 @@ def test_a_refusal_or_an_unchecked_store_stops_the_run(
     for store, kind, exit_code in failures:
         execution = f"migrate-{store}-x"
         line = next(e for e in errors if e.startswith(f"::error::{store}: "))
-        assert line.startswith(
-            f"::error::{store}: {kind} (exit {exit_code}) in execution {execution}."
-        )
-        assert line.endswith(
+        assert line.startswith(f"::error::{store}: {kind} (exit {exit_code}")
+        assert f" in execution {execution}." in line
+        assert (
             f'gcloud logging read \'labels."run.googleapis.com/execution_name"="{execution}"\''
             " --project=p --freshness=1d --format='value(jsonPayload,textPayload)'"
-        )
+        ) in line
+        assert ("withdrawn data may be shown again" in line) == (kind == "unchecked")
     assert not [call for call in calls if call[0] == "logging"]
     returned = [(f"migrate-{store}", f"--image={_BEFORE}") for store in _STORES]
     assert _updates(calls)[-2:] == (returned if mode == "forward" else [])
     assert "override_compatibility" in ran.stdout
+
+
+def test_a_cancellation_while_the_jobs_go_back_does_not_stop_their_return(tmp_path: Path):
+    repo, older, newer = _history(tmp_path)
+
+    ran, calls, _ = _check(
+        tmp_path,
+        repo,
+        mode="forward",
+        exits={"migrate-datasets": 33},
+        cancel=f"run jobs update migrate-datasets --image={_BEFORE}",
+        **_route("forward", older, newer),
+    )
+
+    assert ran.returncode == 5, ran.stdout + ran.stderr
+    assert _updates(calls)[-2:] == [(f"migrate-{store}", f"--image={_BEFORE}") for store in _STORES]
 
 
 def test_a_manifest_over_the_variable_limit_is_unchecked_before_its_execution(tmp_path: Path):
@@ -907,7 +947,7 @@ def test_the_typed_override_turns_each_failure_into_a_warning_it_names(tmp_path:
         tmp_path,
         repo,
         mode=mode,
-        exits={"migrate-datasets": 3, "migrate-presentation": 4},
+        exits={"migrate-datasets": 11, "migrate-presentation": 11},
         OVERRIDE=route["target"],
         **route,
     )
@@ -927,7 +967,7 @@ def test_the_typed_override_turns_each_failure_into_a_warning_it_names(tmp_path:
     [
         ({"migrate-presentation": 37}, ["presentation: operator_withdrawals_present"]),
         (
-            {"migrate-datasets": 33, "migrate-presentation": 3},
+            {"migrate-datasets": 33, "migrate-presentation": 11},
             ["datasets: computed_address_withdrawals_present"],
         ),
         (
@@ -942,16 +982,17 @@ def test_the_typed_override_turns_each_failure_into_a_warning_it_names(tmp_path:
     ids=["alone", "beside-an-overridable-one", "unnamed-beside-unchecked", "both-stores"],
 )
 @pytest.mark.parametrize("mode", ["rollback", "forward"])
-@pytest.mark.parametrize("overridden", [True, False])
+@pytest.mark.parametrize("override", ["", "{target}", "{target} unread"])
 def test_no_override_passes_a_code_that_must_never_be_overridden(
-    tmp_path: Path, exits: dict, stopped: list, mode: str, overridden: bool
+    tmp_path: Path, exits: dict, stopped: list, mode: str, override: str
 ):
     """The step names the code, and a forward deploy's jobs go back to the image they ran."""
     repo, older, newer = _history(tmp_path)
     route = _route(mode, older, newer)
-    override = {"OVERRIDE": route["target"]} if overridden else {}
 
-    ran, calls, _ = _check(tmp_path, repo, mode=mode, exits=exits, **override, **route)
+    ran, calls, _ = _check(
+        tmp_path, repo, mode=mode, exits=exits, OVERRIDE=override.format(**route), **route
+    )
 
     assert ran.returncode == 5, ran.stdout + ran.stderr
     named = [
@@ -964,11 +1005,130 @@ def test_no_override_passes_a_code_that_must_never_be_overridden(
     assert _updates(calls)[-2:] == (returned if mode == "forward" else [])
 
 
-def test_an_override_naming_another_commit_fails_before_any_check(tmp_path: Path):
+@pytest.mark.parametrize("mode", ["rollback", "forward"])
+@pytest.mark.parametrize(
+    "unread",
+    [
+        {"exits": {"migrate-datasets": 4}},
+        {"exits": {"migrate-datasets": ["", ""], "migrate-presentation": 11}},
+        {"exits": {"migrate-datasets": 3}},
+        {"fail": ["run jobs executions describe"], "WAIT_SECONDS": "0"},
+        {"traffic": [{"revisionName": f"apis-{n}", "percent": 50} for n in (1, 2)]},
+        {"SERVING_EXPECTED": "nothing"},
+    ],
+    ids=["unread", "no-status", "older-image", "timed-out", "split-traffic", "registry"],
+)
+def test_only_the_override_that_accepts_unread_state_passes_it(
+    tmp_path: Path, unread: dict, mode: str
+):
+    """The commit alone does not, and the run says what may stand there."""
     repo, older, newer = _history(tmp_path)
+    route = _route(mode, older, newer)
+
+    for override in ("", route["target"]):
+        ran, _, _ = _check(tmp_path, repo, mode=mode, OVERRIDE=override, **unread, **route)
+        assert ran.returncode in (3, 4), ran.stdout + ran.stderr
+        assert "withdrawn data may be shown again" in ran.stdout
+        assert f"'{route['target']} unread'" in ran.stdout
+
+    accepted = f"{route['target']} unread"
+    ran, _, _ = _check(tmp_path, repo, mode=mode, OVERRIDE=accepted, **unread, **route)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+
+
+@pytest.mark.parametrize(("second", "code"), [(11, 0), (37, 5)])
+def test_a_status_the_first_read_does_not_give_is_read_once_more(
+    tmp_path: Path, second: int, code: int
+):
+    repo, older, newer = _history(tmp_path)
+    route = _route("rollback", older, newer)
+
+    ran, _, _ = _check(
+        tmp_path,
+        repo,
+        mode="rollback",
+        exits={"migrate-presentation": ["", second]},
+        OVERRIDE=route["target"],
+        **route,
+    )
+
+    assert ran.returncode == code, ran.stdout + ran.stderr
+
+
+@pytest.mark.parametrize(
+    ("image", "code"),
+    [
+        ("gcr.io/cloudrun/hello", 0),
+        ("gcr.io/cloudrun/hello@sha256:abc", 0),
+        (_SERVING, 4),
+        ("host/repo/gcr.io/cloudrun/hello", 4),
+    ],
+)
+def test_the_commit_alone_passes_a_fresh_projects_placeholder_image(
+    tmp_path: Path, image: str, code: int
+):
+    """An image of ours whose config names no commit is no placeholder."""
+    repo, _, newer = _history(tmp_path)
 
     ran, calls, _ = _check(
-        tmp_path, repo, mode="rollback", OVERRIDE="yes", **_route("rollback", older, newer)
+        tmp_path,
+        repo,
+        mode="forward",
+        image=image,
+        target=newer,
+        serving_commit="unknown",
+        SERVING_EXPECTED=image,
+        OVERRIDE=newer,
+    )
+
+    assert ran.returncode == code, ran.stdout + ran.stderr
+    assert _executions(calls) == []
+
+
+def test_the_slot_code_is_overridden_only_for_a_target_that_hides_cards_unstated(tmp_path: Path):
+    """The script tests the target itself: it holds the protection and predates its line."""
+    repo, before = _commit_with_migrations(tmp_path, _OLD_LAYOUT)
+    commits = []
+    for name in ("protected", "stated", "serving"):
+        _git(repo, "commit", "-q", "--allow-empty", "-m", name)
+        commits.append(_git(repo, "rev-parse", "HEAD"))
+    protected, stated, serving = commits
+    scripts = tmp_path / "scripts"
+    shutil.copytree(_SCRIPTS, scripts)
+    script = scripts / "deploy_compatibility.sh"
+    text = script.read_text()
+    for name, commit in (("SHARES_PROTECTED", protected), ("SHARES_STATED", stated)):
+        text, found = re.subn(rf"^{name}=[0-9a-f]{{40}}$", f"{name}={commit}", text, flags=re.M)
+        assert found == 1
+    script.write_text(text)
+
+    def check(target: str, override: str) -> int:
+        return _check(
+            tmp_path,
+            repo,
+            mode="rollback",
+            scripts=scripts,
+            target=target,
+            serving_commit=serving,
+            exits={"migrate-presentation": 10},
+            OVERRIDE=override,
+        )[0].returncode
+
+    assert (check(protected, ""), check(protected, protected)) == (3, 0)
+    for target in (before, stated):
+        assert [check(target, word) for word in ("", target, f"{target} unread")] == [5, 5, 5]
+
+
+@pytest.mark.parametrize(
+    "override", ["yes", "unread", "{target}  unread", "{target} Unread", "{target} unread "]
+)
+def test_an_override_of_another_form_fails_before_any_check(tmp_path: Path, override: str):
+    repo, older, newer = _history(tmp_path)
+
+    route = _route("rollback", older, newer)
+
+    ran, calls, _ = _check(
+        tmp_path, repo, mode="rollback", OVERRIDE=override.format(**route), **route
     )
 
     assert ran.returncode == 1
@@ -1064,7 +1224,12 @@ def test_an_overridden_forward_check_that_stopped_early_still_moves_both_migrati
         route["serving_commit"] = "e" * 40
 
     ran, calls, _ = _check(
-        tmp_path, repo, mode="forward", traffic=traffic, OVERRIDE=route["target"], **route
+        tmp_path,
+        repo,
+        mode="forward",
+        traffic=traffic,
+        OVERRIDE=f"{route['target']} unread",
+        **route,
     )
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert _updates(calls) == []
@@ -1100,7 +1265,7 @@ def test_a_forward_check_that_cannot_move_a_migration_job_fails_whatever_the_ove
     route = _route("forward", older, newer)
 
     ran, calls, _ = _check(
-        tmp_path, repo, mode="forward", fail=[fault], OVERRIDE=route["target"], **route
+        tmp_path, repo, mode="forward", fail=[fault], OVERRIDE=f"{route['target']} unread", **route
     )
 
     assert ran.returncode == 1

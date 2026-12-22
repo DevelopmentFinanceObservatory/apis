@@ -124,7 +124,7 @@ class FakeTrees:
             for code in codes
         ]
         harmless = rehearsal.OVERRIDABLE_CODES.issuperset(codes)
-        return Ran(3 if harmless else self.never_exit, "\n".join(lines), "")
+        return Ran(10 if harmless else self.never_exit, "\n".join(lines), "")
 
 
 @pytest.fixture

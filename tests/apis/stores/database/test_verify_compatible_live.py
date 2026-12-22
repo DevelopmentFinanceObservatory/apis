@@ -21,7 +21,7 @@ from dfo_apis.stores.database.migrate import (
     _BOOKKEEPING_TABLE,
     _PRESENTATION_TABLE,
     NEVER_OVERRIDE,
-    REFUSED_EXIT,
+    OVERRIDABLE,
     apply_pending,
     read_manifest,
     run_compatibility_check,
@@ -447,7 +447,7 @@ def _revocation(tx: Transaction) -> None:
 def _refusal_exit(codes: Collection[str]) -> int:
     """An owner's withdrawal alone leaves a refusal an operator may override."""
     if set(codes) == {"slot_withdrawals_present"}:
-        return REFUSED_EXIT
+        return OVERRIDABLE["slot_withdrawals_present"]
     return min(NEVER_OVERRIDE[code] for code in codes if code in NEVER_OVERRIDE)
 
 

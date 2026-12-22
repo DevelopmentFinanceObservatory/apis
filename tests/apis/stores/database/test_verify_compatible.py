@@ -18,7 +18,6 @@ from dfo_apis.stores.database.migrate import (
     COMPATIBLE_EXIT,
     NEVER_OVERRIDE,
     OVERRIDABLE,
-    REFUSED_EXIT,
     UNCHECKED_EXIT,
     V2_STATE,
     Refusal,
@@ -268,8 +267,45 @@ def _every_code() -> set[str]:
 
 
 def test_every_code_is_stated_overridable_or_never():
-    assert not NEVER_OVERRIDE.keys() & OVERRIDABLE
-    assert NEVER_OVERRIDE.keys() | OVERRIDABLE == _every_code()
+    assert not NEVER_OVERRIDE.keys() & OVERRIDABLE.keys()
+    assert NEVER_OVERRIDE.keys() | OVERRIDABLE.keys() == _every_code()
+
+
+_STATUSES = {
+    10: "slot_withdrawals_present",
+    11: "migration_digest_differs",
+    20: "v2_jobs_present",
+    21: "v2_versions_present",
+    22: "v2_definitions_present",
+    23: "account_pin_principals",
+    24: "answer_shares_present",
+    25: "v2_components_present",
+    26: "component_writes_present",
+    27: "component_subjects_present",
+    28: "component_withdrawals_present",
+    29: "share_withdrawals_present",
+    30: "share_revocations_present",
+    31: "component_card_withdrawals_present",
+    32: "component_card_revocations_present",
+    33: "computed_address_withdrawals_present",
+    34: "computed_address_revocations_present",
+    35: "share_input_withdrawals_present",
+    36: "share_input_revocations_present",
+    37: "operator_withdrawals_present",
+    38: "precondition_rows",
+    39: "history_ambiguous",
+    40: "migration_unrecorded",
+    41: "migration_absent",
+    42: "migration_unapproved",
+}
+"""Images of every age return these, so a row may be added here, and none may change or go."""
+
+
+def test_no_status_of_a_code_changes():
+    assert {status: code for code, status in (OVERRIDABLE | NEVER_OVERRIDE).items()} == _STATUSES
+    assert len(OVERRIDABLE | NEVER_OVERRIDE) == len(_STATUSES)
+    assert all(10 <= status <= 19 for status in OVERRIDABLE.values())
+    assert all(20 <= status <= 99 for status in NEVER_OVERRIDE.values())
 
 
 def test_the_deploy_script_names_the_code_of_every_status():
@@ -277,9 +313,7 @@ def test_the_deploy_script_names_the_code_of_every_status():
     script = (_ROOT / ".github/scripts/deploy_compatibility.sh").read_text()
     named = re.findall(r"^    (\d+)\) echo ([a-z0-9_]+) ;;$", script, re.MULTILINE)
 
-    assert [(code, int(status)) for status, code in named] == list(NEVER_OVERRIDE.items())
-    assert len(set(NEVER_OVERRIDE.values())) == len(NEVER_OVERRIDE)
-    assert all(20 <= status <= 99 for status in NEVER_OVERRIDE.values())
+    assert {int(status): code for status, code in named} == _STATUSES
 
 
 def test_the_deploy_guide_marks_the_same_codes_never_override():
@@ -297,11 +331,11 @@ def test_the_deploy_guide_marks_the_same_codes_never_override():
 @pytest.mark.parametrize(
     ("codes", "warnings", "status"),
     [
-        (["slot_withdrawals_present", "migration_digest_differs"], [], REFUSED_EXIT),
+        (["migration_digest_differs", "slot_withdrawals_present"], [], 10),
         (["operator_withdrawals_present"], [], 37),
         (["slot_withdrawals_present", "operator_withdrawals_present"], [], 37),
         (["migration_unapproved", "v2_jobs_present"], [], 20),
-        (["migration_digest_differs"], ["v2_jobs_present"], REFUSED_EXIT),
+        (["migration_digest_differs"], ["v2_jobs_present"], 11),
         ([], ["v2_jobs_present"], COMPATIBLE_EXIT),
     ],
     ids=["overridable", "never", "mixed", "several", "never-as-warning", "warning"],
