@@ -460,7 +460,7 @@ def _not_resolved_phrase(terms: Sequence[str], *, members_in_words: bool) -> str
         )
     for term, named in sets.items():
         if members_in_words and named.role is not None:
-            sentences.append(f'This measure has no list of places for "{term}".')
+            sentences.append(f'Could not read "{term}" as a list of places.')
         elif members_in_words and named.narrowed:
             sentences.append(
                 f'Could not tell which places "{term}" asks for. Name the places, or a group '
