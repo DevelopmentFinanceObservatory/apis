@@ -391,74 +391,74 @@
   {
    "pointer": "/replay/presentation/component/5/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/component/6/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/component-data-miss/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/component-intent-invalid/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/component-render-miss/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/share-import-refused/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/share-of-a-card/8/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/share-of-a-card/9/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/share-of-a-card/10/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/share-of-a-card/13/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/share-of-a-card/16/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/share-sample-refused/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/search/json-schema/0/headers/etag",
@@ -1515,6 +1515,30 @@
    "base": "the rows the definition's series serve: one per series and date, totals included. A long-layout CSV or XLSX keeps the rows where a role the Datasets options document lists in long_layout_totals holds a total out of its main table, so that table can hold fewer. Null when it could understate: a served member the coverage artifact does not hold",
    "head": "the rows the definition's series serve: one per series and date, totals included. A long-layout CSV or XLSX keeps the rows where a role the Datasets options document lists in long_layout_totals holds a total out of its main table, so that table can hold fewer. Null when it could understate: a served member the coverage artifact does not hold, or an answer that covers the countries with data because the check of its other places did not finish",
    "why": "An answer over the countries alone states no row count, since the download can hold more places. The description says so."
+  },
+  {
+   "pointer": "/replay/search/stated-scope-empty-body/0/body/capability_version",
+   "base": "cap_a6ad8cf67663bd15",
+   "head": "cap_374d1998a403b7bc",
+   "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
+  },
+  {
+   "pointer": "/replay/presentation/component/1/headers/cache-control",
+   "base": "<absent>",
+   "head": "private, no-cache",
+   "why": "A withdrawn version refuses the card drawn on it, so a client asks again before it reuses a card or its file."
+  },
+  {
+   "pointer": "/replay/presentation/component/2/headers/cache-control",
+   "base": "private, max-age=3600",
+   "head": "private, no-cache",
+   "why": "A withdrawn version refuses the card drawn on it, so a client asks again before it reuses a card or its file."
+  },
+  {
+   "pointer": "/replay/presentation/component/8/headers/cache-control",
+   "base": "<absent>",
+   "head": "private, no-cache",
+   "why": "A withdrawn version refuses the card drawn on it, so a client asks again before it reuses a card or its file."
   }
  ],
  "pending": []
