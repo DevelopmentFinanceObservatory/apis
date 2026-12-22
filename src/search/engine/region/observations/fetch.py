@@ -109,7 +109,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
     served_latest,
 )
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.degraded_reads import note_lost_read
 from dfo_apis.search.runtime.errors import (
     READ_DEADLINE_ERRORS,
     UPSTREAM_READ_ERRORS,
@@ -1764,7 +1764,7 @@ def _assemble_pair_series(
     observations = assemble_per_series(
         reads,
         label_source=graph,
-        on_names_unread=partial(note_degraded_read, "preview names"),
+        on_names_unread=partial(note_lost_read, "preview names"),
         index=get_index(),
         member_constraints=member_constraints,
         target_currency_ref=target_currency_ref,
