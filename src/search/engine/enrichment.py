@@ -29,7 +29,7 @@ from dfo_apis.search.retrieval.units.departures import NO_ENTITY_WORDS, survivin
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.engine.assemble import definite_departures
+from search.engine.assemble import closest_shown, definite_departures
 from search.engine.conjoin import BINDING_FOLDED
 from search.engine.events import (
     Event,
@@ -528,6 +528,7 @@ def late_departures(
         entity_words=entity_words,
         members_in_words=source.region.members_in_words,
         named_sides=source.region.named_sides,
+        closest_only=closest_shown(source.region, source.representative),
     )
     if learned == part.departures:
         return None

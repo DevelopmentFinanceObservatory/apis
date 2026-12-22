@@ -1378,20 +1378,39 @@ def _answer_of(result: RegionResult) -> tuple[Part, dict]:
     return part, projected
 
 
-@pytest.mark.parametrize("both", [True, False], ids=["both-doubt", "neither-doubts"])
-def test_an_answer_both_binders_doubt_is_the_closest_match(monkeypatch, both: bool) -> None:
-    """Our measure's name has the question's words, so no words tell the two apart. The answer
-    names what was asked and what it shows, and the search finished, so it is not partial."""
-    _doubting(monkeypatch, *(("ours", "un_system") if both else ()))
+_YOUTH = "youth literacy rate, "
+_CLOSEST = "You asked for literacy rate. This shows {}the closest measure the data holds."
 
-    result = resolve(_graph(data=(OURS, _UN)), llm=ElectLLM())
+
+@pytest.mark.parametrize(
+    ("doubting", "data", "answers", "said"),
+    [
+        pytest.param(("ours", "un_system"), (OURS, _UN), OURS, _CLOSEST.format(""), id="both"),
+        # Ours has no data, so the UN answer stands, as doubted as ours.
+        pytest.param(("ours", "un_system"), (_UN,), _UN, _CLOSEST.format(_YOUTH), id="ours-empty"),
+        pytest.param(("un_system",), (_UN,), _UN, None, id="ours-empty-and-sure"),
+        pytest.param((), (OURS, _UN), OURS, None, id="neither"),
+    ],
+)
+def test_an_answer_both_binders_doubt_is_the_closest_match(
+    monkeypatch, doubting: tuple[Pool, ...], data: tuple[str, ...], answers: str, said: str | None
+) -> None:
+    """The measure's name has the question's words, so no words tell the two apart, and the mark
+    names the measure only where its name adds a word. The search finished, so the answer is not partial."""
+    _doubting(monkeypatch, *doubting)
+
+    youth = sv_node(_UN, meas_prop="youthLiteracyRate")
+    graph = _graph(data=data, nodes={**NODES, _UN: youth})
+
+    result = resolve(graph, llm=ElectLLM())
     part, projected = _answer_of(result)
 
-    assert part.status == "definite" and elected_stat_vars(result) == [OURS]
-    closest = [d for d in part.departures if d.code == "closest_match"]
-    assert len(closest) == both
-    assert all(f"You asked for {QUERY}. This shows " in d.text for d in closest)
-    assert [d["code"] for d in projected.get("departures", ())].count("closest_match") == both
+    assert part.status == "definite" and elected_stat_vars(result) == [answers]
+    closest = [d.text for d in part.departures if d.code == "closest_match"]
+    assert closest == ([said] if said else [])
+    assert [d["code"] for d in projected.get("departures", ())].count("closest_match") == len(
+        closest
+    )
     assert "partial" not in projected
 
 
@@ -1415,18 +1434,19 @@ def test_two_readings_both_binders_doubt_are_the_closest_measures(monkeypatch) -
 
 
 @pytest.mark.parametrize(
-    ("un_pass", "doubted", "partial"),
+    ("un_pass", "doubted", "partial", "on_first_menu"),
     [
-        pytest.param(TimeoutError(), True, True, id="cut"),
-        pytest.param(GraphInfraError("-", upstream_status=503), True, True, id="failed"),
-        pytest.param(GraphInfraError("-", upstream_status=429), True, True, id="throttled"),
-        pytest.param(GraphInfraError("-", upstream_status=403), True, False, id="refused"),
-        pytest.param(None, True, True, id="pool-lost"),
-        pytest.param(TimeoutError(), False, False, id="undoubted"),
+        pytest.param(TimeoutError(), True, True, False, id="cut"),
+        pytest.param(GraphInfraError("-", upstream_status=503), True, True, False, id="failed"),
+        pytest.param(GraphInfraError("-", upstream_status=429), True, True, False, id="throttled"),
+        pytest.param(GraphInfraError("-", upstream_status=403), True, False, False, id="refused"),
+        pytest.param(None, True, True, False, id="pool-lost"),
+        pytest.param(None, True, True, True, id="pool-lost-to-our-menu"),
+        pytest.param(TimeoutError(), False, False, False, id="undoubted"),
     ],
 )
 def test_a_doubted_answer_whose_un_pass_was_cut_is_partial(
-    monkeypatch, un_pass: Exception | None, doubted: bool, partial: bool
+    monkeypatch, search_settings, un_pass: Exception | None, doubted, partial, on_first_menu
 ) -> None:
     """The UN pass might have replaced the answer, so `/v2` marks it `partial` beside its
     warning where the cause may pass. It is not the closest match: the UN binder was not
@@ -1435,7 +1455,11 @@ def test_a_doubted_answer_whose_un_pass_was_cut_is_partial(
         _doubting(monkeypatch, "ours")
     if un_pass is not None:
         _failing_un_pass(monkeypatch, un_pass)
-    graph = _graph(data=(OURS, _UN)) if un_pass is not None else _graph(data=(OURS,), un=None)
+    search_settings(un_on_first_menu=on_first_menu)
+    ours = {"ours": ((OURS, 0.68),)} if on_first_menu else {}
+    graph = (
+        _graph(data=(OURS, _UN)) if un_pass is not None else _graph(data=(OURS,), un=None, **ours)
+    )
 
     result = resolve(graph, llm=ElectLLM())
     part, projected = _answer_of(result)

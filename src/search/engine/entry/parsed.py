@@ -558,7 +558,8 @@ def interpret_parts(
             whole_entities=entities[i].whole_entities,
             role_query=role_queries_and_warnings[i][0],
             open_axes=open_axes[i],
-            giving_role=_giving_role(p) or asked_givers,
+            giving_role=_giving_role(p, qualifier_readings[i]) or asked_givers,
+            giver_phrases=qualifier_readings[i].givers,
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),
@@ -590,10 +591,14 @@ def interpret_parts(
     )
 
 
-def _giving_role(part: ParsedPart) -> GivingRole | None:
-    """The word among the part's open roles that names donors or creditors."""
+def _giving_role(part: ParsedPart, reading: QualifierReading) -> GivingRole | None:
+    """The word by which the part asks for donors or creditors: one of its open roles, or in a
+    phrase `reading` reads as asking for them."""
     words = {word.casefold() for word in part.open_roles or ()}
-    return next((role for role in GIVING_ROLES if role in words), None)
+    if role := next((role for role in GIVING_ROLES if role in words), None):
+        return role
+    phrases = (*reading.givers, *reading.axis_phrases)
+    return next((role for phrase in phrases if (role := giving_role(phrase))), None)
 
 
 def _check_phrase_partition(
@@ -608,7 +613,8 @@ def _check_phrase_partition(
     """Refuse a part whose posted phrases (`parsed_fields.qualifier_phrases`) do not each
     land in exactly one place: the coded qualifiers, the bind's phrases, the exclusions
     (`QualifierReading.negated`), an operation (`PartOperations.consumed`), an open axis
-    (`QualifierReading.axis_phrases`) or the part's stated scope (`_unscoped`).
+    (`QualifierReading.axis_phrases`), the givers it asks for (`QualifierReading.givers`) or the
+    part's stated scope (`_unscoped`).
 
     Raises:
         AssertionError: A phrase lands in no place or in several, a fault of the reading.
@@ -619,6 +625,7 @@ def _check_phrase_partition(
         "exclusions": {normalize(phrase) for phrase in reading.negated},
         "operations": {normalize(phrase) for phrase in consumed},
         "open axes": {normalize(phrase) for phrase in reading.axis_phrases},
+        "givers": {normalize(phrase) for phrase in reading.givers},
         "scope": {
             normalize(phrase)
             for phrase in reading.dropped

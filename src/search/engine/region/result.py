@@ -273,6 +273,11 @@ class RegionResult:
     # pass (`errors.may_answer_later`). `pipeline.resolve_variable` answers a part with no data
     # through `unfinished_search_result`.
     search_unfinished: bool = False
+    # Whether our binder and the UN binder both rated "none of the shapes" above their pick
+    # (`BindResult.none_first`), so an answer is only the closest measure found. Assembly states
+    # it as the part's `closest_match` (`assemble.closest_only_fact`), from the Spec the part
+    # shows, so a part whose Spec a same-shape merge widened keeps its own doubt.
+    closest_only: bool = False
     # Whether the part has no data and a later pass that could have answered it failed,
     # whatever the failure, so no answer may say that no other dataset serves the part.
     source_unsearched: bool = False
@@ -364,8 +369,7 @@ class RegionResult:
     window_gap_fact: DepartureFact | None = None
     # The departures of an answer that no warning discloses: the direction a definite one
     # reads a place named without one on, the one direction that contains data
-    # (`departures.direction_inferred`), and the `closest_match` of an answer both binders
-    # doubted (`pipeline._as_closest_match`).
+    # (`departures.direction_inferred`).
     inferred_facts: tuple[DepartureFact, ...] = ()
     # The `whole_total_unpublished` and `official_donors_read` facts of each Spec, by
     # `spec_id`: the whole populations a text names whose side the Spec's dataset reads as

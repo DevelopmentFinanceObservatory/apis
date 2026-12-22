@@ -76,6 +76,7 @@ from search.engine.assemble import (
     build_definite_part,
     build_no_data_part,
     build_unsupported_part,
+    closest_shown,
     skills_index_unavailable_warning,
 )
 from search.engine.envelope import make_diagnostics, make_query_echo, make_response, now_ms
@@ -996,6 +997,7 @@ def _status_part(
                 if warning in envelope_warnings
             ],
             search_unfinished=region.search_unfinished,
+            closest_only=closest_shown(region, representative),
         )
     if region.status == "candidates":
         # Each reading states its conversion offer, so a null one during a catalogue
@@ -1042,6 +1044,7 @@ def _status_part(
             asked_axes=region.every_member_axes,
             assumption_echoes=region.reading_assumption_echoes,
             search_unfinished=region.search_unfinished,
+            closest_only=region.closest_only,
         )
     if region.status == "unsupported":
         assert region.unsupported is not None, (

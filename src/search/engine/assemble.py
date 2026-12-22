@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from dfo_apis.search.models.doors.outcomes import (
     AmbiguousEntityGroup,
@@ -61,6 +61,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, ordered_facts
+from dfo_apis.search.render.facts.words import content_words
 from dfo_apis.search.render.heading import (
     HeadingPlan,
     declared_axis_names,
@@ -96,6 +97,7 @@ from dfo_apis.search.retrieval.units.departures import (
 )
 from dfo_apis.search.scope.axes.basis import offers_basis_of, with_deflation_basis
 from dfo_apis.search.scope.composite import composite_exclusions
+from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -115,6 +117,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.grammar import (  # Circular at runtime. Safe under TYPE_CHECKING.
         GraphRef,
     )
+    from search.engine.region.result import RegionResult
 
 # Part-scoped warning for omitted observations in a candidates part.
 OBSERVATIONS_OMITTED = "observations_omitted"
@@ -123,6 +126,10 @@ OBSERVATIONS_OMITTED = "observations_omitted"
 # Unmatchable-skill warnings belong to a part.
 SKILLS_INDEX_UNAVAILABLE = "skills_index_unavailable"
 SKILLS_NOT_MATCHABLE = "skills_not_matchable"
+
+ClosestOnly = Literal["alone", "merged"]
+"""How an answer no binder was sure of (`RegionResult.closest_only`) shows its measure: by
+its own Spec, or by one a same-shape merge widened to several parts' series."""
 
 NO_READING_FACTS: Mapping[str, Sequence[DepartureFact]] = MappingProxyType({})
 """No departure facts for any reading of a candidates part."""
@@ -338,20 +345,60 @@ def _heading(spec: Spec, *, keep_how_properties: frozenset[str] = frozenset()) -
     return heading_for(spec, keep_how_properties=keep_how_properties)
 
 
+def closest_shown(region: RegionResult, representative: RegionResult) -> ClosestOnly | None:
+    """How the part of `region` shows a measure no binder was sure of, `representative` holding
+    the Spec it answers with, or `None` for one a binder was. Each part of a same-shape merge
+    states its own doubt, a folded one too."""
+    if not region.closest_only:
+        return None
+    return "alone" if representative is region else "merged"
+
+
+def closest_only_fact(
+    *, variable_text: str | None, measure_noun: str, merged: bool = False
+) -> DepartureFact:
+    """The `closest_match` departure of an answer no binder was sure of
+    (`RegionResult.closest_only`), which the lexical rule (`closest_match.closest_match_fact`)
+    misses where its name has a word of the question: "exports" answered with exports of
+    electricity. It names the measure shown under `measure_noun`, unless the noun adds no word
+    to `variable_text`. A `merged` Spec shows the series of several parts, so the fact speaks
+    of its readings."""
+    if merged:
+        return DepartureFact(
+            code="closest_match", binding_ref=None, asked=variable_text, readings=True
+        )
+    asked = {fold_word(word) for word in content_words(variable_text or "")}
+    adds = any(fold_word(word) not in asked for word in content_words(measure_noun))
+    return DepartureFact(
+        code="closest_match",
+        binding_ref=None,
+        asked=variable_text,
+        shown=measure_noun if adds or variable_text is None else None,
+    )
+
+
 def _with_closest_match(
     facts: Sequence[DepartureFact],
     spec: Spec,
     *,
     measure_noun: str,
     variable_text: str | None,
+    closest_only: ClosestOnly | None = None,
 ) -> tuple[DepartureFact, ...]:
     """`facts` with the lexical `closest_match` fact of the reading `spec` shows under the
     heading's `measure_noun` (`spec_closest_match_fact`), at any retrieval score. A
     part states one `closest_match`, so `facts` with one already, such as an answer on
-    the elected shape's measure sibling, take none."""
+    the elected shape's measure sibling, take none. An answer no binder was sure of
+    (`closest_only`) states one where the lexical rule finds none (`closest_only_fact`)."""
     if variable_text is None or any(fact.code == "closest_match" for fact in facts):
         return ordered_facts(facts)
     closest = spec_closest_match_fact(spec, variable_text=variable_text, measure_noun=measure_noun)
+    if closest is None and closest_only is not None:
+        closest = closest_only_fact(
+            variable_text=variable_text,
+            measure_noun=measure_noun,
+            merged=closest_only == "merged",
+        )
     return ordered_facts([*facts, closest] if closest is not None else facts)
 
 
@@ -361,19 +408,24 @@ def _with_readings_substituted(
     shown: Sequence[Spec],
     warnings: Sequence[Warning],
     variable_text: str | None,
+    closest_only: bool,
 ) -> tuple[DepartureFact, ...]:
     """`facts` of a candidates part with the plural `closest_match` fact
     (`substituted_readings_fact`) when `warnings` have `elected_shape_no_data`, no fact of
     `facts` states a closest match yet, and none of the readings `shown` names the measure
-    asked: the readings were elected in place of a measure that has no data. A resubmit
+    asked: the readings were elected in place of a measure that has no data. Readings no
+    binder was sure of (`closest_only`) state it whatever they are named. A resubmit
     (`variable_text` `None`) names no measure in words for the plural text to ask for, so
     it states none."""
     if (
         variable_text is None
         or any(fact.code == "closest_match" for fact in facts)
-        or not any(warning.code == ELECTED_SHAPE_NO_DATA for warning in warnings)
+        or not (closest_only or any(w.code == ELECTED_SHAPE_NO_DATA for w in warnings))
     ):
         return ordered_facts(facts)
+    if closest_only:
+        fact = closest_only_fact(variable_text=variable_text, measure_noun="", merged=True)
+        return ordered_facts([*facts, fact])
     readings = substituted_readings_fact(
         variable_text=variable_text,
         readings=[(spec, _heading(spec).heading.noun.inline_text) for spec in shown],
@@ -391,6 +443,7 @@ def _definite_departure_facts(
     entity_words: Mapping[str, str] | None,
     members_in_words: bool,
     named_sides: Collection[RoleAxis] | None,
+    closest_only: ClosestOnly | None,
 ) -> tuple[DepartureFact, ...]:
     """A definite part's departure facts (`part_departure_facts`), with the byline's price
     basis as `shown` on a price-basis fact that lacks it, and the `closest_match` fact of its
@@ -411,6 +464,7 @@ def _definite_departure_facts(
         spec,
         measure_noun=heading.heading.noun.inline_text,
         variable_text=variable_text,
+        closest_only=closest_only,
     )
 
 
@@ -463,6 +517,7 @@ def build_definite_part(
     stated_warnings: Sequence[Warning] = (),
     named_sides: Collection[RoleAxis] | None = None,
     search_unfinished: bool = False,
+    closest_only: ClosestOnly | None = None,
 ) -> DefinitePart:
     """Build a definite part around its answering spec.
 
@@ -502,7 +557,8 @@ def build_definite_part(
     (`RegionResult.noted_warnings`), which its `asked` records as the question's words
     alone. ``named_sides`` are the flow sides a rebuilt part's question named
     (`RegionResult.named_sides`), None on a question door. ``search_unfinished`` sets the
-    part's field of that name (`RegionResult.search_unfinished`).
+    part's field of that name (`RegionResult.search_unfinished`). ``closest_only`` marks an
+    answer no binder was sure of (`RegionResult.closest_only`).
     """
     # A definite spec must include at least one confirmed `StatVar`.
     assert spec.resolved.members, "definite Spec has empty stat_vars"
@@ -544,6 +600,7 @@ def build_definite_part(
             entity_words=entity_words,
             members_in_words=members_in_words,
             named_sides=named_sides,
+            closest_only=closest_only,
         ),
         assumptions=assumptions_for(
             spec,
@@ -567,6 +624,7 @@ def definite_departures(
     entity_words: Mapping[str, str] | None = NO_ENTITY_WORDS,
     members_in_words: bool = False,
     named_sides: Collection[RoleAxis] | None = None,
+    closest_only: ClosestOnly | None = None,
 ) -> list[Departure]:
     """The `departures` of a definite part answering with `spec`: the facts
     `_definite_departure_facts` reads off it, its `raised` facts and its reading's match,
@@ -583,6 +641,7 @@ def definite_departures(
             entity_words=entity_words,
             members_in_words=members_in_words,
             named_sides=named_sides,
+            closest_only=closest_only,
         ),
         family=heading.heading.family,
         shown=[spec],
@@ -929,6 +988,7 @@ def build_candidates_part(
     asked_axes: frozenset[RoleAxis] = frozenset(),
     assumption_echoes: Mapping[str, Sequence[Assumption]] = MappingProxyType({}),
     search_unfinished: bool = False,
+    closest_only: bool = False,
 ) -> CandidatesPart:
     """Build a candidates part from competing specs, in the order given: the elected
     reading first and its rivals in menu order (`region.status_rule`), or the order a
@@ -950,7 +1010,8 @@ def build_candidates_part(
     it applies to (`RegionResult.unpublished_whole_facts`). The part states those of the
     readings it shows, once each. Their text names roles in the flow family every clamped
     reading shares. A part warned
-    `elected_shape_no_data` states one `closest_match` departure
+    `elected_shape_no_data`, or whose readings no binder was sure of (``closest_only``,
+    `RegionResult.closest_only`), states one `closest_match` departure
     (`_with_readings_substituted`).
     ``request_words`` is false on a door that has no words of the request (a resubmit).
     ``name_corrections`` are the entity names the request's door read in place of its
@@ -993,6 +1054,7 @@ def build_candidates_part(
             shown=clamped,
             warnings=warnings,
             variable_text=variable_text,
+            closest_only=closest_only,
         ),
         family=_shared_family(clamped),
         shown=clamped,

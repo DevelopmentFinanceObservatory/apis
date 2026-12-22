@@ -14,6 +14,7 @@ from collections.abc import Mapping
 
 from dfo_apis.search.binding.source_code import PartCode
 from dfo_apis.search.models.doors.request import (
+    PARSED_MAX_PART_QUALIFIERS,
     Operation,
     ParsedPart,
     ParsedQuantity,
@@ -27,6 +28,7 @@ from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.role_sets import GivingRole
+from dfo_apis.search.reading.words.role_sets import giving_role as giving_role_of
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.retrieval.plans.read_plan import current_year
@@ -36,7 +38,7 @@ from dfo_apis.search.scope.sources import SourceRefusal, SourceScope
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.entry.dropped_phrases import (
     NARROWING_WORDS,
     binds_value_named,
@@ -93,8 +95,10 @@ class InterpretedPart:
     `whole_entities` are the identities it posts `members` true and false for, and
     `role_query` is its variable text and bare entity names, which checks its roles
     against their words. `open_axes` are the flow axes it asks every member of, and
-    `giving_role` the word that names givers or lenders, among its open roles or, on the one
-    part of a reader's query, in the query (`role_sets.giving_role`). `pins` are
+    `giving_role` the word that names givers or lenders, among its open roles or phrases or, on
+    the one part of a reader's query, in the query (`role_sets.giving_role`). `giver_phrases`
+    are the posted phrases that ask for them and open no axis, which the part reports where
+    its answer's data has sides. `pins` are
     its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
@@ -151,6 +155,7 @@ class InterpretedPart:
     warnings: tuple[Warning, ...]
     restatement: ParsedPart | None
     table_words: str | None
+    giver_phrases: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Refuse a part that breaks the reading's invariants: a flow axis both open and
@@ -198,18 +203,24 @@ class InterpretedRequest:
     timing: dict[str, int]
 
 
-def _restated_open_roles(
+def _restated_qualifiers(
     restatement: ParsedPart, region: RegionResult, giving_role: GivingRole | None
-) -> list[str] | None:
-    """The open roles `restatement` posts back. Where `region`'s answer notes that its data does
-    not mark `giving_role` (`result.with_dropped_open_roles`), they include that word, since a
-    client's post has no query to read it from: "GDP of every donor" opens no side, and its
-    restatement opens "donor". An answer whose data has sides keeps the ones it was read with,
-    as opening one would change the data it reads."""
-    posted = restatement.open_roles
-    if giving_role is None or giving_role in (posted or ()) or not marks_no_side(region):
+) -> list[str]:
+    """The qualifiers `restatement` posts back. Where `region`'s answer notes that its data does
+    not mark `giving_role` (`result.with_dropped_open_roles`), they include that word as the
+    phrase "of every donor", since a client's post has no query to read it from. A phrase opens no
+    side (`parsed_fields.QualifierReading.givers`), so the repost asks the binder what the
+    question asked, and both doors state it as posted, where `/v2` has one word for every giving
+    role. A part at the door's cap restates without it."""
+    posted = restatement.qualifiers
+    if (
+        giving_role is None
+        or not marks_no_side(region)
+        or any(giving_role_of(phrase) == giving_role for phrase in posted)
+        or len(posted) >= PARSED_MAX_PART_QUALIFIERS
+    ):
         return posted
-    return [word for word in posted or () if role_axis_for_text(word) != "origin"] + [giving_role]
+    return [*posted, f"of every {giving_role}"]
 
 
 def finished_region(
@@ -242,7 +253,7 @@ def finished_region(
         restatement = restatement.model_copy(
             update={
                 "sources": restated_sources(part.source_scope, answered_provenance(region)),
-                "open_roles": _restated_open_roles(restatement, region, part.giving_role),
+                "qualifiers": _restated_qualifiers(restatement, region, part.giving_role),
             }
         )
     unmet = [
@@ -298,11 +309,19 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
     region did not admit (`RegionResult.admitted_qualifier_phrases`), compared stripped and
     case-folded. A narrowing word is applied when every Spec binds a value or party it
     names (`dropped_phrases.binds_value_named`): "concessional" on a part that binds IDS
-    Concessional."""
+    Concessional. A phrase that asks for givers (`InterpretedPart.giver_phrases`) is unapplied
+    on an answer whose data has sides and lists none of them; one whose data has none notes the
+    word (`result.with_dropped_open_roles`)."""
+    lists_givers = "origin" in part.open_axes | region.listed_axes
     judged = [
         *(qualifier.phrase for qualifier in part.coded_qualifiers),
         *part.bind_phrases,
         *(part.measure_qualifiers if region.specs else ()),
+        *(
+            part.giver_phrases
+            if region.specs and not lists_givers and not marks_no_side(region)
+            else ()
+        ),
     ]
     return [
         phrase

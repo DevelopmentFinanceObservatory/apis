@@ -8,7 +8,8 @@
     "variable_text": "external debt",
     "entities": [
      {
-      "text": "destination"
+      "text": "destination",
+      "members": false
      }
     ],
     "open_roles": [

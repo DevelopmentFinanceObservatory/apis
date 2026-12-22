@@ -20,6 +20,7 @@ from dfo_apis.search.reading.words.role_text import parsed_role_query, role_cont
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.v2.answer.request_map import ask_body, to_resolve_request
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, NotFound, Resolved
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedPart, InterpretedRequest, finished_region
@@ -297,7 +298,7 @@ def test_an_axis_word_posted_as_an_entity_leaves_only_a_side_the_part_opens(
 @pytest.mark.parametrize(
     ("reply", "opened", "notes"),
     [
-        ("growth", [["donor"], ["donor"]], 2),
+        ("gdp_and_aid_donor", [["donor"], ["donor"]], 2),
         ("gdp_donor", [None], 1),
         ("exports", [None], 0),
         ("debt", [["destination"], None], 0),
@@ -309,8 +310,9 @@ def test_a_series_that_marks_no_givers_says_the_word_for_them_was_not_applied(
     """Over the parser service's recorded replies: "GDP and aid of every donor" opens the giving
     side of both parts, "GDP of every donor" opens none, and the other two ask for no givers. An
     answer that marks no side notes the word and still answers, and its restatement, posted back
-    without the query, notes the same. An answer whose data has sides opens none it was not
-    asked for."""
+    without the query on either door, notes the same. The repost hands the binder the sides and
+    phrases the question did, so it elects the same series. An answer whose data has sides opens
+    none it was not asked for, and states no word."""
     recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
     query = recorded["parsed"]["raw_query"]
     request = to_parsed(Target.model_validate(recorded["target"]), query=query)
@@ -328,16 +330,42 @@ def test_a_series_that_marks_no_givers_says_the_word_for_them_was_not_applied(
     assert sum(map(bool, texts)) == notes
     assert all("You asked for donors." in text for text in filter(None, texts))
 
-    posted = [region.restatement for region in noted]
-    repost = interpret_parts(
-        [part for part in posted if part is not None],
-        pointer_prefixes=[f"/input/parts/{i}" for i in range(len(posted))],
+    restated = ParsedInput(
+        kind="parsed", parts=[part for region in noted if (part := region.restatement)]
     )
-    again = [_answered(repost, part, role="observationAbout") for part in repost.parts]
-    assert [_notes(region) for region in again] == texts
+    v2 = to_resolve_request(ask_body(restated)).input
+    assert isinstance(v2, ParsedInput)
+    for posted in (restated, v2):
+        repost = interpret_parts(
+            posted.parts,
+            pointer_prefixes=[f"/input/parts/{i}" for i in range(len(posted.parts))],
+            query=posted.raw_query or "",
+        )
+        again = [_answered(repost, part, role="observationAbout") for part in repost.parts]
+        assert [_notes(region) for region in again] == texts
+        assert list(map(_asked_of_the_binder, repost.parts)) == list(
+            map(_asked_of_the_binder, read.parts)
+        )
 
     sided = [_answered(read, part, role="donor").restatement for part in read.parts]
-    assert [part and part.open_roles for part in sided] == opened
+    assert [part and (part.open_roles, part.qualifiers) for part in sided] == [
+        (roles, []) for roles in opened
+    ]
+
+
+def _asked_of_the_binder(part: InterpretedPart) -> tuple:
+    """What `part` gives the election besides its measure and places."""
+    return part.open_axes, part.bind_phrases, part.coded_qualifiers, part.measure_qualifiers
+
+
+def test_a_phrase_for_every_donor_is_reported_where_the_data_has_sides() -> None:
+    """A client's phrase opens no side, so an answer by side lists no donor, and says so."""
+    part = ParsedPart(variable_text="aid", qualifiers=["of every donor"])
+    read = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
+    (asked,) = read.parts
+    assert (asked.open_axes, asked.bind_phrases) == (frozenset(), ())
+    sided = _answered(read, asked, role="donor")
+    assert "query_qualifier_dropped" in [w.code for w in sided.warnings]
 
 
 def _answered(request: InterpretedRequest, part: InterpretedPart, *, role: str) -> RegionResult:

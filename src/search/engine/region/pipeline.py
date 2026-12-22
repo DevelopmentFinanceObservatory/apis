@@ -55,7 +55,6 @@ from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
-from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, late_families_of
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -124,7 +123,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine.asked import named_measure_values, noted_warnings
-from search.engine.closest_match import substituted_measure_fact
 from search.engine.envelope import now_ms
 from search.engine.events import Event, EventSink
 from search.engine.region.candidate_admission import alternates_unevaluated_warning
@@ -1399,8 +1397,8 @@ async def _fill_gap(
     pass as the UN variable the UN resolve may recall too, and the UN pass would elect it
     again. It waits for the leg at most `SEARCH_UN_FIRST_PASS_WAIT_S` from the start
     of our derivation, and ends `_UN_PASS_RESERVE_S` before `deadline`. Its answer stands
-    when it is `definite` or `candidates`, unless both binders doubted their picks, when ours
-    stands as the closest measure (`_as_closest_match`), or when
+    when it is `definite` or `candidates`, unless both binders doubted their picks and ours
+    answers, or when
     both passes refuse and it includes an `alternate_match` and `result` includes none. Of
     two refusals, the one offering a reading with data at the place stands, as status rule
     1 has a nominee ride on a refusal, and so does a UN refusal on a shape it elected with a
@@ -1411,7 +1409,9 @@ async def _fill_gap(
     also stands when the UN pass's elected shape matches the phrase only weakly
     (`_representative_score_is_weak`): such an answer has no better claim to the question
     than the alternate. The answer includes both passes' step timings and model usage, and
-    states `alternates_unevaluated` when either pass left an alternate unevaluated. The
+    states `alternates_unevaluated` when either pass left an alternate unevaluated. An answer
+    of either pass stands as the closest measure where both binders doubted their picks, also
+    where ours has no data (`RegionResult.closest_only`). The
     dropped answer's trailing tasks are cancelled (`deadline.cancel_trailing_tasks`).
 
     A UN leg that failed, or was not in by its wait, and a UN pass that fails upstream
@@ -1549,8 +1549,7 @@ async def _fill_gap(
     # The words name no measure only where neither pass found one they name, whichever
     # answer stands: each pass either matched none or elected one the words do not name.
     other_unnamed = other.no_measure_matched or other.elected_measure_unnamed
-    if doubted and un_doubted:
-        chosen = _as_closest_match(chosen)
+    our_decision = first.bind_decision
     return dataclasses.replace(
         chosen,
         warnings=(*chosen.warnings, *carried),
@@ -1558,6 +1557,7 @@ async def _fill_gap(
         llm_usage=sum_usage(result.llm_usage, second.llm_usage),
         no_measure_matched=chosen.no_measure_matched and other_unnamed,
         elected_measure_unnamed=chosen.elected_measure_unnamed and other_unnamed,
+        closest_only=un_doubted and our_decision is not None and our_decision.none_first,
     )
 
 
@@ -1575,24 +1575,6 @@ def _doubted(result: RegionResult, first: ResolveState) -> bool:
     )
 
 
-def _as_closest_match(result: RegionResult) -> RegionResult:
-    """`result`, an answer both binders doubted, with the `closest_match` departure that names
-    what was asked and the measure shown. An answer that states one already keeps it. The
-    lexical rule (`closest_match.closest_match_fact`) misses such an answer where its name has
-    a word of the question: "exports" answered with exports of electricity."""
-    facts = (*result.departure_facts.values(), *result.inferred_facts)
-    if not result.specs or any(fact.code == "closest_match" for fact in facts):
-        return result
-    if result.status == "candidates":
-        fact = DepartureFact(
-            code="closest_match", binding_ref=None, asked=result.variable_text, readings=True
-        )
-    else:
-        noun = heading_for(result.spec).heading.noun.inline_text
-        fact = substituted_measure_fact(variable_text=result.variable_text, measure_noun=noun)
-    return dataclasses.replace(result, inferred_facts=(*result.inferred_facts, fact))
-
-
 def _un_pass_skip(result: RegionResult, first: ResolveState) -> str | None:
     """Why the UN pass does not run after our pass's `result`, or `None` when it runs.
 
@@ -1600,7 +1582,7 @@ def _un_pass_skip(result: RegionResult, first: ResolveState) -> str | None:
     (`_doubted`) one the UN pool may fill better, unless our pass's menu seated every shape
     of the UN pool merged onto it (`ResolveState.un_pool`, `_unseated_un_shapes`): the
     binder rated "none" above those shapes too, and a UN pass would only elect again among
-    them. A refusal about the request's entities or a
+    them. A menu that missed its UN pool (`UnPool.missed`) showed none of it. A refusal about the request's entities or a
     `source_ambiguous` one stands, since the UN pool resolves neither. So does the answer of
     a part with variables identified by a publisher code (`ResolveState.source_code`), which answers
     from those alone, and that of a part whose
@@ -1614,7 +1596,8 @@ def _un_pass_skip(result: RegionResult, first: ResolveState) -> str | None:
     if result.status != "no_data":
         if not _doubted(result, first):
             return "answered"
-        if first.un_pool is not None and not _unseated_un_shapes(first):
+        merged = first.un_pool
+        if merged is not None and merged.missed is None and not _unseated_un_shapes(first):
             return "merged"
     if result.no_data_reason in _ENTITY_TERMINALS:
         return "entity"
