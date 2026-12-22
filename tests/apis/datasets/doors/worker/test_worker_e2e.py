@@ -43,6 +43,7 @@ from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     block_dataset,
     lift_blocks,
+    take_down,
 )
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
     _CSV_BODY,
@@ -560,6 +561,89 @@ def test_a_job_a_block_refused_runs_again_for_the_same_request_after_the_lift(
     polled = api_client.get(f"/api/datasets/operations/{operation_id}")
     assert polled.status_code == 200, polled.text
     assert polled.json()["manifest"]["content_version"].startswith("cv_")
+
+
+def _failed_by_the_takedown(
+    api_client: TestClient, operation_store: LiveOperationStore, operation_id: str
+) -> None:
+    """The row can be reset, and the poll tells its caller not to submit again."""
+    row = operation_store.get(operation_id)
+    assert row is not None
+    assert (row.state, row.refusal_code, row.retryable) == ("failed", "snapshot_revoked", True)
+    polled = api_client.get(f"/api/datasets/operations/{operation_id}")
+    assert polled.status_code == 500, polled.text
+    problem = polled.json()
+    assert (problem["code"], problem["cause"]["code"], problem["retryable"]) == (
+        "operation_failed",
+        "snapshot_revoked",
+        False,
+    )
+
+
+_MAX_AGE = timedelta(seconds=DatasetsBuildSettings().head_max_age_seconds + 1)
+
+
+def test_a_job_that_built_the_withdrawn_version_runs_again_once_the_source_is_corrected(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A block lifted before the source changed lets a build make the withdrawn version again."""
+    body = {"text": _CSV_BODY}
+    api_client, operation_store, forwarded, runs, clock, minted, _requests = _head_check_rig(
+        body=lambda: body["text"]
+    )
+    monkeypatch.setattr(kinds.spec_id, "within_sync_budget", lambda estimate, **_: False)
+    clock["t"] += _MAX_AGE
+    submitted = api_client.post("/api/datasets", json=_HAPPY_PATH_BODY)
+    operation_id = submitted.json()["operation"]["operation_id"]
+    store = operation_store._store
+    take_down(store, minted["definition"]["spec_id"], minted["content_version"])
+    lift_blocks(store)
+
+    runs.pop()()
+
+    _failed_by_the_takedown(api_client, operation_store, operation_id)
+    body["text"] = _CSV_BODY.replace("2000", "2500")
+    clock["t"] += _MAX_AGE
+    again = api_client.post("/api/datasets", json=_HAPPY_PATH_BODY)
+    assert again.status_code == 202, again.text
+    assert forwarded == [(operation_id, 0), (operation_id, 1)]
+    runs.pop()()
+    polled = api_client.get(f"/api/datasets/operations/{operation_id}")
+    assert polled.status_code == 200, polled.text
+    assert polled.json()["manifest"]["content_version"] != minted["content_version"]
+
+
+def test_a_head_check_a_takedown_failed_runs_again_for_the_corrected_head():
+    """The check's row outlives the takedown. A row that stayed failed would refuse every
+    analysis over the dataset's stored head once the new head is past its recheck window."""
+    body = {"text": _CSV_BODY}
+    api_client, operation_store, forwarded, runs, clock, minted, _requests = _head_check_rig(
+        body=lambda: body["text"]
+    )
+    spec_id = minted["definition"]["spec_id"]
+    url = f"/api/datasets/{spec_id}?bundle=false"
+    clock["t"] += _PAST_RECHECK
+    assert api_client.get(url).headers["x-dfo-freshness"] == "pending"
+    ((check_id, _),) = forwarded
+    store = operation_store._store
+    take_down(store, spec_id, minted["content_version"])
+
+    runs.pop()()
+
+    _failed_by_the_takedown(api_client, operation_store, check_id)
+    lift_blocks(store)
+    body["text"] = _CSV_BODY.replace("2000", "2500")
+    clock["t"] += _MAX_AGE
+    corrected = api_client.post("/api/datasets", json=_HAPPY_PATH_BODY)
+    assert corrected.status_code == 200, corrected.text
+    clock["t"] += _PAST_RECHECK
+    served = api_client.get(url)
+    assert served.headers["x-dfo-freshness"] == "pending"
+    assert served.json()["content_version"] == corrected.json()["content_version"]
+    assert forwarded == [(check_id, 0), (check_id, 1)]
+    runs.pop()()
+    check = operation_store.get(check_id)
+    assert check is not None and check.state == "done"
 
 
 def test_a_blocked_head_is_confirmed_in_the_request_until_it_is_due_for_a_rebuild():

@@ -530,6 +530,17 @@ def block_dataset(store: FakeVersionRecordDatasetStore, dataset_id: str) -> str:
     return version
 
 
+def take_down(store: FakeVersionRecordDatasetStore, dataset_id: str, version: str) -> None:
+    """Withdraw `version` and block its dataset, as a takedown does."""
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation "
+            "(subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'licence', %s)",
+            (dataset_id, version, utc_now()),
+        )
+    block_dataset(store, dataset_id)
+
+
 def lift_blocks(store: FakeVersionRecordDatasetStore) -> None:
     with store.transaction() as tx:
         tx.execute(

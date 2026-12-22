@@ -93,8 +93,7 @@ class SnapshotRevoked(Refusal):
 
 class BuildBlocked(SnapshotRevoked):
     """A build of a dataset that a takedown blocks, naming the version taken down. A caller
-    reads it as `SnapshotRevoked`. An operator can lift the block, so an operation it fails is
-    recorded as retryable: the same request after the lift runs it again."""
+    reads it as `SnapshotRevoked`. An operator can lift the block."""
 
 
 class ArtifactNotFound(Refusal):

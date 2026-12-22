@@ -143,7 +143,7 @@ from dfo_apis.datasets.wire.records.versions import HeadFence, HeadFenceLost
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import ArtifactInventoryError, ArtifactWriteError
-from dfo_apis.stores.dataset_records.snapshot import BuildBlocked
+from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
@@ -317,7 +317,9 @@ def run_operation(
     The row completes only when the request's rendering is servable (`rendering_servable`).
     Otherwise the run is a transient failure, so a final attempt fails it with `internal_error`.
 
-    Deterministic failures set `retryable=False`. A definition whose members differ from the
+    Deterministic failures set `retryable=False`. A run that meets a takedown's block or a
+    withdrawn version fails at once with `snapshot_revoked` and `retryable=True`, so the same
+    request can build once the block is lifted and the source corrected. A definition whose members differ from the
     operation's `member_dcids` fails at once with `upstream_version_changed` and
     `retryable=True`. A final transient or unclassified failure sets
     `retryable=True`, using the classified code or `internal_error`. A failure whose
@@ -503,9 +505,10 @@ def run_operation(
         if spec is not None:
             # Classifiers log nothing, so the run logs the line the problem names.
             log_problem(spec, exc, logger=logger, context="datasets")
-        # A retry of the task would meet the same graph or the same block, and a later submission
-        # may not, so the row ends now and stays retryable.
-        ends_retryable = isinstance(exc, (_MembersChanged, BuildBlocked))
+        # A retry of the task would meet the same graph or the same takedown, and a later
+        # submission may not, once the graph is corrected or the block lifted. So the row ends now
+        # and stays retryable. The poll answers the refusal's own flag (`meta.OperationFailed`).
+        ends_retryable = isinstance(exc, (_MembersChanged, SnapshotRevoked))
         if spec is not None and (not spec.retryable or ends_retryable):
             logger.info(
                 "Datasets operation %r (subject_id=%r) failed without a retry (%s): %s",
