@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 from dfo_data_tools.assembler.core.errors import RevisionNotFound
 from dfo_data_tools.assembler.core.ports import EditConflict, RevisionRecord, RevisionStore
+
+
+def without_title(record: RevisionRecord) -> RevisionRecord:
+    """`record` with no title in its stored intent, so a rendering of it states the title built
+    from the data it draws."""
+    intent = {name: value for name, value in record.stored_intent.items() if name != "title"}
+    return dataclasses.replace(record, stored_intent=intent)
 
 
 def read_stored_revision(

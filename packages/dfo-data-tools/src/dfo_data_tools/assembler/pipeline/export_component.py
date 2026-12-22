@@ -109,7 +109,7 @@ from dfo_data_tools.assembler.mint.provenance import (
     citation_sources_by_ref,
 )
 from dfo_data_tools.assembler.pipeline.render import render_on_frame
-from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
+from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision, without_title
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.download.bundle import (
     ArtifactEntry,
@@ -185,13 +185,16 @@ type _CoordinateKey = tuple[tuple[str, object], ...]
 
 class ComponentHoldsNoData(Exception):
     """The revision has no frame rows to export: a note or source card, or a revision stored
-    before `series_coordinates` existed. Maps to `not_found`."""
+    before `series_coordinates` existed. Maps to `not_found`.
+
+    `detail`, which a door answers the caller with, may name the component. The message, which a
+    log prints, does not, since the id opens the component."""
 
     def __init__(self, *, component_id: str, revision: int, detail: str) -> None:
         self.component_id = component_id
         self.revision = revision
         self.detail = detail
-        super().__init__(detail)
+        super().__init__(f"revision {revision} of the component has no rows to export")
 
 
 class ComponentPredatesRowIdentities(ComponentHoldsNoData):
@@ -201,13 +204,14 @@ class ComponentPredatesRowIdentities(ComponentHoldsNoData):
 
 class ComponentExportMismatch(Exception):
     """The frame rows do not match the values the card shows one for one. Maps to
-    `internal_error`, since the stored revision and its pinned frame disagree."""
+    `internal_error`, since the stored revision and its pinned frame disagree. The message,
+    which a log prints, leaves out the component's id, since the id opens the component."""
 
     def __init__(self, *, component_id: str, revision: int, detail: str) -> None:
         self.component_id = component_id
         self.revision = revision
         self.detail = detail
-        super().__init__(f"{component_id} revision {revision}: {detail}")
+        super().__init__(f"revision {revision}: {detail}")
 
 
 @dataclass(frozen=True)
@@ -246,6 +250,7 @@ def export_component_data(
     site_url: str,
     target_frame: FrameRef | None = None,
     release_registry: ReleaseRegistry | None = None,
+    untitled: bool = False,
 ) -> ComponentExportFile:
     """Render the frame rows behind revision `revision` of `component_id`. A bundle links
     under `site_url`, the public website origin without a trailing slash.
@@ -256,7 +261,9 @@ def export_component_data(
     `dfo_data_tools.assembler.pipeline.render.render_component`, and the refusals that function raises for a
     stored intent that does not bind the frame, a note, or a newer release apply here too.
     Nothing is pinned or appended. The file is dated by the frame's `retrieved_on`, and a
-    bundle has no reproducing call.
+    bundle has no reproducing call. With `untitled`, that rendering leaves out the stored title
+    (`dfo_data_tools.assembler.pipeline.stored_revision.without_title`), so the file and the
+    bundle are named by the title built from the frame.
 
     Raises `DraftNotFound` for an unknown component, `RevisionNotFound` for a missing revision
     (`EditConflict` when the component has no head),
@@ -271,6 +278,7 @@ def export_component_data(
         frame_store=frame_store,
         target_frame=target_frame,
         release_registry=release_registry,
+        untitled=untitled,
     )
     record, created_at, component = card.record, card.created_at, card.component
     resolved_frame = card.resolved_frame
@@ -469,6 +477,7 @@ def _shown_card(
     frame_store: FrameStore,
     target_frame: FrameRef | None,
     release_registry: ReleaseRegistry | None,
+    untitled: bool = False,
 ) -> _ShownCard:
     record = read_stored_revision(
         component_id=component_id, revision=revision, revision_store=revision_store
@@ -476,7 +485,7 @@ def _shown_card(
     created_at = record.created_at
     if created_at is None:
         raise RuntimeError(
-            f"the revision store returned revision {revision} of {component_id} without "
+            f"the revision store returned revision {revision} of the component without "
             "its created_at"
         )
     component = cast("Mapping[str, object]", record.resolved_payload["component"])
@@ -492,7 +501,7 @@ def _shown_card(
         if release_registry is None:
             raise TypeError("a target_frame needs a release_registry")
         rendering = render_on_frame(
-            record=record,
+            record=without_title(record) if untitled else record,
             target_frame=target_frame,
             frame_store=frame_store,
             release_registry=release_registry,

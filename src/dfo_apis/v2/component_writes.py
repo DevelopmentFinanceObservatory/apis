@@ -84,6 +84,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import available_version, rebuild_request, version_problem
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
@@ -478,8 +479,8 @@ async def _answer_write(
         if answer is None:
             raise
         logger.warning(
-            "component_write_answered_undrawn component=%s cause=%s",
-            component_id,
+            "component_write_answered_undrawn component_digest=%s cause=%s",
+            key_digest("component", component_id),
             exc.code if isinstance(exc, ProblemError) else type(exc).__name__,
             exc_info=not isinstance(exc, ProblemError),
         )
@@ -1042,7 +1043,7 @@ def _edit_batch(
                 and isinstance(legacy_share, str)
                 and current_alias(tx, legacy_share) != component.id
             ):
-                raise LegacyOutOfDate(legacy_share)
+                raise LegacyOutOfDate
             refs = saved_refs = _saved_items(tx, component)
             if "items" in patch:
                 refs = _edited_items(tx, caller, component.id, refs, patch["items"])
@@ -1213,7 +1214,10 @@ def _revise(
     assert deadline is not None  # `_run_read` binds one
     draw_by = deadline - _DRAW_MARGIN_SECONDS
     if draw_by <= time.monotonic():
-        logger.warning("component_write_answered_undrawn component=%s cause=no_time", component_id)
+        logger.warning(
+            "component_write_answered_undrawn component_digest=%s cause=no_time",
+            key_digest("component", component_id),
+        )
         return answer
     access = ReadAccess()
     with request_deadline(draw_by):

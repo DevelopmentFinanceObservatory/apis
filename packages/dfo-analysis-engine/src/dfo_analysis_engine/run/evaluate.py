@@ -48,6 +48,8 @@ from pydantic import TypeAdapter, ValidationError
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
+from dfo_analysis_engine.kernel.common import Exclusions
+from dfo_analysis_engine.kernel.party_totals import PartyMembers
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.run.artifact import Exclusion
@@ -131,13 +133,15 @@ class Policy:
     whose rows a call reads (`_data_roots`), gives the members of each party total those
     roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
     the totals it leaves out that it does not rank, and the totals with no declared group
-    (`steps.unranked_counts`). `None` counts none."""
+    (`steps.unranked_counts`). `None` counts none. `party_members` gives the parties inside each
+    total, by which every sum over a flow role treats its totals (`checked_calls.call_verb`)."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
     overlapping_reporters: frozenset[str] = frozenset()
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
+    party_members: PartyMembers | None = None
 
 
 _EXACT = Policy()
@@ -156,7 +160,8 @@ class EvaluatedStep:
     (`calls.VerbCall.summed_reporters`). A value adding two or more rows counts the reporters
     those rows read in every step below it, so a sum over an earlier sum counts the reporters
     both read (`calls.VerbCall.as_input`). `framed_reporters` are the overlapping reporters its
-    result's rows set side by side (`calls.VerbCall.framed_reporters`)."""
+    result's rows set side by side (`calls.VerbCall.framed_reporters`). `exclusions` are the rows
+    its call left out, each record naming every flow party it left out."""
 
     node: int
     verb: str
@@ -166,6 +171,7 @@ class EvaluatedStep:
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     framed_reporters: frozenset[str] = frozenset()
+    exclusions: Exclusions = field(default_factory=Exclusions, repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -582,10 +588,12 @@ class _Walk:
                 total_members=None
                 if self.policy.total_members is None
                 else self.policy.total_members(_data_roots(node)),
+                party_members=self.policy.party_members,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:
                 refused.roots = tuple(sorted(set(_root_indices(node))))
+                refused.verb = str(op_spec["verb"])
             raise
         tree = {"frame": pair(call.ref), "op_spec": call.canonical_op_spec, "inputs": trees}
         if anchors := node.get(_ANCHOR_ROOTS):
@@ -603,6 +611,7 @@ class _Walk:
                 reporters_summed=call.reporters_summed,
                 summed_reporters=call.summed_reporters,
                 framed_reporters=call.framed_reporters,
+                exclusions=call.result.exclusions,
             )
         )
         rule = call.carry_rule

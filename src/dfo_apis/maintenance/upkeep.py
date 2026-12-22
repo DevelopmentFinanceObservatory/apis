@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import shlex
-import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import UTC, timedelta
@@ -37,6 +36,7 @@ from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, RecoveredKeeps
 from dfo_apis.datasets.serving.builds.share_holds import (
     holders_to_repair,
     live_slot_pass_enabled,
+    slot_digest,
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.builds.takedown import (
@@ -154,6 +154,11 @@ from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import (
+    JobRefusal,
+    failure_text,
+    failure_trace,
+)
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 from dfo_data_tools.release.serving.service import get_release_service
 
@@ -201,7 +206,7 @@ def run_sweep(*, store: DatasetStore, artifact_store: ArtifactStore, now: Clock 
     try:
         failed = run_copy_claim_sweep(store=store, artifact_store=artifact_store, now=now)
     except Exception as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="sweep", error=str(exc))
+        emit("datasets_maintenance_failed", severity="ERROR", task="sweep", error=failure_text(exc))
         failed = 1
     for report in sweep(store=store, artifact_store=artifact_store, now=now()):
         legs = {
@@ -258,8 +263,8 @@ def _run_step[T, F](
             severity="ERROR",
             task=task,
             step=step,
-            error=f"{type(exc).__name__}: {exc}",
-            stack_trace=traceback.format_exc(),
+            error=failure_text(exc),
+            stack_trace=failure_trace(exc),
         )
         return fallback
 
@@ -355,8 +360,8 @@ def run_recover(
             emit(
                 "datasets_component_mapping_failed",
                 severity="ERROR",
-                error=f"{type(exc).__name__}: {exc}",
-                stack_trace=traceback.format_exc(),
+                error=failure_text(exc),
+                stack_trace=failure_trace(exc),
             )
     if jobs.failed_listings:
         emit(
@@ -615,8 +620,8 @@ def repair_slots(store: DatasetStore, copies: NamedCopies) -> SlotRepairs:
                 emit(
                     "datasets_slot_repair_failed",
                     severity="ERROR",
-                    holder=holder_id,
-                    error=repr(exc),
+                    holder_digest=slot_digest(holder_id),
+                    error=failure_text(exc),
                 )
     finally:
         close_presentation_pool()
@@ -739,7 +744,7 @@ def enqueue_live_refresh(
                 refusal_event,
                 severity="WARNING",
                 dataset=dataset_id,
-                error=str(exc),
+                error=failure_text(exc),
                 left=len(dataset_ids) - index,
             )
             return builds, failed + 1
@@ -790,7 +795,9 @@ def recover_command() -> int:
     try:
         settings = TaskClientSettings.from_env()
     except DatasetsConfigError as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="recover", error=str(exc))
+        emit(
+            "datasets_maintenance_failed", severity="ERROR", task="recover", error=failure_text(exc)
+        )
         return 1
     task_client = build_live_task_client(
         queue=settings.tasks_queue,
@@ -810,7 +817,7 @@ def run_over_artifacts(task: str, run: Callable[..., int | None]) -> int:
     try:
         settings = MaintenanceSettings()
     except ValidationError as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task=task, error=str(exc))
+        emit("datasets_maintenance_failed", severity="ERROR", task=task, error=failure_text(exc))
         return 1
     store = LiveDatasetStore(connections=shared_pool())
     try:
@@ -904,7 +911,12 @@ def age_operations() -> int:
     try:
         settings = OperationAgeingSettings()
     except ValidationError as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="age-operations", error=str(exc))
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="age-operations",
+            error=failure_text(exc),
+        )
         return 1
     store = LiveDatasetStore(connections=shared_pool())
     try:
@@ -965,8 +977,8 @@ def run_v2_retention(*, store: DatasetStore) -> int:
     (`expiry.delete_unused_definitions`), then the object name registrations no writer needs
     (`expiry.delete_orphaned_registrations`), and emit one `datasets_v2_retention` line with
     the counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
-    one `datasets_maintenance_failed` line at ERROR naming the step, with the exception's type,
-    message and traceback, else 0."""
+    one `datasets_maintenance_failed` line at ERROR naming the step, with the `failure_text` and
+    frames of the exception, else 0."""
     step = "mark_expired"
     try:
         with store.transaction() as tx:
@@ -984,9 +996,9 @@ def run_v2_retention(*, store: DatasetStore) -> int:
             severity="ERROR",
             task="age-operations",
             step=step,
-            error=str(exc),
+            error=failure_text(exc),
             error_type=type(exc).__name__,
-            stack_trace=traceback.format_exc(),
+            stack_trace=failure_trace(exc),
         )
         return 1
     emit(
@@ -1243,7 +1255,7 @@ def _report_shares(
     try:
         found = shares_showing(store, reached)
     except _NoPresentationUser as exc:
-        fields = {"shares_affected": None, "shares_unread": str(exc)}
+        fields = {"shares_affected": None, "shares_unread": failure_text(exc)}
         return _SharesReport(fields, read=False, not_done=[_SHARES_UNREAD])
     except Exception as exc:
         # A driver's message can quote a row, so the line has the error's type alone.
@@ -1483,7 +1495,7 @@ def _plan_takedown(
             severity="ERROR",
             task="takedown",
             version=version,
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     finally:
@@ -1624,7 +1636,7 @@ def _takedown_impact(
             emit(
                 "dataset_file_purge_failed",
                 severity="ERROR",
-                error=str(exc),
+                error=failure_text(exc),
                 content_versions=file_tags,
             )
     return impact, purged, failed or bool(impact.failed)
@@ -1685,7 +1697,12 @@ def takedown_command(
         components_on = _ComponentTakedownSettings().dfo_takedown_components
         edge = configured_purge() if components_on else None
     except (ValidationError, EdgePurgeFailed) as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="takedown", error=str(exc))
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="takedown",
+            error=failure_text(exc),
+        )
         return 1
     store = LiveDatasetStore(connections=shared_pool())
     aftermath: dict[str, object] = {
@@ -1718,7 +1735,7 @@ def takedown_command(
             except Exception as exc:
                 aftermath_owed = True
                 aftermath["drawn_components"] = None
-                aftermath["drawn_components_unread"] = f"{type(exc).__name__}: {exc}"
+                aftermath["drawn_components_unread"] = failure_text(exc)
             else:
                 aftermath_owed = drawn > 0
                 aftermath["drawn_components"] = drawn
@@ -1743,7 +1760,7 @@ def takedown_command(
             severity="ERROR",
             task="takedown",
             version=version,
-            error=str(exc),
+            error=failure_text(exc),
             waited_on=exc.waited_on,
             action="the run wrote nothing; run `admin takedown` again",
         )
@@ -1754,7 +1771,7 @@ def takedown_command(
             severity="ERROR",
             task="takedown",
             version=version,
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     finally:
@@ -1877,7 +1894,7 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
         )
         return 1
     if not reason.strip() or not by.strip():
-        raise ValueError("component withdrawal needs a reason and an operator")
+        raise JobRefusal("component withdrawal needs a reason and an operator")
     store = LiveDatasetStore(connections=shared_pool())
     try:
         presentation = LiveDatasetStore(connections=presentation_shared_pool())
@@ -1975,21 +1992,21 @@ def read_rehearsal(report: bytes, snapshot: bytes) -> Rehearsal:
         snapshot_bytes = snapshot
         digest = hashlib.sha256(snapshot_bytes).hexdigest()
         if not isinstance(outcomes, dict) or outcomes.get("snapshot_sha256") != digest:
-            raise ValueError(f"the report rehearses no snapshot of SHA-256 {digest}")
+            raise JobRefusal(f"the report rehearses no snapshot of SHA-256 {digest}")
         source = json.loads(snapshot_bytes)
         references = _REFERENCES.validate_python(source["references"])
         taxonomy = Taxonomy.model_validate(source["taxonomy"])
         aliases = _ALIASES.validate_python(source["aliases"])
         release, outcome_map = outcomes["release"], outcomes["references"]
         if release != source["release"]:
-            raise ValueError(
+            raise JobRefusal(
                 f"the report rehearses release {release!r} and the snapshot {source['release']!r}"
             )
         if not isinstance(outcome_map, dict):
-            raise ValueError("the report's references are not an object")
+            raise JobRefusal("the report's references are not an object")
         return Rehearsal(reduce_outcomes(references, outcome_map), taxonomy, aliases)
     except (KeyError, TypeError, ValidationError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise ValueError(f"unreadable rehearsal: {type(exc).__name__}: {exc}") from exc
+        raise JobRefusal(f"unreadable rehearsal: {failure_text(exc)}") from exc
 
 
 class _Refused(Exception):
@@ -2178,9 +2195,9 @@ def serving_digest(rehearsal: Rehearsal) -> str:
     """
     rules = enabled_rules()
     if not rules.import_digest:
-        raise ValueError("the identity rules this image serves carry no import digest")
+        raise JobRefusal("the identity rules this image serves carry no import digest")
     if import_digest(rehearsal.taxonomy, rehearsal.aliases) != rules.import_digest:
-        raise ValueError(
+        raise JobRefusal(
             "the rehearsal imported under another cutover taxonomy or other aliases than "
             "this image serves"
         )
@@ -2201,7 +2218,8 @@ def load_id_map_command(
     the counts. Exits 1, before the database opens, for an object absent or of other bytes
     (`reason` `unreadable` or `digest_mismatch`), a rehearsal it cannot read, a deployment
     with identity version 2 off, or other aliases than the image serves, and after the load
-    for any refused mapping, an `ops_` id without its redirect among them."""
+    for any refused mapping, among them an `ops_` id the report publishes and the map has no
+    redirect for. An `ops_` id the rehearsal holds is set aside, which refuses nothing."""
     try:
         with conversation_export.bucket_reads(bucket) as reads:
             report_bytes = conversation_export.read_pinned_object(
@@ -2216,19 +2234,19 @@ def load_id_map_command(
             severity="ERROR",
             task="load-id-map",
             reason=exc.reason.value,
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     try:
         rehearsal = read_rehearsal(report_bytes, snapshot_bytes)
         if mint_version() != 2:
-            raise ValueError("identity version 2 is off, so no target can be stored")
+            raise JobRefusal("identity version 2 is off, so no target can be stored")
     except ValueError as exc:
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="load-id-map",
-            error=str(exc),
+            error=failure_text(exc),
             refusal="rehearsal_unreadable",
         )
         return 1
@@ -2239,7 +2257,7 @@ def load_id_map_command(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="load-id-map",
-            error=str(exc),
+            error=failure_text(exc),
             refusal="rehearsal_taxonomy_differs",
         )
         return 1

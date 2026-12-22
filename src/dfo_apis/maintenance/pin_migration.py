@@ -176,6 +176,7 @@ from dfo_data_tools.materialise.frames.statistics import (
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
 
 logger = logging.getLogger(__name__)
 
@@ -442,7 +443,7 @@ def migrate_pins(
                     pin.subject_id,
                     pin.content_version,
                     Outcome.ERROR,
-                    f"{type(exc).__name__}: {exc}",
+                    failure_text(exc),
                 )
             )
             continue
@@ -906,7 +907,7 @@ def keep_planned(
             f"the pinned map has {mapping.old_dataset}@{mapping.old_version} elsewhere",
         ) from None
     except KeepInFlight as exc:
-        raise PinSkipped(Outcome.KEEP_IN_FLIGHT, str(exc)) from None
+        raise PinSkipped(Outcome.KEEP_IN_FLIGHT, failure_text(exc)) from None
     except (
         keeping.VersionExpired,
         keeping.KeepUnfinished,
@@ -914,7 +915,7 @@ def keep_planned(
         KeptFileDiffers,
     ) as exc:
         logger.warning("the keep of %s failed", version.version_id, exc_info=True)
-        raise PinSkipped(Outcome.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
+        raise PinSkipped(Outcome.KEEP_FAILED, failure_text(exc)) from None
     return Outcome.MIGRATED, placed
 
 
@@ -1109,16 +1110,22 @@ def migrate_pins_command(
     refusal (`NO_PINS`, `ID_MAP_EMPTY`, `run_outcome.NOTHING_PROVEN`). Exits 0 only when every
     pin left is out of scope or accepted, and the summary line counts them."""
     # Presentation is another surface's store, so its modules load for this task alone.
+    from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
 
     try:
         settings = MaintenanceSettings()
         if mint_version() != 2:
-            raise ValueError("identity version 2 is off, so no pin has a v2 dataset")
+            raise JobRefusal("identity version 2 is off, so no pin has a v2 dataset")
         accepted = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError) as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="migrate-pins", error=str(exc))
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="migrate-pins",
+            error=failure_text(exc),
+        )
         return 1
     with ExitStack() as stores:
         if not bind_served_release(stores, task="migrate-pins"):
@@ -1126,7 +1133,8 @@ def migrate_pins_command(
         store = LiveDatasetStore(connections=shared_pool())
         stores.callback(close_shared_pool)
         presentation = LivePresentationStore(
-            store=LiveDatasetStore(connections=presentation_provider.shared_pool())
+            store=LiveDatasetStore(connections=presentation_provider.shared_pool()),
+            check=refusing_withdrawn(store),
         )
         stores.callback(presentation_provider.close_shared_pool)
         artifacts = LiveArtifactStore(
@@ -1156,7 +1164,7 @@ def migrate_pins_command(
                 "datasets_maintenance_failed",
                 severity="ERROR",
                 task="migrate-pins",
-                error=f"{type(exc).__name__}: {exc}",
+                error=failure_text(exc),
             )
             return 1
     return report_migration(migration, dry_run=dry_run, accepted=accepted)

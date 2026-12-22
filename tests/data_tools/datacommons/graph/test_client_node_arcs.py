@@ -511,6 +511,8 @@ def test_exists_batch_propagates_singleton_confirmation_errors(monkeypatch) -> N
         {"arcs": ""},
         {"arcs": []},
         {"arcs": False},
+        {"arcs": {"name": []}},
+        {"arcs": {"name": {"nodes": None}}},
     ],
     ids=[
         "node-string",
@@ -523,6 +525,8 @@ def test_exists_batch_propagates_singleton_confirmation_errors(monkeypatch) -> N
         "arcs-empty-string",
         "arcs-empty-list",
         "arcs-false",
+        "arc-list",
+        "nodes-null",
     ],
 )
 def test_exists_batch_rejects_malformed_singleton_arc_evidence(
@@ -753,6 +757,27 @@ def test_node_arcs_many_dedups_a_value_declared_by_two_provenances(monkeypatch) 
     result = client.node_arcs_many(["lifeExpectancy"], properties=["measuredProperty"])
 
     assert result == {"lifeExpectancy": {"measuredProperty": ("lifeExpectancy",)}}
+
+
+@pytest.mark.parametrize(
+    "node_data",
+    [None, {"arcs": {"name": []}}, {"arcs": {"name": {"nodes": None}}}],
+    ids=["node-null", "arc-list", "nodes-null"],
+)
+def test_node_arc_targets_many_refuses_a_malformed_page(monkeypatch, node_data) -> None:
+    """A malformed node is a failed read, which the provenance name read survives, and is not
+    a node without arcs."""
+    monkeypatch.setattr(
+        GraphTransport,
+        "post",
+        lambda self, path, payload, *, deadline=None: {"data": {"country/ARE": node_data}},
+    )
+    client = GraphClient(
+        base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
+    )
+
+    with pytest.raises(GraphReadError, match=r"malformed (node data|arcs)"):
+        client.node_arc_targets_many(["country/ARE"], properties=["name"])
 
 
 def test_node_arcs_many_rejects_unsafe_property_without_a_network_call(monkeypatch) -> None:

@@ -339,6 +339,7 @@ jobs:
             tests/apis/v2/limits/test_ledger_live.py \
             tests/apis/maintenance/test_definition_repair_live.py \
             tests/apis/maintenance/test_identity_snapshot_live.py \
+            tests/apis/maintenance/test_job_output_live.py \
             tests/apis/maintenance/test_cited_gate_baseline_live.py \
             tests/apis/maintenance/test_cited_gate_rows_unproven_live.py \
             tests/apis/maintenance/test_pin_migration_shortfall_live.py \
@@ -365,6 +366,7 @@ jobs:
           uv run pytest -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
             tests/apis/app/test_v2_without_v1_doors.py \
             tests/apis/datasets/test_component_retention_live.py \
+            tests/apis/maintenance/test_command_bindings_live.py \
             tests/apis/maintenance/test_component_takedown_live.py \
             tests/apis/presentation/components/test_accounts_live.py \
             tests/apis/presentation/components/test_component_pass_live.py \

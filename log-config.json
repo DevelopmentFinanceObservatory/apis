@@ -52,6 +52,9 @@
     },
     "uvicorn": {
       "level": "INFO"
+    },
+    "uvicorn.access": {
+      "level": "WARNING"
     }
   }
 }

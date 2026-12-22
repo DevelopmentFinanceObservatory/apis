@@ -1010,6 +1010,23 @@ TOTAL_GROUPS: Mapping[str, TotalGroup] = {
     "WorldBankLowIncome": TotalGroup("groups/WB.IncomeGroup.Low"),
 }
 
+# The parties a total counts that neither its group nor its residuals list, by total. The OECD
+# codelist of providers types Romania as a DAC member
+# (`dfo-pipelines/dbt/seeds/oecd/dac_codelists/dac_donor_code_codelist.csv`, code 77), and DAC
+# countries, total exceeds the sum of the group's members by Romania's figure in every year
+# Romania reports: DAC1 net ODA, 2008 to 2024. In DAC2A net ODA from DAC countries the East African
+# Community (1966 to 1988) and the Indus Basin Development Fund (1966 to 1993) are likewise the
+# whole of what the totals below exceed their members by. A check of whether a sum counts a
+# party twice reads these. Search does not, so a question about a group keeps the group's members.
+PARTIES_COUNTED_IN_TOTALS: Mapping[str, tuple[str, ...]] = {
+    "DACAfrica": ("EastAfricanCommunity",),
+    "DACAsia": ("IndusBasinDevelopmentFund",),
+    "DACCountriesTotal": ("country/ROU",),
+    "DACEasternAfrica": ("EastAfricanCommunity",),
+    "DACSouthAndCentralAsia": ("IndusBasinDevelopmentFund",),
+    "DACSouthOfSahara": ("EastAfricanCommunity",),
+}
+
 # Private providers of development finance by `dacCode` and party. The OECD DAC codelist
 # (`dfo-pipelines/dbt/seeds/oecd/dac_codelists/dac_donor_code_codelist.csv`) types 48 providers
 # `Private donor`, codes 1601 to 1650, and the graph types them `Organization` like any

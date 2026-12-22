@@ -197,11 +197,11 @@ class LegacyFrames:
         """The frame rows the saved card revision shows on `frame` (`component_shown_rows`),
         in the card's order and in the Parquet's row form (`row_projection.stored_rows`), which
         `attach_drawing` serves as route 11's rows (`frame_rows.served_rows`)."""
-        from dfo_apis.presentation.store.revisions import MappedRevisionStore
+        from dfo_apis.presentation.store.revisions import MappedRevisionStore, SeesWithdrawn
 
         component_id = component.editing_state["legacy_component_id"]
         revision = component.editing_state["legacy_revision"]
-        revisions = MappedRevisionStore(store=self.presentation)
+        revisions = MappedRevisionStore(store=self.presentation, check=SeesWithdrawn.MAPPED)
         try:
             saved = revisions.read_revision(component_id=component_id, revision=revision)
             if saved is None:

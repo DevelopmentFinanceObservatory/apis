@@ -278,16 +278,16 @@ def asked_form(region: RegionResult) -> ParsedPart | None:
 
 def _typed_role_sets(region: RegionResult) -> list[str]:
     """The sets of places a typed part names by a role word ("all donors", "all recipient
-    countries"; `whole_sets.whole_set`), in its restatement's words. Empty for a part a caller
-    posted, and where the refusal already says how to ask for a population
-    (`_unlisted_populations`)."""
+    countries"; `whole_sets.whole_set`), in the question's words (`RegionResult.words_of`).
+    Empty for a part a caller posted, and where the refusal already says how to ask for a
+    population (`_unlisted_populations`)."""
     if not region.members_in_words or region.restatement is None or _unlisted_populations(region):
         return []
     return [
-        entity.text
+        words
         for entity in region.restatement.entities or ()
         if not entity.excluded
-        and (named := whole_set(entity.text)) is not None
+        and (named := whole_set(words := region.words_of(entity.identity))) is not None
         and named.role is not None
     ]
 
@@ -755,7 +755,8 @@ def _held_instead_options(region: RegionResult, part: ParsedPart) -> list[NoData
     ratio = f"{text} per person" if held.per == "person" and not names_ratio(text) else text
     options: list[NoDataOption | None] = []
     if held.ratio_held:
-        by_base = list(dict.fromkeys([*(part.open_roles or ()), held.base_axis]))
+        others = [w for w in part.open_roles or () if role_axis_for_text(w) != held.base_axis]
+        by_base = [*others, held.base_axis]
         parties = _directed_parties(region, directed, unstated=named)
         options.append(
             _option(
