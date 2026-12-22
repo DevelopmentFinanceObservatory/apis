@@ -251,12 +251,15 @@ class ProblemSpec(NamedTuple):
     log_level: int = logging.ERROR
     log_traceback: bool = False
     log_event: str | None = None
+    # Members one route adds to its body beside those of `ProblemDetails`, whose schema they are
+    # no part of. The route's own OpenAPI response documents them.
+    extension: Mapping[str, object] | None = None
 
     def to_canonical_data(self) -> dict[str, object]:
         """Return JSON-safe fields, dumping nested models and sorting headers for stable hashes.
 
-        `limit_name` and `retry_mode` are written only when set, so the hash of a spec naming
-        neither is unchanged and an image without the members reads the row."""
+        `limit_name`, `retry_mode` and `extension` are written only when set, so the hash of a
+        spec naming none is unchanged and an image without the members reads the row."""
         return {
             "status": self.status,
             "code": self.code,
@@ -281,6 +284,7 @@ class ProblemSpec(NamedTuple):
             "cap": self.cap,
             **({} if self.limit_name is None else {"limit_name": self.limit_name}),
             **({} if self.retry_mode is None else {"retry_mode": self.retry_mode}),
+            **({} if self.extension is None else {"extension": dict(self.extension)}),
             "headers": dict(sorted(self.headers.items())) if self.headers is not None else None,
         }
 
@@ -557,9 +561,14 @@ class Envelope:
         )
 
     def _problem_response(
-        self, problem: ProblemDetails, *, headers: Mapping[str, str] | None
+        self,
+        problem: ProblemDetails,
+        *,
+        headers: Mapping[str, str] | None,
+        extension: Mapping[str, object] | None = None,
     ) -> JSONResponse:
-        """`problem` as the non-2xx JSON response `response` documents."""
+        """`problem`, with the members of `extension`, as the non-2xx JSON response `response`
+        documents. A member of `ProblemDetails` keeps its value over one of the same name."""
         from fastapi.responses import JSONResponse
 
         merged_headers = {
@@ -568,14 +577,14 @@ class Envelope:
         merged_headers["Cache-Control"] = "no-store"
         return JSONResponse(
             status_code=problem.status,
-            content=problem.to_json(),
+            content={**(extension or {}), **problem.to_json()},
             media_type=PROBLEM_JSON,
             headers=merged_headers,
         )
 
     def problem(self, spec: ProblemSpec) -> ProblemDetails:
-        """The body of a classified refusal, every field of `spec`, which a JSON failure and
-        an SSE terminal error both include."""
+        """The body of a classified refusal, every `ProblemDetails` member of `spec`, which a
+        JSON failure and an SSE terminal error both include."""
         return self.details(
             status=spec.status,
             code=spec.code,
@@ -595,5 +604,7 @@ class Envelope:
         )
 
     def render(self, spec: ProblemSpec) -> JSONResponse:
-        """Render a classified refusal as the non-2xx JSON response."""
-        return self._problem_response(self.problem(spec), headers=spec.headers)
+        """Render a classified refusal, its `extension` included, as the non-2xx JSON response."""
+        return self._problem_response(
+            self.problem(spec), headers=spec.headers, extension=spec.extension
+        )

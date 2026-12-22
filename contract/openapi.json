@@ -5718,7 +5718,7 @@
           "Presentation"
         ],
         "summary": "Create Share",
-        "description": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share.",
+        "description": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share. A payload that shows withdrawn data refuses frame_unavailable with cause revoked, naming the stored cards at fault in cards, and stores, pins and spends nothing.",
         "operationId": "presentation_create_share",
         "requestBody": {
           "content": {
@@ -5752,6 +5752,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SharedResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A card the create names does not exist (not_found), or the share would show data that was withdrawn (frame_unavailable with cause revoked).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    },
+                    {
+                      "properties": {
+                        "cards": {
+                          "items": {
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "The card's id in payload.widgets."
+                              }
+                            },
+                            "type": "object",
+                            "required": [
+                              "id"
+                            ]
+                          },
+                          "type": "array",
+                          "minItems": 1,
+                          "description": "The stored cards in payload.widgets that show withdrawn data, in their order there. Absent when the withdrawn data is outside those cards, and from any other refusal."
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             }

@@ -741,6 +741,53 @@
    "base": "website-owned JSON stored with the share as given, null when there is none",
    "head": "website-owned JSON stored with the share, null when there is none. A stored card on a withdrawn version is a text card that says so. A share that lost a card, or whose conversation once showed a card on a withdrawn version, has a notice in place of each text the assistant wrote",
    "why": "The description states what a takedown leaves of a stored payload. `payload` keeps its type, and a share that shows no withdrawn version is served as stored."
+  },
+  {
+   "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1shares/post/description",
+   "base": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share.",
+   "head": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share. A payload that shows withdrawn data refuses frame_unavailable with cause revoked, naming the stored cards at fault in cards, and stores, pins and spends nothing.",
+   "why": "The description names the refusal of a payload that shows withdrawn data. A create over a store with no withdrawal answers as before."
+  },
+  {
+   "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1shares/post/responses/404",
+   "base": "<absent>",
+   "head": {
+    "description": "A card the create names does not exist (not_found), or the share would show data that was withdrawn (frame_unavailable with cause revoked).",
+    "content": {
+     "application/problem+json": {
+      "schema": {
+       "allOf": [
+        {
+         "$ref": "#/components/schemas/ProblemDetails"
+        },
+        {
+         "properties": {
+          "cards": {
+           "items": {
+            "properties": {
+             "id": {
+              "type": "string",
+              "description": "The card's id in payload.widgets."
+             }
+            },
+            "type": "object",
+            "required": [
+             "id"
+            ]
+           },
+           "type": "array",
+           "minItems": 1,
+           "description": "The stored cards in payload.widgets that show withdrawn data, in their order there. Absent when the withdrawn data is outside those cards, and from any other refusal."
+          }
+         },
+         "type": "object"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "why": "The create documents the 404 it answers for an unknown card or withdrawn data, and the `cards` member of the second. The shared `ProblemDetails` schema is unchanged."
   }
  ],
  "pending": []

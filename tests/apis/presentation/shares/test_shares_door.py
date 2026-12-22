@@ -668,6 +668,28 @@ def test_a_create_stores_its_kind_and_payload_and_reads_them_back(
 
 
 _GONE = "cv_" + "d" * 32
+_KEPT = "cv_" + "e" * 32
+
+
+def _checked_by(door: _Door, monkeypatch: pytest.MonkeyPatch, store: str) -> Any:
+    """Withdraw `_GONE`, and give the door a dataset store to read that from: none, one that
+    `fails` or one that `reads`."""
+
+    def withdrawn(tx, references):
+        if store == "fails":
+            raise ConnectionError("the datasets database is down")
+        return references & {_GONE}
+
+    monkeypatch.setattr(shares_door, "withdrawn_references", withdrawn)
+    state, slot = door.client.app.state, shares_door.SHARES_DEPS_SLOT.name
+    dataset_store = None if store == "none" else _CountingDatasetStore()
+    setattr(state, slot, replace(getattr(state, slot), dataset_store=dataset_store))
+    return dataset_store
+
+
+def _post_payload(door: _Door, payload: object, *, kind: str = "conversation", **members: object):
+    body = {"cards": [], "latest": kind == "search", "kind": kind, "payload": payload}
+    return door.client.post("/api/presentation/shares", json=body | members, headers=_HEADERS)
 
 
 @pytest.mark.parametrize(
@@ -690,20 +712,10 @@ def test_a_read_of_a_payload_naming_a_withdrawn_version_is_served_only_once_chec
     store: str,
     status: int,
 ):
-    def withdrawn(tx, references):
-        if store == "fails":
-            raise ConnectionError("the datasets database is down")
-        return references & {_GONE}
-
-    monkeypatch.setattr(shares_door, "withdrawn_references", withdrawn)
-    share_id = door.client.post(
-        "/api/presentation/shares",
-        json={"cards": [], "latest": kind == "search", "kind": kind, "payload": payload},
-        headers=_HEADERS,
-    ).json()["id"]
-    state, slot = door.client.app.state, shares_door.SHARES_DEPS_SLOT.name
-    dataset_store = None if store == "none" else _CountingDatasetStore()
-    setattr(state, slot, replace(getattr(state, slot), dataset_store=dataset_store))
+    with pytest.MonkeyPatch.context() as before:
+        before.setattr(shares_door, "_require_unwithdrawn", lambda *_, **__: None)
+        share_id = _post_payload(door, payload, kind=kind).json()["id"]
+    dataset_store = _checked_by(door, monkeypatch, store)
 
     resp = door.read(share_id)
 
@@ -719,6 +731,130 @@ def test_a_read_of_a_payload_naming_a_withdrawn_version_is_served_only_once_chec
         assert resp.json()["payload"] == payload
     else:
         assert _GONE not in resp.text
+
+
+def _stored_card(card_id: object, version: str = _KEPT, **members: object) -> dict[str, object]:
+    frame = {"spec_id": "spec_" + "a" * 32, "content_version": version}
+    return {"id": card_id, "kind": "chart", "frame": frame, "rows": [1]} | members
+
+
+_SAID = [{"role": "bot", "text": "Aid rose."}]
+_CLEAN = _stored_card("clean", ref={"component_id": "cmp_clean", "revision": 1})
+
+
+@pytest.mark.parametrize(
+    ("payload", "at_fault"),
+    [
+        ({"widgets": [_CLEAN, _stored_card("w1", _GONE), _stored_card("w2", _GONE)]}, ["w1", "w2"]),
+        (
+            {
+                "widgets": [
+                    _stored_card("w1", frame=None, ref={"component_id": "cmp_drew", "revision": 2}),
+                    _stored_card("w2", frame=None, ref={"component_id": "cmp_drew", "revision": 1}),
+                ]
+            },
+            ["w1"],
+        ),
+        ({"widgets": [_stored_card("w1", ref={"component_id": "cmp_gone"})]}, ["w1"]),
+        ({"widgets": [_CLEAN | {"replaced": ["cmp_drew"]}], "messages": _SAID}, []),
+        (
+            {
+                "widgets": [_CLEAN],
+                "messages": _SAID,
+                "activity": [{"tools": [{"widgetId": "cmp_drew"}]}],
+            },
+            [],
+        ),
+        ({"widgets": [_CLEAN], "drafts": [{"version": _GONE}]}, []),
+        ({"widgets": [_stored_card(7, _GONE)]}, []),
+        # Without the assistant's words, nothing the page once showed is left in it.
+        ({"widgets": [_CLEAN | {"replaced": ["cmp_drew"]}]}, None),
+        # A card without values shows none of a withdrawn component's.
+        ({"widgets": [_stored_card("w1", rows=[], ref={"component_id": "cmp_gone"})]}, None),
+        ({"widgets": [_CLEAN], "messages": _SAID}, None),
+    ],
+    ids=[
+        "frame",
+        "component-revision",
+        "withdrawn-component",
+        "replaced",
+        "made-by-a-step",
+        "loose",
+        "card-without-an-id",
+        "replaced-without-words",
+        "withdrawn-component-without-values",
+        "clean",
+    ],
+)
+def test_a_create_refuses_a_payload_showing_withdrawn_data_and_names_its_cards(
+    door: _Door, monkeypatch: pytest.MonkeyPatch, payload: object, at_fault: list[str] | None
+):
+    """The second revision of `cmp_drew` drew `_GONE`, and `cmp_gone` was withdrawn itself."""
+
+    def drawn(self, cards):
+        return {card: {_GONE} for card in cards if card in {("cmp_drew", 2), ("cmp_drew", None)}}
+
+    monkeypatch.setattr(LiveShareStore, "card_versions", drawn)
+    monkeypatch.setattr(
+        LiveShareStore, "withdrawn_components", lambda self, ids: set(ids) & {"cmp_gone"}
+    )
+    _checked_by(door, monkeypatch, "reads")
+
+    resp = _post_payload(door, payload)
+
+    if at_fault is None:
+        assert resp.status_code == 201, resp.json()
+        return
+    body = _assert_refused(resp, status=404, code="frame_unavailable")
+    assert (body["cause"]["code"], body["retryable"]) == ("revoked", False)
+    assert body["retry_mode"] == "do_not_retry"
+    assert body.get("cards") == ([{"id": card} for card in at_fault] or None)
+    # `cards` is this route's own member. In the shared schema it would move the version every
+    # answer states.
+    assert "cards" not in ProblemDetails.model_json_schema()["properties"]
+    assert body["capability_version"] == door.read("k3Qx8vTa").json()["capability_version"]
+
+
+@pytest.mark.parametrize(
+    ("store", "status", "code"),
+    [
+        ("reads", 404, "frame_unavailable"),
+        ("fails", 503, "service_unavailable"),
+        ("none", 503, "service_unavailable"),
+    ],
+)
+def test_a_create_refused_over_withdrawn_data_stores_pins_and_spends_nothing(
+    door: _Door, monkeypatch: pytest.MonkeyPatch, store: str, status: int, code: str
+):
+    _checked_by(door, monkeypatch, store)
+    monkeypatch.setattr(LiveShareStore, "create_share", lambda *_, **__: pytest.fail("stored"))
+    before = (door.frame_store.pins, list(door.allowances.held))
+    slotted = [{"component_id": door.cards["cmp_a"], "revision": 1}]
+
+    resp = _post_payload(door, {"widgets": [_stored_card("w1", _GONE)]}, cards=slotted)
+
+    body = _assert_refused(resp, status=status, code=code)
+    assert body["retryable"] is (status == 503)
+    assert (door.frame_store.pins, door.allowances.held) == before
+
+
+def test_a_replayed_create_answers_its_share_after_its_data_was_withdrawn(
+    door: _Door, monkeypatch: pytest.MonkeyPatch
+):
+    token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
+    payload = {"widgets": [_stored_card("w1", _GONE)]}
+    dataset_store = _checked_by(door, monkeypatch, "reads")
+    with pytest.MonkeyPatch.context() as before:
+        before.setattr(shares_door, "withdrawn_references", lambda tx, references: set())
+        first = _post_payload(door, payload, write_token=token)
+    reads = dataset_store.transactions
+
+    again = _post_payload(door, payload, write_token=token)
+
+    assert (first.status_code, again.status_code) == (201, 201)
+    assert again.json() == first.json()
+    assert dataset_store.transactions == reads == 1
+    _assert_refused(_post_payload(door, payload), status=404, code="frame_unavailable")
 
 
 def test_a_conversation_snapshot_with_cards_pins_each_frame_and_serves_each_slot(

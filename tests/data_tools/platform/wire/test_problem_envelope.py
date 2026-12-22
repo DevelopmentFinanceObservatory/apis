@@ -333,6 +333,7 @@ _EVERY_FIELD_SPEC = ProblemSpec(
     limit_name="MAX_LINE_CHART_SERIES",
     retry_mode="correct_and_retry",
     headers={"A-Header": "1", "B-Header": "2"},
+    extension={"cards": [{"id": "w1"}]},
 )
 
 
@@ -370,6 +371,7 @@ def test_every_problem_spec_field_survives_the_round_trip():
     [
         pytest.param("limit_name", _EVERY_FIELD_SPEC._replace(limit_name=None), id="limit_name"),
         pytest.param("retry_mode", _EVERY_FIELD_SPEC._replace(retry_mode=None), id="retry_mode"),
+        pytest.param("extension", _EVERY_FIELD_SPEC._replace(extension=None), id="extension"),
     ],
 )
 def test_a_spec_without_an_optional_member_writes_no_key_for_it(field: str, spec: ProblemSpec):
