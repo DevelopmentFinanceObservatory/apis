@@ -1802,9 +1802,13 @@ def test_a_share_reads_the_standing_of_all_its_new_cards_at_once(presentation, s
         assert (refused.json()["cause"]["code"], reads) == ("revoked", 1)
         own = f"{path}/{made.json()['id']}"
         token = {"x-dfo-write-token": made.json()["write_token"]}
-        # A card the share shows already stays, and is not asked about.
+        # A card the share shows already stays, and is not asked about. Its slot is.
         kept, reads = send(client, "PUT", own, named[::-1], **token)
         assert (kept.status_code, reads) == (200, 0), kept.text
+        withdrawn = [client.get(f"{own}/slots/1{route}") for route in ("", "/data")]
+    assert [(reply.status_code, reply.json()["cause"]["code"]) for reply in withdrawn] == [
+        (404, "revoked")
+    ] * 2
 
 
 _SECOND_CARD = "cmp_second"

@@ -692,7 +692,10 @@ def _read_cards(
     """The stored card revisions `cards` name, each with the frame it draws, and the rendering
     each recorded. The frames are checked together once the cards are read. A revision in
     `shown`, which the share shows already, is read from `deps.slot_revisions` and its frame is
-    not checked, so a share keeps a revision of a card withdrawn since.
+    not checked here, so a share keeps a revision of a card withdrawn since, and its slot refuses
+    each read. While the slot pass runs, the replace itself is refused (`revoked`), and none of its
+    cards is stored, when the only frame a slot the pass keeps can keep is withdrawn
+    (`_kept_write`).
 
     Raises:
         PathParamInvalid: A component id is malformed.

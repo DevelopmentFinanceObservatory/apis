@@ -46,7 +46,8 @@ HEAD_ADDS = {
 class FakeTrees:
     """Two trees over one fake server: `migrate up` records each tree's files, the check lists
     `adds` as lacked and, once the v2 seed has run, refuses with each code whose trigger the
-    previous image lacks, adds `precondition_rows` on Datasets once a v2 job is queued while
+    previous image lacks, adds `precondition_rows` on Presentation while it lacks the withdrawal
+    migration, and on Datasets once a v2 job is queued while
     the previous image lacks the job migration, and the smoke reports `SMOKE_COUNTS`."""
 
     def __init__(self) -> None:
@@ -110,6 +111,8 @@ class FakeTrees:
                 if check["trigger"] in lacked + unstated
             ]
             codes += [self.extra_refusal] * bool(self.extra_refusal)
+            if store == PRESENTATION and rehearsal.WITHDRAWAL_MIGRATION in lacked:
+                codes.append(rehearsal.PRECONDITION_CODE)
         if self.queued and store == DATASETS and rehearsal.JOB_MIGRATION in lacked:
             codes.append(rehearsal.PRECONDITION_CODE)
         if not codes:

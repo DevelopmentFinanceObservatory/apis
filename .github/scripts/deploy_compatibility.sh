@@ -13,7 +13,12 @@
 #
 # MODE=forward runs the check in the incoming image, CHECKER, against the
 # serving commit's manifest, before either `migrate up`. MODE=rollback runs it
-# in the serving image against TARGET's manifest. The manifest comes from that
+# against TARGET's manifest in the image each store's migration job already
+# has. Only a forward deploy moves those jobs, so that is the newest image that
+# was deployed, whatever an earlier rollback left serving: an older image does
+# not know the protections later ones added. The first rollback check fails
+# unless that image was built from the serving commit or a later one. The
+# manifest comes from that
 # commit through git alone (migration_manifests.py), so no code of the other
 # image runs. A rollback whose TARGET already serves was moved by an earlier
 # run of the dispatch; the script prints a notice and exits 0 without a check.
@@ -23,10 +28,16 @@
 # runs `python -m MODULE verify-compatible --other-manifest-env
 # DFO_OTHER_MANIFEST --direction MODE`, so a forward deploy runs the forward
 # rules and a rollback the strict ones. The variable is set with gcloud's `^@^` delimiter, since
-# the manifest holds commas and never an `@`. Each job is pointed at CHECKER
-# first, with its `up` args, and goes back to the image it ran on exit, also
-# on a cancellation, unless a forward deploy proceeds. The execution starts
-# with `--async` and is read by its own name.
+# the manifest holds commas and never an `@`. A forward deploy points each job
+# at CHECKER first, with its `up` args, and the job goes back to the image it
+# ran on exit, also on a cancellation, unless the deploy proceeds. A rollback
+# moves no job. The execution starts with `--async` and is read by its own name.
+#
+# A forward deploy is also refused when TARGET lacks a protection (a `HONOURS`
+# line, migration_manifests.py) that the serving commit or the image a
+# migration job has states, as a revert of that code does. The check itself
+# cannot see this: it runs in the incoming image, which no longer knows the
+# protection. The refusal does not read whether the store has rows that need it.
 #
 # The check's exit status, read from the execution's task, decides: 0
 # approves, 3 refuses (REFUSED_EXIT), and anything else, 4 (UNCHECKED_EXIT)
@@ -232,17 +243,14 @@ fi
 
 # The manifest comes from one commit, named here and nowhere else: the serving
 # commit on a forward deploy, TARGET on a rollback. A manifest carries no image
-# identity, so the check approves whatever commit it is given. A rollback's
-# check runs in the serving image.
+# identity, so the check approves whatever commit it is given.
 if [ "$MODE" = forward ]; then
   : "${CHECKER:?CHECKER is required on a forward deploy}"
   other="$serving_commit"
   [ -n "$other" ] || finish
 else
-  CHECKER="$serving"
   other="$TARGET"
 fi
-echo "The check runs in ${CHECKER##*/} against the migrations of $other."
 
 manifests="$(mktemp -d)"
 if ! git cat-file -e "${other}^{commit}" 2>/dev/null; then
@@ -254,9 +262,25 @@ if ! python3 "$here/migration_manifests.py" "$other" "$manifests"; then
   finish
 fi
 
-# Each migration job goes back to the image it ran before the check, unless a
-# forward deploy proceeds, which applies the incoming image's migrations next.
-# The trap also runs when the run is cancelled.
+# Fails when TARGET lacks a protection commit $1 states.
+keeps_protections() {
+  local stated held name
+  if ! stated="$(python3 "$here/migration_manifests.py" --honours "$1")" ||
+    ! held="$(python3 "$here/migration_manifests.py" --honours "$TARGET")"; then
+    fail unchecked "Could not read the protections $1 and $TARGET state."
+    return 0
+  fi
+  while read -r name; do
+    if [ -n "$name" ] && ! grep -qxF "$name" <<<"$held"; then
+      fail refused "$TARGET does not state the protection '$name', which $1, already deployed here, states. It would serve what that protection withholds."
+    fi
+  done <<<"$stated"
+}
+if [ "$MODE" = forward ]; then keeps_protections "$serving_commit"; fi
+
+# On a forward deploy, each migration job goes back to the image it ran before
+# the check, unless the deploy proceeds, which applies the incoming image's
+# migrations next. The trap also runs when the run is cancelled.
 restore=()
 keep=false
 # shellcheck disable=SC2329 # the EXIT trap calls it
@@ -307,15 +331,35 @@ for store in datasets presentation; do
   if [ -z "$before" ]; then
     lost "Could not read the image '$job' runs." || continue
   fi
-  restore+=("$job=$before")
-  if ! gcloud run jobs update "$job" \
-    --image="$CHECKER" \
-    --args="-m,$module,up" \
-    --region="$REGION" \
-    --project="$PROJECT_ID" \
-    --quiet; then
-    lost "Could not point '$job' at ${CHECKER##*/}." || continue
+  # The later rollback checks make no registry read (see above).
+  if [ -z "${SERVING_IMAGE:-}" ]; then
+    newest="$(build_commit "$before")" || newest=""
+    if ! [[ "$newest" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "${newest}^{commit}" 2>/dev/null; then
+      fail unchecked "The image ${before##*/} of '$job' names no build commit this clone holds, so the newest deployed code is unknown."
+      [ "$MODE" = forward ] || continue
+    elif [ "$MODE" = forward ]; then
+      [ "$newest" = "$serving_commit" ] || [ "$newest" = "${compared:-}" ] || keeps_protections "$newest"
+      compared="$newest"
+    elif [ -n "$serving_commit" ] && ! ancestor "$serving_commit" "$newest"; then
+      fail unchecked "The image of '$job' was built from $newest, which does not hold the serving commit $serving_commit, so it may not know what that image added. Point '$job' at the serving image and dispatch again."
+      continue
+    fi
   fi
+  if [ "$MODE" = forward ]; then
+    checker="$CHECKER"
+    restore+=("$job=$before")
+    if ! gcloud run jobs update "$job" \
+      --image="$checker" \
+      --args="-m,$module,up" \
+      --region="$REGION" \
+      --project="$PROJECT_ID" \
+      --quiet; then
+      lost "Could not point '$job' at ${checker##*/}."
+    fi
+  else
+    checker="$before"
+  fi
+  echo "The $store check runs in ${checker##*/} against the migrations of $other."
   manifest="$(tr -d '\n' <"$manifests/$store.json")"
   if [[ "$manifest" == *@* ]]; then
     fail unchecked "The $store manifest of $other holds an '@', the delimiter of the execution's variables."

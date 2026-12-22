@@ -368,9 +368,9 @@ def seed_v2() -> int:
     presentation = LiveDatasetStore(connections=presentation_pool())
     with presentation.transaction() as tx:
         tx.execute(
-            # A component withdrawn by a released v1 slot refill: the approvals of
-            # 1002_v2_component_map.sql and 1003_component_withdrawal.sql allow it, so the
-            # leg sees the state codes alone.
+            # A component an operator withdrew, mapped to a v1 card. The approval of
+            # 1003_component_withdrawal.sql refuses it with `precondition_rows`, and that of
+            # 1002_v2_component_map.sql allows it.
             "INSERT INTO presentation.v2_component (id, kind, published, current_revision, "
             "state_seq, withdrawn_at) VALUES (%s, 'chart', true, 1, 2, now())",
             (component,),
@@ -393,8 +393,13 @@ def seed_v2() -> int:
         tx.execute(
             "INSERT INTO presentation.component_withdrawal (component_id, state_seq, cause, "
             "withdrawn_by, purge_tags, released_at) "
-            "VALUES (%s, 2, 'legacy_slot_empty', 'v1', ARRAY[%s], now())",
+            "VALUES (%s, 2, 'admin:rehearsal', 'rehearsal', ARRAY[%s], now())",
             (component, component),
+        )
+        tx.execute(
+            "INSERT INTO presentation.v2_component_map (old_id, comp_id, kind, legacy_revision) "
+            "VALUES ('cmp_rehearsal', %s, 'component', 1)",
+            (component,),
         )
     # A live share of a v2 answer, stored through the head's share store with the payload
     # `search_parts.answer_payload` writes for a live part: no version, so only the share
