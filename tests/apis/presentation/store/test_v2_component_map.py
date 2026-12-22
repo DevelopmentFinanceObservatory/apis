@@ -99,8 +99,10 @@ def test_periodic_mapping_is_off_by_default(monkeypatch):
 
 
 def _card_revision(
-    presentation, revision, version, *, dataset=_DATASET, intent=None, drawn=None, card=_CARD
+    presentation, revision, version, *, dataset=_DATASET, intent=None, drawn=None, card=None
 ):
+    # `_CARD` is read at the call, since tests replace it to make a second card.
+    card = card or _CARD
     with presentation.transaction() as tx:
         tx.execute(
             "INSERT INTO presentation.component (component_id) VALUES (%s) ON CONFLICT DO NOTHING",
