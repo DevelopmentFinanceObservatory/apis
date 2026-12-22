@@ -22,6 +22,7 @@ from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis.builds import build as analysis_build
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
@@ -33,7 +34,7 @@ from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
-from dfo_apis.datasets.serving.operations.jobs import JOB_MAX_ATTEMPTS
+from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUED_MAX, JOB_MAX_ATTEMPTS
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.maintenance import mark_stale
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
@@ -963,7 +964,6 @@ def test_a_derived_build_over_its_memory_price_is_refused_before_it_reads_an_inp
 ):
     """The analysis price of the input reads and the evaluation passes the class cap of the
     process's ledger: the build is refused, and no input's Parquet is read."""
-    from dfo_apis.datasets.admission.ledger import ByteLedger
     from dfo_apis.datasets.analysis.builds import build as derived_build
 
     base = _base(rig)
@@ -1191,6 +1191,32 @@ def test_a_derived_job_deferred_past_the_attempt_cap_still_retries_a_lapse_and_b
 
     assert final.status == "succeeded", final.problem
     assert (final.attempt_count, final.deferrals) == (JOB_MAX_ATTEMPTS + 3, JOB_MAX_ATTEMPTS + 1)
+
+
+def test_a_derived_job_whose_input_build_meets_a_release_swap_waits_for_that_build(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The derived job runs its input's build itself. A swap refuses that build its bytes, so
+    the input's job goes back on the queue and the derived job waits on it."""
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    derived_job = _queued(rig, following, "user:" + "c" * 32)
+    ledger = ByteLedger.single(rig.deps.settings.materialise_build_charge_bytes)
+    monkeypatch.setattr(rig.deps, "materialise_ledger", ledger)
+    monkeypatch.setattr(
+        rig.deps,
+        "settings",
+        rig.deps.settings.model_copy(update={"materialise_wait_seconds": 0.05}),
+    )
+
+    with ledger.exclusive():
+        waiting = _deliver(rig, derived_job.id)
+
+    assert (waiting.status, waiting.deferrals) == ("queued", 1)
+    input_job = rig.runtime.job_store.get(waiting.waiting_on)
+    assert (input_job.dataset, input_job.status, input_job.deferrals) == (base, "queued", 1)
+    assert _deliver(rig, input_job.id).status == "succeeded"
+    assert _deliver(rig, derived_job.id).status == "succeeded"
 
 
 def test_the_input_jobs_finish_dispatches_the_derived_job_waiting_on_it(rig):
@@ -1543,6 +1569,75 @@ def test_a_derived_build_whose_input_outlives_the_wait_hands_both_jobs_off(
     assert rows == sorted(
         [(base, False, "pending", 0, True, None), (following, True, "pending", 0, True, None)]
     )
+
+
+@pytest.mark.parametrize("cause", ["full-ledger", "release-swap", "built-elsewhere"])
+def test_an_anonymous_derived_build_deferred_for_its_input_waits_on_the_background_queue(
+    rig, monkeypatch: pytest.MonkeyPatch, cause
+):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    ledger = ByteLedger.single(rig.deps.settings.materialise_build_charge_bytes)
+    monkeypatch.setattr(rig.deps, "materialise_ledger", ledger)
+    holding, done = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        if cause == "release-swap":
+            held = ledger.exclusive()
+        else:
+            held = ledger.try_reserve(ledger.budget, caller=CallerClass.outside)
+            assert held is not None
+        with held:
+            holding.set()
+            done.wait(60)
+
+    if cause == "built-elsewhere":
+        _queued(rig, base, "user:" + "c" * 32)
+    holder = threading.Thread(target=hold)
+    holder.start()
+    try:
+        assert holding.wait(30)
+        accepted = rig.client.post(
+            f"/v2/datasets/{following}/versions",
+            content="{}",
+            headers={**_JSON, "Prefer": "wait=4"},
+        )
+    finally:
+        done.set()
+        holder.join()
+
+    assert accepted.status_code == 202, accepted.text
+    derived_job = rig.runtime.job_store.get(accepted.json()["id"])
+    input_job = rig.runtime.job_store.get(derived_job.waiting_on)
+    assert (derived_job.status, derived_job.priority, derived_job.deferrals) == (
+        "queued",
+        "background",
+        1,
+    )
+    assert derived_job.dispatched_at is None
+    assert (input_job.dataset, input_job.status) == (base, "queued")
+    if cause != "built-elsewhere":
+        assert input_job.priority == "background"
+        assert (rig.tasks.enqueued, rig.tasks.queues) == ([(input_job.id, 1)], ["background"])
+    assert _deliver(rig, input_job.id).status == "succeeded"
+    assert _deliver(rig, derived_job.id).status == "succeeded"
+
+
+def test_a_derived_build_deferred_for_its_input_meets_its_callers_queue_cap(rig):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    _queued(rig, base, "user:" + "c" * 32)
+    for n in range(CALLER_QUEUED_MAX):
+        _queued(rig, f"spec_{n:032d}", _SIGNED_IN["x-dfo-caller"])
+
+    refused = rig.client.post(
+        f"/v2/datasets/{following}/versions", content="{}", headers={**_JSON, **_SIGNED_IN}
+    )
+
+    assert (refused.status_code, refused.json()["code"]) == (429, "rate_limited")
+    assert _sql("SELECT state FROM datasets.operation WHERE dataset = %s", following) == [
+        ("failed",)
+    ]
 
 
 @pytest.mark.parametrize(
