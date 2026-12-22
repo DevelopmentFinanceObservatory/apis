@@ -26,6 +26,7 @@ from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
+from dfo_apis.search.reading.words.role_sets import GivingRole
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.retrieval.plans.read_plan import current_year
@@ -86,7 +87,8 @@ class InterpretedPart:
     each identity to its declared axes (`DoorRole`), `member_entities` and
     `whole_entities` are the identities it posts `members` true and false for, and
     `role_query` is its variable text and bare entity names, which checks its roles
-    against their words. `open_axes` are the flow axes it asks every member of. `pins` are
+    against their words. `open_axes` are the flow axes it asks every member of, and
+    `giving_role` the word among its open roles that names givers or lenders. `pins` are
     its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
@@ -125,6 +127,7 @@ class InterpretedPart:
     whole_entities: frozenset[str]
     role_query: str
     open_axes: frozenset[RoleAxis]
+    giving_role: GivingRole | None
     pins: Mapping[str, Resolution]
     dates: tuple[ExtractedDate, ...]
     date_request: DateRequest | None

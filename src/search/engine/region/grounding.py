@@ -53,7 +53,6 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.parts.warning_codes import (
     ENTITY_LABEL_UNRESOLVED,
     MEMBERSHIP_UNVERIFIED,
-    OPTION_COVERAGE_PROBE_FAILED,
     ROLE_DECLARATION_UNVERIFIED,
     ROLE_SCOPE_DEFAULTED,
 )
@@ -128,6 +127,7 @@ from search.engine.region.arcs import (
 )
 from search.engine.region.decisions import detect_set_ref
 from search.engine.region.facets import answer_facet_dcids, answer_facets, cited_facets
+from search.engine.region.probe_results import lost_probe
 from search.engine.region.refs import (
     _ref_or_miss,
     _refs_present,
@@ -1441,21 +1441,18 @@ def _relaxed_binding_suggestion(
                                 open_role_keys=probe_role_keys.open,
                             ),
                         )
-                    except Exception:
+                    except Exception as exc:
                         logger.warning(
                             "option_coverage probe failed for a nearest_real suggestion, "
                             "shape_id=%r; returning uncovered slot_options",
                             shape.shape_id,
                             exc_info=True,
                         )
-                        probe_warning = Warning(
-                            code=OPTION_COVERAGE_PROBE_FAILED,
-                            severity="warn",
-                            message=(
-                                "option coverage probe failed for a nearest_real suggestion "
-                                f"on shape {shape.shape_id!r}; slot options returned "
-                                "without coverage."
-                            ),
+                        probe_warning = lost_probe(
+                            exc,
+                            "option coverage probe",
+                            f" for a nearest_real suggestion on shape {shape.shape_id!r}; slot "
+                            "options returned without coverage.",
                         )
 
             facets = answer_facets(

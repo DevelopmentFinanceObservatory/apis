@@ -972,9 +972,12 @@ class _ChunkedGraph(_Graph):
     """Reads nodes through a `GraphClient` that asks for two places a request. Each request
     holding a place in `failing` fails once every other batch request has been answered."""
 
-    def __init__(self, *, failing: Collection[str], batches: int, **kwargs) -> None:
+    def __init__(
+        self, *, failing: Collection[str], batches: int, null_node: bool = False, **kwargs
+    ) -> None:
         super().__init__(**kwargs)
         self.failing = set(failing)
+        self._null_node = null_node
         self.requests: list[tuple[str, ...]] = []
         self._answered = threading.Semaphore(0)
         self._batches = batches
@@ -991,6 +994,8 @@ class _ChunkedGraph(_Graph):
         if self.failing.intersection(nodes):
             for _ in range(self._batches - 1):
                 assert self._answered.acquire(timeout=5)
+            if self._null_node:
+                return httpx.Response(200, json={"data": dict.fromkeys(nodes)})
             return httpx.Response(503)
         self._answered.release()
         arcs = {"typeOf": {"nodes": [{"dcid": "Place"}]}}
@@ -1006,12 +1011,15 @@ class _ChunkedGraph(_Graph):
         return self._client.node_arcs_many(dcids, properties=properties, deadline=deadline)
 
 
-def test_a_failed_check_keeps_the_answers_of_the_requests_that_finished():
+@pytest.mark.parametrize("null_node", [False, True], ids=["refused", "null-node"])
+def test_a_failed_check_keeps_the_answers_of_the_requests_that_finished(null_node):
     """The second of three requests fails, so the call takes the countries. The next call asks
     for the places of that request, and for the place the graph answered with no arcs beside
     others, which the failure left unconfirmed. Neither was remembered as absent."""
     places = [f"place/{n}" for n in range(6)]
-    graph = _ChunkedGraph(failing={"place/2"}, batches=3, nodes=set(places) - {"place/5"})
+    graph = _ChunkedGraph(
+        failing={"place/2"}, batches=3, null_node=null_node, nodes=set(places) - {"place/5"}
+    )
     availability = _Availability(data=[("A", place) for place in places])
 
     first = read_default_presence(
