@@ -475,11 +475,12 @@ def test_a_denominator_refusal_names_the_denominators_and_offers_the_flagged_mat
     denominator: NoDataDenominator, said: str
 ):
     """The phrase stays first, for the envelope to reframe; the denominators compared, the
-    flagged match as the closest series and the level nearest_real follow."""
+    elected flagged match as the closest series and the level nearest_real follow."""
     plan = no_data_sentence_plan(
         "denominator_not_available",
         flagged_match=_matched_spec(_spec()),
         nearest_real=[_nearest_real(_spec(), dropped_property="measurementDenominator")],
+        elected_stat_vars=[GraphRef(ref="sv/debt", label="Debt")],
         variable_term="debt to GDP ratio",
         denominator=denominator,
     )
@@ -488,6 +489,28 @@ def test_a_denominator_refusal_names_the_denominators_and_offers_the_flagged_mat
         'No series for "debt to GDP ratio" is in the form it asks for.'
         f"{said} The closest series is development finance flow. "
         "Data exists for development finance flow."
+    )
+
+
+@pytest.mark.parametrize(
+    ("offers_level", "said"),
+    [(True, " Data exists for development finance flow."), (False, "")],
+    ids=["level-held", "nothing-held"],
+)
+def test_a_denominator_refusal_that_elected_nothing_describes_no_closest_series(
+    offers_level: bool, said: str
+):
+    """The flagged match is the binder's nearest guess, which no check read for data, so the
+    sentence leaves it out and reads as the plain refusal where nothing else is offered."""
+    level = _nearest_real(_spec(), dropped_property="measurementDenominator")
+    plan = no_data_sentence_plan(
+        "denominator_not_available",
+        flagged_match=_matched_spec(_spec()),
+        nearest_real=[level] if offers_level else None,
+        variable_term="teachers per capita",
+    )
+    assert sentence_from_plan(plan) == (
+        f'No series for "teachers per capita" is in the form it asks for.{said}'
     )
 
 

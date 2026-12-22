@@ -325,15 +325,22 @@ def _squeezed(text: str) -> str:
 
 def _plans(v1: Mapping[str, Any]) -> list[list[Mapping[str, Any]]]:
     """v1's sentence plans: the answer's, then each part's, a no_data part's being the plan
-    of the reading it elected where it elected one (v2 states that reading)."""
+    of the reading it elected where it elected one (v2 states that reading), and its own where
+    it flags the nearest reading and elected none."""
     plans = [v1.get("sentence_plan") or []]
     plans += [_part_plan(part) for part in v1.get("parts") or []]
     return [[t for t in plan if isinstance(t, Mapping)] for plan in plans]
 
 
+def _elected_reading(part: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The reading a no_data part elected and flags, empty where it elected none: a refusal
+    with no `elected_count` flags the nearest reading, which v2 leaves out of the part."""
+    nd = part.get("no_data") or {}
+    return (nd.get("flagged_match") or {}) if nd.get("elected_count") is not None else {}
+
+
 def _part_plan(part: Mapping[str, Any]) -> list[Any]:
-    elected = (part.get("no_data") or {}).get("flagged_match") or {}
-    if elected:
+    if elected := _elected_reading(part):
         return (elected.get("resolved") or {}).get("sentence_plan") or []
     return part.get("sentence_plan") or []
 
@@ -612,7 +619,7 @@ def _no_home(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any
 
 def _resolved_of(part: Mapping[str, Any]) -> Mapping[str, Any]:
     """The resolved Spec a v1 part states: its own, else the reading its refusal elected."""
-    spec = part.get("spec") or (part.get("no_data") or {}).get("flagged_match") or {}
+    spec = part.get("spec") or _elected_reading(part)
     return spec.get("resolved") or {}
 
 

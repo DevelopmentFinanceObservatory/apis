@@ -4,6 +4,7 @@ including denominator, hierarchy, and stored-identity cases.
 
 from __future__ import annotations
 
+import pytest
 from dfo_spec_kit.identity import spec_id_from_value
 
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
@@ -12,7 +13,9 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
@@ -27,13 +30,13 @@ from tests.apis.datasets.support.fixtures import FakeDatasetStore
 _SPEC_ID = "spec_test"
 
 
-def _resolve(identity: dict, *, graph: FakeMintGraphReader):
+def _resolve(identity: dict, *, graph: FakeMintGraphReader, code_index: CodeIndex | None = None):
     return resolve_definition_members(
         identity,
         spec_id=_SPEC_ID,
         graph=graph,
         enumerator=MemberEnumerator(),
-        code_index=get_index(),
+        code_index=get_index() if code_index is None else code_index,
         bounds=mint_bounds(),
     ).shapes
 
@@ -181,13 +184,50 @@ def _denominator_graph() -> FakeMintGraphReader:
     )
 
 
-def test_measurement_denominator_ref_selects_only_the_matching_resolved_member():
+def _denominator_index(*statvars: StatVarRow) -> CodeIndex:
+    return CodeIndex(
+        stamp=IndexStamp(
+            graph_endpoint="test", code_counts={}, statvar_shape_counts={}, content_hash="test"
+        ),
+        declarations=(),
+        codes=(),
+        statvars=statvars,
+    )
+
+
+_RESOLVED_ROW = StatVarRow(
+    dcid="GdpPerCapita_Resolved",
+    population_type="Country",
+    measured_property="amount",
+    stat_type=None,
+    measurement_qualifier=None,
+    measurement_denominator="Count_Person",
+    observation_properties=(),
+    constraint_properties={},
+    datasets=("provenance/Test",),
+)
+
+
+@pytest.mark.parametrize(
+    ("code_index", "walks"),
+    [
+        pytest.param(_denominator_index(), True, id="walk"),
+        pytest.param(_denominator_index(_RESOLVED_ROW), False, id="index"),
+    ],
+)
+def test_measurement_denominator_ref_selects_only_the_matching_resolved_member(
+    code_index: CodeIndex, walks: bool
+):
     identity = _identity(measured_property="amount", population_type="Country", slots=[])
     identity["shape"]["measurement_denominator"] = {"ref": "Count_Person"}
+    graph = _denominator_graph()
 
-    shapes = _resolve(identity, graph=_denominator_graph())
+    shapes = _resolve(identity, graph=graph, code_index=code_index)
 
-    assert [shape.stat_var for shape in shapes] == ["dcid:GdpPerCapita_Resolved"]
+    assert [(shape.stat_var, shape.measurement_denominator) for shape in shapes] == [
+        ("dcid:GdpPerCapita_Resolved", "Count_Person")
+    ]
+    assert (graph.calls["node_subjects"] > 0) is walks
 
 
 def test_measurement_denominator_unresolved_selects_only_the_unresolvable_arc_member():

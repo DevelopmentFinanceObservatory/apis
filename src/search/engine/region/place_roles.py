@@ -470,8 +470,34 @@ def lacks_query_axis(state: ResolveState, shape: ShapeDraft) -> bool:
             return True
     elif (side := declared_side(shape)) is not None and side not in axes:
         return True
+    return other_party_base(state, shape) is not None
+
+
+def other_party_base(state: ResolveState, shape: ShapeDraft) -> RoleAxis | None:
+    """The flow axis whose party's total ratio `shape` divides by
+    (`measure_election.ratio_base_axis`) where the query names the party on the other axis,
+    `None` where it divides by the query's own party or by none. The query's axes are those it
+    needs (`query_role_axes`) and the one a rule settles for its undirected place
+    (`ResolveState.undirected_axis`). An axis requested in full (`state.open_axes`) counts as
+    named: "ODA per capita from Norway to each recipient" asks for DAC2a's figures."""
+    axes = query_role_axes(state)
+    if state.undirected_axis is not None:
+        axes |= {state.undirected_axis}
+    if not axes:
+        return None
     base = ratio_base_axis(shape, get_index())
-    return base is not None and base not in axes
+    return None if base is None or base in axes | state.open_axes else base
+
+
+def refused_ratio_base(state: ResolveState, shape: ShapeDraft) -> RoleAxis | None:
+    """`other_party_base` of a role-bearing `shape` that lacks nothing else the query needs:
+    it declares a role on each of the query's axes, and no place stays without a direction,
+    which could be the base's own party. `None` for any other shape."""
+    if not is_role_bearing(shape) or not _declares_axes(shape, query_role_axes(state)):
+        return None
+    if undirected_set(state) is not None and state.undirected_axis is None:
+        return None
+    return other_party_base(state, shape)
 
 
 def without_unasked_axes(

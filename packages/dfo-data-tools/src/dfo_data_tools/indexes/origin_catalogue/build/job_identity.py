@@ -78,6 +78,15 @@ __all__ = [
 STATE_FILE = "catalogue_state.json"
 
 
+REFUSAL_FILE: Final[str] = "catalogue_refusal.json"
+"""The last refused build and whether it holds its identity, beside `STATE_FILE` at the format root."""
+
+
+REFUSAL_RETRY_SECONDS: Final[float] = 6 * 3600.0
+"""How long an identity is held after its last refused build. The graph can be
+corrected without a change to the identity, so the build runs again after it."""
+
+
 DEFAULT_CYCLE_SECONDS = 900.0  # Cloud Scheduler's 15-minute cadence.
 
 
@@ -134,9 +143,13 @@ this reserve does not bound it."""
 
 
 MAX_SOURCE_SUBJECTS: Final[int] = 5000
-"""The most nodes a registered source's `<-source` read may return. A
-source past it refuses the build, since a truncated list would silently
-drop provenances."""
+"""The most nodes a registered source's `<-source` read, or the listing of
+every `Provenance`, may return. A longer list fails the build, since a
+truncated one would silently drop provenances."""
+
+
+SOURCE_NODES_PER_REQUEST: Final[int] = 500
+"""Nodes one read of provenance sources names, as many as the arc stage's `->typeOf` read."""
 
 
 UN_PROBE_VARIABLE: Final[str] = "undata/who/MORT_U5_RATE"
@@ -184,8 +197,8 @@ of datacommonsorg/website pins for its prod environment."""
 
 class CatalogueBuildError(Exception):
     """An input the catalogue cannot represent: an empty `IngestionHistory`
-    to key the build on, an observation with no provenance, or a source whose
-    `<-source` list is truncated."""
+    to key the build on, an observation with no provenance, or a truncated
+    `<-source` or `Provenance` list."""
 
 
 class CataloguePointerReadError(Exception):
@@ -196,6 +209,8 @@ class CataloguePointerReadError(Exception):
 class CatalogueGraph(Protocol):
     """The node reads the provenance stage makes, which `dfo_data_tools.datacommons.graph.client.GraphClient`
     provides."""
+
+    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
 
     def node_subjects(
         self,
@@ -218,15 +233,13 @@ class CatalogueGraph(Protocol):
 
 
 class UnGraph(CatalogueGraph, Protocol):
-    """The UN deployment's reads: the provenance stage's node reads, the
-    `/v2/node` POST the UN tables are enumerated with, and the observation
+    """The UN deployment's reads: the provenance stage's node reads, whose
+    `/v2/node` POST also enumerates the UN tables, and the observation
     GET the blocked-place probe sends, which `dfo_data_tools.datacommons.graph.client.GraphClient` built
     with an observation GET budget provides. `clear` forgets the blocked
     places, so the probe can name them again."""
 
     def clear(self) -> None: ...
-
-    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
 
     def observation_facets_batch(
         self,

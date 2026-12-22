@@ -179,7 +179,8 @@ class CreateShareBody(BaseModel):
     )
     payload: JsonValue = Field(
         default=None,
-        description="website-owned JSON stored with the share as given and read back on GET, "
+        description="website-owned JSON stored with the share as given and read back on GET "
+        "without what shows a withdrawn version, "
         f"at most {MAX_SHARE_PAYLOAD_BYTES} bytes as compact UTF-8",
     )
     write_token: str | None = Field(

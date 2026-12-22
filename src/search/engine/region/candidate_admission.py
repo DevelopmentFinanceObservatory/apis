@@ -14,8 +14,12 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import ALTERNATES_UNEVALUATED
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime.degraded_reads import carry
-from search.engine.region.availability import _shape_group_key
-from search.engine.region.candidates import _Alternate, _Candidate, _materialise_alt_shapes
+from search.engine.region.availability import reading_key
+from search.engine.region.candidates import (
+    _Alternate,
+    _Candidate,
+    _materialise_alt_shapes,
+)
 from search.engine.region.phase_place_materialise import (
     _plan_admission,
     _plan_status,
@@ -136,10 +140,10 @@ async def _materialise_candidates(
             # A capped alternate keeps the ambiguous refusal intact across candidate ordering.
             state.mat_result = read.blocking
             return {}, unevaluated, over_bound, True
-        # The role-class election can replace a shape, so a result maps back by its group.
-        index_by_group = {_shape_group_key(walked[i].shape): i for i in unread}
+        # The role-class election can replace a shape, so a result maps back by its reading.
+        index_of = {reading_key(walked[i].shape, walked[i].alternate.bindings): i for i in unread}
         candidates.update(
-            {index_by_group[_shape_group_key(cand.shape)]: cand for cand in read.candidates}
+            {index_of[reading_key(cand.shape, cand.bindings)]: cand for cand in read.candidates}
         )
     return (
         {

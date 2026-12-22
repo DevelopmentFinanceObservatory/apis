@@ -1,7 +1,7 @@
 {
  "approved_list_sha256": "3eba8a8b18fc5917bf40a1deb14684cd6286a9615f667ba913e2e62adcaedc70",
  "consumer": "contract",
- "contract_sha256": "94fba51996ac1c851b5f9b16827d2022287f35a357c853cb0af6801488127141",
+ "contract_sha256": "2bfec0e7e12a2c9d39751c18fff2d4759023beedbb2daffbdb7bc37c549a002a",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -750,6 +750,28 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
+   }
+  ],
+  "elected-reading-refused.v1.json": [
+   {
+    "entry": "elected_count_in_detail",
+    "name": "NoData.message",
+    "part": 0
+   },
+   {
+    "entry": "tokens_per_part",
+    "name": "SentenceToken.text",
+    "part": null
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.code",
+    "part": 0
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 0
    }
   ],
   "ent-congo-ambiguous.v1.json": [
@@ -1633,6 +1655,24 @@
      "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
+     }
+    }
+   }
+  ],
+  "elected-reading-refused.v1.json": [
+   {
+    "digest": {
+     "v1_only": {
+      "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+     },
+     "v2_only": {
+      "departure:measure_not_recognised": "gap_departures"
+     }
+    },
+    "why_panel": {
+     "v1_only": {},
+     "v2_only": {
+      "departure:measure_not_recognised": "gap_departures"
      }
     }
    }
@@ -3172,8 +3212,8 @@
    "map": "",
    "member": "NoData.flagged_match",
    "read_by": "ai website",
-   "v1_paths": "parts[].no_data.flagged_match",
-   "v2_home": "parts[].sentence and parts[].tokens of the no_data part (the elected reading)",
+   "v1_paths": "parts[].no_data[elected_count!=].flagged_match",
+   "v2_home": "parts[].sentence and parts[].tokens of the no_data part (the elected reading; a nearest reading with none elected is no part of the answer)",
    "v2_path": "parts[].sentence"
   },
   {
@@ -5757,8 +5797,8 @@
    "map": "",
    "member": "Spec.spec_id",
    "read_by": "ai sdk-python sdk-typescript website",
-   "v1_paths": "parts[].spec.spec_id parts[].no_data.flagged_match.spec_id",
-   "v2_home": "parts[].dataset.id (a no_data part names the reading it elected)",
+   "v1_paths": "parts[].spec.spec_id parts[].no_data[elected_count!=].flagged_match.spec_id",
+   "v2_home": "parts[].dataset.id (a no_data part names the reading it elected and none where it elected none)",
    "v2_path": "parts[].dataset.id"
   },
   {

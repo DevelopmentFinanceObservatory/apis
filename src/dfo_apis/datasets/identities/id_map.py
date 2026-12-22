@@ -5,7 +5,9 @@ its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "hel
 `reduce_outcomes` reduces those outcomes to the mappings of bare v1 `spec_` and `ops_` ids:
 
 - A reference made with a rendering option (`party_totals`, `without_party_totals` or
-  `groupby`) is skipped, since a bare id names none.
+  `groupby`) is skipped, since a bare id names none. So is one whose options are unknown
+  (`Reference.options_unknown`), which says nothing of its id's other references. An old id whose
+  every reference is skipped maps to nothing, and the reduction lists it (`no_bare_reference`).
 - An old id with any reference of status `held` maps to nothing and is set aside, with the first of
   its references' reasons in alphabetical order.
 - An old id with any other reference whose status is not `publishable`, or none, maps to
@@ -43,6 +45,11 @@ class MappedId:
     support: Support
 
 
+def names_bare_id(reference: Reference) -> bool:
+    """Whether `reference` is known to name its id with no rendering option."""
+    return not reference.options_unknown and not _rendered(reference)
+
+
 def _rendered(reference: Reference) -> bool:
     options = fold_party_totals(reference.options)
     return (
@@ -57,12 +64,14 @@ class Reduction:
     """The outcome of `reduce_outcomes`: the kept mappings by old id, the reason of every old id
     dropped for a `held` reference, and the old ids dropped for naming more than one target.
     `unpublishable` is the old ids with no `held` reference dropped for a reference with another
-    status, or none."""
+    status, or none. `no_bare_reference` is the old ids whose every reference has a rendering
+    option or unknown options."""
 
     mapped: Mapping[str, MappedId]
     held: Mapping[str, HeldReason]
     ambiguous: frozenset[str]
     unpublishable: frozenset[str] = frozenset()
+    no_bare_reference: frozenset[str] = frozenset()
 
 
 def reduce_outcomes(
@@ -79,9 +88,13 @@ def reduce_outcomes(
     targets: dict[str, set[tuple[str, Support]]] = {}
     held: dict[str, HeldReason] = {}
     dropped: set[str] = set()
+    skipped: set[str] = set()
+    bare: set[str] = set()
     for reference in references:
-        if _rendered(reference):
+        if not names_bare_id(reference):
+            skipped.add(reference.spec_id)
             continue
+        bare.add(reference.spec_id)
         outcome = outcomes[reference.key]
         status = outcome.get("status")
         if (
@@ -125,6 +138,7 @@ def reduce_outcomes(
         held=held,
         ambiguous=frozenset(ambiguous),
         unpublishable=frozenset(dropped - held.keys()),
+        no_bare_reference=frozenset(skipped - bare),
     )
 
 
@@ -135,5 +149,6 @@ __all__ = [
     "MappedId",
     "Reduction",
     "Support",
+    "names_bare_id",
     "reduce_outcomes",
 ]

@@ -191,7 +191,8 @@ class UnStage:
     earlier build. `mirror_source` says where the UN tables come from: enumerated by
     this build, copied from the published build under an unchanged
     `un_mirror_key`, or reused after a failed UN read or an
-    incomplete enumeration."""
+    incomplete enumeration. `incomplete` is set when the enumeration has an
+    incomplete fault beside one the registry causes, so each is a refusal."""
 
     rows: Mapping[str, ProvenanceRow]
     dataset_facts: Mapping[str, CardFacts]
@@ -200,6 +201,7 @@ class UnStage:
     mirror: UnMirror = EMPTY_UN_MIRROR
     mirror_source: Literal["enumerated", "copied", "carried"] = "enumerated"
     carried_forward: UnCarryForward | None = None
+    incomplete: bool = False
 
 
 class UnReadError(Exception):
@@ -270,6 +272,7 @@ def read_un_stage(
         source_documentation=source_documentation,
         blocked_places=blocked,
         mirror=built.mirror or EMPTY_UN_MIRROR,
+        incomplete=any(fault.incomplete for fault in built.faults),
     )
 
 

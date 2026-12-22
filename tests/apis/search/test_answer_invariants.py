@@ -923,6 +923,8 @@ def _datasets_read(
                 slots=((PURPOSE, purpose),) if purpose else (),
                 measured_property=measured_property,
                 population_type="FinancialFlow",
+                stat_type=None,
+                measurement_denominator=None,
             ),
             code_index=get_index(),
         )

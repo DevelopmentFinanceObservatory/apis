@@ -1,0 +1,469 @@
+"""The offline join of identity snapshot parts, on synthetic parts."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from datetime import UTC, datetime
+
+import pytest
+from dfo_spec_kit import identity
+
+from dfo_apis.maintenance.identity_parts import (
+    EXAMPLE,
+    ID_IN_TEXT,
+    SOURCES,
+    UNGRANTED,
+    Header,
+    IdentityV2Line,
+    PartRefused,
+    ReferenceLine,
+    Rendered,
+    RenderedLine,
+    Trailer,
+    encode,
+    read_part,
+)
+from scripts.identity_assemble import assemble
+from scripts.identity_pilot import Snapshot, pilot
+
+_AT = datetime(2026, 1, 5, tzinfo=UTC)
+_DOCUMENT = {
+    "identity_version": "spec1",
+    "shape": {"kind": "statvar_schema", "measured_property": "amount"},
+    "slots": [],
+    "entities": {},
+    "requested_window": {"kind": "all"},
+}
+_OLD = identity.spec_id_from_value(_DOCUMENT)
+_UNKNOWN = "spec_" + "0" * 32
+_V2 = "spec_" + "2" * 32
+_FRAME = "cv_" + "a" * 32
+_CARD = "cv_" + "b" * 32
+_TAXONOMY = {
+    "release": "rel-1",
+    "content_hash": "a" * 64,
+    "families": [
+        {"id": "flow", "five_tuple": "|amount|||", "properties": ["sector"], "datasets": []}
+    ],
+}
+
+
+def line(number: int, source: str, spec_id: str, **fields: object) -> ReferenceLine:
+    return ReferenceLine.model_validate(
+        {"key": f"{number:032x}", "source": source, "spec_id": spec_id, **fields}
+    )
+
+
+def part(
+    store: str,
+    *lines: ReferenceLine,
+    release: str = "rel-1",
+    v2: tuple[str, ...] = (),
+    rendered: tuple[Rendered, ...] = (),
+    unextracted: dict[str, tuple[str, ...]] | None = None,
+    other_ids: dict[str, int] | None = None,
+    cached: dict[str, tuple[str, ...]] | None = None,
+    ungranted: tuple[str, ...] = (),
+) -> str:
+    """A part whose columns are named after its sources, one each, beside those of `cached` and
+    `ungranted`."""
+    counts = dict.fromkeys(SOURCES[store], 0) | (
+        Counter(item.source for item in lines) + Counter(other_ids or {})
+    )
+    end = Trailer.model_validate(
+        {
+            "counts": counts,
+            "identity_v2": len(v2),
+            "other_ids": other_ids or {},
+            "rendered": len(rendered),
+            "schemas": sorted({"public"} | {name.partition(".")[0] for name in ungranted}),
+            "columns": {
+                f"public.{source}": {"treatment": "read", "sources": (source,)}
+                for source in SOURCES[store]
+            }
+            | {name: {"treatment": "ungranted", "reason": "no grant"} for name in ungranted},
+            "cached_ids": {
+                name: {
+                    "found": len(ids),
+                    "occurrences": len(ids),
+                    "unextracted": ids,
+                    "latest_expiry": _AT if ids else None,
+                }
+                for name, ids in (cached or {}).items()
+            },
+            "text_ids": {
+                f"public.{source}": {
+                    "found": len(ids := (unextracted or {}).get(source, ())),
+                    "occurrences": len(ids),
+                    "unextracted": ids,
+                }
+                for source in SOURCES[store]
+            },
+            "read_at": {store: (_AT, _AT)},
+        }
+    )
+    header = Header.model_validate({"store": store, "release": release, "started_at": _AT})
+    extra = [
+        *(IdentityV2Line(identity_v2=i) for i in v2),
+        *(RenderedLine(rendered=pair) for pair in rendered),
+    ]
+    return "".join(encode(item) for item in (header, *lines, *extra, end))
+
+
+APIS = (
+    line(1, "spec_registry", _OLD),
+    line(2, "spec_definition", _OLD, definition=_DOCUMENT),
+    line(3, "rendering_name", _OLD, content_version=_FRAME, options={"without_party_totals": True}),
+    line(4, "component_revision", _V2),
+)
+AI = (
+    line(5, "turn_specs", _OLD),
+    line(6, "conversation_card_lineage", _OLD, content_version=_FRAME),
+)
+WEBSITE = (line(7, "share_ref", _UNKNOWN),)
+
+
+def joined(*texts: str, **options: object):
+    parts = [read_part(text.splitlines(), name=f"part {i}") for i, text in enumerate(texts)]
+    return assemble(parts, taxonomy=_TAXONOMY, working_taxonomy=_TAXONOMY, aliases={}, **options)
+
+
+def test_the_join_makes_a_snapshot_the_rehearsal_accepts():
+    """Definitions and options are joined, an identity version 2 reference is left out, and a
+    reference with no definition stays and is held."""
+    document, summary = joined(
+        part("apis", *APIS, v2=(_V2,)), part("ai", *AI), part("website", *WEBSITE)
+    )
+    report = pilot(Snapshot.model_validate(document))
+
+    by_key = {int(ref["key"], 16): ref for ref in document["references"]}
+    assert sorted(by_key) == [1, 2, 3, 5, 6, 7]
+    assert by_key[5]["definition"] == by_key[1]["definition"] == _DOCUMENT
+    assert by_key[6]["options"] == {"without_party_totals": True}
+    assert by_key[5]["options"] == {}
+    assert not any("content_version" in ref for ref in document["references"])
+    assert document["inventory"]["component_revision"] == 0
+    assert summary["identity_v2_left_out"] == {"component_revision": 1}
+    assert summary["without_definition"] == 1
+    assert report["references"][f"{7:032x}"] == {"status": "held", "reason": "placement_error"}
+    assert report["references"][f"{5:032x}"]["status"] == "publishable"
+
+
+@pytest.mark.parametrize(
+    ("texts", "reason"),
+    [
+        pytest.param(
+            (part("apis", *APIS), part("ai", *AI), part("website", *WEBSITE, release="rel-2")),
+            "releases",
+            id="another-release",
+        ),
+        pytest.param(
+            tuple(part(store, release="rel-2") for store in SOURCES),
+            "cutover taxonomy",
+            id="taxonomy-of-another-release",
+        ),
+        pytest.param((part("apis", *APIS), part("ai", *AI)), "no part counts", id="no-part"),
+        pytest.param(
+            (part("apis"), part("ai"), part("website"), part("website")), "two parts", id="repeated"
+        ),
+        pytest.param(
+            (part("apis", *APIS), part("ai", line(1, "turn_specs", _OLD)), part("website")),
+            "one key",
+            id="shared-key",
+        ),
+        pytest.param(
+            (
+                part("apis", *APIS),
+                part("ai"),
+                part("website", unextracted={"share.data": (_UNKNOWN,)}),
+            ),
+            "no reference names",
+            id="id-only-in-text",
+        ),
+        pytest.param(
+            (
+                part("apis", *APIS, cached={"datasets.memo.payload": (_UNKNOWN,)}),
+                part("ai", unextracted={"turn_specs": (_UNKNOWN,)}),
+                part("website"),
+            ),
+            "no reference names",
+            id="id-in-a-cached-answer-and-in-text",
+        ),
+        pytest.param(
+            (part("apis", *APIS), part("ai", ungranted=("public.turns.body",)), part("website")),
+            r"no grant to read: {'ai\.public\.turns\.body'",
+            id="ungranted-column",
+        ),
+        pytest.param(
+            (part("apis", *APIS), part("ai", other_ids={"turn_specs": 1}), part("website")),
+            "name no spec_",
+            id="damaged-id",
+        ),
+    ],
+)
+def test_parts_that_do_not_make_one_snapshot_are_refused(texts, reason):
+    with pytest.raises(PartRefused, match=reason):
+        joined(*texts)
+
+
+def test_an_id_found_in_text_passes_when_a_part_names_it_or_the_operator_accepts_it():
+    parts = (
+        part("apis", *APIS),
+        part("ai"),
+        part("website", unextracted={"share.data": (_UNKNOWN, _OLD)}),
+    )
+    document, summary = joined(*parts, accept_unextracted=[_UNKNOWN])
+    assert len(document["references"]) == len(APIS)
+    assert summary["accepted_unextracted"] == {_UNKNOWN: ["website: public.share.data"]}
+    with pytest.raises(PartRefused, match="accepted ids"):
+        joined(*parts, accept_unextracted=[_UNKNOWN, _OLD])
+
+
+def test_an_id_that_only_cached_answers_hold_is_counted_and_does_not_stop_the_run():
+    cached = {"datasets.memo.payload": (_UNKNOWN, _OLD), "datasets.memo.datasets": (_UNKNOWN,)}
+    apis = part("apis", *APIS[1:], cached=cached)
+    _, summary = joined(apis, part("ai", *AI[:1]), part("website"))
+    assert summary["cached_only"] == {
+        "count": 1,
+        "ids": [_UNKNOWN],
+        "latest_expiry": _AT.isoformat(),
+    }
+
+
+def test_a_column_with_no_grant_passes_when_apis_is_known_to_lack_it_or_the_operator_accepts_it():
+    parts = (
+        part("apis", *APIS, ungranted=tuple(UNGRANTED)),
+        part("ai", ungranted=("public.turns.body",)),
+        part("website"),
+    )
+    _, summary = joined(*parts, accept_ungranted=["ai.public.turns.body"])
+    assert summary["columns_not_searched"].keys() == {
+        "ai.public.turns.body",
+        *(f"apis.{column}" for column in UNGRANTED),
+    }
+    with pytest.raises(PartRefused, match="need no acceptance"):
+        joined(*parts, accept_ungranted=["ai.public.turns.body", "ai.public.turns.other"])
+
+
+_GROUPBY = {"groupby": {"by": ["time_period"]}}
+
+
+def test_the_summary_lists_the_ids_no_reference_names_bare():
+    grouped = line(8, "share_ref", _UNKNOWN, options=_GROUPBY)
+    unknown = line(9, "share_ref", _V2, content_version=_CARD)
+    _, summary = joined(
+        part("apis", *APIS[:3]),
+        part("ai", *AI),
+        part("website", grouped, unknown),
+        accept_options_unknown=1,
+    )
+    assert summary["no_bare_reference"] == [_UNKNOWN, _V2]
+
+
+@pytest.mark.parametrize(
+    ("known", "rendered", "options"),
+    [
+        pytest.param((), (), None, id="unknown-pair"),
+        pytest.param(
+            (line(9, "version_records", _OLD, content_version=_CARD, options={}),),
+            (),
+            {},
+            id="raw-version",
+        ),
+        pytest.param(
+            (line(9, "version_records", _OLD, content_version=_CARD),),
+            (),
+            None,
+            id="derived-version-with-no-record",
+        ),
+        pytest.param(
+            (line(9, "version_records", _OLD, content_version=_CARD, options=_GROUPBY),),
+            (),
+            _GROUPBY,
+            id="derived-version",
+        ),
+        pytest.param(
+            (
+                line(8, "version_records", _OLD, content_version=_CARD),
+                line(9, "mint_records", _OLD, content_version=_CARD, options=_GROUPBY),
+            ),
+            (),
+            _GROUPBY,
+            id="mint-record-of-a-version-with-no-record",
+        ),
+        pytest.param(
+            (
+                line(8, "version_records", _OLD, content_version=_CARD),
+                line(
+                    9,
+                    "rendering_name",
+                    _OLD,
+                    content_version="cv_" + "c" * 32,
+                    dataset_version=_CARD,
+                    options={**_GROUPBY, "columns": ["name"]},
+                ),
+            ),
+            (),
+            _GROUPBY,
+            id="derived-version-of-a-named-rendering",
+        ),
+        pytest.param(
+            (),
+            (Rendered(spec_id=_OLD, content_version=_CARD, options=_GROUPBY),),
+            _GROUPBY,
+            id="file-with-no-rendering-name",
+        ),
+    ],
+)
+def test_a_card_pair_takes_the_options_apis_knows_or_is_held_as_unknown(known, rendered, options):
+    card = line(5, "turn_frame_lineage", _OLD, content_version=_CARD)
+    parts = (part("apis", *APIS, *known, rendered=rendered), part("ai", card), part("website"))
+    # A `version_records` row of an unknown version is a reference too.
+    count = 0 if options is not None else 1 + len(known)
+    if count:
+        with pytest.raises(PartRefused, match="unknown options"):
+            joined(*parts)
+    document, summary = joined(*parts, accept_options_unknown=count)
+    reference = next(ref for ref in document["references"] if ref["key"] == card.key)
+    assert reference["options_unknown"] is (options is None)
+    assert reference["options"] == (options or {})
+    pair = {"spec_id": _OLD, "content_version": _CARD, "references": count}
+    assert summary["options_unknown"]["pairs"] == ([pair] if count else [])
+    outcomes = pilot(Snapshot.model_validate(document))["references"]
+    if options is None:
+        assert outcomes[card.key] == {"status": "options_unknown"}
+        assert outcomes[f"{1:032x}"]["status"] == "publishable"
+
+
+def test_a_reference_whose_version_was_dropped_has_unknown_options():
+    dropped = line(5, "turn_specs", _OLD, version_dropped=True)
+    document, summary = joined(
+        part("apis", *APIS), part("ai", dropped), part("website"), accept_options_unknown=1
+    )
+    assert document["references"][-1]["options_unknown"] is True
+    assert summary["versions_dropped"] == 1
+
+
+def test_a_definition_on_a_line_serves_its_id_and_is_listed_as_outside_the_registry():
+    share = line(8, "share_ref", _OLD, definition=_DOCUMENT)
+    wrong = line(9, "share_ref", _UNKNOWN, definition=_DOCUMENT)
+    texts = (part("apis"), part("ai", *AI[:1]), part("website", share, wrong))
+    document, summary = joined(*texts)
+    by_key = {int(ref["key"], 16): ref for ref in document["references"]}
+    assert by_key[5]["definition"] == _DOCUMENT
+    assert summary["defined_outside_registry"] == {
+        "count": 1,
+        "definition_row": [],
+        "reference_line": [_OLD],
+    }
+    row = line(10, "definition_row", _OLD, definition=_DOCUMENT)
+    _, summary = joined(part("apis", row), *texts[1:])
+    assert summary["defined_outside_registry"]["definition_row"] == [_OLD]
+
+
+_WHOLE = part("website", *WEBSITE).splitlines()
+
+
+def _trailer(edit) -> list[str]:
+    end = json.loads(_WHOLE[2])
+    edit(end)
+    return [*_WHOLE[:2], json.dumps(end)]
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        pytest.param([_WHOLE[0], _WHOLE[2]], id="lost-line"),
+        pytest.param(_WHOLE[:-1], id="cut-short"),
+        pytest.param(
+            [_WHOLE[0], _WHOLE[1], _WHOLE[2].replace('"share_ref":1,', "")], id="missing-source"
+        ),
+        pytest.param(
+            [_WHOLE[0], json.dumps({**json.loads(_WHOLE[1]), "title": "Private"}), _WHOLE[2]],
+            id="unknown-member",
+        ),
+        pytest.param(
+            [_WHOLE[0], _WHOLE[1].replace(_UNKNOWN, "Private"), _WHOLE[2]], id="text-as-id"
+        ),
+        pytest.param([*_WHOLE, _WHOLE[1]], id="line-after-trailer"),
+        pytest.param(_trailer(lambda end: end.pop("text_ids")), id="no-text-search"),
+        pytest.param(
+            _trailer(lambda end: end["text_ids"].pop("public.share.data")), id="column-not-searched"
+        ),
+        pytest.param(_trailer(lambda end: end.pop("columns")), id="no-columns"),
+        pytest.param(
+            _trailer(
+                lambda end: (
+                    end["columns"].pop("public.share.data"),
+                    end["text_ids"].pop("public.share.data"),
+                )
+            ),
+            id="source-with-no-column",
+        ),
+        pytest.param(
+            _trailer(
+                lambda end: end["columns"].update(
+                    {"public.title": {"treatment": "type", "reason": "text"}}
+                )
+            ),
+            id="text-column-excused-by-type",
+        ),
+        pytest.param(
+            _trailer(
+                lambda end: end["columns"].update(
+                    {"public.token": {"treatment": "secret", "reason": "a digest"}}
+                )
+            ),
+            id="column-excused-as-a-secret",
+        ),
+        pytest.param(_trailer(lambda end: end.pop("schemas")), id="no-schemas"),
+        pytest.param(
+            _trailer(lambda end: end["schemas"].append("archive")), id="schema-with-no-column"
+        ),
+        pytest.param(
+            _trailer(
+                lambda end: end["columns"].update(
+                    {"archive.t.c": {"treatment": "type", "reason": "uuid"}}
+                )
+            ),
+            id="column-of-an-unlisted-schema",
+        ),
+        pytest.param(
+            part("website", *WEBSITE, cached={"datasets.memo.payload": ()}).splitlines(),
+            id="cached-ids-in-the-website-part",
+        ),
+        pytest.param(
+            part("ai", cached={"datasets.memo.payload": ()}).splitlines(),
+            id="cached-ids-in-the-ai-part",
+        ),
+        pytest.param(
+            part("website", *WEBSITE, v2=(_OLD,)).splitlines(), id="identity-v2-outside-apis"
+        ),
+    ],
+)
+def test_a_part_that_differs_from_its_format_or_counts_is_refused(lines):
+    with pytest.raises(PartRefused) as refused:
+        read_part(lines, name="website")
+    assert "Private" not in str(refused.value)
+
+
+def test_the_documented_example_is_a_part():
+    example = read_part(EXAMPLE.splitlines(), name="example")
+    assert example.header.store == "website"
+    assert len(example.references) == 3
+
+
+@pytest.mark.parametrize(
+    ("text", "ids"),
+    [
+        (f"source_{_OLD}", [_OLD]),
+        (f'{{"{_OLD}": 1}}', [_OLD]),
+        (f"scope_sector_{_OLD}_2024", [_OLD]),
+        (f"line\\n{_OLD}", [_OLD]),
+        (f"{_OLD}0", []),
+    ],
+)
+def test_the_text_pattern_finds_an_id_inside_a_longer_name(text, ids):
+    assert re.findall(ID_IN_TEXT, text) == ids

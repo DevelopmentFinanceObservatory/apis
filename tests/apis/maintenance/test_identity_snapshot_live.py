@@ -1,0 +1,466 @@
+"""The apis part of an identity snapshot, collected from migrated Postgres databases."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+from collections import Counter
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from types import MappingProxyType
+
+import pytest
+from dfo_spec_kit import identity
+
+from dfo_apis.datasets.frames.frame_name import frame_version_for
+from dfo_apis.maintenance import identity_snapshot
+from dfo_apis.maintenance.identity_parts import SOURCES, UNGRANTED, read_part
+from dfo_apis.maintenance.identity_snapshot import (
+    DATASETS_SOURCES,
+    PRESENTATION_SOURCES,
+    UNREAD,
+    CollectionRefused,
+    collect_part,
+)
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from tests.apis.presentation.components.test_component_write_crash_live import (
+    presentation,  # noqa: F401 (fixture)
+)
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    live_database,  # noqa: F401 (fixture)
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(
+        not SERVER_DSN or not os.environ.get("DFO_PRESENTATION_STORE_LIVE_DSN"),
+        reason="set both live store DSNs",
+    ),
+]
+
+_PRIVATE = "Private words"
+_DOCUMENT = {
+    "identity_version": "spec1",
+    "shape": {"kind": "statvar_schema", "measured_property": "amount"},
+    "slots": [],
+    "entities": {},
+    "requested_window": {"kind": "all"},
+}
+_OLD = identity.spec_id_from_value(_DOCUMENT)
+_ANSWERED = "spec_" + "3" * 32
+_V2 = "spec_" + "2" * 32
+_ONLY_IN_TEXT = "spec_" + "4" * 32
+_ONLY_CACHED, _IN_DEFINITION = "spec_" + "7" * 32, "spec_" + "8" * 32
+_OPS = "ops_" + "5" * 12
+_CV, _FRAME, _OCV = "cv_" + "a" * 32, "cv_" + "b" * 32, "ocv_" + "c" * 12
+_DERIVED, _UNRECORDED = "cv_" + "d" * 32, "cv_" + "e" * 32
+_DIGEST = "sha256:" + "f" * 64
+_GROUPBY = {"by": ["time_period"], "op": "sum"}
+_PAIR = {"spec_id": _OLD, "content_version": _CV}
+
+
+class _NoObjects:
+    def names(self, prefix: str) -> list[str]:
+        return []
+
+    def read(self, object_name: str) -> bytes:
+        raise AssertionError(object_name)
+
+
+@pytest.fixture
+def datasets() -> Iterator[LiveDatasetStore]:
+    role = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+    pool = ConnectionPool(connect=connect_live_as(role) if role else connect_live, size=2)
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+def _fill_datasets(store: LiveDatasetStore) -> None:
+    with store.transaction() as tx:
+        for spec_id, version in ((_OLD, "spec1"), (_V2, "2")):
+            tx.execute(
+                "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+                "identity_digest, trace_id) VALUES (%s, %s, %s, 'd', %s)",
+                (spec_id, version, b"{}", _PRIVATE),
+            )
+            for schema_version in (1, 2):
+                tx.execute(
+                    "INSERT INTO datasets.spec_definition (spec_id, schema_version, definition) "
+                    "VALUES (%s, %s, %s)",
+                    (spec_id, schema_version, {"identity": _DOCUMENT}),
+                )
+        for spec_id, version in ((_ANSWERED, "spec1"), ("spec_" + "6" * 32, 2)):
+            tx.execute(
+                "INSERT INTO datasets.memo (key_hash, kind, versions_hash, payload, datasets) "
+                "VALUES (%s, 'definition', '', %s, '{}')",
+                (
+                    spec_id,
+                    json.dumps(
+                        {
+                            "identity_version": version,
+                            "definition": _DOCUMENT,
+                            "note": _IN_DEFINITION,
+                        }
+                    ).encode(),
+                ),
+            )
+        tx.execute(
+            "INSERT INTO datasets.memo (key_hash, kind, versions_hash, payload, question_hash, "
+            "datasets, expires_at) VALUES ('k', 'answer', '', %s, 'q', %s, '2026-01-02Z'), "
+            "('l', 'answer', '', %s, 'q', '{}', '2026-01-01Z')",
+            (
+                b"\xff\x00" + _ONLY_CACHED.encode(),
+                [_ONLY_CACHED, _OLD],
+                _ONLY_CACHED.encode(),
+            ),
+        )
+        for subject, version, base, body in (
+            (_OLD, _CV, None, {"other": f"source_{_ONLY_IN_TEXT}"}),
+            (_OLD, _DERIVED, _CV, {}),
+            (_OLD, _UNRECORDED, _CV, {}),
+            (_V2, _CV, None, {}),
+            (_OPS, _OCV, None, {}),
+        ):
+            tx.execute(
+                "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+                "schema_version, immutable_body, trace_id, recorded_at, base_content_version) "
+                "VALUES (%s, 'spec', %s, 1, %s, %s, now(), %s)",
+                (subject, version, body, _PRIVATE, base),
+            )
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes, created_at) "
+            "VALUES (%s, 1, now())",
+            (_DIGEST,),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, "
+            "artifact_digest, rendering_key, rendering, media_type) "
+            "VALUES (%s, %s, %s, 'k', %s, 'text/csv')",
+            (_OLD, _DERIVED, _DIGEST, {"format": "csv", "groupby": _GROUPBY}),
+        )
+        tx.execute(
+            "INSERT INTO datasets.rendering_name (spec_id, frame_version, content_version, "
+            "rendering, created_at) VALUES (%s, %s, %s, %s, now())",
+            (_OLD, _FRAME, _CV, {"groupby": _GROUPBY}),
+        )
+        # The stored frame of a derived version records no option, and has the version's pair.
+        tx.execute(
+            "INSERT INTO datasets.rendering_name (spec_id, frame_version, content_version, "
+            "rendering, created_at) VALUES (%s, %s, %s, '{}', now())",
+            (_OLD, _DERIVED, _DERIVED),
+        )
+        tx.execute("INSERT INTO datasets.spec_alias VALUES (%s, %s)", (_OLD, _OLD))
+        tx.execute(
+            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
+            "replay_key, recipe, recorded_at) VALUES (%s, %s, 'n', 'r', %s, now())",
+            (
+                _OPS,
+                _OCV,
+                {
+                    "tree": {"frame": {"spec_id": _OPS, "content_version": _OCV}},
+                    "roots": [
+                        {
+                            "frame": {"spec_id": _OLD, "content_version": _FRAME},
+                            "dataset": _PAIR,
+                            "options": {"format": "parquet", "groupby": _GROUPBY},
+                        }
+                    ],
+                },
+            ),
+        )
+        for kind, subject in (("spec", _OLD), ("collection", "col_1"), ("spec", "spec_damaged")):
+            tx.execute(
+                "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes, "
+                "trace_id) VALUES (%s, %s, %s, %s)",
+                (kind, subject, _PRIVATE.encode(), _PRIVATE),
+            )
+
+
+def _fill_presentation(store: LiveDatasetStore) -> None:
+    rendering = {
+        "base_content_version": _CV,
+        "minting": {"groupby": _GROUPBY, "without_party_totals": False},
+        "mintings": [{"groupby": _GROUPBY, "without_party_totals": False}],
+        "ambiguous": False,
+        "collapsed": True,
+        "plain": False,
+    }
+    with store.transaction() as tx:
+        tx.execute("INSERT INTO presentation.component (component_id) VALUES ('c1')")
+        tx.execute(
+            "INSERT INTO presentation.component_revision (component_id, revision, stored_intent, "
+            "resolved_payload, catalog_version, schema_version, frame_rendering) "
+            "VALUES ('c1', 1, %s, %s, 'v', 1, %s)",
+            (
+                {"frame_ref": _PAIR, "title": _PRIVATE},
+                # A quoted member inside a string is text, and is no reference.
+                {"sources": [{"deep": _PAIR}], "note": json.dumps(_PAIR)},
+                rendering,
+            ),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, title, owner, payload, "
+            "write_token_sha256) VALUES ('abcd1234', 'conversation', 'live', %s, %s, %s, %s)",
+            (
+                _PRIVATE,
+                _PRIVATE,
+                {"messages": [{"text": _PRIVATE, "spec_id": _PRIVATE}, {"spec_id": _OPS}, None]},
+                _PRIVATE.encode(),
+            ),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES ('abcd1234', 1)"
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_slot VALUES ('abcd1234', 1, 1, 'c1', 1, %s, %s), "
+            "('abcd1234', 1, 2, NULL, NULL, NULL, NULL)",
+            (_OLD, _CV),
+        )
+        tx.execute(
+            "INSERT INTO presentation.served_frame (share_id, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version, rendering) "
+            "VALUES ('abcd1234', 1, 'c1', 1, %s, %s, %s)",
+            (_OLD, _CV, rendering),
+        )
+
+
+def _kind(options: dict | None) -> str:
+    return "unknown" if options is None else "groupby" if "groupby" in options else "plain"
+
+
+def test_the_part_lists_every_reference_and_no_private_text(
+    datasets,
+    presentation,  # noqa: F811
+    monkeypatch,
+):
+    _fill_datasets(datasets)
+    _fill_presentation(presentation)
+    monkeypatch.setattr(identity_snapshot, "FETCH_ROWS", 1)
+    monkeypatch.setattr(identity_snapshot, "SEARCH_ROWS", 1)
+    out = io.StringIO()
+
+    collect_part(
+        out,
+        release="rel-1",
+        datasets=datasets,
+        presentation=presentation,
+        objects=_NoObjects(),
+    )
+
+    text = out.getvalue()
+    for private in (_PRIVATE, "abcd1234", "col_1", "spec_damaged", "c1"):
+        assert f'"{private}' not in text
+    part = read_part(text.splitlines(), name="apis")
+    listed = Counter(
+        (line.source, line.spec_id, line.content_version, _kind(line.options))
+        for line in part.references
+    )
+    assert listed == {
+        ("spec_registry", _OLD, None, "unknown"): 1,
+        ("spec_definition", _OLD, None, "unknown"): 1,
+        ("definition_row", _ANSWERED, None, "unknown"): 1,
+        ("version_records", _OLD, _CV, "plain"): 1,
+        ("version_records", _OLD, _DERIVED, "groupby"): 1,
+        ("version_records", _OLD, _UNRECORDED, "unknown"): 1,
+        ("version_records", _V2, _CV, "plain"): 1,
+        ("version_records", _OPS, _OCV, "plain"): 1,
+        ("rendering_name", _OLD, _FRAME, "groupby"): 1,
+        ("rendering_name", _OLD, _DERIVED, "groupby"): 1,
+        ("spec_alias", _OLD, None, "unknown"): 2,
+        ("frame_recipe", _OLD, _CV, "groupby"): 1,
+        ("frame_recipe", _OLD, _FRAME, "unknown"): 1,
+        ("frame_recipe", _OPS, _OCV, "unknown"): 1,
+        ("identity_quarantine", _OLD, None, "unknown"): 1,
+        ("component_revision", _OLD, _CV, "groupby"): 1,
+        ("component_revision", _OLD, _CV, "unknown"): 1,
+        ("presentation_share.payload", _OPS, None, "unknown"): 1,
+        ("frame_spec_id", _OLD, _CV, "unknown"): 1,
+        ("frame_spec_id", _OLD, _CV, "groupby"): 1,
+    }
+    assert part.trailer.collections == {"identity_quarantine": 1}
+    named = next(line for line in part.references if line.content_version == _FRAME)
+    assert (named.source, named.dataset_version) == ("rendering_name", _CV)
+    assert part.trailer.other_ids == {"identity_quarantine": 1, "presentation_share.payload": 1}
+    assert part.trailer.counts["presentation_share.payload"] == 2
+    assert part.trailer.counts.keys() == set(SOURCES["apis"])
+    assert part.identity_v2 == {_V2, "spec_" + "6" * 32}
+    # The derived version's file has no `rendering_name` row for the name `ai` gives its frame.
+    assert frame_version_for(
+        content_version=_DERIVED,
+        columns=[],
+        groupby=_GROUPBY,
+        without_party_totals=False,
+        enrichment_stamp=None,
+        artifact_digest=_DIGEST,
+    ) in {pair.content_version for pair in part.rendered}
+    definition = next(line for line in part.references if line.source == "spec_definition")
+    assert definition.definition == _DOCUMENT
+    unextracted = {
+        column: ids.unextracted for column, ids in part.trailer.text_ids.items() if ids.unextracted
+    }
+    # A definition row's payload stops the assembler, and a cached answer's does not.
+    assert unextracted == {
+        "datasets.memo.payload": (_IN_DEFINITION,),
+        "datasets.version_record.immutable_body": (_ONLY_IN_TEXT,),
+    }
+    cached = part.trailer.cached_ids
+    assert {column: ids.unextracted for column, ids in cached.items()} == {
+        "datasets.memo.payload": (_ONLY_CACHED,),
+        "datasets.memo.datasets": (_ONLY_CACHED,),
+    }
+    assert cached["datasets.memo.payload"].occurrences == 2
+    assert cached["datasets.memo.payload"].latest_expiry == datetime(2026, 1, 2, tzinfo=UTC)
+
+
+def _alter(*statements: str) -> None:
+    conn = connect_live()
+    for statement in statements:
+        conn.run(statement)
+    conn.commit()
+    conn.close()
+
+
+def test_every_declared_column_exists_and_anything_undeclared_stops_the_run(
+    datasets,
+    presentation,  # noqa: F811
+):
+    stores = {"datasets": datasets, "presentation": presentation}
+
+    def collect():
+        out = io.StringIO()
+        collect_part(out, release="rel-1", objects=_NoObjects(), **stores)
+        return read_part(out.getvalue().splitlines(), name="apis").trailer
+
+    trailer = collect()
+    declared = set(UNREAD) | {
+        f"{schema}.{column}"
+        for schema, sources in (
+            ("datasets", DATASETS_SOURCES),
+            ("presentation", PRESENTATION_SOURCES),
+        )
+        for source in sources
+        for column in source.columns
+    }
+    assert declared <= trailer.columns.keys()
+    assert trailer.schemas == ("datasets", "presentation")
+    if os.environ.get("DATASET_STORE_RUNTIME_DB_USER"):
+        treated = trailer.columns["datasets.dataset_store_schema_migrations.version"].treatment
+        assert treated == "ungranted"
+        # With a grant, the column is searched as any other.
+        _alter("GRANT SELECT ON datasets.dataset_store_schema_migrations TO PUBLIC")
+        assert not {name for name in _ungranted(collect()) if name.startswith("datasets.")}
+    assert _ungranted(trailer) <= UNGRANTED
+
+    _alter("ALTER TABLE datasets.version_record ADD COLUMN snapcol_new jsonb")
+    with pytest.raises(CollectionRefused, match=r"\['datasets\.version_record\.snapcol_new'\]"):
+        collect()
+    _alter(
+        "ALTER TABLE datasets.version_record DROP COLUMN snapcol_new",
+        # A table whose every column has a type that holds no id is named too.
+        "CREATE TABLE public.snapcol_archive (n integer)",
+    )
+    with pytest.raises(CollectionRefused, match=r"\['public\.snapcol_archive'\]"):
+        collect()
+
+
+def _ungranted(trailer) -> set[str]:
+    return {name for name, column in trailer.columns.items() if column.treatment == "ungranted"}
+
+
+def test_a_column_the_role_cannot_read_stops_the_run_unless_it_is_known(
+    datasets,
+    presentation,  # noqa: F811
+):
+    role = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+    if not role:
+        pytest.skip("the owner of a table reads every column")
+    _alter(
+        "CREATE TABLE datasets.snapcol_closed (body text)",
+        f'REVOKE ALL ON datasets.snapcol_closed FROM PUBLIC, "{role}"',
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            identity_snapshot,
+            "UNREAD",
+            MappingProxyType({**UNREAD, "datasets.snapcol_closed.body": "a body"}),
+        )
+        with pytest.raises(CollectionRefused, match=r"no grant on: \['datasets\.snapcol_closed"):
+            collect_part(
+                io.StringIO(),
+                release="rel-1",
+                objects=_NoObjects(),
+                datasets=datasets,
+                presentation=presentation,
+            )
+
+
+def test_a_schema_the_role_cannot_use_stops_the_run_by_name(
+    datasets,
+    presentation,  # noqa: F811
+):
+    # The role keeps its grants on the tables.
+    with presentation.transaction() as tx:
+        row = tx.fetch_one("SELECT current_user::text AS role")
+        assert row is not None
+        tx.execute("RESET ROLE")
+        tx.execute(f'REVOKE USAGE ON SCHEMA presentation FROM PUBLIC, "{row["role"]}"')
+        tx.execute(f'SET ROLE "{row["role"]}"')
+    with pytest.raises(CollectionRefused, match=r"no grant on: \['presentation\."):
+        collect_part(
+            io.StringIO(),
+            release="rel-1",
+            objects=_NoObjects(),
+            datasets=datasets,
+            presentation=presentation,
+        )
+
+
+def test_a_row_policy_fails_the_read_and_hides_no_row(
+    datasets,
+    presentation,  # noqa: F811
+):
+    if not os.environ.get("DATASET_STORE_RUNTIME_DB_USER"):
+        pytest.skip("a row policy does not bind the owner of its table")
+    _alter("ALTER TABLE datasets.spec_alias ENABLE ROW LEVEL SECURITY")
+    with pytest.raises(Exception) as failed:
+        collect_part(
+            io.StringIO(),
+            release="rel-1",
+            objects=_NoObjects(),
+            datasets=datasets,
+            presentation=presentation,
+        )
+    assert identity_snapshot._sqlstate(failed.value) == "42501"
+
+
+def test_bytes_are_searched_in_an_array_and_in_a_domain(
+    datasets,
+    presentation,  # noqa: F811
+    monkeypatch,
+):
+    names = ("listed", "named", "named_list")
+    _alter(
+        "CREATE DOMAIN datasets.snapcol_bytes AS bytea",
+        "CREATE TABLE datasets.snapcol_packed (listed bytea[], named datasets.snapcol_bytes, "
+        "named_list datasets.snapcol_bytes[])",
+        "INSERT INTO datasets.snapcol_packed SELECT ARRAY[b], b, ARRAY[b]::datasets.snapcol_bytes[]"
+        f" FROM (SELECT '\\x00ff'::bytea || convert_to('{_ONLY_IN_TEXT}', 'UTF8') AS b) q",
+        "GRANT SELECT ON datasets.snapcol_packed TO PUBLIC",
+    )
+    extra = {f"datasets.snapcol_packed.{name}": "bytes" for name in names}
+    monkeypatch.setattr(identity_snapshot, "UNREAD", MappingProxyType({**UNREAD, **extra}))
+    out = io.StringIO()
+    trailer = collect_part(
+        out, release="rel-1", objects=_NoObjects(), datasets=datasets, presentation=presentation
+    )
+    assert {name: trailer.text_ids[name].unextracted for name in extra} == dict.fromkeys(
+        extra, (_ONLY_IN_TEXT,)
+    )

@@ -31,41 +31,57 @@ lands on the UTC day that spent the unit.
 Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
-`admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME]` runs by hand. It
-withdraws the v2 version and every version derived from it, recursively, one transaction per
-version, with `replaced_by` on the named version alone, marks stale each dataset whose latest
-version it withdrew, ends the versions' unkept `hold` rows, and, for a version `admin
-migrate-pins` kept from a frame v1 pinned, writes the v1 revocation of the old pair
-(`dfo_apis.datasets.serving.builds.takedown`). Each transaction first takes the lock every
-writer takes to register the object names it writes, so no name is registered for a version
-after its withdrawal commits. A run cut short leaves the versions it reached withdrawn. A
-rerun, or `recover`, withdraws the rest. It then writes a tombstone, a zero-byte object marked
-`dfo-withdrawn`, under every name registered for each version and every name a listing of its
-`{cv}/` prefix finds, in both buckets, over the object where there is one, so an upload still
-in flight fails when it finalises. The stored withdrawal is the decision: a rerun goes on
-when its `--replaced-by` equals the stored one, even when that replacement was withdrawn
-since, and is refused naming the stored one otherwise. It writes one
-`datasets_version_taken_down` line listing the versions it withdrew, those withdrawn before,
-the datasets it marked stale and the v1 pairs it revoked, with the count of tombstones
-written, the listings and writes that failed, the pinned objects a tombstone replaced, whose
-old generation stays in soft delete until the operator removes it, and the run's `state`:
-`purged` once every version it reached has a purge row, else `withdrawing`, naming those
-versions. A version is `purged` once a check after the tombstones finds every registered and
-listed name a tombstone in both buckets. It exits 1 when a listing or a write failed, which a
-second run retries, 3 while a version is `withdrawing`, 4 once all are `purged` while
-`DFO_TAKEDOWN_COMPONENTS` is off and live components or pages still draw on the versions it
-reached, or that count could not be read, and 0 once all are `purged` with nothing owed. A second
-run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
+`admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME] [--dry-run]
+[--accept-unnamed N] [--accept-computed N]` runs by hand. It withdraws the v2 version and every
+version derived from it, recursively, one transaction per version, with `replaced_by` on the
+named version alone, marks stale each dataset whose latest version it withdrew, ends the
+versions' unkept `hold` rows, and, for a version `admin migrate-pins` kept from a frame v1
+pinned, writes the v1 revocation of the old pair (`dfo_apis.datasets.serving.builds.takedown`).
+Each transaction first takes the lock every writer takes to register the object names it writes,
+so no name is registered for a version after its withdrawal commits. A run cut short leaves the
+versions it reached withdrawn. A rerun, or `recover`, withdraws the rest. It then writes a
+tombstone, a zero-byte object marked `dfo-withdrawn`, under every name registered for each
+version and every name a listing of its `{cv}/` prefix finds, in both buckets, over the object
+where there is one, so an upload still in flight fails when it finalises. The stored withdrawal
+is the decision: a rerun goes on when its `--replaced-by` equals the stored one, even when that
+replacement was withdrawn since, and is refused naming the stored one otherwise. It writes one
+`datasets_version_taken_down` line listing the versions it withdrew, those withdrawn before, the
+datasets it marked stale and the v1 pairs it revoked, with the count of tombstones written, the
+listings and writes that failed, the pinned objects a tombstone replaced, whose old generation
+stays in soft delete until the operator removes it, and the run's `state`: `purged` once every
+version it reached has a purge row, else `withdrawing`, naming those versions. A version is
+`purged` once a check after the tombstones finds every registered and listed name a tombstone in
+both buckets. It exits 1 when a listing or a write failed, which a second run retries, 3 while a
+version is `withdrawing`, 4 once all are `purged` while `DFO_TAKEDOWN_COMPONENTS` is off and
+live components or pages still draw on the versions it reached, or that count could not be read,
+or shares are left for a person to settle, and 0 once all are `purged` with nothing owed. A
+second run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
 landed under its versions' prefixes since the first. A run for a withdrawn `cv_` whose version
-row is gone tombstones the objects under its prefix and nothing else. It refuses before
-writing anything, with one `datasets_maintenance_failed` line and exit 1, a `cv_` with neither
-a version row nor a withdrawal, a rerun whose `--replaced-by` differs from the stored one,
-which the line names, and, on the run that writes the withdrawal, a `--replaced-by` with no
-version row, already withdrawn, or derived from the `cv_`. The identity that runs it needs
+row is gone tombstones the objects under its prefix and nothing else. It refuses before writing
+anything, with one `datasets_maintenance_failed` line and exit 1, a `cv_` with neither a version
+row nor a withdrawal, a rerun whose `--replaced-by` differs from the stored one, which the line
+names, and, on the run that writes the withdrawal, a `--replaced-by` with no version row,
+already withdrawn, or derived from the `cv_`. The identity that runs it needs
 `storage.objects.create` and `storage.objects.delete` on both buckets, since writing over an
-object needs the delete right. Components and pages drawn on the versions, and cached copies
-at the edge, are left as they are, as the line says. `--by` names who took it down,
+object needs the delete right. Components and pages drawn on the versions, and cached copies at
+the edge, are left as they are, as the line says. `--by` names who took it down,
 `datasets-maintenance` when not given.
+
+A share keeps some cards in its stored payload. From the moment a withdrawal commits, each read
+of a share leaves out what the payload shows of that version
+(`dfo_apis.presentation.shares.withdrawn_cards`), so the takedown writes nothing to a share. It
+counts the shares that show the versions it reached as `shares_affected`, and names them on
+`datasets_takedown_shares` lines, each with `shown_in`: `cards` lose stored cards, `whole` answer
+as withdrawn, `slots` show the version in a slot, and `text` show a notice in place of the
+assistant's words, since they lost or replaced a card those words may quote (`shares_text_withheld`). Two
+lists are served as before and left to a person: `unnamed` (`shares_unnamed`), with a card
+that names no version or an `ocv_` frame with no stored recipe, and `computed` (`shares_computed`), which show an `ocv_` frame an analysis
+computed from the version. An operator reads each, and runs `take-down-share` on it or revokes the
+`ocv_` frame. The run exits 4 until none is left, or `--accept-unnamed` and `--accept-computed`
+name the exact counts left as they are. When the shares cannot be read, the run exits 1 with
+`shares_unread` naming the error, and a second run reads them again. `--dry-run` writes nothing,
+makes the same checks and writes one `datasets_takedown_planned` line with the versions the run
+would withdraw, the same share counts and lines, and exits as the run would for those shares.
 
 `admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
 that `age-operations` marked at least `expiry.DELETE_AFTER_MARK` (24 hours) earlier and that is
@@ -96,7 +112,9 @@ dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded`
 `IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, a report naming
 another snapshot by SHA-256 (`snapshot_sha256`), two that name different releases, identity
 version 2 off, a snapshot whose cutover taxonomy or aliases differ from those the image
-serves (refusal `rehearsal_taxonomy_differs`), or any refused mapping. The load writes no `ops_` mapping. `admin prove-ops
+serves (refusal `rehearsal_taxonomy_differs`), or any refused mapping. It lists the old ids that
+get no mapping because every reference to them has a rendering option or unknown options on
+`datasets_id_map_no_bare_reference` lines, up to 1,000 a line. The load writes no `ops_` mapping. `admin prove-ops
 --map` writes it in the run that proved it. An `ops_` id counts as `already_present` when the
 map has that redirect, `conflicting` when it has another, and `unproven` when it has none.
 A mapping replaces any set-aside record of its old id. Every old id with a `held` reference is
@@ -105,6 +123,24 @@ the image serves (`IdentityRules.import_digest`). It replaces a record made unde
 taxonomy. An old id the map has is refused there as conflicting. Route 5's import form
 answers a `datasets.held_id` record's reason whatever its digest. This load alone writes or replaces
 `datasets.held_id` records.
+
+`admin collect-identity-references --ai-bucket BUCKET --out PATH` runs by hand, before the
+rehearsal `admin load-id-map` loads. It writes the apis part of the rehearsal's snapshot
+(`dfo_apis.maintenance.identity_snapshot`), whose format `dfo_apis.maintenance.identity_parts`
+defines, to a new local file or a new `gs://bucket/object`. The part lists each version 1 dataset
+id and each `ops_` id the Datasets and Presentation databases and the mint and anchor records of
+`ai`'s frame bucket `BUCKET` hold, under a random key, with no owner, title, token or text. It
+reads each database in one read-only repeatable-read transaction and writes to neither. It accounts
+for every column of both databases and searches each for ids, but for those of the two migration
+tables when its role has no grant on them, and those whose type cannot hold an id. It writes
+one `datasets_identity_references_collected` line with the count of each source, a `WARNING` when
+a column's text holds an id the part does not list. An id that only a cached answer holds is
+counted under `cached_unextracted`, with no `WARNING`. It exits 1, leaving nothing at `PATH`,
+when the rows read of a source differ from its count, a bucket object is no record, a
+table is outside the `datasets` and `presentation` schemas, a column is not declared in
+`dfo_apis.maintenance.identity_snapshot` or its role has no grant on it, or a read or the write fails.
+A failure during the reads prints no database message, which can quote a stored value. It reads the runtime database settings of both
+stores, and its identity needs object read and list on `BUCKET`.
 
 `admin prove-ops --bucket BUCKET --snapshot OBJECT --snapshot-sha256 HEX [--dry-run | --map]`
 runs by hand, reading and refusing the snapshot as `admin load-id-map` does, after `admin load-id-map` and the
@@ -1047,6 +1083,7 @@ from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_party_kind_coverage,
     backfill_reporters_combined,
 )
+from dfo_apis.maintenance.identity_snapshot import collect_identity_references_command
 from dfo_apis.maintenance.pin_migration import migrate_pins_command
 from dfo_apis.maintenance.prove_ops import prove_ops_command
 from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES
@@ -1085,6 +1122,13 @@ from dfo_apis.maintenance.upkeep import (
     takedown_command,
     withdraw_component_command,
 )
+
+
+def _count(value: str) -> int:
+    count = int(value)
+    if count < 0:
+        raise argparse.ArgumentTypeError(f"{value} is below 0")
+    return count
 
 
 def _version_id(value: str) -> str:
@@ -1189,6 +1233,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     takedown.add_argument("--reason", required=True)
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
     takedown.add_argument("--by", default="datasets-maintenance")
+    takedown.add_argument("--dry-run", action="store_true")
+    for shares in ("unnamed", "computed"):
+        takedown.add_argument(f"--accept-{shares}", type=_count, default=0, metavar="N")
     takedown.set_defaults(run=takedown_command)
     withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")
@@ -1207,6 +1254,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _pinned_inputs(load_id_map, "report", "snapshot")
     load_id_map.set_defaults(run=load_id_map_command)
+    collect = admin_tasks.add_parser(
+        "collect-identity-references",
+        help="write the version 1 references both databases and ai's frame bucket store, as the "
+        "apis part of an identity rehearsal's snapshot; writes to no database",
+    )
+    collect.add_argument("--ai-bucket", required=True, metavar="BUCKET")
+    collect.add_argument(
+        "--out", required=True, metavar="PATH_OR_GS_URI", help="a new file or gs:// object"
+    )
+    collect.set_defaults(run=collect_identity_references_command)
     prove_ops = admin_tasks.add_parser(
         "prove-ops",
         help="prove that the legacy ops_ recipes a rehearsal snapshot references compute "
