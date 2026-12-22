@@ -430,6 +430,29 @@ def test_account_pins_refuse_a_v2_image_older_than_account_labelling(store):
     ]
 
 
+@pytest.mark.parametrize("lifted", [False, True], ids=["standing", "lifted"])
+def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
+    """An image without 1027 would build and publish a blocked dataset."""
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES ('spec_x', %s, 'version_withdrawn', 'ops')",
+            ("cv_" + "3" * 32,),
+        )
+        if lifted:
+            tx.execute(
+                "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+                "lift_reason = 'corrected'"
+            )
+
+    refusals = verify_compatible(
+        connect=connect_live, other=_head_without(migrate.MIGRATIONS_DIR, *_from("1027"))
+    )
+
+    expected = [] if lifted else [("dataset_blocks_present", "1027_v2_dataset_block.sql", 1)]
+    assert [(r.code, r.subject, r.count) for r in refusals] == expected
+
+
 def _unreleased_version(store: LiveDatasetStore) -> None:
     with store.transaction() as tx:
         _v2_version(tx)

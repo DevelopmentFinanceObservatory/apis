@@ -32,7 +32,7 @@ Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
 `admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME] [--dry-run]
-[--accept-unnamed N] [--accept-computed N]` runs by hand. It withdraws the v2 version and every
+[--source-corrected] [--accept-unnamed N] [--accept-computed N]` runs by hand. It withdraws the v2 version and every
 version derived from it, recursively, one transaction per version, with `replaced_by` on the
 named version alone, marks stale each dataset whose latest version it withdrew, ends the
 versions' unkept `hold` rows, and, for a version `admin migrate-pins` kept from a frame v1
@@ -107,6 +107,33 @@ search ran to its end and found none, and null otherwise. `other_versions_unread
 search that failed or ran out of time, which leaves the exit code alone.
 `other_versions_cut` is true when more were found than were listed. No command reverses a
 takedown, as `undo` on the line says.
+
+A takedown also blocks the dataset of each version it withdraws
+(`dfo_apis.stores.database.dataset_blocks`), in the same transaction, since the source's next
+change gives the withdrawn figures another `cv_`. Until `admin lift-block` lifts it, no build or
+rebuild of the dataset, or of one derived from it, publishes, and a request for one
+answers the `410` of the version taken down. `--source-corrected` states that the source no longer
+has the figures: the datasets stay open, and only a build that began before the takedown is
+refused. `--replaced-by` alone does not say so. The line names `blocked_datasets`, `open_datasets`
+and `versions_without_dataset`, whose dataset no row names, and says in `block_limits` what a block
+does not cover. The dry run names the datasets it `would_block`. A rerun leaves every block as it
+is, a lifted one included. `/api` quotes the takedown's `--reason` to anyone who asks for a v1 id
+of the version, as the dry run says in `reason_is_public`.
+
+`admin migrate-pins` and `admin backfill-cited-frames` import no version of a blocked dataset.
+They leave the pin or the pair as `dataset_blocked`, naming the dataset and the version taken down,
+and go on. A rerun after the lift takes it.
+
+`admin lift-block spec_... --reason TEXT [--by NAME] [--apply]` runs by hand, once the source is
+corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
+it, and marks stale each of them whose latest version is withdrawn, so the next request builds.
+Without `--apply` it writes nothing. Its `datasets_block_lifted` line, or
+`datasets_block_lift_planned`, gives for each block the version it was set for, by whom and when,
+and `next_build`: `same_withdrawn_version` when the release the job reads gives every source the
+revision the withdrawn version read, so a build makes that version again and is refused,
+`source_changed` when a source has another revision, which does not prove that the figures are
+gone, and `not_known` otherwise. `still_refused_by` names a block on a dataset it is derived from.
+The withdrawals stay. A dataset with no block exits 1.
 
 `admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
 that `age-operations` marked at least `expiry.DELETE_AFTER_MARK` (24 hours) earlier and that is
@@ -1139,6 +1166,7 @@ from dfo_apis.maintenance.slot_holds import reconcile_slot_holds_command
 from dfo_apis.maintenance.upkeep import (
     age_operations,
     delete_expired_pinned_command,
+    lift_block_command,
     load_id_map_command,
     map_components_command,
     purge_memo,
@@ -1173,6 +1201,18 @@ def cited_accept_flag(value: str) -> AcceptEntry:
     if not dataset_id or not version_id or not reason.strip():
         raise argparse.ArgumentTypeError(f"{value!r} is not DATASET_ID@VERSION_ID=REASON")
     return dataset_id, version_id, reason.strip()
+
+
+def _dataset_id(value: str) -> str:
+    if re.fullmatch(r"spec_[0-9a-f]{32}", value) is None:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a spec_ id")
+    return value
+
+
+def _words(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError("it must not be blank")
+    return value
 
 
 def _component_id(value: str) -> str:
@@ -1259,13 +1299,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="withdraw a v2 version and every version derived from it, and tombstone their files",
     )
     takedown.add_argument("version", type=_version_id, metavar="cv_...")
-    takedown.add_argument("--reason", required=True)
+    takedown.add_argument(
+        "--reason",
+        required=True,
+        help="why; `/api` quotes it to anyone who asks for a v1 id of the version",
+    )
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
     takedown.add_argument("--by", default="datasets-maintenance")
     takedown.add_argument("--dry-run", action="store_true")
+    takedown.add_argument(
+        "--source-corrected",
+        action="store_true",
+        help="the source no longer has the withdrawn figures, so block no dataset",
+    )
     for shares in ("unnamed", "computed"):
         takedown.add_argument(f"--accept-{shares}", type=_count, default=0, metavar="N")
     takedown.set_defaults(run=takedown_command)
+    lift = admin_tasks.add_parser("lift-block", help="let a dataset a takedown blocked build again")
+    lift.add_argument("dataset", type=_dataset_id, metavar="spec_...")
+    lift.add_argument("--reason", required=True, type=_words, help="why; stored, not served")
+    lift.add_argument("--by", default="datasets-maintenance", type=_words)
+    lift.add_argument("--apply", action="store_true", help="lift it; without this, a dry run")
+    lift.set_defaults(run=lift_block_command)
     withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")
     withdraw.add_argument("--reason", required=True)

@@ -1,10 +1,12 @@
 # Take down a version and its derivatives
 
-Use this when the data must stop being served, including in citations. To remove a single drawing, use [component withdrawal](withdraw.md). A takedown survives a rebuild of the same version. No command reverses it: a withdrawal is kept for good, and deleting its rows brings back only part of what it hid. Other versions can hold the same values and stay served. The run [names them](#check-the-other-versions) and withdraws none of them.
+Use this when the data must stop being served, including in citations. To remove a single drawing, use [component withdrawal](withdraw.md). A takedown survives a rebuild of the same version. It also [blocks the dataset](#correct-the-source-and-lift-the-block) of each version it withdraws, so no later build publishes the same figures under another version id. No command reverses the withdrawal: it is kept for good, and deleting its rows brings back only part of what it hid. Other versions can hold the same values and stay served. The run [names them](#check-the-other-versions) and withdraws none of them.
 
 ## Check the target
 
-Record the incident, operator, environment, dataset, exact version and reason. Confirm the replacement version independently for a correction. Run the maintenance image as a dedicated operator with `roles/storage.objectAdmin` on both dataset buckets and access to both stores. Replacing an object with a tombstone requires create and delete permissions. Use a separate job with this service account, bind the purge secret there, and confirm the execution identity before starting. Leave the scheduled job’s permissions unchanged.
+Correct the graph first, then take down. While the graph holds the figures, a new question can reach them through another dataset, with another period or set of places, and a reader can make one after the takedown. The block covers the datasets of the versions withdrawn and those derived from them. The run [lists the other stored versions](#check-the-other-versions) that may hold the figures, and each one that does needs a takedown of its own. A dataset with no stored version is not covered, and neither is a build through `/api`.
+
+Record the incident, operator, environment, dataset, exact version and reason. The `--reason` text is public: `/api` quotes it to anyone who asks for a v1 id of a withdrawn version. Keep names, contracts and other internal details in the incident record. The dry run repeats this in `reason_is_public`. Confirm the replacement version independently for a correction. Run the maintenance image as a dedicated operator with `roles/storage.objectAdmin` on both dataset buckets and access to both stores. Replacing an object with a tombstone requires create and delete permissions. Use a separate job with this service account, bind the purge secret there, and confirm the execution identity before starting. Leave the scheduled job’s permissions unchanged.
 
 For component coverage, check `DFO_TAKEDOWN_COMPONENTS=true`, `DFO_EDGE_PURGE_DATASET_FILES=true` and the [website purge credentials](purge.md) before starting. Keep the token out of the command and logs.
 
@@ -56,13 +58,47 @@ For each version listed, compare its values with the withdrawn ones and choose:
 
 A live slot on the withdrawn version can move to another version after the run. Rerun the same command once live cards have refreshed, and check the list again.
 
+## Correct the source and lift the block
+
+While a dataset is blocked, a request that would build it, build a dataset derived from it, or rebuild one of its versions answers 410 `version_withdrawn`, before any graph read, and queues no job. The answer names the version taken down, with no link to a replacement. A build that began before the takedown ends with the same refusal. Versions published before and not withdrawn are served until they expire. The run's `datasets_version_taken_down` line reports the state in four fields:
+
+- `blocked_datasets` names the datasets that are blocked.
+- `open_datasets` names those that take new versions, because the takedown ran with `--source-corrected` or a block was lifted.
+- `versions_without_dataset` names versions with no record of their dataset, so nothing could be blocked for them.
+- `block_limits` states what a block does not cover.
+
+`admin migrate-pins` and `admin backfill-cited-frames` import no version of a blocked dataset. They report the pin or pair as `dataset_blocked`, name the dataset, and go on with the rest. `migrate-pins` exits 1 while one is left, and no flag accepts it. Rerun the command after the lift.
+
+The dry run lists the datasets it `would_block`. A repeat of the command leaves an existing block as it is, lifted or not.
+
+If the source is corrected before the takedown, add `--source-corrected`. The datasets then stay open, and only a build that began before the takedown is refused. `--replaced-by` sends readers to another version and does not state that the source is corrected, so the block is set with it too.
+
+Once the source is corrected, preview the lift and then apply it:
+
+```sh
+datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON"
+datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON" --apply
+```
+
+The first command writes nothing. Its `datasets_block_lift_planned` line lists each block with the version it was set for, who set it and when, and the blocks that takedowns of this dataset put on derived datasets, which are lifted with it. `next_build` compares the sources the withdrawn version read with the release the job reads:
+
+| `next_build` | A build now |
+| --- | --- |
+| `same_withdrawn_version` | makes the withdrawn version again and is refused, because every source has the same revision |
+| `source_changed` | reads another revision of a source. This does not prove that the figures are gone, so check the graph |
+| `not_known` | cannot be predicted: a source has no release revision, the version's row is gone, the dataset is derived, or no release could be read (`release_unread`) |
+
+`still_refused_by` names a block on a dataset this one is derived from, which needs its own lift. After `--apply` the next request builds the dataset. The withdrawn versions keep answering 410. The command exits 1 when the dataset has no block.
+
+A version withdrawn with no block on its dataset gets one when its takedown is run again.
+
 ## Run and verify
 
 ```sh
 datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON"
 ```
 
-For a correction add `--replaced-by "$REPLACEMENT"`. Retain the job execution id, arguments and `datasets_version_taken_down` record. Check descendants, revoked pairs, failed writes, affected components and pages, purge tags and the dataset tag count. Review any soft-deleted pinned objects under the incident's retention requirements.
+For a correction add `--replaced-by "$REPLACEMENT"`. Retain the job execution id, arguments and `datasets_version_taken_down` record, with the `blocked_datasets` it names. Check descendants, revoked pairs, failed writes, affected components and pages, purge tags and the dataset tag count. Review any soft-deleted pinned objects under the incident's retention requirements.
 
 Require exit 0 and `state=purged`. Confirm that the origin refuses reads of the original and derived versions, including downloads, with 410. Check the replacement link when present. A takedown withdraws the whole card, including a later clean revision, because earlier drawings remain addressable. A live share slot is the exception: one that showed the version before and shows a clean version now stays up, and its earlier revision gives no rows: the JSON read has no `payload` and the CSV read answers 410. To republish a clean drawing, verify its sources and create a new card. Expect 410 for public cards and for the owner of a private card. Other readers see 404 for private cards. Check the [withdrawal record](withdraw.md) for each affected ID. An expanded page must still open with the removed item represented by its id. Verify the [cached paths](purge.md) separately.
 

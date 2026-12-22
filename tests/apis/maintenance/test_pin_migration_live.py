@@ -1365,6 +1365,57 @@ def test_store_in_place_over_an_existing_row_of_the_cv(store, tmp_path: Path, ca
         assert (mapped, revoked) == (mapping, [(_OLD, old)])
 
 
+@pytest.mark.parametrize("row", ["none", "expired"])
+def test_a_pin_of_a_blocked_dataset_is_left_until_the_block_is_lifted(
+    store, tmp_path: Path, monkeypatch, row
+):
+    """A takedown of another version blocked the dataset the pin maps to. The migration would
+    write a new version of it, so it leaves the pin and names the dataset, before it stages an
+    object and again under the retention lock, and a run after the lift takes the pin."""
+    rig = _rig(store, tmp_path)
+    if row == "none":
+        dataset = _other_dataset(rig)
+        _, kept = _pin(store, rig, target=dataset)
+    else:
+        dataset = rig.dataset
+        _, kept = _pin(store, rig, target=dataset)
+        _sql(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+            kept,
+        )
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        dataset,
+        "cv_" + "8" * 32,
+    )
+    before = _state()
+
+    runs = [_migrate(store, rig, dry_run=True), _migrate(store, rig)]
+    with monkeypatch.context() as late:
+        # The block commits after the first check, and `store_in_place` reads it.
+        checks: list[str] = []
+        refuse = keeping.refuse_blocked
+
+        def second_only(tx, dataset_id):
+            checks.append(dataset_id)
+            if len(checks) > 1:
+                refuse(tx, dataset_id)
+
+        late.setattr(keeping, "refuse_blocked", second_only)
+        runs.append(_migrate(store, rig))
+
+    assert [_counts(run) for run in runs] == [{"dataset_blocked": 1}] * 3
+    assert [run.outcome().exit_code for run in runs] == [1] * 3
+    assert checks == [dataset] * 2
+    assert _state() == before
+    _sql(
+        "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+        "lift_reason = 'corrected'"
+    )
+    assert _counts(_migrate(store, rig)) == {"migrated": 1}
+
+
 def test_the_kept_series_fold_continuations_by_the_rule_the_stored_facts_use(
     store, tmp_path: Path, monkeypatch
 ):

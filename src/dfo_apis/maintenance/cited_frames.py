@@ -103,7 +103,9 @@ version with a live `hold` row under that lock has a keep copying its objects, s
 deleted or written, and the action is refused as `keep_in_flight` until a rerun finds the keep
 finished or ended. An unexpired imported version missing an object, a tombstone reading as
 missing, has its files placed again the same way and keeps its `expires_at`, which the names'
-registrations already bound. The action is `placed_again`.
+registrations already bound. The action is `placed_again`. While a takedown blocks the dataset
+(`dataset_blocks.refusing_block`) nothing is imported or placed again, and the action is refused as
+`dataset_blocked`. A rerun after `admin lift-block` takes the pair.
 
 A pair the run cannot keep ends in a failing class, so the gate fails the cutover on it.
 
@@ -243,6 +245,7 @@ class Action(StrEnum):
     FRAME1_ONLY = "frame1_only"
     ROWS_UNPROVEN = "rows_unproven"
     WITHDRAWN = "withdrawn"
+    DATASET_BLOCKED = "dataset_blocked"
     MAPPING_CONFLICT = "mapping_conflict"
     KEPT_EXPIRED = "kept_expired"
     KEEP_FAILED = "keep_failed"
@@ -643,8 +646,8 @@ def _import(
 
     Raises:
         PinSkipped: An outcome the pin migration's checks give for the v1 record or the rows.
-        _Refused: `objects_missing`, `withdrawn`, `mapping_conflict`, `kept_expired`,
-            `keep_in_flight` or `keep_failed`.
+        _Refused: `objects_missing`, `withdrawn`, `dataset_blocked`, `mapping_conflict`,
+            `kept_expired`, `keep_in_flight` or `keep_failed`.
     """
     spec_id, old_id = pair
     with store.transaction() as tx:
@@ -697,6 +700,12 @@ def _import(
     complete = (
         row is not None and serves and (row.kept_at is not None or not _missing(working, row))
     )
+    if not complete:
+        try:
+            with store.transaction() as tx:
+                keeping.refuse_blocked(tx, version.dataset_id)
+        except keeping.DatasetBlocked as exc:
+            raise _Refused(Action.DATASET_BLOCKED, str(exc)) from None
     if row is not None and serves and not complete:
         action, detail = Action.PLACED_AGAIN, f"{version_id} lost a working object"
     else:
@@ -723,6 +732,8 @@ def _import(
         # a staging tombstone come before it.
         _map_withdrawn(store, mapping)
         raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn") from None
+    except keeping.DatasetBlocked as exc:
+        raise _Refused(Action.DATASET_BLOCKED, str(exc)) from None
     except keeping.MappingConflict:
         raise _Refused(
             Action.MAPPING_CONFLICT, f"the pinned map has {spec_id}@{old_id} elsewhere"

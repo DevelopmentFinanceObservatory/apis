@@ -535,12 +535,13 @@ def test_a_replaced_cv_names_its_replacement_as_next(store, jobs, buckets):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _copy_version(_REPLACEMENT)
-    _take_down(store, buckets, replaced_by=_REPLACEMENT)
+    # The dataset stays open, so the build is refused for its own `cv_` and not by the block.
+    _take_down(store, buckets, replaced_by=_REPLACEMENT, source_corrected=True)
 
     outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
-        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
+        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC) + timedelta(minutes=1)),
         serving=None,
     )
 
@@ -655,7 +656,8 @@ def test_a_replacement_that_cannot_be_read_leaves_next_out(store, jobs, buckets)
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _copy_version(_REPLACEMENT)
-    _take_down(store, buckets, replaced_by=_REPLACEMENT)
+    # The dataset stays open, so the build is refused for its own `cv_` and not by the block.
+    _take_down(store, buckets, replaced_by=_REPLACEMENT, source_corrected=True)
     _sql(
         "UPDATE datasets.v2_version SET expires_at = now() - interval '1 second' WHERE id = %s",
         _REPLACEMENT,
@@ -664,7 +666,7 @@ def test_a_replacement_that_cannot_be_read_leaves_next_out(store, jobs, buckets)
     outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
-        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
+        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC) + timedelta(minutes=1)),
         serving=None,
     )
 

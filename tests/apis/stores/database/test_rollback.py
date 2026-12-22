@@ -335,10 +335,13 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
         "1019_held_id.sql",
         "1024_v2_version_unmarked_facts.sql",
         "1025_v2_version_rows_digest.sql",
+        "1027_v2_dataset_block.sql",
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):
-    assert _rollback_across(tmp_path, name) == []
+    # The state check of 1027 reads the table; no block stands.
+    setup = "CREATE TABLE datasets.dataset_block (lifted_at text);"
+    assert _rollback_across(tmp_path, name, setup) == []
 
 
 def test_identical_store_is_read_only(run_image):

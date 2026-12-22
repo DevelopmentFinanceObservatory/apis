@@ -67,6 +67,8 @@ not mint the old `cv_` or do not read as a canonical frame, a map row of the pai
 another target, an object under a kept file's name with other bytes, a version another keep is
 copying (`keep_in_flight`), and a keep that failed. A pin of a withdrawn kept `cv_` is counted and skipped as `withdrawn` with
 no `hold` row and no keep, and a run that is not a dry run writes the pair's map row and its v1 revocation, so v1 stops serving the pair. A
+pin whose kept `cv_` would be a new version of a dataset a takedown blocked is left as
+`dataset_blocked`, with nothing written, and a rerun after `admin lift-block` takes it. A
 holder that is gone beside a live one does not get a
 `hold` row and is counted in `holders_gone`. A pin whose migration raises anything else is
 logged with its traceback and counted as `error`, and the run goes on to the next pin; a
@@ -194,6 +196,7 @@ class Outcome(StrEnum):
     FRAME1_ONLY = "frame1_only"
     ROWS_UNPROVEN = "rows_unproven"
     WITHDRAWN = "withdrawn"
+    DATASET_BLOCKED = "dataset_blocked"
     MAPPING_CONFLICT = "mapping_conflict"
     KEEP_IN_FLIGHT = "keep_in_flight"
     KEEP_FAILED = "keep_failed"
@@ -792,7 +795,8 @@ def keep_planned(
         PinSkipped: the kept `cv_` is withdrawn, and the map row and the v1 revocation of the
             pair are written unless `dry_run` is set or the map already has the pair under
             another version, which writes nothing and leaves that version's mapping to govern
-            the pair. The pinned map has the pair elsewhere. Another keep is copying the
+            the pair. A block refuses a new version of the dataset (`dataset_blocked`), which
+            writes nothing. The pinned map has the pair elsewhere. Another keep is copying the
             version's working objects. An object under a kept file's name has other bytes. The
             keep failed.
     """
@@ -826,6 +830,12 @@ def keep_planned(
         and mapped is not None
     ):
         return Outcome.ALREADY_MIGRATED, 0
+    if row is None or (row.expires_at is not None and row.expires_at <= now):
+        try:
+            with store.transaction() as tx:
+                keeping.refuse_blocked(tx, version.dataset_id)
+        except keeping.DatasetBlocked as exc:
+            raise PinSkipped(Outcome.DATASET_BLOCKED, str(exc)) from None
     if dry_run:
         return Outcome.MIGRATED, 0
     stage_and_keep = partial(
@@ -853,6 +863,8 @@ def keep_planned(
             return Outcome.MIGRATED, stage_and_keep(lost=row.files)
     except keeping.VersionWithdrawn:
         raise PinSkipped(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn") from None
+    except keeping.DatasetBlocked as exc:
+        raise PinSkipped(Outcome.DATASET_BLOCKED, str(exc)) from None
     except keeping.MappingConflict:
         raise PinSkipped(
             Outcome.MAPPING_CONFLICT,

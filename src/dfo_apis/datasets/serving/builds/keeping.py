@@ -120,7 +120,8 @@ from dfo_apis.stores.artifacts.named import (
     SourceObjectMissing,
 )
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
+from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions, write_grants
+from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
@@ -179,6 +180,26 @@ class VersionWithdrawn(Exception):
         self.version_id = version_id
         self.replaced_by = replaced_by
         self.reason = reason
+
+
+class DatasetBlocked(Exception):
+    """A block refuses a new version of the dataset (`dataset_blocks.refusing_block`), so an
+    import of one writes nothing."""
+
+    def __init__(self, dataset_id: str, block: DatasetBlock) -> None:
+        super().__init__(
+            f"dataset {dataset_id} is blocked since the takedown of {block.version_id}"
+            + (f" of {block.dataset_id}" if block.dataset_id != dataset_id else "")
+        )
+        self.dataset_id = dataset_id
+        self.block = block
+
+
+def refuse_blocked(tx: Transaction, dataset_id: str) -> None:
+    """Raise `DatasetBlocked` when a block refuses a version of `dataset_id`."""
+    block = dataset_blocks.refusing_block(tx, dataset_id)
+    if block is not None:
+        raise DatasetBlocked(dataset_id, block)
 
 
 class DatasetUnregistered(LookupError):
@@ -364,6 +385,8 @@ def store_in_place(
     Raises:
         VersionWithdrawn: The `cv_` is withdrawn or replaced. The map row and the pair's v1
             revocation are written first.
+        DatasetBlocked: A block refuses a new version of the dataset, and the call would insert,
+            refresh or repair the row. Nothing is written.
         VersionExpired: The `cv_` has a row past its `expires_at` with a live `hold`, a name of
             `version.files` has no working-tier registration, or the objects under them are
             too old to give an `expires_at` after the database clock.
@@ -389,6 +412,12 @@ def store_in_place(
             pinned_map.revoke_pinned_pairs(tx, version_id, reason=withdrawal.reason)
         else:
             now = v2_versions.database_now(tx)
+            if (
+                row is None
+                or (row.expires_at is not None and row.expires_at <= now)
+                or (lost is not None and row.files == lost)
+            ):
+                refuse_blocked(tx, version.dataset_id)
             if row is None:
                 identity_version = v2_versions.registered_identity_version(tx, version.dataset_id)
                 if identity_version is None:
@@ -646,6 +675,7 @@ def _withdrawn(version_id: str, withdrawal: v2_versions.Withdrawal) -> VersionWi
 __all__ = [
     "IMPORTED_OBJECT_LIFETIME",
     "RECOVER_BATCH",
+    "DatasetBlocked",
     "DatasetUnregistered",
     "Holder",
     "KeepUnfinished",
@@ -662,6 +692,7 @@ __all__ = [
     "is_v2_version",
     "keep",
     "recover_keeps",
+    "refuse_blocked",
     "release",
     "store_in_place",
 ]

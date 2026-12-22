@@ -297,6 +297,12 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1025_v2_version_rows_digest.sql"): RollbackApproval(
         "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766"
     ),
+    # A new table the prior image never names, so it runs beside it and enforces no block: it
+    # publishes new versions of a blocked dataset, which `dataset_blocks_present` refuses. The
+    # versions taken down stay withdrawn.
+    (_BOOKKEEPING_TABLE, "1027_v2_dataset_block.sql"): RollbackApproval(
+        "956fba3b17c99459468a081e8faa1f55838771ca27e0fa72f8f93606ea8947ea"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"
@@ -465,6 +471,13 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "SELECT count(*) FROM datasets.artifact_reference "
             "WHERE reference_kind = 'pin' AND starts_with(principal, 'account:')",
             created_by="0007_artifact_references.sql",
+        ),
+        # The earlier image reads no block, so it would build and publish the withdrawn figures
+        # again under another version. A lifted block refuses nothing.
+        StateCheck(
+            "dataset_blocks_present",
+            "1027_v2_dataset_block.sql",
+            "SELECT count(*) FROM datasets.dataset_block WHERE lifted_at IS NULL",
         ),
     ),
     _PRESENTATION_TABLE: (

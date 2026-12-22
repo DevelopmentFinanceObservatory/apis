@@ -753,11 +753,12 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     from dfo_apis.maintenance import cli, upkeep
 
     given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_computed": 2}
-    command = upkeep._command_line("admin", "takedown", _INPUT, **given)
+    command = upkeep._command_line("admin", "takedown", _INPUT, "--source-corrected", **given)
     parsed = {}
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)
     assert cli.main(shlex.split(command)[1:]) == 0
-    assert parsed == {**given, "version": _INPUT, "dry_run": False, "accept_unnamed": 0}
+    flags = {"dry_run": False, "source_corrected": True, "accept_unnamed": 0}
+    assert parsed == {**given, **flags, "version": _INPUT}
 
 
 def _serve(presentation, version, minute):

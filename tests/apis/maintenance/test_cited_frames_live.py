@@ -1185,6 +1185,39 @@ def test_an_import_of_a_withdrawn_cv_maps_the_pair_and_revokes_its_v1_record(
     assert state is None or state.revocation is not None
 
 
+def test_no_frame_of_a_blocked_dataset_is_imported(store, tmp_path: Path):
+    """A takedown of another version blocked the dataset, so a pair whose rows would make a new
+    version of it is refused by name with nothing staged, and is imported after the lift."""
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    old, imported = _pin(store, rig, target=target, principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    export = _export((_OLD, old, _SERVED))
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        target,
+        "cv_" + "8" * 32,
+    )
+    staged = _files(rig.files.objects.root)
+
+    refused = [_backfill(store, rig, ai, export=export, dry_run=dry) for dry in (True, False)]
+
+    for run in refused:
+        (pair,) = run.pairs
+        assert pair.action.value == "dataset_blocked"
+        assert target in pair.action_detail
+        assert run.outcome.exit_code == 1
+    assert _files(rig.files.objects.root) == staged
+    assert _sql("SELECT count(*) FROM datasets.v2_version WHERE id = %s", imported) == [(0,)]
+    _sql(
+        "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+        "lift_reason = 'corrected'"
+    )
+    (pair,) = _backfill(store, rig, ai, export=export).pairs
+    assert pair.judged.gate_class.value == "kept"
+
+
 @pytest.mark.parametrize("case", ["requested", "served", "aged_out"])
 def test_a_pair_a_live_reference_names_is_imported_whatever_the_export_says(
     store, tmp_path: Path, case
