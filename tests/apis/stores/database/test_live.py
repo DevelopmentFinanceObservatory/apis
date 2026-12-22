@@ -1313,10 +1313,13 @@ def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(
     """`datasets-maintenance reference-gate` reads each referenced version as
     `read_servable_version` does, as the role `reference_gate_reader` and with its grants alone
     (`0054_reference_gate_reader.sql`): the version, its revocation, its links, each linked
-    file's move facts rows, and its v2 version row and withdrawal (1002_v2_versions.sql)."""
+    file's move facts rows, and its v2 version row and withdrawal (1002_v2_versions.sql). For an
+    analysis frame it also reads the withdrawals of what the frame was computed from
+    (1028_reference_gate_pinned_map.sql)."""
     suffix = uuid4().hex
     digest = f"sha256:test-live-gate-{suffix}"
     subject_id = f"spec_{suffix}"
+    computed = (f"ops_{suffix}", f"ocv_{suffix}")
     with live_store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, %s)",
@@ -1329,29 +1332,30 @@ def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(
             (digest, "pinned", "bucket", digest),
         )
     writer = LiveVersionRecordWriter(store=live_store)
-    writer.record_version(
-        VersionRecord(
-            subject_id=subject_id,
-            subject_kind="spec",
-            content_version="cv1",
-            schema_version=1,
-            facts=FrameLineage(input_content_versions=[]),
-            artifacts=(),
-        )
-    )
     facts = facts_row(
         artifact_digest=digest, key=FactsKey(stamp="stamp", judged="judged"), facts={"rows": 1}
     )
-    writer.record_artifact(
-        subject_id=subject_id,
-        content_version="cv1",
-        artifact=ArtifactRecord(
-            artifact_digest=digest,
-            rendering={"format": "parquet", "bundle": False, "layout": "frame"},
-            media_type="application/vnd.apache.parquet",
-            move_facts=facts,
-        ),
-    )
+    for (subject, version), inputs in (((subject_id, "cv1"), []), (computed, ["cv1"])):
+        writer.record_version(
+            VersionRecord(
+                subject_id=subject,
+                subject_kind="spec",
+                content_version=version,
+                schema_version=1,
+                facts=FrameLineage(input_content_versions=inputs),
+                artifacts=(),
+            )
+        )
+        writer.record_artifact(
+            subject_id=subject,
+            content_version=version,
+            artifact=ArtifactRecord(
+                artifact_digest=digest,
+                rendering={"format": "parquet", "bundle": False, "layout": "frame"},
+                media_type="application/vnd.apache.parquet",
+                move_facts=facts,
+            ),
+        )
     pool = ConnectionPool(connect=connect_live_as("reference_gate_reader"), size=1)
     try:
         gate = LiveDatasetStore(connections=pool)
@@ -1360,17 +1364,21 @@ def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(
             role = tx.fetch_one("SELECT current_user AS role", ())
             v2_row = v2_versions.get_version(tx, "cv1")
             withdrawal = v2_versions.get_withdrawal(tx, "cv1")
-        servable = read_servable_version(
-            LiveSnapshotReader(store=gate, facts_stamp=EVERY_FACTS_ROW),
-            subject_id=subject_id,
-            content_version="cv1",
-            now=datetime.now(UTC),
+        dataset, analysis = (
+            read_servable_version(
+                LiveSnapshotReader(store=gate, facts_stamp=EVERY_FACTS_ROW),
+                subject_id=subject,
+                content_version=version,
+                now=datetime.now(UTC),
+            )
+            for subject, version in ((subject_id, "cv1"), computed)
         )
     finally:
         pool.close_all()
 
     assert role is not None and role["role"] == "reference_gate_reader"
-    assert [location.move_facts for location in servable.servable] == [(facts,)]
+    for served in (dataset, analysis):
+        assert [location.move_facts for location in served.servable] == [(facts,)]
     # The gate also reads each pair's v2 version row and its withdrawal (1002_v2_versions.sql).
     assert (v2_row, withdrawal) == (None, None)
 
@@ -1598,7 +1606,7 @@ def _recipe_frame_stored(live_store) -> str:
             subject_kind="spec",
             content_version=_STORED_OCV,
             schema_version=1,
-            facts=FrameLineage(input_content_versions=[]),
+            facts=FrameLineage(input_content_versions=["cv_" + "0" * 32]),
             artifacts=(
                 ArtifactRecord(
                     artifact_digest=digest,

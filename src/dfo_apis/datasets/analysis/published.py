@@ -44,6 +44,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotRevoked,
     StoredArtifactLocation,
     StoredVersion,
+    VersionState,
 )
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
@@ -228,6 +229,22 @@ def published_recipe_record(*, spec_id: str, content_version: str, recipe: Recip
     )
 
 
+def _root_frames(body: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
+    """The dataset and version of each root of the recipe `body` that names both."""
+    roots = body.get("roots")
+    named = [
+        root["dataset"]
+        for root in (roots if isinstance(roots, list) else [])
+        if isinstance(root, Mapping) and isinstance(root.get("dataset"), Mapping)
+    ]
+    return tuple(
+        (spec_id, version)
+        for dataset in named
+        if isinstance(spec_id := dataset.get("spec_id"), str)
+        and isinstance(version := dataset.get("content_version"), str)
+    )
+
+
 def rows_over_ceiling(count: int, *, ceiling: int) -> OverCeilingError:
     """The `over_ceiling` refusal of a frame of `count` rows, more than `ceiling`."""
     detail = (
@@ -360,7 +377,10 @@ def record_published_frame(
     """Record the frame `stored` names and verify the stored version, with no reservation.
 
     In order: write the inventory rows `stored` owes (`VersionRecordWriter.write_inventory`),
-    derive the lineage, then check for an existing version. Revocation takes precedence. A
+    derive the lineage, then check for an existing version. Revocation of the version, or the
+    withdrawal at any depth of one it was computed from, takes precedence. The transaction that
+    records a version judges it, with the roots of `recipe`, so a first publish so refused leaves
+    no version behind. A
     matching frame and lineage link this call's canonical frame and frame file where the
     pair's have no servable location and return `created=False`, while divergence raises the
     matching conflict. Otherwise record the version, its links and its description in one
@@ -443,6 +463,7 @@ def record_published_frame(
         facts=requested,
         artifacts=(canonical, frame_file),
         frame_sha256=published_frame_sha256,
+        recipe_roots=() if recipe_record is None else _root_frames(recipe_record.body),
     )
 
     def _described() -> VersionRecord:
@@ -481,6 +502,13 @@ def record_published_frame(
             locations = snapshot_reader.read_artifact_locations(spec_id, content_version)
         return stored_frame_hash(locations) == published_frame_sha256
 
+    def _raise_if_revoked(state: VersionState | None) -> None:
+        """Refuse a version that is withdrawn, or was computed from one that is."""
+        if state is not None and state.revocation is not None:
+            raise SnapshotRevoked(
+                id=spec_id, content_version=content_version, reason=state.revocation.reason
+            )
+
     def _raise_if_diverges(existing: StoredVersion) -> None:
         """Compare stored lineage after the caller confirms the frame bytes match."""
         stored_lineage = _stored_input_content_versions(existing)
@@ -498,11 +526,7 @@ def record_published_frame(
     with phase("check"):
         existing_version = snapshot_reader.read_version(spec_id, content_version)
         if existing_version is not None:
-            revocation = snapshot_reader.read_revocation(spec_id, content_version)
-            if revocation is not None:
-                raise SnapshotRevoked(
-                    id=spec_id, content_version=content_version, reason=revocation.reason
-                )
+            _raise_if_revoked(snapshot_reader.read_version_state(spec_id, content_version))
             if not _recorded_frame_matches(existing_version):
                 raise PublishBytesDiverge(spec_id=spec_id, content_version=content_version)
             _raise_if_diverges(existing_version)
@@ -537,10 +561,7 @@ def record_published_frame(
         recorded = snapshot_reader.read_version_state(spec_id, content_version)
     if recorded is None:
         raise PublishRecordMissing(spec_id=spec_id, content_version=content_version)
-    if recorded.revocation is not None:
-        raise SnapshotRevoked(
-            id=spec_id, content_version=content_version, reason=recorded.revocation.reason
-        )
+    _raise_if_revoked(recorded)
     if not _recorded_frame_matches(recorded.version, recorded.locations):
         raise PublishBytesDiverge(spec_id=spec_id, content_version=content_version)
     _raise_if_diverges(recorded.version)

@@ -131,6 +131,8 @@ STATE_CODES = {
         "share_revocations_present": "withdrawn_versions_in_shares",
         "component_card_withdrawals_present": "withdrawn_versions_in_components",
         "component_card_revocations_present": "withdrawn_versions_in_components",
+        "computed_address_withdrawals_present": "withdrawn_inputs_at_computed_addresses",
+        "computed_address_revocations_present": "withdrawn_inputs_at_computed_addresses",
         "share_input_withdrawals_present": "withdrawn_components_and_inputs_in_shares",
         "share_input_revocations_present": "withdrawn_components_and_inputs_in_shares",
     },

@@ -4,8 +4,9 @@ Working-tier artefacts expire 30 days after `stored_at`. Pinned artefacts are pe
 links retain the rendering and media type recorded for each version.
 
 `read_servable_version` is the one check every stored-version read makes: the version exists,
-neither it nor its base version is revoked, and a named digest is linked to it. The snapshot,
-pin and download doors, the definition head path and Presentation's frame reads call it.
+neither it nor its base version is revoked, a derived frame was computed from no withdrawn
+version, and a named digest is linked to it. The snapshot, pin and download doors, the definition
+head path and Presentation's frame reads call it.
 
 A version stores its facts in columns of `datasets.version_record` (`VERSION_FACT_COLUMNS`): a
 dataset version its `ManifestFacts`, from which every read assembles the wire manifest, and a
@@ -23,12 +24,20 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast
 
+from dfo_apis.stores.database.ops_proofs import withdrawn_frame
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.wire.problem import Refusal
+
+# The protection `with_inputs_judged` gives: an `ocv_` frame computed at any
+# depth from a withdrawn version is refused at its own addresses, which are its manifest,
+# description, files, export, pin, and Presentation's frame route. The rollback check
+# (`stores/database/migrate.py`) refuses an image without this line once a version is taken down.
+# The line does not cover a card stored in a share (`withdrawn_components_and_inputs_in_shares`).
+HONOURS = "withdrawn_inputs_at_computed_addresses"
 
 # The 30-day working-tier retention clock ignores downloads.
 WORKING_TIER_RETENTION = timedelta(days=30)
@@ -52,9 +61,22 @@ class SnapshotNotFound(Refusal):
         super().__init__(f"{id!r} has no version at content_version {content_version!r}")
 
 
+class SnapshotInputsUnknown(SnapshotNotFound):
+    """A derived frame the store cannot name the inputs of, so no read can check them. It maps to
+    `snapshot_not_found`, 404, since the frame has no record that can be served."""
+
+    def __init__(self, *, id: str, content_version: str) -> None:
+        super().__init__(id=id, content_version=content_version)
+        self.args = (
+            f"{id!r} at content_version {content_version!r} has no record of the versions it was "
+            "computed from, so it is not served",
+        )
+
+
 class SnapshotRevoked(Refusal):
-    """A taken-down version, or a derived version whose base version was taken down. It maps
-    to `snapshot_revoked`, 410, on snapshot retrieval, pin and download.
+    """A taken-down version, a derived version whose base version was taken down, or a derived
+    frame computed at any depth from a version that was. It maps to `snapshot_revoked`, 410, on
+    snapshot retrieval, pin and download.
     """
 
     code = "snapshot_revoked"
@@ -417,7 +439,8 @@ class StoredArtifactLocation:
 @dataclass(frozen=True)
 class Revocation:
     reason: str | None
-    revoked_at: datetime
+    # `None` for a derived frame withdrawn by what it was computed from.
+    revoked_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -426,10 +449,13 @@ class VersionState:
     one transaction reads them."""
 
     version: StoredVersion
-    # The version's revocation, else its base version's. `None` when neither is revoked.
+    # The version's revocation, else its base version's, else, for a derived frame, the one its
+    # inputs' withdrawal gives it (`_INPUT_WITHDRAWN`). `None` when none stands.
     revocation: Revocation | None
     # Every linked location, unfiltered by expiry, in `read_artifact_locations` order.
     locations: list[StoredArtifactLocation]
+    # Whether the version is a derived frame whose inputs the store cannot name.
+    inputs_unknown: bool = False
 
 
 class SnapshotReader(Protocol):
@@ -463,7 +489,8 @@ class SnapshotReader(Protocol):
 
         A revocation of the version or its base version under `subject_id` or any id in
         `revoked_under` withdraws it, so a door that answers one version under several ids
-        honours a revocation recorded under any of them."""
+        honours a revocation recorded under any of them. The withdrawal of any version a derived
+        frame was computed from withdraws the frame (`ops_proofs.withdrawn_frame`)."""
         ...
 
     def read_versions_of(self, content_versions: Sequence[str]) -> list[StoredVersion]:
@@ -723,13 +750,23 @@ class LiveSnapshotReader:
     ) -> VersionState | None:
         stamp = self._facts_stamp
         with self._store.transaction() as tx:
-            return version_state_in(
+            state = version_state_in(
                 tx,
                 subject_id=subject_id,
                 content_version=content_version,
                 revoked_under=revoked_under,
                 facts_stamp=stamp,
             )
+            if state is None:
+                return None
+            return with_inputs_judged(
+                tx, state, subject_id=subject_id, content_version=content_version
+            )
+
+
+_INPUT_WITHDRAWN = Revocation(
+    reason="a version it was computed from was withdrawn", revoked_at=None
+)
 
 
 def stamped_reader(reader: SnapshotReader, facts_stamp: str) -> SnapshotReader:
@@ -740,6 +777,29 @@ def stamped_reader(reader: SnapshotReader, facts_stamp: str) -> SnapshotReader:
     return reader
 
 
+def with_inputs_judged(
+    tx: Transaction,
+    state: VersionState,
+    *,
+    subject_id: str,
+    content_version: str,
+    recipe_roots: Sequence[tuple[str, str]] = (),
+) -> VersionState:
+    """`state` (`version_state_in`), with a derived frame revoked too when a version it was
+    computed from, at any depth, is withdrawn (`ops_proofs.withdrawn_frame`). `recipe_roots` are
+    the frames a recipe not stored yet names, each a dataset and its version, judged with the
+    frame's own."""
+    if state.revocation is not None or not content_version.startswith("ocv_"):
+        return state
+    refusal = withdrawn_frame(tx, [(subject_id, content_version), *recipe_roots])
+    if refusal is None:
+        return state
+    _, reason = refusal
+    if reason == "revoked":
+        return replace(state, revocation=_INPUT_WITHDRAWN)
+    return replace(state, inputs_unknown=True)
+
+
 def version_state_in(
     tx: Transaction,
     *,
@@ -748,7 +808,8 @@ def version_state_in(
     revoked_under: Sequence[str] = (),
     facts_stamp: FactsRows,
 ) -> VersionState | None:
-    """`SnapshotReader.read_version_state`, read inside the caller's transaction `tx`. The
+    """The version's own state, read inside the caller's transaction `tx`, without what a derived
+    frame was computed from (`with_inputs_judged`). The
     version's revocation wins over its base version's, and a revocation under
     `subject_id` over one under another id. The locations include the move facts rows of
     `facts_stamp` (`LiveSnapshotReader`), every row for `EVERY_FACTS_ROW`, none for
@@ -928,7 +989,9 @@ def read_servable_version(
     transaction.
 
     Raises `SnapshotNotFound` for an unknown version, `SnapshotRevoked` when the version or its
-    base version is revoked under `subject_id` or any id in `revoked_under`, and, when
+    base version is revoked under `subject_id` or any id in `revoked_under`, or a version a
+    derived frame was computed from is withdrawn, `SnapshotInputsUnknown` for a derived frame
+    whose inputs the store cannot name, and, when
     `artifact_digest` is given, `ArtifactNotFound` when no location of that digest is linked to
     the version. Servability is judged at `now`.
     """
@@ -939,6 +1002,8 @@ def read_servable_version(
         raise SnapshotRevoked(
             id=subject_id, content_version=content_version, reason=state.revocation.reason
         )
+    if state.inputs_unknown:
+        raise SnapshotInputsUnknown(id=subject_id, content_version=content_version)
     if artifact_digest is not None and not any(
         location.artifact_digest == artifact_digest for location in state.locations
     ):

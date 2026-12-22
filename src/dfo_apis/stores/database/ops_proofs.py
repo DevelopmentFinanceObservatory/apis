@@ -17,9 +17,9 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence, Set
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Literal, cast
 
-from dfo_apis.stores.database.pinned_map import VersionReference
+from dfo_apis.stores.database.pinned_map import VersionReference, withdrawn_references
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import delete_held_id, lock_old_id
 
@@ -120,7 +120,9 @@ def recipe_roots_of(
     roots of its recipe and the inputs its version record lists (`input_content_versions`), which
     a frame stored without a recipe has too. The record names an input by its version alone, so an
     input gives a pair for each dataset recorded at that version, or one with an empty dataset for
-    none. `frames_without_inputs` says which frames neither covers. One statement reads them all."""
+    none. A sum or cut of a version, in either, gives that version in its own place: a render makes
+    it again, so revoking it alone withdraws no analysis (conformance C121a).
+    `frames_without_inputs` says which frames neither covers. One statement reads them all."""
     roots: dict[tuple[str, str], set[tuple[str, str]]] = {frame: set() for frame in frames}
     if not frames:
         return roots
@@ -134,11 +136,16 @@ def recipe_roots_of(
             SELECT frame_dataset, frame_version, read.dataset, read.version
             FROM root CROSS JOIN LATERAL (
                 SELECT named -> 'dataset' ->> 'spec_id',
-                    named -> 'dataset' ->> 'content_version'
-                FROM datasets.frame_recipe r, jsonb_path_query(r.recipe, '$.roots[*]') AS named
+                    coalesce(held.base_content_version, named -> 'dataset' ->> 'content_version')
+                FROM datasets.frame_recipe r
+                CROSS JOIN LATERAL jsonb_path_query(r.recipe, '$.roots[*]') AS named
+                LEFT JOIN datasets.version_record held
+                    ON held.subject_id = named -> 'dataset' ->> 'spec_id'
+                    AND held.content_version = named -> 'dataset' ->> 'content_version'
                 WHERE r.subject_id = root.dataset AND r.content_version = root.version
                 UNION ALL
-                SELECT coalesce(held.subject_id, ''), input.version
+                SELECT coalesce(held.subject_id, ''),
+                    coalesce(held.base_content_version, input.version)
                 FROM datasets.version_record v
                 CROSS JOIN LATERAL
                     jsonb_array_elements_text(v.input_content_versions) AS input(version)
@@ -185,6 +192,28 @@ def frames_without_inputs(tx: Transaction, frames: Set[tuple[str, str]]) -> set[
         (list(datasets), list(versions)),
     )
     return {(cast(str, row["dataset"]), cast(str, row["version"])) for row in rows}
+
+
+def withdrawn_frame(
+    tx: Transaction, frames: Sequence[tuple[str, str]]
+) -> tuple[tuple[str, str], Literal["revoked", "unknown"]] | None:
+    """The first of `frames`, each a dataset or `ops_` id with its version, that may not be shown,
+    and why: `revoked` when it is withdrawn, or is an analysis computed at any depth from a
+    version that is, `unknown` when the store cannot name what an analysis was computed from. A
+    withdrawn frame comes before one of unknown inputs. The withdrawals of every frame are read
+    together, and so are the inputs of every analysis. A card, a slot and a stored analysis
+    frame's own addresses are all judged here."""
+    inputs = recipe_roots_of(tx, {frame for frame in frames if frame[1].startswith("ocv_")})
+    drawn = {frame: {frame} | inputs.get(frame, set()) for frame in frames}
+    references: dict[tuple[str, str], set[VersionReference]] = {
+        frame: {*pairs, *(version for _, version in pairs)} for frame, pairs in drawn.items()
+    }
+    if withdrawn := withdrawn_references(tx, set().union(*references.values())):
+        return next(frame for frame, named in references.items() if named & withdrawn), "revoked"
+    analyses = {pair for pairs in drawn.values() for pair in pairs if pair[1].startswith("ocv_")}
+    if unnamed := frames_without_inputs(tx, analyses):
+        return next(frame for frame, pairs in drawn.items() if pairs & unnamed), "unknown"
+    return None
 
 
 def insert_proven_mapping(
@@ -247,4 +276,5 @@ __all__ = [
     "recipe_roots_of",
     "recipes_of",
     "trace_frames",
+    "withdrawn_frame",
 ]

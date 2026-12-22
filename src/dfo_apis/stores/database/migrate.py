@@ -303,6 +303,10 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1025_v2_version_rows_digest.sql"): RollbackApproval(
         "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766"
     ),
+    # One more read grant to the reference gate's role. The prior image reads and writes as before.
+    (_BOOKKEEPING_TABLE, "1028_reference_gate_pinned_map.sql"): RollbackApproval(
+        "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"
@@ -364,6 +368,11 @@ _ROLLBACK_SAFE = {
     # one: `operator_withdrawals_present` refuses that image.
     (_PRESENTATION_TABLE, "1008_operator_withdrawal.sql"): RollbackApproval(
         "3e4281db1a039f55a16d60c8c0106c06718fa64ac1b9f89d56e68545fa78cdf6"
+    ),
+    # One new function that only the mapper calls, and two indexes. The earlier image draws a mapped card from its
+    # saved v1 card, whether or not its state has an intent.
+    (_PRESENTATION_TABLE, "1009_component_intent_fill.sql"): RollbackApproval(
+        "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d"
     ),
 }
 
@@ -531,6 +540,22 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
         StateCheck(
             "component_card_revocations_present",
             "withdrawn_versions_in_components",
+            "SELECT count(*) FROM datasets.version_revocation",
+            created_by="0006_version_revocation.sql",
+        ),
+        # An analysis computed from a version has an address of its own. An image can refuse the
+        # version and still serve the analysis. A count of the analyses a takedown reaches would
+        # repeat here the rule of `ops_proofs.withdrawn_frame`, and let through an analysis the
+        # two disagree on, so any takedown counts.
+        StateCheck(
+            "computed_address_withdrawals_present",
+            "withdrawn_inputs_at_computed_addresses",
+            "SELECT count(*) FROM datasets.withdrawal",
+            created_by="1002_v2_versions.sql",
+        ),
+        StateCheck(
+            "computed_address_revocations_present",
+            "withdrawn_inputs_at_computed_addresses",
             "SELECT count(*) FROM datasets.version_revocation",
             created_by="0006_version_revocation.sql",
         ),

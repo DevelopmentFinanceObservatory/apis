@@ -5,7 +5,7 @@ A card revision keeps the numbers, the title and the text it was drawn with, so 
 version leaves them in the row. `LivePresentationStore` asks here after it loads a revision, and
 the legacy drawing of a mapped component (`v2/component_compatibility.py`) asks in the transaction
 it already has. A share read asks for every frame its payload names at once
-(`withdrawn_among`). A frame counts as withdrawn when its version is, when a v1 pair it names is
+(`withdrawn_among`). `ops_proofs.withdrawn_frame` judges a card's frame. A frame counts as withdrawn when its version is, when a v1 pair it names is
 revoked or mapped to a withdrawn version (`pinned_map.withdrawn_references`), and, for an
 analysis frame, when any version it was computed from at any depth is (`recipe_roots_of`). An
 analysis frame whose inputs the store cannot name is refused too, since none of them can be
@@ -15,13 +15,13 @@ checked (`frames_without_inputs`).
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence, Set
-from typing import Literal, cast
+from collections.abc import Set
+from typing import cast
 
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.store.revisions import FrameCheck
 from dfo_apis.stores.database.definition_rows import bound_statement
-from dfo_apis.stores.database.ops_proofs import frames_without_inputs, recipe_roots_of
+from dfo_apis.stores.database.ops_proofs import recipe_roots_of, withdrawn_frame
 from dfo_apis.stores.database.pinned_map import VersionReference, withdrawn_references
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
@@ -55,36 +55,15 @@ def withdrawn_among(tx: Transaction, references: Set[VersionReference]) -> set[V
 def draws_withdrawn(tx: Transaction, frame: FrameRef) -> bool:
     """Whether `frame` is withdrawn, or is an analysis whose inputs cannot be named, read in a
     datasets transaction."""
-    return _refusal_of(tx, [frame]) is not None
+    return withdrawn_frame(tx, [(frame.spec_id, frame.content_version)]) is not None
 
 
 def withheld_frames(tx: Transaction, frames: Set[FrameRef]) -> set[FrameRef]:
     """The `frames` for which `draws_withdrawn` is true. When none is, they are read together."""
-    if not frames or _refusal_of(tx, list(frames)) is None:
+    named = [(frame.spec_id, frame.content_version) for frame in frames]
+    if not named or withdrawn_frame(tx, named) is None:
         return set()
     return {frame for frame in frames if draws_withdrawn(tx, frame)}
-
-
-def _refusal_of(
-    tx: Transaction, frames: Sequence[FrameRef]
-) -> tuple[FrameRef, Literal["revoked", "unknown"]] | None:
-    """The first of `frames` that may not be shown, and why, as a `FrameUnavailable` reason:
-    `revoked` when it is withdrawn, `unknown` when the store cannot name what an analysis was
-    computed from. A withdrawn frame comes before one of unknown inputs. The withdrawals of every
-    frame are read together, and so are the inputs of every analysis."""
-    named = {frame: (frame.spec_id, frame.content_version) for frame in frames}
-    inputs = recipe_roots_of(tx, {pair for pair in named.values() if pair[1].startswith("ocv_")})
-    drawn = {frame: {pair} | inputs.get(pair, set()) for frame, pair in named.items()}
-    references = {
-        frame: {*pairs, *(version for _, version in pairs)} for frame, pairs in drawn.items()
-    }
-    asked: set[VersionReference] = set().union(*references.values())
-    if withdrawn := withdrawn_references(tx, asked):
-        return next(frame for frame, named in references.items() if named & withdrawn), "revoked"
-    analyses = {pair for pairs in drawn.values() for pair in pairs if pair[1].startswith("ocv_")}
-    if unnamed := frames_without_inputs(tx, analyses):
-        return next(frame for frame, pairs in drawn.items() if pairs & unnamed), "unknown"
-    return None
 
 
 def refusing_withdrawn(datasets: DatasetStore) -> FrameCheck:
@@ -106,13 +85,15 @@ def refusing_withdrawn(datasets: DatasetStore) -> FrameCheck:
             deadline = time.monotonic() + _WITHDRAWALS_WAIT_SECONDS
             with datasets.transaction(deadline=deadline) as tx:
                 bound_statement(tx, deadline)
-                refusal = _refusal_of(tx, frames)
+                refusal = withdrawn_frame(
+                    tx, [(frame.spec_id, frame.content_version) for frame in frames]
+                )
         except Exception as exc:
             sqlstate = extract_sqlstate(exc)
         else:
             if refusal is None:
                 return
-            frame, reason = refusal
+            (spec_id, content_version), reason = refusal
             standing = (
                 "was withdrawn"
                 if reason == "revoked"
@@ -121,7 +102,7 @@ def refusing_withdrawn(datasets: DatasetStore) -> FrameCheck:
             raise FrameUnavailable(
                 reason=reason,
                 detail=(
-                    f"the data of {frame.spec_id!r} at {frame.content_version!r}, which "
+                    f"the data of {spec_id!r} at {content_version!r}, which "
                     f"this card shows, {standing}"
                 ),
             )

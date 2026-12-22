@@ -125,7 +125,7 @@ The execution's exit status decides: 0 approves, 3 refuses, and any other status
 | Code | Class | What it means | Next action |
 | :--- | :---- | :------------ | :---------- |
 | `v2_jobs_present`, `v2_versions_present`, `v2_definitions_present`, `account_pin_principals` (Datasets); `answer_shares_present`, `v2_components_present`, `component_writes_present`, `component_subjects_present`, `component_withdrawals_present` (Presentation) | refused | The store holds v2 state that the other image, which lacks the migration the line's `subject` names, misreads or rewrites. | Never override. Keep the serving image with the v2 settings off, or pick a target that carries the `subject` migration. |
-| `share_withdrawals_present`, `share_revocations_present`, `component_card_withdrawals_present`, `component_card_revocations_present`, `share_input_withdrawals_present`, `share_input_revocations_present` (Datasets); `slot_withdrawals_present`, `operator_withdrawals_present` (Presentation) | refused | A version was taken down (`datasets.withdrawal`, `datasets.version_revocation`), an operator or owner withdrew a component a v1 card or slot maps to, or an operator withdrew any component (`presentation.component_withdrawal`), and the other image does not state the line's `subject`, which the line's `reason` says. The `subject` is `withdrawn_versions_in_components` for the two `component_card` codes, `withdrawn_components_and_inputs_in_shares` for the two `share_input` codes and `operator_withdrawals_present`, and `withdrawn_versions_in_shares` for the others. The check knows no more than that about the image. It does not read which shares or cards show the data. | Keep the serving image and pause component writes, or pick a target that states the protection. Override only as [Roll back](#roll-back) describes. |
+| `share_withdrawals_present`, `share_revocations_present`, `component_card_withdrawals_present`, `component_card_revocations_present`, `share_input_withdrawals_present`, `share_input_revocations_present`, `computed_address_withdrawals_present`, `computed_address_revocations_present` (Datasets); `slot_withdrawals_present`, `operator_withdrawals_present` (Presentation) | refused | A version was taken down (`datasets.withdrawal`, `datasets.version_revocation`), an operator or owner withdrew a component a v1 card or slot maps to, or an operator withdrew any component (`presentation.component_withdrawal`), and the other image does not state the line's `subject`, which the line's `reason` says. The `subject` is `withdrawn_versions_in_components` for the two `component_card` codes, `withdrawn_components_and_inputs_in_shares` for the two `share_input` codes and `operator_withdrawals_present`, `withdrawn_inputs_at_computed_addresses` for the two `computed_address` codes, and `withdrawn_versions_in_shares` for the others. The check knows no more than that about the image. It does not read which shares, cards or analyses show the data. | Keep the serving image and pause component writes, or pick a target that states the protection. Override only as [Roll back](#roll-back) describes. |
 | none (`does not state the protection`) | refused | A deploy's target lacks a protection the code already deployed states. | Deploy a commit that has the protection. Override only to remove it on purpose, once no row needs it. |
 | `migration_unrecorded` | refused | The other image holds a migration the store never recorded and the newer image lacks, so the two commits come from different histories. | Never override. Pick a target on the serving image's history. |
 | `migration_digest_differs` | refused | The other image's file differs from the one the store or the newer image holds under the same name, or the store's row predates digests. | Pick another target. Override only once `git diff <target> <serving> -- <the file>` shows the two files apply the same statements. |
@@ -154,9 +154,9 @@ gh workflow run deploy-v2.yml --repo DevelopmentFinanceObservatory/apis --ref v2
   -f rollback=true -f target_sha=<commit>
 ```
 
-Once a version has been taken down, or an operator or owner has withdrawn a component that a v1 card or slot maps to, the compatibility check refuses a target that does not state it hides withdrawn cards. For shares the code is `share_withdrawals_present`, `share_revocations_present` or `slot_withdrawals_present`, and for the v1 card routes `component_card_withdrawals_present` or `component_card_revocations_present`. `slot_withdrawals_present` protects the v1 card routes too: it counts the withdrawal of a component that a v1 card maps to, and every image that states `withdrawn_versions_in_shares` refuses that card on its own routes. `operator_withdrawals_present`, `share_input_withdrawals_present` and `share_input_revocations_present` cover what an image can still show with both of those protections: a stored card whose component an operator withdrew, a card on an analysis computed from a withdrawn version, and the title of a withdrawn card at its `/v2` addresses. Stay on the serving image and pause component writes there (`DFO_V2_COMPONENT_WRITES` set to `false`).
+Once a version has been taken down, or an operator or owner has withdrawn a component that a v1 card or slot maps to, the compatibility check refuses a target that does not state it hides withdrawn cards. For shares the code is `share_withdrawals_present`, `share_revocations_present` or `slot_withdrawals_present`, and for the v1 card routes `component_card_withdrawals_present` or `component_card_revocations_present`. `slot_withdrawals_present` protects the v1 card routes too: it counts the withdrawal of a component that a v1 card maps to, and every image that states `withdrawn_versions_in_shares` refuses that card on its own routes. `operator_withdrawals_present`, `share_input_withdrawals_present` and `share_input_revocations_present` cover what an image can still show with both of those protections: a stored card whose component an operator withdrew, a card on an analysis computed from a withdrawn version, and the title of a withdrawn card at its `/v2` addresses. `computed_address_withdrawals_present` and `computed_address_revocations_present` cover the analyses themselves, which an image with the other three protections can serve at their own addresses. Stay on the serving image and pause component writes there (`DFO_V2_COMPONENT_WRITES` set to `false`).
 
-Never override `operator_withdrawals_present` or the two `share_input` codes. A target that gives one can make the stored numbers or the title of a withdrawn card public again. Never override the two `component_card` codes either. The check of the v1 card routes and its `HONOURS` line came in one commit, so a target that does not state `withdrawn_versions_in_components` does not have the check and would serve the withdrawn numbers again. A takedown always gives one of these codes for such a target, so after a takedown no target from before that check can be overridden.
+Never override `operator_withdrawals_present` or the two `share_input` codes. A target that gives one can make the stored numbers or the title of a withdrawn card public again. Never override the two `component_card` codes either. The check of the v1 card routes and its `HONOURS` line came in one commit, so a target that does not state `withdrawn_versions_in_components` does not have the check and would serve the withdrawn numbers again. Never override the two `computed_address` codes. A target that does not state `withdrawn_inputs_at_computed_addresses` was built before the check of those addresses and would serve the analyses again. A takedown always gives these codes for a target from before each check, so after a takedown no such target can be overridden.
 
 The refusal for shares says one thing: the target does not state the protection. Override it in one case, a target that has the protection and predates its `HONOURS` line. This command prints `protected` for such a target:
 
@@ -969,7 +969,8 @@ The gate, the backfill and the other jobs name a holder by its kind and the star
 
 ```sql
 -- "share digest DIGEST slot N", in the presentation database: each share the digest fits, with
--- the card and the frame of its slot N and the frame its last check serves.
+-- the card and the frame of its slot N and the frame its last check serves. For a line of
+-- `admin map-components` whose `mode` is `live` or `snapshot`, N is its `slot`, or 1 without one.
 SELECT s.id, s.kind, s.created_at, s.deleted_at, card.component_id,
        card.frame_spec_id, card.frame_content_version,
        served.frame_spec_id AS served_spec_id, served.frame_content_version AS served_version
@@ -984,8 +985,9 @@ LEFT JOIN presentation.share_slot_check served
     AND served.component_revision = card.component_revision
 WHERE left(encode(sha256(convert_to(s.id, 'UTF8')), 'hex'), 4) = 'DIGEST';
 
--- "component digest DIGEST", "component_digest=DIGEST" or "page_digest=DIGEST", in the
--- presentation database: a `cmp_` id, or the `comp_` id of a component or a page
+-- "component digest DIGEST", "component_digest=DIGEST", "page_digest=DIGEST", or a line of
+-- `admin map-components` whose `mode` is `card`, in the presentation database: a `cmp_` id, or
+-- the `comp_` id of a component or a page
 SELECT component_id FROM presentation.component
 WHERE encode(sha256(convert_to(component_id, 'UTF8')), 'hex') LIKE 'DIGEST%'
 UNION ALL
@@ -1001,7 +1003,55 @@ SELECT DISTINCT principal FROM datasets.artifact_reference
 WHERE encode(sha256(convert_to(principal, 'UTF8')), 'hex') LIKE 'DIGEST%';
 ```
 
-Among 10,000 stored shares, a digest fits the right one and, about one time in seven, another. When several come back, the share meant is the one whose slot N has the line's pair, as its card's frame or as the frame it serves. If the line has no pair, compare its component digest with the digest of `component_id`, and drop a share created after the line's time or deleted before it. A `component_mapping_deferred` or `component_mapping_failed` line gives the kind of its digest as `kind=share` or `kind=component`. If two shares still fit, treat the line as naming both.
+Among 10,000 stored shares, a digest fits the right one and, about one time in seven, another. When several come back, the share meant is the one whose slot N has the line's pair, as its card's frame or as the frame it serves. If the line has no pair, compare its component digest (`card_digest` on a line of `admin map-components`) with the digest of `component_id`, and drop a share created after the line's time or deleted before it. A `component_mapping_deferred` or `component_mapping_failed` line gives the kind of its digest as `kind=share` or `kind=component`. If two shares still fit, treat the line as naming both.
+
+### Map old cards and shares to components
+
+`admin map-components` gives each v1 card (`cmp_`), card share and canvas share its `/v2` component. An old link keeps its v1 page until its id is mapped. While `DFO_V2_MOUNT_COMPONENTS` is on for the maintenance job, `recover` also maps, for up to 120 seconds of new ids a run, and goes on from there at the next run.
+
+Do these steps in this order in every environment that keeps its data:
+
+1. Deploy an image that has migration `1009_component_intent_fill.sql`, before `DFO_V2_MOUNT_COMPONENTS` is on for the maintenance job and before anyone runs the map by hand. An earlier image maps cards without `select.intent`. The website draws a table or key number from the intent, and moves an old link to its component page only when every item has rows and an intent.
+1. Run `admin load-id-map`, `admin migrate-pins` and `admin backfill-cited-frames`. A share that refreshed onto a frame built by v1 has no `/v2` version until the back-fill writes one, and is deferred as `frame_unmapped` before that.
+1. Run the dry run and read its counts.
+
+   ```sh
+   gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+     --wait --args=admin,map-components,--drain,--dry-run
+   ```
+
+1. Run the same command without `--dry-run`. A second run maps only what changed in v1 since, and tries the deferred ids again.
+
+The map draws each line, bar, table and key number on `/v2` before it writes, and compares the values, periods, labels, units and order with v1's drawing: the stored one on the card's own frame, and v1's render on any other frame a share shows. A label or unit that v1 stored as a bare graph id may read as the graph's name of that id. Series ids and source keys are internal and are not compared, and neither is a setting that only the `/v2` drawing records. A unit or a point that gains a member is a difference.
+
+A card gets its intent only once it draws alike on every frame it is shown on: its own, and each one that a share shows it on. A difference on one share's frame therefore defers the card and every share of it. When one of those frames has expired or was withdrawn, the drawing there cannot be compared, so the card maps without an intent.
+
+The sources and warnings of the two drawings are compared as well. A difference there is counted and does not defer the card, since `/v2` may state more about the data than v1 did.
+
+A card mapped by an earlier image gets its intent from the same command, in the revisions it already has, after the same check. Its live drawing stays on the version it last refreshed to.
+
+A deferred id is unchanged: its link opens on its v1 page with the numbers it showed before. A mapped card that cannot take an intent keeps its component, and its link stays on the v1 page as well. Each later run lists it as `unchanged` until the frame is back. The command exits 1 while any id is deferred. It writes these lines, in a dry run too, where nothing is stored and `--owner-export` is not applied:
+
+- One `legacy_component_stays_on_v1` warning for each id that stays, with `digest`, `kind`, `mode` (`live`, `snapshot`, or `card` for a card itself), `result`, `code` and `detail`. A share's line also gives its first `slot` that shows a card and that card's `card_digest`.
+- One `legacy_component_states_differently` line for each mapped id whose sources or warnings differ, with the same `digest`, `kind`, `mode`, `slot` and `card_digest`, and `differences` (`sources_differ`, `warnings_differ`).
+- One `legacy_component_mapping` line for each batch, with `mapped`, `deferred`, and `ids_left`, which is true while later ids remain. An `unchanged` id is in neither count.
+- One `legacy_component_mapping_counts` line at the end, which counts the ids by `result`, `code`, `kind` and `mode`. `result` is `mapped`, `repaired` (given the intent it lacked), `unchanged` (mapped earlier, and still without one) or `deferred`. Its `stated_differences` counts the ids whose sources or warnings differ by `difference`, `kind` and `mode`.
+
+| `code` | Why the id stays on v1 | What to do |
+| --- | --- | --- |
+| `frame_unmapped` | A frame it shows has no `/v2` version | Run `admin backfill-cited-frames`, then the map |
+| `labels_unread`, `frame_unread` | The graph or the frame store did not answer | Run the map again |
+| `keep_unfinished`, `changed_during_map` | Its version was not yet kept, or the card changed during the run | Run the map again |
+| `values_differ`, `periods_differ`, `labels_differ`, `units_differ`, `order_differs`, `settings_differ` | `/v2` draws it differently. `detail` names the card by its component digest, and the first difference | Leave it, or fix the cause and run the map again. A name that changed in the graph since the card was made gives `labels_differ` |
+| `drawing_refused` | `/v2` refuses the selection on this data | As above |
+| `saved_drawing_unavailable` | V1 cannot draw the card on the frame its share shows | Leave it |
+| `intent_unsupported`, `kind_unsupported` | The card stores a field or a type with no `/v2` member | Leave it |
+| `too_many_items` | The canvas has more than 24 cards | Leave it |
+| `version_unavailable` | The version expired or was withdrawn during the run | Run the map again |
+| `record_missing` | V1 has no stored revision for it | Leave it |
+| `failed` | An unexpected error, with its trace on `component_mapping_failed` | Read the trace |
+| `frame_gone` | The id is mapped, but an item has no rows or no intent on `/v2`, because a frame it is shown on expired or was withdrawn | Nothing. It does not change the exit code |
+| `no_figures` | The id is mapped, but an item is a note or source card, which has no rows | Nothing. It does not change the exit code |
 
 ### The component pass reads labels
 

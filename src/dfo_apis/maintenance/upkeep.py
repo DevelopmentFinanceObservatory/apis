@@ -84,12 +84,16 @@ from dfo_apis.maintenance.edge import (
     purge_dataset_files,
 )
 from dfo_apis.maintenance.reconciliation import sweep
+from dfo_apis.presentation.components.mapped_card import LiveCardCheck
 from dfo_apis.presentation.components.mapping import (
     Mapped,
+    Outcome,
     map_components,
     map_scheduled_components,
     mapping_enabled,
+    outcome_counts,
     reconcile_owners,
+    stated_counts,
 )
 from dfo_apis.presentation.components.withdraw import (
     TakedownImpact,
@@ -495,7 +499,8 @@ def run_recover(
         failed_component_repair=component_writes.failed,
         mapped_legacy_components=mapped.mapped,
         deferred_legacy_components=mapped.deferred,
-        next_legacy_id=mapped.next_after,
+        legacy_component_counts=outcome_counts(mapped.outcomes),
+        legacy_components_left=mapped.next_after is not None,
         unfinished_takedowns="not checked" if unfinished is None else len(unfinished),
         failed_legacy_mapping=mapping_failed,
         task_lookups=jobs.lookups,
@@ -654,21 +659,31 @@ def _repair_component_writes(store: DatasetStore) -> Recovery:
 def _map_legacy_period(store: DatasetStore, artifact_store: LiveArtifactStore) -> Mapped:
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
     try:
-        return map_scheduled_components(
-            presentation=presentation,
-            datasets=store,
-            copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
-        )
+        with LiveCardCheck(store) as check:
+            return map_scheduled_components(
+                presentation=presentation,
+                datasets=store,
+                copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
+                check=check,
+            )
     finally:
         close_presentation_pool()
 
 
 def map_components_command(
-    *, after: str, limit: int, owner_export: Path | None, drain: bool
+    *, after: str, limit: int, owner_export: Path | None, drain: bool, dry_run: bool = False
 ) -> int:
     """Map old components manually and optionally drain every remaining batch. Exits 1 when a
-    component is deferred, or when one batch without `drain` leaves pages, which its
-    `legacy_component_mapping` line names by `next_after`."""
+    component is deferred, or when one batch without `drain` leaves ids, which its
+    `legacy_component_mapping` line states by `ids_left`.
+
+    Each id that stays on v1 has one `legacy_component_stays_on_v1` WARNING line with its
+    `code` and its digest (`mapping.Outcome`), and the last line,
+    `legacy_component_mapping_counts`, counts the ids of the whole run by result, code, kind and
+    mode, and those whose sources or warnings `/v2` states otherwise, each on its own
+    `legacy_component_states_differently` line. With
+    `dry_run` the lines and the exit code are those of a real run, and nothing is written, the
+    owner export included."""
     owners: dict[str, str | None] = {}
     if owner_export is not None:
         owners = TypeAdapter(dict[str, str | None]).validate_json(owner_export.read_bytes())
@@ -677,29 +692,59 @@ def map_components_command(
         assert isinstance(artifact_store, LiveArtifactStore)
         presentation = LiveDatasetStore(connections=presentation_shared_pool())
         try:
-            reconciled = reconcile_owners(presentation, owners)
+            reconciled = 0 if dry_run else reconcile_owners(presentation, owners)
             copies = artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
             cursor = after
-            deferred = 0
-            while True:
-                result = map_components(
-                    presentation=presentation,
-                    datasets=store,
-                    copies=copies,
-                    limit=limit,
-                    after=cursor,
-                )
-                deferred += result.deferred
-                emit(
-                    "legacy_component_mapping",
-                    reconciled_owners=reconciled,
-                    mapped=result.mapped,
-                    deferred=result.deferred,
-                    next_after=result.next_after,
-                )
-                if not drain or result.next_after is None:
-                    return deferred or int(result.next_after is not None)
-                cursor = result.next_after
+            outcomes: list[Outcome] = []
+            with LiveCardCheck(store) as check:
+                while True:
+                    result = map_components(
+                        presentation=presentation,
+                        datasets=store,
+                        copies=copies,
+                        check=check,
+                        limit=limit,
+                        after=cursor,
+                        dry_run=dry_run,
+                    )
+                    outcomes.extend(result.outcomes)
+                    for outcome in result.outcomes:
+                        if outcome.code is not None:
+                            emit(
+                                "legacy_component_stays_on_v1",
+                                severity="WARNING",
+                                dry_run=dry_run,
+                                **outcome.named(),
+                                result=outcome.result,
+                                code=outcome.code,
+                                detail=outcome.detail,
+                            )
+                        if outcome.stated:
+                            emit(
+                                "legacy_component_states_differently",
+                                dry_run=dry_run,
+                                **outcome.named(),
+                                differences=outcome.stated,
+                            )
+                    emit(
+                        "legacy_component_mapping",
+                        dry_run=dry_run,
+                        reconciled_owners=reconciled,
+                        mapped=result.mapped,
+                        deferred=result.deferred,
+                        ids_left=result.next_after is not None,
+                    )
+                    if not drain or result.next_after is None:
+                        break
+                    cursor = result.next_after
+            emit(
+                "legacy_component_mapping_counts",
+                dry_run=dry_run,
+                counts=outcome_counts(outcomes),
+                stated_differences=stated_counts(outcomes),
+            )
+            deferred = sum(outcome.result == "deferred" for outcome in outcomes)
+            return deferred or int(result.next_after is not None)
         finally:
             close_presentation_pool()
 
