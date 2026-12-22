@@ -22,6 +22,9 @@ _MARKERS = re.compile(
 )
 """The tables whose rows say that something was taken down, withdrawn, or deleted."""
 
+_SHARED = "presentation/reads/withdrawn.py"
+"""Reads markers for the doors, so a door that uses it reads one too."""
+
 _WRITERS = ("maintenance/", "stores/", "datasets/versions/storage/", "presentation/store/")
 """Operator tasks and the stores themselves. What reads through a store is what honours."""
 
@@ -113,9 +116,19 @@ _BY_STATEMENT = {
     "withdrawn_versions_in_components": {
         "presentation/reads/withdrawn.py": {"withdrawn_references"},
     },
+    "withdrawn_components_and_inputs_in_shares": {
+        "presentation/shares/door.py": {"removed_components", "slot_cards"},
+        "presentation/shares/mapped_titles.py": {
+            "closed_cards",
+            "removed_by_operator",
+            "slot_cards",
+            "withdrawn_among",
+        },
+        "presentation/shares/withdrawn_cards.py": {"slot_cards"},
+    },
     "withdrawn_versions_in_shares": {
         "presentation/components/mapping.py": {"withdrawn_references"},
-        "presentation/shares/door.py": {"withdrawn_references"},
+        "presentation/shares/door.py": {"withdrawn_among"},
         "presentation/shares/slots.py": {"slot_withdrawals"},
     },
 }
@@ -155,7 +168,7 @@ def _marker_readers(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
     helpers = {
         node.name
         for path, node in functions
-        if path.startswith(_STORES) and _used(node) & (direct - _COMMON)
+        if path.startswith((*_STORES, _SHARED)) and _used(node) & (direct - _COMMON)
     }
     named = {name for name in direct | helpers if not name.startswith("_")} - _COMMON
     found = {

@@ -654,7 +654,11 @@ UNREAD = _declared(
         "the coordinates of a card's series, which name no dataset",
     ),
     ("presentation.component_subject", "owner_kind owner state moved_to", _COMPONENT),
-    ("presentation.component_withdrawal", "component_id cause withdrawn_by purge_tags", _COMPONENT),
+    (
+        "presentation.component_withdrawal",
+        "component_id cause withdrawn_by purge_tags earlier_cause earlier_withdrawn_by",
+        _COMPONENT,
+    ),
     (
         "presentation.component_write",
         "intent_key actor_key dedup_key component_id state failure",
