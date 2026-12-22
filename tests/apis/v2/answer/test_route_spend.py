@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date
 
+import pytest
 from pydantic import SecretStr
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
@@ -29,6 +30,8 @@ from tests.apis.v2.answer.test_route import (
     _pinned_date,
     call,
 )
+
+pytestmark = pytest.mark.usefixtures("_related_reads_inline")
 
 _SIGNED_IN = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "user:" + "a" * 32}
 
