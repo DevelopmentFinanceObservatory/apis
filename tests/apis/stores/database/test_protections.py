@@ -95,6 +95,15 @@ def _stated(tree: ast.Module) -> set[str]:
     }
 
 
+def _imported(tree: ast.Module) -> set[str]:
+    """The paths of the modules `tree` imports names from."""
+    return {
+        node.module.removeprefix("dfo_apis.").replace(".", "/") + ".py"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module
+    }
+
+
 def test_every_module_that_honours_a_marker_is_known_to_the_rollback_check():
     trees = {
         path.relative_to(_SRC).as_posix(): ast.parse(path.read_text())
@@ -111,7 +120,11 @@ def test_every_module_that_honours_a_marker_is_known_to_the_rollback_check():
         for found in _MARKERS.findall(text)
     }
     assert len(named) == 4
-    assert _marker_readers(trees) == _BY_MIGRATION | stating.keys()
+    readers = _marker_readers(trees)
+    assert readers - stating.keys() == _BY_MIGRATION
+    # A module that states a protection reads a marker, itself or through another that states one.
+    for path in stating.keys() - readers:
+        assert _imported(trees[path]) & readers & stating.keys(), path
 
     triggers = {check.trigger for checks in migrate.V2_STATE.values() for check in checks}
     files = {

@@ -904,7 +904,7 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
     monkeypatch.setattr(provider, "close_shared_pool", lambda: None)
     _record_rows(store, {_INPUT: "a", _DERIVED: "b", _OTHER: "c"})
     frames = FakeFrameStore()
-    old = _stored_card(presentation, frames, monkeypatch, _INPUT).component_id
+    old = _stored_card(presentation, store, frames, monkeypatch, _INPUT).component_id
     drawn = _write(
         presentation, store, copies, _SOURCE.model_copy(update={"cite": None, "counts": ()})
     ).component_id
@@ -1776,7 +1776,7 @@ _OLD_VERSION = "cv_" + "e" * 32
 def _chat_card(card_id, frame=None, **members):
     """A card as the website stores one with no slot: its values beside the frame it drew."""
     named = {"frame": {"spec_id": frame[0], "content_version": frame[1]}} if frame else {}
-    data = {"rows": [{"year": 2020, "value": f"rows of {card_id}"}]}
+    data = {"rows": [{"year": 2020, "value": f"stored rows of {card_id}"}]}
     return {"id": card_id, "kind": "chart", "turn": 1, "data": data, **named, **members}
 
 
@@ -1861,7 +1861,8 @@ def _takedown_lines(monkeypatch, capsys, store, copies, presentation):
             **accepted,
         )
         out = capsys.readouterr().out
-        assert "rows of" not in out
+        # No line quotes a payload or a driver's message.
+        assert "stored rows of" not in out
         return status, [json.loads(line) for line in out.splitlines() if line.startswith("{")]
 
     return run
@@ -2141,7 +2142,7 @@ def test_a_takedown_that_cannot_read_the_shares_exits_1_and_a_rerun_names_them(
             (drawn.component_id,),
         )
         withdrawn_first.append(row["withdrawn_at"] is not None)
-        raise RuntimeError("a driver message with rows of named")
+        raise RuntimeError("a driver message with stored rows of named")
 
     with monkeypatch.context() as failing:
         failing.setattr(withdrawn_cards, "_stored_reading", broken)
@@ -2405,7 +2406,7 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
 
     def broken(*args, **kwargs):
-        raise RuntimeError("a driver message with rows of a card")
+        raise RuntimeError("a driver message with stored rows of a card")
 
     event = "datasets_takedown_planned"
     with monkeypatch.context() as failing:
@@ -2536,13 +2537,15 @@ def _store_v1_frame(store, copies, version, data, *datasets):
 
 
 def _contents(*stores):
-    """Every table of the two schemas in `stores`, as its row count and a digest of its rows."""
+    """Every table of the two schemas in `stores`, as its row count and a digest of its rows, but
+    for the record of applied migrations, which the runtime role of a run cannot read or write."""
     found = {}
     for at, each in enumerate(stores):
         with each.transaction() as tx:
             tables = tx.fetch_all(
                 "SELECT schemaname || '.' || tablename AS name FROM pg_tables "
-                "WHERE schemaname IN ('datasets', 'presentation')"
+                "WHERE schemaname IN ('datasets', 'presentation') "
+                "AND NOT ends_with(tablename, '_schema_migrations')"
             )
             for table in tables:
                 found[at, table["name"]] = tx.fetch_one(
