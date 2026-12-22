@@ -210,7 +210,7 @@ Once a store holds v2 state, the check refuses every target without the v2 migra
 - The first live v2 answer share, which `answer_shares_present` counts.
 - The first v2 component, which the components mount writes and `v2_components_present` counts. Component writes, subjects and withdrawals follow it.
 - The first takedown of a version, which the `share_`, `component_card_`, `share_input_` and `computed_address_` codes count.
-- The first dataset a takedown blocks, a `datasets.v2_dataset_block` row, which `dataset_blocks_present` counts.
+- The first dataset a takedown blocks, a `datasets.dataset_block` row, which `dataset_blocks_present` counts.
 - The first component an operator withdraws, which `operator_withdrawals_present` counts.
 
 The third check runs after the warm probe and before the worker, the maintenance job and traffic move, and a refusal there returns everything the run moved. What remains are the seconds of the worker, maintenance and traffic updates after it, in which a v2 write lands beside a pre-v2 target. Turning the v2 settings off before a rollback to a pre-v2 image closes that window, since no route then writes v2 state.
