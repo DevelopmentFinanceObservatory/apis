@@ -297,6 +297,7 @@ _STATUSES = {
     40: "migration_unrecorded",
     41: "migration_absent",
     42: "migration_unapproved",
+    43: "dataset_blocks_present",
 }
 """Images of every age return these, so a row may be added here, and none may change or go."""
 

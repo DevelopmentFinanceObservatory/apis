@@ -94,7 +94,10 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import ComponentClient
-from tests.apis.v2.test_component_write_routes_live import SavedFrames
+from tests.apis.v2.test_component_write_routes_live import (
+    SavedFrames,
+    saved_card_reader,  # noqa: F401 (fixture)
+)
 from tests.apis.v2.test_versions_live import _rig
 from tests.apis.v2.token_support import install_signer
 from tests.data_tools.assembler.pipeline import test_export_component as exports
@@ -789,7 +792,7 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     from dfo_apis.maintenance import cli, upkeep
 
     given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_unnamed": 2}
-    given["withdraw_live_slots"] = True
+    given |= {"source_corrected": True, "withdraw_live_slots": True}
     command = upkeep._command_line("admin", "takedown", _INPUT, **given)
     parsed = {}
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)
@@ -809,6 +812,7 @@ def _serve(presentation, version, minute):
 
 
 @pytest.mark.parametrize("mapped", ["before", "after", "edited"])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_no_takedown_withdraws_a_live_slot_that_shows_clean_data_now(
     presentation, store, copies, tmp_path, monkeypatch, capsys, mapped
 ):
@@ -1096,6 +1100,7 @@ _FIGURE = "Aid rose to 812"
 
 
 @pytest.mark.parametrize("draws", [True, False, None], ids=["moved", "fell-back", "unscheduled"])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     presentation, store, copies, tmp_path, monkeypatch, capsys, draws
 ):
@@ -1156,10 +1161,12 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
         assert (plan["live_slots_lost"], plan["live_slots_unscheduled"]) == (0, count)
         assert ("live_slots_unscheduled_next" in plan) is (count > 0)
     if draws is None:
-        status, [refused] = run()
+        status, [refused] = run(source_corrected=True)
         assert (status, refused["event"]) == (1, "datasets_maintenance_failed")
         assert refused["live_slots_unscheduled"] == 1
         assert refused["live_slots_unscheduled_next"] == plan["live_slots_unscheduled_next"]
+        # The command keeps every choice the refused run was given.
+        assert " --source-corrected " in refused["command"]
         assert refused["command"].endswith(" --withdraw-live-slots")
         with store.transaction() as tx:
             assert not tx.fetch_all("SELECT 1 FROM datasets.withdrawal")
@@ -1301,6 +1308,7 @@ def test_a_second_takedown_names_the_slot_that_waited_for_the_version_it_withdra
     assert [each.version for each in upkeep.unfinished_takedowns(store)] == [_INPUT]
 
 
+@pytest.mark.usefixtures("saved_card_reader")
 def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_version(
     presentation, store, copies, tmp_path, monkeypatch
 ):
@@ -1468,8 +1476,14 @@ _LISTED_ANALYSIS = ("ops_" + "9" * 32, "ocv_" + "9" * 32)
 
 def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copies, presentation):
     """The versions come from the recipe, from the record's inputs, or from both, at any depth.
-    An analysis with neither is refused, for another cause than a withdrawal."""
+    An analysis with neither is refused, for another cause than a withdrawal. A recorded sum among
+    them is judged by the version it sums, so revoking the sum alone withdraws nothing, also when
+    the recipe names it by the id its dataset was posted under. That id can be bound to two
+    datasets that hold one sum with different bases, and revoking either base withdraws it."""
+    posted, second = "spec_" + "9" * 32, "spec_" + "8" * 32
     old = (_OLD_DATASET, _OLD_VERSION)
+    summed = (_OLD_DATASET, "cv_" + "9" * 32)
+    base, standing, first_sum, second_sum = ("cv_" + c * 32 for c in "8765")
     frames = {
         name: ("ops_" + c * 32, "ocv_" + c * 32)
         for name, c in {
@@ -1480,10 +1494,41 @@ def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copi
             "untraced": "e",
             "over untraced": "f",
             "unnamed root": "0",
+            "sum listed": "1",
+            "sum named": "2",
+            "sum posted": "3",
+            "first base": "4",
+            "second base": "5",
+            "standing bases": "7",
         }.items()
     }
     with store.transaction() as tx:
         _hold_v1_version(tx, *old)
+        _hold_v1_version(tx, *summed, base=_OLD_VERSION)
+        _hold_v1_version(tx, *frames["sum listed"], inputs=[summed[1]])
+        _hold_v1_version(tx, *frames["sum named"], roots=[summed])
+        _hold_v1_version(tx, *frames["sum posted"], roots=[(posted, summed[1])])
+        for dataset in (_OLD_DATASET, second):
+            _hold_v1_version(tx, dataset, standing)
+        _hold_v1_version(tx, second, base)
+        _hold_v1_version(tx, _OLD_DATASET, first_sum, base=_OLD_VERSION)
+        _hold_v1_version(tx, second, first_sum, base=standing)
+        _hold_v1_version(tx, _OLD_DATASET, second_sum, base=standing)
+        _hold_v1_version(tx, second, second_sum, base=base)
+        _hold_v1_version(tx, *frames["first base"], roots=[(posted, first_sum)])
+        _hold_v1_version(tx, *frames["second base"], roots=[(posted, second_sum)])
+        _hold_v1_version(tx, *frames["standing bases"], roots=[(posted, standing)])
+        for dataset in (posted, _OLD_DATASET, second):
+            tx.execute(
+                "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+                "identity_digest) VALUES (%s, 'spec1', %s, '')",
+                (dataset, dataset.encode()),
+            )
+        for served in (_OLD_DATASET, second):
+            tx.execute(
+                "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+                (posted, served),
+            )
         _hold_v1_version(tx, *frames["listed"], inputs=[_OTHER, _DERIVED])
         _hold_v1_version(tx, *frames["listed old"], inputs=[_OLD_VERSION])
         _hold_v1_version(tx, *frames["over listed"], inputs=[frames["listed"][1]])
@@ -1503,15 +1548,24 @@ def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copi
         return found
 
     unknown = dict.fromkeys(("untraced", "over untraced", "unnamed root"), "unknown")
+
+    def revoke(pair):
+        with store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+                "revoked_at) VALUES (%s, %s, 'withdrawn', now())",
+                pair,
+            )
+
+    revoke(summed)
     assert refusals() == unknown
     _takedown(store, copies, presentation)
-    with store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
-            "revoked_at) VALUES (%s, %s, 'withdrawn', now())",
-            old,
-        )
-    assert refusals() == unknown | dict.fromkeys(("listed", "listed old", "over listed"), "revoked")
+    revoke(old)
+    computed = ("listed", "listed old", "over listed", "sum listed", "sum named", "sum posted")
+    refused = unknown | dict.fromkeys((*computed, "first base"), "revoked")
+    assert refusals() == refused
+    revoke((second, base))
+    assert refusals() == refused | {"second base": "revoked"}
 
 
 @pytest.mark.parametrize("cause", ["withdrawn", "revoked", "revoked two deep"])
@@ -2396,6 +2450,7 @@ def _component_client(store, presentation, tmp_path):
 @pytest.mark.parametrize("mode", ["snapshot", "live"])
 @pytest.mark.parametrize("gone", ["withdrawn", "expired", "input-expired"])
 @pytest.mark.parametrize("change", ["revision", "owner", "first-map"])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
     presentation, store, copies, tmp_path, monkeypatch, change, gone, mode
 ):
@@ -2499,6 +2554,7 @@ def test_an_owner_edits_a_component_whose_frame_outlives_an_input(
 
 
 @pytest.mark.parametrize("mapped_first", [True, False])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_a_page_maps_a_later_revision_of_a_withdrawn_card_as_its_id(
     presentation, store, copies, tmp_path, monkeypatch, mapped_first
 ):
@@ -2746,6 +2802,7 @@ def _edit_selection(presentation, component_id, version):
 
 
 @pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     presentation, store, copies, tmp_path, monkeypatch, capsys, edited
 ):
@@ -3129,9 +3186,9 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         moved, steady = "liveOneA", "liveTwoA"
         # Its slot shows an analysis computed from a withdrawn version.
         analysed = "oldTwoAc"
-        with pytest.MonkeyPatch.context() as other:
-            other.setattr(map_fixtures, "_DATASET", computed[0])
-            map_fixtures._share(presentation, analysed, version=computed[1], kind="canvas")
+        map_fixtures._share(
+            presentation, analysed, dataset=computed[0], version=computed[1], kind="canvas"
+        )
         for share_id in (moved, steady):
             map_fixtures._share(presentation, share_id, version=_OTHER, mode="live", kind="canvas")
             _set_payload(presentation, share_id, _HELD)
@@ -3434,9 +3491,12 @@ def _record_rows(store, rows):
 def test_a_takedown_names_v1_versions_however_their_record_is_kept(
     presentation, store, copies, monkeypatch, capsys
 ):
-    """Three datasets have v1 records: the v2 dataset itself, with no row in a map, the id it was
-    posted for, and another one with equal rows whose record has no digest."""
-    foreign, served = "spec_" + "7" * 32, "spec_" + "8" * 32
+    """Four datasets have v1 records: the v2 dataset itself, with no row in a map, the id it was
+    posted for, another one with equal rows whose record has no digest, and one whose recorded sum
+    has equal rows while the version it sums has others. An analysis of that sum shows them, and
+    one of the version it sums does not."""
+    foreign, served, summing = (f"spec_{c * 32}" for c in "789")
+    analysis, of_base = (("ops_" + c * 32, "ocv_" + c * 32) for c in "cd")
     own, old, cut = ("cv_" + c * 32 for c in "cde")
     twin = mint_content_version(frame_sha256="a" * 64)
     _record_rows(store, {_INPUT: "a", _DERIVED: "b", _OTHER: "c"})
@@ -3455,6 +3515,10 @@ def test_a_takedown_names_v1_versions_however_their_record_is_kept(
         _hold_v1_version(tx, served, old)
         _hold_v1_version(tx, foreign, twin)
         _hold_v1_version(tx, foreign, cut, base=twin)
+        _hold_v1_version(tx, summing, "cv_" + "f" * 32)
+        _hold_v1_version(tx, summing, twin, base="cv_" + "f" * 32)
+        _hold_v1_version(tx, *analysis, roots=[(summing, twin)])
+        _hold_v1_version(tx, *of_base, roots=[(summing, "cv_" + "f" * 32)])
         tx.execute(
             "UPDATE datasets.version_record SET frame_sha256 = %s WHERE content_version = ANY(%s)",
             ("9" * 64, [own, old, cut]),
@@ -3465,6 +3529,8 @@ def test_a_takedown_names_v1_versions_however_their_record_is_kept(
     typed = "a sentence where a version belongs"
     with _shares_client(presentation, store, FakeFrameStore()) as client:
         shown = _create_share(client, _conversation(_chat_card("cut", (foreign, cut))))
+        computed = _create_share(client, _conversation(_chat_card("computed", analysis)))
+        _create_share(client, _conversation(_chat_card("of base", of_base)))
         _create_share(client, _conversation(_chat_card("typed", (_DATASET, typed))))
 
     status, lines = run(dry_run=True)
@@ -3476,8 +3542,12 @@ def test_a_takedown_names_v1_versions_however_their_record_is_kept(
         twin: ("equal_rows", True, 0, 0, 0),
         cut: ("derived", False, 1, 0, 0),
     }
-    assert draws == {(own, "components"): {map_fixtures._CARD}, (cut, "shares"): {shown}}
-    assert (status, line["other_versions"]) == (0, 5)
+    assert draws == {
+        (own, "components"): {map_fixtures._CARD},
+        (cut, "shares"): {shown},
+        (None, "computed"): {computed},
+    }
+    assert (status, line["other_versions"]) == (0, 6)
     assert typed not in json.dumps(lines)
 
 

@@ -541,7 +541,7 @@ class _VersionRecordFakeTransaction:
             (dataset, version),
         ).fetchone()
         roots = json.loads(recipe[0]).get("roots") or [] if recipe else []
-        named = [root.get("dataset") or {} for root in roots]
+        named = [root.get("dataset") or {} for root in roots if isinstance(root, dict)]
         record = self._conn.execute(
             "SELECT input_content_versions FROM datasets.version_record "
             "WHERE subject_id = ? AND content_version = ?",
@@ -552,23 +552,39 @@ class _VersionRecordFakeTransaction:
 
     def _recipe_roots(self, datasets: list[str], versions: list[str]) -> list[Mapping[str, object]]:
         return [
-            {"frame_dataset": dataset, "frame_version": version, "dataset": d, "version": v}
+            {
+                "frame_dataset": dataset,
+                "frame_version": version,
+                "dataset": d,
+                "version": v,
+                "named": n,
+            }
             for dataset, version in zip(datasets, versions, strict=True)
-            for d, v in self._roots_of_frame(dataset, version)
+            for d, v, n in self._roots_of_frame(dataset, version)
         ]
 
-    def _roots_of_frame(self, dataset: str, version: str) -> set[tuple[str, str]]:
-        found, unread = {(dataset, version)}, [(dataset, version)]
+    def _roots_of_frame(self, dataset: str, version: str) -> set[tuple[str, str, str]]:
+        found, unread = {(dataset, version, version)}, [(dataset, version, version)]
         while unread:
-            roots, listed = self._inputs(*unread.pop())
-            pairs = [(str(d), str(v)) for d, v in roots if d is not None and v is not None]
+            roots, listed = self._inputs(*unread.pop()[:2])
+            named = []
+            for d, v in roots:
+                bases = self._conn.execute(
+                    "SELECT base_content_version FROM datasets.version_record "
+                    "WHERE content_version = ? AND (subject_id = ? OR subject_id IN "
+                    "(SELECT served_spec_id FROM datasets.spec_alias WHERE posted_spec_id = ?))",
+                    (v, d, d),
+                ).fetchall()
+                if d is not None and v is not None:
+                    named += [(str(d), str(base[0] or v), str(v)) for base in bases or [(None,)]]
             for each in listed:
                 holders = self._conn.execute(
-                    "SELECT subject_id FROM datasets.version_record WHERE content_version = ?",
+                    "SELECT subject_id, coalesce(base_content_version, content_version) "
+                    "FROM datasets.version_record WHERE content_version = ?",
                     (each,),
                 ).fetchall()
-                pairs += [(holder[0], each) for holder in holders] or [("", each)]
-            unread += (new := set(pairs) - found)
+                named += [(holder[0], holder[1], each) for holder in holders] or [("", each, each)]
+            unread += (new := set(named) - found)
             found |= new
         return found
 
@@ -616,7 +632,7 @@ class _VersionRecordFakeTransaction:
         return rows
 
     _WITHDRAWAL_READS: ClassVar[Mapping[str, Callable[..., list[Mapping[str, object]]]]] = {
-        "WITH RECURSIVE root(frame_dataset, frame_version, dataset, version)": _recipe_roots,
+        "WITH RECURSIVE root(frame_dataset, frame_version, dataset, version, named)": _recipe_roots,
         "SELECT dataset, version FROM unnest(%s::text[], %s::text[]) AS": _without_inputs,
         "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s)": _withdrawn_versions,
         "WITH frame AS (": _revoked_pairs,

@@ -127,10 +127,12 @@ from dfo_apis.maintenance.conversation_export import (
 from dfo_apis.maintenance.pin_migration import (
     CITED_FRAMES_HOLDER,
     ID_MAP_EMPTY,
+    READ_FORMATS,
     Pin,
     PinSkipped,
     component_ids,
     live_pins,
+    missing_objects,
     pin_holders,
     pinned_frame,
     proven_rows,
@@ -163,10 +165,6 @@ type FramePair = tuple[str, str]
 
 AI_FRAME_PREFIX = "frames/v5"
 """The prefix under which `ai`'s frame bucket keeps a frame, as `{spec_id}/{content_version}.parquet`."""
-
-READ_FORMATS: frozenset[FileFormat] = frozenset({"parquet", "csv", "codes"})
-"""The recorded files a read of a cited frame needs: the canonical Parquet, the CSV and the
-codebook. The prepared xlsx and bundle are left out."""
 
 
 def ai_frame_object_name(spec_id: str, content_version: str) -> str:
@@ -854,18 +852,6 @@ def _live_holders(tx: Transaction, version_id: str) -> frozenset[Holder]:
     return frozenset(
         Holder(kind=hold.holder_kind, id=hold.holder_id)
         for hold in v2_versions.live_holds(tx, version_id)
-    )
-
-
-def missing_objects(
-    row: v2_versions.Version, bucket: NamedReads, formats: Collection[FileFormat] = READ_FORMATS
-) -> list[str]:
-    """The names of the files of `row` recorded under `formats`, by default those a read needs
-    (`READ_FORMATS`), that `bucket` has no object under, a tombstone reading as none, sorted."""
-    return sorted(
-        recorded.object_name
-        for format_, recorded in row.files.items()
-        if format_ in formats and not bucket.exists(recorded.object_name)
     )
 
 

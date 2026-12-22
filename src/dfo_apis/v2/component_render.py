@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.presentation.components.mapped_card import draws_saved_card
 from dfo_apis.presentation.components.row_projection import saved_card_rows, stored_rows
 from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
 from dfo_apis.presentation.components.selection import (
@@ -367,7 +368,15 @@ def attach_drawing(
                 version = available_version(
                     tx, dataset_id=recorded.dataset_id, version_id=recorded.version_id
                 )
-        if component.kind in _ROWS_KINDS:
+        if component.kind in _ROWS_KINDS and not draws_saved_card(component.editing_state):
+            if version is None:
+                raise ProblemError(
+                    "version_expired", detail="The exact rows of this saved card are unavailable."
+                )
+            body["payload"] = version_payload(
+                runtime, version, kind=component.kind, state=body, revision=component
+            )
+        elif component.kind in _ROWS_KINDS:
             legacy = legacy_frames()
             if legacy is None:
                 raise ProblemError(

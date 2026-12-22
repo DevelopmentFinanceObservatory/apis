@@ -174,6 +174,7 @@ code_name() {
     40) echo migration_unrecorded ;;
     41) echo migration_absent ;;
     42) echo migration_unapproved ;;
+    43) echo dataset_blocks_present ;;
     *) echo "a code newer than this script" ;;
   esac
 }

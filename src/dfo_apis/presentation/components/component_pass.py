@@ -29,6 +29,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     pass_cursor,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.presentation.components.mapped_card import draws_saved_card
 from dfo_apis.presentation.components.row_projection import (
     saved_card_rows,
     served_rows,
@@ -372,7 +373,7 @@ def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> int | 
     labels = deps.labels if deps.labels is not None else _label_reads(deps)
     labels.require_graph()
     state = cast(dict[str, object], row["editing_state"])
-    if "legacy_component_id" in state:
+    if draws_saved_card(state):
         if deps.legacy_draw is None:
             raise SelectionRejected(
                 "version_incompatible", "The saved chart renderer is unavailable."
