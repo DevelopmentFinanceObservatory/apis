@@ -13,6 +13,7 @@ that an edit changed is the editor's own, and stays.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping, Sequence, Set
 from typing import cast
 
@@ -38,6 +39,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     may_come_from_card,
 )
 from dfo_apis.presentation.store.v2_components import Row, closed_cards, removed_by_operator
+from dfo_apis.stores.database.definition_rows import DeadlinePassed
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import FrameRef
@@ -138,34 +140,44 @@ def _titled_shares(tx: Transaction, pages: Sequence[str]) -> dict[str, Row]:
 def _readings(tx: Transaction, shares: Sequence[Row]) -> dict[str, PayloadReading]:
     """What the payload of each of `shares` names, by share id. A version can stand at any depth of
     a payload, so each is read whole. The payloads are asked for in batches of at most
-    `_PAYLOAD_BYTES` of text, and only what a batch names is kept when the next one is read."""
+    `_PAYLOAD_BYTES` of text, and only what a batch names is kept when the next one is read. No
+    statement starts after the request deadline, so a request that has timed out gives up its
+    thread and its connection.
+
+    Raises:
+        DeadlinePassed: the request deadline passed before every payload was read.
+    """
     by_id = {cast(str, share["id"]): share for share in shares}
 
     def read(share: Row, payload: object) -> PayloadReading:
         kind, title = cast("ShareKind", share["kind"]), cast(str, share["title"])
         return read_payload(payload, kind=kind, title=title)
 
+    def fetch(sql: str, share_ids: Sequence[str]) -> list[Row]:
+        deadline = bounded_deadline(None)
+        if deadline is not None and time.monotonic() >= deadline:
+            raise DeadlinePassed
+        return tx.fetch_all(sql, (list(share_ids),))
+
     def read_batch(share_ids: Sequence[str]) -> dict[str, PayloadReading]:
-        rows = tx.fetch_all(
-            "SELECT id, payload FROM presentation.share WHERE id = ANY(%s)", (list(share_ids),)
-        )
+        rows = fetch("SELECT id, payload FROM presentation.share WHERE id = ANY(%s)", share_ids)
         return {
             cast(str, row["id"]): read(by_id[cast(str, row["id"])], row["payload"]) for row in rows
         }
 
     readings = {share_id: read(share, None) for share_id, share in by_id.items()}
-    stored = tx.fetch_all(
+    stored = fetch(
         "SELECT id, pg_column_size(payload) AS size FROM presentation.share "
         "WHERE id = ANY(%s) AND payload IS NOT NULL ORDER BY id",
-        (sorted(by_id),),
+        sorted(by_id),
     )
     # The text of a payload is larger than what is stored, which is compressed. Measuring it
     # unpacks the payload, so one statement measures only a group that is small as stored.
     for group in _batches(stored):
-        texts = tx.fetch_all(
+        texts = fetch(
             "SELECT id, octet_length(payload::text) AS size FROM presentation.share "
             "WHERE id = ANY(%s) AND payload IS NOT NULL ORDER BY id",
-            (group,),
+            group,
         )
         for batch in _batches(texts):
             readings |= read_batch(batch)
