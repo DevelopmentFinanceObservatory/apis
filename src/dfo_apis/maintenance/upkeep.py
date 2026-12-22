@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import traceback
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import UTC, timedelta
@@ -74,7 +75,7 @@ from dfo_apis.datasets.versions.storage.head_store import (
     delete_aged_sum_refusals,
 )
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.maintenance import conversation_export
+from dfo_apis.maintenance import conversation_export, overlaps
 from dfo_apis.maintenance.edge import (
     EdgePurge,
     EdgePurgeFailed,
@@ -106,9 +107,11 @@ from dfo_apis.presentation.shares.withdrawn_cards import (
     AffectedShares,
     Drawings,
     FramePairs,
+    PublicVersions,
     affected_shares,
     find_drawings,
     old_cards,
+    public_versions,
 )
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
@@ -1314,14 +1317,35 @@ def drawings_on(versions: Set[pinned_map.VersionReference], datasets: Set[str]) 
         close_presentation_pool()
 
 
+def public_now() -> PublicVersions:
+    """Every version public content shows, read from Presentation's database
+    (`withdrawn_cards.public_versions`).
+
+    Raises:
+        ValueError: `PRESENTATION_STORE_RUNTIME_DB_USER` is unset.
+        Exception: The shares or components could not be read.
+    """
+    _require_presentation_user()
+    presentation = LiveDatasetStore(connections=presentation_shared_pool())
+    try:
+        return public_versions(presentation)
+    finally:
+        close_presentation_pool()
+
+
 @dataclass(frozen=True)
 class _OthersReport:
-    """`fields` for the takedown's own line, whether the search was `read` in full, and whether
-    it found something to `check`."""
+    """`fields` for the takedown's own line, whether the search was `read` in full, whether it ran
+    to its `end`, and whether it found something to `check`. `known` are the references of the
+    versions taken down and of those named here, and `computed` the shares that show an analysis
+    of one named here."""
 
     fields: Mapping[str, object]
     read: bool = True
+    end: bool = False
     check: bool = False
+    known: Set[pinned_map.VersionReference] = frozenset()
+    computed: Sequence[str] = ()
 
 
 def _unread(exc: Exception) -> str:
@@ -1329,9 +1353,159 @@ def _unread(exc: Exception) -> str:
     return str(exc) if isinstance(exc, _NoPresentationUser) else type(exc).__name__
 
 
+_SEARCHED = (
+    "versions of the same dataset, with equal rows, or derived from one of those",
+    "versions that something public shows and that have a variable in common, or that something "
+    "already named shows too, with their rows compared",
+)
+
+
+def _withdrawn_rows(
+    store: DatasetStore, version: str, replaced_by: str | None
+) -> tuple[overlaps.Artifacts | None, overlaps.WithdrawnRows]:
+    """The dataset files, and the rows of the versions a takedown of `version` would withdraw,
+    read before it overwrites them. Neither failure stops a takedown: the rows not read are
+    named in `unread`."""
+    versions = [version]
+    try:
+        versions = _reached_versions(
+            store, version, planned_closure(store, version_id=version, replaced_by=replaced_by)
+        )
+        artifacts = _live_artifacts(store, MaintenanceSettings())
+    except Exception as exc:
+        reason = type(exc).__name__
+        return None, overlaps.WithdrawnRows(unread=dict.fromkeys(versions, reason))
+    return artifacts, overlaps.read_withdrawn(store, artifacts, versions)
+
+
+def _live_artifacts(store: DatasetStore, settings: MaintenanceSettings) -> LiveArtifactStore:
+    return LiveArtifactStore(
+        buckets={
+            Tier.working: settings.artifact_bucket_working,
+            Tier.pinned: settings.artifact_bucket_pinned,
+        },
+        inventory=LiveArtifactInventory(store=store),
+    )
+
+
 def _report_other_versions(
-    store: DatasetStore, version: str, reached: Sequence[str]
+    store: DatasetStore,
+    version: str,
+    reached: Sequence[str],
+    artifacts: overlaps.Artifacts | None,
+    withdrawn: overlaps.WithdrawnRows,
 ) -> _OthersReport:
+    """Name the versions outside `reached` that may show the same values: those tied to it
+    (`_report_same_data`), then the public ones with some of its rows (`_report_overlaps`).
+    `other_versions_searched` says what was searched and `other_versions_result` what came of it,
+    which is "nothing found" only when both ran to their end."""
+    same = _report_same_data(store, version, reached)
+    for each in set(reached) - withdrawn.unread.keys() - withdrawn.read:
+        # Derived after the rows were read.
+        withdrawn.unread[each] = "derived_later"
+    some = _report_overlaps(store, version, reached, artifacts, withdrawn, same)
+    end = same.end and some.end
+    counts = [
+        (same.fields.get("other_versions_found"), "of the same data"),
+        (some.fields.get("overlaps"), "with withdrawn rows in them"),
+        (some.fields.get("may_overlap"), "that may have some, whose rows were not compared"),
+    ]
+    found = [f"{count} {what}" for count, what in counts if count]
+    result = f"check each version named: {', '.join(found)}" if found else "nothing found"
+    if not end:
+        result = (
+            f"{result}; the search did not finish"
+            if found
+            else "the search did not finish, so an empty list is no answer"
+        )
+    return _OthersReport(
+        {
+            **same.fields,
+            **some.fields,
+            "other_versions_searched": _SEARCHED,
+            "other_versions_result": result,
+        },
+        read=same.read and some.read,
+        end=end,
+        check=same.check or some.check,
+    )
+
+
+def _report_overlaps(
+    store: DatasetStore,
+    version: str,
+    reached: Sequence[str],
+    artifacts: overlaps.Artifacts | None,
+    withdrawn: overlaps.WithdrawnRows,
+    same: _OthersReport,
+) -> _OthersReport:
+    """Name the public versions with some of the withdrawn rows, or whose rows were not compared,
+    one `datasets_takedown_overlap` line each, and what shows each on
+    `datasets_takedown_overlap_draws` lines (`overlaps`). It withdraws none of them."""
+    try:
+        public = public_now()
+        known = same.known
+        if not known:
+            with store.transaction() as tx:
+                known = pinned_map.version_references(tx, reached)
+        candidates = overlaps.find_candidates(
+            store,
+            public,
+            versions=reached,
+            known=known,
+            also_listed=same.computed,
+            withdrawn=withdrawn,
+        )
+        compared = overlaps.compare(store, artifacts, withdrawn, candidates.found)
+    except Exception as exc:
+        fields = {"overlaps": None, "may_overlap": None, "overlaps_unread": _unread(exc)}
+        return _OthersReport(fields, read=False)
+    counts = Counter(each.verdict for each in compared)
+    named = [each for each in compared if each.verdict != "none"]
+    named.sort(key=lambda each: (each.verdict != "overlaps", -(each.shared or 0)))
+    listed = named[:_OTHER_VERSIONS_LISTED]
+    for each in listed:
+        other = each.candidate
+        shown_by = {
+            kind: sorted({by for name in other.names for by in place.get(name, ())})
+            for kind, place in (
+                ("shares", public.shares),
+                ("live_slots", public.live_slots),
+                ("components", public.components),
+            )
+        }
+        emit(
+            "datasets_takedown_overlap",
+            severity="WARNING",
+            version=version,
+            other_version=other.version,
+            dataset=other.dataset,
+            overlap=each.verdict,
+            withdrawn_rows_in_it=each.shared,
+            rows=each.rows,
+            not_compared=each.reason,
+            shown_beside=other.held,
+            same_variable=other.common,
+            **{kind: len(ids) for kind, ids in shown_by.items()},
+        )
+        for kind, ids in shown_by.items():
+            _emit_draws(version, other.version, kind, ids, event="datasets_takedown_overlap_draws")
+    fields = {
+        "withdrawn_rows": len(withdrawn.rows),
+        "overlaps": counts["overlaps"],
+        "may_overlap": counts["may_overlap"],
+        "overlaps_compared": len(compared) - counts["may_overlap"],
+        "overlaps_other_variables": candidates.other_variables,
+        "overlaps_listed": len(listed),
+        "overlaps_cut": len(listed) < len(named),
+    }
+    if withdrawn.unread:
+        fields["withdrawn_rows_unread"] = dict(withdrawn.unread)
+    # A version whose rows were not compared is named, so the search has its answer without them.
+    return _OthersReport(fields, end=True, check=bool(named))
+
+
+def _report_same_data(store: DatasetStore, version: str, reached: Sequence[str]) -> _OthersReport:
     """Name the versions outside `reached` that may hold the same data, one
     `datasets_takedown_other_version` line each, and what draws on each on
     `datasets_takedown_other_version_draws` lines. It withdraws none of them. `other_versions` is
@@ -1408,14 +1582,24 @@ def _report_other_versions(
     return _OthersReport(
         fields,
         read=unread is None,
+        end=complete,
         check=bool(drawn_on or computed or not complete or listed < len(rows)),
+        known=references | data.taken,
+        computed=computed,
     )
 
 
-def _emit_draws(version: str, other: str | None, drawn_by: str, ids: Sequence[str]) -> None:
+def _emit_draws(
+    version: str,
+    other: str | None,
+    drawn_by: str,
+    ids: Sequence[str],
+    *,
+    event: str = "datasets_takedown_other_version_draws",
+) -> None:
     for start in range(0, len(ids), _SHARE_IDS_PER_LINE):
         emit(
-            "datasets_takedown_other_version_draws",
+            event,
             severity="WARNING",
             version=version,
             other_version=other,
@@ -1448,9 +1632,10 @@ def _plan_takedown(*, version: str, replaced_by: str | None, accepted: _Accepted
     try:
         closure = planned_closure(store, version_id=version, replaced_by=replaced_by)
         reached = _reached_versions(store, version, closure)
+        artifacts, withdrawn = _withdrawn_rows(store, version, replaced_by)
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accepted)
-        others = _report_other_versions(store, version, reached)
+        others = _report_other_versions(store, version, reached, artifacts, withdrawn)
     except TakedownRefused as exc:
         emit(
             "datasets_maintenance_failed",
@@ -1580,13 +1765,9 @@ def takedown_command(
     }
     aftermath_failed = False
     try:
-        artifacts = LiveArtifactStore(
-            buckets={
-                Tier.working: settings.artifact_bucket_working,
-                Tier.pinned: settings.artifact_bucket_pinned,
-            },
-            inventory=LiveArtifactInventory(store=store),
-        )
+        # The takedown overwrites the files, so their rows are read before it.
+        readable, withdrawn = _withdrawn_rows(store, version, replaced_by)
+        artifacts = _live_artifacts(store, settings)
         outcome = take_down(
             store,
             {tier: artifacts.named_objects(tier) for tier in Tier},
@@ -1621,7 +1802,7 @@ def takedown_command(
         # Last, so a run cut short while it reads them has withdrawn everything it withdraws.
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accepted)
-        others = _report_other_versions(store, version, reached)
+        others = _report_other_versions(store, version, reached, readable, withdrawn)
     except TakedownLockTimeout as exc:
         emit(
             "datasets_maintenance_failed",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 from dataclasses import replace
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from dfo_frame_grammar import mint_content_version
+from dfo_frame_grammar import Frame, mint_content_version
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -36,6 +37,10 @@ from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.core.write_token import write_token_digest
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
+from dfo_data_tools.materialise.output.formats import (
+    CANONICAL_FRAME_MEDIA_TYPE,
+    write_canonical_frame,
+)
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
@@ -1576,7 +1581,10 @@ def _takedown_lines(monkeypatch, capsys, store, copies, presentation):
     monkeypatch.setattr(
         upkeep,
         "LiveArtifactStore",
-        lambda **kwargs: SimpleNamespace(named_objects=buckets.__getitem__),
+        lambda **kwargs: SimpleNamespace(
+            named_objects=buckets.__getitem__,
+            get=lambda *, artifact_digest, tier: buckets[tier].read(artifact_digest),
+        ),
     )
 
     def run(*, version=_INPUT, dry_run=False, **accepted):
@@ -2124,6 +2132,7 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
     status, lines = run()
     line, named, draws = _others(lines, "datasets_version_taken_down")
     assert (status, line["other_versions"], named, draws) == (0, 0, {}, {})
+    assert (line["other_versions_result"], line["overlaps"]) == ("nothing found", 0)
     unfinished = ("unread", "incomplete", "unsearched", "no_rows_digest")
     assert not {f"other_versions_{name}" for name in unfinished} & line.keys()
 
@@ -2133,3 +2142,192 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
     line, named, _ = _others(run()[1], "datasets_version_taken_down")
     assert set(line["other_versions_unsearched"]) == {_INPUT, _DERIVED}
     assert (line["severity"], named) == ("WARNING", {})
+
+
+_POPULATION, _GDP = "dcid:Count_Person", "dcid:Amount_GDP"
+
+
+def _frame_file(places, *, variable=_POPULATION, scale=1.0, column="observationAbout"):
+    """The stored frame of nine years of `variable` for each of `places`."""
+    rows = [
+        {
+            "stat_var": variable,
+            column: f"dcid:country/{place}",
+            "time_period": str(year),
+            "value": scale * year * len(place) + ord(place[0]),
+            "unit": "dcid:Person",
+        }
+        for place in places
+        for year in range(2010, 2019)
+    ]
+    sink = io.BytesIO()
+    write_canonical_frame((Frame.build(role_keys=[column], rows=rows),), sink=sink)
+    return sink.getvalue()
+
+
+def _traced(variable):
+    return {"resolved_stat_vars": [{"ref": variable}]}
+
+
+def _store_v2_frame(store, copies, dataset, version, data, *, variable=_POPULATION):
+    """Give `version` of `dataset` the canonical frame `data`, or no frame with `None`."""
+    name = f"{version}/job_2.1/parquet"
+    files = {}
+    if data is not None:
+        with copies.source.create(
+            name, grant=grant_for(copies.source, name), content_type=""
+        ) as sink:
+            sink.write(data)
+        files["parquet"] = v2_versions.RecordedFile(
+            name, len(data), hashlib.sha256(data).hexdigest()
+        )
+    with store.transaction() as tx:
+        seed = v2_versions.get_version(tx, _OTHER)
+        tx.execute("DELETE FROM datasets.v2_version WHERE id = %s", (version,))
+        v2_versions.insert_version(
+            tx,
+            replace(
+                seed,
+                version_id=version,
+                dataset_id=dataset,
+                files=files,
+                inputs={},
+                facts={"rows_sha256": hashlib.sha256(version.encode()).hexdigest()},
+                manifest={"trace": _traced(variable)},
+            ),
+        )
+
+
+def _store_v1_frame(store, copies, dataset, version, data):
+    digest = f"sha256:{hashlib.sha256(data).hexdigest()}"
+    with copies.source.create(
+        digest, grant=grant_for(copies.source, digest), content_type=""
+    ) as sink:
+        sink.write(data)
+    with store.transaction() as tx:
+        _hold_v1_version(tx, dataset, version)
+        tx.execute(
+            "UPDATE datasets.version_record SET trace = %s WHERE subject_id = %s",
+            (json.dumps(_traced(_POPULATION)), dataset),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes, created_at) "
+            "VALUES (%s, %s, now())",
+            (digest, len(data)),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_location (artifact_digest, tier, bucket, object_name) "
+            "VALUES (%s, 'working', 'working', %s)",
+            (digest, digest),
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_artifact (subject_id, content_version, "
+            "artifact_digest, rendering_key, rendering, media_type) "
+            "VALUES (%s, %s, %s, 'frame', %s, %s)",
+            (dataset, version, digest, json.dumps({"format": "frame"}), CANONICAL_FRAME_MEDIA_TYPE),
+        )
+
+
+def _overlaps(lines):
+    """Each version the overlap search named, with its verdict, how many withdrawn rows it holds
+    of its own, and why it was not compared, and the ids that show each."""
+    named, draws = {}, {}
+    for each in lines:
+        if each.get("event") == "datasets_takedown_overlap":
+            counts = each["withdrawn_rows_in_it"], each["rows"]
+            named[each["other_version"]] = (each["overlap"], *counts, each["not_compared"])
+        elif each.get("event") == "datasets_takedown_overlap_draws":
+            draws[each["other_version"], each["drawn_by"]] = set(each["ids"])
+    return named, draws
+
+
+def test_a_takedown_names_a_wider_dataset_that_still_shows_the_withdrawn_rows(
+    presentation, store, copies, monkeypatch, capsys
+):
+    """The run takes down nine rows for Kenya. Another dataset has them beside nine for Uganda:
+    the share that shows the withdrawn card names it, and so does a component no share leads to."""
+    from dfo_apis.maintenance import overlaps
+
+    twin_dataset, v1_dataset = "spec_" + "7" * 32, "spec_" + "8" * 32
+    wide, revised, other_variable, beside, unread, wide_v1 = ("cv_" + c * 32 for c in "6789ab")
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+            "identity_digest) VALUES (%s, 'spec2', %s, '')",
+            (twin_dataset, twin_dataset.encode()),
+        )
+        v2_versions.insert_dataset(tx, dataset_id=twin_dataset, identity_version="spec2")
+        tx.execute("DELETE FROM datasets.v2_version WHERE id = %s", (_DERIVED,))
+    both = _frame_file(["KEN", "UGA"], column="recipient")
+    _store_v2_frame(store, copies, _DATASET, _INPUT, _frame_file(["KEN"]))
+    for version, data, variable in (
+        (wide, both, _POPULATION),
+        (revised, _frame_file(["KEN"], scale=2.0), _POPULATION),
+        (other_variable, _frame_file(["KEN"], variable=_GDP), _GDP),
+        (beside, _frame_file(["KEN"], variable=_GDP), _GDP),
+        (unread, None, _POPULATION),
+    ):
+        _store_v2_frame(store, copies, twin_dataset, version, data, variable=variable)
+    _store_v1_frame(store, copies, v1_dataset, wide_v1, both)
+    drawn = _write(
+        presentation,
+        store,
+        copies,
+        _SOURCE.model_copy(
+            update={
+                "cite": None,
+                "counts": (),
+                "source_dataset": twin_dataset,
+                "source_version": wide,
+            }
+        ),
+    )
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    with _shares_client(presentation, store, FakeFrameStore()) as client:
+
+        def share(*frames):
+            cards = [_chat_card(f"card{at}", frame) for at, frame in enumerate(frames)]
+            return _create_share(client, _conversation(*cards))
+
+        browser = share((_DATASET, _INPUT), (twin_dataset, wide), (twin_dataset, beside))
+        old = share((v1_dataset, wide_v1))
+        on_unread = share((twin_dataset, unread))
+        share((twin_dataset, revised))
+        share((twin_dataset, other_variable))
+
+    expected = {
+        wide: ("overlaps", 9, 18, None),
+        wide_v1: ("overlaps", 9, 18, None),
+        unread: ("may_overlap", None, None, "no_file"),
+    }
+    shown_by = {
+        (wide, "shares"): {browser},
+        (wide, "components"): {drawn.component_id},
+        (wide_v1, "shares"): {old},
+        (unread, "shares"): {on_unread},
+    }
+    with monkeypatch.context() as limited:
+        limited.setattr(overlaps, "COMPARED", 2)
+        named, _ = _overlaps(run(dry_run=True)[1])
+        # The versions beside the withdrawn one come first, and no other is dropped unsaid.
+        assert named.keys() == {wide, wide_v1, revised, unread}
+        assert {row[3] for version, row in named.items() if version != wide} == {"version_limit"}
+    for dry_run, event in (
+        (True, "datasets_takedown_planned"),
+        (False, "datasets_version_taken_down"),
+    ):
+        status, lines = run(dry_run=dry_run)
+        assert status == 0
+        assert _overlaps(lines) == (expected, shown_by)
+        line, *_ = _others(lines, event)
+        counts = ("withdrawn_rows", "overlaps", "may_overlap", "overlaps_other_variables")
+        assert [line[name] for name in counts] == [9, 2, 1, 1]
+        assert line["severity"] == "WARNING"
+        assert "nothing found" not in line["other_versions_result"]
+
+    # The first run overwrote the withdrawn file, so a rerun can compare nothing and says so.
+    line, *_ = _others(lines := run()[1], "datasets_version_taken_down")
+    named, _ = _overlaps(lines)
+    assert {row[0] for row in named.values()} == {"may_overlap"}
+    assert line["withdrawn_rows_unread"] == {_INPUT: "no_file"}
+    assert named.keys() == {wide, wide_v1, revised, beside, unread}

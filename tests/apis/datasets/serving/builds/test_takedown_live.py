@@ -26,7 +26,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance import upkeep
-from dfo_apis.presentation.shares.withdrawn_cards import AffectedShares, Drawings
+from dfo_apis.presentation.shares.withdrawn_cards import AffectedShares, Drawings, PublicVersions
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
@@ -238,6 +238,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
     monkeypatch.setattr(upkeep, "shares_showing", lambda store, versions: AffectedShares())
     monkeypatch.setattr(upkeep, "old_cards_on", lambda store, versions: [])
     monkeypatch.setattr(upkeep, "drawings_on", lambda versions, datasets: Drawings())
+    monkeypatch.setattr(upkeep, "public_now", PublicVersions)
 
     def run(
         buckets: Mapping[Tier, object],

@@ -426,6 +426,7 @@ layers =
     descriptions
     frame1_backfill
     upkeep
+    overlaps
     warning_backfill | reconciliation | conversation_export | edge | run_outcome | identity_parts
 
 [importlinter:contract:maintenance-recipes-layers]

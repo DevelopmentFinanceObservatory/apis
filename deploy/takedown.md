@@ -14,7 +14,9 @@ For component coverage, check `DFO_TAKEDOWN_COMPONENTS=true`, `DFO_EDGE_PURGE_DA
 datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON" --dry-run
 ```
 
-The dry run writes nothing. Its `datasets_takedown_planned` line lists the versions the run would withdraw and counts the shares that show them, and the `datasets_takedown_shares` lines name the shares. `cards` lose stored cards, `whole` answer as withdrawn, `slots` show the version in a slot, and `text` show a notice in place of the assistant's words.
+The dry run writes nothing to a store. Keep its whole output with the incident before the run: it is the only comparison of the withdrawn rows with other versions that can be repeated at will. Once the run is done, the withdrawn version answers 410 and its files are gone, so its values can no longer be compared.
+
+The `datasets_takedown_planned` line lists the versions the run would withdraw and counts the shares that show them, and the `datasets_takedown_shares` lines name the shares. `cards` lose stored cards, `whole` answer as withdrawn, `slots` show the version in a slot, and `text` show a notice in place of the assistant's words.
 
 Two lists are served as before and need a person. Each `unnamed` share has a card the takedown cannot judge: a stored card that names no version, or an `ocv_` frame whose recipe is not stored. Each `computed` share shows an `ocv_` frame an analysis computed from the version. The two lists differ from the rest because the run cannot tell what the share shows. An analysis that filters or renames the data repeats the withdrawn numbers, while a total may show none of them, so somebody has to look at each. Until then the share is still public, and anyone with its link reads the rows. Each `computed` share has a `datasets_takedown_share_still_public` line of its own, with its id, the frames it shows and the command that removes it. Read each share, and remove it with `datasets-maintenance take-down-share SHARE_ID` if it shows the withdrawn data. The run exits 4 while any is left. To leave some as they are, add `--accept-unnamed N` or `--accept-computed N` with the exact count the line gives. The flag accepts a count and not a list, and the `unnamed` shares are the same for every takedown until someone settles them, so read the ids on the `datasets_takedown_shares` lines of this run before you give it. The log names each accepted share.
 
@@ -24,7 +26,9 @@ The `datasets_takedown_old_cards` lines name the old cards (`cmp_`) that draw on
 
 ## Check the other versions
 
-The dry run and the run both search for other stored versions that may hold the same data. Each one gets a `datasets_takedown_other_version` line with its id (`other_version`), its dataset, the reason in `why`, and counts of the `shares`, `live_slots` and `components` that draw on it. The `datasets_takedown_other_version_draws` lines give their ids. A live slot reads `SHARE_ID:SLOT`.
+The dry run and the run both make two searches. The first finds the versions tied to the withdrawn one by dataset, by equal rows or by derivation. The second finds [versions with some of its rows](#versions-with-some-of-the-withdrawn-rows). `other_versions_result` on the run's own line sums up both, and `other_versions_searched` says what they cover. It reads `nothing found` only when both ran to their end and named nothing. `other_versions` counts the first search alone, so 0 there does not mean that the values are gone.
+
+Each version of the first search gets a `datasets_takedown_other_version` line with its id (`other_version`), its dataset, the reason in `why`, and counts of the `shares`, `live_slots` and `components` that draw on it. The `datasets_takedown_other_version_draws` lines give their ids. A live slot reads `SHARE_ID:SLOT`.
 
 | `why` | The version |
 | --- | --- |
@@ -38,7 +42,7 @@ The dry run and the run both search for other stored versions that may hold the 
 
 Read the counts on the run's own line before you rely on the list:
 
-- `other_versions` is 0 only when every search ran to its end and found none. It is null when any part is missing, and the fields below say which. `other_versions_found` counts what was found either way.
+- `other_versions` is 0 only when every part of the first search ran to its end and found none. It is null when any part is missing, and the fields below say which. `other_versions_found` counts what was found either way.
 - `other_versions_unread` names the error when the whole search failed.
 - `other_version_draws_unread` means the versions are listed but what draws on them could not be read. This and `other_versions_unread` exit 1. Correct the cause and rerun.
 - `other_versions_incomplete` names each search that did not finish, with `timed_out` after 20 seconds or the error. `equal_rows` looks for v2 versions with equal rows, `equal_frames` for v1 records and analysis frames with an equal frame digest, and `derived` for v2 versions derived from those listed. The takedown itself is done and the exit code does not change. Rerun when the database is quieter, and keep the incident open until the field is gone or the missing part is checked by hand.
@@ -50,9 +54,36 @@ For each version listed, compare its values with the withdrawn ones and choose:
 
 - If it must go, dry-run `admin takedown` on it, then take it down. Its own dry run names what that would reach.
 - If the version is sound but a share still shows the withdrawn values, remove the share with `datasets-maintenance take-down-share SHARE_ID`.
-- `admin takedown` refuses a version with no v2 row: one `named_by_share`, or a v1 version with no v2 version. Remove the shares it lists, and [withdraw](withdraw.md) its `comp_` components. A `cmp_` id has no v2 component yet, so run `datasets-maintenance admin map-components --drain` first and rerun the dry run for its `comp_` id.
+- `admin takedown` refuses a version with no v2 row, a version from the second search included: one `named_by_share`, or a v1 version with no v2 version. Its own address, `/api/datasets/DATASET/VERSION/observations`, stays open, and no step here closes it. Remove the shares it lists, and [withdraw](withdraw.md) its `comp_` components. A `cmp_` id has no v2 component yet, so run `datasets-maintenance admin map-components --drain` first and rerun the dry run for its `comp_` id.
 - A line with `other_version` null and `drawn_by` `computed` names shares that show an analysis frame computed from a listed version. Read each one.
 - If it can stay, record the reason with the incident. The exit code does not change for a version left in place.
+
+### Versions with some of the withdrawn rows
+
+A version of another dataset can hold the withdrawn rows beside good ones: nine rows for Kenya can sit unchanged in a table of Kenya and Uganda. Nothing recorded ties the two, so the run compares rows. It looks at the versions that a share, a live slot, a component page or an old card shows, and takes those that share a variable with the withdrawn version, those whose record names no variable, and every other version held by a share or component already named. A row counts when its variable, places, period, unit, measurement method, provenance and value are all equal.
+
+Each version named has a `datasets_takedown_overlap` line, and `datasets_takedown_overlap_draws` lines give the ids that show it.
+
+| `overlap` | Meaning |
+| --- | --- |
+| `overlaps` | `withdrawn_rows_in_it` of the withdrawn rows are among its `rows`. `withdrawn_rows` on the run's own line is the total, over every version withdrawn |
+| `may_overlap` | its rows were not compared, or could not settle it, and `not_compared` says why |
+
+`not_compared` is one of these, or the type of an error:
+
+- `withdrawn_rows_unread`: rows of a withdrawn version could not be read. A rerun always says this, because the first run overwrote them. Use the kept dry run.
+- `no_record`, `no_file`, `file_unreadable`: the version has no stored row, no stored table, or one that does not read. A share can still hold its values.
+- `size_limit`, `row_limit`: the table is over 16 MiB or 250,000 rows.
+- `version_limit`, `time_limit`: 200 versions were compared, or two minutes passed. Those held beside a version already named are compared first.
+- `different_columns`: no row is equal, but the two tables describe places by different columns.
+
+On the run's own line, `overlaps` and `may_overlap` give the full totals, `overlaps_listed` how many have a line, at most 1,000, and `overlaps_cut` whether some have none. `overlaps_compared` counts the versions whose rows were compared, and `overlaps_other_variables` the public ones left out because they record other variables only. `overlaps_unread` means the public versions could not be read, and exits 1. `withdrawn_rows_unread` names each withdrawn version whose rows are missing from the comparison. The search does not see a value that was converted to another unit, rounded or added into a total.
+
+Look at each version named and decide on it by itself. While it is served, `/api/datasets/DATASET/VERSION/observations` gives its rows. A version with the withdrawn values next to good data leaves three choices:
+
+- Take the version down too. The withdrawn values stop being served everywhere it is used, and so does the good data in it, along with every card, share card and download drawn on it and every version derived from it. Nothing brings it back. Choose this when the values must not be public.
+- Remove only the shares and components listed, with `datasets-maintenance take-down-share SHARE_ID` and [component withdrawal](withdraw.md). The good data stays served, and so do the withdrawn values, at the version's own address and in anything made from it later.
+- Leave it, and record why. Every value stays public. Choose this when the version was withdrawn for a reason that does not touch these rows.
 
 A live slot on the withdrawn version can move to another version after the run. Rerun the same command once live cards have refreshed, and check the list again.
 
@@ -87,4 +118,4 @@ Turn components on, repeat each command, and require exit 0. Close the incident 
 
 ## Recover an interrupted run
 
-Exit 4 means every version is purged and something is left for a person: components with component takedown off, or `unnamed` or `computed` shares. Exit 3 means the final check still found a live object. Exit 1 can mean a refusal, a timeout or partial work, shares or old cards that could not be read (`shares_unread`, `old_cards_unread`), or other versions or what draws on them that could not be read (`other_versions_unread`, `other_version_draws_unread`). Exit 1 comes before exits 3 and 4, so read `state` and `withdrawing` to learn whether the takedown itself finished: `state` is `purged` and `withdrawing` is empty when it did. Check `waited_on`, failed object writes and component or purge errors. Correct the cause and rerun with the original arguments. Recheck all affected ids, including those already withdrawn. A `not_covered` field, an `other_versions_incomplete` field or a skipped purge leaves the incident open.
+Exit 4 means every version is purged and something is left for a person: components with component takedown off, or `unnamed` or `computed` shares. Exit 3 means the final check still found a live object. Exit 1 can mean a refusal, a timeout or partial work, shares or old cards that could not be read (`shares_unread`, `old_cards_unread`), or other versions, what draws on them or the public versions to compare that could not be read (`other_versions_unread`, `other_version_draws_unread`, `overlaps_unread`). Exit 1 comes before exits 3 and 4, so read `state` and `withdrawing` to learn whether the takedown itself finished: `state` is `purged` and `withdrawing` is empty when it did. Check `waited_on`, failed object writes and component or purge errors. Correct the cause and rerun with the original arguments. Recheck all affected ids, including those already withdrawn. A `not_covered` field, an `other_versions_incomplete` field or a skipped purge leaves the incident open.

@@ -105,8 +105,18 @@ and finding some leaves the exit code as it was. The run's own line counts them:
 search ran to its end and found none, and null otherwise. `other_versions_unread` and
 `other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
 search that failed or ran out of time, which leaves the exit code alone.
-`other_versions_cut` is true when more were found than were listed. No command reverses a
-takedown, as `undo` on the line says.
+`other_versions_cut` is true when more were found than were listed.
+
+A version of another dataset can hold the withdrawn rows beside others, and nothing recorded ties
+the two. So the run also reads the rows it withdraws, before it overwrites them, and compares them
+with the versions that public content shows and that share a variable with them or a page with a
+version already named (`dfo_apis.maintenance.overlaps`). It names each on a
+`datasets_takedown_overlap` line, as `overlaps` with the count of withdrawn rows in it, or as
+`may_overlap` with why its rows were not compared, and what shows it on
+`datasets_takedown_overlap_draws` lines. `overlaps_unread` names an error that exits 1.
+`other_versions_searched` says what both searches cover, and `other_versions_result` reads
+`nothing found` only when both ran to their end and named nothing. No command reverses a takedown,
+as `undo` on the line says.
 
 `admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
 that `age-operations` marked at least `expiry.DELETE_AFTER_MARK` (24 hours) earlier and that is
