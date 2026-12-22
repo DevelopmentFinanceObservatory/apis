@@ -530,7 +530,8 @@ class DownloadFacts(StrictModel):
             "included. A long-layout CSV or XLSX keeps the rows where a role the Datasets "
             "options document lists in long_layout_totals holds a total out of its main "
             "table, so that table can hold fewer. Null when it could understate: a served "
-            "member the coverage artifact does not hold"
+            "member the coverage artifact does not hold, or an answer that covers the "
+            "countries with data because the check of its other places did not finish"
         ),
     )
     rows_exact: bool = Field(

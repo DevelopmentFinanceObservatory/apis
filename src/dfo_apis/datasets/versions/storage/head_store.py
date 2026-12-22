@@ -23,7 +23,6 @@ from dfo_apis.datasets.wire.records.versions import (
     SubjectHead,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.database import dataset_blocks
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
@@ -263,20 +262,6 @@ class LiveHeadStore:
         if row is None:
             return None
         return _head(subject_id, row)
-
-    def build_blocked(self, subject_id: str) -> bool:
-        failure: str | None = None
-        sqlstate: str | None = None
-        blocked = False
-        try:
-            with self._store.transaction() as tx:
-                blocked = dataset_blocks.refusing_block(tx, subject_id) is not None
-        except Exception as exc:
-            failure = f"reading the block of {subject_id!r} failed: {safe_diagnostics(exc)}"
-            sqlstate = extract_sqlstate(exc)
-        if failure is not None:
-            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        return blocked
 
     def read_stored_heads(
         self, spec_ids: Sequence[str], *, served_id: Callable[[StoredDefinition], str | None]

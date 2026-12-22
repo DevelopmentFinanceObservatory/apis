@@ -41,6 +41,7 @@ from dfo_apis.search.reading.words.unit_text import (
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.v2 import options
 from dfo_apis.v2.answer import edits, projection, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
 from dfo_apis.v2.answer.named import named_dataset
@@ -546,6 +547,58 @@ def test_a_definite_part_whose_place_check_did_not_settle_is_partial() -> None:
     assert "partial" not in whole
     assert partial.pop("partial") is True
     assert "unsettled" not in json.dumps(partial)
+
+
+def test_a_part_whose_place_check_did_not_settle_counts_no_places_and_no_rows_of_a_pick() -> None:
+    """Its scope lists the countries alone. An option keeps the edit that picks it."""
+    res = {
+        "scope": {"axis": "observationAbout", "members": [{"ref": "country/KEN"}]},
+        "headline": {"role_counts": {"observationAbout": 1}},
+        "alternative_measures": [
+            {
+                "label": "Deaths",
+                "axis": "what",
+                "definition": {"spec_id": "spec_1", "identity": {}},
+                "served_rows": 4,
+                "served_rows_exact": True,
+            }
+        ],
+    }
+    fell_back = res | {"scope": res["scope"] | {"unsettled": True}}
+
+    def counts(res: dict[str, Any]) -> tuple[Any, Any, Any]:
+        (axis,) = projection._entity_axes(res)
+        (alternative,), _ = projection._alternatives(0, {}, res, None, None, None)
+        coverage = projection._coverage(res) or {}
+        return axis["members"], coverage.get("places"), alternative.get("rows")
+
+    assert counts(res) == (1, 1, 4)
+    assert counts(fell_back) == (None, None, None)
+
+
+def test_a_slot_lists_no_rows_beside_its_edits_where_the_place_check_did_not_settle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(options, "_slot_edit", lambda *_: {"edit": {}})
+    _, response = _definite_wire()
+    part = response.parts[0]
+    assert isinstance(part, DefinitePart)
+    menu = next(m for m in part.spec.resolved.slot_options if any(o.served_rows for o in m.options))
+    role = menu.key.property.ref
+
+    def items(spec: Any) -> list[dict[str, Any]]:
+        listing = options.role_listing(
+            part.model_copy(update={"spec": spec}),
+            role,
+            base_id=f"ds_{'0' * 32}",
+            base={},
+        )
+        return listing.decorate(listing.options)
+
+    whole, cut = items(part.spec), items(_fell_back(part.spec))
+    assert any("rows" in item and "edit" in item for item in whole)
+    counts = {"rows", "rows_exact"}
+    assert cut == [{k: v for k, v in item.items() if k not in counts} for item in whole]
 
 
 def test_a_part_with_no_download_facts_counts_no_rows_where_its_place_check_did_not_settle() -> (

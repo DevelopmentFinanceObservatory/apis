@@ -1120,14 +1120,15 @@ def _entity_axes(res: Mapping[str, Any]) -> list[dict[str, Any]]:
     it (`members`, null where Search could not count them), sorted by role. A flow side's
     count is its `role_axis_facts` entry, which leaves out the group totals. The place
     axis, and a flow side with no count, count the members the defaulted `scope` lists,
-    null where it lists none and 0 where its list is empty."""
+    null where it lists none or where its place check did not settle (`_unsettled`), since the
+    dataset then has places the list lacks, and 0 where its list is empty."""
     counts: dict[str, int | None] = {
         fact["role"]: fact.get("member_count") for fact in res.get("role_axis_facts") or []
     }
     scope = res.get("scope") or {}
     if (axis := scope.get("axis")) and (axis not in _FLOW_ROLES or counts.get(axis) is None):
         members = scope.get("members")
-        counts[axis] = None if members is None else len(members)
+        counts[axis] = None if members is None or _unsettled(res) else len(members)
     bound = {entity.get("role") for entity in res.get("entities") or []}
     axes = [
         {"role": ROLES.get(axis, axis), "members": count}
@@ -1150,7 +1151,8 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     them alone: zero rows stay zero, and unknown rows stay unknown with `rows_exact` false.
     A part with none states no count of series, and counts the coverage's
     `observation_count` as its rows, exact when the coverage is. Where the place check did not
-    settle (`_unsettled`) the dataset has more rows than the reading, so its rows are unknown."""
+    settle (`_unsettled`) the dataset has more places and rows than the reading, so neither
+    is stated."""
     cov = res.get("coverage") or {}
     download = res.get("download")
     head = res.get("headline") or {}
@@ -1170,7 +1172,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     return _compact(
         {
             "kind": cov.get("kind"),
-            "places": max(roles.values()) if roles else None,
+            "places": max(roles.values()) if roles and not _unsettled(res) else None,
             "from": _year(window.get("start_year") or dates.get("start")),
             "to": _year(window.get("end_year") or dates.get("end")),
             **_counts(res),
@@ -1542,7 +1544,8 @@ def _alternatives(
 ) -> tuple[list[dict], bool]:
     """Every alternative of a part, every relation capped and the active option of every
     scope axis listed first. `base_document` is the engine identity of the dataset `base_id`,
-    whose public definition is `base`, `None` where route 5 refuses every edit of it."""
+    whose public definition is `base`, `None` where route 5 refuses every edit of it. A
+    measure states no rows where the place check did not settle (`_unsettled`)."""
     edit_base = _edit_base(base, base_document, base_id)
     by_relation: dict[str, list[dict]] = {k: [] for k in ALTERNATIVE_CAPS if k != "scope"}
     scope: dict[str, list[dict]] = {}
@@ -1561,7 +1564,11 @@ def _alternatives(
             _compact(
                 {"relation": "measure", "label": m.get("label"), "axis": m.get("axis")}
                 | {"about": about, "dataset": dataset_ref(dataset_id)}
-                | {"rows": m.get("served_rows"), "rows_exact": m.get("served_rows_exact")}
+                | (
+                    {}
+                    if _unsettled(res)
+                    else {"rows": m.get("served_rows"), "rows_exact": m.get("served_rows_exact")}
+                )
             )
         )
     group = (res.get("related_group") or {}).get("label")

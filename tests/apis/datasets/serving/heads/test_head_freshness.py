@@ -56,7 +56,12 @@ from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWr
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
-from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import (
+    EVERY_FACTS_ROW,
+    BuildBlocked,
+    LiveSnapshotReader,
+    SnapshotRevoked,
+)
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -86,6 +91,8 @@ from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     block_dataset,
+    lift_blocks,
+    take_down,
 )
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
     _CSV_BODY,
@@ -484,12 +491,62 @@ def test_a_blocked_short_head_is_served_with_no_repair_until_the_block_is_lifted
 
     served = [rig.serve()[0].trace["served_from"]]
     runs = rig.materialisation_runs()
-    with version_store.transaction() as tx:
-        tx.execute("DELETE FROM datasets.dataset_block")
+    lift_blocks(version_store)
     served.append(rig.serve()[0].trace["served_from"])
 
     assert served == ["head", "materialise"]
     assert (runs, rig.materialisation_runs()) == (1, 2)
+
+
+def test_a_blocked_short_head_whose_source_changed_refuses_as_a_full_one_does(version_store):
+    """A comparison that fails says nothing of the source, so the head then answers."""
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.shorten_head()
+    block_dataset(version_store, rig.stored.spec_id)
+    rig.clock.at += _RECHECK
+    resolve, rig.resolve = rig.resolve, _graph_down
+
+    assert rig.serve()[0].trace["served_from"] == "head"
+
+    rig.resolve = resolve
+    _source_token_moved(rig)
+    with pytest.raises(BuildBlocked):
+        rig.serve()
+    assert rig.materialisation_runs() == 1
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["finished-repair", "failed-repair"])
+@pytest.mark.parametrize("own", [True, False], ids=["its-version", "another-version"])
+def test_a_takedown_during_a_repair_is_read_before_the_head_answers(
+    version_store, monkeypatch, own, fails
+):
+    """The head's own withdrawal refuses the call. A takedown of another version leaves the head
+    to answer. Neither confirms it, so a repair is due as soon as the block is lifted."""
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    rig.shorten_head()
+    rig.clock.at += _RECHECK
+    subject_id = rig.stored.spec_id
+    before = rig.deps.head_store.read_head(subject_id)
+    build = serve.build_version
+
+    def taken_down_meanwhile(**kwargs):
+        if own:
+            take_down(version_store, subject_id, minted.content_version)
+        else:
+            block_dataset(version_store, subject_id)
+        return _graph_down() if fails else build(**kwargs)
+
+    monkeypatch.setattr(serve, "build_version", taken_down_meanwhile)
+
+    if own:
+        with pytest.raises(SnapshotRevoked):
+            rig.serve()
+    else:
+        assert rig.serve()[0].content_version == minted.content_version
+    assert rig.deps.head_store.read_head(subject_id) == before
+    assert rig.materialisation_runs() == 1
 
 
 @pytest.mark.parametrize("blocked", [False, True])
@@ -502,12 +559,13 @@ def test_a_mint_answers_from_a_short_head_whose_repair_goes_to_the_worker_unless
     if blocked:
         _block(monkeypatch, rig)
     rig.clock.at += _RECHECK
+    operations = LiveOperationStore(store=FakeOperationDatasetStore(clock=rig.clock))
     for module in (current, spec_id):
         monkeypatch.setattr(module, "within_sync_budget", lambda _estimate, **_: False)
     tasks = FakeTaskClient()
     rig.deps = replace(
         rig.deps,
-        operation_store=LiveOperationStore(store=FakeOperationDatasetStore()),
+        operation_store=operations,
         task_client=tasks,
     )
     deps = SimpleNamespace(
@@ -524,17 +582,42 @@ def test_a_mint_answers_from_a_short_head_whose_repair_goes_to_the_worker_unless
         },
     )
 
-    manifest = spec_id.serve_mint(
-        rig.stored,
-        requests=[rig.request],
-        options=rig.options,
-        deps=cast(MintDeps, deps),
-        trace_id=None,
-    )
+    def queued_by_a_mint() -> int:
+        """The tasks created once the mint has answered. The worker then loses its run."""
+        manifest = spec_id.serve_mint(
+            rig.stored,
+            requests=[rig.request],
+            options=rig.options,
+            deps=cast(MintDeps, deps),
+            trace_id=None,
+        )
+        assert manifest.trace["served_from"] == "head"
+        assert manifest.content_version == minted.content_version
+        for operation_id, _ in tasks.enqueued:
+            row = operations.get(operation_id)
+            assert row is not None
+            if row.state == "pending":
+                claimed = operations.claim(
+                    row.id,
+                    submission_count=row.submission_count,
+                    lease_seconds=60,
+                    final_delivery=True,
+                )
+                assert claimed is not None
+                operations.fail(
+                    row.id,
+                    attempt=claimed.attempt_count,
+                    refusal_code="internal_error",
+                    retryable=True,
+                )
+        return len(tasks.enqueued)
 
-    assert manifest.trace["served_from"] == "head"
-    assert manifest.content_version == minted.content_version
-    assert len(tasks.enqueued) == (0 if blocked else 1)
+    queued = [queued_by_a_mint()]
+    for elapsed in (_RECHECK - timedelta(seconds=1), timedelta(seconds=1)):
+        rig.clock.at += elapsed
+        queued.append(queued_by_a_mint())
+
+    assert queued == ([0, 0, 0] if blocked else [1, 1, 2])
 
 
 _FIRST_FAMILY = MemberFamily(digest="a" * 64, count=3)

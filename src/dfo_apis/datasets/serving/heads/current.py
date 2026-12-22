@@ -21,6 +21,7 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
     SCOPE_UNSETTLED,
     Freshness,
     HeadRead,
+    build_blocked,
     confirm_kept_head,
     head_serves_fresh,
     judge_head,
@@ -29,6 +30,7 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
     rebuild_mark,
     serve_head,
     serve_judged_head,
+    source_change,
     year_coverage_uncounted,
 )
 from dfo_apis.datasets.serving.operations.render_ahead_queue import queue_render_ahead
@@ -288,11 +290,15 @@ def serve_current(
     timed out or failed is due a repair past that window. Whether that head can answer the call
     is decided before the repair starts. When it can, the repair only tries to better that
     answer: whatever refuses or fails it (the member read, admission, the ledger, the build),
-    the head answers, and it is confirmed, so the next repair is tried a window later. While a
-    takedown blocks the subject (`HeadReader.build_blocked`) the head answers with no repair and
-    no confirmation, so a repair is due as soon as the block is lifted. A repair
-    submitted as an operation leaves the head unconfirmed until the worker runs it. One caller
-    at a time waits for its repair, and the others answer from the head at once. When the head
+    the head answers, and it is confirmed, so the next repair is tried a window later. The head
+    is read again after such a failure, so one withdrawn during the repair refuses with
+    `SnapshotRevoked` and is not confirmed. While a takedown blocks the subject
+    (`head_freshness.build_blocked`) there is no repair and no confirmation, so a repair is due
+    as soon as the block is lifted. The head's sources are then compared (`source_change`): one
+    that changed refuses with `BuildBlocked`, as under a head with the full list, and otherwise,
+    or when the comparison fails, the head answers. A repair submitted as an operation leaves
+    the head unconfirmed until the worker runs it, and a row that failed restarts no sooner
+    than a recheck window after its last start. One caller at a time waits for its repair, and the others answer from the head at once. When the head
     cannot answer, the rebuild is an ordinary one, and its version is recorded and served even
     when it took the fallback again. An ordinary rebuild that takes the fallback asks whether
     a head with the full list can answer (`keeps_place_over_fallback`) before it records
@@ -427,18 +433,27 @@ def _check_currency(
     )
     if head is None or held is None or isinstance(held, str):
         return rebuild()
-    # The stored version answers, so nothing below may refuse or fail the call.
+    # The stored version answers, so only its withdrawal, or a block over changed sources, may
+    # refuse the call below.
     try:
-        if deps.head_store.build_blocked(subject_id):
-            return held
-        return rebuild(joins=False)
+        blocked = build_blocked(subject_id, deps=deps)
+        if blocked is None:
+            return rebuild(joins=False)
+        changed, _ = source_change(
+            head, stored=stored, requests=requests, deps=deps, coverage=snapshot.index
+        )
     except (MaterialisationCancelled, HeadFenceLost):
         raise
     except (RebuildRunning, OperationSubmitted):
         # The caller leading the repair, or the worker, judges the head when it ends.
-        pass
+        return held
     except Exception:
+        # A takedown may have withdrawn the version since `held` was read.
+        answer = answer_from_head(Freshness(head=head))
         confirm_kept_head(head, reason=rebuild_reason, deps=deps)
+        return held if isinstance(answer, str) else answer
+    if changed is not None:
+        raise blocked
     return held
 
 
@@ -465,8 +480,10 @@ def _rebuild(
 ) -> Manifest | None:
     """Rebuild the subject for `rebuild_reason` over the observed `head` in this process's one
     run of it, and answer from the result. `None` means another caller rebuilt or confirmed the
-    subject since `head` was read. With `joins` false a run already under way raises
-    `RebuildRunning` before anything is read (`RebuildFlights.turn`)."""
+    subject since `head` was read. With `joins` false, a repair of a head that answers the call,
+    a run already under way raises `RebuildRunning` before anything is read
+    (`RebuildFlights.turn`), and a row it submits to the worker restarts at most once a recheck
+    window."""
     subject_id = stored.spec_id
     if joins:
         # Read before the wait, so a caller whose members do not resolve refuses at once.
@@ -512,6 +529,7 @@ def _rebuild(
                 progress=progress,
                 strip_pointer=strip_pointer,
                 keep_head=head_answers,
+                reset_spacing=None if joins else deps.head_recheck_interval,
             )
         except ScopeFellBack:
             # `head_answers` kept the head, so there is one.
@@ -677,6 +695,7 @@ def _admitted_ceiling(
     deps: DefinitionDeps,
     coverage_snapshot: CoverageSnapshot,
     admitted: Estimate | None,
+    reset_spacing: timedelta | None,
 ) -> int:
     """Admit a materialisation and return its raw-fetch guard (`serve_current`)."""
     if admitted is not None:
@@ -717,6 +736,7 @@ def _admitted_ceiling(
         async_max_rows=deps.settings.async_max_rows,
         async_max_requests=deps.settings.async_max_requests,
         members=[request.stat_var for request in requests],
+        reset_spacing=reset_spacing,
     )
     return raw_fetch_guard(estimate, floor=deps.ceiling)
 
@@ -735,11 +755,12 @@ def materialise_and_record(
     progress: RowProgress | None,
     strip_pointer: bool,
     keep_head: Callable[[], bool],
+    reset_spacing: timedelta | None = None,
 ) -> ServedDefinition:
     """Admit, materialise, record the version and the run under `trigger`, and advance the head
     from `expected_head`. With `strip_pointer` a body-pointing refusal is marked
     `without_pointers`. A run at the countries fallback whose head `keep_head` keeps records
-    nothing and raises `ScopeFellBack`.
+    nothing and raises `ScopeFellBack`. `reset_spacing` is `submit_over_budget`'s.
 
     The materialisation reads under `deps.variable_breadth` with `refuse_unread`, since the
     version stores its election: a single-place tie the breadth would decide refuses
@@ -759,6 +780,7 @@ def materialise_and_record(
             deps=deps,
             coverage_snapshot=coverage_snapshot,
             admitted=admitted,
+            reset_spacing=reset_spacing,
         )
         with bound_variable_breadth(deps.variable_breadth, refuse_unread=True):
             return serve_definition(

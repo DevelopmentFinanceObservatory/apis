@@ -939,11 +939,6 @@ class HeadReader(Protocol):
         its served id. Reads only."""
         ...
 
-    def build_blocked(self, subject_id: str) -> bool:
-        """Whether a takedown blocks a build of the subject, itself or through a dataset it is
-        derived from (`stores.database.dataset_blocks.refusing_block`)."""
-        ...
-
 
 class HeadStore(HeadReader, HeadWriter, Protocol):
     """Before deciding a new version, writers read the head and pass it to `advance_head`.
@@ -954,8 +949,8 @@ class HeadStore(HeadReader, HeadWriter, Protocol):
 class NullHeadWriter:
     """No-op `HeadStore` for surfaces without persistence. `advance_head` accepts any expected
     run and any fence, and returns a head stamped with the current time that names no run and
-    states the run's family. `confirm_head` and `read_head` return `None`,
-    `read_stored_heads` reads no spec, and `build_blocked` answers `False`.
+    states the run's family. `confirm_head` and `read_head` return `None`, and
+    `read_stored_heads` reads no spec.
     """
 
     def advance_head(
@@ -985,9 +980,6 @@ class NullHeadWriter:
 
     def read_head(self, subject_id: str) -> SubjectHead | None:
         return None
-
-    def build_blocked(self, subject_id: str) -> bool:
-        return False
 
     def read_stored_heads(
         self, spec_ids: Sequence[str], *, served_id: Callable[[StoredDefinition], str | None]

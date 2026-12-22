@@ -21,7 +21,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueS
 # Increase when answer semantics change or to invalidate every stored answer.
 ANSWER_VERSION = 8
 # Checked against generated prompts and schemas by test_answer_version.py.
-ANSWER_CONTRACT_SHA256 = "cf803f33ac595e7f775778192fc1cdbb098c0ac01935b38de4c45c21777de787"
+ANSWER_CONTRACT_SHA256 = "b89de366d71a06307fde81349be979b1331fe1e670977ac0e59887d6a5c138ae"
 
 # scope_document already includes the resolved binder and model names, thresholds,
 # effective response options and the conversion catalogue's content digest.
