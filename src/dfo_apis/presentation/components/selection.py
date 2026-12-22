@@ -18,6 +18,9 @@ type FallbackReason = Literal[
 
 ROW_LIMIT = 2_000
 ROW_ENVELOPE_BYTES = 2 * 1024 * 1024
+UNCOUNTED_COLUMN = "stat_var_label"
+"""The row member the byte bound leaves out: the variable's name, read from the graph when the
+rows are served, so whether a stored component's rows fit does not turn on that name."""
 # Leave room for component attributes, the stored ID, and revision history.
 CHART_PAYLOAD_BYTES = ROW_ENVELOPE_BYTES - 64 * 1024
 CHART_SERIES_LIMIT = 24
@@ -46,9 +49,17 @@ _ENVELOPE_START = 2
 """The bytes of the rows' enclosing brackets, from which `bounded_rows` counts."""
 
 
+def counted_row(row: Mapping[str, object]) -> Mapping[str, object]:
+    """The members of `row` the byte bound counts: every one but `UNCOUNTED_COLUMN`."""
+    if UNCOUNTED_COLUMN not in row:
+        return row
+    return {column: cell for column, cell in row.items() if column != UNCOUNTED_COLUMN}
+
+
 def _row_bytes(row: Mapping[str, object]) -> int:
-    """One row's share of the row envelope: its encoding and its separator."""
-    return len(encoded(row)) + 1
+    """One row's share of the row envelope: the encoding of its counted members (`counted_row`)
+    and its separator."""
+    return len(encoded(counted_row(row))) + 1
 
 
 def envelope_bytes(rows: Iterable[Mapping[str, object]]) -> int:

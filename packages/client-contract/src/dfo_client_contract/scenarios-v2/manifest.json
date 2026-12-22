@@ -2,7 +2,7 @@
  "as_of": "2026-12-14",
  "catalogue_build": "20261012T084113Z-21663d22",
  "consumer": "contract",
- "contract_sha256": "fa2425ffeb7f4f969d191b313d00d894dd2d0deecc559d2938c4c3917e770cdc",
+ "contract_sha256": "4d878478efb54074838cfccb467b40269b92fbe3f38e2f60ae30006e133b3945",
  "counts": {
   "not_projected": 16,
   "valid": 88
@@ -485,14 +485,10 @@
    "not_evidenced": 45
   },
   "Headline.series": {
-   "different": 0,
-   "equal": 0,
-   "not_evidenced": 45
+   "v1_present": 0
   },
   "Headline.year": {
-   "different": 0,
-   "equal": 0,
-   "not_evidenced": 45
+   "v1_present": 0
   },
   "Headline.year_named": {
    "different": 0,
@@ -1996,17 +1992,10 @@
    "not_evidenced": 45
   },
   "Warning.code": {
-   "different": 19,
+   "different": 12,
    "different_pairs": [
-    "choose-beside-followed-source.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_1_response_json.json",
     "choose-beside-followed-source.exchanges_2_response_json.json",
-    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
-    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
-    "choose-option-beside-definite.exchanges_0_response_json.json",
-    "choose-option-beside-definite.exchanges_1_response_json.json",
-    "choose-part-by-mention.exchanges_1_response_json.json",
-    "choose-place-one-part.exchanges_1_response_json.json",
     "choose-place-two-parts.exchanges_1_response_json.json",
     "ent-congo-ambiguous.v1.json",
     "fetch-spec-entity-dropped.exchanges_1_response_json.json",
@@ -2018,21 +2007,14 @@
     "search-warning-top5.exchanges_0_response_json.json",
     "urban-population-count.v1.json"
    ],
-   "equal": 1,
+   "equal": 8,
    "not_evidenced": 25
   },
   "Warning.message": {
-   "different": 19,
+   "different": 12,
    "different_pairs": [
-    "choose-beside-followed-source.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_1_response_json.json",
     "choose-beside-followed-source.exchanges_2_response_json.json",
-    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
-    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
-    "choose-option-beside-definite.exchanges_0_response_json.json",
-    "choose-option-beside-definite.exchanges_1_response_json.json",
-    "choose-part-by-mention.exchanges_1_response_json.json",
-    "choose-place-one-part.exchanges_1_response_json.json",
     "choose-place-two-parts.exchanges_1_response_json.json",
     "ent-congo-ambiguous.v1.json",
     "fetch-spec-entity-dropped.exchanges_1_response_json.json",
@@ -2044,7 +2026,7 @@
     "search-warning-top5.exchanges_0_response_json.json",
     "urban-population-count.v1.json"
    ],
-   "equal": 1,
+   "equal": 8,
    "not_evidenced": 25
   },
   "Warning.params": {
@@ -2060,11 +2042,10 @@
    "not_evidenced": 36
   },
   "Warning.severity": {
-   "different": 12,
+   "different": 11,
    "different_pairs": [
     "choose-beside-followed-source.exchanges_1_response_json.json",
     "choose-beside-followed-source.exchanges_2_response_json.json",
-    "choose-option-beside-definite.exchanges_0_response_json.json",
     "choose-place-two-parts.exchanges_1_response_json.json",
     "ent-congo-ambiguous.v1.json",
     "fetch-spec-entity-dropped.exchanges_1_response_json.json",
@@ -2075,7 +2056,7 @@
     "search-sources-offered.exchanges_3_response_json.json",
     "urban-population-count.v1.json"
    ],
-   "equal": 8,
+   "equal": 9,
    "not_evidenced": 25
   },
   "Warning.spec_id": {
@@ -2200,38 +2181,38 @@
   "answer-several-readings-folded.exchanges_0_response_json.json": "02ea595ec48da65680cdafa4f7b5b463ad71e5b138789d51cce925b9da40cdc7",
   "answer-timed-out-keeps-reasons.exchanges_0_response_json.json": "dc0bb38cbc6fd248d17c5c1977573dc1b3c79790bd5932d0837602406ed60777",
   "answer-timed-out.exchanges_0_response_json.json": "813bb398970b1838916d5c8940342914d264c2631dcf8b452d57f70f6a75ef75",
-  "choose-beside-followed-source.exchanges_0_response_json.json": "a1820e9c82980ba18959329fe7738c3a865ea96525dc723430dc3f5b7582ab77",
+  "choose-beside-followed-source.exchanges_0_response_json.json": "48c6c2d3c75c3e22446d156df0e462b8db0042ea3e833a87165513f26a8d889d",
   "choose-beside-followed-source.exchanges_1_response_json.json": "07e5c0ce616e930ad4a688d7e2c13a73368103c86731aa5740bc24b40fd1dbe7",
   "choose-beside-followed-source.exchanges_2_response_json.json": "c2d3a0bb7e7bda1fa444bb92963b993316f63d5798702c271b7bd8e49572e2b8",
   "choose-candidate-assumed-reading.exchanges_0_response_json.json": "6231910116d61a2622f058a72486551a639199c70164b4060aa2e04f66bfd30b",
   "choose-candidate-assumed-reading.exchanges_1_response_json.json": "e9bad11850f6ea7a266d2493e6f13c2d468f4857437cdaaa628d65ddeeacf58d",
   "choose-candidate-by-label.exchanges_0_response_json.json": "5f87a6caf951b7fbc8e2bea1684126dc277bd6b810ef666f0d7378705f17c1c4",
   "choose-candidate-by-label.exchanges_1_response_json.json": "3e38178cb7dbc8b961fb3e5850af5c0d18d2785a920e27277f1cefacad010baa",
-  "choose-candidate-echoes-assumptions.exchanges_0_response_json.json": "a1820e9c82980ba18959329fe7738c3a865ea96525dc723430dc3f5b7582ab77",
-  "choose-candidate-echoes-assumptions.exchanges_1_response_json.json": "8150ab9390d460a23eaf992e25f6961289eef9d79d620fa917778bf5fd43dab0",
+  "choose-candidate-echoes-assumptions.exchanges_0_response_json.json": "48c6c2d3c75c3e22446d156df0e462b8db0042ea3e833a87165513f26a8d889d",
+  "choose-candidate-echoes-assumptions.exchanges_1_response_json.json": "6cab0d4f23793f21335c309c2a6f6d423f376db3bee89d642f60392bb506afa6",
   "choose-candidate-two-parts.exchanges_0_response_json.json": "9103612d5cb6aa448512ff7548f60aba298bc97ebdf5e6639e5511f1e8005843",
   "choose-candidate-two-parts.exchanges_1_response_json.json": "1a1ad484b270846d356e681f877aaa7b94cde78b3b879355f9f77012b8bc1c55",
-  "choose-echo-drops-malformed-items.exchanges_1_response_json.json": "8150ab9390d460a23eaf992e25f6961289eef9d79d620fa917778bf5fd43dab0",
-  "choose-echoes-separate-and-operations.exchanges_0_response_json.json": "8dd4698891a8940432b3fbed9b79c87c318eb918217b839647a486777abe122b",
-  "choose-echoes-separate-and-operations.exchanges_1_response_json.json": "f498b9bf0310bd6fe54bedce4cb19ecb02cfc71ed10db7804a99683eacb4e686",
-  "choose-option-beside-definite.exchanges_0_response_json.json": "41e4e8540711772731c4a9244b40ca8a7b596c3c51d98680ebfd2dc075dc860d",
-  "choose-option-beside-definite.exchanges_1_response_json.json": "f498b9bf0310bd6fe54bedce4cb19ecb02cfc71ed10db7804a99683eacb4e686",
+  "choose-echo-drops-malformed-items.exchanges_1_response_json.json": "6cab0d4f23793f21335c309c2a6f6d423f376db3bee89d642f60392bb506afa6",
+  "choose-echoes-separate-and-operations.exchanges_0_response_json.json": "76dea9a65ad5f1a6d9f00229c7289e33f4cbd1957d5966e38efa8b9e165cb842",
+  "choose-echoes-separate-and-operations.exchanges_1_response_json.json": "5d8f0c5b3696e6426036df345e05e45c17a7c7614cf9bb218862a7af2979f9e2",
+  "choose-option-beside-definite.exchanges_0_response_json.json": "2b9b651d12dd12cf2326b6fcce64501f218125dfebc15388e617f3cd9b799f59",
+  "choose-option-beside-definite.exchanges_1_response_json.json": "5d8f0c5b3696e6426036df345e05e45c17a7c7614cf9bb218862a7af2979f9e2",
   "choose-option-two-part-query.exchanges_0_response_json.json": "01f86575ae4f7dce3a8270c200348ea0124e2e3d9a3c70c8cfa31f902912e14f",
   "choose-part-by-mention.exchanges_0_response_json.json": "93df819dee5e1faaf4f9a36e246eccbdc470a988503446eb1ce7f8a57b317df8",
-  "choose-part-by-mention.exchanges_1_response_json.json": "ab3c2412c783813c43355cb8404e21e91a841564110fc035382a1f3832d1c81f",
+  "choose-part-by-mention.exchanges_1_response_json.json": "3d6a66c62b4306148c3efc8d8f100f3247e9b457d7c3236825ee677d86281c2c",
   "choose-place-after-sibling-choice.exchanges_0_response_json.json": "1b43455b115523ef4228f6f83f7d580cd24828d8b19d797b5f1b4297758d4a04",
-  "choose-place-after-sibling-choice.exchanges_1_response_json.json": "b58a1cfc1a8fbac321b56856f6e7293a8aeef34817bd2ea1e080ea29f3fbe1a8",
+  "choose-place-after-sibling-choice.exchanges_1_response_json.json": "1cb4106e0f69282c095e92a7d2f1acebfdf29c55539f5c0dd5d8eb043d029375",
   "choose-place-one-part.exchanges_0_response_json.json": "93df819dee5e1faaf4f9a36e246eccbdc470a988503446eb1ce7f8a57b317df8",
-  "choose-place-one-part.exchanges_1_response_json.json": "ab3c2412c783813c43355cb8404e21e91a841564110fc035382a1f3832d1c81f",
+  "choose-place-one-part.exchanges_1_response_json.json": "3d6a66c62b4306148c3efc8d8f100f3247e9b457d7c3236825ee677d86281c2c",
   "choose-place-two-parts.exchanges_0_response_json.json": "1b43455b115523ef4228f6f83f7d580cd24828d8b19d797b5f1b4297758d4a04",
-  "choose-place-two-parts.exchanges_1_response_json.json": "ef59904f425ccb34ab63926ae23691fce7043a009c02803a39c424823d3e94e9",
+  "choose-place-two-parts.exchanges_1_response_json.json": "d4e2a80ad5c83f95d8a1e890162bb4ac2478b5b02d506c90291653e13bd1511c",
   "choose-refused-answered-part.exchanges_0_response_json.json": "ef99355a812abf3865580679896f61d5694d838ebf8beb4f03d288342430957c",
   "choose-refused-label-in-two-groups.exchanges_0_response_json.json": "a948d4895b726794ab6a5e8713104ef877c84bef5424369781f43625e934d780",
   "choose-refused-mention-names-two-parts.exchanges_0_response_json.json": "1b43455b115523ef4228f6f83f7d580cd24828d8b19d797b5f1b4297758d4a04",
   "choose-refused-no-choice.exchanges_0_response_json.json": "831b1f9b4e3525379cb2a536ebde1de0ce854185ba123ace2221546109651967",
   "choose-refused-no-options.exchanges_0_response_json.json": "d2bb4e1b77028392ec47204b51c2e849f96f9a5607a68d7de53abd4be4a57d5c",
   "choose-refused-option-out-of-range.exchanges_0_response_json.json": "5f87a6caf951b7fbc8e2bea1684126dc277bd6b810ef666f0d7378705f17c1c4",
-  "choose-refused-part-without-variable-text.exchanges_0_response_json.json": "d692077ae2c2cc3ccc9cf888a2409c4060bc72ca38cfd497229654864f310590",
+  "choose-refused-part-without-variable-text.exchanges_0_response_json.json": "825e4b7bb54ea71931625964f17c78725619c6f536f4f9327d168629e81827fd",
   "choose-refused-shared-candidate-label.exchanges_0_response_json.json": "5f87a6caf951b7fbc8e2bea1684126dc277bd6b810ef666f0d7378705f17c1c4",
   "choose-refused-shared-label.exchanges_0_response_json.json": "dcd1c405e539a7b4a12326f5865c24e8039300f1fd6c07c885f5438630db81f9",
   "choose-refused-two-choices.exchanges_0_response_json.json": "1b43455b115523ef4228f6f83f7d580cd24828d8b19d797b5f1b4297758d4a04",
@@ -2239,7 +2220,7 @@
   "choose-refused-unknown-label.exchanges_0_response_json.json": "93df819dee5e1faaf4f9a36e246eccbdc470a988503446eb1ce7f8a57b317df8",
   "choose-refused-unknown-part.exchanges_0_response_json.json": "ef99355a812abf3865580679896f61d5694d838ebf8beb4f03d288342430957c",
   "ent-congo-ambiguous.v1.json": "93905b926df0b51791763ff93869176d0ce88604488ea695ed86669b543687f6",
-  "equality.json": "2c584b80ff9eb6b4b3eec6bb645ae1a139b1316af0fd40552febf57958702bd3",
+  "equality.json": "0a14b3e1a43705d216016d00eaf49209d863b325d2a6a166b463abb9fa245cc5",
   "fetch-frame-several-readings.exchanges_0_response_json.json": "02ea595ec48da65680cdafa4f7b5b463ad71e5b138789d51cce925b9da40cdc7",
   "fetch-null-member.exchanges_0_response_json.json": "831b1f9b4e3525379cb2a536ebde1de0ce854185ba123ace2221546109651967",
   "fetch-partial-nothing-answered.exchanges_0_response_json.json": "93df819dee5e1faaf4f9a36e246eccbdc470a988503446eb1ce7f8a57b317df8",
@@ -2253,9 +2234,9 @@
   "fetch-spec-party-totals-kept.exchanges_1_response_json.json": "31651409713ff6e1b502d8a56aa8aa4b5b178d6686a9166824c1979b6ef478de",
   "fetch-spec-party-totals-left-out.exchanges_1_response_json.json": "31651409713ff6e1b502d8a56aa8aa4b5b178d6686a9166824c1979b6ef478de",
   "fetch-spec-resubmit-other-spec.exchanges_1_response_json.json": "d96b58ee43a521207451ba4bf9bbea49e0d8016a245c5d0fcb3f1686164bec45",
-  "fetch-strict-info-notice.exchanges_0_response_json.json": "831b1f9b4e3525379cb2a536ebde1de0ce854185ba123ace2221546109651967",
+  "fetch-strict-info-notice.exchanges_0_response_json.json": "e6ff23ee9da9f56f5652e493997ff97a3508f5c0838235dab79e430dc538e5c3",
   "follow-source-beside-sibling-choice.exchanges_0_response_json.json": "1b43455b115523ef4228f6f83f7d580cd24828d8b19d797b5f1b4297758d4a04",
-  "follow-source-beside-sibling-choice.exchanges_1_response_json.json": "c8a208327952d037f2fb8a70d8f996d382a374fab4fa7aa7186578e7342cb79c",
+  "follow-source-beside-sibling-choice.exchanges_1_response_json.json": "9374717edf8d69c164370520820303a480edbd019a42bc30e29ba99078309883",
   "operation-resume.exchanges_6_response_json.json": "aa5a7e1295338ad4900bbd1e5b7ffbaea06ebe384f1a837be45fcbb807464027",
   "resubmit-candidates-sibling.exchanges_0_response_json.json": "c0fd5e9592c0a87b6d4d01d290565046edbc7a5a45540f3162c8150ac8791fbb",
   "resubmit-candidates-sibling.exchanges_1_response_json.json": "cd2f0e8752afdc131e3f0e2bc46fa9d1c353f227c54beecb2d94b7bb57af744d",
@@ -2270,8 +2251,8 @@
   "search-server-warning.exchanges_2_response_json.json": "93df819dee5e1faaf4f9a36e246eccbdc470a988503446eb1ce7f8a57b317df8",
   "search-sources-offered.exchanges_0_response_json.json": "e675367dc8f8ff9baa1b5d8be4f78b340960855e9af70bdf0f708e8da34e7168",
   "search-sources-offered.exchanges_1_response_json.json": "aad3a06766855dbb6a87f43cd8bb0e2538084921e7cf87d501b1a7e7670d263d",
-  "search-sources-offered.exchanges_2_response_json.json": "e94ece53f665662c93d4fc7ba6082e8e74d3037e4877b5cb3b13196b4c16c019",
-  "search-sources-offered.exchanges_3_response_json.json": "f62e53d670bf0a25141c1c26131950c61795f9548164ac47a860b3f627f39f4a",
+  "search-sources-offered.exchanges_2_response_json.json": "bf87582e542486a9d4521e63a6853221994e832f786f63f87a03304d004a497d",
+  "search-sources-offered.exchanges_3_response_json.json": "934b7bbd1cee5dd95e1de69b37df7afdab0b4857be9e94f0ebaca5f28631dc7f",
   "search-sunset-warning.exchanges_0_response_json.json": "93df819dee5e1faaf4f9a36e246eccbdc470a988503446eb1ce7f8a57b317df8",
   "search-sunset-warning.exchanges_1_response_json.json": "93df819dee5e1faaf4f9a36e246eccbdc470a988503446eb1ce7f8a57b317df8",
   "search-two-parts-place-ambiguous.exchanges_0_response_json.json": "1b43455b115523ef4228f6f83f7d580cd24828d8b19d797b5f1b4297758d4a04",

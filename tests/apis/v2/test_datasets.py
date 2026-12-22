@@ -28,6 +28,8 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import PageReads
 from dfo_apis.v2.versions import decode_page_token
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 
 
 def _parquet(rows: int, *, group_rows: int) -> io.BytesIO:
@@ -196,6 +198,43 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
     assert served == page_rows(table, CsvEnrichment(fields=fields, code_index=None))
     assert (served[0]["unit"], served[0]["financingRecipient_label"]) == ("USDollar", "Kenya")
     assert [row["stat_var_label"] for row in served] == ["Aid", None]
+
+
+def test_a_variable_named_only_by_its_own_id_has_no_label_in_any_row() -> None:
+    """The label read gives such a node its id, which a role's label keeps. The JSON page, a
+    component's rows and the CSV, read through one lookup, all leave the variable's out."""
+    names = {"SV_A": ("Aid",), "SV_B": ("SV_B",), "country/KEN": ("country/KEN",)}
+    graph = SimpleNamespace(
+        generation_stamp=lambda: GenerationStamp(token="t"),
+        node_arcs_many=lambda refs, **_: {ref: {"name": names[ref]} for ref in refs},
+    )
+    deps = SimpleNamespace(
+        enrichment=EnrichmentLookup(graph),  # ty: ignore[invalid-argument-type]
+        code_index=None,
+    )
+    runtime = SimpleNamespace(
+        definition_deps=lambda: deps,
+        settings=SimpleNamespace(definition_timeout_seconds=30),
+    )
+    table = pa.table(
+        {
+            "stat_var": ["dcid:SV_A", "dcid:SV_B"],
+            "financingRecipient": ["country/KEN", "country/KEN"],
+            "value": [1.0, 2.0],
+        }
+    )
+    enrichment = page_enrichment(runtime, table, deadline=time.monotonic() + 30)  # ty: ignore[invalid-argument-type]
+    sink = io.BytesIO()
+    frame = Frame(columns=tuple(table.column_names), table=table)
+    files._write_csv(iter([frame]), enrichment, sink)
+
+    page = page_rows(table, enrichment)
+    component = served_rows(runtime, table.to_pylist())  # ty: ignore[invalid-argument-type]
+    written = list(csv.DictReader(io.StringIO(sink.getvalue().decode())))
+
+    for rows, empty in ((page, None), (component, None), (written, "")):
+        assert [row["stat_var_label"] for row in rows] == ["Aid", empty]
+        assert {row["financingRecipient_label"] for row in rows} == {"country/KEN"}
 
 
 def test_a_page_label_read_past_its_deadline_answers_a_retryable_503() -> None:

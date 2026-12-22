@@ -42,6 +42,7 @@ from dfo_apis.datasets.admission.principals import (
     granted_route_class,
 )
 from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
+from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
@@ -491,7 +492,7 @@ def _get(
         mark_withdrawn_history([body], store=runtime.store)
         # A saved chart is a projection of the original draw, never an edit validator.
         raw = encoded(_response_body(body, chart=True))
-        if len(raw) > ROW_ENVELOPE_BYTES:
+        if not _fits(raw, counted=lambda: encoded(_counted_body(body))):
             raise limited("The component projection must fit in 2 MiB.")
         result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
         result.headers.update(window.headers())
@@ -593,7 +594,9 @@ def _get(
                         "version_expired", detail="The exact rows of this revision are unavailable."
                     )
                 raise ProblemError("not_found", detail="This component shows no rows.")
-            raw_body, media_type = component_csv(body["payload"]["rows"]), "text/csv"
+            rows = body["payload"]["rows"]
+            raw_body, media_type = component_csv(rows), "text/csv"
+            fits = _fits(raw_body, counted=lambda: component_csv([counted_row(r) for r in rows]))
         case "png":
             if row_bearing and not body.get("payload", {}).get("rows"):
                 raise ProblemError(
@@ -603,9 +606,11 @@ def _get(
                 body, continuation=preview.continuation if preview is not None else None
             )
             media_type = "image/png"
+            fits = len(raw_body) <= ROW_ENVELOPE_BYTES
         case _:
             raw_body, media_type = encoded(_response_body(body)), "application/json"
-    if len(raw_body) > ROW_ENVELOPE_BYTES:
+            fits = _fits(raw_body, counted=lambda: encoded(_counted_body(body)))
+    if not fits:
         raise limited("The component response must fit in 2 MiB. Read its items separately.")
     result = cached_response(
         request,
@@ -621,13 +626,35 @@ def _get(
     return result
 
 
+def _fits(raw: bytes, *, counted: Callable[[], bytes]) -> bool:
+    """Whether the response `raw` is within the 2 MiB bound, which leaves out the variable name
+    of its rows. `counted` encodes the same response without those names, and runs only for a
+    response over the bound with them."""
+    return len(raw) <= ROW_ENVELOPE_BYTES or len(counted()) <= ROW_ENVELOPE_BYTES
+
+
+def _counted_body(body: Mapping[str, Any]) -> dict[str, Any]:
+    """`body` with the rows it and its expanded items draw cut to the members the bound counts
+    (`selection.counted_row`)."""
+    counted = dict(body)
+    payload = body.get("payload")
+    if isinstance(payload, dict) and "rows" in payload:
+        counted["payload"] = {**payload, "rows": [counted_row(row) for row in payload["rows"]]}
+    if "items" in body:
+        counted["items"] = [
+            _counted_body(item) if isinstance(item, dict) else item for item in body["items"]
+        ]
+    return counted
+
+
 def _item_bytes(item: Mapping[str, Any]) -> int:
-    """At most the bytes `item` adds to an expanded page's response: its encoding without the
-    drawn chart, which `_response_body` drops, and with its separator."""
-    payload = item.get("payload")
-    if isinstance(payload, dict) and "chart" in payload:
-        item = {**item, "payload": {k: v for k, v in payload.items() if k != "chart"}}
-    return len(encoded(item)) + 1
+    """At most the bytes the bound counts of what `item` adds to an expanded page's response: its
+    encoding without the drawn chart, which `_response_body` drops, and without its rows'
+    variable names (`_counted_body`), and with its separator."""
+    counted = _counted_body(item)
+    if isinstance(payload := counted.get("payload"), dict):
+        counted["payload"] = {k: v for k, v in payload.items() if k != "chart"}
+    return len(encoded(counted)) + 1
 
 
 def _response_body(body: dict[str, Any], *, chart: bool = False) -> dict[str, Any]:

@@ -210,7 +210,7 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
     role appended (`enrichment_requests`): a role's label, its standard code and its system
     (`standard_code`), its place type as the graph reads it, and the party fields for the row's
     dataset and year (`fill_lookup_columns`), as a v1 mint fills them. A cell the reads do not
-    give is empty. Only one slice's rows are Python objects at a time."""
+    give is empty, and so is the label of a variable whose only graph name is its own id. Only one slice's rows are Python objects at a time."""
     lookup: dict[str, dict[str, str]] = {}
     parties = {} if enrichment.code_index is None else enrichment.code_index.parties
     for chunk in chunks:
@@ -227,7 +227,9 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
                 if isinstance(ref, str) and ref not in lookup:
                     read = enrichment.fields.get(ref, {})
                     cells = {}
-                    if label := read.get(LABEL_FIELD):
+                    label = read.get(LABEL_FIELD)
+                    # The label read gives a node named only by its own id that id.
+                    if label and not (column == STAT_VAR_COLUMN and label == ref):
                         cells[LABEL_FIELD] = label
                     if coded := standard_code(ref, enrichment):
                         cells[CODE_FIELD], cells[CODE_SYSTEM_FIELD] = coded

@@ -752,6 +752,11 @@
    ],
    "warnings": [
     {
+     "code": "retrieval_score_weak",
+     "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+     "severity": "info"
+    },
+    {
      "code": "sums_components",
      "severity": "info"
     }

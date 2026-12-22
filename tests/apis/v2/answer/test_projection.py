@@ -856,6 +856,45 @@ def test_an_answer_serves_only_the_warning_codes_the_contract_declares(caplog) -
     assert schema_errors(answer) == []
 
 
+@pytest.mark.parametrize("code", sorted(served_warnings.PUBLIC_DETAIL))
+def test_a_warning_about_dfos_own_indexes_keeps_their_ids_in_the_log(code: str, caplog) -> None:
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    message = "The build '20261012T084113Z-21663d22' read ingestion 'run-7f3a'."
+    wire.setdefault("diagnostics", {})["warnings"] = [
+        {"code": code, "severity": "warn", "message": message}
+    ]
+    with caplog.at_level(logging.INFO, logger=served_warnings.__name__):
+        answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    (warning,) = answer["warnings"]
+    assert (warning["code"], warning["severity"]) == (code, "warn")
+    assert warning["detail"]
+    assert "20261012T084113Z" not in json.dumps(answer) and "run-7f3a" not in json.dumps(answer)
+    assert [r.args for r in caplog.records] == [(code, message)]
+
+
+def test_a_warning_has_only_the_params_the_contract_declares(caplog) -> None:
+    """The others are left out with one log line naming them, and no empty params are sent."""
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    wire["parts"][0]["warnings"] = [
+        {"code": code, "severity": "warn", "message": "m", "params": params}
+        for code, params in (
+            ("deflator_projected", {"count": 2, "examples": ["country/KEN@2024"], "build": "b"}),
+            ("date_coverage_partial", {"build": "b"}),
+        )
+    ]
+    with caplog.at_level(logging.WARNING, logger=served_warnings.__name__):
+        answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    found = {w["code"]: w.get("params") for w in answer["parts"][0]["warnings"]}
+    assert found["deflator_projected"] == {"count": 2, "examples": ["country/KEN@2024"]}
+    assert found["date_coverage_partial"] is None
+    assert [r.args for r in caplog.records] == [
+        (["build"], "deflator_projected"),
+        (["build"], "date_coverage_partial"),
+    ]
+
+
 def _embedded(stat_var: str = "sv", **roles: str) -> dict[str, Any]:
     """An embedded series of `stat_var` for the entity each role names."""
     return {

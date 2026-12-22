@@ -1,7 +1,7 @@
 {
  "approved_list_sha256": "3eba8a8b18fc5917bf40a1deb14684cd6286a9615f667ba913e2e62adcaedc70",
  "consumer": "contract",
- "contract_sha256": "fa2425ffeb7f4f969d191b313d00d894dd2d0deecc559d2938c4c3917e770cdc",
+ "contract_sha256": "4d878478efb54074838cfccb467b40269b92fbe3f38e2f60ae30006e133b3945",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -237,16 +237,6 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 1
    }
   ],
   "choose-beside-followed-source.exchanges_1_response_json.json": [
@@ -433,16 +423,6 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 1
    }
   ],
   "choose-candidate-echoes-assumptions.exchanges_1_response_json.json": [
@@ -500,16 +480,6 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 1
    }
   ],
   "choose-candidate-two-parts.exchanges_0_response_json.json": [
@@ -631,21 +601,6 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.severity",
-    "part": 1
    }
   ],
   "choose-option-beside-definite.exchanges_1_response_json.json": [
@@ -703,16 +658,6 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 1
    }
   ],
   "choose-part-by-mention.exchanges_0_response_json.json": [
@@ -752,16 +697,6 @@
     "entry": "scope_active_on_digest",
     "name": "ScopeChoice.active",
     "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 0
    }
   ],
   "choose-place-one-part.exchanges_0_response_json.json": [
@@ -800,16 +735,6 @@
    {
     "entry": "scope_active_on_digest",
     "name": "ScopeChoice.active",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
     "part": 0
    }
   ],
@@ -1519,18 +1444,8 @@
    },
    {
     "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
     "name": "Warning.message",
     "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 1
    },
    {
     "entry": "undeclared_warnings_left_out",
@@ -1611,18 +1526,8 @@
    },
    {
     "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
     "name": "Warning.message",
     "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 1
    },
    {
     "entry": "undeclared_warnings_left_out",
@@ -1846,9 +1751,7 @@
    {},
    {
     "digest": {
-     "v1_only": {
-      "warning:retrieval_score_weak": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -1881,9 +1784,7 @@
    {},
    {
     "digest": {
-     "v1_only": {
-      "warning:retrieval_score_weak": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -1894,23 +1795,10 @@
    {},
    {
     "digest": {
-     "v1_only": {
-      "warning:retrieval_score_weak": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
-    }
-   }
-  ],
-  "choose-option-beside-definite.exchanges_0_response_json.json": [
-   {},
-   {
-    "digest": {
-     "v1_only": {
-      "warning:retrieval_score_weak": "undeclared_warnings_on_surfaces"
-     },
-     "v2_only": {}
     }
    }
   ],
@@ -1918,9 +1806,7 @@
    {},
    {
     "digest": {
-     "v1_only": {
-      "warning:retrieval_score_weak": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -1930,9 +1816,7 @@
   "choose-part-by-mention.exchanges_1_response_json.json": [
    {
     "digest": {
-     "v1_only": {
-      "warning:retrieval_score_weak": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -1942,9 +1826,7 @@
   "choose-place-one-part.exchanges_1_response_json.json": [
    {
     "digest": {
-     "v1_only": {
-      "warning:retrieval_score_weak": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -1956,7 +1838,6 @@
    {
     "digest": {
      "v1_only": {
-      "warning:retrieval_score_weak": "undeclared_warnings_on_surfaces",
       "warning:time_window_defaulted": "undeclared_warnings_on_surfaces"
      },
      "v2_only": {
@@ -2103,9 +1984,7 @@
    },
    {
     "digest": {
-     "v1_only": {
-      "warning:retrieval_score_weak": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -2125,9 +2004,7 @@
    },
    {
     "digest": {
-     "v1_only": {
-      "warning:retrieval_score_weak": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -3117,24 +2994,24 @@
   {
    "blocked": "",
    "class": "A",
-   "comparator": "value",
+   "comparator": "",
    "map": "",
    "member": "Headline.series",
    "read_by": "sdk-python",
    "v1_paths": "event:observations:headline.series",
-   "v2_home": "coverage.series",
-   "v2_path": "parts[].coverage.series"
+   "v2_home": "no v2 home: v1 counts the series with a point in the headline year, and coverage.series counts those of the whole window",
+   "v2_path": ""
   },
   {
    "blocked": "",
    "class": "A",
-   "comparator": "value",
+   "comparator": "",
    "map": "",
    "member": "Headline.year",
    "read_by": "website",
    "v1_paths": "event:observations:headline.year",
-   "v2_home": "preview.period",
-   "v2_path": "parts[].preview.period"
+   "v2_home": "preview.period, on a part of one series; the year has no home on a part of several, which has no preview",
+   "v2_path": ""
   },
   {
    "blocked": "",

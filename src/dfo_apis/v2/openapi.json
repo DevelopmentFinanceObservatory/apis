@@ -131,7 +131,7 @@
   ]
  },
  "x-warning-codes": {
-  "description": "Warning codes of answers, parts and candidates. An answer carries no other warning code. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them.",
+  "description": "Warning codes of answers, parts and candidates. An answer carries no other warning code. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them. A warning carries no param its code does not list here. severity is the one the code is sent with, or the heavier of two.",
   "not_refreshed": {
    "severity": "warn"
   },
@@ -204,23 +204,49 @@
   "bilateral_reading_unavailable": {
    "severity": "info",
    "optional-params": [
-    "why"
+    "why",
+    "slot"
    ]
   },
-  "currency_unmapped_omitted": {
+  "catalogue_index_drift": {
    "severity": "warn"
+  },
+  "currency_unmapped_omitted": {
+   "severity": "warn",
+   "optional-params": [
+    "count",
+    "entities",
+    "entity_labels"
+   ]
   },
   "deflator_missing_omitted": {
-   "severity": "warn"
+   "severity": "warn",
+   "optional-params": [
+    "count",
+    "entities",
+    "entity_labels",
+    "entity_years"
+   ]
   },
   "deflator_projected": {
-   "severity": "info"
+   "severity": "warn",
+   "optional-params": [
+    "count",
+    "examples"
+   ]
   },
   "denominator_unverified": {
    "severity": "warn"
   },
   "direction_discarded": {
    "severity": "warn"
+  },
+  "elected_shape_no_data": {
+   "severity": "warn",
+   "optional-params": [
+    "no_data",
+    "elected"
+   ]
   },
   "family_total_absent": {
    "severity": "warn"
@@ -231,8 +257,26 @@
   "membership_unverified": {
    "severity": "warn"
   },
+  "observations_no_matching_source": {
+   "severity": "warn"
+  },
+  "origin_catalogue_stale": {
+   "severity": "warn"
+  },
   "query_qualifier_dropped": {
-   "severity": "degraded"
+   "severity": "degraded",
+   "optional-params": [
+    "exclusion",
+    "organisations",
+    "roles",
+    "evidence"
+   ]
+  },
+  "retrieval_score_weak": {
+   "severity": "info"
+  },
+  "role_declaration_unverified": {
+   "severity": "warn"
   },
   "role_text_not_recognised": {
    "severity": "warn"
@@ -247,10 +291,18 @@
    "severity": "warn"
   },
   "un_system_unavailable": {
-   "severity": "warn"
+   "severity": "warn",
+   "optional-params": [
+    "places",
+    "variables",
+    "variable_labels"
+   ]
   },
   "unit_conversion_unavailable": {
    "severity": "degraded"
+  },
+  "variable_text_entity_like": {
+   "severity": "warn"
   },
   "variables_clamped": {
    "severity": "warn"
@@ -3124,7 +3176,7 @@
      {
       "name": "expand",
       "in": "query",
-      "description": "With expand=items, an item whose own drawing exceeds the 2 MiB bound stays an id and the page answers 200. A second such item answers 422 select_limit_exceeded for the page, as drawn items that together exceed 2 MiB do.",
+      "description": "With expand=items, an item whose own drawing exceeds the 2 MiB bound stays an id and the page answers 200. A second such item answers 422 select_limit_exceeded for the page, as drawn items that together exceed 2 MiB do. The bound counts every member of a drawing's rows but stat_var_label, as it does for one component's response in JSON or CSV, so a body can exceed 2 MiB by those names.",
       "schema": {
        "type": "string",
        "enum": [
@@ -5555,7 +5607,14 @@
          "reason": "structural"
         }
        ],
-       "candidates_total": 2
+       "candidates_total": 2,
+       "warnings": [
+        {
+         "code": "retrieval_score_weak",
+         "severity": "info",
+         "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match."
+        }
+       ]
       }
      ]
     }
@@ -6822,7 +6881,7 @@
      "series": {
       "type": "integer",
       "minimum": 0,
-      "description": "The number of series the part serves, one per variable and combination of entities. It is absent when their number is not known."
+      "description": "The number of series. A part counts one per variable and combination of entities it serves, and leaves the count out when it is not known. A version counts one per line of its rows, as its series_total does."
      },
      "rows": {
       "type": "integer",
@@ -6908,7 +6967,7 @@
    },
    "PartPreview": {
     "type": "object",
-    "description": "The latest reading of the one series a definite part serves. It is absent when the part serves more than one series, or when their number is not known.",
+    "description": "The latest reading of the one series a definite part serves. It is absent when the part serves more than one series, or a number that is not known. It is also absent when the answer read no observations, read a cut list of the part's series, or found no point in the one it read, so a part whose coverage.series is 1 can have no preview.",
     "required": [
      "period",
      "value"

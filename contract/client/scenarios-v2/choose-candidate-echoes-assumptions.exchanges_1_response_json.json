@@ -537,6 +537,11 @@
    ],
    "warnings": [
     {
+     "code": "retrieval_score_weak",
+     "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+     "severity": "info"
+    },
+    {
      "code": "slot_defaulted",
      "detail": "The answer covers official development assistance of every aid type.",
      "severity": "warn"

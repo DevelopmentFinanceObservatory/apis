@@ -569,13 +569,13 @@ def _warned(v1: list[str], v2: list[str]) -> tuple[dict, dict]:
         (
             "dropped_warnings",
             "Warning.code",
-            _warned(["retrieval_score_weak", "variables_clamped"], ["variables_clamped"]),
+            _warned(["role_scope_defaulted", "variables_clamped"], ["variables_clamped"]),
             True,
         ),
         (
             "dropped_warnings",
             "Warning.code",
-            _warned(["retrieval_score_weak", "variables_clamped"], []),
+            _warned(["role_scope_defaulted", "variables_clamped"], []),
             False,
         ),
         ("no_home", "ResolvedSpec.concept_label", _definite({}, {}), True),
@@ -958,8 +958,8 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
         ),
         (
             "dropped_warnings",
-            _warned(["retrieval_score_weak", "variables_clamped"], []),
-            (["warning:retrieval_score_weak"], []),
+            _warned(["role_scope_defaulted", "variables_clamped"], []),
+            (["warning:role_scope_defaulted"], []),
         ),
         ("component_warnings", _components("sums_components", None), ([], [])),
         ("component_warnings", _components(None, "sums_components"), ([], [])),

@@ -105,7 +105,8 @@ def served_rows(
 ) -> list[dict[str, Any]]:
     """`rows`, rows of a version's canonical Parquet as read (`selection.read_rows`,
     `stored_rows`), as route 11's JSON pages state them (`page_rows`), within the component
-    row bounds (`selection.bounded_rows`) measured on the projected rows: what the component
+    row bounds (`selection.bounded_rows`) measured on the projected rows, whose variable name
+    the byte bound leaves out (`selection.UNCOUNTED_COLUMN`): what the component
     read sends.
 
     Raises:

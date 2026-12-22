@@ -483,21 +483,23 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
 
 
 @pytest.mark.parametrize(
-    ("cell_bytes", "label_bytes", "refused", "near"),
+    ("cell_bytes", "labelled", "label_bytes", "refused", "near"),
     [
-        (500_000, 0, False, False),
-        (500_000, 130_000, False, True),
-        (800_000, 0, True, False),
-        (500_000, 400_000, True, False),
+        (500_000, "country/KEN", 0, False, False),
+        (500_000, "country/KEN", 130_000, False, True),
+        (800_000, "country/KEN", 0, True, False),
+        (500_000, "country/KEN", 400_000, True, False),
+        (500_000, "Amount_ODA", 400_000, False, False),
     ],
-    ids=["fits", "near-bound", "stored-over", "projected-over"],
+    ids=["fits", "near-bound", "stored-over", "projected-over", "over-by-the-variable-name"],
 )
 def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
-    mapped_component, monkeypatch, caplog, cell_bytes, label_bytes, refused, near
+    mapped_component, monkeypatch, caplog, cell_bytes, labelled, label_bytes, refused, near
 ):
-    """Three rows of `cell_bytes` each, naming a recipient whose label has `label_bytes`: the
+    """Three rows of `cell_bytes` each, whose node `labelled` has a label of `label_bytes`: the
     pass's check of a mapped v1 card refuses it past the 2 MiB row envelope exactly when the
-    `/v2` read of its rows does, measured on the rows the read sends, labels included. A card
+    `/v2` read of its rows does, measured on the rows the read sends, every member but the variable's name included, so no
+    JSON, CSV or Studio read of a card is refused for that name. A card
     it passes has the size of those rows, which passes `NEAR_BOUND_BYTES` only with labels.
     The component's read refused for the bound logs the card and the projected size."""
     from dfo_apis.presentation.components import component_pass
@@ -521,7 +523,7 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
     labels = SimpleNamespace(
         enrichment=SimpleNamespace(
             lookup=lambda refs, **_: {
-                ref: {"label": "K" * label_bytes} if ref == "country/KEN" and label_bytes else {}
+                ref: {"label": "K" * label_bytes} if ref == labelled and label_bytes else {}
                 for ref in refs
             }
         ),
@@ -578,10 +580,17 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
         assert size == envelope_bytes(rows)
         assert (size > component_pass.NEAR_BOUND_BYTES) == near
 
-    read = _client(store, legacy_frames=legacy, enrichment=labels.enrichment).get(
-        f"/v2/components/{NOTE}"
-    )
-    assert read.status_code == (422 if refused else 200), read.text
+    client = _client(store, legacy_frames=legacy, enrichment=labels.enrichment)
+    read = client.get(f"/v2/components/{NOTE}")
+    assert read.status_code == (422 if refused else 200), read.text[:500]
+    if labelled == "Amount_ODA":
+        others = [
+            client.get(f"/v2/components/{NOTE}?format=csv"),
+            client.get(_drawing(NOTE), headers=_FIRST_PARTY),
+        ]
+        for sent in (read, *others):
+            assert sent.status_code == 200, sent.text[:500]
+            assert len(sent.content) > ROW_ENVELOPE_BYTES
     logged = [
         record.args
         for record in caplog.records
@@ -880,6 +889,28 @@ def test_an_undrawable_page_item_remains_an_id_and_retryable_errors_propagate(mo
         failure = code
         response = client.get(path)
         assert response.status_code == status, response.text
+
+
+@pytest.mark.parametrize(
+    ("column", "status"), [("stat_var_label", 200), ("note", 422)], ids=["variable-name", "cell"]
+)
+def test_an_expanded_page_is_bounded_without_its_items_variable_names(monkeypatch, column, status):
+    """Two items that together pass 2 MiB by `column` alone."""
+    from dfo_apis.v2 import components
+
+    draw = components.attach_drawing
+
+    def draw_rows(body, component, **options):
+        version = draw(body, component, **options)
+        if component.id != PAGE:
+            row = {"stat_var": "Amount_ODA", "stat_var_label": None, "time_period": "2024"}
+            row |= {"value": 1.0, column: "x" * 1_200_000}
+            body["payload"] = {"rows": [row]}
+        return version
+
+    monkeypatch.setattr(components, "attach_drawing", draw_rows)
+    response = _client(Store()).get(f"/v2/components/{PAGE}?expand=items")
+    assert response.status_code == status, response.text[:500]
 
 
 def test_an_expanded_page_stops_drawing_items_once_its_body_cannot_fit(monkeypatch):

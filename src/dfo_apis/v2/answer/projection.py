@@ -1101,7 +1101,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
             "places": max(roles.values()) if roles else None,
             "from": _year(window.get("start_year") or dates.get("start")),
             "to": _year(window.get("end_year") or dates.get("end")),
-            **_counts(download, cov),
+            **_counts(res),
             "held_back": held,
             "held_back_runs": [
                 {
@@ -1118,22 +1118,26 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     )
 
 
-def _counts(
-    download: Mapping[str, Any] | None,
-    cov: Mapping[str, Any],
-) -> dict[str, Any]:
-    """`series`, `rows` and `rows_exact` of a part's coverage (`_coverage`).
+def _series_count(res: Mapping[str, Any]) -> int | None:
+    """How many series the part serves: the download facts' count of variable and entity
+    pairs, None without them. No other fact counts those pairs: `stat_vars.served_count` counts
+    variables, so one variable for two places is 1 there, and `headline.series` counts one
+    year's."""
+    return (res.get("download") or {}).get("series")
 
-    `series` is the download facts' count of variable and entity pairs, left out without
-    them. No other fact counts those pairs: `stat_vars.served_count` counts variables, so
-    one variable for two places is 1 there, and `headline.series` counts one year's."""
+
+def _counts(res: Mapping[str, Any]) -> dict[str, Any]:
+    """`series` (`_series_count`), `rows` and `rows_exact` of a part's coverage
+    (`_coverage`)."""
+    download = res.get("download")
     if download is not None:
         rows = download.get("rows")
         return {
-            "series": download.get("series"),
+            "series": _series_count(res),
             "rows": rows,
             "rows_exact": rows is not None and bool(download.get("rows_exact")),
         }
+    cov = res.get("coverage") or {}
     rows = cov.get("observation_count")
     return {
         "rows": rows,
@@ -1146,12 +1150,11 @@ def _preview(res: Mapping[str, Any]) -> dict | None:
     """The latest reading of the part's one series, or None where the part serves several,
     where their number is unknown, or where the embedded observations hold some of them.
 
-    The number is the download facts' `series`, as in `_counts`. The embedded list is no
-    count: `order` marks one that shows fewer series than the part serves."""
+    The number is `_series_count`, as in the part's coverage. The embedded list is no count:
+    `order` marks one that shows fewer series than the part serves."""
     observations = res.get("observations") or {}
     embedded = observations.get("series") or []
-    served = (res.get("download") or {}).get("series")
-    if served != 1 or len(embedded) != 1 or observations.get("order"):
+    if _series_count(res) != 1 or len(embedded) != 1 or observations.get("order"):
         return None
     (series,) = embedded
     points = series.get("points") or []
@@ -1318,11 +1321,12 @@ def _kind(entity_type: str | None) -> str | None:
 
 
 def _warning(w: Mapping[str, Any]) -> dict[str, Any]:
-    """A warning, naming the dataset it is about where the engine names one."""
+    """A warning, naming the dataset it is about where the engine names one, with the detail
+    and params a public caller may read (`served_warnings.detail`, `served_warnings.params`)."""
     spec_id = w.get("spec_id")
     return _compact(
         {"code": w.get("code"), "severity": w.get("severity") or "info"}
-        | {"detail": w.get("message"), "params": w.get("params")}
+        | {"detail": served_warnings.detail(w), "params": served_warnings.params(w)}
         | {"dataset": dataset_ref(spec_id) if spec_id else None}
     )
 
