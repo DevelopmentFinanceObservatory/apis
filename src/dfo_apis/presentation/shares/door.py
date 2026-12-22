@@ -393,6 +393,7 @@ from dfo_apis.presentation.store.provider import close_shared_pool as close_pres
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
 from dfo_apis.presentation.store.revisions import (
     LivePresentationStore,
+    SeesWithdrawn,
 )
 from dfo_apis.presentation.store.share_import import (
     ShareImport,
@@ -586,8 +587,8 @@ class SharesDeps:
     revision_store: RevisionStore
     # Reads the card revisions a share already shows (`SlotRevisionStore`).
     slot_revisions: RevisionStore
-    # Reads the stored card a slot shows, and refuses one on a withdrawn version.
-    slot_cards: RevisionStore
+    # Refuses a withdrawn frame, for every route that draws a slot's card or its data.
+    check_frame: Callable[[FrameRef], None]
     frame_store: FrameStore
     release_registry: ReleaseRegistry
     allowances: AllowanceLedger
@@ -1508,6 +1509,17 @@ async def read_share_sample(
     return await _run(deps, job)
 
 
+def _withheld(frame: FrameRef | None, *, deps: SharesDeps) -> bool:
+    """Whether `frame` is withdrawn. No cached answer is confirmed for such a frame: the read goes
+    on, and is refused or served on another frame."""
+    try:
+        if frame is not None:
+            deps.check_frame(frame)
+    except FrameUnavailable:
+        return True
+    return False
+
+
 def _settled_state(
     share: ShareRecord, *, slot: int, card: ShareCard, deps: SharesDeps
 ) -> SlotState | None:
@@ -1638,7 +1650,11 @@ async def read_share_slot_data(
                 if resolved is None
                 else named_state(resolved)
             )
-            if state is not None and matches(if_none_match, tag := etag(share, card, state)):
+            if (
+                state is not None
+                and matches(if_none_match, tag := etag(share, card, state))
+                and not _withheld(state.frame, deps=deps)
+            ):
                 headers = slot_headers(share, state=state, etag=tag, named=resolved is not None)
                 return Response(status_code=304, headers=headers)
         data = serve_slot(
@@ -1688,7 +1704,9 @@ async def read_share_slot_card(
         )
         if if_none_match is not None and resolved is not None:
             state = named_state(resolved)
-            if matches(if_none_match, tag := etag(share, card, state, resolved.retention)):
+            if matches(
+                if_none_match, tag := etag(share, card, state, resolved.retention)
+            ) and not _withheld(state.frame, deps=deps):
                 headers = slot_headers(share, state=state, etag=tag, named=True)
                 return Response(status_code=304, headers=headers)
         elif if_none_match is not None:
@@ -1701,8 +1719,10 @@ async def read_share_slot_card(
                 )
                 # A frame that was taken down is refused or replaced below, whatever the client
                 # has cached.
-                if standing.taken_down is None and matches(
-                    if_none_match, tag := etag(share, card, state, standing.retention)
+                if (
+                    standing.taken_down is None
+                    and matches(if_none_match, tag := etag(share, card, state, standing.retention))
+                    and not _withheld(state.frame, deps=deps)
                 ):
                     headers = slot_headers(share, state=state, etag=tag)
                     return Response(status_code=304, headers=headers)
@@ -1805,6 +1825,10 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
             retryable=True,
         )
     return classify_components_exception(exc) or classify_component_data_exception(exc)
+
+
+def _no_check(frame: FrameRef) -> None:
+    return None
 
 
 def build_shares_door(
@@ -1930,12 +1954,17 @@ def build_shares_door(
                     store=cast(LiveDatasetStore, presentation_db),
                     check=refusing_withdrawn(withdrawals),
                 )
-            live_cards = isinstance(card_revisions, LivePresentationStore)
+            # Another store than the live one answers for the frames of its own revisions.
+            slot_revisions, check_frame = card_revisions, _no_check
+            if isinstance(card_revisions, LivePresentationStore):
+                slot_revisions = card_revisions.for_slots()
+                if not isinstance(card_revisions.check, SeesWithdrawn):
+                    check_frame = card_revisions.check
             deps = SharesDeps(
                 share_store=effective_share_store,
                 revision_store=card_revisions,
-                slot_revisions=card_revisions.for_slot_redraws() if live_cards else card_revisions,
-                slot_cards=card_revisions.for_slots() if live_cards else card_revisions,
+                slot_revisions=slot_revisions,
+                check_frame=check_frame,
                 frame_store=effective_frame_store,
                 release_registry=(
                     release_registry if release_registry is not None else BakedReleaseRegistry()

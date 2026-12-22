@@ -718,7 +718,7 @@ def _unique_violation(constraint: str) -> _DriverError:
     )
 
 
-def none_withdrawn(record: object) -> None:
+def none_withdrawn(frame: object) -> None:
     """The check of a store whose every version stands."""
 
 

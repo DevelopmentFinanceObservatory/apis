@@ -21,6 +21,7 @@ from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.components import component_pass, mapping, write
 from dfo_apis.presentation.components.withdraw import withdraw_component, withdraw_drawn_on
 from dfo_apis.presentation.components.write import Edit, PageItem, recover_component_writes
+from dfo_apis.presentation.reads import retention
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.shares import slot_pass, withdrawn_cards
 from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -914,13 +915,17 @@ _LATER_ANALYSIS = ("ops_" + "8" * 32, "ocv_" + "8" * 32)
     ids=["version", "analysis", "analysis-of-an-analysis", "standing"],
 )
 def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
-    presentation, store, copies, frame, shown
+    presentation, store, copies, monkeypatch, frame, shown
 ):
     """The frame store here serves every frame, so each refusal is of the stored revision."""
     with store.transaction() as tx:
         _hold_v1_version(tx, *_ANALYSIS, roots=[(_DATASET, _OTHER), (_DATASET, _DERIVED)])
         _hold_v1_version(tx, *_LATER_ANALYSIS, roots=[_ANALYSIS])
     ref = FrameRef(*frame)
+    if ref.content_version.startswith("ocv_"):
+        # The analysis has a stored frame as far as its retention goes, which a read naming the
+        # frame needs. Nothing withdraws an analysis itself.
+        monkeypatch.setattr(retention, "frame_retention", lambda *_, **__: {"pinned": True})
     frames = FakeFrameStore()
     frames.put(resolved_frame=exports._frame(ref))
     withdrawals = _CountedStore(store)
@@ -950,6 +955,8 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
                 (card_id, ref.spec_id),
             )
 
+        slot = "/api/presentation/shares/oldOneAb/slots/1"
+
         def ask():
             replies, reads = {}, {}
             for name, request in {
@@ -966,7 +973,17 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
                 "unchanged": lambda: client.patch(
                     path, json={"intent": {"title": "Later"}}, headers=headers
                 ),
-                "slot": lambda: client.get("/api/presentation/shares/oldOneAb/slots/1"),
+                "slot": lambda: client.get(slot),
+                "slot data": lambda: client.get(f"{slot}/data"),
+                **{
+                    f"slot {kind}": lambda kind=kind: client.get(
+                        f"{slot}/data", params={"format": kind}
+                    )
+                    for kind in ("csv", "xlsx", "parquet")
+                },
+                "slot bundle": lambda: client.get(
+                    f"{slot}/data", params={"format": "csv", "bundle": "true"}
+                ),
             }.items():
                 withdrawals.opened = 0
                 replies[name] = request()
@@ -974,18 +991,35 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
             assert set(reads.values()) == {1}, reads
             return replies
 
+        def ask_again(first):
+            """Each slot route as a reader that kept the first reply asks: with its ETag, and
+            naming the frame it served, with and without that."""
+            return [
+                [
+                    client.get(slot + route, params=params, headers=headers)
+                    for name, route in (("slot", ""), ("slot data", "/data"))
+                    for headers in ({}, {"if-none-match": first[name].headers["etag"]})
+                    if params or headers
+                ]
+                for params in ({}, body)
+            ]
+
         before = ask()
         assert {reply.status_code for reply in before.values()} == {200, 201}, {
             name: reply.text for name, reply in before.items()
         }
         assert "cache-control" not in before["read"].headers
+        kept, named = ask_again(before)
+        assert [reply.status_code for reply in kept] == [304, 304]
+        assert [reply.status_code for reply in named] == [200, 304, 200, 304]
         _takedown(store, copies, presentation)
         after = ask()
+        kept, named = ask_again(before)
         withdrawals.down = True
         unread = ask()
 
     if shown:
-        for name in ("read", "older", "replay", "unchanged", "slot"):
+        for name in ("read", "older", "replay", "unchanged", "slot", "slot data", "slot csv"):
             assert after[name].content == before[name].content
         assert {reply.status_code for reply in after.values()} == {200, 201}
     else:
@@ -997,8 +1031,12 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
             "render data": (409, "frame_unavailable"),
             "replay": (404, "frame_unavailable"),
             "unchanged": (404, "frame_unavailable"),
-            "slot": (404, "frame_unavailable"),
+            **{name: (404, "frame_unavailable") for name in after if name.startswith("slot")},
         }
+        assert {(r.status_code, r.json()["code"]) for r in kept} == {(404, "frame_unavailable")}
+        # A frame with its own withdrawal has expired; an analysis of one is unavailable.
+        [(status, code)] = {(r.status_code, r.json()["code"]) for r in named}
+        assert (status, code) in {(410, "frame_expired"), (404, "frame_unavailable")}
     assert {(reply.status_code, reply.json()["code"]) for reply in unread.values()} == {
         (503, "service_unavailable")
     }

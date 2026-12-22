@@ -959,18 +959,16 @@ def test_begin_write_lets_the_callers_own_exception_propagate_through_rollback_u
 
 def test_only_the_named_callers_load_a_revision_on_a_withdrawn_version():
     """The callers that load a stored revision without the check. Each gives out no value it
-    stores: a redraw takes its values from the frame it loads, and the legacy drawing asks
-    `draws_withdrawn` itself."""
+    stores: each answers for the version it draws, which can be another one."""
     src = Path(store_module.__file__).parents[3]
     exempt: dict[str, set[str]] = {}
     for path in src.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             name = None
             if isinstance(node, ast.Attribute):
-                owner = node.value.id if isinstance(node.value, ast.Name) else None
-                name = node.attr
-                if owner != "SeesWithdrawn" and name != "for_slot_redraws":
+                if not (isinstance(node.value, ast.Name) and node.value.id == "SeesWithdrawn"):
                     continue
+                name = node.attr
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 name = node.func.id
                 if name != "read_revision_under":
@@ -978,12 +976,11 @@ def test_only_the_named_callers_load_a_revision_on_a_withdrawn_version():
             if name is not None:
                 exempt.setdefault(name, set()).add(path.relative_to(src).as_posix())
     assert exempt == {
-        "SLOT_REDRAW": {
+        "SLOT": {
             "dfo_apis/presentation/shares/slot_pass.py",
             "dfo_apis/presentation/store/revisions.py",
         },
-        "for_slot_redraws": {"dfo_apis/presentation/shares/door.py"},
-        "MAPPED_REDRAW": {
+        "MAPPED": {
             "dfo_apis/presentation/components/component_pass.py",
             "dfo_apis/v2/component_render.py",
         },

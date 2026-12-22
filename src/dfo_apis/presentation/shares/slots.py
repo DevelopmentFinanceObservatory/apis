@@ -650,6 +650,7 @@ def serve_slot(
         )
 
     def draw(on: FrameRef) -> ComponentExportFile:
+        deps.check_frame(on)
         return _export(card, frame=on, record=record, format=format, bundle=bundle, deps=deps)
 
     served = (
@@ -700,6 +701,7 @@ def serve_slot_card(
     )
 
     def draw(on: FrameRef) -> dict[str, object]:
+        deps.check_frame(on)
         document = _card_document(card, frame=on, record=record, deps=deps)
         retention = (
             named.retention
@@ -777,7 +779,7 @@ def _card_document(
             get_component(
                 component_id=card.component_id,
                 revision=card.revision,
-                revision_store=deps.slot_cards,
+                revision_store=deps.slot_revisions,
             )
         )
     else:
