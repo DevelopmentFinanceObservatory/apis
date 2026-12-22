@@ -110,6 +110,12 @@ class CheckScope:
     failure: Exception | None = field(default=None)
     omitted: dict[str, Exception] = field(default_factory=dict)
 
+    @property
+    def unanswered(self) -> bool:
+        """Whether the graph left a check of the scope unanswered, by a failed read or an
+        omitted node, so an answer built in it can lack an edit route 5 would store."""
+        return self.failure is not None or bool(self.omitted)
+
 
 _UNCHECKED = object()
 """`unchecked`'s value of `_CHECKS`: edits are applied alone."""
