@@ -348,6 +348,12 @@ def seed_v2() -> int:
             "VALUES (%s, 'sha256:rehearsal', %s, %s, 'pin', now())",
             ("account:rehearsal@proj.iam.gserviceaccount.com", dataset, version),
         )
+        # The block a takedown of an earlier version of the dataset leaves.
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES (%s, %s, 'version_withdrawn', 'rehearsal')",
+            (dataset, "cv_" + "e" * 32),
+        )
         # A takedown of the version, purged: 1017_v2_version_write.sql's precondition matches a
         # withdrawal with no purge row, and the leg asserts the state codes alone.
         tx.execute(

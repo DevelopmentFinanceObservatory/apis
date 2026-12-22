@@ -27,6 +27,13 @@ it or after it:
    names it writes before it uploads anything (`write_grants.register`), which refuses a
    withdrawn `cv_` or input, and is refused here the same way (`refuse_withdrawn`), so that
    build writes no objects. This check stays for a takedown that commits in between.
+   The block a takedown puts on the dataset (`dataset_blocks.refusing_block`) refuses a build
+   whose `cv_` is not withdrawn too, when the dataset or one it is derived from is blocked, or
+   was until after the build's `read_at`. Takedown writes the block under the retention lock
+   held exclusive, so a build that began before a takedown publishes before it or not at all.
+   Such a refusal observes nothing: the head, `checked_at` and the stale mark stay. Under a
+   block every refusal here is `410 version_withdrawn` (`blocked_build_problem`), for a
+   replaced version too.
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
@@ -116,7 +123,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.stores.artifacts.named import NamedCopies, ObjectNameTaken
-from dfo_apis.stores.database import component_live, v2_versions, write_grants
+from dfo_apis.stores.database import component_live, dataset_blocks, v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -460,6 +467,7 @@ def refuse_withdrawn(
         if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
             return Superseded(version_id=version_id)
         v2_versions.lock_versions(tx, [version_id, *input_ids])
+        blocked = blocked_build_problem(tx, dataset_id, read_at=observation.read_at)
         return _refuse(
             tx,
             job=job,
@@ -467,7 +475,8 @@ def refuse_withdrawn(
             version_id=version_id,
             observation=observation,
             sources=sources,
-            problem=job_withdrawal_problem(
+            problem=blocked
+            or job_withdrawal_problem(
                 tx,
                 withdrawal,
                 subject=version_id if own is not None else f"input {withdrawal.version_id}",
@@ -514,14 +523,17 @@ def _refuse(
 def _withdrawn(
     tx: Transaction, *, built: BuiltVersion
 ) -> tuple[Mapping[str, object] | None, v2_versions.Withdrawal | None]:
-    """The problem the version's withdrawal or an input's answers, after locking the input
-    version rows, or `None` when neither is withdrawn, and the version's own withdrawal,
-    `None` when only an input is withdrawn."""
+    """The problem of the block on the dataset, else of the version's withdrawal or an
+    input's, or `None` when nothing refuses it, after locking the input version rows, and the
+    version's own withdrawal, which a `latest` build observes (`_refuse`)."""
     input_ids = sorted(set(built.inputs.values()))
     # A component can settle or release the output and its inputs in one transaction.
     # Lock them in the same order before writing the output's version row.
     v2_versions.lock_versions(tx, [built.version_id, *input_ids])
     own = v2_versions.get_withdrawal(tx, built.version_id)
+    blocked = blocked_build_problem(tx, built.dataset_id, read_at=built.read_at)
+    if blocked is not None:
+        return blocked, own
     if own is not None:
         return job_withdrawal_problem(tx, own, subject=built.version_id), own
     for withdrawal in v2_versions.withdrawals_of(tx, input_ids):
@@ -529,6 +541,24 @@ def _withdrawn(
             tx, withdrawal, subject=f"input {withdrawal.version_id}"
         ), None
     return None, None
+
+
+def blocked_build_problem(
+    tx: Transaction, dataset_id: str, *, read_at: datetime | None
+) -> Mapping[str, object] | None:
+    """The `410 version_withdrawn` a build of `dataset_id` that began reading at `read_at`
+    fails with while a block refuses it (`dataset_blocks.refusing_block`), or `None`. It names
+    the version taken down, and never a replacement: a client reads `version_replaced` from a
+    build as a period the source dropped."""
+    block = dataset_blocks.refusing_block(tx, dataset_id, read_at=read_at)
+    if block is None:
+        return None
+    return {
+        "status": 410,
+        "code": "version_withdrawn",
+        "action": "stop",
+        "detail": f"Version {block.version_id} was withdrawn.",
+    }
 
 
 def job_withdrawal_problem(
@@ -685,6 +715,7 @@ __all__ = [
     "Refused",
     "Superseded",
     "UnregisteredFiles",
+    "blocked_build_problem",
     "fenced_withdrawal",
     "job_withdrawal_problem",
     "publish_version",

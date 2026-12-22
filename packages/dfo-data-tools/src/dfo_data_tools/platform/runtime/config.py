@@ -3,6 +3,7 @@ caller resolution."""
 
 from __future__ import annotations
 
+from functools import cache
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, ValidationError, field_validator
@@ -83,6 +84,13 @@ class RouteEmissionSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DFO_")
 
     emit_v2_paths: bool = False
+
+
+@cache
+def emits_v2_paths() -> bool:
+    """Whether `DFO_EMIT_V2_PATHS` is on, read once: the setting is fixed for the lifetime of a
+    service process. A test that changes it calls `emits_v2_paths.cache_clear()`."""
+    return RouteEmissionSettings().emit_v2_paths
 
 
 class PublicSiteSettings(RouteEmissionSettings):

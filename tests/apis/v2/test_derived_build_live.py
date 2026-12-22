@@ -31,7 +31,11 @@ from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    StaleReason,
+    dataset_stale_reason,
+)
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -1165,6 +1169,7 @@ def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):
     assert _build(rig, base).status_code == 201
     _take_down(rig, _latest(rig, base))
     following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    jobs = _sql("SELECT count(*) FROM datasets.operation")
 
     built = _build(rig, following)
 
@@ -1173,6 +1178,89 @@ def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):
     assert _sql("SELECT count(*) FROM datasets.v2_version WHERE dataset_id = %s", following) == [
         (0,)
     ]
+    # The input's dataset is blocked, so the request left no job.
+    assert _sql("SELECT count(*) FROM datasets.operation") == jobs
+
+
+@pytest.mark.parametrize(
+    ("change", "stale_base"),
+    [
+        ("stale_at = now()", StaleReason.MARKED),
+        (
+            "head_read_at = now() - interval '8 days', "
+            "head_sources_read_at = now() - interval '8 days', "
+            "head_activation_read_at = now() - interval '8 days'",
+            StaleReason.DFO_WINDOW,
+        ),
+        ("latest_version = %(other)s", None),
+        (None, StaleReason.RELEASE),
+    ],
+    ids=["marked-stale", "past-its-window", "changed-input", "release-move"],
+)
+def test_no_way_a_head_turns_stale_brings_a_blocked_dataset_back(
+    rig, monkeypatch: pytest.MonkeyPatch, change, stale_base
+):
+    """A base dataset and one that follows it, each with a version that stands, once a takedown
+    of an earlier base version has blocked the base. Whatever turns their heads stale, neither
+    builds. A changed input leaves the base fresh, so its stored version is served."""
+    _known_by_release(monkeypatch)
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    assert _build(rig, following).status_code == 201
+    first, other = _latest(rig, base), "cv_" + "7" * 32
+    # Fixed to a version of the base that stands: the block of its dataset still refuses it.
+    fixed = _derived(
+        rig, {"inputs": {"aid": {"dataset": base, "version": first}}, "steps": [_rank("aid")]}
+    )
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, inputs, expires_at) SELECT %s, dataset_id, built_at, "
+        "read_at, release, release_read_at, facts, files, '{}', expires_at "
+        "FROM datasets.v2_version WHERE id = %s",
+        other,
+        first,
+    )
+    with rig.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+            (base, "cv_" + "8" * 32),
+        )
+    if change is not None:
+        given = (other, base) if "%(other)s" in change else (base,)
+        _sql(
+            f"UPDATE datasets.v2_dataset SET {change.replace('%(other)s', '%s')} "
+            "WHERE dataset_id = %s",
+            *given,
+        )
+    release = _later_release() if change is None else current_release()
+
+    def reason(dataset_id: str) -> StaleReason | None:
+        with rig.store.transaction() as tx:
+            head = v2_versions.get_head(tx, dataset_id)
+            assert head is not None
+            return dataset_stale_reason(
+                tx,
+                head,
+                serving=ServingRelease.of(release),
+                now=v2_versions.database_now(tx),
+            )
+
+    assert reason(base) == stale_base
+    assert reason(following) == StaleReason.INPUT
+    counts = "SELECT (SELECT count(*) FROM datasets.operation), count(*) FROM datasets.v2_version"
+    before = _sql(counts)
+
+    with bound_release(release):
+        answers = {name: _build(rig, name) for name in (base, following, fixed)}
+
+    if stale_base is None:
+        served = answers.pop(base)
+        assert (served.status_code, served.json()["id"]) == (200, other)
+    for answer in answers.values():
+        assert answer.status_code == 410, answer.text
+        assert answer.json()["code"] == "version_withdrawn"
+    assert _sql(counts) == before
 
 
 def test_a_derived_build_over_the_ceiling_in_sum_is_refused(rig, monkeypatch: pytest.MonkeyPatch):

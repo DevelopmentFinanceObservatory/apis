@@ -36,6 +36,7 @@ from dfo_apis.presentation.components.write import (
     write_component,
     write_components,
 )
+from dfo_apis.presentation.shares.mapped_titles import closed_with_card
 from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
     OwnerKind,
@@ -268,6 +269,8 @@ def _visible_members(
         ):
             raise ProblemError("not_found", detail="A page item is unavailable.", pointer="/items")
         items.append(item)
+    if closed_with_card(tx, items):
+        raise ProblemError("not_found", detail="A page item is unavailable.", pointer="/items")
     return tuple(items)
 
 
@@ -520,13 +523,18 @@ def _conflict(component_id: str, current: str | None) -> ProblemError:
     )
 
 
-def _existing(store: DatasetStore, component_id: str) -> ComponentRevision:
+def _existing(store: DatasetStore, component_id: str, *, shown: bool = False) -> ComponentRevision:
+    """The current revision of the component. With `shown`, one a read answers 404 for because its
+    v1 card was withdrawn (`closed_with_card`) is missing here too."""
     if not _COMPONENT_ID.fullmatch(component_id):
         raise _missing()
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         component = component_revision(tx, component_id)
-    if component is None:
-        raise _missing()
+        if component is None:
+            raise _missing()
+        # A withdrawn component answers 410, as on a read.
+        if shown and component.withdrawn_at is None and closed_with_card(tx, [component]):
+            raise _missing()
     return component
 
 
@@ -957,6 +965,7 @@ def _fix_items(
         originals = {
             item.id: component_revision(tx, item.id) for item in refs if item.revision is None
         }
+        closed = closed_with_card(tx, [each for each in originals.values() if each is not None])
     edits: list[Edit] = []
     frozen: dict[str, PageItem] = {}
     kept: set[str] = set()
@@ -966,6 +975,7 @@ def _fix_items(
             item.revision is not None
             or existing is None
             or existing.withdrawn_at
+            or (existing.id, existing.revision) in closed
             or not _owns(caller, existing)
         ):
             continue
@@ -1133,7 +1143,7 @@ def _revise(
     curates = patch.keys() == {"listed"}
     if not curates:
         _required_owner(caller)
-    component = _existing(presentation, component_id)
+    component = _existing(presentation, component_id, shown=True)
     curator = curates and component.public
     if not curator:
         _authorized_edit(component, caller)
