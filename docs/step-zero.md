@@ -80,3 +80,45 @@ the run times to server logs to verify overlap. The client times the first
 usable preview points. Measure chart paint in the website separately.
 The v1 mint route can return a manifest directly or after an operation poll.
 Only report a 303 time for a redirect the client received.
+
+## Compare v1 and v2
+
+Run both APIs of one deployment side by side:
+
+```sh
+python scripts/step_zero_journeys.py --origin https://dfo-v2-apis-oc5c3mx6ya-nn.a.run.app \
+  --api both --repeat 3 --scenario idle --workload "$PRIVATE_INPUT"
+```
+
+`--api` takes `v1` (the default, described above), `v2` or `both`. For `v2` and
+`both`, add `v2_datasets` to the workload: the v2 dataset id of each entry in
+`datasets`, in the same order. To get an id, post the dataset's question to
+`/v2/search/resolve` and take the part's `dataset.id`. The workload can hold more
+than five datasets. `--repeat` sets the timed runs of each question and dataset
+per API.
+
+An untimed warm-up asks three fixed questions through each API, so a restarted
+instance does not distort the timings. A workload that contains one of them is
+refused. No dataset is warmed.
+
+Each question and version request waits before it is timed: 3 s before a question
+and 6 s before a dataset, the anonymous per-minute limits of `/v2` in
+`contract/v2/policy.md`. Both APIs get the same wait. A 429 counts as a failure.
+A run of more than 200 version requests to `/v2`, its daily limit, is refused.
+Earlier runs on the same day use up the same allowance. The order of the two APIs
+alternates from case to case.
+
+The report gives, for each API, the count, p50, p95, maximum and failures of:
+
+- question to complete answer, the first ask and repeats separately
+- version request to built version, new builds and stored versions separately
+- version request to the last byte of the CSV
+- HTTP requests per case
+
+A row with fewer than 20 samples shows its maximum and marks p95 as
+`not enough samples`. A dataset gives at most one new build per API. The targets
+are 1.5 s at p95 for a stored version and 15 s at p95 for a small new build. An
+earlier run or another caller may have stored the answer to a first ask.
+
+The run records the served commit before and after. It exits non-zero if the
+commit changed or could not be read, or if an API has no successful sample.

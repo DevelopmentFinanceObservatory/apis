@@ -114,8 +114,185 @@ def test_rejects_external_redirects_without_disclosing_urls(status):
 
 
 @pytest.mark.parametrize(
-    "origin", ["https://prod.invalid", "http://secret@localhost", "http://localhost/path"]
+    "origin",
+    [
+        "https://prod.invalid",
+        "https://dfo-v2-apis-oc5c3mx6ya-nn.a.run.app.invalid",
+        "http://secret@localhost",
+        "http://localhost/path",
+    ],
 )
 def test_origin_rejects_other_services(origin):
     with pytest.raises(ValueError):
         journeys._origin(origin)
+
+
+def test_origin_takes_the_v2_service():
+    origin = "https://dfo-v2-apis-oc5c3mx6ya-nn.a.run.app"
+    assert journeys._origin(f"{origin}/") == origin
+
+
+_STORAGE = "https://storage.googleapis.com/bucket/file?signature=secret"
+
+
+@pytest.fixture(autouse=True)
+def waits(monkeypatch):
+    """Comparisons pause on a clock that only pacing moves, so a wait inside a measure shows."""
+    kinds, clock = [], [0.0]
+
+    async def pause(kind):
+        kinds.append(kind)
+        clock[0] += 100
+
+    real = journeys.monotonic
+    monkeypatch.setattr(journeys, "_pause", pause)
+    monkeypatch.setattr(journeys, "monotonic", lambda: clock[0] or real())
+    return kinds
+
+
+def _service(log, *, commits=("abc", "abc"), v2_search_status=200):
+    """A stub of both APIs on one deployment. `spec_..a` is stored and `spec_..b` builds."""
+    served = iter(commits)
+
+    def handler(request):
+        url, path = str(request.url), request.url.path
+        if url == _STORAGE:
+            return httpx.Response(200, content=b"header\n")
+        log.append(f"{request.method} {path}")
+        if path == "/v2":
+            return httpx.Response(200, headers={"x-dfo-commit": next(served)}, json={})
+        if path == "/v2/search/resolve":
+            assert list(json.loads(request.content)) == ["question"]
+            return httpx.Response(v2_search_status, json={"status": "definite"})
+        if path == "/api/search/resolve":
+            frames = [("response", {"response": {"parts": []}}), ("done", {})]
+            return httpx.Response(
+                200, text="".join(f"event: {e}\ndata: {json.dumps(d)}\n\n" for e, d in frames)
+            )
+        if path == "/api/datasets":
+            timing = "materialise;dur=5" if "new" in json.loads(request.content)["input"] else ""
+            return httpx.Response(
+                200,
+                headers={"server-timing": f"total;dur=9,{timing}"},
+                json={
+                    "coverage": {"rows": 1},
+                    "artifacts": [
+                        {"url": "/api/file", "rendering": {"format": "csv", "bundle": False}}
+                    ],
+                },
+            )
+        if path.endswith("a/versions"):
+            assert request.headers["prefer"] == "wait=60"
+            return httpx.Response(200, headers={"content-location": "/v2/version/a"}, json={})
+        if path.endswith("b/versions"):
+            return httpx.Response(
+                202,
+                headers={"location": "/v2/jobs/1", "retry-after": "0"},
+                json={"done": False},
+            )
+        if path == "/v2/jobs/1":
+            job = {"done": True, "status": "succeeded", "result": {"href": "/v2/version/b"}}
+            return httpx.Response(200, json=job)
+        if path.startswith("/v2/version/") and not path.endswith("/data"):
+            return httpx.Response(200, json={})
+        assert path == "/api/file" or path.endswith("/data")
+        return httpx.Response(302, headers={"location": _STORAGE})
+
+    return handler
+
+
+def _compare(handler, *, legs=("v1", "v2"), repeat=1, questions=("q0", "q1")):
+    workload = {
+        "questions": list(questions),
+        "datasets": [{"stored": 1}, {"new": 1}],
+        "v2_datasets": [f"spec_{'0' * 31}a", f"spec_{'0' * 31}b"],
+    }
+
+    async def run():
+        async with (
+            httpx.AsyncClient(
+                base_url="http://localhost:8000", transport=httpx.MockTransport(handler)
+            ) as api,
+            httpx.AsyncClient(transport=httpx.MockTransport(handler)) as storage,
+        ):
+            return await journeys.compare(api, storage, workload, "idle", legs=legs, repeat=repeat)
+
+    report = asyncio.run(run())
+    assert "secret" not in json.dumps(report)
+    return report
+
+
+def test_compare_times_both_legs_and_separates_new_builds(waits):
+    log = []
+    report = _compare(_service(log), repeat=2)
+    assert report["valid"] and journeys.passed(report)
+    for leg, requests in (("v1", (3, 3)), ("v2", (4, 5))):
+        table = report["legs"][leg]
+        assert table["answer_first"]["n"] == 2 and table["answer_repeat"]["n"] == 2
+        assert table["answer_first"]["p95"] == "not enough samples"
+        assert table["answer_first"]["max"] == 0 and table["rows"]["max"] == 0
+        assert table["rows"]["n"] == 4
+        assert table["build_stored"]["n"] == 2 and table["build_new"]["n"] == 2
+        assert (
+            table["build_stored_requests"]["max"],
+            table["build_new_requests"]["max"],
+        ) == requests
+        assert table["build_new"]["failures"] == 0
+    # Three warm-up questions a leg, then every timed case, each after its pause.
+    assert waits.count("answer") == 6 + 8 and waits.count("build") == 8
+    assert sum("search" in line for line in log) == 14
+    assert "notes" in report
+    assert [(row["repeat"], row["case"], row["leg"]) for row in report["search"]] == [
+        (r, c, leg)
+        for r in (0, 1)
+        for c in (0, 1)
+        for leg in (("v1", "v2") if (r + c) % 2 == 0 else ("v2", "v1"))
+    ]
+
+
+def test_compare_counts_failures_and_fails_a_leg_with_no_success():
+    report = _compare(_service([], v2_search_status=429))
+    answer = report["legs"]["v2"]["answer_first"]
+    assert (answer["n"], answer["failures"]) == (0, 2) and "p95" not in answer
+    assert report["warmup_failures"] == 3
+    assert report["search"][1]["error_status"] == 429
+    assert journeys.passed(report)
+
+    def down(request):
+        if request.url.path == "/v2":
+            return httpx.Response(200, headers={"x-dfo-commit": "abc"})
+        if request.url.path.startswith("/v2/"):
+            return httpx.Response(503)
+        return _service([])(request)
+
+    report = _compare(down)
+    assert report["valid"] and not journeys.passed(report)
+    assert report["legs"]["v2"]["build_unclassified"]["failures"] == 2
+
+
+def test_compare_is_invalid_when_the_commit_changes():
+    report = _compare(_service([], commits=("abc", "def")))
+    assert report["commit"] == {"start": "abc", "end": "def"}
+    assert not report["valid"] and not journeys.passed(report)
+
+
+def test_p95_needs_twenty_samples():
+    rows: list[journeys.Sample] = [{"ms": value} for value in range(1, 21)]
+    assert journeys._spread(rows, "ms")["p95"] == 19
+    assert journeys._spread(rows[:19], "ms")["p95"] == "not enough samples"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"v2_datasets": []},
+        {"v2_datasets": ["spec_x"]},
+        {"questions": [" what is the GDP of Ghana? "]},
+        {"datasets": [{}] * 101, "v2_datasets": [f"spec_{'0' * 32}"] * 101},
+    ],
+)
+def test_compare_refuses_a_workload_it_cannot_time(change):
+    workload = {"questions": ["q"], "datasets": [{}], "v2_datasets": [f"spec_{'0' * 32}"]}
+    journeys._check_compare(workload, ("v2",), 2)
+    with pytest.raises(ValueError):
+        journeys._check_compare(workload | change, ("v2",), 2)
