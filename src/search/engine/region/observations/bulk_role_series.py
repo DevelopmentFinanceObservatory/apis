@@ -87,6 +87,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import (
+    READ_DEADLINE_ERRORS,
     UPSTREAM_READ_ERRORS,
     GraphInfraError,
     RoleNotDeclaredError,
@@ -959,8 +960,8 @@ def _bulk_role_series(
     A plan that dispatches no pair reads nothing and returns `OBSERVATIONS_NO_POINTS`.
     Read failures in `_FETCH_FAILURE_EXCEPTIONS` return `OBSERVATIONS_BULK_FETCH_FAILED`
     with a warning. Coverage stays valid and bound-unit handling escalates the failure.
-    The shared SDMX deadline returns `OBSERVATIONS_TIMED_OUT` with a warning and bypasses
-    503 escalation. The request deadline handles it. A read the conversion makes that fails
+    A read that crosses the deadline (`READ_DEADLINE_ERRORS`) returns
+    `OBSERVATIONS_TIMED_OUT` with a warning and bypasses 503 escalation. The request deadline handles it. A read the conversion makes that fails
     or crosses the deadline omits the preview the same way
     (`bulk_conversion.conversion_failed_omission`). Every path returns a payload.
 
@@ -1165,6 +1166,10 @@ def _read_and_assemble(
                     list(plan.read_years) if plan.read_years is not None else None,
                 )
             )
+    except READ_DEADLINE_ERRORS:
+        # Apply the same over-deadline degrade as the index read above. This
+        # narrowed data read crossed this call's shared deadline.
+        return _bulk_fetch_timed_out(sv_dcids, "series", facet_id=best.facet_id)
     except _FETCH_FAILURE_EXCEPTIONS:
         logger.warning(
             "bulk role-keyed series read failed for sv_dcids=%r facet_id=%r; "
@@ -1181,10 +1186,6 @@ def _read_and_assemble(
             omitted_observations(OBSERVATIONS_BULK_FETCH_FAILED, _message),
             Warning(code=OBSERVATIONS_BULK_FETCH_FAILED, severity="warn", message=_message),
         )
-    except TimeoutError:
-        # Apply the same over-deadline degrade as the index read above. This
-        # narrowed data read crossed this call's shared deadline.
-        return _bulk_fetch_timed_out(sv_dcids, "series", facet_id=best.facet_id)
 
     short: list[tuple[str, RoleTuple]] = []
     if latest:

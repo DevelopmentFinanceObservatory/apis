@@ -110,12 +110,15 @@ from dfo_apis.search.retrieval.plans.read_plan import (
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
-from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
+from dfo_apis.search.runtime.errors import (
+    READ_DEADLINE_ERRORS,
+    UPSTREAM_READ_ERRORS,
+    GraphInfraError,
+)
 from dfo_apis.search.runtime.observation_settings import (
     observation_settings,
 )
 from dfo_data_tools.datacommons.graph.errors import (
-    GraphDeadlineExceededError,
     GraphReadError,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -1418,7 +1421,7 @@ def _collect_pair_results(
                 exc.unit,
             )
             continue
-        except (TimeoutError, GraphDeadlineExceededError):
+        except READ_DEADLINE_ERRORS:
             logger.warning(
                 "observation preview read sv=%r role_tuple=%r crossed the request deadline",
                 sv,
@@ -1505,7 +1508,7 @@ def _collect_pair_results(
                 conversion_rejected_pairs += count
                 conversion_rejected_cause = f"facet_binding_unsupported:{exc.unit}"
                 continue
-            except (TimeoutError, GraphDeadlineExceededError):
+            except READ_DEADLINE_ERRORS:
                 timed_out_pairs += count
                 continue
             except UPSTREAM_READ_ERRORS:
@@ -1604,6 +1607,18 @@ def _run_pair_fetch_pool(
             pool.shutdown(wait=True, cancel_futures=True)
 
 
+def _timed_out_omission(*, dispatched: int | None = None) -> tuple[SpecObservations, Warning]:
+    """The omitted preview, and its matching warning, of a fetch that crossed its deadline."""
+    message = (
+        "the observation fetch did not finish before the request deadline; "
+        "coverage stands, series were not populated."
+    )
+    return (
+        omitted_observations(OBSERVATIONS_TIMED_OUT, message, dispatched=dispatched),
+        Warning(code=OBSERVATIONS_TIMED_OUT, severity="warn", message=message),
+    )
+
+
 def _no_pairs_succeeded_omission(
     requested: int,
     outcome: _PairFetchOutcome,
@@ -1650,19 +1665,7 @@ def _no_pairs_succeeded_omission(
             Warning(code=OBSERVATIONS_PROBE_FAILED, severity="warn", message=_message),
         )
     if outcome.timed_out_pairs:
-        _message = (
-            "the observation fetch did not finish before the request deadline; "
-            "coverage stands, series were not populated."
-        )
-        return (
-            omitted_observations(
-                OBSERVATIONS_TIMED_OUT,
-                _message,
-                dispatched=requested,
-                hard_failed=outcome.hard_failed_pairs or None,
-            ),
-            Warning(code=OBSERVATIONS_TIMED_OUT, severity="warn", message=_message),
-        )
+        return _timed_out_omission(dispatched=requested)
     if (facet_filter or elected_mode) and (
         outcome.facet_rejected_pairs or outcome.conversion_rejected_pairs
     ):
@@ -1744,8 +1747,9 @@ def _assemble_pair_series(
     """Build observation groups from successful pairs (`dfo_apis.search.render.observations.assemble_per_series`) and
     add any partial-result warning.
 
-    A `GraphInfraError` from the label batch returns `OBSERVATIONS_PROBE_FAILED` rather than
-    failing the resolved answer. Warning priority is hard failure, timeout, then rejected
+    A label batch that crosses the deadline returns `OBSERVATIONS_TIMED_OUT`, and any other
+    `GraphInfraError` from it `OBSERVATIONS_PROBE_FAILED`, rather than failing the resolved
+    answer. Warning priority is hard failure, timeout, then rejected
     filter/conversion when other pairs succeeded. `left_out` leaves the group totals of the
     read's open party roles out of the groups before they are assembled
     (`party_totals.without_party_totals`), cutting their frame when every group has all its
@@ -1776,6 +1780,15 @@ def _assemble_pair_series(
             member_constraints=member_constraints,
             target_currency_ref=target_currency_ref,
         )
+    except READ_DEADLINE_ERRORS:
+        logger.warning(
+            "the label read of the observations for sv_dcids=%r entities=%r crossed the request "
+            "deadline; returning no observations",
+            sv_dcids,
+            obs_entities,
+            exc_info=True,
+        )
+        return _timed_out_omission()
     except GraphInfraError:
         logger.warning(
             "observations fetch failed for sv_dcids=%r entities=%r; returning no observations",

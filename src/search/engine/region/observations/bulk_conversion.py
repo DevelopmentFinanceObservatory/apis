@@ -49,7 +49,7 @@ from dfo_apis.search.render.observations import (
 )
 from dfo_apis.search.retrieval.clients.sdmx import RoleTuple
 from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
-from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_apis.search.runtime.errors import READ_DEADLINE_ERRORS
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord
@@ -330,7 +330,7 @@ def conversion_failed_omission(exc: Exception) -> tuple[SpecObservations, Warnin
     for a deadline, one a graph read crossed included, else `observations_bulk_fetch_failed`,
     the codes the bulk read fetch failures take. Coverage stands."""
     logger.warning("bulk preview conversion failed; delivering no observations", exc_info=exc)
-    if isinstance(exc, (TimeoutError, GraphDeadlineExceededError)):
+    if isinstance(exc, READ_DEADLINE_ERRORS):
         message = (
             "the conversion of the bulk observation preview did not finish before the "
             "request deadline; coverage stands, series were not populated."

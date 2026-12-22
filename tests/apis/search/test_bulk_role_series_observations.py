@@ -41,6 +41,7 @@ from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
 from dfo_apis.search.retrieval.plans.plan_series import PlanRoles
 from dfo_apis.search.retrieval.plans.read_plan import read_in_years
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure
 from dfo_apis.search.runtime.observation_settings import (
     observation_settings,
 )
@@ -1501,12 +1502,22 @@ def test_overflow_facet_filter_keeps_only_the_matching_facets_role_pairs(monkeyp
     assert len(sdmx.series_calls) == 1
 
 
-def test_series_read_failure_returns_bulk_fetch_failed(monkeypatch):
+@pytest.mark.parametrize(
+    ("exc", "code"),
+    [
+        pytest.param(
+            SdmxCapExceededError("cap tripped", cap_kind="rows", cap=10, observed=20),
+            OBSERVATIONS_BULK_FETCH_FAILED,
+            id="cap",
+        ),
+        pytest.param(GraphDeadlineFailure("cut"), OBSERVATIONS_TIMED_OUT, id="graph-deadline"),
+    ],
+)
+def test_a_failed_series_read_omits_the_preview_under_its_reason(monkeypatch, exc, code):
     recipients = [f"country/BRFail2_{i}" for i in range(1, 4)]
     coverage = _patch_role_coverage(monkeypatch, [("F1", _DONOR, r, [2020]) for r in recipients])
     obs = {_role_tuple(r): [_facet(dates=["2020"])] for r in recipients}
-    cap_error = SdmxCapExceededError("cap tripped", cap_kind="rows", cap=10, observed=20)
-    sdmx = FakeSdmxClient(observations={_SV: obs}, raise_series=cap_error)
+    sdmx = FakeSdmxClient(observations={_SV: obs}, raise_series=exc)
     observations, warn = bulk_role_series_planned(
         [_SV],
         _obs_entities(recipients),
@@ -1517,9 +1528,9 @@ def test_series_read_failure_returns_bulk_fetch_failed(monkeypatch):
     )
     assert observations.series == []
     assert observations.omitted is not None
-    assert observations.omitted.reason == OBSERVATIONS_BULK_FETCH_FAILED
+    assert observations.omitted.reason == code
     assert warn is not None
-    assert warn.code == OBSERVATIONS_BULK_FETCH_FAILED
+    assert warn.code == code
 
 
 @pytest.mark.parametrize(

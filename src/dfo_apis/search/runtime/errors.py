@@ -101,6 +101,12 @@ inadmissible table or base year (501 `capability_unavailable`) or a table versio
 that moved mid-load (503, retryable). `classify_refusal` maps them, and a
 degrading fan-out re-raises them as it does `EngineInfraError`."""
 
+READ_DEADLINE_ERRORS = (TimeoutError, graph_errors.GraphDeadlineExceededError)
+"""A read that ran out of time: `TimeoutError` for SDMX and the request's own deadline, and
+`GraphDeadlineExceededError` for the graph, `GraphDeadlineFailure` among them. A graph
+deadline is also a `GraphReadError`, and often a `GraphInfraError`, so code that states why
+it lost a read tests for these before it catches either."""
+
 UPSTREAM_READ_ERRORS = (
     UpstreamResponseError,
     graph_errors.GraphReadError,
@@ -110,8 +116,8 @@ UPSTREAM_READ_ERRORS = (
 graph read, a deadline the graph read crossed among them (`GraphDeadlineExceededError`),
 an SDMX read, or an upstream answer materialise could not use. A preview read counts them
 as failed reads and omits what they leave unread, beside `TimeoutError` for the shared
-SDMX deadline (`observations.fetch`, `observations.bulk_conversion`). `observations.fetch`
-counts a graph read's crossed deadline with `TimeoutError`."""
+SDMX deadline (`observations.fetch`, `observations.bulk_conversion`). A crossed
+deadline is stated as one (`READ_DEADLINE_ERRORS`)."""
 
 
 def classify_refusal(exc: BaseException) -> ProblemSpec | None:

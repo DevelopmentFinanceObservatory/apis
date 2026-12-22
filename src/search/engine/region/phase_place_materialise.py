@@ -142,6 +142,7 @@ from dfo_apis.search.runtime.degraded_reads import (
 )
 from dfo_apis.search.runtime.errors import (
     RATE_TABLE_REFUSALS,
+    READ_DEADLINE_ERRORS,
     DefaultScopeIndexSourcedError,
     EngineInfraError,
     FamilyNotResolvableError,
@@ -2174,7 +2175,7 @@ async def _await_alternates_presence(
     failure leaves them unevaluated and the elected answer stands."""
     try:
         merge_presence(state, await asyncio.wrap_future(read))
-    except (TimeoutError, errors.GraphDeadlineExceededError):
+    except READ_DEADLINE_ERRORS:
         return "timed_out"
     except (
         GraphInfraError,
@@ -3808,7 +3809,7 @@ async def _read_preview(
                 member_facts=near_read.member_facts,
                 party_totals=suggestion_party_totals(state.place.roles.open_axes),
             )
-        except (TimeoutError, errors.GraphDeadlineExceededError):
+        except READ_DEADLINE_ERRORS:
             preview = _PREVIEW_TIMED_OUT, None
             raise
         omitted = read[0].omitted
