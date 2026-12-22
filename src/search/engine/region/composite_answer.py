@@ -104,7 +104,7 @@ from dfo_apis.search.runtime.degraded_reads import (
     note_lost_read,
     recording_degraded_reads,
 )
-from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.runtime.errors import READ_DEADLINE_ERRORS, EngineInputError
 from dfo_apis.search.scope.axes.region import region_groups
 from dfo_apis.search.scope.composite import (
     ServedComponent,
@@ -114,7 +114,6 @@ from dfo_apis.search.scope.composite import (
     served_components,
 )
 from dfo_apis.search.scope.tables import ScopeFacts
-from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -531,7 +530,7 @@ async def _resubmit(
     A read lost to `degraded_reads.LOST_READ_ERRORS` is noted (`note_lost_read`, so a read cut
     by its enclosing budget is noted as cut and leaves the request unstorable), logged under
     `about`, and is lost `observations_timed_out` when it crossed the deadline
-    (`TimeoutError`, `GraphDeadlineExceededError`), else `observations_probe_failed`. A
+    (`READ_DEADLINE_ERRORS`), else `observations_probe_failed`. A
     resolve that refuses `identity` (`EngineInputError`) or answers no definite Spec is lost
     `observations_probe_failed`. An answer the response cache would not store
     (`is_region_storable` under the request catalogue's refused places), degraded or including
@@ -557,10 +556,7 @@ async def _resubmit(
             return _LostRead(timed_out=False, cause="refused its identity")
         except LOST_READ_ERRORS as exc:
             note_lost_read(f"resubmit preview: {about}", exc)
-            timed_out = isinstance(
-                exc,
-                TimeoutError | errors.GraphDeadlineExceededError,
-            )
+            timed_out = isinstance(exc, READ_DEADLINE_ERRORS)
             logger.warning(
                 "resubmit preview: %s spec_id=%s %s",
                 about,
@@ -754,10 +750,7 @@ class PlanPreview:
                     observations, warning = await asyncio.to_thread(reader.observations)
             except LOST_READ_ERRORS as exc:
                 note_lost_read("merged preview", exc)
-                timed_out = isinstance(
-                    exc,
-                    TimeoutError | errors.GraphDeadlineExceededError,
-                )
+                timed_out = isinstance(exc, READ_DEADLINE_ERRORS)
                 logger.warning(
                     "merged preview: plan read %s",
                     "crossed the request deadline" if timed_out else "failed",
