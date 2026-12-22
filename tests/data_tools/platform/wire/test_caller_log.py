@@ -285,6 +285,7 @@ def test_a_request_logs_its_arrival_with_the_trace_id_and_the_requests_in_flight
         "share-and-full-stop",
         "component-and-bracket",
         "short-route",
+        "embed-route",
         "singular-route",
         "wrong-route",
         "composition-anywhere",
