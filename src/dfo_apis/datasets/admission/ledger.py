@@ -329,7 +329,7 @@ class Reservation:
                 if self.exclusive or self._released or keep < 0:
                     raise ValueError("a held, shared reservation shrinks to at most what it holds")
                 if ledger._swaps:
-                    raise MintBackpressure()
+                    raise MintBackpressure(for_swap=True)
                 finalizer = weakref.finalize(owner, ledger._give_back, self._release_item())
                 handed = HandedBytes(finalizer)
                 ledger._hand_over(handed, self, kept=min(keep, self.ask))
@@ -491,6 +491,11 @@ class ByteLedger:
         """The asks waiting now."""
         with self._section():
             return len(self._queue)
+
+    def swapping(self) -> bool:
+        """Whether a release swap waits for the ledger or has it (`exclusive`)."""
+        with self._section():
+            return self._swaps > 0
 
     @contextmanager
     def _section(self) -> Generator[None]:

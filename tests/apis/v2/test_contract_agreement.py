@@ -49,6 +49,35 @@ def test_route_6_reads_no_credential_and_no_query_parameter(headers, query) -> N
     assert not {"unauthenticated", "request_invalid"} & set(operation["x-problem-codes"])
 
 
+def test_each_operation_declares_the_status_of_every_problem_code_it_lists() -> None:
+    """An operation's `default` response admits any problem status, so a served answer alone
+    never shows that a listed code's own status is undeclared."""
+    document = contract()
+    registry = document["x-problem-registry"]
+    undeclared = [
+        (operation["operationId"], code)
+        for item in document["paths"].values()
+        for operation in item.values()
+        if isinstance(operation, dict) and "responses" in operation
+        for code in operation.get("x-problem-codes", ())
+        if str(registry[code]["status"]) not in operation["responses"]
+    ]
+    assert undeclared == []
+
+
+def test_the_first_party_component_reads_list_the_codes_of_the_public_code_they_run() -> None:
+    """The drawing is the public read behind a principal proof, and the legacy drawing passes
+    the admission and the page seats every component read does, whose codes are the listing's."""
+    codes = {
+        operation["operationId"]: set(operation["x-problem-codes"])
+        for item in contract()["paths"].values()
+        for operation in item.values()
+        if isinstance(operation, dict) and "x-problem-codes" in operation
+    }
+    assert codes["getComponent"] - codes["getComponentDrawing"] == set()
+    assert codes["listComponents"] - codes["getLegacyCardDrawing"] == set()
+
+
 @pytest.mark.parametrize(
     ("stored", "status"), [(V2Stored.NEW, 201), (V2Stored.EXISTING, 200)], ids=str
 )
