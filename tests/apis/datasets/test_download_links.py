@@ -14,6 +14,7 @@ import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+import pg8000.exceptions
 import pytest
 
 from dfo_apis.datasets.doors import deps as deps_module
@@ -32,6 +33,7 @@ from dfo_apis.datasets.serving.reads import stored_reads
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, StoredArtifact, Tier
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     ArtifactNotFound,
@@ -116,6 +118,39 @@ def test_a_link_to_a_revoked_version_refuses_snapshot_revoked_and_signs_nothing(
 
     assert resp.status_code == 410, resp.text
     assert resp.json()["code"] == "snapshot_revoked"
+    assert store.signings == []
+
+
+@pytest.mark.parametrize("route", ["file?format=csv", "files/sha256:" + "a" * 64])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        PoolTimeoutError("no connection"),
+        DatasetStoreConnectionError("dead"),
+        pg8000.exceptions.InterfaceError("network error"),
+        pg8000.exceptions.DatabaseError({"C": "57014"}),
+    ],
+    ids=["no-connection", "store-connection", "transport", "cut-statement"],
+)
+def test_a_download_whose_version_cannot_be_checked_is_a_retryable_503(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, route: str
+):
+    """The door says neither that the version is withdrawn nor hands out its file."""
+    store = FakeArtifactStore()
+    reader = FakeSnapshotReader()
+
+    def unread(*args: object, **kwargs: object) -> None:
+        raise failure
+
+    monkeypatch.setattr(reader, "read_version_state", unread)
+
+    resp = _files_client(reader, store).get(
+        f"/api/datasets/spec_a/cv1/{route}", follow_redirects=False
+    )
+
+    assert (resp.status_code, resp.json()["code"]) == (503, "service_unavailable")
+    assert resp.json()["retryable"] is True
+    assert "retry-after" in resp.headers
     assert store.signings == []
 
 

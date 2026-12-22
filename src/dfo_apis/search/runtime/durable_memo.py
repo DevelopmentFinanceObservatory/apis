@@ -293,7 +293,9 @@ class MemoRequest:
 
 
 def _answer_datasets(answer: bytes) -> tuple[str, ...]:
-    return _datasets(json.loads(answer))
+    """The datasets a stored answer names. The answer is the entry's first line, before what
+    the renderer reads of its Specs (`search.engine.response_cache_keys`)."""
+    return _datasets(json.loads(answer.partition(b"\n")[0]))
 
 
 def _datasets(value: object) -> tuple[str, ...]:

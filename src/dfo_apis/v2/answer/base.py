@@ -46,6 +46,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
+from search.engine.withheld_figures import withhold
 
 _ANSWER_PATH = "/v2/search/resolve"
 
@@ -112,9 +113,11 @@ async def base_answer(
     context = projection_context(
         release=release, as_of=as_of, question=request.base, described=True
     )
-    projected = await project_checked(
-        described.resolution, context=context, named=named, checks=checks
-    )
+    resolution: ResolveResponse = described.resolution
+    if deps.withdrawn_datasets is not None:
+        # The describe is served from a cache too, so its figures are decided on here.
+        resolution = withhold(resolution, await deps.withdrawn_datasets.current()).shown
+    projected = await project_checked(resolution, context=context, named=named, checks=checks)
     # The part states its question beside its index and status, where a question part does.
     projected.answer["parts"] = [
         {"index": part["index"], "status": part["status"], "question": request.base, **part}
