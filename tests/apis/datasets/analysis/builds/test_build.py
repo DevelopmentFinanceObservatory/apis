@@ -7,13 +7,16 @@ from __future__ import annotations
 from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pyarrow.compute as pc
 import pytest
 
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.build import (
     Recorded,
+    StoredVersions,
     derived_facts,
     half_start,
     input_continuations,
@@ -24,6 +27,7 @@ from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
@@ -299,3 +303,64 @@ def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role
     )
 
     assert start == "2000"
+
+
+class _Providers(StoredVersions):
+    """`StoredVersions` whose one version holds what each of `amounts` gave in 2020, in DAC2a."""
+
+    amounts: dict[str, float]
+
+    def version(self, version_id: str) -> Any:
+        return SimpleNamespace(dataset_id=_A.dataset_id, version_id=version_id)
+
+    def rows(self, version: Any) -> int:
+        return len(self.amounts)
+
+    def root_frame(self, version: Any, *, groupby: Any) -> Any:
+        return frame_of_rows(
+            ("stat_var", "financingProvider", "time_period", "value", "provenance", "unit"),
+            [
+                ("dcid:SV", provider, "2020", value, "provenance/OECDDAC2A", "USD")
+                for provider, value in self.amounts.items()
+            ],
+        )
+
+
+def _sum_by_period(monkeypatch: pytest.MonkeyPatch, amounts: dict[str, float]) -> list[float]:
+    """The sum by period a derived build computes over `amounts` by provider."""
+    monkeypatch.setattr(_Providers, "amounts", amounts, raising=False)
+    step = {"as": "t", "op": "aggregate", "input": "a", "by": ["period"], "operation": "sum"}
+    definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [step]}
+    source = _Providers(
+        store=cast(Any, None),
+        reads={},
+        enrichment=cast(Any, None),
+        groupby_index=current_release().views.code_index,
+    )
+    request = derived_request(
+        definition,
+        versions={"a": _A},
+        lines={"a": Lines(keys=frozenset({"provider"}), base=True)},
+    )
+    computed = compute_analysis(request, source=source.reading(definition))
+    return [row["value"] for row in computed.evaluation.frame.table.to_pylist()]
+
+
+@pytest.mark.parametrize(
+    ("amounts", "total"),
+    [
+        ({"country/DEU": 3.0, "country/FRA": 2.0}, 5.0),
+        ({"DACOfficialDonors": 30.0, "DACPrivateDonors": 4.0}, 34.0),
+        ({"DACOfficialDonors": 30.0, "ArcusFoundation": 1.0}, 31.0),
+    ],
+    ids=["members", "two-whole-totals", "a-whole-total-beside-a-member-of-another-class"],
+)
+def test_a_sum_by_period_adds_providers_no_other_one_includes(monkeypatch, amounts, total):
+    assert _sum_by_period(monkeypatch, amounts) == [total]
+
+
+def test_a_sum_by_period_refuses_a_whole_total_beside_its_member(monkeypatch):
+    with pytest.raises(AnalysisRefused) as refused:
+        _sum_by_period(monkeypatch, {"DACOfficialDonors": 30.0, "country/DEU": 3.0})
+
+    assert refused.value.code is RefusalCode.PLACE_LEVELS_MIXED

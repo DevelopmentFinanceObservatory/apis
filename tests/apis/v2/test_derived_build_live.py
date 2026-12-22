@@ -199,18 +199,10 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
     assert again.json()["id"] == facts["id"]
 
 
-@pytest.mark.parametrize(
-    "extra, expected_status, chained",
-    [
-        ("DACAllRecipients", 201, False),
-        ("country/ZZZ", 422, False),
-        ("DACAllRecipients", 201, True),
-    ],
-    ids=["total", "unknown", "compared"],
-)
-def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, chained):
+def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
+    """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016,
+    and its version 2 equivalent, both served by `rig`. Return their ids."""
     donor = "country/DEU"
-    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
     graph = FakeMintGraphReader(
         arcs={
             _STAT_VAR: {
@@ -279,16 +271,31 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     rig.deps.registry.register_definition(
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
-    inputs = {"aid": base.spec_id}
+    public = public_definition(dict(base.identity))
+    public["roles"] = {"provider": [donor], "recipient": list(values)}
+    peer, canonical = prepare_definition(public, rules=enabled_rules())
+    assert peer != base.spec_id
+    # A definition row holds the canonical public definition its id hashes.
+    _store_definition(rig.store, peer, json.loads(canonical))
+    return base.spec_id, peer
+
+
+@pytest.mark.parametrize(
+    "extra, expected_status, chained",
+    [
+        ("DACAllRecipients", 201, False),
+        ("country/ZZZ", 422, False),
+        ("DACAllRecipients", 201, True),
+    ],
+    ids=["total", "unknown", "compared"],
+)
+def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, chained):
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
+    base, peer = _recipients(rig, values)
+    inputs = {"aid": base}
     steps = []
     rank_input = "aid"
     if chained:
-        public = public_definition(dict(base.identity))
-        public["roles"] = {"provider": [donor], "recipient": list(values)}
-        peer, canonical = prepare_definition(public, rules=enabled_rules())
-        assert peer != base.spec_id
-        # A definition row holds the canonical public definition its id hashes.
-        _store_definition(rig.store, peer, json.loads(canonical))
         inputs["peer"] = peer
         rank_input = "combined"
         steps.append(
@@ -309,7 +316,7 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     version = created.json()
     assert version["resolved_periods"]["period"] == "2016"
     source = rig.client.get(
-        f"/v2/datasets/{base.spec_id}/versions/{version['inputs']['aid']}/data?format=json"
+        f"/v2/datasets/{base}/versions/{version['inputs']['aid']}/data?format=json"
     )
     assert source.status_code == 200, source.text
     assert {row["financingRecipient"]: row["value"] for row in source.json()["items"]} == values
@@ -324,7 +331,7 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     if chained:
         assert all("financingProvider" not in row for row in rows)
     else:
-        assert all(row["financingProvider"] == donor for row in rows)
+        assert all(row["financingProvider"] == "country/DEU" for row in rows)
     assert all(row["status"] is None for row in rows)
     # Route 11's rows are the CSV's rows, with its enrichment columns, an empty cell as null.
     with rig.store.transaction() as tx:
@@ -341,6 +348,57 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
         ]
         for row in rows
     ] == lines
+
+
+_SUM = {"as": "total", "op": "aggregate", "input": "aid", "by": "period", "operation": "sum"}
+_EACH_SHARE = {"as": "part", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
+
+
+@pytest.mark.parametrize(
+    "steps, expected",
+    [
+        ([_SUM], [(None, 6000)]),
+        ([{**_SUM, "operation": "mean"}], [(None, 2000)]),
+        ([{"as": "part", "op": "share", "input": "aid", "of": "aid"}], [(None, 100)]),
+        (
+            [_SUM, _EACH_SHARE],
+            [("country/GHA", 100 / 6), ("country/KEN", 50), ("country/NGA", 100 / 3)],
+        ),
+    ],
+    ids=["sum", "mean", "share", "share-of-sum"],
+)
+def test_a_step_that_adds_recipients_up_leaves_out_the_group_total(rig, steps, expected):
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000}
+    base, _ = _recipients(rig, {**values, "DACAllRecipients": 9000})
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    with rig.store.transaction() as tx:
+        record = v2_versions.get_version(tx, created.json()["id"])
+    assert record is not None
+    frame = read_version_frame(record, reads=rig.runtime.build_services.reads)
+    rows = sorted(
+        ((row.get("financingRecipient"), row["value"]) for row in frame.table.to_pylist()),
+        key=str,
+    )
+    assert rows == [(member, pytest.approx(value)) for member, value in expected]
+    assert not [name for name in frame.columns if "_party_" in name]
+
+
+def test_a_sum_over_a_recipient_of_no_known_kind_fails_with_the_steps_refusal(rig):
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/ZZZ": 9000})
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+
+    refused = _build(rig, derived)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "place_levels_mixed")
+    assert _sql(
+        "SELECT state FROM datasets.operation WHERE kind = 'build' AND dataset = %s", derived
+    ) == [("failed",)]
 
 
 @pytest.mark.parametrize(

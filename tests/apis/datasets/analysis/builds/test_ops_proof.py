@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -218,7 +219,7 @@ def test_a_recipe_the_runner_or_the_grouping_refuses_is_unproven_with_its_reason
 
     prover = OpsProver(
         store=cast(Any, None),
-        source=cast(Any, None),
+        source=cast(Any, SimpleNamespace(reading=lambda definition: None)),
         release="rel",
         rules=cast(Any, None),
         compute=refusing,
@@ -241,7 +242,7 @@ def test_any_other_failure_of_check_2_propagates():
 
     prover = OpsProver(
         store=cast(Any, None),
-        source=cast(Any, None),
+        source=cast(Any, SimpleNamespace(reading=lambda definition: None)),
         release="rel",
         rules=cast(Any, None),
         compute=failing,

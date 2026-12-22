@@ -57,6 +57,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.test_derived_build_live import _recipients
 from tests.apis.v2.test_versions_live import (
     _CONTRACT,
     _JSON,
@@ -664,6 +665,15 @@ class _Proved(NamedTuple):
     normal_form_hash: str
 
 
+def _source(rig: Any, store: LiveDatasetStore) -> StoredVersions:
+    return StoredVersions(
+        store=store,
+        reads=rig.runtime.build_services.reads,
+        enrichment=rig.deps.enrichment,
+        groupby_index=rig.deps.code_index,
+    )
+
+
 def _proved(
     store: LiveDatasetStore,
     tmp_path: Path,
@@ -692,9 +702,7 @@ def _proved(
         "steps": [{"as": "step0", "op": "rank", "input": "in0", "by": "value"}],
     }
     derived_id, _ = prepare_definition(derive, rules=rules)
-    source = StoredVersions(
-        store=store, reads=rig.runtime.build_services.reads, groupby_index=rig.deps.code_index
-    )
+    source = _source(rig, store)
     recipe, ops_id, ocv = _record(store, source, derive, head=head, rules=rules)
     _OPS_OF["recipe"] = ops_id
     _OPS_OF["sibling"] = ops_id
@@ -1023,6 +1031,33 @@ def test_a_head_frame_is_read_once_a_run(
 
 
 @_live
+def test_a_recipe_summing_recipients_is_proven_over_the_kinds_a_build_reads(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    rig = _rig(store, tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    rules = identity_runtime.enabled_rules()
+    _, base = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    built = rig.client.post(f"/v2/datasets/{base}/versions", content="{}", headers=_JSON)
+    assert built.status_code in (200, 201), built.text
+    [(head, release)] = _sql(
+        "SELECT v.id, v.release FROM datasets.v2_dataset d "
+        "JOIN datasets.v2_version v ON v.id = d.latest_version WHERE d.dataset_id = %s",
+        base,
+    )
+    step = {"as": "step0", "op": "aggregate", "input": "in0", "by": ["period"], "operation": "sum"}
+    derive = {"identity_version": 2, "inputs": {"in0": base}, "steps": [step]}
+    derived_id, _ = prepare_definition(derive, rules=rules)
+    source = _source(rig, store)
+    # The version 1 run read the kinds its request asked for.
+    _, ops_id, _ = _record(store, source.reading(derive), derive, head=head, rules=rules)
+
+    [outcome] = OpsProver(store=store, source=source, release=release, rules=rules).prove([ops_id])
+
+    assert (outcome.unproven, outcome.dataset_id) == (None, derived_id)
+
+
+@_live
 def test_load_id_map_writes_no_ops_mapping_from_a_stored_row(
     store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ):
@@ -1032,6 +1067,11 @@ def test_load_id_map_writes_no_ops_mapping_from_a_stored_row(
     outcomes = prove_ops(proved.prover, [reference])
     assert outcomes["recipe"]["status"] == "publishable"
     assert _sql("SELECT count(*) FROM datasets.ops_proof") == [(1,)]
+    # A rehearsal without the run's outcomes sets every `ops_` id aside.
+    set_aside = {"recipe": {"status": "held", "reason": "placement_error"}}
+    first_pass = _read_rehearsal(*_ops_rehearsal(tmp_path, set_aside))
+    first = upkeep.load_id_map(store, first_pass)
+    assert (first.held_loaded, first.unproven, first.conflicting) == (1, 0, 0)
     rehearsal = _read_rehearsal(*_ops_rehearsal(tmp_path, outcomes))
 
     refused = upkeep.load_id_map(store, rehearsal)
@@ -1046,6 +1086,8 @@ def test_load_id_map_writes_no_ops_mapping_from_a_stored_row(
 
     assert (counted.loaded, counted.unproven, counted.already_present) == (0, 0, 1)
     assert _mappings() == [(proved.ops_id, proved.derived_id, "ops", "rows_equal")]
+    # The first rehearsal still sets the mapped id aside, so loading it again conflicts.
+    assert upkeep.load_id_map(store, first_pass).conflicting == 1
 
 
 @_live

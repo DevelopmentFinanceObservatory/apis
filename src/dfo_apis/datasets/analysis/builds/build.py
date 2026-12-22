@@ -48,6 +48,11 @@ base build's facts fold them, records the sources its inputs' versions recorded,
 publishes (`publication.publish_version`), which locks the input versions and refuses a version
 one of whose inputs is withdrawn.
 
+The engine leaves a party that totals other parties out of a sum, a rank or a share, and reads
+which parties those are from columns the canonical frame does not store. `StoredVersions.reading`
+supplies them for the steps that read them (`_PARTY_OPS`), and a rank's place types, for the
+length of the run. The version stores none of them.
+
 A root read summed over statistical variables, an input whose lines keep a slot or an
 `aggregate` by a role at a level, is its version's canonical frame summed as v1 renders the
 same `groupby` (`grouped_frame`), so each kept axis is a `stat_var_<axis>` column rolled up
@@ -56,6 +61,7 @@ to its level.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -74,8 +80,10 @@ from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     PLACE_ROLE,
     UNTYPED,
+    class_column,
     kind_column,
     type_column,
+    whole_column,
 )
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
@@ -171,7 +179,9 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.materialise.reads.enrichment import (
+    PARTY_CLASS_FIELD,
     PARTY_KIND_FIELD,
+    PARTY_WHOLE_FIELD,
     EnrichmentLookup,
     row_party_cell,
 )
@@ -182,6 +192,19 @@ from dfo_data_tools.materialise.vocabulary.continued_series import (
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 HALF_RULE = "half1"
+
+_RANK = "rank"
+# The steps whose verbs leave a party's totals out (`kernel.common.without_party_totals`) and
+# refuse several parties whose kinds the frame lacks. `growth`, `compare`, `join` and `filter`
+# read no kind.
+_PARTY_OPS = frozenset({_RANK, "aggregate", "share"})
+# The party columns those verbs read: a party's kind, and the class and whole cells that decide
+# which totals add up beside other parties.
+_PARTY_COLUMNS = (
+    (PARTY_KIND_FIELD, kind_column),
+    (PARTY_CLASS_FIELD, class_column),
+    (PARTY_WHOLE_FIELD, whole_column),
+)
 
 
 class InputUnreadable(RuntimeError):
@@ -292,15 +315,23 @@ def _dataset_of(value: Any) -> str:
 @dataclass(kw_only=True)
 class StoredVersions:
     """`analysis.RootSource` over stored v2 versions: a root is the version it names, read
-    from the canonical Parquet its row records."""
+    from the canonical Parquet its row records. `reading` gives the source a definition's steps
+    are computed over, whose frames carry the columns those steps read and no version stores.
+    `ops` are those steps' names, and `temporary_fields` tells of each column a read met whether
+    the source supplied it."""
 
     store: DatasetStore
     reads: Mapping[Tier, NamedReads]
+    enrichment: EnrichmentLookup
     groupby_index: CodeIndex | None = None
-    rank_enrichment: EnrichmentLookup | None = None
-    rank_deadline: float | None = None
+    deadline: float | None = None
     versions: dict[str, Version] = field(default_factory=dict)
-    temporary_rank_fields: dict[str, bool] = field(default_factory=dict, init=False)
+    ops: frozenset[str] = frozenset()
+    temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
+
+    def reading(self, definition: Mapping[str, Any]) -> StoredVersions:
+        """This source for a run of the derived `definition`'s steps."""
+        return replace(self, ops=frozenset(step["op"] for step in definition["steps"]))
 
     @property
     def code_index(self) -> None:
@@ -431,14 +462,13 @@ class StoredVersions:
     def read(self, root: LocatedRoot) -> Frame:
         version = self.version(str(root.source))
         frame = self.root_frame(version, groupby=root.rendering.get("groupby"))
-        index = self.groupby_index
-        if self.rank_enrichment is not None and index is not None:
-            frame = _rank_frame(
+        if self.groupby_index is not None and self.ops & _PARTY_OPS:
+            frame = _step_frame(
                 frame,
-                code_index=index,
-                enrichment=self.rank_enrichment,
-                deadline=self.rank_deadline,
-                temporary=self.temporary_rank_fields,
+                code_index=self.groupby_index,
+                enrichment=self.enrichment if _RANK in self.ops else None,
+                deadline=self.deadline,
+                temporary=self.temporary_fields,
             )
         return frame
 
@@ -446,53 +476,29 @@ class StoredVersions:
         return None
 
 
-def _rank_frame(
+def _step_frame(
     frame: Frame,
     *,
     code_index: CodeIndex,
-    enrichment: EnrichmentLookup,
+    enrichment: EnrichmentLookup | None,
     deadline: float | None,
     temporary: dict[str, bool],
 ) -> Frame:
-    """Supply the rank engine with party kinds by dataset and year, and graph place types."""
+    """Supply the engine with the party columns (`_PARTY_COLUMNS`) by dataset and year, and,
+    given `enrichment`, graph place types."""
     table = frame.table
     roles = frame_entity_columns(frame.columns)
     extra: dict[str, pa.ChunkedArray] = {}
     for role in sorted(PARTY_ROLES.intersection(roles)):
-        name = kind_column(role)
-        if name in frame.columns:
-            temporary[name] = False
-            continue
-        if pc.count_distinct(table[role]).as_py() < 2:
-            continue
-        batches = table.select([role, TIME_PERIOD_COLUMN, PROVENANCE_COLUMN]).to_batches(
-            max_chunksize=ENRICHMENT_SLICE_ROWS
-        )
-        extra[name] = pa.chunked_array(
-            [
-                pa.array(
-                    [
-                        row_party_cell(
-                            PARTY_KIND_FIELD,
-                            ref,
-                            role=role,
-                            parties=code_index.parties,
-                            period=period,
-                            provenance=provenance,
-                        )
-                        or UNTYPED
-                        for ref, period, provenance in zip(
-                            *(column.to_pylist() for column in batch.columns), strict=True
-                        )
-                    ],
-                    type=pa.string(),
-                )
-                for batch in batches
-            ],
-            type=pa.string(),
-        )
-        temporary.setdefault(name, True)
-    if PLACE_ROLE in roles:
+        several = pc.count_distinct(table[role]).as_py() > 1
+        for party_field, column_of in _PARTY_COLUMNS:
+            name = column_of(role)
+            if name in frame.columns:
+                temporary[name] = False
+            elif several:
+                extra[name] = _party_cells(table, party_field, role=role, code_index=code_index)
+                temporary.setdefault(name, True)
+    if enrichment is not None and PLACE_ROLE in roles:
         name = type_column(PLACE_ROLE)
         if name in frame.columns:
             temporary[name] = False
@@ -505,6 +511,36 @@ def _rank_frame(
     for name, cells in extra.items():
         table = table.append_column(name, cells)
     return build_frame_from_arrow(table, role_keys=(*roles, *extra))
+
+
+def _party_cells(
+    table: pa.Table, party_field: str, *, role: str, code_index: CodeIndex
+) -> pa.ChunkedArray:
+    """The `party_field` cell of each row's `role` party (`row_party_cell`), `UNTYPED` where it
+    has none. Each distinct party, period and dataset is read once."""
+
+    @functools.cache
+    def cell(ref: object, period: object, provenance: object) -> str:
+        found = row_party_cell(
+            party_field,
+            ref,
+            role=role,
+            parties=code_index.parties,
+            period=period,
+            provenance=provenance,
+        )
+        return found or UNTYPED
+
+    batches = table.select([role, TIME_PERIOD_COLUMN, PROVENANCE_COLUMN]).to_batches(
+        max_chunksize=ENRICHMENT_SLICE_ROWS
+    )
+    return pa.chunked_array(
+        [
+            pa.array(map(cell, *(column.to_pylist() for column in batch.columns)), type=pa.string())
+            for batch in batches
+        ],
+        type=pa.string(),
+    )
 
 
 def _place_type_cells(
@@ -626,12 +662,10 @@ def build_derived(
     source = StoredVersions(
         store=services.store,
         reads=services.reads,
+        enrichment=deps.enrichment,
         groupby_index=deps.code_index,
-        rank_enrichment=(
-            deps.enrichment if any(step["op"] == "rank" for step in definition["steps"]) else None
-        ),
-        rank_deadline=deps.deadline,
-    )
+        deadline=deps.deadline,
+    ).reading(definition)
     with services.store.transaction() as tx:
         lines = input_lines(tx, definition, versions=versions)
     growth_from = dict(recorded.growth_from)
@@ -654,8 +688,8 @@ def build_derived(
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
         frame = computed.evaluation.frame
-        # Rank's temporary classifications belong to the analysis, outside the stored grain.
-        extra = [name for name in frame.columns if source.temporary_rank_fields.get(name)]
+        # The columns the source supplied belong to the analysis, outside the stored grain.
+        extra = [name for name in frame.columns if source.temporary_fields.get(name)]
         if extra:
             table = frame.table.drop([STATUS_COLUMN, *extra])
             frame = build_frame_from_arrow(

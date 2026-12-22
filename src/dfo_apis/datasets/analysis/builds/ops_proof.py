@@ -16,7 +16,8 @@ Two checks follow, and both must pass:
    has the legacy tree's engine normal form with each root and rolling population re-pointed,
    so a later release counts the latest period over the same observation groups on both.
 2. Rows (`rows_digests`): the legacy tree read live (`live_recipe`) and the definition's tree,
-   both over the mapped datasets' heads, are computed by
+   both over the mapped datasets' heads and the columns the derived build supplies for the
+   definition's steps (`build.StoredVersions.reading`), are computed by
    the analysis runner (`computing.compute_analysis`), and their output digests (`out_`) must be
    equal on this release. This covers what check 1 leaves out: the roots' columns and
    enrichment and the order of the anchor roots.
@@ -119,14 +120,15 @@ from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "4"
+PROOF_CHECKS = "5"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
 checks each stored recipe before its normal form's proof counts; "3" states the identity of
 the recipes each `ops_` id was proven by; "4" reads the legacy recipe live (`live_recipe`),
 checks every root record's version, anchor roots included, and keys each proof by its
-identity within one run."""
+identity within one run; "5" computes both trees over the columns the derived build supplies
+(`StoredVersions.reading`)."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -443,7 +445,7 @@ class OpsProver:
                 recipe.body,
                 definition,
                 inputs=inputs,
-                source=self.source,
+                source=self.source.reading(definition),
                 compute=self.compute,
             )
         except InputUnreadable:

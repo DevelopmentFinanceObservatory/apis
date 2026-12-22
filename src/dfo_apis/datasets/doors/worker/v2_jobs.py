@@ -22,8 +22,9 @@ returns the same `cv_` replaces the row's files whole (`publication.publish_vers
 `lost`), so route 11 serves the file again; a build that returns another `cv_` leaves the row. It builds and publishes (`builds.build.build_and_publish`), writing
 progress every `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the
 synchronous call would answer (`job_problem` of `classify_definition_exception`, with its pointer and wait), a version 2
-definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, an
-unclassified failure with `internal_error`. An attempt that lost its job stops at its next
+definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, a
+derived build whose data a step refuses (`AnalysisRefused`) with that refusal's `422`
+(`step_refused_problem`), and an unclassified failure with `internal_error`. An attempt that lost its job stops at its next
 chunk and writes nothing more. An inline attempt whose request stopped waiting for it
 (`InlineStop`) stops at its next chunk too, and hands its job to the worker in place of
 failing it. Past that point an error hands the job off too, unless its problem is one a
@@ -98,7 +99,8 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, BinaryIO, Protocol
 
-from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
     bounded_materialise_slot,
@@ -173,6 +175,7 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec, log_problem
 
@@ -693,10 +696,12 @@ def _derived_outcome(
         if refused.code is RefusalCode.PLACE_LEVELS_MIXED and any(
             step["op"] == "rank" for step in definition["steps"]
         ):
-            raise DefinitionNotBuildable(
-                "The ranking requires places at a comparable level and known party kinds."
-            ) from refused
-        raise
+            raise DefinitionNotBuildable(_levels_mixed_detail(refused.refusal)) from refused
+        logger.warning(
+            "Datasets job %r of %s: a step refuses its data: %s", job.id, job.dataset, refused
+        )
+        job_store.fail(job.id, attempt=job.attempt_count, problem=step_refused_problem(refused))
+        return None
     except InputUnreadable:
         withdrawn = _withdrawn_input(versions, store=services.store)
         if withdrawn is None:
@@ -1327,6 +1332,43 @@ def not_buildable_problem(exc: DefinitionNotBuildable) -> dict[str, object]:
         "action": "fix",
         "detail": exc.detail,
     }
+
+
+def step_refused_problem(refused: AnalysisRefused) -> dict[str, object]:
+    """The `/v2` problem for a derived build whose data one of its steps refuses. The engine's
+    code is stored, which `v2.codes.stored_problem` answers as `derive_step_invalid` with that
+    code as its cause, or as the v2 code of a size ceiling or a request fault."""
+    refusal = refused.refusal
+    mixed = refusal.code is RefusalCode.PLACE_LEVELS_MIXED
+    return {
+        "status": 422,
+        "code": refusal.code.value,
+        "action": "fix",
+        "detail": _levels_mixed_detail(refusal) if mixed else refusal.message,
+    }
+
+
+_AXIS_WORDS = {"origin": "provider", "destination": "recipient"}
+
+
+def _levels_mixed_detail(refusal: Refusal) -> str:
+    """What a `place_levels_mixed` refusal found, and the step that settles it, in the words a
+    definition names its columns by."""
+    fix = refusal.fix
+    role = enrichment_role(str(fix["column"]), roles=TYPED_ROLES)
+    word = "place" if role is None else _AXIS_WORDS.get(role_key_axis(role) or "", "place")
+    if (total := fix.get("whole_total")) is not None:
+        members = ", ".join(fix["example_members"])
+        return (
+            f"{total} is a total that may already include {members}, so a sum of them would "
+            f"count the same amounts twice. Add a filter step on {word} that keeps the total "
+            "alone or its members alone."
+        )
+    return (
+        f"The {word} column holds members that may include one another, so they cannot be "
+        f"ranked or summed together. Add a filter step on {word} that keeps members of one "
+        f"level, or, for a sum, keep {word} in the step's by."
+    )
 
 
 def _is_refusal(exc: Exception) -> bool:
