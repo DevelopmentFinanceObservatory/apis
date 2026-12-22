@@ -772,7 +772,7 @@ def run_remint_card_descriptions(
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.frames.frame_store import input_versions
     from dfo_apis.presentation.store.revisions import described_heads
-    from dfo_data_tools.assembler.core.ports import DraftNotFound
+    from dfo_data_tools.assembler.core.ports import DraftNotFound, FrameUnavailable
     from dfo_data_tools.assembler.pipeline.write import changed_members, remint_component
 
     filled: dict[tuple[str, str], bool] = {}
@@ -804,17 +804,20 @@ def run_remint_card_descriptions(
                 vocabulary_source=vocabulary_source,
                 apply=apply,
             )
-        except DraftNotFound:
-            # The head was read from the store, so the card exists and its component is withdrawn.
-            skipped += 1
-            emit(
-                "presentation_card_remint_skipped",
-                component_id=head.component_id,
-                revision=head.revision,
-                reason="withdrawn",
-            )
-            continue
         except Exception as exc:
+            # The head was read from the store, so the card exists, and its component or the
+            # version it draws is withdrawn.
+            if isinstance(exc, DraftNotFound) or (
+                isinstance(exc, FrameUnavailable) and exc.reason == "revoked"
+            ):
+                skipped += 1
+                emit(
+                    "presentation_card_remint_skipped",
+                    component_id=head.component_id,
+                    revision=head.revision,
+                    reason="withdrawn",
+                )
+                continue
             # One card that fails is skipped and the run continues with the others.
             failed += 1
             emit(
@@ -878,6 +881,7 @@ def remint_card_descriptions(apply: bool, every: bool) -> int:
     from dfo_apis.presentation.config import PresentationSettings
     from dfo_apis.presentation.reads.live import build_live_frame_store
     from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
@@ -897,7 +901,9 @@ def remint_card_descriptions(apply: bool, every: bool) -> int:
             try:
                 failed = run_remint_card_descriptions(
                     presentation=presentation,
-                    revision_store=LivePresentationStore(store=presentation),
+                    revision_store=LivePresentationStore(
+                        store=presentation, check=refusing_withdrawn(datasets)
+                    ),
                     frame_store=live.frame_store,
                     release_registry=BakedReleaseRegistry(),
                     vocabulary_source=LiveVocabularySource(),

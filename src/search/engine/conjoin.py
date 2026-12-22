@@ -278,16 +278,16 @@ def asked_form(region: RegionResult) -> ParsedPart | None:
 
 def _typed_role_sets(region: RegionResult) -> list[str]:
     """The sets of places a typed part names by a role word ("all donors", "all recipient
-    countries"; `whole_sets.whole_set`), in its restatement's words. Empty for a part a caller
-    posted, and where the refusal already says how to ask for a population
-    (`_unlisted_populations`)."""
+    countries"; `whole_sets.whole_set`), in the question's words (`RegionResult.words_of`).
+    Empty for a part a caller posted, and where the refusal already says how to ask for a
+    population (`_unlisted_populations`)."""
     if not region.members_in_words or region.restatement is None or _unlisted_populations(region):
         return []
     return [
-        entity.text
+        words
         for entity in region.restatement.entities or ()
         if not entity.excluded
-        and (named := whole_set(entity.text)) is not None
+        and (named := whole_set(words := region.words_of(entity.identity))) is not None
         and named.role is not None
     ]
 

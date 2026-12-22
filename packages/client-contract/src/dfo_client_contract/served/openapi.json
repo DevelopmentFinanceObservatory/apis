@@ -5070,6 +5070,16 @@
               }
             }
           },
+          "404": {
+            "description": "not_found: no such component or revision, or the component was withdrawn by its owner or an operator. frame_unavailable: with cause revoked, the data the card shows was withdrawn; with cause unknown, there is no record of what its analysis was computed from.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "default": {
             "description": "any non-2xx response uses this envelope",
             "content": {
@@ -6405,7 +6415,7 @@
           "Presentation"
         ],
         "summary": "Read Share Slot Card",
-        "description": "Read the card a share's slot shows, drawn on the frame the slot serves. That is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes, as the slot's data route chooses it. With spec_id and content_version, the card is drawn on that frame, current while it is the slot's newest in the history and stale after, cached for five minutes. With component_id and revision too, the frame is served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention.",
+        "description": "Read the card a share's slot shows, drawn on the frame the slot serves. That is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes, as the slot's data route chooses it. With spec_id and content_version, the card is drawn on that frame, current while it is the slot's newest in the history and stale after. With component_id and revision too, the frame is served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention, and 404 frame_unavailable with cause revoked once the frame was withdrawn.",
         "operationId": "presentation_read_share_slot_card",
         "parameters": [
           {
@@ -6567,6 +6577,26 @@
           "304": {
             "description": "The If-None-Match ETag still names this card."
           },
+          "404": {
+            "description": "not_found: no such share or slot, or a slot that shows no card. frame_not_served: the slot never served its card on the frame named, or holds another card than the one named. frame_unavailable: with cause revoked, the data of the frame named or shown was withdrawn; otherwise the frame cannot be loaded, with the reason as its cause.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "frame_expired: the frame named is past the share route's retention.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "default": {
             "description": "any non-2xx response uses this envelope",
             "content": {
@@ -6596,7 +6626,7 @@
           "Presentation"
         ],
         "summary": "Read Share Slot Data",
-        "description": "Read the rows a share's slot serves. The frame is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes. With spec_id and content_version, the rows are that frame's, current while it is the slot's newest in the history and stale after, cached for five minutes. With component_id and revision too, the rows are served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention.",
+        "description": "Read the rows a share's slot serves. The frame is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes. With spec_id and content_version, the rows are that frame's, current while it is the slot's newest in the history and stale after. With component_id and revision too, the rows are served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention, and 404 frame_unavailable with cause revoked once the frame was withdrawn.",
         "operationId": "presentation_read_share_slot_data",
         "parameters": [
           {
@@ -6792,6 +6822,26 @@
           },
           "304": {
             "description": "The If-None-Match ETag still names these rows."
+          },
+          "404": {
+            "description": "not_found: no such share or slot, or a slot that shows no card. frame_not_served: the slot never served its card on the frame named, or holds another card than the one named. frame_unavailable: with cause revoked, the data of the frame named or shown was withdrawn; otherwise the frame cannot be loaded, with the reason as its cause.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "frame_expired: the frame named is past the share route's retention.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           },
           "default": {
             "description": "any non-2xx response uses this envelope",
