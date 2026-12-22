@@ -53,6 +53,12 @@ def test_omission_is_absent_only_at_import():
     assert pilot(data)["collisions"] == []
 
 
+def test_an_older_snapshot_does_not_say_that_nothing_is_absent():
+    data = snapshot(reference("one"))
+    assert pilot(data)["absent"] is None
+    assert pilot(data.model_copy(update={"absent": {}}))["absent"] == {}
+
+
 def test_totals_change_only_open_party_roles():
     ref = reference("original", open_roles=["origin"], entities={"destination": ["country/KEN"]})
     cut = ref.model_copy(update={"key": "cut", "options": {"without_party_totals": True}})

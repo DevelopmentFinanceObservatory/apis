@@ -97,8 +97,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # A record says nothing of the rollback rehearsal in `live-stores`, which
+      # reads the tip of main too. So a pull request into another branch than
+      # the default one, a release into main among them, looks for no record and
+      # runs every job.
       - name: Look for a record of this tree
         id: lookup
+        if: github.event_name != 'pull_request' || github.base_ref == github.event.repository.default_branch
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -352,6 +357,17 @@ jobs:
       - name: Run the moved contract validator tests
         run: uv run pytest -q -n auto contract/tools/tests
 
+  # The migration proofs, every test that needs a live Postgres and the rollback
+  # rehearsal. The shards above skip those tests, since they set no store DSN.
+  live-stores:
+    needs: passed-tree
+    if: >-
+      !cancelled() &&
+      needs.passed-tree.outputs.passed != 'true' &&
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    uses: ./.github/workflows/migrations.yml # zizmor: ignore[self-repository]
+
   # Branch protection on dev requires a check named `test`. The shards report as
   # `test-shard (1)` and so on, so this fan-in holds that name and stays the one
   # to require. `always()` is load-bearing: without it a failing needed job leaves
@@ -366,7 +382,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [passed-tree, test-shard, test-extras, package-install]
+    needs: [passed-tree, test-shard, test-extras, live-stores, package-install]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -375,9 +391,10 @@ jobs:
           PASSED: ${{ needs.passed-tree.outputs.passed }}
           SHARDS: ${{ needs.test-shard.result }}
           EXTRAS: ${{ needs.test-extras.result }}
+          LIVE: ${{ needs.live-stores.result }}
           PACKAGES: ${{ needs.package-install.result }}
         run: |
-          if [ "$PASSED" = "true" ] && [ "$SHARDS" = "skipped" ] && [ "$EXTRAS" = "skipped" ] && [ "$PACKAGES" = "skipped" ]; then
+          if [ "$PASSED" = "true" ] && [ "$SHARDS" = "skipped" ] && [ "$EXTRAS" = "skipped" ] && [ "$LIVE" = "skipped" ] && [ "$PACKAGES" = "skipped" ]; then
             echo "this tree has a record of passing; see the passed-tree job"
             exit 0
           fi
@@ -391,6 +408,10 @@ jobs:
           fi
           if [ "$EXTRAS" != "success" ]; then
             echo "test-extras reported: $EXTRAS"
+            exit 1
+          fi
+          if [ "$LIVE" != "success" ]; then
+            echo "live-stores reported: $LIVE"
             exit 1
           fi
           echo "all test jobs passed"
@@ -893,7 +914,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [passed-tree, lint, test-shard, test-extras, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
+    needs: [passed-tree, lint, test-shard, test-extras, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -942,7 +963,7 @@ jobs:
   # keeps a failed upload from failing a run whose suite passed.
   record-passed-tree:
     continue-on-error: true
-    needs: [passed-tree, lint, test-shard, test-extras, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
+    needs: [passed-tree, lint, test-shard, test-extras, live-stores, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
     if: >-
       github.run_attempt == 1 &&
       (github.event_name == 'push' || github.base_ref == github.event.repository.default_branch) &&
@@ -950,6 +971,7 @@ jobs:
       needs.lint.result == 'success' &&
       needs.test-shard.result == 'success' &&
       needs.test-extras.result == 'success' &&
+      needs.live-stores.result == 'success' &&
       needs.test.result == 'success' &&
       needs.install.result == 'success' &&
       needs.datasets_only_install.result == 'success' &&
