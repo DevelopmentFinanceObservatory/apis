@@ -430,8 +430,9 @@ def mark_stale(tx: Transaction, dataset_id: str) -> bool:
 class BuiltHead:
     """A dataset with a latest version, the sources its head's build read, its stored
     definition's canonical bytes, how many rows the version has, `None` when its facts record
-    no number, whether the version is withdrawn, and whether its trace resolved a `growthRate`
-    statistical variable."""
+    no number, whether the version is withdrawn, and for a version with no rows whether its
+    trace resolved a `growthRate` statistical variable, `None` when the trace states no
+    `stat_type` or the version has rows."""
 
     dataset_id: str
     head_read_at: datetime | None
@@ -440,7 +441,7 @@ class BuiltHead:
     identity_bytes: bytes
     rows: int | None
     withdrawn: bool
-    traced_growth_rate: bool
+    traced_growth_rate: bool | None
 
 
 def built_heads(tx: Transaction, *, after: str, limit: int) -> list[BuiltHead]:
@@ -450,8 +451,11 @@ def built_heads(tx: Transaction, *, after: str, limit: int) -> list[BuiltHead]:
         "CASE jsonb_typeof(v.facts #> '{coverage,rows}') WHEN 'number' "
         "THEN (v.facts #>> '{coverage,rows}')::numeric::bigint END AS rows, "
         f"{withdrawn_condition('d.latest_version')} AS withdrawn, "
-        "coalesce(v.manifest @? '$.trace.resolved_stat_vars[*] ? (@.stat_type == \"growthRate\")', "
-        "false) AS traced_growth_rate, "
+        # The CASE leaves the manifest of a version with rows unread.
+        "CASE WHEN (v.facts #> '{coverage,rows}') = '0'::jsonb "
+        "THEN CASE WHEN v.manifest @? '$.trace.resolved_stat_vars[*].stat_type' "
+        "THEN v.manifest @? '$.trace.resolved_stat_vars[*].stat_type ? (@ == \"growthRate\")' "
+        "END END AS traced_growth_rate, "
         "ARRAY(SELECT s.source FROM datasets.head_source s "
         "WHERE s.dataset_id = d.dataset_id) AS sources "
         "FROM datasets.v2_dataset d JOIN datasets.spec_registry r ON r.spec_id = d.dataset_id "
@@ -468,7 +472,7 @@ def built_heads(tx: Transaction, *, after: str, limit: int) -> list[BuiltHead]:
             identity_bytes=cast(bytes, row["identity_bytes"]),
             rows=cast("int | None", row["rows"]),
             withdrawn=cast(bool, row["withdrawn"]),
-            traced_growth_rate=cast(bool, row["traced_growth_rate"]),
+            traced_growth_rate=cast("bool | None", row["traced_growth_rate"]),
         )
         for row in rows
     ]

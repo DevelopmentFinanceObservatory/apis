@@ -2145,13 +2145,15 @@ def test_mark_stale_selects_a_shape_in_either_identity_version():
         ({"shape": {"measure": "gdp", "stat_type": "growthRate"}}, False, True),
         ({"shape": {"kind": "statvar_schema", "stat_type": "growthRate"}}, False, True),
         ({"shape": {"variable": "SomeVariable"}}, True, True),
-        ({"shape": {"measure": "gdp", "stat_type": "measuredValue"}}, False, False),
+        ({"shape": {"variable": "SomeVariable"}}, False, False),
+        ({"shape": {"variable": "SomeVariable"}}, None, None),
+        ({"shape": {"measure": "gdp", "stat_type": "measuredValue"}}, None, False),
         ({"inputs": {"a": "spec_a"}, "steps": [{"op": "growth"}]}, True, False),
     ],
-    ids=["public", "legacy", "traced", "level", "derived"],
+    ids=["public", "legacy", "traced", "traced-level", "unstated", "level", "derived"],
 )
 def test_a_growth_rate_base_is_named_by_its_definition_or_its_trace(
-    definition: dict[str, object], traced: bool, counted: bool
+    definition: dict[str, object], traced: bool | None, counted: bool | None
 ):
     from dfo_apis.maintenance.mark_stale import _growth_rate_base
     from dfo_apis.stores.database.v2_versions import BuiltHead

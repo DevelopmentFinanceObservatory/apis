@@ -122,12 +122,16 @@ _GROWTH_OPERATION = Selection(operations=("growth",))
 _GROWTH_RATE = Selection(shape={"stat_type": "growthRate"})
 
 
-def _growth_rate_base(head: v2_versions.BuiltHead, definition: Mapping[str, Any]) -> bool:
-    """Whether `head` is a base dataset of growth rates, by its definition or by a statistical
-    variable its build resolved. A definition that names one variable states no `stat_type`."""
-    return "inputs" not in definition and (
-        _GROWTH_RATE.matches((), definition) or head.traced_growth_rate
-    )
+def _growth_rate_base(head: v2_versions.BuiltHead, definition: Mapping[str, Any]) -> bool | None:
+    """Whether `head`, stored with no rows, is a base dataset of growth rates, by its definition
+    or by a statistical variable its build resolved. `None` when neither states a `stat_type`,
+    as for a definition that names one variable and a version with no manifest or a trace
+    written before entries stated it."""
+    if "inputs" in definition:
+        return False
+    if _GROWTH_RATE.matches((), definition) or head.traced_growth_rate:
+        return True
+    return False if "stat_type" in _public_shape(definition) else head.traced_growth_rate
 
 
 class EmptyHeads(NamedTuple):
@@ -139,6 +143,9 @@ class EmptyHeads(NamedTuple):
     """Those of them whose definition has a `growth` step, as `--operation growth` selects."""
     growth_rate_base: int
     """Those of them that are base datasets of `growthRate` variables (`_growth_rate_base`)."""
+    growth_rate_unknown: int
+    """Those of them that are base datasets whose stat type neither the definition nor the
+    trace states, so `growth_rate_base` may fall short by up to this many."""
     unknown: int
     """The heads whose version records no row count, left out of every other count."""
     withdrawn: int
@@ -212,7 +219,7 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
     empty: set[str] = set()
     withdrawn: set[str] = set()
     large: set[str] = set()
-    without_source = growth_operation = growth_rate_base = unknown = 0
+    without_source = growth_operation = growth_rate_base = growth_rate_unknown = unknown = 0
     with _reading(store) as tx:
         if before > v2_versions.database_now(tx):
             raise MarkRefused("--before is in the future: it would mark heads the fix built")
@@ -238,7 +245,9 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
                 unknown += 1
             elif head.rows == 0:
                 growth_operation += _GROWTH_OPERATION.matches((), definition)
-                growth_rate_base += _growth_rate_base(head, definition)
+                growth_rate = _growth_rate_base(head, definition)
+                growth_rate_base += growth_rate is True
+                growth_rate_unknown += growth_rate is None
             elif head.rows > ANONYMOUS_ROWS:
                 large.add(head.dataset_id)
             for value in definition.get("inputs", {}).values():
@@ -277,6 +286,7 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
             total=len(empty - withdrawn),
             growth_operation=growth_operation,
             growth_rate_base=growth_rate_base,
+            growth_rate_unknown=growth_rate_unknown,
             unknown=unknown,
             withdrawn=len(empty & withdrawn),
         ),

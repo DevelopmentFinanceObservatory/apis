@@ -1968,6 +1968,17 @@ def test_a_dry_run_counts_empty_heads_without_writing_or_locking_and_empty_marks
         )
         planned_odd = mark_stale.plan(rig.store, selection=Selection(), before=before)
         unknown.append(planned_odd.empty.unknown)
+    unjudged = []
+    for manifest in (
+        "manifest #- '{trace,resolved_stat_vars,0,stat_type}'",
+        "NULL",
+    ):
+        _sql(
+            f"UPDATE datasets.v2_version SET manifest = {manifest} WHERE id = %s",
+            _latest(rig, base),
+        )
+        counts_now = mark_stale.plan(rig.store, selection=Selection(), before=before).empty
+        unjudged.append((counts_now.growth_rate_base, counts_now.growth_rate_unknown))
     marked = _mark_stale(rig, before, apply=1, operations=["growth"], empty=True)
     rest = _mark_stale(rig, before, apply=2, empty=True)
 
@@ -1976,6 +1987,8 @@ def test_a_dry_run_counts_empty_heads_without_writing_or_locking_and_empty_marks
     counts = ("total", "growth_operation", "growth_rate_base", "unknown", "withdrawn")
     assert [counted[name] for name in counts] == [3, 1, 1, 1, 0]
     assert unknown == [1, 1]
+    assert counted["growth_rate_unknown"] == 0
+    assert unjudged == [(0, 1), (0, 1)]
     assert "spec_" not in out
     assert set(settings) == {("on", "10s", "1s")}
     assert (marked, rest) == (1, 2)
