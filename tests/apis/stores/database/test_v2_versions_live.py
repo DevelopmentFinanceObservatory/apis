@@ -407,7 +407,7 @@ def test_the_withdrawn_datasets_are_those_whose_latest_version_is_withdrawn(stor
     """An earlier withdrawn version leaves its dataset out. Every other id of a withdrawn
     dataset is in, through the id map and the served ids, except one whose own latest version
     is clean."""
-    old_id, posted_id = "spec_" + "f" * 32, "spec_" + "e" * 32
+    old_id, posted_id = "spec_" + "f" * 32, "spec_" + "c" * 32
     with store.transaction() as tx:
         for dataset_id, versions in ((_DATASET, (1,)), (_OTHER, (2, 3))):
             _dataset(tx, dataset_id)
