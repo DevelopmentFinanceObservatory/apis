@@ -6,6 +6,9 @@ import ast
 import hashlib
 import inspect
 import json
+import subprocess
+import sys
+from pathlib import Path
 from types import ModuleType
 
 import pytest
@@ -20,6 +23,8 @@ from dfo_apis.search.runtime.clients import parser_contract
 from scripts.check_answer_version import check_version
 from search.engine import memo_keys
 from search.engine.events import Event
+
+_ROOT = Path(__file__).parents[3]
 
 
 def _prompt_builders(module: ModuleType, *functions: str) -> str:
@@ -74,7 +79,17 @@ def _fingerprint() -> str:
 
 
 def test_answer_version_covers_prompts_and_output_schemas() -> None:
-    assert _fingerprint() == memo_keys.ANSWER_CONTRACT_SHA256, (
+    """The fingerprint comes from a process of its own, because building an OpenAPI document
+    adds field descriptions to the JSON schemas pydantic gives for the answer's models."""
+    printed = subprocess.run(
+        [sys.executable, "-c", f"from {__name__} import _fingerprint; print(_fingerprint())"],
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert printed.returncode == 0, printed.stderr
+    assert printed.stdout.strip() == memo_keys.ANSWER_CONTRACT_SHA256, (
         "Bump ANSWER_VERSION and record the changed ANSWER_CONTRACT_SHA256."
     )
 

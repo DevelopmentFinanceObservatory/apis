@@ -148,6 +148,8 @@ gh workflow run deploy-v2.yml --repo DevelopmentFinanceObservatory/apis --ref v2
 
 The run takes its workflow and scripts from the tip and builds the target. The serving image runs the compatibility check against the target before the build, again right before the target's apis revision is staged, and a third time after the warm probe, before the worker, the maintenance job and traffic move. The run applies no migration and runs no migration job of the target, so the store keeps the newer schema, and the target's app, worker and maintenance tasks run on it. A run that fails or is cancelled before traffic moves returns every job it moved, and a moved worker, to the serving image.
 
+Before a rollback of the apis service, dispatched or by hand, to an image without `GET /internal/refresh`, remove the liveness probe that calls it, as [deploy/graph-release.md](graph-release.md) describes. The probe otherwise gets a 404 and Cloud Run keeps restarting the target's instances.
+
 A rollback points the scheduled origin catalogue job at the target's image after traffic moves, and the workflow pauses no schedule. The job's build identity covers its own code (`JOB_MODULES` in `packages/dfo-data-tools/src/dfo_data_tools/indexes/origin_catalogue/build/job_identity.py`), so on the target's image it computes another identity and builds on its next tick, reading the graph the service reads. A build that image refuses is built and refused again on every tick. So pause the trigger before every apis rollback, dispatched or by hand, and check that `describe` prints `PAUSED`:
 
 ```sh
@@ -402,7 +404,7 @@ Manual deployments trigger via `workflow_dispatch` in GitHub Actions and always 
 dispatched commit, whether or not it's already live, since dispatch exists to force a redeploy
 (to re-run the migration jobs, for instance, or to roll back). Roll back by dispatching the older
 commit rather than by moving traffic in the Cloud Run console: dispatch also points the
-scheduled origin catalogue, graph release and search catalogue jobs at that commit's image, so the scheduled runs keep its format roots current (see [deploy/origin-catalogue.md](origin-catalogue.md), [deploy/graph-release.md](graph-release.md) and [deploy/search-catalogue.md](search-catalogue.md)). An image older than `4be674b7d` cannot open a graph release; [deploy/graph-release.md](graph-release.md) gives the rollback floor and the environment older images read.
+scheduled origin catalogue, graph release and search catalogue jobs at that commit's image, so the scheduled runs keep its format roots current (see [deploy/origin-catalogue.md](origin-catalogue.md), [deploy/graph-release.md](graph-release.md) and [deploy/search-catalogue.md](search-catalogue.md)). An image older than `4be674b7d` cannot open a graph release; [deploy/graph-release.md](graph-release.md) gives the rollback floor, the environment older images read, and the liveness probe to remove before a rollback to an image without `GET /internal/refresh`.
 
 ### Frame1 conversion before the decode cap
 
@@ -494,18 +496,80 @@ The run withdraws the version and every version derived from it in one transacti
 
 ### Identity map
 
-The rehearsal reads one snapshot of every version 1 reference the services store. `admin collect-identity-references --ai-bucket BUCKET --out PATH` writes the part that the Datasets and Presentation databases and `ai`'s frame bucket hold, and reads both databases without writing to either. It stops on a column that `src/dfo_apis/maintenance/identity_snapshot.py` neither reads nor excuses, and names it: declare the column there, then run again. It also stops on a table outside the `datasets` and `presentation` schemas, and on a declared column its role has no grant on, except those of the two migration tables. `ai` and the website each write a part of their own database. `src/dfo_apis/maintenance/identity_parts.py` defines the part format and lists the sources each service counts. Download the parts to a private workspace, join them offline, and rehearse the result:
+The rehearsal reads one snapshot of every version 1 reference the services store. `admin collect-identity-references --ai-bucket BUCKET --out PATH` writes the part that the Datasets and Presentation databases and `ai`'s frame bucket hold, and reads both databases without writing to either. It stops on a column that `src/dfo_apis/maintenance/identity_snapshot.py` neither reads nor excuses, and names it: declare the column there, then run again. It also stops on a table outside the `datasets` and `presentation` schemas, and on a declared column its role has no grant on, except those of the two migration tables. In the bucket it stops on an object outside the prefixes that file declares, and names the prefix. `ai` and the website each write a part of their own database. `src/dfo_apis/maintenance/identity_parts.py` defines the part format and lists the sources each service counts.
+
+Use one apis commit for the release label, the apis collector, the assembler and the rehearsal: the commit of the image that will run `admin load-id-map`, which refuses a rehearsal made under another cutover taxonomy. That is the image `JOB_DATASETS_MAINTENANCE` holds, and its config names the commit as `DFO_BUILD_COMMIT`. In an apis checkout, with the environment's values for the variables:
+
+```sh
+IMAGE=$(gcloud run jobs describe "$JOB_DATASETS_MAINTENANCE" --region="$REGION" \
+  --project="$PROJECT_ID" --format='value(template.template.containers[0].image)')
+COMMIT=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' |
+  jq -r '(if has("config") then . else ."linux/amd64" end).config.Env[]
+    | select(startswith("DFO_BUILD_COMMIT=")) | sub("^DFO_BUILD_COMMIT="; "")')
+git checkout --detach "$COMMIT"
+RELEASE=$(gzip -dc src/dfo_apis/stores/specs/taxonomy/cutover.json.gz | jq -r .release)
+```
+
+The commit must have `src/dfo_apis/maintenance/identity_snapshot.py`. When the environment serves an older image, point the job at the new one for the run and back afterwards, as [Frame1 conversion before the decode cap](#frame1-conversion-before-the-decode-cap) does, and read `IMAGE` while it is on the new one. The other two collectors take the label as `--release`, and the assembler refuses a part that names another.
+
+Each part goes to a new `gs://` object that its job's account can create, or to a new local file. A local file in a Cloud Run job is lost when the job ends. dfo-infra's v2 branch defines these jobs and grants:
+
+- apis: `JOB_DATASETS_MAINTENANCE` runs as the apis runtime account, which can create objects in the working bucket, `DATASETS_ARTIFACT_BUCKET_WORKING`. That bucket's 30-day lifecycle rule removes the part. The collector also reads `ai`'s frame bucket, `$PROJECT_ID-ai-materialisation-store`, which needs `datasets_backfill_reads_ai_frames` set to `true` in the environment's apis stack ([Cited frames](#cited-frames)). It is `false` by default and no environment sets it.
+- `ai`: no job of its own is defined. The `$SERVICE_AI-cited-frames-export` job runs `python` as `ai`'s runtime account with `ai`'s database settings, and that account can create objects in the frame bucket. Its arguments can name this module, once the job is on an image that has it. [Cited frames](#cited-frames) shows how to point the job at an image.
+- website: the Library share check job runs as the website's runtime account. dfo-infra's v2 branch defines it for v2 as `dfo-v2-website-library-share-check`, and there the account can create objects under `website-identity-references/` in the working bucket and nowhere else (`infra/dfo-v2/website/reference_parts.tf`). The bucket's 30-day lifecycle rule removes the part. Both need that root applied, which `gcloud run jobs describe` shows for the job. No deploy moves the v2 job's image, so point it at the website service's image before the run, as the root's `README.md` shows under "Stored-reference collector". The v2 deploy leaves `LIBRARY_SHARE_CHECK_JOB_WEBSITE` unset, so set it to the job's name. No other environment grants the account a bucket. There, first grant it `roles/storage.objectCreator` on one, and set `WEBSITE_PARTS` below to a prefix in it.
+
+```sh
+AI_BUCKET="$PROJECT_ID-ai-materialisation-store"
+WEBSITE_PARTS="gs://$DATASETS_ARTIFACT_BUCKET_WORKING/website-identity-references"
+RUN="identity-$(date -u +%Y%m%dT%H%M%SZ)"
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" --wait \
+  --args=admin,collect-identity-references,--ai-bucket=$AI_BUCKET,--out=gs://$DATASETS_ARTIFACT_BUCKET_WORKING/maintenance-inputs/$RUN/apis.jsonl
+gcloud run jobs execute "$SERVICE_AI-cited-frames-export" --region="$REGION" --project="$PROJECT_ID" --wait \
+  --args=-m,harness.identity_references_export,--release,$RELEASE,--out,gs://$AI_BUCKET/exports/identity-references/$RUN/ai.jsonl
+gcloud run jobs execute "$LIBRARY_SHARE_CHECK_JOB_WEBSITE" --region="$REGION" --project="$PROJECT_ID" --wait \
+  --args=dist/collect-identity-references.cjs,--release,$RELEASE,--out,$WEBSITE_PARTS/$RUN/website.jsonl
+```
+
+dfo-ai's `deploy/README.md` describes its command under "Identity reference export", and dfo-website's `docs/development.md` describes its own under "Identity reference collector". Download the parts to a private workspace, join them offline, and rehearse the result:
 
 ```sh
 uv run python -m scripts.identity_assemble apis.jsonl ai.jsonl website.jsonl --out snapshot.json
 uv run python -m scripts.identity_pilot snapshot.json > pilot-report.json
 ```
 
-The assembler refuses parts whose counts differ from their lines, that leave a source uncounted, or that name another release than the packaged cutover taxonomy. It also refuses an id found in a column's text that no reference names, unless `--accept-unextracted ID` passes it, and its summary lists each accepted id with its columns. The summary counts the references left out because their id is recorded at identity version 2, the references with no definition, the groupbys, and the retired collections. It lists the ids whose only definition is outside the registry, which `admin load-id-map` refuses as `source_missing`, and under `no_bare_reference` the ids that get no mapping because every reference to them is grouped, cut or of unknown options. `cached_only` gives the count, the ids and the latest expiry of those that only a cached answer holds. The answers expire within 168 hours, so these stop nothing. `columns_not_searched` gives the reason of each column a collector's role could not read. The assembler refuses any but the four of the apis migration tables, unless `--accept-ungranted STORE.COLUMN` passes it.
+The assembler refuses parts whose counts differ from their lines, that leave a source uncounted, or that name another release than the packaged cutover taxonomy. It also refuses an id found in a column's text that no reference names, unless `--accept-unextracted ID` passes it, and its summary lists each accepted id with its columns. It treats a version no reference names in the same way. The refusal gives it as `<id>@<version>` where the version directly follows its id, as in a link or in a JSON object whose `content_version` is the member after the id, and alone otherwise. A version standing alone counts as named when any reference has that version, even under another id. The refusal names each store and column that holds the value, or the store alone when its part does not state the columns, and one acceptance covers them all. Look the value up there. Extend that service's collector when it is a stored reference, and pass it with its exact value when it is none, such as an address a person pasted:
+
+```sh
+uv run python -m scripts.identity_assemble apis.jsonl ai.jsonl website.jsonl --out snapshot.json \
+  --accept-unextracted spec_11111111111111111111111111111111 \
+  --accept-unextracted-version spec_22222222222222222222222222222222@cv_33333333333333333333333333333333
+```
+
+The summary counts the references left out because their id is recorded at identity version 2, the references with no definition, the groupbys, and the retired collections. It lists the ids whose only definition is outside the registry, which `admin load-id-map` refuses as `source_missing`, and under `no_bare_reference` the ids that get no mapping because every reference to them is grouped, cut or of unknown options. `columns_not_searched` gives the reason of each column a collector's role could not read. The assembler refuses any but those of the apis and website migration tables, unless `--accept-ungranted STORE.COLUMN` passes it.
+
+Some findings do not stop the assembler. It lists them in the summary under `reported_without_stopping`, each with a count, and prints a line for each to stderr at the end. Read the lists whose count is not 0:
+
+- `cached_only`: what only a cached answer holds. The answers expire within 168 hours, and `latest_expiry` gives when the last one does.
+- `unnamed_frames`: the frame objects in `ai`'s bucket that no reference names. apis has no record of the id, or none of it at that version, so it cannot serve what the name states. An id or version that a column also holds unnamed still stops the assembler. This is no list of files to delete: a derived frame's object can hold the only copy of its op-spec.
+- `usage_log`: the ids and versions in the website's `event.props` that no reference names, and under `references` the number of ids in that column, repeats included. Nothing opens a dataset from an event.
+- `identity_v2_versions`: the versions that passed because the id before them is recorded at identity version 2, or because the version is one of another dataset at identity version 2. Check that each belongs to that id, since a text can put a version after another id.
+- `definitions_withheld`: the ids whose definition a collector left out because it could hold a person's words, without those recorded at identity version 2. `undefined` lists those of them that no part defines, which the rehearsal holds.
+- `gone_objects`: the mint and anchor records that were listed and then missing at their read, with the ids and versions in their names. No lifecycle rule deletes from `ai`'s frame bucket, so someone deleted them during the run. The name of an anchor record holds no id. An id or version in such a name that no reference names stops the assembler. Run the apis collector again when the count is not 0.
+- `absent`: the sources whose table the database lacks. Only the two retired collection tables and `ai`'s `plan_rewrite_backup` can be, and the assembler refuses any other.
+
+No collector reads `ai`'s definition bucket, `$PROJECT_ID-ai-definition-store`, which the summary names under `not_read`. It holds the definition of each dataset an `ai` search wrote, and its lifecycle rule deletes an object after 30 days. An id that only this bucket holds gets no mapping.
+
+The assembler refuses a database or bucket that gives no reference, and one of whose distinct ids the Datasets database has recorded fewer than half, since a collector pointed at the wrong environment gives the same. The refusal names it as `STORE.DATABASE`, such as `apis.ai_bucket`. Check the collector's settings, and pass one that is right with `--accept-store STORE.DATABASE`.
+
+Every run prints the share of each to stderr, such as `ai.public: 19 of 19 ids known`, and the summary holds it under `store_shares`. Read it on a run that passes too: an id is a hash of its definition, so a question asked in two environments has one id in both, and a store of one or two ids passes with one such id. The share counts ids recorded at either identity version. It leaves out `ops_` ids unless the store has no other, since apis can lack a record of a derived frame that `ai` holds.
+
+`ai`'s `plan_rewrite_backup.row` keeps the rows a rewrite replaced. In an environment converted to identity version 2 before the export, it still names the datasets the conversion refused, and those ids stay unmapped.
 
 The map proves the dataset of an old id and not the version stored beside it, which can be a grouped or cut frame. The summary lists the pairs whose options no store states under `options_unknown`. Whatever rewrites stored pairs must not treat those as plain.
 
-Two more findings stop the assembler until their count is accepted. `--accept-options-unknown COUNT` passes the references whose rendering options no store states. The rehearsal gives each the outcome `options_unknown`, which neither holds nor publishes it and leaves the other references to its id alone. `--accept-other-ids SOURCE=COUNT` passes the rows of one source that name no `spec_`, `ops_` or `col_` id. The part holds no such value, so read the rows in the store first. No store holds a row hash, so the rehearsal holds every groupby (`placement_error`) and every merge of ids that are not verified as index placements (`merge_unverified`), and its report counts both under `held`.
+The assembler also stops when no version 1 reference is left, as in an environment whose every dataset is at identity version 2. Nothing needs an import there, so it writes no snapshot and no flag passes it.
+
+Two more findings stop the assembler until their count is accepted. `--accept-options-unknown COUNT` passes the references whose rendering options no store states. The refusal lists each pair with the count of its references in each source. A pair is there because no version record, rendering name or mint record of apis has it. First check that the apis part read this environment's databases and `ai` bucket, since a wrong bucket loses every mint record. Then look the pair up in the sources named: a pair apis can still open points to a record the collector missed, so extend the collector. Accept the count when apis has no record of the pairs left. The rehearsal gives each the outcome `options_unknown`, which neither holds nor publishes it and leaves the other references to its id alone. `--accept-other-ids SOURCE=COUNT` passes the rows of one source that name no `spec_`, `ops_` or `col_` id. The part holds no such value, so read the rows in the store first. No store holds a row hash, so the rehearsal holds every groupby (`placement_error`) and every merge of ids that are not verified as index placements (`merge_unverified`), and its report counts both under `held`.
 
 `admin prove-ops --bucket BUCKET --snapshot OBJECT --snapshot-sha256 HEX --map` proves each stored recipe of an `ops_` reference against the version 2 datasets its roots map to, and needs each root's `spec_` mapping and a head built under the serving release. It checks rows again on every run, writes one `datasets.ops_proof` row per normal form the first time that form is proven, and writes each proven `ops_` id's redirect in the same run, building nothing. It writes a redirect only for an id the rehearsal would map: an `ops_` reference made with an option other than a rendering leaves its id unmapped, and the report names it `held`. When an earlier run's redirect of such an id stands, the run leaves it, names it `held_mapped` and lists its target under `held_mapped`, and exits 1 so an operator decides. The `redirects` member of its report names what each write did: `loaded`, `already_present`, `held`, or `recipes_changed`, `unproven`, `conflicting` or `held_mapped`, which exit 1. A bare `ops_` id the run leaves unproven gets no redirect, and the run exits 1 while any is left. The `datasets_ops_proved` line gives `found`, `completed` and `left`. Without `--map` the run writes no redirect, and `--dry-run` counts the recipes and writes nothing.
 

@@ -9,10 +9,13 @@ The gate runs this file with the tree's own interpreter, from the tree's root, u
 
 `seed` builds the session release the tree's test support builds, once, into
 `<release-dir>`. The gate seeds with the base tree and both trees read that one release.
-`dump` writes the static wire (OpenAPI documents, route tables with hidden routes,
-middleware, code registries) of the deployed app and of the worker app, then answers
+`dump` writes the static wire (route tables with hidden routes, middleware, code
+registries) of the deployed app and of the worker app, then answers
 `corpus/probes.json` without a lifespan, then each other `corpus/<leg>.json` through
-its module in `v1_wire_gate_legs`, in an app of its own with its lifespan entered. Every
+its module in `v1_wire_gate_legs`, in an app of its own with its lifespan entered. It
+builds the two apps' OpenAPI documents last: a build changes the JSON schemas pydantic
+gives for some models, and a server freezes the schemas it serves before any request
+can ask for an OpenAPI document. Every
 socket connection beyond loopback is refused, and a leg that tried one fails, naming the
 host, even when the tree's client absorbs the error. `record` answers one leg with the network open, so the
 leg's inputs record the exchanges its app makes.
@@ -192,7 +195,6 @@ def middleware_rows(app: Any) -> list[str]:
 
 def app_wire(app: Any) -> dict[str, Any]:
     return {
-        "openapi": app.openapi(),
         "routes": route_rows(app.routes),
         "middleware": middleware_rows(app),
     }
@@ -544,6 +546,10 @@ def refuse_v2_settings(when: str) -> None:
         raise SystemExit(f"v2 settings reached the probe {when}: {', '.join(leaked)}")
 
 
+def refused_by(part: str) -> str:
+    return f"ConnectionRefusedError: {part} reached {', '.join(sorted(set(REFUSED)))}"
+
+
 def dump(release_dir: Path, data: Path, work: Path, out: Path) -> None:
     from fastapi.testclient import TestClient
 
@@ -553,28 +559,30 @@ def dump(release_dir: Path, data: Path, work: Path, out: Path) -> None:
         for flag in V1_SURFACE_FLAGS:
             os.environ[f"DFO_{flag}_SURFACE"] = "1"
         REFUSED.clear()
-        app = deployed_app()
+        apps = {"deployed": deployed_app()}
         refuse_v2_settings("while the app was built")
+        apps["worker"] = worker_app()
         result["static"] = {
-            "deployed": app_wire(app),
-            "worker": app_wire(worker_app()),
+            **{name: app_wire(app) for name, app in apps.items()},
             "codes": code_registries(),
             "settings": settings_models(),
         }
-        client = TestClient(app, raise_server_exceptions=False, follow_redirects=False)
+        client = TestClient(apps["deployed"], raise_server_exceptions=False, follow_redirects=False)
         result["probe"] = answer_all(client, corpus_rows(data, "probes"))
         result["replay"], result["leg_errors"] = {}, {}
         if REFUSED:
-            hosts = ", ".join(sorted(set(REFUSED)))
-            result["leg_errors"]["static-and-probes"] = (
-                f"ConnectionRefusedError: static wire and probes reached {hosts}"
-            )
+            result["leg_errors"]["static-and-probes"] = refused_by("static wire and probes")
         for leg in leg_names(data):
             try:
                 result["replay"][leg] = replay_leg(data, work, leg, recording=False)
                 result.setdefault("reads", {})[leg] = LEG_READS[leg]
             except Exception:  # a failed leg fails the gate; the others still report
                 result["leg_errors"][leg] = traceback.format_exc()[-3000:]
+        REFUSED.clear()
+        for name, app in apps.items():
+            result["static"][name]["openapi"] = app.openapi()
+        if REFUSED:
+            result["leg_errors"]["openapi"] = refused_by("OpenAPI documents")
     out.write_text(json.dumps(result, indent=1, sort_keys=True, default=str), encoding="utf-8")
 
 

@@ -1286,6 +1286,18 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
         )
         assert replaced.status_code == (404 if target == "card" else 200), replaced.text
 
+        # A stored card of the withdrawn component is served while its version stands, so it is
+        # stored too.
+        ref = {"component_id": component, "revision": 1}
+        widgets = [_chat_card("w1", (_DATASET, _OTHER), ref=ref)]
+        made = client.post(
+            "/api/presentation/shares",
+            json={"cards": [], "latest": False, "kind": "canvas", "payload": {"widgets": widgets}},
+        )
+        assert made.status_code == 201, made.text
+        shown = client.get(f"/api/presentation/shares/{made.json()['id']}")
+        assert shown.json()["payload"] == {"widgets": widgets}
+
 
 @pytest.mark.parametrize("gone", ["withdrawn", "withdrawn-and-deleted", "expired", "deleted"])
 def test_a_slot_card_refuses_only_a_frame_that_was_taken_down(
@@ -1726,11 +1738,14 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
 
     with _shares_client(presentation, store, FakeFrameStore()) as client:
 
-        def create(payload):
-            made = client.post(
+        def post(payload):
+            return client.post(
                 "/api/presentation/shares",
                 json={"cards": [], "latest": False, "kind": "conversation", "payload": payload},
             )
+
+        def create(payload):
+            made = post(payload)
             assert made.status_code == 201, made.text
             return made.json()["id"]
 
@@ -1780,18 +1795,37 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
             assert status == exit_code
             assert _reported(lines, "datasets_version_taken_down") == expected
 
-        # A share made after the takedown from the same payload is read by the same rule.
-        for share_id in (ids["cards"], create(payloads["cards"])):
-            page = read(share_id).json()["payload"]
-            lost = [widget["id"] for widget in withdrawn]
-            kept = [widget["id"] for widget in clean]
-            assert [widget["id"] for widget in page["widgets"]] == lost + kept
-            assert {widget["kind"] for widget in page["widgets"][: len(lost)]} == {"text"}
-            assert not any(f"rows of {card}" in json.dumps(page) for card in lost)
-            assert page["widgets"][len(lost) : -1] == clean[:-1]
-            _withheld_words(page)
-            assert set(page["titles"]) == set(page["notes"]) == set(kept)
-        for share_id in (ids["loose"], ids["no-widgets"], create(payloads["loose"])):
+        # A create refuses what a read withholds, by the same rule, and names the cards.
+        lost = [widget["id"] for widget in withdrawn]
+        kept = [widget["id"] for widget in clean]
+        elsewhere = [("/payload", None)]
+        for name, issues in (
+            ("cards", [(f"/payload/widgets/{n}", card) for n, card in enumerate(lost)]),
+            ("loose", elsewhere),
+            ("no-widgets", elsewhere),
+            ("replaced", elsewhere),
+            ("remade", elsewhere),
+        ):
+            refused = post(payloads[name])
+            assert (refused.status_code, refused.json()["code"]) == (404, "frame_unavailable")
+            named = [(issue["pointer"], issue.get("member")) for issue in refused.json()["issues"]]
+            assert named == issues, name
+        # An expired version is not a withdrawn one.
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' "
+                "WHERE id = %s",
+                (_OTHER,),
+            )
+        create(payloads["clean"])
+        page = read(ids["cards"]).json()["payload"]
+        assert [widget["id"] for widget in page["widgets"]] == lost + kept
+        assert {widget["kind"] for widget in page["widgets"][: len(lost)]} == {"text"}
+        assert not any(f"rows of {card}" in json.dumps(page) for card in lost)
+        assert page["widgets"][len(lost) : -1] == clean[:-1]
+        _withheld_words(page)
+        assert set(page["titles"]) == set(page["notes"]) == set(kept)
+        for share_id in (ids["loose"], ids["no-widgets"]):
             refused = read(share_id)
             assert (refused.status_code, refused.json()["code"]) == (404, "frame_unavailable")
             assert refused.json()["cause"]["code"] == "revoked"

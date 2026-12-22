@@ -169,7 +169,7 @@ reads each database in one read-only repeatable-read transaction and writes to n
 for every column of both databases and searches each for ids, but for those of the two migration
 tables when its role has no grant on them, and those whose type cannot hold an id. It writes
 one `datasets_identity_references_collected` line with the count of each source, a `WARNING` when
-a column's text holds an id the part does not list. An id that only a cached answer holds is
+a column's text holds an id or a version the part does not list. An id that only a cached answer holds is
 counted under `cached_unextracted`, with no `WARNING`. It exits 1, leaving nothing at `PATH`,
 when the rows read of a source differ from its count, a bucket object is no record, a
 table is outside the `datasets` and `presentation` schemas, a column is not declared in
