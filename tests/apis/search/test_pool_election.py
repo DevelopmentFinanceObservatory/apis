@@ -175,7 +175,8 @@ class ElectLLM:
     `ask_without` asks when no shape names `dcid`. It binds nothing but `bindings`, on the
     first bind only, and nominates the shapes naming `nominate` (`also_plausible`). Its
     quantity read chooses the denominator `denominator` names, when given, on the phrase's
-    words `base_words`. Records each bind menu it saw."""
+    words `base_words`. With `states_words` it rates every word it is asked about as stated,
+    and else rates none, which degrades the part. Records each bind menu it saw."""
 
     def __init__(
         self,
@@ -184,8 +185,10 @@ class ElectLLM:
         nominate: tuple[str, ...] = (),
         bindings: tuple[SlotBindingDraft, ...] = (),
         ask_without: bool = False,
+        states_words: bool = False,
     ) -> None:
         self.dcid = dcid
+        self.states_words = states_words
         self.nominate = nominate
         self.bindings = bindings
         self.ask_without = ask_without
@@ -193,7 +196,10 @@ class ElectLLM:
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
-            return NO_RATING
+            if not self.states_words:
+                return NO_RATING
+            words = [StatedWord(index=i, stated=True) for i in range(20)]
+            return StatedWordsOutput(words=words), None
         assert schema.__name__ == "_UniversalBindOutput"
         self.prompts.append(prompt)
         blocks = menu_blocks(prompt)
@@ -1021,7 +1027,7 @@ def test_a_part_without_data_says_so_only_once_the_un_pass_has_finished(
         entities = ("Nowhere",)
     if un_pass == "no_time":
         deadline = time.monotonic() + pipeline._UN_PASS_RESERVE_S - 0.5
-    llm = ElectLLM()
+    llm = ElectLLM(states_words=True)
 
     with (
         caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"),
