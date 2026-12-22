@@ -12361,7 +12361,7 @@
           },
           "payload": {
             "$ref": "#/components/schemas/JsonValue",
-            "description": "website-owned JSON stored with the share as given and read back on GET without what shows a withdrawn version, at most 10485760 bytes as compact UTF-8"
+            "description": "website-owned JSON stored with the share as given and read back on GET without what shows a withdrawn version, at most 10485760 bytes as compact UTF-8, each number counted as a plain decimal"
           },
           "write_token": {
             "anyOf": [
@@ -18949,7 +18949,7 @@
               }
             ],
             "title": "Elected Count",
-            "description": "optional; how many StatVars the request actually elected. Present whenever the elected shape's variable identity was graph-confirmed, whatever no_data reason or gate the outcome ultimately carries. None when the outcome stops short of a graph-confirmed identity altogether (variable_not_resolved, role_not_resolved, role_signature_incompatible, and binding_mismatch all resolve no StatVar to count). Counts the SAME variable as flagged_match whenever flagged_match is present. On gate=only_alternate_has_data, where flagged_match is absent, elected_count still counts the variable the request elected, distinct from alternate_match's different variable."
+            "description": "optional; how many StatVars the request actually elected. Present whenever the elected shape's variable identity was graph-confirmed, whatever no_data reason or gate the outcome ultimately carries. None when the outcome stops short of a graph-confirmed identity altogether (variable_not_resolved, role_not_resolved, role_signature_incompatible, and binding_mismatch all resolve no StatVar to count). Counts the SAME variable as flagged_match whenever flagged_match is present. On gate=only_alternate_has_data, where flagged_match is absent, elected_count still counts the variable the request elected, distinct from alternate_match's different variable. 0 on a part shown without its figures, which states that a reading was elected and not how many StatVars it has."
           },
           "entity_terms": {
             "items": {
@@ -29185,6 +29185,37 @@
         ],
         "title": "SideBinding",
         "description": "An option that sets what one flow side of the identity names: the parties as posted,\nor the side's whole, its published total or, with no total, the side left open."
+      },
+      "SideTotal": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Role",
+            "description": "the identity's role key on the side"
+          },
+          "refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Refs",
+            "description": "the dcids of the total, as an identity names the side"
+          },
+          "year": {
+            "type": "integer",
+            "title": "Year",
+            "description": "the last year of the total, or its first"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "refs",
+          "year"
+        ],
+        "title": "SideTotal",
+        "description": "A published total of one side of the flow, and the year its data stops."
       },
       "SimpleUnit": {
         "properties": {

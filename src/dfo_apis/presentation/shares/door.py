@@ -14,7 +14,8 @@ that a replace giving a live `card` share several cards makes it a `canvas` shar
 share stays one, and no other replace changes a share's kind. A live share has at most `MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on
 create and on replace (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 400 `request_invalid` at `/cards`.
 `payload` is website-owned JSON of at most `dfo_apis.presentation.store.shares.MAX_SHARE_PAYLOAD_BYTES` (10 MiB)
-as compact UTF-8, stored as given and read back on GET. A larger one refuses 413
+as compact UTF-8, each number counted at its stored length, a plain decimal. It is stored as
+given and read back on GET. A larger one refuses 413
 `payload_too_large`, and one containing NaN or Infinity, which JSON lacks, 400 `request_invalid`
 at `/payload`. A payload that shows withdrawn data, by the reading `GET` makes of it, refuses 404
 `frame_unavailable` with cause `revoked`, before the create stores, pins or spends anything
@@ -1130,10 +1131,13 @@ def _answer_share(
     again under the next id, so that retry can spend pin budget twice for one version.
 
     Raises:
+        SharePayloadTooLarge: The payload is over the bound, and nothing is kept or stored.
         FrameUnavailable: A snapshot cannot keep a version.
         GeneratedIdCollision: Every id minted for a snapshot was taken.
     """
     payload = answer_payload(answer, read, live=live)
+    if refusal := payload_refusal(payload):
+        raise SharePayloadTooLarge(refusal)
     if live:
         return create(None, payload)
     pins = deps.slot_pins
@@ -1649,7 +1653,7 @@ def _redrawn_under(
 
 # The shape version of a slot reply's body. A change to what a body states for the same
 # inputs bumps it, so an ETag minted for a body of the old shape answers 200 with the new one.
-SLOT_BODY_VERSION = 5
+SLOT_BODY_VERSION = 6
 
 
 def _slot_etag(

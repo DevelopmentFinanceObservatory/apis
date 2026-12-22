@@ -181,7 +181,8 @@ class CreateShareBody(BaseModel):
         default=None,
         description="website-owned JSON stored with the share as given and read back on GET "
         "without what shows a withdrawn version, "
-        f"at most {MAX_SHARE_PAYLOAD_BYTES} bytes as compact UTF-8",
+        f"at most {MAX_SHARE_PAYLOAD_BYTES} bytes as compact UTF-8, each number counted as "
+        "a plain decimal",
     )
     write_token: str | None = Field(
         default=None,

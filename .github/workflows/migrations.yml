@@ -201,7 +201,7 @@ jobs:
           echo "runtime role reads, inserts and deletes write registrations and cannot update them: $VERSION_WRITE_PRIVS"
           [ "$VERSION_WRITE_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.version_write differ from 1017"; exit 1; }
 
-          # datasets.dataset_block (1027): the runtime role sets, reads and lifts a
+          # datasets.dataset_block (1029): the runtime role sets, reads and lifts a
           # block, and may neither delete one nor change what it blocks.
           DATASET_BLOCK_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.dataset_block', 'SELECT')
@@ -210,7 +210,7 @@ jobs:
                   AND NOT has_column_privilege('runtime-placeholder@ci.dev', 'datasets.dataset_block', 'dataset_id', 'UPDATE')
                   AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.dataset_block', 'DELETE');")
           echo "runtime role sets, reads and lifts dataset blocks and cannot delete them: $DATASET_BLOCK_PRIVS"
-          [ "$DATASET_BLOCK_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.dataset_block differ from 1027"; exit 1; }
+          [ "$DATASET_BLOCK_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.dataset_block differ from 1029"; exit 1; }
 
           SEQUENCE_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT bool_and(

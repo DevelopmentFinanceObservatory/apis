@@ -340,7 +340,7 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):
-    # The state check of 1027 reads the table; no block stands.
+    # The state check of 1029 reads the table; no block stands.
     setup = "CREATE TABLE datasets.dataset_block (lifted_at text);"
     assert _rollback_across(tmp_path, name, setup) == []
 

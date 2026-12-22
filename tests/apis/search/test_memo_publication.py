@@ -9,6 +9,8 @@ from tests.apis.search.support._harness import wire_parts
 from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader, _run, make_request
 
+pytestmark = pytest.mark.usefixtures("_related_reads_inline")
+
 
 class _UnavailableWriter(Rows):
     def __init__(self):
