@@ -540,7 +540,7 @@ exhaustive = True
 layers =
     door
     search_parts
-    access | models | responses | slot_pass
+    access | models | responses | slot_pass | withdrawn_cards
     slots
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.

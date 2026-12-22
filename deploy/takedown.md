@@ -8,6 +8,16 @@ Record the incident, operator, environment, dataset, exact version and reason. C
 
 For component coverage, check `DFO_TAKEDOWN_COMPONENTS=true`, `DFO_EDGE_PURGE_DATASET_FILES=true` and the [website purge credentials](purge.md) before starting. Keep the token out of the command and logs.
 
+## Preview the shares
+
+```sh
+datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON" --dry-run
+```
+
+The dry run writes nothing. Its `datasets_takedown_planned` line lists the versions the run would withdraw and counts the shares that show them, and the `datasets_takedown_shares` lines name the shares. `cards` lose stored cards, `whole` answer as withdrawn, and `slots` show the version in a slot. Read each `unnamed` share: it has a stored card that names no version, which the takedown cannot judge. Remove it with `datasets-maintenance take-down-share SHARE_ID` if it shows the withdrawn data.
+
+A share read withholds the withdrawn data from the moment of the withdrawal, and the rows stay in the Presentation database. The words of a page are served as written, so an assistant's reply that quotes a withdrawn figure still quotes it. Read the messages of the named shares, and remove a share whose words must go.
+
 ## Run and verify
 
 ```sh
@@ -20,4 +30,4 @@ Require exit 0 and `state=purged`. Confirm that the origin refuses reads of the 
 
 ## Recover an interrupted run
 
-Exit 3 means the final check still found a live object. Exit 1 can mean a refusal, a timeout or partial work. Check `waited_on`, failed object writes and component or purge errors. Correct the cause and rerun with the original arguments. Recheck all affected ids, including those already withdrawn. A `not_covered` field or a skipped purge leaves the incident open.
+Exit 3 means the final check still found a live object. Exit 1 can mean a refusal, a timeout or partial work, or shares that could not be read, which `shares_unread` names. Check `waited_on`, failed object writes and component or purge errors. Correct the cause and rerun with the original arguments. Recheck all affected ids, including those already withdrawn. A `not_covered` field or a skipped purge leaves the incident open.

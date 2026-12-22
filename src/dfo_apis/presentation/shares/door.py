@@ -126,7 +126,12 @@ revision absent from this service 404 `not_found`, and a frame that cannot be pi
 `frame_unavailable`, as a create does.
 
 `GET /api/presentation/shares/{share_id}` is public and allows any origin. It returns kind,
-mode, title, revision, slots, the website's payload and created_at, and omits the token.
+mode, title, revision, slots, the website's payload and created_at, and omits the token. It serves
+the payload without what it shows of a version withdrawn by then (`withdrawn_cards.withhold`): a
+stored card on that version is a text card saying it was withdrawn, and a payload naming the version
+outside its cards answers 404 `frame_unavailable` with cause `revoked`. A payload that names no
+version reads no withdrawal. When the withdrawals cannot be read, the route answers 503
+`service_unavailable`.
 
 While `DFO_V2_LIVE_SLOT_PASS` is on, a create, replace, snapshot or delete then brings each of
 the share's slots' `hold` rows in line with the share (`slot_pass.settle_slot`): a live slot
@@ -247,7 +252,7 @@ import json
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Annotated, Protocol, cast
 
@@ -377,6 +382,7 @@ from dfo_apis.presentation.shares.slots import (
     serving_frame,
     shown_card,
 )
+from dfo_apis.presentation.shares.withdrawn_cards import ShareWithheld, withhold
 from dfo_apis.presentation.store.card_pins import (
     pin_card_frames,
 )
@@ -451,6 +457,7 @@ from dfo_apis.presentation.wire.routes import (
     door_registry_endpoints,
 )
 from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused
+from dfo_apis.stores.database.pinned_map import VersionReference, withdrawn_references
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.database.provider import shared_pool as dataset_shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
@@ -501,6 +508,7 @@ from dfo_data_tools.platform.wire.caller import (
     resolve_caller,
 )
 from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 __all__ = [
     "MAX_SHARE_PAYLOAD_BYTES",
@@ -599,8 +607,9 @@ class SharesDeps:
     # commits, and a snapshot of a v2 answer keeps its versions through. `None` pins every card
     # for its component, and refuses a snapshot of a v2 answer.
     slot_pins: SlotPins | None = None
-    # Where a v2 answer's share reads its datasets' definitions and versions. `None` refuses
-    # such a create with retryable 503 `service_unavailable`.
+    # Where a v2 answer's share reads its datasets' definitions and versions, and a share read
+    # the withdrawals of the versions its payload names. `None` refuses such a create, and such
+    # a read, with retryable 503 `service_unavailable`.
     dataset_store: DatasetStore | None = None
     # Whether the door stores shares of a v2 answer (`answer_shares_enabled`), so a snapshot
     # conversion of a live one refuses `share_not_convertible`.
@@ -937,6 +946,39 @@ def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
     if payload.get("identity_version") != 2 or not isinstance(parts, list):
         return None
     return [part for part in parts if isinstance(part, Mapping)]
+
+
+def _shown(share: ShareRecord, *, deps: SharesDeps) -> ShareRecord:
+    """`share` with its payload as a reader may see it now (`withdrawn_cards.withhold`).
+
+    Raises:
+        FrameUnavailable: The payload names a withdrawn version outside its cards (`revoked`).
+        SharesUnavailable: The door has no dataset store to read withdrawals from.
+        DatasetsStoreUnavailable: The withdrawals could not be read.
+    """
+
+    def withdrawn(references: Set[VersionReference]) -> Set[VersionReference]:
+        if deps.dataset_store is None:
+            raise SharesUnavailable
+        try:
+            with deps.dataset_store.transaction() as tx:
+                return withdrawn_references(tx, references)
+        except Exception as exc:
+            sqlstate = extract_sqlstate(exc)
+        raise DatasetsStoreUnavailable("reading the withdrawals failed", sqlstate=sqlstate)
+
+    try:
+        payload = withhold(
+            share.payload,
+            kind=share.kind,
+            drawn=deps.share_store.card_versions,
+            withdrawn=withdrawn,
+        )
+    except ShareWithheld:
+        raise FrameUnavailable(
+            reason="revoked", detail=f"the data share {share.id!r} shows was withdrawn"
+        ) from None
+    return replace(share, payload=payload)
 
 
 def _answer_keeps(share: ShareRecord) -> list[str]:
@@ -1292,7 +1334,7 @@ async def read_share(share_id: ShareIdPath, deps: SharesDepsDep) -> Response:
     require_share_id(share_id)
 
     def job() -> Response:
-        share = deps.share_store.read_share(share_id=share_id)
+        share = _shown(deps.share_store.read_share(share_id=share_id), deps=deps)
         return JSONResponse(read_document(share, site=deps.site.public_site_url))
 
     return await _run(deps, job)
@@ -1786,8 +1828,9 @@ def build_shares_door(
     caller. A door that builds its frame store keeps live slots' versions through that store's
     keeping deps (`SharesDeps.slot_pass`) and pins them through that store
     (`SharesDeps.slot_pins`), and a door given a frame store keeps none. A v2 answer's share
-    reads `dataset_store`, or the dataset store of the frame store the door builds; a door given
-    a frame store and no `dataset_store` refuses such a create.
+    and a share read's withdrawals read `dataset_store`, or a store over the datasets pool; a door
+    given a frame store and no `dataset_store` refuses such a create, and the read of a share
+    whose payload names a version.
     """
     _budget = budget if budget is not None else ShutdownBudget()
     answer_shares = answer_shares_enabled()
@@ -1858,6 +1901,9 @@ def build_shares_door(
                     slot_pins = live.frame_store
                     if effective_dataset_store is None:
                         effective_dataset_store = live.keeping.store
+                if effective_dataset_store is None:
+                    effective_dataset_store = LiveDatasetStore(connections=dataset_shared_pool())
+                    dataset_borrows += 1
             card_revisions = (
                 revision_store
                 if revision_store is not None

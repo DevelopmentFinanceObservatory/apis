@@ -13,12 +13,16 @@ Every function runs inside a caller's `Transaction`.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import MappingSupport
+
+type VersionReference = str | tuple[str, str]
+"""How stored content names a version: a v2 `cv_`, or a dataset with a version, the form a v1
+version needs."""
 
 _COLUMNS = "old_dataset, old_version, dataset_id, new_version, support"
 
@@ -144,6 +148,51 @@ def legacy_content_versions(tx: Transaction, version_ids: Sequence[str]) -> list
         (list(version_ids),),
     )
     return [cast(str, row["old_version"]) for row in rows]
+
+
+def version_references(tx: Transaction, version_ids: Sequence[str]) -> set[VersionReference]:
+    """Every reference that names one of the v2 `version_ids`: the `cv_` itself, and each v1
+    pair the map maps to it, under the old dataset and under the v2 dataset
+    (`pinned_version_under`)."""
+    if not version_ids:
+        return set()
+    rows = tx.fetch_all(
+        "SELECT old_dataset, dataset_id, old_version FROM datasets.pinned_version_map "
+        "WHERE new_version = ANY(%s)",
+        (list(version_ids),),
+    )
+    return set(version_ids) | {
+        (cast(str, row[dataset]), cast(str, row["old_version"]))
+        for row in rows
+        for dataset in ("old_dataset", "dataset_id")
+    }
+
+
+def withdrawn_references(
+    tx: Transaction, references: Set[VersionReference]
+) -> set[VersionReference]:
+    """The `references` whose version has a `withdrawal` row: a `cv_` its own, and a v1 pair the
+    row of the version the map maps it to."""
+    versions = sorted(ref for ref in references if isinstance(ref, str))
+    pairs = sorted(ref for ref in references if not isinstance(ref, str))
+    found: set[VersionReference] = set()
+    if versions:
+        rows = tx.fetch_all(
+            "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s)", (versions,)
+        )
+        found.update(cast(str, row["version_id"]) for row in rows)
+    if pairs:
+        datasets, old_versions = zip(*pairs, strict=True)
+        rows = tx.fetch_all(
+            "SELECT DISTINCT frame.dataset, frame.version "
+            "FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version) "
+            "JOIN datasets.pinned_version_map m ON m.old_version = frame.version "
+            "AND (m.old_dataset = frame.dataset OR m.dataset_id = frame.dataset) "
+            "JOIN datasets.withdrawal w ON w.version_id = m.new_version",
+            (list(datasets), list(old_versions)),
+        )
+        found.update((cast(str, row["dataset"]), cast(str, row["version"])) for row in rows)
+    return found
 
 
 def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:

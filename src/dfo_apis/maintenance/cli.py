@@ -31,7 +31,7 @@ lands on the UTC day that spent the unit.
 Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
-`admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME]` runs by hand. It
+`admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME] [--dry-run]` runs by hand. It
 withdraws the v2 version and every version derived from it, recursively, one transaction per
 version, with `replaced_by` on the named version alone, marks stale each dataset whose latest
 version it withdrew, ends the versions' unkept `hold` rows, and, for a version `admin
@@ -66,6 +66,19 @@ version row, already withdrawn, or derived from the `cv_`. The identity that run
 object needs the delete right. Components and pages drawn on the versions, and cached copies
 at the edge, are left as they are, as the line says. `--by` names who took it down,
 `datasets-maintenance` when not given.
+
+A share keeps some cards in its stored payload. From the moment a withdrawal commits, each read
+of a share leaves out what the payload shows of that version
+(`dfo_apis.presentation.shares.withdrawn_cards`), so the takedown writes nothing to a share. It
+counts the shares that show the versions it reached as `shares_affected`, and names them on
+`datasets_takedown_shares` lines, each with `shown_in`: `cards` lose stored cards, `whole` answer
+as withdrawn, and `slots` show the version in a slot. `shares_unnamed` counts the shares with a
+stored card that names no version. The takedown cannot judge them, so an operator reads each and
+runs `take-down-share` where needed. When the shares cannot be read, the run exits 1 with
+`shares_unread` naming the error, and a second run reads them again. `--dry-run` writes nothing,
+makes the same checks and writes one `datasets_takedown_planned` line with the versions the run
+would withdraw, and the same share counts and lines. The words of a page, such as an assistant's
+reply that quotes a figure, are served as written.
 
 `admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
 that `age-operations` marked at least `expiry.DELETE_AFTER_MARK` (24 hours) earlier and that is
@@ -1189,6 +1202,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     takedown.add_argument("--reason", required=True)
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
     takedown.add_argument("--by", default="datasets-maintenance")
+    takedown.add_argument("--dry-run", action="store_true")
     takedown.set_defaults(run=takedown_command)
     withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")

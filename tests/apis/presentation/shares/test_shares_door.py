@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -664,6 +665,56 @@ def test_a_create_stores_its_kind_and_payload_and_reads_them_back(
     assert resp.status_code == 201, resp.json()
     body = door.read(resp.json()["id"]).json()
     assert (body["kind"], body["payload"], len(body["slots"])) == (kind, payload, len(names))
+
+
+_GONE = "cv_" + "d" * 32
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload", "store", "status"),
+    [
+        # The parts of a search share are references, each refused where its version is read.
+        ("search", {"version_parts": [{"version": _GONE}], "parts": [_GONE]}, "none", 200),
+        ("search", {"answer": {"version": _GONE}}, "reads", 404),
+        ("conversation", {"widgets": [{"id": "w1", "frame": _GONE}]}, "reads", 200),
+        ("conversation", {"widgets": [{"id": "w1", "frame": _GONE}]}, "none", 503),
+        ("conversation", {"widgets": [{"id": "w1", "frame": _GONE}]}, "fails", 503),
+    ],
+    ids=["search-parts", "search-loose", "card", "no-store", "store-failure"],
+)
+def test_a_read_of_a_payload_naming_a_withdrawn_version_is_served_only_once_checked(
+    door: _Door,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    payload: object,
+    store: str,
+    status: int,
+):
+    def withdrawn(tx, references):
+        if store == "fails":
+            raise ConnectionError("the datasets database is down")
+        return references & {_GONE}
+
+    monkeypatch.setattr(shares_door, "withdrawn_references", withdrawn)
+    share_id = door.client.post(
+        "/api/presentation/shares",
+        json={"cards": [], "latest": kind == "search", "kind": kind, "payload": payload},
+        headers=_HEADERS,
+    ).json()["id"]
+    state, slot = door.client.app.state, shares_door.SHARES_DEPS_SLOT.name
+    dataset_store = None if store == "none" else _CountingDatasetStore()
+    setattr(state, slot, replace(getattr(state, slot), dataset_store=dataset_store))
+
+    resp = door.read(share_id)
+
+    assert resp.status_code == status, resp.json()
+    if status != 200:
+        code = {404: "frame_unavailable", 503: "service_unavailable"}[status]
+        assert resp.json()["code"] == code
+    elif kind == "search":
+        assert resp.json()["payload"] == payload
+    else:
+        assert _GONE not in resp.text
 
 
 def test_a_conversation_snapshot_with_cards_pins_each_frame_and_serves_each_slot(

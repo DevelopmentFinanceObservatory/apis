@@ -59,8 +59,9 @@ takedown`), and proving a version's objects are tombstones (`recover`).
 Purge needs both buckets: `take_down` and `reconcile_withdrawn` refuse a bucket map without
 every tier. A second takedown of the same `cv_` and `replaced_by` writes no row, marks nothing
 stale and tombstones only what landed under its versions' prefixes since the first.
-Components and pages drawn on a withdrawn version, and cached copies at the edge, are outside
-this takedown.
+Components, pages and shares drawn on a withdrawn version, and cached copies at the edge, are
+outside this takedown. `planned_closure` runs the first part's checks and names its closure,
+writing nothing.
 
 `recover` checks: it writes the purge row of a withdrawal whose names are all tombstones, and
 lists again each version purged in the last `RELIST_AFTER_PURGE`. A writer of an image older
@@ -180,11 +181,7 @@ def take_down(
         TakedownRefused: the named version's transaction refused the run, and wrote nothing.
         TakedownLockTimeout: the transaction waited too long for a lock, and wrote nothing.
     """
-    for value in (version_id, replaced_by):
-        if value is not None and VERSION_ID.fullmatch(value) is None:
-            raise ValueError(f"{value!r} is not a cv_ id")
-    if replaced_by == version_id:
-        raise ValueError("a version cannot replace itself")
+    _check_ids(version_id, replaced_by)
     if not reason.strip() or not withdrawn_by.strip():
         raise ValueError("a takedown needs a reason and who took it down")
     if withdrawn_by.startswith(v2_versions.LINEAGE_PREFIX):
@@ -212,6 +209,43 @@ def take_down(
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         outcome.withdrawing = [row.version_id for row in withdrawals.unpurged(tx, reached)]
     return outcome
+
+
+def _check_ids(version_id: str, replaced_by: str | None) -> None:
+    for value in (version_id, replaced_by):
+        if value is not None and VERSION_ID.fullmatch(value) is None:
+            raise ValueError(f"{value!r} is not a cv_ id")
+    if replaced_by == version_id:
+        raise ValueError("a version cannot replace itself")
+
+
+def planned_closure(
+    store: DatasetStore, *, version_id: str, replaced_by: str | None = None
+) -> list[str]:
+    """The versions `take_down` would withdraw now, the named version first. It takes no lock
+    and writes nothing, so a version derived afterwards is not in it.
+
+    Raises:
+        ValueError: An id is not a `cv_` id, or both are the same id.
+        TakedownRefused: `take_down` would refuse the run.
+    """
+    _check_ids(version_id, replaced_by)
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
+        derived = v2_versions.derived_closure(tx, version_id)
+        named = [version_id, *([replaced_by] if replaced_by else [])]
+        rows = [named_id for named_id in named if v2_versions.get_version(tx, named_id)]
+        stored = v2_versions.get_withdrawal(tx, version_id)
+        if version_id not in rows and stored is None:
+            raise TakedownRefused(f"{version_id} has no version row and no withdrawal")
+        _decide(
+            tx,
+            Takedown(version_id=version_id, replaced_by=replaced_by),
+            stored=stored,
+            inserted=stored is None,
+            derived=derived,
+            rows=rows,
+        )
+    return [version_id, *derived]
 
 
 def _withdraw_closure(
@@ -275,7 +309,7 @@ def _decide(
     tx: Transaction,
     outcome: Takedown,
     *,
-    stored: v2_versions.Withdrawal,
+    stored: v2_versions.Withdrawal | None,
     inserted: bool,
     derived: Sequence[str],
     rows: Sequence[str],
@@ -286,6 +320,7 @@ def _decide(
     that have a row, the replacement's among them."""
     root, replaced_by = outcome.version_id, outcome.replaced_by
     if not inserted:
+        assert stored is not None
         if stored.replaced_by != replaced_by:
             raise TakedownRefused(
                 f"{root} was withdrawn with replaced_by={stored.replaced_by}, and a "
@@ -440,6 +475,7 @@ __all__ = [
     "Takedown",
     "TakedownLockTimeout",
     "TakedownRefused",
+    "planned_closure",
     "reconcile_withdrawn",
     "take_down",
     "unwithdrawn_revocations",
