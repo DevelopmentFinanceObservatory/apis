@@ -257,22 +257,23 @@ def test_a_failed_run_drops_its_reading_and_marks_the_part_partial() -> None:
 
 def test_the_deadline_cancels_slow_readings_and_keeps_what_finished() -> None:
     definites = _definites()
-    cancelled: list[str] = []
+    cancelled_after: list[float] = []
 
     async def run(query: ParsedInput) -> ResolveResponse:
         key = _key(query)
         if key == "slow":
+            started = time.monotonic()
             try:
                 await asyncio.sleep(30)
             except asyncio.CancelledError:
-                cancelled.append(key)
+                cancelled_after.append(time.monotonic() - started)
                 raise
         return definites[0] if key == "fast" else definites[1]
 
-    started = time.monotonic()
     (part,) = _expand(_ambiguous([["slow", "fast"]]), run, seconds=0.3)["parts"]
-    assert time.monotonic() - started < 5
-    assert cancelled == ["slow"]
+    # The clock covers the reading alone: a process's first projection loads the identity rules.
+    (waited,) = cancelled_after
+    assert waited < 5
     assert _ids(part) == [_spec_id(definites[0])]
     assert part["partial"] is True
     assert part["candidates_total"] == 2
