@@ -19,6 +19,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
+from dfo_apis.search.render.parts.assumptions import assumptions_for
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import default_presence
@@ -158,7 +159,8 @@ def test_no_where_slot_resubmit_is_definite_with_bulk_series():
 
 
 def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
-    """A countries fallback holds for this request only, so the part memo keeps none of it."""
+    """A countries fallback holds for this request only, so the part memo keeps none of it,
+    and the answer states no count of the whole as exact."""
     obs = {
         f"{_SV}|{_COUNTRIES[0]}": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "facetId": "F1"}
@@ -187,6 +189,12 @@ def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
     )
 
     assert region.degraded is True
+    resolved = region.spec.resolved
+    assert resolved.download is not None
+    assert (resolved.download.rows, resolved.download.rows_exact) == (None, False)
+    assert resolved.coverage.kind == "breadth"
+    assert resolved.stat_vars.member_count_exact is False
+    assert "every country with data" in [a.text for a in assumptions_for(region.spec)]
 
 
 def test_no_where_slot_resubmit_no_country_has_data_reports_no_observations():

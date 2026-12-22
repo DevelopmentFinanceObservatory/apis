@@ -315,11 +315,13 @@ def test_a_role_asked_member_by_member_is_no_assumption():
         ("worldwide", [("Earth", "Place")], "the world as a whole"),
     ],
 )
+@pytest.mark.parametrize("unsettled", [False, True])
 def test_a_request_naming_no_place_assumes_the_place_scope_as_its_members_are_typed(
-    label: str, members: list[tuple[str, str | None]], text: str
+    label: str, members: list[tuple[str, str | None]], text: str, unsettled: bool
 ):
     """ "government debt in 2020" reads across 46 places: "every country" when every member
-    is a Country, whatever the coverage dimension counts, else "every place"."""
+    is a Country, whatever the coverage dimension counts, else "every place". A scope whose place check
+    did not settle is "every country with data", whatever its members."""
     spec = _spec(
         slots=[_what_slot("Gross public sector debt")],
         coverage=CoverageBreadth(
@@ -331,8 +333,11 @@ def test_a_request_naming_no_place_assumes_the_place_scope_as_its_members_are_ty
                 ResolvedEntity(ref=ref, role="observationAbout", entity_type=entity_type)
                 for ref, entity_type in members
             ],
+            unsettled=unsettled,
         ),
     )
+    if unsettled and label != "worldwide":
+        text = "every country with data"
     assert assumptions_for(spec) == [
         Assumption(kind="place_scope", binding_ref="where:", text=text)
     ]

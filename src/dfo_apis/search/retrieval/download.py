@@ -19,7 +19,9 @@ conversion to each entity's currency cannot identify its currency. The rates do 
 out, since the period a unit request shows already has them.
 
 Rows are null when a member the plan reads is missing from the release's coverage view, since
-the mint reads it and the count would understate. They are an upper bound (`rows_exact`
+the mint reads it and the count would understate. They are null too when the answer covers
+the countries with data because the check of every place did not settle in its request
+(`ResolvedScope.unsettled`), since the mint reads every place. They are an upper bound (`rows_exact`
 false) under a conversion the count cannot follow in memory
 (`unit.conversion.counted_exact`), and when an observation group's facets have no complete date list
 and their observation counts can overlap or run past the range (`_points_exact`), or a
@@ -105,6 +107,7 @@ def download_facts(
     requested_window: RequestedWindow | None,
     conversion: CountConversion,
     provenance: str | None,
+    scope_settled: bool = True,
 ) -> DownloadFacts:
     """The facts of the default file a mint of the answer's Spec writes.
 
@@ -116,6 +119,8 @@ def download_facts(
         conversion: How the identity's unit request changes the rows
             (`unit.conversion.counted_conversion`).
         provenance: The one provenance the answer serves, or None when it serves several.
+        scope_settled: Whether the plan's default place scope, if it has one, is the one a
+            mint reads. A countries fallback this request alone took is not.
     """
     years: PlanYears = (
         plan.years
@@ -129,7 +134,7 @@ def download_facts(
         else _coverage_extent(plan, coverage_index, years, kept)
     )
     licence = provenance_licence(provenance) if provenance is not None else None
-    if extent is None:
+    if extent is None or not scope_settled:
         return DownloadFacts(rows=None, rows_exact=False, series=None, window=None, licence=licence)
     return DownloadFacts(
         rows=extent.rows,

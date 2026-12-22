@@ -19,8 +19,8 @@ corrected, with no graph or model call:
   `open_roles`, that an operation runs over (`"top 5 donors"`), or that the request's words
   asked every member of (`"all donors"`), is asked;
 - the place scope of a request that named no place (`resolved.scope` on
-  `observationAbout`), named by its members' types ("the world as a whole", "every
-  country", "every place").
+  `observationAbout`), named by its members ("the world as a whole", "every
+  country", "every country with data", "every place").
 
 A `dataset_resubmit` identity entry posts every slot bound and may echo the part's list
 back. Its part states the echoed items that still apply, matched by kind and binding and
@@ -325,7 +325,7 @@ def _open_roles(
 
 def _place_scope(spec: Spec) -> list[Assumption]:
     """The `place_scope` assumption of an answer read across every place because its
-    request named none, named by its members' types (`_place_scope_text`)."""
+    request named none, named by its members (`_place_scope_text`)."""
     scope = spec.resolved.scope
     if scope is None or scope.axis != "observationAbout":
         return []
@@ -334,11 +334,16 @@ def _place_scope(spec: Spec) -> list[Assumption]:
 
 def _place_scope_text(spec: Spec) -> str:
     """The place scope's words from its members: the world as a whole for Earth alone,
-    every country when every member is typed Country, else every place."""
+    every country with data when a statistical variable's places fell back to its countries
+    for this request (`ResolvedScope.unsettled`), every country when every member is typed
+    Country, else every place. The second holds beside a variable listed at every place too,
+    since the answer does not cover every place for all of them."""
     scope = spec.resolved.scope
     members = scope.members if scope is not None else []
     if [member.ref for member in members] == [_WORLD]:
         return "the world as a whole"
+    if scope is not None and scope.unsettled:
+        return "every country with data"
     if members and all(member.entity_type == "Country" for member in members):
         return "every country"
     return "every place"

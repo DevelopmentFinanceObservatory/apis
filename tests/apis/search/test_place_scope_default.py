@@ -7,6 +7,7 @@ selection and data checks, not shape ranking.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import threading
 import time
@@ -19,6 +20,7 @@ import search.engine.region.candidate_collapse as candidate_collapse
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
@@ -28,17 +30,22 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
+from dfo_apis.search.render.parts.assumptions import assumptions_for
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads import default_presence, place_scope
+from search.engine.enrichment import _stream_slot_options
+from search.engine.events import SlotOptionsEvent
 from search.engine.region.pipeline import (
     resolve_variable,
 )
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import (
     RegionResult,
 )
@@ -170,6 +177,8 @@ def _resolve(
     materialise_graph=None,
     materialise_sdmx=None,
     include_observations: bool = False,
+    include_option_coverage: bool = False,
+    stream_slot_options: bool = False,
     date_request: DateRequest | None = None,
     deadline: float | None = None,
 ) -> Coroutine[Any, Any, RegionResult]:
@@ -194,6 +203,8 @@ def _resolve(
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,
             include_observations=include_observations,
+            include_option_coverage=include_option_coverage,
+            stream_slot_options=stream_slot_options,
             deadline=deadline,
         ),
     )
@@ -900,12 +911,18 @@ class _BindFemaleAdultLLM:
         ), None
 
 
-def test_a_placeless_relaxation_is_suggested_over_the_default_scope_of_its_own_members() -> None:
+@pytest.mark.parametrize("fell_back", [False, True])
+def test_a_placeless_relaxation_is_suggested_over_the_default_scope_of_its_own_members(
+    monkeypatch, fell_back: bool
+) -> None:
     """The bound female adult count has data nowhere, so the shape in play's default scope
     is empty. Dropping the gender binding admits the male adult count, which has data
     worldwide alone; dropping the age binding admits the female senior count, held in one
     country. Each relaxation is probed over the default scope of the members it admits, as
-    a resubmit of it is, so both are suggested: the first as a worldwide total."""
+    a resubmit of it is, so both are suggested: the first as a worldwide total. One whose
+    place check fell back states no rows."""
+    if fell_back:
+        _fall_back(monkeypatch, _RELAX_AGE)
     graph = FakeGraph(
         nodes={
             _RELAX_BOTH: _relax_sv(
@@ -945,6 +962,22 @@ def test_a_placeless_relaxation_is_suggested_over_the_default_scope_of_its_own_m
         "gender": ([_RELAX_SEX], ["worldwide", "observations", "variables"]),
         "age": ([_RELAX_AGE], ["sources", "observations", "variables"]),
     }
+    rows = {
+        s.relaxation.property_dcid: (s.resolved.download.rows, s.resolved.download.rows_exact)
+        for s in result.nearest_real or ()
+        if s.resolved.download is not None
+    }
+    assert rows == {"gender": (8, True), "age": (None, False) if fell_back else (8, True)}
+
+
+def _fall_back(monkeypatch, *stat_vars: str) -> None:
+    """The default scope of each of `stat_vars` is a fallback of this request alone."""
+    read = default_presence.read_default_presence
+
+    def presence(**kwargs):
+        return dataclasses.replace(read(**kwargs), unsettled=frozenset(stat_vars))
+
+    monkeypatch.setattr(default_presence, "read_default_presence", presence)
 
 
 def scope_sdmx(graph: FakeGraph) -> FakeSdmxClient:
@@ -1191,11 +1224,14 @@ def test_each_member_is_counted_and_grounded_at_its_own_scope(answer, monkeypatc
         assert observations.omitted.reason == "observations_no_points"
 
 
-def test_each_candidate_counts_the_places_of_its_own_scope():
+@pytest.mark.parametrize("fell_back", [False, True])
+def test_each_candidate_counts_the_places_of_its_own_scope(monkeypatch, fell_back: bool):
     """SV_A holds data in A1 and at a city, SV_B at that city and at Earth. Availability lists
     the city, so each default scope is every place its StatVar holds data at. Each candidate
     counts and states what its own mint serves: SV_A its country and the city, SV_B the city
-    and Earth."""
+    and Earth. Where SV_B's place check fell back, it alone states no count."""
+    if fell_back:
+        _fall_back(monkeypatch, _SV_B)
     obs = {
         f"{_SV_A}|country/A1": _one_point("2020"),
         f"{_SV_A}|{_CITY}": _one_point("2020"),
@@ -1214,9 +1250,10 @@ def test_each_candidate_counts_the_places_of_its_own_scope():
 
     assert result.status == "candidates", result.no_data_reason
     by_stat_var = {spec.resolved.members[0].ref.ref: spec for spec in result.specs}
-    assert {sv: spec.resolved.coverage.observation_count for sv, spec in by_stat_var.items()} == {
-        _SV_A: 2,
-        _SV_B: 2,
+    exact = ("every place", (2, True, 2, True), "exact")
+    assert {sv: _stated(spec) for sv, spec in by_stat_var.items()} == {
+        _SV_A: exact,
+        _SV_B: _FELL_BACK if fell_back else exact,
     }
     assert {
         sv: [entity.ref for entity in spec.resolved.scope.members]
@@ -1403,3 +1440,207 @@ def test_a_slow_scope_read_cannot_carry_the_request_past_its_deadline(answer):
             availability.release.set()
 
     asyncio.run(deadline_passes_during_the_read())
+
+
+class _FailedPlaceCheckGraph(FakeGraph):
+    """Fails the default scope's check of listed places while `failing`."""
+
+    failing = True
+
+    def node_arcs_many(self, dcids, *, properties, deadline=None):
+        if self.failing and _is_place_check(dcids):
+            raise errors.GraphReadError("the graph is down", upstream_status=503)
+        return super().node_arcs_many(dcids, properties=properties, deadline=deadline)
+
+
+def _stated(spec) -> tuple[str, tuple[int | None, bool, int | None, bool], str]:
+    """The words of the answer's place scope, its download's rows, whether they are exact,
+    its series and whether it states a window, and its coverage's kind."""
+    resolved = spec.resolved
+    assert resolved.download is not None
+    (words,) = (a.text for a in assumptions_for(spec) if a.kind == "place_scope")
+    download = resolved.download
+    return (
+        words,
+        (download.rows, download.rows_exact, download.series, download.window is not None),
+        resolved.coverage.kind,
+    )
+
+
+_WHOLE = ("every place", (2, True, 2, True), "exact")
+_FELL_BACK = ("every country with data", (None, False, None, False), "breadth")
+
+
+@pytest.mark.parametrize(
+    ("cause", "stated"),
+    [
+        ("wait", _FELL_BACK),
+        ("node_check", _FELL_BACK),
+        # A list past the cap is countries for every request, the mint's too. The fixture
+        # types no node, so its one country reads as a place.
+        ("too_large", ("every place", (1, True, 1, True), "exact")),
+    ],
+)
+def test_only_a_scope_that_did_not_settle_leaves_the_rows_unknown(
+    monkeypatch, cause: str, stated
+) -> None:
+    """The variable has a row at a country and one at a city. A request whose place read
+    outran its wait or failed its check covers the country and states no rows, and the next
+    request covers both places and counts them."""
+    cls = {"wait": _SlowPresenceGraph, "node_check": _FailedPlaceCheckGraph}.get(cause, FakeGraph)
+    graph = make_graph(
+        obs={f"{SV}|{p}": _one_point("2020") for p in ("country/A1", _CITY)}, cls=cls
+    )
+    with monkeypatch.context() as patch:
+        if cause == "wait":
+            patch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
+        if cause == "too_large":
+            patch.setattr(default_presence, "MAX_EVERY_PLACE", 1)
+        try:
+            first = run(graph=graph, sdmx=scope_sdmx(graph))
+        finally:
+            if isinstance(graph, _SlowPresenceGraph):
+                graph.scope_availability.release.set()
+    assert _stated(first.spec) == stated
+    # A degraded answer is kept in no cache.
+    assert first.degraded is (stated is _FELL_BACK)
+    # The mark is the engine's own: the wire states the scope as it always does.
+    assert set(first.spec.resolved.scope.model_dump()) == {"axis", "members"}
+
+    if isinstance(graph, _FailedPlaceCheckGraph):
+        graph.failing = False
+    assert _stated(run(graph=graph, sdmx=scope_sdmx(graph)).spec) == (
+        stated if cause == "too_large" else _WHOLE
+    )
+
+
+class _OneFailedAvailability(ScopeAvailability):
+    """Times out each availability read of `_U_OVER65`."""
+
+    def availability_values(self, *, variables, **kwargs) -> list[str]:
+        if _U_OVER65 in variables:
+            raise TimeoutError("the read ran past its bound")
+        return super().availability_values(variables=variables, **kwargs)
+
+
+@pytest.mark.parametrize("fell_back", [False, True])
+def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_rows(
+    fell_back: bool,
+) -> None:
+    """One member is listed at a country and a city. The other's read failed, so the part
+    covers no more than countries for it, and says so of the whole."""
+    obs = {
+        f"{_U_FEMALE}|country/A1": _one_point("2020"),
+        f"{_U_FEMALE}|{_CITY}": _one_point("2020"),
+        f"{_U_OVER65}|country/A2": _one_point("2021"),
+    }
+    graph = FakeGraph(
+        nodes={
+            _U_FEMALE: _member_node("Test place scope population, female", "gender", "Female"),
+            _U_OVER65: _member_node(
+                "Test place scope population, 65 and over", "age", "Years65Onwards"
+            ),
+        },
+        detect={DETECT_QUERY: {"svs": [_U_FEMALE, _U_OVER65], "cosine_scores": [0.9, 0.89]}},
+        resolve={},
+        obs=obs,
+        children=EARTH_CHILDREN,
+    )
+    availability = _OneFailedAvailability if fell_back else ScopeAvailability
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
+
+    result = run(
+        graph=graph,
+        sdmx=FakeSdmxClient(
+            observations={},
+            availability={},
+            scope_availability=availability(data=graph.scope_availability.pairs),
+        ),
+        materialise_graph=with_member_arcs(materialise_graph, graph),
+        materialise_sdmx=materialise_sdmx,
+    )
+
+    assert _stated(result.spec) == (
+        _FELL_BACK if fell_back else ("every place", (3, True, 3, True), "exact")
+    )
+    scope = result.spec.resolved.scope
+    assert scope is not None and _CITY in [member.ref for member in scope.members]
+
+
+async def _menus(resolving: Coroutine[Any, Any, RegionResult], *, streamed: bool) -> list:
+    """The slot menus of an answer, or the events that stream them after it."""
+    async with scoped_concurrency():
+        result = await resolving
+        if not streamed:
+            return [menu for spec in result.specs for menu in spec.resolved.slot_options]
+        return [
+            event
+            async for event in _stream_slot_options(
+                [result],
+                deadline=time.monotonic() + 30,
+                warnings_out=[],
+                late_departures_out=[],
+                incomplete_out=[],
+                response=None,
+                answered=(),
+            )
+            if isinstance(event, SlotOptionsEvent)
+        ]
+
+
+@pytest.mark.parametrize("fell_back", [False, True])
+@pytest.mark.parametrize("door", ["counted", "probed", "streamed", "candidates", "resubmitted"])
+def test_no_slot_option_of_an_answer_that_fell_back_states_rows(
+    monkeypatch, door: str, fell_back: bool
+) -> None:
+    """A pick would read the places the answer lacks, so its option states no rows, whether
+    the answer's own plan or the option probe counted it."""
+    svs = [_RELAX_SEX, _RELAX_AGE]
+    if fell_back:
+        _fall_back(monkeypatch, *svs)
+    recalled = [*svs, _SV_B] if door == "candidates" else svs
+    obs = {f"{sv}|country/A1": _one_point("2020") for sv in recalled}
+    graph = FakeGraph(
+        nodes={
+            _RELAX_SEX: _relax_sv("Test place scope population: men", "Male", "Years15Onwards"),
+            _RELAX_AGE: _relax_sv("Test place scope population: women", "Female", "Years15Onwards"),
+            _SV_B: _CANDIDATES_NODES[_SV_B],
+            "Female": {"label": "Female"},
+            "Male": {"label": "Male"},
+            "Years15Onwards": {"label": "15 years or over"},
+        },
+        detect={
+            DETECT_QUERY: {"svs": recalled, "cosine_scores": [0.9, 0.89, 0.88][: len(recalled)]}
+        },
+        resolve={},
+        obs=obs,
+        children=EARTH_CHILDREN,
+    )
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
+    member_graph = with_member_arcs(materialise_graph, graph)
+
+    resolving = _resolve(
+        graph=graph,
+        llm=_CandidatesBindLLM() if door == "candidates" else OpenSlotsBindLLM("gender"),
+        sdmx=scope_sdmx(graph),
+        materialise_graph=member_graph,
+        materialise_sdmx=materialise_sdmx,
+        include_option_coverage=door in ("probed", "candidates"),
+        stream_slot_options=door == "streamed",
+    )
+    if door == "resubmitted":
+        answered = asyncio.run(resolving)
+        menus = resolve_spec_resubmit(
+            inp=ResubmitIdentityPayload(identity=answered.spec.definition.identity),
+            graph=graph,
+            sdmx=scope_sdmx(graph),
+            coverage=empty_coverage_snapshot(),
+            options=EngineOptions(materialise_graph=member_graph, include_option_coverage=True),
+        ).spec.resolved.slot_options
+    else:
+        menus = asyncio.run(_menus(resolving, streamed=door == "streamed"))
+
+    options = [option for menu in menus for option in menu.options]
+    assert {option.value.ref.ref for option in options} >= {"Male", "Female"}
+    assert any(option.served_rows for option in options) is not fell_back
+    assert not (fell_back and any(option.coverage for option in options))
