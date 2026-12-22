@@ -6,6 +6,8 @@ import hashlib
 import io
 import json
 import os
+import threading
+import time
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -40,6 +42,7 @@ from dfo_apis.presentation.store.v2_component_reads import component_revision
 from dfo_apis.presentation.store.v2_components import Owner, fence_subject
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import same_data, v2_versions
+from dfo_apis.stores.database.definition_rows import DeadlinePassed
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_apis.v2.component_render import LegacyFrames
 from dfo_apis.v2.component_writes import _merged, _visible_members
@@ -54,6 +57,7 @@ from dfo_data_tools.materialise.output.formats import (
     write_canonical_frame,
 )
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
@@ -2832,6 +2836,56 @@ def test_a_slot_whose_selection_was_edited_loses_the_title_of_a_withdrawn_card(
     assert title() == _FIGURE
     _takedown(store, copies, presentation)
     assert title() is None
+
+
+def test_a_card_loses_its_title_to_a_takedown_during_the_payload_reads(
+    presentation, store, copies, monkeypatch
+):
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    _title_card(presentation, _FIGURE)
+    map_fixtures._share(presentation, "liveOneA", version=_DERIVED, mode="live")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    slot = mapping.mapped_component_id(presentation, "liveOneA:1")
+    with presentation.transaction() as tx:
+        current = component_revision(tx, slot)
+    judge_pages = mapped_titles._without_title
+
+    def judged_then_taken_down(*args, **kwargs):
+        lost = judge_pages(*args, **kwargs)
+        _takedown(store, copies, presentation)
+        return lost
+
+    monkeypatch.setattr(mapped_titles, "_without_title", judged_then_taken_down)
+    [shown] = without_withdrawn_titles([current], presentation=presentation, datasets=store)
+    assert "title" not in shown.editing_state
+
+
+def test_a_payload_read_ends_at_the_deadline_and_gives_its_connection_back(presentation):
+    """Another transaction holds the table, so the first statement waits until its timeout."""
+    share = {"id": "liveOneA", "kind": "card", "title": _FIGURE}
+    free = threading.Event()
+    held = threading.Event()
+
+    def hold():
+        with presentation.transaction() as tx:
+            tx.execute("LOCK TABLE presentation.share IN ACCESS EXCLUSIVE MODE")
+            held.set()
+            free.wait(20)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    try:
+        assert held.wait(10)
+        started = time.monotonic()
+        with request_deadline(started + 0.5), pytest.raises(DeadlinePassed):
+            mapped_titles._readings(presentation, [share])
+        assert time.monotonic() - started < 5
+        # The cancelled statement left the connection usable and its timeout behind.
+        with presentation.transaction(deadline=time.monotonic() + 5) as tx:
+            assert tx.fetch_one("SHOW statement_timeout")["statement_timeout"] == "0"
+    finally:
+        free.set()
+        holder.join(20)
 
 
 @pytest.mark.parametrize("by", ["takedown", "operator"])

@@ -13,7 +13,6 @@ that an edit changed is the editor's own, and stays.
 
 from __future__ import annotations
 
-import time
 from collections.abc import Mapping, Sequence, Set
 from typing import cast
 
@@ -39,15 +38,24 @@ from dfo_apis.presentation.store.v2_component_reads import (
     may_come_from_card,
 )
 from dfo_apis.presentation.store.v2_components import Row, closed_cards, removed_by_operator
-from dfo_apis.stores.database.definition_rows import DeadlinePassed
+from dfo_apis.stores.database.definition_rows import DeadlinePassed, bound_statement
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 # The most payload text one statement asks for. A share of a public list can have 10 MiB, and a list
 # has up to 500 of them. A larger payload is asked for alone.
-_PAYLOAD_BYTES = 32 * 1024 * 1024
+#
+# A request has one batch in memory at a time. A batch outlives its connection, so what limits the
+# batches of an instance is the worker threads that read components: eight (`PAGE_LIMIT`) with class
+# admission, and asyncio's default pool without. In Python a batch of rows of figures takes about
+# 100 MB, and one payload at `MAX_SHARE_PAYLOAD_BYTES` made only of small objects about 290 MB, so
+# eight of those take 2.3 GB.
+_PAYLOAD_BYTES = 10 * 1024 * 1024
+
+_QUERY_CANCELED = "57014"
 
 
 def closed_with_card(
@@ -88,16 +96,17 @@ def without_withdrawn_titles(
         and found[0] == _title(each)
         and (frame := found[1]) is not None
     }
-    withheld: set[FrameRef] = set()
-    if copied:
-        with datasets.transaction(deadline=bounded_deadline(None)) as tx:
-            withheld = withheld_frames(tx, set(copied.values()))
     titles = {(each.id, _title(each)) for each in components}
     lost = _without_title(
         {page: share for page, share in shares.items() if (page, share["title"]) in titles},
         presentation=presentation,
         datasets=datasets,
     )
+    # Read after the payloads, which can take long, so that a withdrawal meanwhile counts.
+    withheld: set[FrameRef] = set()
+    if copied:
+        with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+            withheld = withheld_frames(tx, set(copied.values()))
     return [
         _untitled(each)
         if copied.get(id(each)) in withheld
@@ -137,46 +146,58 @@ def _titled_shares(tx: Transaction, pages: Sequence[str]) -> dict[str, Row]:
     return {cast(str, row["comp_id"]): row for row in rows}
 
 
-def _readings(tx: Transaction, shares: Sequence[Row]) -> dict[str, PayloadReading]:
-    """What the payload of each of `shares` names, by share id. A version can stand at any depth of
-    a payload, so each is read whole. The payloads are asked for in batches of at most
-    `_PAYLOAD_BYTES` of text, and only what a batch names is kept when the next one is read. No
-    statement starts after the request deadline, so a request that has timed out gives up its
-    thread and its connection.
+def _readings(presentation: DatasetStore, shares: Sequence[Row]) -> dict[str, PayloadReading]:
+    """What the payload of each of `shares` names, by share id. A share whose payload did not come
+    back has no entry.
+
+    A version can stand at any depth of a payload, so each is read whole, in batches of at most
+    `_PAYLOAD_BYTES` of text. Only what a batch names is kept when the next one is read. Each
+    statement has a transaction of its own, and a batch is searched after its transaction has
+    closed, so other requests can use the connection in between. No statement starts after the
+    request deadline or runs past it.
 
     Raises:
-        DeadlinePassed: the request deadline passed before every payload was read.
+        DeadlinePassed: the request deadline passed during a statement or just before it.
+        PoolTimeoutError: it passed before the transaction got a connection.
     """
     by_id = {cast(str, share["id"]): share for share in shares}
 
-    def read(share: Row, payload: object) -> PayloadReading:
+    def fetch(sql: str, share_ids: Sequence[str]) -> list[Row]:
+        deadline = bounded_deadline(None)
+        try:
+            with presentation.transaction(deadline=deadline) as tx:
+                bound_statement(tx, deadline)
+                return tx.fetch_all(sql, (list(share_ids),))
+        except Exception as exc:
+            if extract_sqlstate(exc) != _QUERY_CANCELED:
+                raise
+            raise DeadlinePassed from None
+
+    def read(share_id: str, payload: object) -> PayloadReading:
+        share = by_id[share_id]
         kind, title = cast("ShareKind", share["kind"]), cast(str, share["title"])
         return read_payload(payload, kind=kind, title=title)
 
-    def fetch(sql: str, share_ids: Sequence[str]) -> list[Row]:
-        deadline = bounded_deadline(None)
-        if deadline is not None and time.monotonic() >= deadline:
-            raise DeadlinePassed
-        return tx.fetch_all(sql, (list(share_ids),))
-
     def read_batch(share_ids: Sequence[str]) -> dict[str, PayloadReading]:
         rows = fetch("SELECT id, payload FROM presentation.share WHERE id = ANY(%s)", share_ids)
-        return {
-            cast(str, row["id"]): read(by_id[cast(str, row["id"])], row["payload"]) for row in rows
-        }
+        return {(share_id := cast(str, row["id"])): read(share_id, row["payload"]) for row in rows}
 
-    readings = {share_id: read(share, None) for share_id, share in by_id.items()}
     stored = fetch(
         "SELECT id, pg_column_size(payload) AS size FROM presentation.share "
-        "WHERE id = ANY(%s) AND payload IS NOT NULL ORDER BY id",
+        "WHERE id = ANY(%s) ORDER BY id",
         sorted(by_id),
     )
+    readings = {
+        (share_id := cast(str, row["id"])): read(share_id, None)
+        for row in stored
+        if row["size"] is None
+    }
     # The text of a payload is larger than what is stored, which is compressed. Measuring it
     # unpacks the payload, so one statement measures only a group that is small as stored.
-    for group in _batches(stored):
+    for group in _batches([row for row in stored if row["size"] is not None]):
         texts = fetch(
             "SELECT id, octet_length(payload::text) AS size FROM presentation.share "
-            "WHERE id = ANY(%s) AND payload IS NOT NULL ORDER BY id",
+            "WHERE id = ANY(%s) ORDER BY id",
             group,
         )
         for batch in _batches(texts):
@@ -230,8 +251,9 @@ def _written_on(
 def _without_title(
     shares: Mapping[str, Row], *, presentation: DatasetStore, datasets: DatasetStore
 ) -> set[str]:
-    """The keys of the `shares` whose own read leaves out the title or withholds the share whole.
-    Each store read opens one transaction, however many shares there are."""
+    """The keys of the `shares` whose own read leaves out the title or withholds the share whole,
+    and of those whose payload could not be read. Each store read opens one transaction, however
+    many shares there are, and the payloads one for each batch."""
     if not shares:
         return set()
 
@@ -257,10 +279,11 @@ def _without_title(
         with datasets.transaction(deadline=bounded_deadline(None)) as tx:
             return withdrawn_among(tx, references)
 
-    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
-        readings = _readings(tx, list(shares.values()))
+    readings = _readings(presentation, list(shares.values()))
     lost = shares_without_title(
         readings,
         StoreReads(slots=slots, drawn=drawn, served=served, withdrawn=withdrawn, removed=removed),
     )
-    return {page for page, share in shares.items() if share["id"] in lost}
+    return {
+        page for page, share in shares.items() if share["id"] in lost or share["id"] not in readings
+    }
