@@ -17,6 +17,7 @@ education". Separators before a label's first word and after its last match noth
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -39,11 +40,28 @@ class Token:
     end: int
 
 
+def _token_text(match: re.Match[str]) -> str:
+    return match.group().replace("\u2019", "'")
+
+
+# The longest text `tokenize` keeps, in characters. It covers variable phrases, labels and
+# synonyms, and with `_KEPT_TEXTS` it bounds the memo: a text of this length has at most this
+# many tokens, under 25 kB, and an ordinary label takes about 2 kB.
+_KEPT_CHARS = 128
+_KEPT_TEXTS = 4_096
+
+
 def tokenize(text: str) -> tuple[Token, ...]:
-    """Every word and separator token of `text`, in text order."""
+    """Every word and separator token of `text`, in text order. A text of at most
+    `_KEPT_CHARS` characters is split once and kept, since one search reads the same
+    phrases, labels and synonyms many times."""
+    return _kept_tokens(text) if len(text) <= _KEPT_CHARS else _split(text)
+
+
+def _split(text: str) -> tuple[Token, ...]:
     return tuple(
         Token(
-            text=match.group().replace("\u2019", "'"),
+            text=_token_text(match),
             kind="word" if match.lastgroup == "word" else "sep",
             start=match.start(),
             end=match.end(),
@@ -52,9 +70,18 @@ def tokenize(text: str) -> tuple[Token, ...]:
     )
 
 
+_kept_tokens = functools.lru_cache(maxsize=_KEPT_TEXTS)(_split)
+
+
 def word_tokens(text: str) -> tuple[Token, ...]:
     """The word tokens of `text`, in text order."""
     return tuple(token for token in tokenize(text) if token.kind == "word")
+
+
+def words_of(text: str) -> list[str]:
+    """The texts of `word_tokens`, for a caller that keeps the result and does not
+    read offsets. It skips building tokens and leaves the memo of `tokenize` alone."""
+    return [_token_text(match) for match in _TOKEN_RE.finditer(text) if match.lastgroup == "word"]
 
 
 def singular(span: Sequence[Token]) -> tuple[Token, ...] | None:

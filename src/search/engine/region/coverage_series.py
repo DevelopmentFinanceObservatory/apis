@@ -89,20 +89,19 @@ def series_held(
 ) -> bool | None:
     """Whether `coverage` has an observation group of one of `variables` at the places `bound` gives
     each flow axis, serving a year within `window` once the years a read of it excludes
-    are cut (`CoverageIndex.series_years`, under `window`'s opt-in). `None` when no flow
+    are cut (`CoverageIndex.has_series`, under `window`'s opt-in). `None` when no flow
     axis binds a place or the coverage index contains none of `variables`."""
     query = _held_query(coverage, variables, bound)
     if query is None:
         return None
     covered, by_role = query
-    served = coverage.series_years(
+    return coverage.has_series(
         variables=covered,
         bound=by_role,
         first_year=None if window is None else window.start_year,
         last_year=None if window is None else window.end_year,
         include=frozenset() if window is None else window.opt_in,
     )
-    return served is not None
 
 
 def series_span(
@@ -146,6 +145,15 @@ def _elected_members(
     return bound_value_filter_facts(members, bound_values_from_bindings(bindings))
 
 
+def _elected_variables(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> list[str]:
+    """The dcids of `_elected_members`. `bindings` that bind no value contradict no member,
+    so none is read."""
+    if bound_values_from_bindings(bindings):
+        return list(_elected_members(shape, bindings))
+    rows = part_member_rows(shape, get_index())
+    return list(dict.fromkeys(row.dcid for row in rows) if rows else shape.sv_arc_facts or ())
+
+
 def _family_at(
     state: ResolveState,
     shape: ShapeDraft,
@@ -154,7 +162,6 @@ def _family_at(
 ) -> tuple[list[str], dict[RoleAxis, list[str]]]:
     """The variables of role-bearing `shape`'s family `bindings` elect, and the places
     `sets` bind on each flow axis, as `holds_series` and `series_reach` read them."""
-    elected = _elected_members(shape, bindings)
     bound = {
         axis: [
             dcid
@@ -164,7 +171,7 @@ def _family_at(
         for axis, placed in sets.items()
         if axis in COVERAGE_ROLE_FOR_AXIS
     }
-    return list(elected), bound
+    return _elected_variables(shape, bindings), bound
 
 
 def holds_series(

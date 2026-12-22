@@ -2902,6 +2902,34 @@ class TestBreakdownDecision:
 
         assert breakdown_decision(shape, bindings, ()) == decision
 
+    def test_rules_sharing_admissions_admit_the_family_once_per_bindings(
+        self, bind_catalogue, monkeypatch
+    ):
+        """The rules that settle a part share one `StandardAdmissions`. Each distinct list
+        of bindings is admitted once, and the decision is the one read alone."""
+        shape = _activity_shape(bind_catalogue)
+        opened = [_activity_source("unbound", evidence="requested_all")]
+        bound = [_activity_source("value", "GrossValueAdded")]
+        alone = [breakdown_decision(shape, bindings, ()) for bindings in (opened, bound)]
+        admitted: list[list[SlotBindingDraft]] = []
+        admit = standard_members.admit_standard_members
+
+        def counted(shape, bindings, role_keys):
+            admitted.append(bindings)
+            return admit(shape, bindings, role_keys)
+
+        monkeypatch.setattr(standard_members, "admit_standard_members", counted)
+        admissions = standard_members.StandardAdmissions(shape, ())
+
+        standard_members.bind_partition_values(shape, opened, (), admissions=admissions)
+        shared = [
+            breakdown_decision(shape, bindings, (), admissions=admissions)
+            for bindings in (opened, bound)
+        ]
+
+        assert shared == alone
+        assert admitted == [opened, bound]
+
     def test_a_recall_sample_keeps_every_slot(self):
         """A recall sample with no catalogue family may lack the family's total, so its two
         signatures decide nothing."""

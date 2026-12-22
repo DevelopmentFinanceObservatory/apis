@@ -4,8 +4,11 @@ yield the same five-tuple, constraints, and declared roles.
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
+from dfo_apis.search.families.series import member_facts
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
@@ -89,3 +92,34 @@ def test_arcs_sourced_member_still_reports_unresolved_constraints():
     }
 
     assert ArcsMemberFacts(arcs=arcs).read_unresolved_constraints() == frozenset({"crsPurpose"})
+
+
+class _DatasetMembers:
+    """The one read `IndexMemberFacts.read_dataset` makes of a code index."""
+
+    def __init__(self, members: dict[str, tuple[str, ...]]) -> None:
+        self._members = members
+
+    def provenances_of(self, dataset: str) -> tuple[str, ...]:
+        return self._members.get(dataset, (dataset,))
+
+
+def test_each_index_elects_through_its_own_dataset_members(monkeypatch: pytest.MonkeyPatch):
+    """A row read under a new release's index takes that index's dataset members, also after
+    the same row was read under the one before, and each recorded dataset set reads its own."""
+    row = _real_crs_row()
+    both = dataclasses.replace(row, datasets=("elected", "other"))
+    alone = dataclasses.replace(row, datasets=("elected",))
+    indexes = [_DatasetMembers({"elected": ("old",)}), _DatasetMembers({"elected": ("new",)})]
+
+    read = []
+    for index in (*indexes, indexes[0]):
+        monkeypatch.setattr(member_facts, "get_index", lambda index=index: index)
+        for recorded in (both, alone):
+            elected = IndexMemberFacts(row=recorded, dataset="elected").read_dataset()
+            assert elected is not None
+            read.append((elected.provenances, elected.recorded_provenances))
+
+    old = [(("old",), ("old", "other")), (("old",), ("old",))]
+    new = [(("new",), ("new", "other")), (("new",), ("new",))]
+    assert read == [*old, *new, *old]
