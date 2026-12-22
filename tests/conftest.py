@@ -528,6 +528,23 @@ def _shared_resolvekit_pack(
     monkeypatch.undo()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _loaded_identity_rules() -> None:
+    """Load the identity rules before any test, as the v2 surface does at startup.
+
+    The load takes over a second and runs once a process, so without this the first test to
+    need the rules spends it, inside whatever time bound that test sets. A reduced install
+    without the service has no rules to load.
+    """
+    try:
+        from dfo_apis.stores.specs.runtime import runtime_rules
+    except ModuleNotFoundError as exc:
+        if exc.name != "dfo_apis":
+            raise
+        return
+    runtime_rules()
+
+
 def minimal_spec(spec_id: str = "s1") -> dict:
     """A contract-valid minimal Spec dict, shared across the test suite."""
     return {
