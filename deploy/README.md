@@ -329,7 +329,7 @@ Manual deployments trigger via `workflow_dispatch` in GitHub Actions and always 
 dispatched commit, whether or not it's already live, since dispatch exists to force a redeploy
 (to re-run the migration jobs, for instance, or to roll back). Roll back by dispatching the older
 commit rather than by moving traffic in the Cloud Run console: dispatch also points the
-scheduled origin catalogue, graph release and search catalogue jobs at that commit's image, so the scheduled runs keep its format roots current (see [deploy/origin-catalogue.md](origin-catalogue.md), [deploy/graph-release.md](graph-release.md) and [deploy/search-catalogue.md](search-catalogue.md)). An image older than `4be674b7d` cannot open a graph release; [deploy/graph-release.md](graph-release.md) gives the rollback floor and the environment older images read.
+scheduled origin catalogue, graph release and search catalogue jobs at that commit's image, so the scheduled runs keep its format roots current (see [deploy/origin-catalogue.md](origin-catalogue.md), [deploy/graph-release.md](graph-release.md) and [deploy/search-catalogue.md](search-catalogue.md)). An image older than `4be674b7d` cannot open a graph release; [deploy/graph-release.md](graph-release.md) gives the rollback floor, the environment older images read, and the liveness probe to remove before a rollback to an image without `GET /internal/refresh`.
 
 ### Frame1 conversion before the decode cap
 
