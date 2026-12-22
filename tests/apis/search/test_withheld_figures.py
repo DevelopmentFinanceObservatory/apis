@@ -41,6 +41,7 @@ from dfo_apis.search.models.spec.scope import (
     DerivedWhole,
     Option,
     OptionAvailability,
+    SideBinding,
     SlotBinding,
 )
 from dfo_apis.search.models.spec.spec import Spec
@@ -68,6 +69,7 @@ from search.engine.events import (
     EntityOptionsEvent,
     Event,
     FacetOptionsEvent,
+    LateDepartures,
     ObservationsEvent,
     PartSources,
     PlaceOptionsEvent,
@@ -91,6 +93,7 @@ from search.engine.withheld_figures import withhold, withholding
 from search.engine.withheld_options import Picks
 from tests.apis.search import test_composite_answer as composite
 from tests.apis.search import test_dac2a_destination_populations as dac2a
+from tests.apis.search import test_whole_total_bind_e2e as whole
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.support._harness import (
     EMPTY_SDMX,
@@ -780,6 +783,26 @@ def test_a_withheld_provider_option_states_no_year(option: Option) -> None:
     assert shown.option_id == option.option_id
 
 
+def test_an_option_that_moves_the_destination_states_no_year_in_its_label() -> None:
+    """The label of an option that reads developing countries in place of all recipients says
+    so after its years."""
+    recipients = (provider._ALL_RECIPIENTS, provider._DEVELOPING)
+    identity = provider._dac2a_identity("Gross", destination=provider._ALL_RECIPIENTS)
+
+    def inclusive(imputed: Iterable[int]) -> Option:
+        facts = provider._dac2a_facts([*imputed], destinations=recipients)
+        table = provider.provider_rule(identity, None, facts)
+        assert table is not None
+        (option,) = [o for o in table.options if o.option_id == "provider:inclusive"]
+        return option
+
+    dated = inclusive(range(2016, 2019))
+    assert {"2016", "2018"} <= _digits(dated.label)
+    shown = without_data(dated)
+    assert set(_numbers(shown.model_dump(mode="json"))) == set()
+    assert shown.label == inclusive(provider._ALL_YEARS).label
+
+
 def test_every_field_an_answer_or_its_stream_can_hold_has_a_ruling() -> None:
     """A field added to one of these models, or to a new one inside them, fails here until
     `withheld_fields.FIELDS` says what becomes of it."""
@@ -952,6 +975,192 @@ def test_a_switch_that_moves_a_default_of_another_axis_reads_the_moved_dataset()
             assert ("scope", "provider:inclusive") not in stated_picks(shown)
             moved += 1
     assert moved
+
+
+def _failing_at(monkeypatch: pytest.MonkeyPatch, call: int | None) -> list[int]:
+    """Make the calculation of an id fail at `call`, or each time, and list the calls."""
+    calls: list[int] = []
+
+    def failing(identity: BaseIdentity) -> str:
+        calls.append(len(calls))
+        if call is None or calls[-1] == call:
+            raise LookupError("the reader's own words")
+        return identity_spec_id(identity)
+
+    monkeypatch.setattr(withheld_options, "unrecorded_spec_id", failing)
+    return calls
+
+
+_UNRELATED = frozenset({"spec_" + "f" * 32})
+
+
+def test_an_option_loses_its_years_when_one_id_of_a_switch_cannot_be_worked_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The id that failed can be the withdrawn dataset's, whichever of a switch's ids it is."""
+    (part,) = _recorded("answer-definite-fetch").parts
+    assert isinstance(part, DefinitePart)
+    held = part.spec.resolved.model_copy(update={"slot_options": [], "entity_options": []})
+    spec = part.spec.model_copy(update={"resolved": held})
+    stated = stated_picks(spec)
+    calls = _failing_at(monkeypatch, -1)
+    assert stated_picks(Picks().shown(spec, _UNRELATED)) == stated
+    assert len(calls) > len(stated) > 0
+    for call in calls:
+        _failing_at(monkeypatch, call)
+        picks = Picks()
+        assert len(stated_picks(picks.shown(spec, _UNRELATED))) == len(stated) - 1, call
+        assert picks.faulted([spec.spec_id])
+
+
+@pytest.mark.parametrize("after", [False, True], ids=["in-the-answer", "after-the-answer"])
+def test_a_fault_in_the_options_is_logged_once_and_warned_of(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, after: bool
+) -> None:
+    """The answer keeps its own figures. The part warns, or the `done` event of a menu sent
+    after the answer."""
+    response = _recorded("answer-definite-fetch")
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart)
+    menus = part.spec.resolved.slot_options
+    options = len(stated_picks(part.spec))
+    if after:
+        options = sum(o.served_rows is not None for menu in menus for o in menu.options)
+        bare = {"slot_options": [], "entity_options": [], "scope_choices": None}
+        resolved = part.spec.resolved.model_copy(update=bare)
+        part = part.model_copy(update={"spec": part.spec.model_copy(update={"resolved": resolved})})
+        response = response.model_copy(update={"parts": [part]})
+    events: list[Event] = [
+        ResponseEvent(response=response),
+        *(
+            SlotOptionsEvent(
+                spec_id=part.spec.spec_id, key=m.key, options=m.options, truncated=False
+            )
+            for m in menus
+        ),
+        DoneEvent(
+            elapsed_ms=5,
+            timed_out=False,
+            degraded_leg=False,
+            trace_id="t",
+            telemetry=DoneTelemetry(),
+        ),
+    ]
+    _failing_at(monkeypatch, None)
+
+    async def through() -> list[Event]:
+        return [event async for event in withholding(_replay(events), _Reader(_UNRELATED))]
+
+    sent = asyncio.run(through())
+
+    (record,) = caplog.records
+    assert record.json_fields["event"] == "withholding_failed"  # ty: ignore[unresolved-attribute]
+    assert record.json_fields["options"] == options > 1  # ty: ignore[unresolved-attribute]
+    assert "the reader's own words" not in caplog.text
+    answer, *offered, done = sent
+    assert isinstance(answer, ResponseEvent) and isinstance(done, DoneEvent)
+    assert {
+        o.served_rows for e in offered if isinstance(e, SlotOptionsEvent) for o in e.options
+    } == {None}
+    (shown,) = answer.response.parts
+    assert isinstance(shown, DefinitePart)
+    assert shown.spec.resolved.headline == part.spec.resolved.headline
+    code = "withdrawal_check_failed"
+    warned = [[w for w in held if w.code == code] for held in (shown.warnings, done.warnings)]
+    assert [len(found) for found in warned] == ([0, 1] if after else [1, 0])
+    # It names no dataset, since no dataset's own figures are left out.
+    assert {w.spec_id for found in warned for w in found} == {None}
+    with edit_checks.unchecked():
+        projected = project(answer.response, context=CONTEXT)
+    assert schema_errors(projected) == []
+    (on_v2,) = projected["parts"]
+    assert [w.get("dataset") for w in on_v2.get("warnings", []) if w["code"] == code] == (
+        [] if after else [None]
+    )
+
+
+@pytest.mark.parametrize("time", [None, "latest", "2021"], ids=["every-year", "latest", "asked"])
+def test_a_departure_loses_the_year_of_a_total_whose_dataset_is_withdrawn(
+    monkeypatch: pytest.MonkeyPatch, time: str | None
+) -> None:
+    """A part that lists each donor says when the official donors' total ends. The total is
+    asked for by name, and the dataset served is withdrawn. The year goes from every text."""
+
+    def asked(time: str | None) -> Resolution:
+        part = {"entities": [whole.TO_ETHIOPIA], "variable": whole.VARIABLE}
+        response = whole._resolve(part | ({"time": time} if time else {}))
+        assert isinstance(response, Resolution)
+        return response
+
+    whole.coverage(monkeypatch, total_years=(2019, 2020))
+    fresh = asked("2021")
+    entry = from_entry(
+        to_entry(fresh, row_identities=True)[0],
+        query="",
+        extract_skipped=True,
+        start_ms=now_ms(),
+        llm_usage=None,
+    )
+    assert isinstance(entry, Resolution)
+    (part,) = fresh.parts
+    assert isinstance(part, DefinitePart)
+    if time == "2021":
+        binding = SideBinding(role="origin", refs=["DACOfficialDonors"])
+        total = identity_spec_id(apply_binding(part.spec.definition.identity, binding, ()))
+    else:
+        (named,) = asked(time).parts
+        assert isinstance(named, DefinitePart)
+        assert named.spec.definition.identity.entities["origin"] == ["DACOfficialDonors"]
+        total = named.spec.spec_id
+
+    for response in (fresh, entry):
+        assert "ends in 2020" in (response.rendered_sentence or "")
+        assert withhold(response, _UNRELATED).shown is response
+        late = LateDepartures(
+            part_index=0, spec_id=part.spec.spec_id, departures=response.parts[0].departures
+        )
+        done = DoneEvent(
+            elapsed_ms=5,
+            timed_out=False,
+            degraded_leg=False,
+            trace_id="t",
+            telemetry=DoneTelemetry(),
+            late_departures=[late],
+        )
+        events: list[Event] = [ResponseEvent(response=response), done]
+
+        async def through(events: list[Event] = events) -> list[Event]:
+            return [event async for event in withholding(_replay(events), _Reader({total}))]
+
+        answer, end = asyncio.run(through())
+        assert isinstance(answer, ResponseEvent) and isinstance(end, DoneEvent)
+        assert isinstance(answer.response, Resolution)
+        (shown,) = answer.response.parts
+        assert [d.code for d in shown.departures] == [d.code for d in part.departures]
+        assert end.late_departures[0].departures == shown.departures
+        (text,) = [d.text for d in shown.departures if d.code == "year_unavailable"]
+        assert _digits(text) == {"2021"}
+        assert text in (answer.response.rendered_sentence or "")
+        assert "2020" not in _digits(answer.response.rendered_sentence or "")
+        with edit_checks.unchecked():
+            projected = json.dumps(project(answer.response, context=CONTEXT))
+        assert text in projected and "undated" not in projected
+        # The part keeps its own figures.
+        assert isinstance(shown, DefinitePart)
+        assert shown.spec.resolved.coverage == part.spec.resolved.coverage
+
+
+def test_a_total_that_cannot_be_named_loses_its_year_while_anything_is_withdrawn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    whole.coverage(monkeypatch, total_years=(2019, 2020))
+    (part,) = whole._resolve(
+        {"entities": [whole.TO_ETHIOPIA], "time": "2021", "variable": whole.VARIABLE}
+    ).parts
+    departures = [d.model_copy(update={"total": None}) for d in part.departures]
+    assert Picks().departures(departures, [part.spec.spec_id], frozenset()) == departures
+    shown = Picks().departures(departures, [part.spec.spec_id], _UNRELATED)
+    assert "2020" not in _digits(" ".join(d.text for d in shown))
 
 
 def test_the_dataset_of_an_option_is_worked_out_once_for_the_answer_and_its_events(

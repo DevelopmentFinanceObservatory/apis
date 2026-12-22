@@ -40,7 +40,6 @@ from dfo_apis.search.models.terms import definition, entity, grammar, identity, 
 from dfo_apis.search.models.terms.vocab import DepartureCode
 from dfo_apis.search.reading import frame
 from dfo_apis.search.reading.words import extracted_date
-from dfo_apis.search.scope.axes.provider_options import label_without_years
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.wire import problem
 from search.engine import events
@@ -251,6 +250,11 @@ def kept_departures(departures: Sequence[departure.Departure]) -> list[departure
     return [item for item in departures if DEPARTURES.get(item.code, False)]
 
 
+def _label(option: scope.Option) -> str:
+    """The label without the years it states."""
+    return option.undated or option.label
+
+
 def _worldwide(resolved: spec.ResolvedSpec) -> resolved_facts.ResolvedScope | None:
     """A worldwide total says so. Every other scope lists the members holding data."""
     held = resolved.scope
@@ -388,7 +392,8 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     outcomes.UnitAlternative: _row("currency label"),
     outcomes.NoDataDenominator: _row("asked found"),
     outcomes.NoDataOption: _row("mentions label data_query entity_choice", none="entity_choice"),
-    departure.Departure: _row("code binding_ref asked shown text", unnamed="text"),
+    departure.Departure: _row("code binding_ref asked shown text undated total", unnamed="text"),
+    departure.SideTotal: _row("role refs year", pick="year"),
     assumption.Assumption: _row("kind binding_ref text refs asked"),
     # What the reader asked, and the requests that ask it again.
     request.ParsedInput: _row(
@@ -618,7 +623,10 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     scope.DroppedEntry: _row("entry code cause"),
     scope.ScopeChoice: _row("id axis rule provenance active options"),
     scope.Option: _row(
-        "option_id binding availability", rebuilt={"label": label_without_years}, pick="label"
+        "option_id binding availability",
+        emptied={"undated": None},
+        rebuilt={"label": _label},
+        pick="label",
     ),
     scope.SlotBinding: _row("kind slot state refs", emptied={"window": None}, pick="window"),
     scope.EntitiesBinding: _row("kind role add"),
@@ -870,9 +878,10 @@ def without_others[T](value: T, withdrawn: frozenset[str] | None, picks: Offers 
     return shown
 
 
-def log_failure(exc: Exception, shown: str) -> None:
-    """Log where `exc` was raised and its class, as the event an alert counts. Its message can
-    quote the answer, so only the field table's own is logged (`UnruledField`)."""
+def log_failure(exc: Exception, shown: str, *, options: int | None = None) -> None:
+    """Log where `exc` was raised and its class, as the event an alert counts, with how many
+    `options` it left without figures. Its message can quote the answer, so only the field
+    table's own is logged (`UnruledField`)."""
     at = traceback.extract_tb(exc.__traceback__)[-1]
     log_event(
         logger,
@@ -882,6 +891,7 @@ def log_failure(exc: Exception, shown: str) -> None:
         error=type(exc).__name__,
         at=f"{at.name}:{at.lineno}",
         unruled=str(exc) if isinstance(exc, UnruledField) else None,
+        options=options,
     )
 
 

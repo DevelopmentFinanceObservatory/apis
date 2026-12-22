@@ -433,7 +433,7 @@ def bilateral_option(identity: BaseIdentity, rule: DestinationRule, facts: Scope
     recipient. It is unavailable before any of these where the part's source mentions exclude
     the composite's table (`composite.excluded_availability`). Where the part names the total
     of both sides, the composite reads the total
-    of the bilateral side in its place, and its label says so (`_rebound_label`)."""
+    of the bilateral side in its place, and its label says so (`_rebound`)."""
     key = f"bilateral_option:{rule.source.composite}:" + identity.model_dump_json(exclude_none=True)
     return facts.remembered(key, lambda: read_bilateral_option(identity, rule, facts))
 
@@ -477,7 +477,7 @@ def read_bilateral_option(
         option = sibling_option("bilateral", binding, years.own, years.held, label=source.label)
     if rule.spanning is None:
         return option
-    return option.model_copy(update={"label": _rebound_label(option.label, source)})
+    return _rebound(option, source)
 
 
 @dataclass(frozen=True, slots=True)
@@ -518,12 +518,17 @@ def _composite_years(
     return _CompositeYears(own=provider_donor_years(identity, facts), held=held, counts=counts)
 
 
-def _rebound_label(label: str, source: BilateralSource) -> str:
-    """`label` read at `source`'s total of the bilateral side in place of its total of both
-    sides (`OPTION_LABELS.provider_rebound`)."""
-    return OPTION_LABELS.provider_rebound.format(
-        label=label, rebound=source.rebound_words, spanning=source.spanning_words
-    )
+def _rebound(option: Option, source: BilateralSource) -> Option:
+    """`option` whose label says it reads `source`'s total of the bilateral side in place of its
+    total of both sides (`OPTION_LABELS.provider_rebound`)."""
+
+    def label(text: str) -> str:
+        return OPTION_LABELS.provider_rebound.format(
+            label=text, rebound=source.rebound_words, spanning=source.spanning_words
+        )
+
+    undated = None if option.undated is None else label(option.undated)
+    return option.model_copy(update={"label": label(option.label), "undated": undated})
 
 
 def published_inclusive(
@@ -543,7 +548,7 @@ def published_inclusive(
     offered (`provider_not_offered`, why `destination_unclassified`) where its population is
     unavailable, as the bilateral option is, and on a part naming the total of both sides it
     reads the total of the bilateral side in its place, as its label says
-    (`_rebound_label`)."""
+    (`_rebound`)."""
     if source is None:
         if row.scope in _COUNTS_CONTRIBUTIONS:
             return scope_option(
@@ -567,7 +572,7 @@ def published_inclusive(
     option = inclusive_option(rule.read(bilateral), source, facts, held=held)
     if rule.spanning is None:
         return option
-    return option.model_copy(update={"label": _rebound_label(option.label, rule.source)})
+    return _rebound(option, rule.source)
 
 
 def sibling_option(
@@ -729,18 +734,8 @@ def scope_option(
             else ProviderBinding(scope=scope, window=window, provenance=source)
         ),
         availability=availability or OptionAvailability(status="available"),
+        undated=None if window is None else named,
     )
-
-
-def label_without_years(option: Option) -> str:
-    """The label of `option` without the years `scope_option` states in it, which its binding or
-    its availability holds."""
-    held = getattr(option.binding, "window", None)
-    for window in (*([held] if held else []), *(option.availability.years or ())):
-        stated = OPTION_LABELS.provider_years.format(label="", years=_years_label(window))
-        if option.label.endswith(stated):
-            return option.label.removesuffix(stated)
-    return option.label
 
 
 def not_offered_availability(why: NotOfferedWhy, **detail: str) -> OptionAvailability:

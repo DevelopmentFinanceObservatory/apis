@@ -35,6 +35,7 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.projection import MAX_CANDIDATES, MAX_CANDIDATES_ALONE
 from search.engine.withheld_figures import withhold, withhold_part
+from search.engine.withheld_options import Picks
 
 logger = logging.getLogger(__name__)
 
@@ -155,16 +156,17 @@ async def _read_one(
 def withheld(expanded: Expanded, withdrawn: frozenset[str] | None) -> Expanded:
     """`expanded` without the figures of the datasets `withdrawn`, or of every dataset when it
     is None (`search.engine.withheld_figures.withhold`), its readings included."""
-    return Expanded(
-        withhold(expanded.response, withdrawn).shown,
-        {
-            index: replace(
-                readings,
-                definite=tuple(
-                    cast("DefinitePart", withhold_part(part, withdrawn).shown)
-                    for part in readings.definite
-                ),
-            )
-            for index, readings in expanded.readings.items()
-        },
-    )
+    with Picks() as picks:
+        return Expanded(
+            withhold(expanded.response, withdrawn, picks).shown,
+            {
+                index: replace(
+                    readings,
+                    definite=tuple(
+                        cast("DefinitePart", withhold_part(part, withdrawn, picks).shown)
+                        for part in readings.definite
+                    ),
+                )
+                for index, readings in expanded.readings.items()
+            },
+        )

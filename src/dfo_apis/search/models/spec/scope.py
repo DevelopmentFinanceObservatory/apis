@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.base import StrictModel, UndatedText
 from dfo_apis.search.models.terms.dataset_ref import DatasetRef
 from dfo_apis.search.models.terms.definition import SpecDefinition
 from dfo_apis.search.models.terms.identity import WireIdentity
@@ -219,7 +219,7 @@ class OptionAvailability(StrictModel):
     )
 
 
-class Option(StrictModel):
+class Option(UndatedText):
     """One value a scope choice can take."""
 
     option_id: OptionId = Field(description="the option's id")

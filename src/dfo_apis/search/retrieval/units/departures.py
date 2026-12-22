@@ -1217,12 +1217,14 @@ def whole_total_ended_fact(
     total_years: tuple[int, int],
     over: RoleAxis,
     whole_of: tuple[PartyClass, ...],
+    total: tuple[str, ...],
 ) -> DepartureFact:
     """`year_unavailable` for an answer that lists the members of a side because the
     source's total of the side (`over`, covering the `whole_of` classes) has no point in
     the `requested` years, though it has `total_years`
     (`phase_election._settle_places`). The members have the requested years, so the
-    answer shows them. `data_years` are the total's."""
+    answer shows them. `data_years` are the total's, and `total` its parties, empty where the
+    total is read on other bindings than the members."""
     return DepartureFact(
         code="year_unavailable",
         binding_ref=WHEN_REF,
@@ -1231,6 +1233,7 @@ def whole_total_ended_fact(
         data_years=total_years,
         over=over,
         whole_of=whole_of,
+        total=total,
         limited_by="whole_total",
     )
 
