@@ -4890,7 +4890,7 @@
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].spec.resolved.stat_vars",
    "v2_home": "parts[].members",
-   "v2_path": "parts[].members.served"
+   "v2_path": "parts[].members.count"
   },
   {
    "blocked": "",

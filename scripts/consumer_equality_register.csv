@@ -330,7 +330,7 @@ ResolvedSpec.shape,A,parts[].names (kind measure); route 6 GET /v2/datasets/{id}
 ResolvedSpec.skills,A,parts[].guides,parts[].guides,sequence,,ai,parts[].spec.resolved.skills,
 ResolvedSpec.slot_options,R,"route 7 GET /v2/datasets/{id}/options axis=<slot property>: items (id, label)",,,,ai,parts[].spec.resolved.slot_options,
 ResolvedSpec.slots,A,"route 6 GET /v2/datasets/{id}: definition.shape.slots; a slot the sentence names: parts[].names (slot).node, compared on the SentenceToken.entity_refs row",,,step 4 route 6,ai website,parts[].spec.resolved.slots[].binding.value parts[].spec.resolved.slots[].binding.set_ref,
-ResolvedSpec.stat_vars,A,parts[].members,parts[].members.served,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.stat_vars,
+ResolvedSpec.stat_vars,A,parts[].members,parts[].members.count,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.stat_vars,
 ResolvedSpec.trace,A,container,,,,sdk-python website,parts[].spec.resolved.trace,
 ResolvedSpec.unit_conversion,R,route 7 GET /v2/datasets/{id}/options axis=currency and axis=base_year&currency=<code>,route 7,id,,ai sdk-python website,parts[].spec.resolved.unit_conversion,
 ResolvedSpec.unresolved_slots,A,parts[].departures,parts[].departures[].about,value,,ai,parts[].spec.resolved.unresolved_slots,
