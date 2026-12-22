@@ -16,8 +16,10 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.reading.words.role_sets import giving_role as giving_role_of
+from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.region import result
+from search.engine.region.grounding import membership_unverified_warning
 from search.engine.region.result import RegionResult, with_dropped_open_roles
 from tests.apis.search.support._assemble_fixtures import make_spec
 
@@ -31,6 +33,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
+_OTHER = "provenance/WorldBankInternationalDebtStatistics"
 _DAC_MEMBERS = ["country/FRA", "country/USA"]
 
 
@@ -151,11 +154,14 @@ _UNFINISHED = Warning(
 
 
 def test_a_refusal_for_givers_keeps_the_facts_of_a_read_that_did_not_finish():
-    """The withdrawn answer's own warnings leave with it."""
+    """The withdrawn answer's own warnings leave with it, and so do the words of a kept one
+    that speak of that answer."""
+    membership = membership_unverified_warning()
     region = dataclasses.replace(
         _country_region({}),
         warnings=(
             _UNFINISHED,
+            membership,
             Warning(code=QUERY_QUALIFIER_DROPPED, severity="degraded", message="other"),
         ),
         search_unfinished=True,
@@ -164,7 +170,10 @@ def test_a_refusal_for_givers_keeps_the_facts_of_a_read_that_did_not_finish():
     )
     refusal = with_dropped_open_roles(region, {"origin"}, giving_role="donor")
     assert refusal.unmarked_givers == "donors"
-    assert refusal.warnings == (_UNFINISHED.model_copy(update={"spec_id": None}),)
+    unread, unconfirmed = refusal.warnings
+    assert unread == _UNFINISHED.model_copy(update={"spec_id": None})
+    assert unconfirmed.code == membership.code
+    assert "this answer" not in unconfirmed.message
     assert (refusal.search_unfinished, refusal.source_unsearched, refusal.degraded) == (True,) * 3
     assert refusal.admitted_qualifier_phrases == {"current prices"}
 
@@ -200,6 +209,52 @@ def test_places_that_are_the_givers_answer_with_no_note(monkeypatch, subject_axi
         "no_data" if outcome == "no_data" else "definite",
         outcome == "noted",
     )
+
+
+@pytest.mark.parametrize(
+    ("series", "query", "status"),
+    [
+        # The registry declares the places of the first the providers, of the second the
+        # recipients.
+        ("DC_FIN_CLIMT", "climate finance provided by donor", "definite"),
+        ("DC_OSSD_MPF", "mobilised private finance by donor", "no_data"),
+        ("DC_FIN_CLIMT", "climate finance by creditor", "no_data"),
+    ],
+)
+def test_a_un_series_whose_places_provide_answers_for_donors(series, query, status):
+    region = _country_region({})
+    (spec,) = region.specs
+    identity = spec.definition.identity
+    shape = identity.shape.model_copy(update={"population_type": f"undata/sdg/SERIES-{series}"})
+    identity = identity.model_copy(update={"shape": shape})
+    spec = spec.model_copy(
+        update={"definition": spec.definition.model_copy(update={"identity": identity})}
+    )
+    region = dataclasses.replace(region, specs=(spec,))
+    answer = with_dropped_open_roles(region, {"origin"}, giving_role=giving_role_of(query))
+    assert (answer.status, answer.warnings) == (status, ())
+
+
+@pytest.mark.parametrize(
+    ("served", "query", "status", "noted"),
+    [
+        ([{DAC1}], "GNI of every donor", "definite", False),
+        ([{DAC1}], "GNI of every creditor", "no_data", False),
+        # One reading served from both tables, and one reading beside another.
+        ([{DAC1, _OTHER}], "GNI of every donor", "definite", True),
+        ([{DAC1}, {_OTHER}], "GNI of every donor", "definite", True),
+        ([{_OTHER}, {_OTHER}], "GNI of every donor", "no_data", False),
+    ],
+)
+def test_a_part_refuses_only_where_no_reading_is_about_the_givers(
+    monkeypatch, served, query, status, noted
+):
+    datasets = iter(served)
+    monkeypatch.setattr(result, "served_datasets", lambda _spec: frozenset(next(datasets)))
+    region = _country_region({})
+    region = dataclasses.replace(region, specs=region.specs * len(served))
+    answer = with_dropped_open_roles(region, {"origin"}, giving_role=giving_role_of(query))
+    assert (answer.status, bool(answer.warnings)) == (status, noted)
 
 
 @pytest.mark.parametrize(

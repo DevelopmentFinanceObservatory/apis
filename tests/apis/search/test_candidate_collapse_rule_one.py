@@ -18,7 +18,8 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import CandidateBasis
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.scope.tables import ScopeFacts
-from search.engine.region import candidate_collapse
+from dfo_data_tools.indexes.code_index.model.declarations import DAC1
+from search.engine.region import candidate_collapse, result
 from search.engine.region.candidate_admission import _AlternatesAdmission
 from search.engine.region.candidate_grounding import _GroundedCandidate, _GroundedCandidates
 from search.engine.region.candidates import _Candidate
@@ -190,3 +191,44 @@ def test_a_lone_breakdown_beside_one_left_out_warns(monkeypatch, left_out, codes
 
     assert [spec.spec_id for spec in specs] == [breakdown.spec_id]
     assert [warning.code for warning in state.warnings] == codes
+
+
+@pytest.mark.parametrize(
+    ("givers_alone", "place", "answers"),
+    [
+        ("donor", None, ["dac1"]),
+        (None, None, ["ids", "dac1"]),
+        ("creditor", None, ["ids", "dac1"]),
+        ("donor", "Kenya", ["ids", "dac1"]),
+    ],
+)
+@pytest.mark.usefixtures("subjects_declared")
+def test_the_reading_about_donors_answers_for_every_donor_alone(
+    monkeypatch, givers_alone, place, answers
+) -> None:
+    """ "GNI of every donor" matches DAC1's series, whose places are the donors, and another
+    source's, whose places are not. The first answers alone, as a definite answer. A part that
+    asks for no givers, for creditors, or for a named place keeps both."""
+    named = [] if place is None else None
+    rows = [
+        (make_spec(name, name, "country/KEN", identity_entities=named), name, _shape(name), None)
+        for name in ("ids", "dac1")
+    ]
+    monkeypatch.setattr(
+        result,
+        "served_datasets",
+        lambda spec: frozenset({DAC1 if spec.spec_id == rows[1][0].spec_id else "other"}),
+    )
+    state = _no_data_state()
+    state.elected_has_data = True
+    state.givers_alone = givers_alone
+
+    async def both(_state, specs, *_args):
+        return specs
+
+    monkeypatch.setattr(candidate_collapse, "_assemble_candidate_set", both)
+    monkeypatch.setattr(candidate_collapse, "start_answer_related_read", lambda *_: None)
+    monkeypatch.setattr(candidate_collapse, "restate_scope_warning", lambda *_: None)
+    specs, _ = settle(monkeypatch, state, grounded_candidates(*rows))
+    kept = [name for spec, name, *_ in rows if spec.spec_id in {s.spec_id for s in specs}]
+    assert kept == answers

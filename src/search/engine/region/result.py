@@ -7,10 +7,11 @@ import dataclasses
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from dfo_apis.search.binding.source_code import SourceCodeRefusal
 from dfo_apis.search.families.series.member_facts import MemberFacts
+from dfo_apis.search.families.series_declarations import declared_side
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.measure_election import (
     OptionServedFact,
@@ -48,6 +49,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     ELECTED_SHAPE_NO_DATA,
     INCOMPLETE_READ_CODES,
     QUERY_QUALIFIER_DROPPED,
+    UN_SYSTEM_UNAVAILABLE,
 )
 from dfo_apis.search.models.spec.options import (
     SlotOptions,
@@ -65,6 +67,7 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.models.terms.identity import IdentityShapeSchema
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     NoDataGate,
@@ -976,6 +979,7 @@ def with_dropped_open_roles(
     giving_role: GivingRole | None = None,
     every_place: bool = False,
     givers_as_one: bool = False,
+    givers_in_doubt: bool = False,
 ) -> RegionResult:
     """Return `region` warning `query_qualifier_dropped` for each of `open_axes`, the part's
     open roles and the sides opened by a whole population requested member by member
@@ -994,10 +998,12 @@ def with_dropped_open_roles(
     a part that names `every_place` (`InterpretedPart.every_place`): "GDP of all countries by
     donor", or for the total over its givers (`InterpretedPart.givers_as_one`): "health spending
     from all donors" answers with more than the donors' part. "Debt owed to all creditors" gets
-    no note, since a debt series is that total. Another part that names no place refuses
+    no note, since a debt series is that total. A part whose question asks for its givers in both
+    ways (`InterpretedPart.givers_in_doubt`) warns. Another part that names no place refuses
     (`_givers_refusal`), since "GDP by donor" would answer with every place, donor or not. Over an
-    index that declares no table's subjects (`_declares_subjects`) that part warns too. An
-    answer whose places are the givers (`_places_give`) does neither. A side opened by no such
+    index that declares no table's subjects (`_declares_subjects`), or where the places of some
+    of what `region` reads are the givers (`places_give`), that part warns too. An answer whose
+    places all are does neither. A side opened by no such
     word raises nothing there: the places of "which countries receive the most remittances"
     are the ones asked for. A candidate set departs or refuses only where every candidate
     declares no role. A result that answers nothing warns only for a bound axis. An axis every
@@ -1030,22 +1036,23 @@ def with_dropped_open_roles(
             warnings.append(warning)
             departure_facts[warning_key(warning)] = breakdown_not_applied(axis, asked=None)
     answers_as_one = givers_as_one and giving_role == "creditor"
-    if (
-        giving_role is not None
-        and not answers_as_one
-        and marks_no_side(region)
-        and not _places_give(region)
-    ):
+    giving: set[GivingPlaces] = (
+        {places_give(spec, giving_role) for spec in region.specs}
+        if giving_role is not None and not answers_as_one and marks_no_side(region)
+        else set()
+    )
+    if giving_role is not None and giving - {"all"}:
         places = {
             dcid
             for spec in region.specs
             for dcids in spec.definition.identity.entities.values()
             for dcid in dcids
         }
-        if not (places or every_place or givers_as_one) and _declares_subjects():
+        named = places or every_place or givers_as_one or givers_in_doubt
+        if not named and giving == {"none"} and _declares_subjects():
             return _givers_refusal(region, giving_role)
         # Every place is several, though the Spec lists none.
-        fact = givers_not_marked(giving_role, places=len(places) or 2)
+        fact = givers_not_marked(giving_role, places=len(places) or (2 if every_place else 0))
         warning = Warning(
             code=QUERY_QUALIFIER_DROPPED, severity="degraded", message=givers_not_marked_text(fact)
         )
@@ -1060,37 +1067,55 @@ def _declares_subjects() -> bool:
     return any(row.subject_axis is not None for row in get_index().datasets.values())
 
 
-def _places_give(region: RegionResult) -> bool:
-    """Whether the places of every Spec of `region`, whose series declare no role, are givers:
-    its datasets declare so (`DatasetDeclaration.subject_axis`: DAC1's GNI is the donors'), or
-    it reads a group a dataset publishes as a provider ("DAC countries")."""
+type GivingPlaces = Literal["all", "some", "none"]
+
+
+def places_give(spec: Spec, role: GivingRole) -> GivingPlaces:
+    """How much of `spec`, whose series declare no flow role, is about places that are `role`s.
+    Only donors are declared so: by each dataset it is served from
+    (`DatasetDeclaration.subject_axis`: DAC1's GNI is the donors'), by its UN series
+    (`declared_side`: climate finance provided), or by a group it reads that a dataset
+    publishes as a provider ("DAC countries")."""
+    if role != "donor":
+        return "none"
     index = get_index()
+    shape = spec.definition.identity.shape
+    if isinstance(shape, IdentityShapeSchema) and declared_side(shape.population_type) == "origin":
+        return "all"
+    groups = (spec.resolved.entity_groups or {}).values()
+    totals = [index.totals_by_group.get(group.ref or group.group_id or "") for group in groups]
+    if totals and all(
+        total is not None and total.publishes("origin", ANY_DATASET) for total in totals
+    ):
+        return "all"
+    served = [index.datasets.get(dataset) for dataset in served_datasets(spec)]
+    giving = [row is not None and row.subject_axis == "origin" for row in served]
+    return "none" if not any(giving) else "all" if all(giving) else "some"
 
-    def give(spec: Spec) -> bool:
-        served = [index.datasets.get(dataset) for dataset in served_datasets(spec)]
-        if served and all(row is not None and row.subject_axis == "origin" for row in served):
-            return True
-        groups = (spec.resolved.entity_groups or {}).values()
-        totals = [index.totals_by_group.get(group.ref or group.group_id or "") for group in groups]
-        return bool(totals) and all(
-            total is not None and total.publishes("origin", ANY_DATASET) for total in totals
-        )
 
-    return all(map(give, region.specs))
+_UNFINISHED_SEARCH_MESSAGE = (
+    "a read behind this search did not finish, so trying again may find data for the question."
+)
 
 
 def _givers_refusal(region: RegionResult, giving_role: GivingRole) -> RegionResult:
     """The refusal of a part that asks for `giving_role` alone, in place of `region`, whose
     series does not mark which places are. It keeps what `region` says of a read that did not
     finish, so no cache stores it and no door says that nothing else serves the part. The caller
-    cancels `region`'s trailing tasks (`deadline.cancel_trailing_tasks`)."""
+    cancels `region`'s trailing tasks (`deadline.cancel_trailing_tasks`). Each kept warning says
+    so of the search, since the answer its own words describe is gone; a failed UN read names
+    what it did not read."""
     return RegionResult(
         variable_text=region.variable_text,
         status="no_data",
         specs=(),
         no_data_reason="entity_role_not_admitted",
         warnings=tuple(
-            warning.model_copy(update={"spec_id": None})
+            warning.model_copy(
+                update={"spec_id": None}
+                if warning.code == UN_SYSTEM_UNAVAILABLE
+                else {"spec_id": None, "message": _UNFINISHED_SEARCH_MESSAGE}
+            )
             for warning in region.warnings
             if warning.code in INCOMPLETE_READ_CODES
         ),

@@ -28,6 +28,8 @@ type GivingRole = Literal["donor", "creditor"]
 """A role word whose places give or lend, which a series can hold with no mark of them. Every
 place of a series of inflows or debt receives, so a word for that side asks for no mark."""
 
+type GiverWording = Literal["each", "whole"]
+
 GIVING_ROLES: tuple[GivingRole, ...] = ("donor", "creditor")
 
 # Each role's words, singular and plural.
@@ -58,9 +60,9 @@ _PER = frozenset({"per", "pro", "por", "par"})
 _OF = frozenset({"of", "for", "in", "de", "des", "dos", "pour", "para", "en", "dans", "em", "von"})
 _THE = frozenset({"the", "los", "les", "os"})
 _SIDE = frozenset({"to", "from", "by"})
-_ALL = frozenset({"all", "any", "todos", "todas", "tous", "toutes", "alle"})
 _AND = frozenset({"and", "or", "&", "/", ",", "y", "e", "et", "und"})
 _LEADING_PLACE_NOUNS = frozenset({"país", "países", "pays"})
+_WORLDWIDE = "worldwide"
 _APOSTROPHES = frozenset({"'", "\u2019"})
 # The words that can stand before a possessive. Another narrows the set ("bilateral donors'
 # GDP") or leaves it out ("excluding donors' GDP").
@@ -79,7 +81,7 @@ _FOLLOWERS = (
 @dataclass(frozen=True, slots=True)
 class _Phrase:
     """A role word and the noun for places beside it. `placed` is whether it has one, `whole`
-    whether no word after it makes a compound of it."""
+    whether no word after it makes a compound of it, and `end` the token after it."""
 
     role: GivingRole
     singular: bool
@@ -87,6 +89,7 @@ class _Phrase:
     placed: bool
     possessive: bool
     whole: bool
+    end: int
 
 
 def giving_role(query: str) -> GivingRole | None:
@@ -103,36 +106,28 @@ def asks_for_all(phrase: str) -> bool:
     return any(_is_all(words, i, found) for i, found in _phrases(words))
 
 
-def names_givers_as_one(query: str) -> bool:
-    """Whether every closed form in `query` is `all <role>s` after the word for their side
-    ("from all donors", "owed to all creditors"), which the total over them answers. "GDP of
-    all donors" asks for a figure of each."""
+def giver_wordings(query: str) -> frozenset[GiverWording]:
+    """The ways the closed forms in `query` ask for givers: "whole" for `all <role>s` after the
+    word for their side ("from all donors", "owed to all creditors"), which the total over them
+    answers, "each" for any other. "GDP of all donors" asks for a figure of each."""
     words = _words(query)
-    asked = [(i, phrase) for i, phrase in _phrases(words) if _asks(words, i, phrase)]
-    return bool(asked) and all(
-        _is_all(words, i, phrase) and not phrase.possessive and i > 1 and words[i - 2] in _SIDE
-        for i, phrase in asked
+    return frozenset(
+        "whole" if _on_a_side(words, i, phrase) else "each"
+        for i, phrase in _phrases(words)
+        if _asks(words, i, phrase)
     )
 
 
 def names_every_place(query: str) -> bool:
-    """Whether `query` names every place beside the role word: "of all countries", "in every
-    country", "by country". "Every donor country" names the donors alone."""
+    """Whether `query` names places as a class beside the role word: "of all countries", "by
+    country", "which countries", "worldwide". A noun in the givers' own phrase ("every donor
+    country", "donors' countries") names the givers alone."""
     words = _words(query)
+    givers = {at for i, phrase in _phrases(words) for at in range(i, phrase.end)}
     return any(
-        word in PLACE_NOUNS | _LEADING_PLACE_NOUNS
-        and _phrase(words, i) is None
-        and _quantifier(words, i) in _EACH | _ALL | _BY | _PER
+        word == _WORLDWIDE or (word in PLACE_NOUNS | _LEADING_PLACE_NOUNS and i not in givers)
         for i, word in enumerate(words)
     )
-
-
-def _quantifier(words: list[str], i: int) -> str | None:
-    """The word before token `i` of `words`, less an article: "all" in "all the countries"."""
-    at = i - 1
-    if at > 0 and words[at] in _THE:
-        at -= 1
-    return words[at] if at >= 0 else None
 
 
 def _words(text: str) -> list[str]:
@@ -143,9 +138,23 @@ def _phrases(words: list[str]) -> Iterator[tuple[int, _Phrase]]:
     return ((i, found) for i in range(len(words)) if (found := _phrase(words, i)) is not None)
 
 
+def _all_before(words: list[str], i: int) -> int | None:
+    """The token of the "all" before token `i`, or before its article ("all the donors")."""
+    at = i - 2 if i > 1 and words[i - 1] in _THE else i - 1
+    return at if at >= 0 and words[at] == "all" else None
+
+
 def _is_all(words: list[str], i: int, phrase: _Phrase) -> bool:
-    before = words[i - 1] if i else None
-    return before == "all" and phrase.plural and (phrase.possessive or phrase.whole)
+    asked = _all_before(words, i) is not None
+    return asked and phrase.plural and (phrase.possessive or phrase.whole)
+
+
+def _on_a_side(words: list[str], i: int, phrase: _Phrase) -> bool:
+    """Whether `phrase` is `all <role>s` after the word for their side."""
+    at = _all_before(words, i)
+    if at is None or at == 0 or words[at - 1] not in _SIDE:
+        return False
+    return _is_all(words, i, phrase) and not phrase.possessive
 
 
 def _asks(words: list[str], i: int, phrase: _Phrase) -> bool:
@@ -153,7 +162,7 @@ def _asks(words: list[str], i: int, phrase: _Phrase) -> bool:
     before = words[i - 1] if i else None
     if before in _EACH:
         return phrase.singular and (phrase.possessive or phrase.whole)
-    if before == "all":
+    if _all_before(words, i) is not None:
         return _is_all(words, i, phrase)
     if phrase.possessive:
         return phrase.plural and (before is None or before in _LEADERS or not before.isalnum())
@@ -187,6 +196,7 @@ def _phrase(words: list[str], i: int) -> _Phrase | None:
         singular, placed, possessive = not plural, True, place != words[end]
         end += 1
     after = words[end] if end < len(words) else None
+    owned = after in _APOSTROPHES and end + 1 < len(words) and words[end + 1] in PLACE_NOUNS
     return _Phrase(
         role=role,
         singular=singular,
@@ -194,4 +204,5 @@ def _phrase(words: list[str], i: int) -> _Phrase | None:
         placed=placed,
         possessive=possessive or (plural and after in _APOSTROPHES),
         whole=after is None or after in _FOLLOWERS or not (after[0].isalpha() or after == "-"),
+        end=end + 2 if owned else end,
     )

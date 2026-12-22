@@ -126,7 +126,12 @@ def _read(reader: str, query: str, target: dict) -> InterpretedRequest | None:
             pointer_prefixes=[f"/input/parts/{i}" for i, _ in deduped],
             query=query,
             exclusions=exclusions,
-            reader=ReaderContext(query=query, reader=reader, unclaimed=tuple(reading.unclaimed)),
+            reader=ReaderContext(
+                query=query,
+                reader=reader,
+                unclaimed=tuple(reading.unclaimed),
+                every_place=reading.every_place,
+            ),
             scope_intakes=intakes,
             table_words=alone.table_words if alone is not None else None,
         )
@@ -242,7 +247,9 @@ def _role_note(
         region,
         part.open_axes,
         giving_role=part.giving_role,
+        every_place=part.every_place,
         givers_as_one=part.givers_as_one,
+        givers_in_doubt=part.givers_in_doubt,
     )
     note = [
         departure_text(fact, family=None, shows_data=True)

@@ -129,7 +129,7 @@ from search.engine.region.requirements import (
     settle_candidate_set,
     settle_flagged,
 )
-from search.engine.region.result import RegionResult
+from search.engine.region.result import RegionResult, places_give
 from search.engine.region.state import (
     AnswerMark,
     MintedComposite,
@@ -1065,6 +1065,22 @@ def _decision_warnings(
     return found
 
 
+def _about_givers(
+    state: ResolveState, specs: list[Spec], grounded: _GroundedCandidates
+) -> list[Spec]:
+    """`specs` whose places are the donors the part asks for alone (`ResolveState.givers_alone`),
+    where some are and none declares a flow role: DAC1's GNI for "GNI by donor", beside a
+    reading of every country's. All of them where none is, or where the part names a place."""
+    role = state.givers_alone
+    if role is None or any(
+        spec.definition.identity.entities
+        or grounded[spec.spec_id].answered_roles != ("observationAbout",)
+        for spec in specs
+    ):
+        return specs
+    return [spec for spec in specs if places_give(spec, role) == "all"] or specs
+
+
 async def assemble_candidates(
     state: ResolveState,
     admission: _AlternatesAdmission,
@@ -1192,6 +1208,7 @@ async def assemble_candidates(
         ]
         if not unique_specs:
             return await refuse_unserved_quantity(state)
+    unique_specs = _about_givers(state, unique_specs, grounded)
     unique_specs, _served_twin = _apply_twin_diversion(state, unique_specs, grounded)
     _settled = _handle_sparse_survivors(state, unique_specs, grounded, _served_twin)
     if isinstance(_settled, RegionResult):

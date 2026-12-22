@@ -80,12 +80,14 @@ async def read_parser_parts(
     return [_read_part(part, query=query, resolutions=resolutions) for part in parts]
 
 
-def _with_open_sides(part: ParsedPart, *, givers_named: bool) -> ParsedPart:
+def _with_open_sides(part: ParsedPart, *, givers_named: bool) -> tuple[ParsedPart, bool]:
     """`part` without the entities that name a set in place of a place: every place
     (`_asks_every_place`) or an axis the part opens (`_asks_open_axis`). `givers_named` is
     whether the part's answer can say which givers were asked for. Each one on a flow side that
     asks for its members opens that side as `open_roles` does; the rest leave the scope to the
-    sides the part already opens, or to every place.
+    sides the part already opens, or to every place. With it, whether one of them named every
+    place in the query's words ("World", "all countries"), which the part then no longer says. The
+    contract's own word "place" is no word of the query.
 
     Beside a named place a set leaves only where it has a side, its own or the one its word
     names, that no named place is on, and every named place has a side. Otherwise dropping it would
@@ -111,7 +113,7 @@ def _with_open_sides(part: ParsedPart, *, givers_named: bool) -> ParsedPart:
         or (None not in named and (axis := _set_axis(entity)) is not None and axis not in named)
     ]
     if not dropped:
-        return part
+        return part, False
     open_roles = list(part.open_roles or ())
     for entity in dropped:
         axis = role_axis_for_text(entity.role_text)
@@ -119,7 +121,11 @@ def _with_open_sides(part: ParsedPart, *, givers_named: bool) -> ParsedPart:
             open_roles.append(axis)
     dropped_ids = {id(entity) for entity in dropped}
     kept = [entity for entity in entities if id(entity) not in dropped_ids]
-    return part.model_copy(update={"entities": kept or None, "open_roles": open_roles or None})
+    named_every_place = any(
+        entity.text not in MEMBER_AXES and _asks_every_place(entity, part) for entity in dropped
+    )
+    opened = part.model_copy(update={"entities": kept or None, "open_roles": open_roles or None})
+    return opened, named_every_place
 
 
 def _set_axis(entity: ParsedEntity) -> RoleAxis | None:
@@ -255,10 +261,12 @@ class ParserQueryReading:
     open sides (`_with_open_sides`). A part whose giving side the parser opened states it by
     the query's word for it (`_with_role_word`). `unclaimed` are the stretches of
     the query with a word no part's field claims, less the comparison connectives that
-    marked a part (`source_spans.unclaimed_stretches`)."""
+    marked a part (`source_spans.unclaimed_stretches`). `every_place` are the positions in
+    `parts` of those that named every place as an entity, which reading the open sides left out."""
 
     parts: list[ParsedPart]
     unclaimed: tuple[str, ...]
+    every_place: frozenset[int]
 
 
 def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQueryReading:
@@ -274,10 +282,12 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     unclaimed = unclaimed_stretches(
         query, claimed=_claimed(parts), read_connectives=reading.read_connectives
     )
-    read = [_with_open_sides(part, givers_named=alone or role is not None) for part in read]
+    opened = [_with_open_sides(part, givers_named=alone or role is not None) for part in read]
+    read = [part for part, _ in opened]
+    every_place = frozenset(i for i, (_, named) in enumerate(opened) if named)
     if role is not None:
         read = [_with_role_word(part, role=role) for part in read]
-    return ParserQueryReading(parts=read, unclaimed=unclaimed)
+    return ParserQueryReading(parts=read, unclaimed=unclaimed, every_place=every_place)
 
 
 def _shared_giving_role(query: str) -> GivingRole | None:

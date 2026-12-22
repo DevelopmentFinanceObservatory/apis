@@ -66,13 +66,15 @@ class ReaderContext:
     """The reader a request's parts were read by, on the parser contract: the parser
     service or its Gemini fallback. `query` is the text it read, `reader` the reader's
     name (`EntryParams.read_by`), and `unclaimed` the stretches of `query` no field of the
-    reading claims (`parser_parts.ParserQueryReading.unclaimed`). A client's post, a
-    dataset resubmit and a replay have none, and every rule that reads a reader's parts
-    apart from a client's tests for it."""
+    reading claims (`parser_parts.ParserQueryReading.unclaimed`). `every_place` are the positions
+    of the parts that named every place as an entity they no longer hold
+    (`ParserQueryReading.every_place`). A client's post, a dataset resubmit and a replay have no
+    reader, and every rule that reads a reader's parts apart from a client's tests for it."""
 
     query: str
     reader: str
     unclaimed: tuple[str, ...] = ()
+    every_place: frozenset[int] = frozenset()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -100,11 +102,13 @@ class InterpretedPart:
     `giving_role` the word that names givers or lenders, among its open roles or phrases or, on
     the one part of a reader's query, in the query (`role_sets.giving_role`). `giver_phrases`
     are the posted phrases that ask for them and open no axis, which the part reports where
-    its answer's data has sides. `every_place` is whether the query it was read from names every
-    place ("of all countries", `role_sets.names_every_place`), which leaves no entity, and
-    `givers_as_one` whether the part asks for the total over its givers ("owed to all
-    creditors", `role_sets.names_givers_as_one`). `pins` are its confirmed pinned entities by
-    identity (`parsed.confirm_part_pins`).
+    its answer's data has sides. `every_place` is whether the query a part with a
+    `giving_role` was read from names every place beside them, by its words ("of all countries",
+    `role_sets.names_every_place`) or as an entity its reading left out
+    (`ReaderContext.every_place`). `givers_as_one` is whether the part asks for the total over
+    its givers ("owed to all creditors", `role_sets.giver_wordings`), and `givers_in_doubt`
+    whether its words, or those of a query of several parts, ask for that total and for each.
+    `pins` are its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
     and `date_request` the window they ask for. `unit_text` is its unit text, or its
@@ -163,6 +167,14 @@ class InterpretedPart:
     giver_phrases: tuple[str, ...] = ()
     every_place: bool = False
     givers_as_one: bool = False
+    givers_in_doubt: bool = False
+
+    @property
+    def givers_alone(self) -> GivingRole | None:
+        """The `giving_role` of a part that asks for each of its givers and names no class of
+        places beside them."""
+        named = self.every_place or self.givers_as_one or self.givers_in_doubt
+        return None if named else self.giving_role
 
     def __post_init__(self) -> None:
         """Refuse a part that breaks the reading's invariants: a flow axis both open and
@@ -217,15 +229,21 @@ _AS_ONE: dict[GivingRole, str] = {"donor": "from all donors", "creditor": "to al
 def _restated_givers(
     restatement: ParsedPart, region: RegionResult, part: InterpretedPart
 ) -> dict[str, list[str] | None]:
-    """The open roles and qualifiers `restatement` posts back. A part answered for every place
-    it names (`InterpretedPart.every_place`) posts no word for its givers, only the side they
-    open: a post cannot name every place, so the word would refuse it."""
-    if not (part.every_place and marks_no_side(region)):
+    """The open roles and qualifiers `restatement` posts back. A post can neither name every
+    place (`InterpretedPart.every_place`) nor say that the question's givers are in doubt
+    (`InterpretedPart.givers_in_doubt`), so the word for each giver would refuse it. Such a part,
+    answered with no place named, posts "from all donors", which answers with the same note. The
+    phrase for creditors as one raises no note, so for them it posts the side alone."""
+    unsaid = part.every_place or part.givers_in_doubt
+    places_named = any(spec.definition.identity.entities for spec in region.specs)
+    if not (unsaid and marks_no_side(region)) or places_named:
         return {"qualifiers": _restated_qualifiers(restatement, region, part)}
     roles = restatement.open_roles and [
         "origin" if role.casefold() in GIVING_ROLES else role for role in restatement.open_roles
     ]
     phrases = [phrase for phrase in restatement.qualifiers if giving_role_of(phrase) is None]
+    if part.giving_role == "donor" and len(phrases) < PARSED_MAX_PART_QUALIFIERS:
+        phrases.append(_AS_ONE["donor"])
     return {"open_roles": roles, "qualifiers": phrases}
 
 

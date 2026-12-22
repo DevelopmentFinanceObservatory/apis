@@ -231,7 +231,7 @@ class DepartureFact:
     verb: OperationVerb | None = None
     party_reason: PartyReason | None = None
     over: RoleAxis | None = None
-    places: Literal["one", "many"] | None = None
+    places: Literal["none", "one", "many"] | None = None
     entities: tuple[str, ...] = ()
     sets: tuple[UnservedMembers, ...] = ()
     members: tuple[str, ...] = ()

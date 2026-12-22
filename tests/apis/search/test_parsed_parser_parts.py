@@ -9,6 +9,7 @@ Each request is the parser service's recorded reply for the corpus case it names
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import time
 from pathlib import Path
@@ -18,6 +19,7 @@ import pytest
 from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.reading.words.role_text import parsed_role_query, role_contradicted
+from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.v2.answer.request_map import ask_body, to_resolve_request
@@ -355,45 +357,198 @@ def test_a_series_that_marks_no_givers_refuses_a_part_that_asks_for_them_alone(
     ]
 
 
+_NOT_MARKED = "This data doesn't mark which places are"
+_NAMED = "The figures cover the places in the question."
+_UNNAMED = 'For donors alone, name a group such as "DAC countries".'
+
+
 @pytest.mark.usefixtures("subjects_declared")
 @pytest.mark.parametrize(
-    ("query", "part", "status", "noted"),
+    ("query", "part", "status", "note", "again"),
     [
-        ("GDP of all countries by donor", {"open_roles": ["donor"]}, "definite", True),
-        ("GDP of all countries, of every donor", {}, "definite", True),
-        ("GDP of every donor country", {}, "no_data", False),
+        ("GDP of all countries by donor", {"open_roles": ["donor"]}, "definite", _NAMED, _UNNAMED),
+        ("GDP of all countries, of every donor", {}, "definite", _NAMED, _UNNAMED),
+        ("GDP worldwide by donor", {}, "definite", _NAMED, _UNNAMED),
+        ("GDP of every recipient country by donor", {}, "definite", _NAMED, _UNNAMED),
+        ("GDP of every donor country", {}, "no_data", None, None),
+        ("GDP of all donors", {}, "no_data", None, None),
+        ("GDP of all the donors", {}, "no_data", None, None),
         # The total over them, which data with no side holds.
-        ("government debt owed to all creditors", {}, "definite", False),
-        ("debt owed to all creditors", {"open_roles": ["creditor"]}, "definite", False),
+        ("government debt owed to all creditors", {}, "definite", None, None),
+        ("debt owed to all creditors", {"open_roles": ["creditor"]}, "definite", None, None),
         # More than the donors' part of it.
-        ("health spending from all donors", {}, "definite", True),
-        ("health spending from all donors", {"open_roles": ["donor"]}, "definite", True),
-        ("GDP of all donors", {}, "no_data", False),
-        ("World GDP by donor", {"entities": [{"text": "World"}]}, "definite", True),
+        ("health spending from all donors", {}, "definite", _UNNAMED, _UNNAMED),
+        ("health spending from all the donors", {}, "definite", _UNNAMED, _UNNAMED),
+        (
+            "health spending from all donors",
+            {"open_roles": ["donor"]},
+            "definite",
+            _UNNAMED,
+            _UNNAMED,
+        ),
+        ("health spending from all donors, by donor", {}, "definite", _UNNAMED, _UNNAMED),
+        # No phrase for creditors asks for every place, so their note is lost on the repost.
+        ("government debt of countries by creditor", {}, "definite", _NAMED, None),
+        ("government debt across countries by creditor", {}, "definite", _NAMED, None),
+        ("which countries have the highest debt by creditor", {}, "definite", _NAMED, None),
+        # A named place needs no such step.
+        (
+            "government debt of Kenya and Ghana by country and creditor",
+            {"entities": [{"text": "Kenya"}, {"text": "Ghana"}]},
+            "definite",
+            _NAMED,
+            _NAMED,
+        ),
     ],
 )
 def test_a_question_that_names_every_place_or_every_giver_as_one_answers(
-    query, part, status, noted
+    query, part, status, note, again
 ) -> None:
     """The parser drops "all countries" from the entities. The restatement cannot name them, so
-    it posts no word for the givers and answers the same places. The World is a place the
-    question names."""
+    it asks for the donors as one, and answers the same places with a note."""
     (posted,) = _request(query, {"variable_text": "GDP", **part}).parts
     read = interpret_parts(
         [posted], pointer_prefixes=["/input/parts/0"], query=query, reader=reader_of(query)
     )
-    places = {"observationAbout": ["Earth"]} if posted.entities else None
-    answer = _answered(read, read.parts[0], role="observationAbout", entities=places)
-    assert (answer.status, bool(answer.departure_facts)) == (status, noted)
+    answer = _answered(read, read.parts[0], role="observationAbout")
+    assert (answer.status, _note_of(answer)) == (status, note)
 
     assert answer.restatement is not None
     repost = interpret_parts([answer.restatement], pointer_prefixes=["/input/parts/0"])
     assert repost.parts[0].open_axes == read.parts[0].open_axes
-    again = _answered(repost, repost.parts[0], role="observationAbout", entities=places)
-    assert again.status == status
-    # The word for the givers of every place is left out, so its note is too.
-    if not read.parts[0].every_place:
-        assert bool(again.departure_facts) == noted
+    reposted = _answered(repost, repost.parts[0], role="observationAbout")
+    assert (reposted.status, _note_of(reposted)) == (status, again)
+
+
+def _note_of(region: RegionResult) -> str | None:
+    """What the note on the givers of `region` says of its places."""
+    notes = [
+        text
+        for fact in region.departure_facts.values()
+        if _NOT_MARKED in (text := departure_text(fact, family=None, shows_data=True))
+    ]
+    return notes[0].split(". ", 2)[2] if notes else None
+
+
+@pytest.mark.usefixtures("subjects_declared")
+@pytest.mark.parametrize(
+    ("query", "sides", "outcomes"),
+    [
+        (
+            "government debt owed to all creditors and GDP by creditor",
+            ["origin", "origin"],
+            ["creditors noted", "creditors noted"],
+        ),
+        (
+            "health spending from all donors and GDP of every donor",
+            ["origin", "origin"],
+            ["donors noted", "donors noted"],
+        ),
+        ("population by country and GDP of every donor", [None, "origin"], ["plain", "refused"]),
+        (
+            "GDP and population of all countries by donor",
+            ["origin", "origin"],
+            ["donors noted", "donors noted"],
+        ),
+        (
+            "GDP and health spending from all donors",
+            ["origin", "origin"],
+            ["donors noted", "donors noted"],
+        ),
+        (
+            "government debt and GDP owed to all creditors",
+            ["origin", "origin"],
+            ["plain", "plain"],
+        ),
+        ("GDP and population by donor", ["origin", "origin"], ["refused", "refused"]),
+    ],
+)
+def test_each_part_of_several_is_judged_on_what_it_asks(query, sides, outcomes) -> None:
+    """A part has the query's words for its givers only through the side it opens. Where they
+    ask for the givers in two ways, which part asks in which is in doubt, and both answer with
+    the note, also when the donors' parts are posted back."""
+    target = {
+        "kind": "resolution",
+        "parts": [
+            {"measure": f"measure {i}", "members": [side] if side else []}
+            for i, side in enumerate(sides)
+        ],
+    }
+    request = to_parsed(Target.model_validate(target), query=query)
+    parts = _read(request, _Resolver({}))
+    read = interpret_parts(
+        parts,
+        pointer_prefixes=[f"/input/parts/{i}" for i in range(len(parts))],
+        query=query,
+        reader=reader_of(query),
+    )
+    ended = [_answered(read, part, role="observationAbout") for part in read.parts]
+    assert list(map(_outcome, ended)) == outcomes
+
+    restated = [region.restatement for region in ended if region.restatement is not None]
+    repost = interpret_parts(
+        restated, pointer_prefixes=[f"/input/parts/{i}" for i in range(len(restated))]
+    )
+    again = [_answered(repost, part, role="observationAbout") for part in repost.parts]
+    assert list(map(_outcome, again)) == [
+        "plain" if outcome == "creditors noted" else outcome for outcome in outcomes
+    ]
+
+
+def _outcome(region: RegionResult) -> str:
+    if region.unmarked_givers is not None:
+        return "refused"
+    asked = [fact.asked for fact in region.departure_facts.values()]
+    return f"{asked[0]} noted" if asked else "plain"
+
+
+@pytest.mark.usefixtures("subjects_declared")
+@pytest.mark.parametrize(
+    "reply", ["world_gdp_by_donor", "world_exports_by_donor", "gdp_of_the_world_each_donor"]
+)
+def test_the_world_by_donor_answers_for_every_place_with_a_note(reply) -> None:
+    """Over the parser service's recorded replies: the World leaves the part as every place, and
+    the part still says the question named it. Data with no givers answers and notes them, and
+    the restatement, posted back on either door, answers the same places."""
+    recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
+    query = recorded["parsed"]["raw_query"]
+    request = to_parsed(Target.model_validate(recorded["target"]), query=query)
+    reading = read_parser_query(request.parts, query=query)
+    assert [part.entities for part in reading.parts] == [None]
+    read = interpret_parts(
+        reading.parts,
+        pointer_prefixes=["/input/parts/0"],
+        query=query,
+        reader=dataclasses.replace(reader_of(query), every_place=reading.every_place),
+    )
+    answer = _answered(read, read.parts[0], role="observationAbout")
+    assert (answer.status, answer.unmarked_givers) == ("definite", None)
+    assert _note_of(answer) == _NAMED
+
+    assert answer.restatement is not None
+    restated = ParsedInput(kind="parsed", parts=[answer.restatement])
+    v2 = to_resolve_request(ask_body(restated)).input
+    assert isinstance(v2, ParsedInput)
+    for posted in (restated, v2):
+        repost = interpret_parts(posted.parts, pointer_prefixes=["/input/parts/0"])
+        assert repost.parts[0].open_axes == read.parts[0].open_axes
+        again = _answered(repost, repost.parts[0], role="observationAbout")
+        assert (again.status, _note_of(again)) == ("definite", _UNNAMED)
+
+
+def test_only_a_part_whose_entity_named_every_place_says_so() -> None:
+    """Another part's World, one figure's World and the contract's own "place" do not count."""
+    parts = [
+        ParsedPart.model_validate({"variable_text": text, "open_roles": roles, "entities": named})
+        for text, roles, named in (
+            ("GDP", ["origin"], [{"text": "Kenya", "role_text": "to"}]),
+            ("exports", ["origin"], [{"text": "World"}]),
+            ("population", None, [{"text": "World"}]),
+            ("aid", ["origin"], [{"text": "place"}]),
+        )
+    ]
+    reading = read_parser_query(parts, query="GDP, exports, population and aid of every donor")
+    assert reading.every_place == {1}
 
 
 def _asked_of_the_binder(part: InterpretedPart) -> tuple:
@@ -456,7 +611,9 @@ def _answered(
     groups: dict[str, EntityGroup] | None = None,
 ) -> RegionResult:
     """The finished leg of `part`, answered by a series that declares `role` alone, at
-    `entities`, read as `groups`, or for every place without them."""
+    `entities`, read as `groups`, else at the places the part names, or for every place."""
+    if entities is None and part.entities:
+        entities = {role: [f"country/{name}" for name in part.entities]}
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="p", place_dcid="country/KEN")
     identity = spec.definition.identity.model_copy(update={"entities": entities or {}})
     definition = spec.definition.model_copy(update={"identity": identity})
@@ -477,6 +634,7 @@ def _answered(
         giving_role=part.giving_role,
         every_place=part.every_place,
         givers_as_one=part.givers_as_one,
+        givers_in_doubt=part.givers_in_doubt,
     )
     return finished_region(region, part, request=request)
 

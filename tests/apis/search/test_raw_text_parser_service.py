@@ -685,6 +685,20 @@ def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatc
     assert [request.unclaimed for request in seen] == [("excluding arrears",)]
 
 
+@pytest.mark.usefixtures("subjects_declared")
+def test_the_world_for_each_donor_answers_for_every_place(monkeypatch) -> None:
+    """The World leaves the part as every place. A series that marks no donor answers for the
+    places the query named, where "every donor's fertility rate" alone refuses."""
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": "fertility rate", "members": ["place"]}],
+        "entities": [{"text": "World"}],
+    }
+    query = "fertility rate of the world for each donor"
+    response, _ = _resolve_query(monkeypatch, query, reply)
+    assert [part.status for part in response.parts] == ["definite"]
+
+
 def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> None:
     """The parser path reads its parts against the query it read them from
     (`parser_parts.read_parser_parts`, `role_text.states_direction`); a parsed client's same
