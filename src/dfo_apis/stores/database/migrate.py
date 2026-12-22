@@ -532,6 +532,22 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "SELECT count(*) FROM datasets.version_revocation",
             created_by="0006_version_revocation.sql",
         ),
+        # An analysis computed from a version has an address of its own. An image can refuse the
+        # version and still serve the analysis. A count of the analyses a takedown reaches would
+        # repeat here the rule of `ops_proofs.withdrawn_frame`, and let through an analysis the
+        # two disagree on, so any takedown counts.
+        StateCheck(
+            "computed_address_withdrawals_present",
+            "withdrawn_inputs_at_computed_addresses",
+            "SELECT count(*) FROM datasets.withdrawal",
+            created_by="1002_v2_versions.sql",
+        ),
+        StateCheck(
+            "computed_address_revocations_present",
+            "withdrawn_inputs_at_computed_addresses",
+            "SELECT count(*) FROM datasets.version_revocation",
+            created_by="0006_version_revocation.sql",
+        ),
     ),
     _PRESENTATION_TABLE: (
         # An image without v2 answer shares reads one as a v1 search share. A live one does not

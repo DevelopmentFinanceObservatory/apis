@@ -8,13 +8,13 @@ Record the incident, operator, environment, dataset, exact version and reason. C
 
 For component coverage, check `DFO_TAKEDOWN_COMPONENTS=true`, `DFO_EDGE_PURGE_DATASET_FILES=true` and the [website purge credentials](purge.md) before starting. Keep the token out of the command and logs.
 
-Confirm that the image that serves withholds withdrawn data from shares and from the v1 card routes. An image an operator rolled back to may predate either. `x-dfo-commit` on any reply of the apis service names its commit, and this prints `protected` when it has both:
+Confirm that the image that serves withholds withdrawn data from shares, from the v1 card routes, and from the addresses of analyses computed from it. An image an operator rolled back to may predate any of these. `x-dfo-commit` on any reply of the apis service names its commit, and this prints `protected` when it has them all:
 
 ```sh
-git grep -q '^HONOURS = "withdrawn_versions_in_shares"$' "$SERVING" -- src && git grep -q '^HONOURS = "withdrawn_versions_in_components"$' "$SERVING" -- src && echo protected
+git grep -q '^HONOURS = "withdrawn_versions_in_shares"$' "$SERVING" -- src && git grep -q '^HONOURS = "withdrawn_versions_in_components"$' "$SERVING" -- src && git grep -q '^HONOURS = "withdrawn_inputs_at_computed_addresses"$' "$SERVING" -- src && echo protected
 ```
 
-Without `protected`, dispatch the deploy of the branch tip first, then take the version down. If that deploy cannot run, take the version down anyway, from a job on the branch tip's image, and remove each share the preview names with `datasets-maintenance take-down-share SHARE_ID`, since the older image goes on serving their stored numbers. An image without the card protection also serves the version's numbers at `/api/presentation/components/{component_id}` until a newer image is deployed.
+Without `protected`, dispatch the deploy of the branch tip first, then take the version down. If that deploy cannot run, take the version down anyway, from a job on the branch tip's image, and remove each share the preview names with `datasets-maintenance take-down-share SHARE_ID`, since the older image goes on serving their stored numbers. An image without the card protection also serves the version's numbers at `/api/presentation/components/{component_id}`, and one without the protection of computed addresses serves each analysis computed from the version at the analysis's own address, until a newer image is deployed.
 
 ## Preview the shares
 

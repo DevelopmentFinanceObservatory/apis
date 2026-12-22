@@ -34,9 +34,7 @@ _COMMON = {"register", "write"}
 """Store functions that read a marker and share their name with unrelated ones."""
 
 _BY_MIGRATION = {
-    "datasets/analysis/published.py": {"read_version_state"},
     "datasets/analysis/roots/recorded.py": {"read_version_state"},
-    "datasets/doors/computed/export_files.py": {"read_version_state"},
     "datasets/doors/minting/heads.py": {"read_stored_heads"},
     "datasets/doors/stored/description.py": {"get_withdrawal"},
     "datasets/doors/stored/versions.py": {"read_version_state"},
@@ -110,6 +108,10 @@ reads. A new read of an older marker goes in `_BY_STATEMENT`, since an image can
 and lack the read."""
 
 _BY_STATEMENT = {
+    "withdrawn_inputs_at_computed_addresses": {
+        "datasets/analysis/published.py": {"read_version_state"},
+        "datasets/doors/computed/export_files.py": {"read_version_state"},
+    },
     "withdrawn_versions_in_components": {
         "presentation/reads/withdrawn.py": {"withdrawn_frame"},
     },

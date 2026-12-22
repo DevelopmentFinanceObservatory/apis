@@ -32,6 +32,13 @@ from dfo_apis.stores.database.ops_proofs import withdrawn_frame
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.wire.problem import Refusal
 
+# The protection `LiveSnapshotReader.read_version_state` gives: an `ocv_` frame computed at any
+# depth from a withdrawn version is refused at its own addresses, which are its manifest,
+# description, files, export, pin, and Presentation's frame route. The rollback check
+# (`stores/database/migrate.py`) refuses an image without this line once a version is taken down.
+# The line does not cover a card stored in a share, which keeps its own copy of the rows.
+HONOURS = "withdrawn_inputs_at_computed_addresses"
+
 # The 30-day working-tier retention clock ignores downloads.
 WORKING_TIER_RETENTION = timedelta(days=30)
 
