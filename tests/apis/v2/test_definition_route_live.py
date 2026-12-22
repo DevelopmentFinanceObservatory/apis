@@ -1616,7 +1616,7 @@ def test_a_body_outside_the_request_checks_is_refused(
     [
         (IdentityQuarantined(subject_id="spec", id_kind="spec"), "identity_quarantined"),
         (IdentityCollision(subject_id="spec"), "identity_quarantined"),
-        (SpecRegistryStoreError("store down"), "service_unavailable"),
+        (SpecRegistryStoreError("store down", transient=True), "service_unavailable"),
     ],
     ids=["quarantined", "collision", "registry-store"],
 )

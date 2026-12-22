@@ -314,16 +314,20 @@ def heading_for(
     measurement method the identity binds (`_bound_method_text`), and a unit converted to
     constant prices whose prices deflated it (`UnitConversion.deflation_basis`). It states
     the latest-year label when the request specifies the latest year (`_asks_latest`).
+
+    A Spec that shows no figure of its dataset (`ResolvedSpec.figures_withheld`) states no
+    count, and its period is the span of years the request named (`named_window`).
     """
     resolved = spec.resolved
+    withheld = resolved.figures_withheld
     plan = heading_from_parts(
         resolved.slots,
         resolved.entities,
         resolved.shape,
-        resolved.coverage.window,
+        named_window(spec) if withheld else resolved.coverage.window,
         latest=_asks_latest(spec),
         facts=resolved.sentence_facts,
-        served=resolved.stat_vars.data_date_range,
+        served=None if withheld else resolved.stat_vars.data_date_range,
         resolved_sources=resolved.trace.resolved_sources,
         coverage=resolved.coverage,
         scope=resolved.scope,
@@ -346,11 +350,22 @@ def heading_for(
         ),
         entity_groups=resolved.entity_groups,
         role_axis_facts=resolved.role_axis_facts or (),
+        counted=not withheld,
     )
     method = _bound_method_text(spec)
     if method is None:
         return plan
     return replace(plan, byline=replace(plan.byline, method=method))
+
+
+def named_window(spec: Spec) -> TimeWindow | None:
+    """The span of years the request named, from the identity, or None when it named none. A
+    composite answering a request for the latest year binds the year its data elected
+    (`_asks_latest`), which the request did not name."""
+    window = spec.definition.identity.requested_window
+    if window.kind != "range" or _asks_latest(spec):
+        return None
+    return TimeWindow(start_year=window.start_year, end_year=window.end_year)
 
 
 NO_STATED_METHOD = "no stated method"
@@ -457,6 +472,7 @@ def heading_from_parts(
     entity_groups: Mapping[str, EntityGroup] | None = None,
     role_axis_facts: Sequence[RoleAxisFact] = (),
     member_dcids: Sequence[str] = (),
+    counted: bool = True,
 ) -> HeadingPlan:
     """Build a heading in possessive order (actor, measure noun, counterpart, period),
     then its byline (latest-year label, unit, source).
@@ -510,6 +526,8 @@ def heading_from_parts(
     ``Entity`` or wire ``ResolvedEntity`` values. ``member_dcids`` are the elected
     members' `StatVar` dcids, which name the flow family before materialise has served any
     `StatVar`, so a bind-time heading orders and words its roles as the final one does.
+    With ``counted`` False every phrase that reads as a count names what it counts alone:
+    "the DAC donors", "several donors", "several sources".
     """
     norm_entities = _normalize_entities(entities)
     constraints = shared_constraint_values(slots, open_axis_facts)
@@ -552,11 +570,17 @@ def heading_from_parts(
         and bool(facts.members)
         and not any(value.text for value in (*modifiers, *how)),
         datasets=served_datasets(facts, member_dcids),
+        counted=counted,
     )
     subject = (
         None
         if "destination" in roles
-        else _subject_phrase(where_slot, group=groups.get("observationAbout"), coverage=coverage)
+        else _subject_phrase(
+            where_slot,
+            group=groups.get("observationAbout"),
+            coverage=coverage,
+            counted=counted,
+        )
     )
     lead: RolePhrase | None = None
     if wording.possessor in roles and roles[wording.possessor].possessable:
@@ -603,7 +627,7 @@ def heading_from_parts(
     byline = Byline(
         latest=latest,
         unit_text=unit_text or None,
-        source=_source_phrase(slots, resolved_sources),
+        source=_source_phrase(slots, resolved_sources, counted=counted),
         unit_states=unit_states,
     )
     return HeadingPlan(heading=heading, byline=byline)
@@ -776,13 +800,16 @@ _ROLE_COVERAGE_LABELS: Mapping[str, RoleAxis] = {
 }
 
 
-def _entities_text(labels: list[str], *, group: EntityGroup | None, plural: str) -> str:
+def _entities_text(
+    labels: list[str], *, group: EntityGroup | None, plural: str, counted: bool
+) -> str:
     """Name a role's entities: by group and count (`group_text`), by count past three,
-    else by name."""
+    else by name. With ``counted`` False a group reads without its size and more than three
+    entities read as "several"."""
     if group is not None and len(labels) > 1:
-        return group_text(len(labels), group)
+        return group_text(len(labels) if counted else None, group)
     if len(labels) > _MAX_NAMED_ENTITIES:
-        return f"{len(labels)} {plural}"
+        return f"{len(labels)} {plural}" if counted else f"several {plural}"
     return join_labels(labels)
 
 
@@ -912,6 +939,7 @@ def _role_phrases(
     coverage: Coverage | None,
     states_all: bool,
     datasets: Collection[str] = (),
+    counted: bool = True,
 ) -> dict[RoleAxis, RolePhrase]:
     """Return each flow role's phrase, destination first, with the family's preposition.
 
@@ -956,7 +984,7 @@ def _role_phrases(
                 # A party read through its closure names its parties, as its departure does.
                 group = None
                 plural = plural_noun(index.declared_role_noun(datasets, axis))
-            text = _entities_text(labels, group=group, plural=plural)
+            text = _entities_text(labels, group=group, plural=plural, counted=counted)
             possessable = len(entities) == 1 and group_key not in entity_groups
         elif reading is None:
             continue
@@ -979,6 +1007,7 @@ def _subject_phrase(
     *,
     group: EntityGroup | None,
     coverage: Coverage | None,
+    counted: bool = True,
 ) -> RolePhrase | None:
     """Return the where slot's phrase for a heading with no destination, or None.
 
@@ -994,7 +1023,7 @@ def _subject_phrase(
         return RolePhrase(
             axis=None,
             preposition="in",
-            text=_entities_text(labels, group=group, plural="places"),
+            text=_entities_text(labels, group=group, plural="places", counted=counted),
             entity_dcids=dcids,
             slot=where_slot,
             possessable=len(labels) == 1 and group is None,
@@ -1124,7 +1153,7 @@ def _role_currency_noun(currency: IdentityCurrencyRole, wording: RoleWording) ->
 
 
 def _source_phrase(
-    slots: list[Slot], resolved_sources: Sequence[GraphRef] | None
+    slots: list[Slot], resolved_sources: Sequence[GraphRef] | None, *, counted: bool = True
 ) -> SourcePhrase | None:
     """The source: a bound source constraint, else the answer's resolved provenance,
     which no slot backs because source options are not published. An unbound source
@@ -1136,7 +1165,7 @@ def _source_phrase(
         # Humanise before joining because source-identifier matching uses the full label.
         text = join_labels([humanize_source_label(label) for label in source_labels])
         return SourcePhrase(text, source_slot)
-    resolved_source = _resolved_source_text(resolved_sources)
+    resolved_source = _resolved_source_text(resolved_sources, counted=counted)
     if resolved_source:
         return SourcePhrase(resolved_source, None)
     if source_slot is not None:
@@ -1172,8 +1201,11 @@ def _resolved_where_text(coverage: Coverage | None) -> str:
     return ""
 
 
-def _resolved_source_text(resolved_sources: Sequence[GraphRef] | None) -> str:
-    """Render one to three resolved sources by name, or four or more as a count.
+def _resolved_source_text(
+    resolved_sources: Sequence[GraphRef] | None, *, counted: bool = True
+) -> str:
+    """Render one to three resolved sources by name, or four or more as a count, "several"
+    with ``counted`` False.
 
     Humanise each source before joining so raw import identifiers are split
     individually. No sources returns empty text.
@@ -1181,5 +1213,5 @@ def _resolved_source_text(resolved_sources: Sequence[GraphRef] | None) -> str:
     if not resolved_sources:
         return ""
     if len(resolved_sources) >= 4:
-        return f"{len(resolved_sources)} sources"
+        return f"{len(resolved_sources)} sources" if counted else "several sources"
     return join_labels([humanize_source_label(humanize(ref)) for ref in resolved_sources])

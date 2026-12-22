@@ -172,6 +172,7 @@ from dfo_apis.stores.specs.errors import (
     SpecIdMismatch,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
+    registry_is_unavailable,
 )
 from dfo_apis.stores.specs.identity import read_row
 from dfo_apis.stores.specs.registry import (
@@ -685,7 +686,9 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
             return _promote_spec1(store, dataset_id, row.definition)
     except (IdentityQuarantined, IdentityCollision):
         raise quarantined(dataset_id) from None
-    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
+    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError) as failed:
+        if not (isinstance(failed, PoolTimeoutError) or registry_is_unavailable(failed)):
+            raise
         raise _registry_unavailable() from None
     if row.identity_version != 2 or mint_version() != 2:
         return None
@@ -748,7 +751,9 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
             )
     except (IdentityQuarantined, IdentityCollision):
         raise quarantined(dataset_id) from None
-    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
+    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError) as failed:
+        if not (isinstance(failed, PoolTimeoutError) or registry_is_unavailable(failed)):
+            raise
         raise _registry_unavailable() from None
     except SpecIdMismatch:
         raise ProblemError(

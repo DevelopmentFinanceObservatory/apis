@@ -10,13 +10,14 @@ from contextlib import contextmanager
 
 import pytest
 
-from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
     SpecIdMismatch,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
+    registry_is_unavailable,
 )
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -596,21 +597,25 @@ def test_register_served_definition_binds_nothing_for_an_id_quarantined_mid_tran
 
 
 @pytest.mark.parametrize(
-    ("exc", "raised"),
+    ("exc", "raised", "retryable"),
     [
-        (PoolTimeoutError("no connection freed up"), SpecRegistryUnavailable),
-        (RuntimeError("driver fault"), SpecRegistryStoreError),
+        (PoolTimeoutError("no connection freed up"), SpecRegistryUnavailable, True),
+        (DatasetStoreConnectionError("dead"), SpecRegistryStoreError, True),
+        (RuntimeError("driver fault"), SpecRegistryStoreError, False),
     ],
-    ids=["pool-timeout", "store-error"],
+    ids=["pool-timeout", "lost-connection", "store-error"],
 )
-def test_register_served_definition_maps_store_faults(exc: Exception, raised: type) -> None:
+def test_register_served_definition_maps_store_faults(
+    exc: Exception, raised: type[Exception], retryable: bool
+) -> None:
     registry = LiveSpecRegistry(store=_RaisingFakeDatasetStore(exc))
     served = recompute_identity(minimal_identity(shape=shape_for("served")))
 
-    with pytest.raises(raised):
+    with pytest.raises(raised) as failed:
         registry.register_served_definition(
             served=served, schema_version=1, posted_spec_id="spec_posted"
         )
+    assert registry_is_unavailable(failed.value) is retryable
 
 
 def test_registry_round_trips_identity_version_independently_of_schema(monkeypatch, request):

@@ -188,6 +188,7 @@ class DepartureFact:
         - `limited_by` `whole_total`, `over` and `whole_of` (`year_unavailable`): on an answer
           that lists the members of a side because the source's total of the side, covering the
           `whole_of` classes, has no point in the requested years, though the members do.
+          `total` is the parties the side binds to read that total.
     `data_years` is then the years covered by the total.
         - `limited_by` `passed_over` (`year_unavailable`): on an answer to a span counted back
           from now that shows fewer years than the span counts, since a range reaching further
@@ -245,6 +246,7 @@ class DepartureFact:
     parties: tuple[str, ...] = ()
     party_noun: str | None = None
     whole_of: tuple[PartyClass, ...] = ()
+    total: tuple[str, ...] = ()
     side_classes: tuple[PartyClass, ...] = ()
     inferred: bool = False
     members_in_words: bool = False
