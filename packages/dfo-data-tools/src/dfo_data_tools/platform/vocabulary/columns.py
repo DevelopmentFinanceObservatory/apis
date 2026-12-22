@@ -35,7 +35,7 @@ UNKNOWN_ROLE_NOUN = "entity"
 """The noun of a role column whose role `ROLE_NOUNS` does not name."""
 
 _IRREGULAR_PLURALS: Mapping[str, str] = MappingProxyType(
-    {"agency": "agencies", UNKNOWN_ROLE_NOUN: "entities"}
+    {"agency": "agencies", "beneficiary": "beneficiaries", UNKNOWN_ROLE_NOUN: "entities"}
 )
 """The plural of each role noun that does not take a plain "s"."""
 

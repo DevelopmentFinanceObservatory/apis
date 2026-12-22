@@ -70,7 +70,11 @@ from dfo_apis.search.models.terms.vocab import (
     Ordering,
     StatusLiteral,
 )
-from dfo_apis.search.reading.words.role_text import every_member_axis, every_member_breakdown
+from dfo_apis.search.reading.words.role_text import (
+    RoleSet,
+    every_member_axis,
+    every_member_breakdown,
+)
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import (
@@ -83,6 +87,7 @@ from dfo_apis.search.retrieval.units.departures import (
     NO_ENTITY_WORDS,
     FactsByWarning,
     breakdown_not_applied,
+    role_without_side,
     warning_key,
 )
 from dfo_apis.search.scope.sources import AmbiguousSource, SourceRefusal, SourceScope
@@ -857,7 +862,9 @@ def with_runnable_operations(region: RegionResult, operations: Sequence[Operatio
     )
 
 
-def with_dropped_open_roles(region: RegionResult, open_axes: Collection[RoleAxis]) -> RegionResult:
+def with_dropped_open_roles(
+    region: RegionResult, open_axes: Collection[RoleAxis], *, named: Sequence[RoleSet] = ()
+) -> RegionResult:
     """Return `region` warning `query_qualifier_dropped` for each of `open_axes`, the part's
     open roles and the sides opened by a whole population requested member by member
     (`RegionResult.listed_axes`), that its answer drops.
@@ -868,8 +875,13 @@ def with_dropped_open_roles(region: RegionResult, open_axes: Collection[RoleAxis
     declares no role on an open axis (`RegionResult.answered_roles`) is the total over it,
     as for an operation over that axis (`with_runnable_operations`): the part warns and
     records a `breakdown_not_applied` departure, once per axis, so an axis a dropped
-    operation already departs on raises nothing more. A subject-only answer, and a result
-    that answers nothing, warn only for a bound axis. An axis every Spec binding it reads as
+    operation already departs on raises nothing more. A subject-only answer declares no role
+    on any axis, so it warns and departs for each open axis and each axis of `named`, the
+    sets of places the part names by a role word (`interpreted.named_role_sets`): "GDP by
+    donor" answers with every place, donor or not. An open axis the question names by a word
+    for the side alone (`RoleSet.side`) raises nothing: "migrants by country of destination"
+    is answered by a series over destination countries. A result that answers nothing warns only
+    for a bound axis. An axis every Spec binding it reads as
     a group's members (`_reads_members`) delivers the requested breakdown without a warning.
     """
     bound = {key for spec in region.specs for key in spec.definition.identity.entities}
@@ -897,6 +909,17 @@ def with_dropped_open_roles(region: RegionResult, open_axes: Collection[RoleAxis
             warning = _undeclared_open_role_warning(axis)
             warnings.append(warning)
             departure_facts[warning_key(warning)] = breakdown_not_applied(axis, asked=None)
+    answers = region.candidate_answered_roles or (region.answered_roles or (),)
+    if region.specs and any(answer == ("observationAbout",) for answer in answers):
+        words = {role_set.axis: role_set.word for role_set in named if not role_set.side}
+        sides = {role_set.axis for role_set in named if role_set.side}
+        every_place = not any(spec.definition.identity.entities for spec in region.specs)
+        for axis in sorted({*open_axes, *words} - bound - sides):
+            warning = _no_side_warning(axis, asked=words.get(axis))
+            warnings.append(warning)
+            departure_facts[warning_key(warning)] = role_without_side(
+                axis, asked=words.get(axis), every_place=every_place
+            )
     return dataclasses.replace(region, warnings=tuple(warnings), departure_facts=departure_facts)
 
 
@@ -965,6 +988,19 @@ def _undeclared_open_role_warning(axis: RoleAxis) -> Warning:
         message=(
             f"The requested breakdown over every {noun} was not applied: the answer is the "
             f"total over every {noun}, and a breakdown by {noun} needs a named {noun}."
+        ),
+    )
+
+
+def _no_side_warning(axis: RoleAxis, *, asked: str | None) -> Warning:
+    """The `query_qualifier_dropped` warning for a role the part asks for, as `asked` where
+    its words name one, on an answer whose series declares no role."""
+    return Warning(
+        code=QUERY_QUALIFIER_DROPPED,
+        severity="degraded",
+        message=(
+            f"The requested {asked or axis_noun(axis)} role was not applied: the answering "
+            "series records no such side."
         ),
     )
 

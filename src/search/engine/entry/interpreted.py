@@ -26,7 +26,7 @@ from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
-from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.reading.words.role_text import DoorRole, RoleSet, role_sets
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.retrieval.units.departures import warning_key
@@ -56,13 +56,16 @@ class ReaderContext:
     """The reader a request's parts were read by, on the parser contract: the parser
     service or its Gemini fallback. `query` is the text it read, `reader` the reader's
     name (`EntryParams.read_by`), and `unclaimed` the stretches of `query` no field of the
-    reading claims (`parser_parts.ParserQueryReading.unclaimed`). A client's post, a
+    reading claims (`parser_parts.ParserQueryReading.unclaimed`). `unplaced` are the
+    entity texts that named no place, whose words joined their part's measure
+    (`parser_parts.read_parser_parts`). A client's post, a
     dataset resubmit and a replay have none, and every rule that reads a reader's parts
     apart from a client's tests for it."""
 
     query: str
     reader: str
     unclaimed: tuple[str, ...] = ()
+    unplaced: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -174,7 +177,9 @@ class InterpretedRequest:
     query a reader read, each admitted stretch blanked, and `unclaimed` the stretches of
     it no field claims; both are set only on a request of one part, whose bind reads them.
     `members_in_words` is whether the parts were read from a query, whose asker lists a
-    side's members in words (`RegionResult.members_in_words`). `name_corrections` are the
+    side's members in words (`RegionResult.members_in_words`). `role_sets` are the sets of
+    places the query names by a role word that no part posts as a place
+    (`ReaderContext.unclaimed`, `ReaderContext.unplaced`). `name_corrections` are the
     corrections a reader's entity names took (`parser_parts.parser_name_corrections`).
     `timing` has how long each step before the fan-out took, from which every leg's
     timing starts.
@@ -185,6 +190,7 @@ class InterpretedRequest:
     query_text: str | None
     unclaimed: tuple[str, ...]
     members_in_words: bool
+    role_sets: tuple[RoleSet, ...]
     name_corrections: tuple[NameCorrection, ...]
     timing: dict[str, int]
 
@@ -263,6 +269,33 @@ def finished_region(
         parsed_form=restatement,
         name_corrections=request.name_corrections or region.name_corrections,
     )
+
+
+def named_role_sets(part: InterpretedPart, *, request: InterpretedRequest) -> tuple[RoleSet, ...]:
+    """The sets of places `part` of `request` asks for by a role word, one per flow axis, for
+    the notes on the roles its answer drops (`region.result.with_dropped_open_roles`).
+
+    They are the words of the part's posted open roles and of its operations that rank a flow
+    side ("top 10 donors"), then the request's `role_sets`. One of those belongs to the
+    parts that open its side, or to every part where none does. A side the question names by
+    a word for the side alone (`RoleSet.side`) belongs to the parts that open it."""
+    opened = {axis for asked in request.parts for axis in asked.open_axes}
+    posted = part.restatement.open_roles if part.restatement is not None else None
+    sets = [
+        *(named for word in posted or () for named in role_sets(word)),
+        *(
+            named
+            for operation in part.operations
+            for named in role_sets(operation.phrase)
+            if named.axis == operation.over
+        ),
+        *(
+            named
+            for named in request.role_sets
+            if named.axis in part.open_axes or (named.axis not in opened and not named.side)
+        ),
+    ]
+    return tuple({named.axis: named for named in reversed(sets)}.values())
 
 
 def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]:

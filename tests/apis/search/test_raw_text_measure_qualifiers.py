@@ -1,5 +1,6 @@
-"""A word narrowing one measure is judged on its own part, and applied when the part's answer
-binds a value it names (`entry.dropped_phrases`)."""
+"""The words of a question its answer leaves unapplied: a word narrowing one measure, judged
+on its own part and applied when the answer binds a value it names (`entry.dropped_phrases`),
+and a role word naming a set of places the answering series does not record."""
 
 from __future__ import annotations
 
@@ -15,9 +16,10 @@ from dfo_apis.search.retrieval.units.departures import (
     warning_key,
 )
 from search.engine.entry.dropped_phrases import binds_value_named, narrowing_words
-from search.engine.entry.interpreted import finished_region
+from search.engine.entry.interpreted import ReaderContext, finished_region, named_role_sets
 from search.engine.entry.parsed import interpret_parts
-from search.engine.region.result import RegionResult
+from search.engine.entry.parser_parts import read_parser_query
+from search.engine.region.result import RegionResult, with_dropped_open_roles
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -171,3 +173,97 @@ def test_a_dropped_phrase_on_the_parsed_door_departs_for_what_it_asks(phrase, fa
     region = _answered("aid", [phrase], _spec("dac1AidType", _ref("DAC1AidType1015")))
     (warning,) = [w for w in region.warnings if w.code == "query_qualifier_dropped"]
     assert region.departure_facts[warning_key(warning)] == fact
+
+
+_COUNTRY_SERIES = ("observationAbout",)
+_AID_SERIES = ("financingProvider", "financingRecipient")
+
+
+def _role_words(
+    query: str,
+    *parts: ParsedPart,
+    roles: tuple[str, ...] = _COUNTRY_SERIES,
+    places: dict[str, list[str]] | None = None,
+    unplaced: tuple[str, ...] = (),
+) -> list[str | None]:
+    """The role words the last of `parts`, which a reader read from `query`, says its answer
+    did not apply: a definite answer whose series declares `roles` and which binds `places`."""
+    reading = read_parser_query(parts, query=query)
+    request = interpret_parts(
+        reading.parts,
+        pointer_prefixes=[f"/input/parts/{i}" for i in range(len(parts))],
+        query=query,
+        reader=ReaderContext(
+            query=query, reader="parser", unclaimed=reading.unclaimed, unplaced=unplaced
+        ),
+    )
+    spec = _spec("dac1AidType")
+    spec.definition.identity.entities = places or {}
+    region = RegionResult(
+        variable_text=parts[-1].variable_text,
+        status="definite",
+        specs=(spec,),  # ty: ignore[invalid-argument-type]
+        no_data_reason=None,
+        warnings=(),
+        timing_by_step={},
+        answered_roles=roles,
+    )
+    part = request.parts[-1]
+    finished = with_dropped_open_roles(
+        region, part.open_axes, named=named_role_sets(part, request=request)
+    )
+    return [f.asked for f in finished.departure_facts.values() if f.no_side is not None]
+
+
+_GDP = ParsedPart(variable_text="GDP")
+_GDP_BY_ORIGIN = ParsedPart(variable_text="GDP", open_roles=["origin"])
+
+
+@pytest.mark.parametrize(
+    ("query", "part", "word"),
+    [
+        ("every donor's GDP", _GDP_BY_ORIGIN, "donor"),
+        ("GDP by donor", _GDP_BY_ORIGIN, "donor"),
+        ("GDP of each donor", _GDP, "donor"),
+        ("donors\u2019 GDP", _GDP, "donor"),
+        ("recipients' GDP", _GDP, "recipient"),
+        ("GDP des donateurs", _GDP, "donateur"),
+        (
+            "top 10 donors GDP",
+            ParsedPart(variable_text="GDP", qualifiers=["top 10 donors"]),
+            "donor",
+        ),
+    ],
+)
+def test_a_role_word_on_a_series_without_roles_is_stated_as_not_applied(query, part, word):
+    """The answer covers every country whether or not the reading kept the role, so each form
+    says so."""
+    assert _role_words(query, part) == [word]
+
+
+def test_a_role_set_that_joined_the_measure_is_stated_as_not_applied():
+    part = ParsedPart(variable_text="GDP of recipient countries")
+    words = _role_words("GDP of recipient countries", part, unplaced=("recipient countries",))
+    assert words == ["recipient"]
+
+
+@pytest.mark.parametrize(
+    ("query", "answer"),
+    [
+        ("GDP by country", {}),
+        ("GDP by donor", {"roles": _AID_SERIES}),
+        ("GDP excluding Creditor Reporting System", {}),
+        ("GDP by country of origin", {}),
+        ("which sources cover GDP", {}),
+    ],
+    ids=["no-role", "role-declared", "source-name", "side-word", "source-word"],
+)
+def test_no_role_word_is_stated_where_none_was_left_out(query, answer):
+    assert _role_words(query, _GDP, **answer) == []
+
+
+def test_a_role_word_belongs_to_the_part_that_opens_its_side():
+    """ "by donor" splits the aid, so the GDP beside it does not state it."""
+    aid = ParsedPart(variable_text="ODA", open_roles=["origin"])
+    assert _role_words("ODA by donor and GDP by country", aid, _GDP) == []
+    assert _role_words("GDP and ODA by donor", _GDP, aid) == ["donor"]

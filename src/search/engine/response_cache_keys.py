@@ -275,6 +275,7 @@ def interpreted_key(
             "query_text": request.query_text,
             "unclaimed": list(request.unclaimed),
             "members_in_words": request.members_in_words,
+            "role_sets": _plain(request.role_sets),
             "name_corrections": _plain(request.name_corrections),
             "parts": [
                 {

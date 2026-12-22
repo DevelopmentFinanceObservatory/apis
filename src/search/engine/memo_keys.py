@@ -19,7 +19,7 @@ from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 
 # Increase when answer semantics change or to invalidate every stored answer.
-ANSWER_VERSION = 5
+ANSWER_VERSION = 6
 # Checked against generated prompts and schemas by test_answer_version.py.
 ANSWER_CONTRACT_SHA256 = "9100e3ba33d2d50a99dc9987019bc3beac6ba3788be220576bca0b4404438639"
 

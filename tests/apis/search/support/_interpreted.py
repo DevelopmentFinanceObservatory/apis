@@ -59,6 +59,7 @@ def interpreted_request(*parts: InterpretedPart, **fields: Any) -> InterpretedRe
         "query_text": None,
         "unclaimed": (),
         "members_in_words": False,
+        "role_sets": (),
         "name_corrections": (),
         "timing": {},
     }

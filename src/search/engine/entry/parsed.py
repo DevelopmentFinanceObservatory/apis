@@ -64,8 +64,10 @@ from dfo_apis.search.reading.words.posted_unit import UnitReading, measure_text,
 from dfo_apis.search.reading.words.role_text import (
     ROLE_TEXT_NOT_RECOGNISED,
     DoorRole,
+    named_sides,
     parsed_role_query,
     party_for_text,
+    role_sets,
     states_direction,
     uncued_veto_words,
 )
@@ -573,6 +575,21 @@ def interpret_parts(
         query_text=(exclusions.text or None) if one_read else None,
         unclaimed=reader.unclaimed if one_read and reader is not None else (),
         members_in_words=reader is not None,
+        role_sets=tuple(
+            {
+                named.axis: named
+                for named in (
+                    *named_sides(parser_query or ""),
+                    *(
+                        named
+                        for text in (*reader.unclaimed, *reader.unplaced)
+                        for named in role_sets(text)
+                    ),
+                )
+            }.values()
+        )
+        if reader is not None
+        else (),
         name_corrections=(),
         timing={},
     )
@@ -1117,6 +1134,7 @@ async def read_request(
         for i, part in zip(sourced, read_sourced, strict=True):
             read[i] = part
         if read != parts:
+            reader = dataclasses.replace(reader, unplaced=_dropped_texts(parts, read))
             parts = read
             exclusions, scope_intakes = query_reads(inp, parts)
 
@@ -1145,6 +1163,17 @@ async def read_request(
         parts=parts,
         request=dataclasses.replace(request, name_corrections=name_corrections),
         alone=alone,
+    )
+
+
+def _dropped_texts(posted: Sequence[ParsedPart], read: Sequence[ParsedPart]) -> tuple[str, ...]:
+    """The texts of the entities each posted part has and its reading (`read`, parallel)
+    does not."""
+    return tuple(
+        entity.text
+        for before, after in zip(posted, read, strict=True)
+        for entity in before.entities or ()
+        if entity not in (after.entities or ())
     )
 
 

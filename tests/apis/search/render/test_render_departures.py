@@ -151,6 +151,51 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "debt_stock",
         "You asked for a breakdown by creditor. This is the total; name a creditor to see one.",
     ),
+    # A series that declares no role.
+    (
+        DepartureFact(
+            code="breakdown_not_applied",
+            binding_ref="where:",
+            asked="donor",
+            over="origin",
+            no_side="every_place",
+        ),
+        None,
+        'You asked for donors. This data doesn\'t mark which places are donors, so the figures cover every place with data. For donors alone, name a group such as "DAC countries".',
+    ),
+    (
+        DepartureFact(
+            code="breakdown_not_applied",
+            binding_ref="where:",
+            asked="beneficiary",
+            over="destination",
+            no_side="every_place",
+        ),
+        None,
+        "You asked for beneficiaries. This data doesn't mark which places are beneficiaries, so the figures cover every place with data.",
+    ),
+    (
+        DepartureFact(
+            code="breakdown_not_applied",
+            binding_ref="where:",
+            asked="donateur",
+            over="origin",
+            no_side="every_place",
+        ),
+        None,
+        'You asked for "donateur". This data doesn\'t mark which places those are, so the figures cover every place with data.',
+    ),
+    (
+        DepartureFact(
+            code="breakdown_not_applied",
+            binding_ref="where:",
+            asked=None,
+            over="origin",
+            no_side="named_places",
+        ),
+        None,
+        "This data doesn't mark which places are providers, so the figures cover the places named.",
+    ),
     (
         DepartureFact(
             code="breakdown_not_applied",

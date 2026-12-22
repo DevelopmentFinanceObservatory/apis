@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Literal, get_args
 
 from dfo_apis.search.models.doors.request import ParsedPart
+from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.platform.vocabulary.roles import (
     ROLE_PREPOSITIONS,
     ROLE_TEXT_AXES,
@@ -419,6 +420,53 @@ def party_nouns_axis(tokens: list[str]) -> RoleAxis | None:
     (``countries``), any other word, or role nouns on both axes name none."""
     named = _nouns_axes(tokens)
     return next(iter(named)) if named is not None and len(named) == 1 else None
+
+
+# Role words that name a side of a flow, or something other than a party ("which sources
+# cover debt", "emissions target"), so alone they name no set of places.
+_NO_PARTY_WORDS: frozenset[str] = frozenset({"origin", "destination", "source", "target"})
+
+
+@dataclass(frozen=True, slots=True)
+class RoleSet:
+    """A set of places a question names by a role word: the `word` in the singular ("donor"
+    in "donors' GDP") and the flow `axis` it names. `side` marks a word of `_NO_PARTY_WORDS`
+    ("by country of destination"), which names the side and no set of places."""
+
+    word: str
+    axis: RoleAxis
+    side: bool = False
+
+
+def role_sets(text: str) -> tuple[RoleSet, ...]:
+    """The sets of places ``text`` names by a role word, in order, one per axis.
+
+    A party noun names a set where it is plural, ends the text or has a place noun after it:
+    ``donors give``, ``each donor``, ``all donor countries``. Before any other word a
+    singular one is part of a name or a compound, so ``Creditor Reporting System`` and
+    ``donor funds`` name none.
+    """
+    words = [token.text.casefold().removesuffix("'s") for token in word_tokens(text)]
+    found: dict[RoleAxis, RoleSet] = {}
+    for word, after in zip(words, [*words[1:], None], strict=True):
+        axis = _noun_axis(word)
+        if axis is None or _singular(word) in _NO_PARTY_WORDS:
+            continue
+        if after is None or after in _PLACE_NOUNS or _singular(word) != word:
+            found.setdefault(axis, RoleSet(word=_singular(word), axis=axis))
+    return tuple(found.values())
+
+
+def named_sides(text: str) -> tuple[RoleSet, ...]:
+    """The flow sides ``text`` names by a word that names no party (`_NO_PARTY_WORDS`:
+    ``by country of destination``), one per axis."""
+    words = [_singular(token.text.casefold().removesuffix("'s")) for token in word_tokens(text)]
+    found = {
+        axis: RoleSet(word=word, axis=axis, side=True)
+        for word in words
+        if word in _NO_PARTY_WORDS and (axis := _noun_axis(word)) is not None
+    }
+    return tuple(found.values())
 
 
 def names_flow_parties(words: Iterable[str]) -> bool:

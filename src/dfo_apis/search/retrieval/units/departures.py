@@ -295,6 +295,20 @@ def breakdown_not_applied(over: RoleAxis, *, asked: str | None) -> DepartureFact
     )
 
 
+def role_without_side(axis: RoleAxis, *, asked: str | None, every_place: bool) -> DepartureFact:
+    """A role on the flow `axis` the request asked for, answered by a series that declares no
+    role. `asked` is its role word ("donor"), None where its words name none. `every_place`
+    is whether the answer covers every place, as one that names none does. Naming the places
+    clears it."""
+    return DepartureFact(
+        code="breakdown_not_applied",
+        binding_ref=WHERE_REF,
+        asked=asked,
+        over=axis,
+        no_side="every_place" if every_place else "named_places",
+    )
+
+
 def direction_discarded(name: str, axis: RoleAxis) -> DepartureFact:
     """A place `name` the request's words put on the flow `axis` (`DoorRole.stated`),
     which the answer reads as its subject."""
