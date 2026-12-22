@@ -36,6 +36,8 @@ from dfo_apis.datasets.serving.operations.dispatch import (
 from dfo_apis.datasets.serving.operations.jobs import (
     BACKLOG_FULL,
     BUILD_INTERRUPTED,
+    CALLER_QUEUE_FULL,
+    CALLER_QUEUED_MAX,
     INTERNAL_ERROR,
     JOB_KINDS,
     JOB_LEASE_SECONDS,
@@ -1719,6 +1721,31 @@ def test_a_handed_off_job_keeps_every_worker_attempt(jobs, clock):
 
     assert (current.status, current.attempt_count, current.deferrals) == ("failed", 4, 1)
     assert current.problem == BUILD_INTERRUPTED
+
+
+def test_a_hand_off_does_not_count_the_jobs_it_waits_on_against_its_callers_queue(jobs):
+    """The caller has one queued job short of the cap besides the chain of inputs."""
+    caller = "user:" + "a" * 32
+
+    def create(n: int, *, inline: bool) -> Job:
+        job, _ = _create(jobs, inline=inline, mode=rebuild_mode(f"cv_{n:032x}"), caller=caller)
+        return job
+
+    def queued(n: int, *, waiting_on: str | None) -> Job:
+        handed = jobs.hand_off(create(n, inline=True).id, attempt=1, waiting_on=waiting_on)
+        assert handed is not None and handed.state == "pending", handed
+        return handed
+
+    for n in range(CALLER_QUEUED_MAX - 1):
+        create(n, inline=False)
+    base = queued(10, waiting_on=None)
+    inner = queued(11, waiting_on=base.id)
+    outer = queued(12, waiting_on=inner.id)
+    unrelated = jobs.hand_off(create(13, inline=True).id, attempt=1)
+
+    assert outer.waiting_on == inner.id
+    assert unrelated is not None
+    assert (unrelated.state, unrelated.problem) == ("failed", CALLER_QUEUE_FULL)
 
 
 def test_a_hand_off_past_the_backlog_cap_fails_the_job_at_its_attempt(store, clock):

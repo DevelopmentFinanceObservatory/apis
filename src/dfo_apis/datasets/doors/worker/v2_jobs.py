@@ -32,8 +32,8 @@ A worker attempt that a graph release swap refused its ledger bytes
 (`MintBackpressure.for_swap`), as one claimed while a swap outlasts the refresh cap, goes back on
 the queue and is dispatched at once (`_defer_for_swap`), using no attempt: its next delivery waits for the swap
 before it claims. A file job goes back the same way. From the `SWAP_DEFERRALS_FLAGGED`th such
-deferral of a job each logs a `SWAP_DEFERRED` warning, and a job still refused `SWAP_WAIT_LIMIT`
-after its first fails with the retryable `503` of a full ledger. An inline attempt the ledger
+deferral of a job each logs a `SWAP_DEFERRED` warning, and a job deferred that often and
+still refused `SWAP_WAIT_LIMIT` after its first fails with the retryable `503` of a full ledger. An inline attempt the ledger
 refuses, for a swap or for want of room, hands its job to the worker and logs
 `LEDGER_HANDED_OFF`. Route 8 gives such an attempt a short wait for its bytes
 (`dfo_apis.v2.builds.INLINE_LEDGER_WAIT_SECONDS`). A worker attempt refused for want
@@ -207,7 +207,8 @@ SWAP_DEFERRALS_FLAGGED = 3
 swap before it claims, so one or two are ordinary and a third is a swap that does not end."""
 
 SWAP_WAIT_LIMIT = timedelta(hours=1)
-"""How long after its first deferral for a swap a job is deferred again."""
+"""How long after its first deferral for a swap a job is deferred again, and past it until it has
+`SWAP_DEFERRALS_FLAGGED` of them, since two swaps far apart refuse a job that ran well between."""
 
 REBUILD_MODE_PREFIX = "rebuild:"
 
@@ -688,9 +689,9 @@ def _derived_outcome(
 ) -> Publication | None:
     """Check the tree's cost and the job it waited on, take the input versions, record them
     on the job and build the derived version, as the module docstring describes, repairing the
-    row whose files are `lost`. The input builds run under `stop`, and an input job that is
-    live once `stop` has stopped the attempt raises `MaterialisationCancelled`, so the attempt
-    hands the job off. `None` when the job failed or went back on the queue."""
+    row whose files are `lost`. The input builds run under `stop`, and an attempt
+    that finds an input job live hands `job` off to wait on it (`_defer`), stopped or not.
+    `None` when the job failed or went back on the queue."""
     if job.waiting_on is not None and not _waited_job_settled(
         job,
         definition=definition,
@@ -730,7 +731,8 @@ def _derived_outcome(
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return None
     except InputBuilding as building:
-        progress.raise_if_cancelled()
+        if stop is None:
+            progress.raise_if_cancelled()
         _defer(job, building.input_job, job_store=job_store, services=services, stop=stop)
         return None
     inputs_recorded = {name: version.version_id for name, version in versions.items()}
@@ -863,10 +865,15 @@ def _defer_for_swap(job: Job, *, job_store: JobStore, services: BuildServices) -
     queue with no attempt used, waiting on no job (`LiveJobStore.defer`), and dispatch it. The
     worker's delivery waits for a running swap before it claims, so the job meets the release
     the swap serves. `False`, with the job left running for its caller to fail, once
-    `SWAP_WAIT_LIMIT` has passed since the first such deferral: each deferral starts the
+    the job has `SWAP_DEFERRALS_FLAGGED` such deferrals and `SWAP_WAIT_LIMIT` has passed since
+    the first: each deferral starts the
     operation deadline again, so nothing else ends a job that swaps keep refusing."""
     since = job.swap_deferred_since
-    ended = since is not None and job.read_at - since >= SWAP_WAIT_LIMIT
+    ended = (
+        since is not None
+        and job.swap_deferrals >= SWAP_DEFERRALS_FLAGGED
+        and job.read_at - since >= SWAP_WAIT_LIMIT
+    )
     deferrals = job.swap_deferrals if ended else job.swap_deferrals + 1
     log_event(
         logger,
@@ -879,7 +886,7 @@ def _defer_for_swap(job: Job, *, job_store: JobStore, services: BuildServices) -
     )
     if ended:
         return False
-    deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=None)
+    deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=None, for_swap=True)
     if deferred is not None:
         _dispatch(deferred, services=services)
     return True

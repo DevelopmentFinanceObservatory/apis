@@ -1531,10 +1531,13 @@ def test_a_derived_build_whose_input_outlives_the_wait_hands_both_jobs_off(
 ):
     """The input build runs inline in the derived job's slot and keeps adding rows past the
     request's wait: it hands its own job off, and the derived job, finding that job live, hands
-    itself off. Neither job fails or spends an attempt."""
+    itself off to wait on it, with the caller one job short of the queue cap. Neither job fails or spends an attempt."""
     base = _base(rig)
     following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
     started = threading.Event()
+    others = [f"spec_{n:032d}" for n in range(CALLER_QUEUED_MAX - 1)]
+    for other in others:
+        _queued(rig, other, _SIGNED_IN["x-dfo-caller"])
 
     def build(**kwargs):
         started.set()
@@ -1558,12 +1561,16 @@ def test_a_derived_build_whose_input_outlives_the_wait_hands_both_jobs_off(
     assert started.is_set()
     rows = _sql(
         "SELECT dataset, id = %s, state, attempt_count - deferrals, dispatched_at IS NOT NULL, "
-        "problem FROM datasets.operation WHERE kind = 'build' ORDER BY dataset",
+        "problem FROM datasets.operation WHERE kind = 'build' AND dataset <> ALL(%s) "
+        "ORDER BY dataset",
         accepted.json()["id"],
+        others,
     )
     assert rows == sorted(
-        [(base, False, "pending", 0, True, None), (following, True, "pending", 0, True, None)]
+        [(base, False, "pending", 0, True, None), (following, True, "pending", 0, False, None)]
     )
+    waiting = rig.runtime.job_store.get(accepted.json()["id"])
+    assert rig.runtime.job_store.get(waiting.waiting_on).dataset == base
 
 
 @pytest.mark.parametrize("cause", ["full-ledger", "release-swap", "built-elsewhere"])

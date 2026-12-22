@@ -52,7 +52,8 @@ race to a same-key insert joins that job. The hand-off of an inline job to the w
 (`hand_off`) meets both caps as a worker insert does, and fails the job at its attempt when it
 is over one. The caller cap is the starting caller's, so a job failed at it reads as that
 caller's `429` to that caller alone, and as a retryable `503` to any caller that joined it
-(`problem_for`). A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
+(`problem_for`). A job handed off to wait on an input's job does not count that job, nor any
+that one waits on in turn (`_queued_jobs`). A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
 `foreground` priority.
 
 A build asked at `background` priority goes to the background queue, which dispatches one task
@@ -598,6 +599,7 @@ def defer_job(
     job_id: str,
     attempt: int,
     waiting_on: str | None,
+    for_swap: bool = False,
     at: datetime | None = None,
 ) -> Job | None:
     """Returns a running job of this attempt to `pending` on a new submission with no recorded
@@ -606,11 +608,10 @@ def defer_job(
     so a later claim takes a new token. `waiting_on` names the job whose finish dispatches it
     (`LiveJobStore.waiters`). Without one, the `recover` task's re-dispatch of a queued job
     with no recorded dispatch (`dispatch.claim_and_dispatch_job`) dispatches it once
-    `ENQUEUE_RECOVERY_SECONDS` have passed. A deferral that waits on no job is one a release swap
-    caused, and `resume_state` keeps the count of those and the instant of the first
-    (`Job.swap_deferrals`, `Job.swap_deferred_since`). Returns `None` when the attempt is stale or
+    `ENQUEUE_RECOVERY_SECONDS` have passed. `for_swap` says a release swap caused the deferral, and
+    `resume_state` keeps the count of those and the instant of the first (`Job.swap_deferrals`, `Job.swap_deferred_since`). Returns `None` when the attempt is stale or
     the job left `running`. `at` replaces the database clock in tests."""
-    counted = f", resume_state = {_SWAP_DEFERRED}" if waiting_on is None else ""
+    counted = f", resume_state = {_SWAP_DEFERRED}" if for_swap else ""
     return _update(
         tx,
         set_sql=(
@@ -972,7 +973,9 @@ class JobStore(Protocol):
         options: Mapping[str, object] | None = None,
     ) -> tuple[Job, bool]: ...
 
-    def defer(self, id: str, *, attempt: int, waiting_on: str | None) -> Job | None: ...
+    def defer(
+        self, id: str, *, attempt: int, waiting_on: str | None, for_swap: bool = False
+    ) -> Job | None: ...
 
     def waiters(self, id: str) -> list[Job]: ...
 
@@ -1306,16 +1309,18 @@ class LiveJobStore:
             ),
         )
 
-    def defer(self, id: str, *, attempt: int, waiting_on: str | None) -> Job | None:
+    def defer(
+        self, id: str, *, attempt: int, waiting_on: str | None, for_swap: bool = False
+    ) -> Job | None:
         """`defer_job` in a new transaction, for an attempt that found the job `waiting_on`
-        running elsewhere, or with `None` for one that a release swap refused, which its caller
+        running elsewhere, or `for_swap` for one that a release swap refused, which its caller
         dispatches. The finish of `waiting_on` dispatches the job (`waiters`), and the
         re-dispatch of a queued job whose create was lost (`dispatch.claim_and_dispatch_job`,
         the `recover` task) does once `ENQUEUE_RECOVERY_SECONDS` have passed."""
         return self._one(
             f"deferring job {id!r}",
             lambda tx, clock: defer_job(
-                tx, job_id=id, attempt=attempt, waiting_on=waiting_on, at=clock
+                tx, job_id=id, attempt=attempt, waiting_on=waiting_on, for_swap=for_swap, at=clock
             ),
         )
 
@@ -1369,7 +1374,8 @@ class LiveJobStore:
         The job meets the caps a worker insert meets (`create_or_join`), under the same backlog
         lock: with the live rows other than itself at the backlog cap it fails at this attempt
         with `BACKLOG_FULL`, and with its caller at `CALLER_QUEUED_MAX` queued jobs with
-        `CALLER_QUEUE_FULL`, the problems route 8 answers for those caps. Returns the job as
+        `CALLER_QUEUE_FULL`, the problems route 8 answers for those caps. The caller's count leaves
+        out the job `waiting_on` and those it waits on. Returns the job as
         the statement left it, or `None` when the attempt is stale or the job left `running`."""
 
         def _run(tx: Transaction, clock: datetime | None) -> Job | None:
@@ -1388,7 +1394,9 @@ class LiveJobStore:
                 self._check_backlog(tx, clock, already_counted=1)
             except OperationBacklogFull:
                 return fail_job(tx, job_id=id, attempt=attempt, problem=BACKLOG_FULL, at=clock)
-            if current.caller is not None and _caller_queue_full(tx, current.caller):
+            if current.caller is not None and _caller_queue_full(
+                tx, current.caller, waiting_on=waiting_on
+            ):
                 return fail_job(tx, job_id=id, attempt=attempt, problem=CALLER_QUEUE_FULL, at=clock)
             return self._settle(
                 tx,
@@ -1719,11 +1727,18 @@ def _raise_to_foreground(
     )
 
 
-def _queued_jobs(tx: Transaction, caller: str) -> int:
+def _queued_jobs(tx: Transaction, caller: str, *, waiting_on: str | None = None) -> int:
+    """How many queued jobs `caller` has, leaving out the job `waiting_on` and every job it
+    waits on, directly or through others."""
     row = tx.fetch_one(
+        "WITH RECURSIVE needed AS ("
+        "SELECT id, waiting_on FROM datasets.operation WHERE id = %s "
+        "UNION SELECT o.id, o.waiting_on FROM datasets.operation o "
+        "JOIN needed n ON o.id = n.waiting_on) "
         "SELECT count(*) AS n FROM datasets.operation "
-        f"WHERE {_V2} AND state = 'pending' AND caller = %s",
-        (caller,),
+        f"WHERE {_V2} AND state = 'pending' AND caller = %s "
+        "AND id NOT IN (SELECT id FROM needed)",
+        (waiting_on, caller),
     )
     return cast(int, row["n"]) if row is not None else 0
 
@@ -1743,10 +1758,13 @@ def problem_for(job: Job, caller: str | None) -> Mapping[str, object] | None:
     return problem
 
 
-def _caller_queue_full(tx: Transaction, caller: str) -> CallerQueueFull | None:
-    """The refusal of a new worker job for `caller` at the cap. Runs under the backlog lock
+def _caller_queue_full(
+    tx: Transaction, caller: str, *, waiting_on: str | None = None
+) -> CallerQueueFull | None:
+    """The refusal of a new worker job for `caller` at the cap, for a job that waits on
+    `waiting_on` when it names one (`_queued_jobs`). Runs under the backlog lock
     `_check_backlog` takes, so concurrent inserts for one caller cannot pass the cap together."""
-    queued = _queued_jobs(tx, caller)
+    queued = _queued_jobs(tx, caller, waiting_on=waiting_on)
     if queued >= CALLER_QUEUED_MAX:
         return CallerQueueFull(queued=queued, limit=CALLER_QUEUED_MAX)
     return None
