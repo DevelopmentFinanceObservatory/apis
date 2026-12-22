@@ -873,15 +873,13 @@ async def list_options(
     response's own compute -- the graph/SDMX work -- is what a cache hit
     skips; see options.options_response_cache's own module docstring for
     the key and the warning-free-result caching rule.
-
-    An option that states its years loses them after that cache while the dataset its pick
-    reads is withdrawn, as beside an answer (`withheld_figures.withhold_options`).
     """
     # The generation stamp keys the memos `role_options` reads. `timing_ms.total` leaves the
     # wait for it out.
     await deps.generation.refresh_if_stale()
     start_ms = now_ms()
-    # Options state years only when the caller asks for coverage.
+    # Options state years only when the caller asks for coverage. An option loses them, after the
+    # response cache, while the dataset its pick reads is withdrawn.
     datasets = deps.withdrawn_datasets if body.include_coverage else None
     if datasets is not None:
         datasets.begin()

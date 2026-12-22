@@ -3,7 +3,9 @@
 An option of a menu can state the rows and the years of the answer a pick of it gives, and an
 option of a scope choice the years. That answer is another dataset than the Spec that holds the
 option, and the option does not name it. Its id is the hash of the Spec's identity with the
-option bound, as the search door and `/v2/datasets` mint it when the pick is posted.
+option bound, as the search door and `/v2/datasets` mint it when the pick is posted. A pick beside a
+version 1 dataset at identity version 2 has two ids: the search door hashes the edited identity as it
+stands, and `/v2/datasets` stores its import.
 
 A departure can state the year another dataset stops, the source's total of a side the part lists
 member by member. Its id is worked out the same way.
@@ -15,6 +17,8 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import suppress
 from functools import partial
 from typing import Final, Literal, Self
+
+from dfo_spec_kit.identity import mint_spec_id
 
 from dfo_apis.search.models.parts.departure import Departure, SideTotal
 from dfo_apis.search.models.spec.coverage import CoverageBare
@@ -36,6 +40,10 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
+from dfo_apis.stores.specs.runtime import enabled_rules, mint_version, registry_bytes
+from dfo_apis.stores.specs.v2 import FamilyUnplaced
+from dfo_apis.v2.edits import public_base
+from dfo_apis.v2.problems import ProblemError
 from search.engine.events import EntityOptionsEvent, PlaceOptionsEvent, SlotOptionsEvent
 from search.engine.withheld_fields import log_failure
 
@@ -68,9 +76,9 @@ class Picks:
         return self
 
     def __exit__(self, *_: object) -> None:
-        if self._faults:
-            first = next(iter(self._faults.values()))
-            log_failure(first, "option_without_figures", options=len(self._faults))
+        # A stream closed early can leave its thread still adding faults.
+        if faults := list(self._faults.values()):
+            log_failure(faults[0], "option_without_figures", options=len(faults))
 
     def faulted(self, spec_ids: Collection[str] | None = None) -> bool:
         """Whether a fault left an option of the Specs `spec_ids`, or of any, without figures."""
@@ -218,16 +226,31 @@ class Picks:
         self, key: _Key, edits: Callable[[_Key], Iterable[Callable[[], BaseIdentity]]]
     ) -> frozenset[str]:
         """The ids of the identities `edits` gives, less those of an edit the identity does not
-        take. None at all when one cannot be worked out: it can be the withdrawn dataset's."""
-        ids = set()
+        take. None at all when one cannot be worked out: it can be the withdrawn dataset's. That is
+        a fault, except where no one dataset family holds the edited identity."""
+        ids: set[str] = set()
         try:
             for edited in edits(key):
                 with suppress(ScopeTableError):
-                    ids.add(unrecorded_spec_id(edited()))
+                    ids |= _minted_ids(edited())
+        except FamilyUnplaced:
+            return frozenset()
         except Exception as exc:
             self._faults[key] = exc
             return frozenset()
         return frozenset(ids)
+
+
+def _minted_ids(identity: BaseIdentity) -> set[str]:
+    """The ids `identity` is stored under: its own, and at identity version 2 that of the import of
+    a version 1 one, unless the importer refuses it, as `/v2/datasets` then refuses the pick."""
+    ids = {unrecorded_spec_id(identity)}
+    if mint_version() == 2 and identity.identity_version != 2:
+        document = identity.model_dump(mode="json", exclude_none=True)
+        with suppress(ProblemError):
+            imported = public_base(document, rules=enabled_rules())
+            ids.add(mint_spec_id(registry_bytes(imported)))
+    return ids
 
 
 def _ref(option: SlotOption) -> str:

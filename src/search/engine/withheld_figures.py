@@ -30,6 +30,7 @@ answer beside them, call `withhold_options`.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
@@ -759,7 +760,8 @@ async def withholding(
     The set is read, when it is due, while the engine runs, and looked up once, at the
     `response` event. The events after it follow the same decision. A `sentence` event states
     its part's sentence ahead of the response, so sentence events wait for the next event and
-    are built again from a response that changed."""
+    are built again from a response that changed. The ids of the options are worked out in a thread,
+    since the import of a version 1 identity takes several milliseconds for each."""
     datasets.begin()
     held: list[SentenceEvent] = []
     answer: Withheld[ResolveResponse] | None = None
@@ -772,12 +774,12 @@ async def withholding(
                     continue
                 if isinstance(event, ResponseEvent):
                     withdrawn = await datasets.current()
-                    answer = withhold(event.response, withdrawn, picks)
+                    answer = await asyncio.to_thread(withhold, event.response, withdrawn, picks)
                     if answer.shown is not event.response:
                         held = _sentences(answer.shown) if held else []
                         event = event.model_copy(update={"response": answer.shown})
                 elif answer is not None:
-                    event = _trailing(event, answer, withdrawn)
+                    event = await asyncio.to_thread(_trailing, event, answer, withdrawn)
                 for sentence in held:
                     yield sentence
                 held = []
