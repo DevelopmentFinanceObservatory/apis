@@ -136,6 +136,7 @@ from search.engine.entry.parsed_fields import (
     without_unmatched_sources,
 )
 from search.engine.entry.parser_parts import (
+    axis_entity_words,
     entity_source_requests,
     parsed_sources_alone,
     parser_name_corrections,
@@ -540,7 +541,10 @@ def interpret_parts(
             quantity=p.quantity,
             entities=tuple(e.identity for e in p.entities or ()),
             entity_surfaces=entities[i].surfaces,
-            entity_words=entities[i].words,
+            entity_words={
+                **entities[i].words,
+                **(axis_entity_words(p, query=parser_query) if parser_query is not None else {}),
+            },
             entity_roles=_entity_roles_for_part(p, parser_query=parser_query),
             member_entities=entities[i].member_entities,
             whole_entities=entities[i].whole_entities,

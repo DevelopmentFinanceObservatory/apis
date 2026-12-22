@@ -7,8 +7,13 @@ the refusal of one a caller posts, so both read it here.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
-from dfo_data_tools.platform.vocabulary.roles import ROLE_PREPOSITIONS, role_axis_for_text
+from dfo_data_tools.platform.vocabulary.roles import (
+    ROLE_PREPOSITIONS,
+    RoleAxis,
+    role_axis_for_text,
+)
 
 _QUANTIFIERS: frozenset[str] = frozenset({"all", "every", "each", "any"})
 # Words between a quantifier and its noun: "all of the providers".
@@ -52,6 +57,16 @@ def whole_set(text: str) -> WholeSet | None:
         return None
     roles = [_role_word(word) for word in nouns if word not in _PLACE_NOUNS]
     return WholeSet(role=next(filter(None, roles), None), narrowed=None in roles)
+
+
+def class_noun_axis(word: str) -> RoleAxis | Literal["place"] | None:
+    """The axis whose places the noun `word` names as a class: "recipients" the destination,
+    "countries" the place. None for any other word, the prepositions that state a direction
+    among them."""
+    if word.casefold() in _PLACE_NOUNS:
+        return "place"
+    role = _role_word(word.casefold())
+    return None if role in ROLE_PREPOSITIONS else role_axis_for_text(role)
 
 
 def _role_word(word: str) -> str | None:

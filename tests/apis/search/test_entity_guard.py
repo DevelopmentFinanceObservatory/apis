@@ -250,6 +250,7 @@ def test_the_parser_reads_country_names_in_english(query, read_as):
         ((), "global GDP", False),
         ((), "debt of West Africa", True),
         ((), "African Development Bank loans", False),
+        (("destination",), "debt of Kenya by recipient", True),
     ],
     ids=[
         "abbreviation",
@@ -260,6 +261,7 @@ def test_the_parser_reads_country_names_in_english(query, read_as):
         "no-country",
         "region",
         "region-adjective",
+        "axis-word-in-its-place",
     ],
 )
 def test_a_reading_without_a_place_drops_the_place_the_query_names(places, query, dropped):

@@ -720,6 +720,28 @@ def _folded_entities(posted: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(folded.values())
 
 
+def names_axis(entity: TargetEntity) -> bool:
+    """Whether `entity` holds the contract's word for an axis (`MEMBER_AXES`) as its text, as
+    the parser writes "destination" for the recipients of "exports of every recipient". It
+    names no place."""
+    return entity.text in MEMBER_AXES
+
+
+def _without_open_axes(
+    entities: list[TargetEntity], members: list[MemberAxis]
+) -> list[TargetEntity]:
+    """`entities` without each axis word (`names_axis`) that says what the part asks anyway: a
+    side listed in `members` that no place binds, or "place" in a part that names no
+    place. Any other axis word stays, and the part refuses it, since dropping it would answer
+    for the places beside it alone. An excluded entity binds nothing and stays."""
+    places = [e for e in entities if not e.excluded and not names_axis(e)]
+    bound = {e.role for e in places}
+    open_axes: set[MemberAxis] = {a for a in members if a != "place" and a not in bound}
+    if not places:
+        open_axes.add("place")
+    return [e for e in entities if e.excluded or e.text not in open_axes]
+
+
 def _door_members(
     entities: list[TargetEntity], members: list[MemberAxis]
 ) -> tuple[list[dict[str, Any]], list[Side]]:
@@ -728,9 +750,12 @@ def _door_members(
     An entity whose axis (its role, or place without one) is listed asks for its members,
     unless the query leaves it out. A listed side that no included entity binds is an open
     role, since the door refuses an open role an entity binds; an excluded entity binds no
-    side, so "aid to each recipient except Kenya" keeps destination open. Mentions of one place on one side
-    post as one entity (`_folded_entities`).
+    side, so "aid to each recipient except Kenya" keeps destination open. An axis word posted
+    as an entity leaves the part where it says no more than `members` does
+    (`_without_open_axes`). Mentions of one place on one side post as one entity
+    (`_folded_entities`).
     """
+    entities = _without_open_axes(entities, members)
     posted = _folded_entities(
         [
             _door_entity(e, members=(e.role or "place") in members and not e.excluded)

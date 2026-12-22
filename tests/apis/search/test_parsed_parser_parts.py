@@ -15,6 +15,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
 from dfo_apis.search.reading.words.role_text import parsed_role_query, role_contradicted
+from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, NotFound, Resolved
 from search.engine.entry import parsed as parsed_entry
@@ -192,6 +193,46 @@ def test_a_whole_set_posted_as_an_entity_opens_its_side(entities, open_roles, ke
     assert [entity.text for entity in part.entities or ()] == kept
     assert part.open_roles == opened
     assert part.variable_text == "GDP"
+
+
+def test_an_axis_word_beside_a_place_on_its_side_is_no_word_of_the_measure() -> None:
+    """The word is the parser's, so the part keeps it as an entity, which refuses, and does not
+    answer for Kenya alone under "aid destination"."""
+    part = {
+        "variable_text": "aid",
+        "entities": [_entity("Kenya", "to"), _entity("destination", "to")],
+    }
+    answers = {"Kenya": Resolved(_KENYA), "destination": NotFound()}
+    (read,) = _read(_request("aid to Kenya and every recipient", part), _Resolver(answers))
+    assert read.variable_text == "aid"
+    assert [e.text for e in read.entities or ()] == ["Kenya", "destination"]
+
+
+def test_an_axis_word_posted_as_a_place_leaves_the_part_and_its_restatement() -> None:
+    """The parser service's recorded reply names the recipients "destination", which no
+    resolver finds. The part that lists them asks for them by its open side alone."""
+    query = "external debt and exports of every recipient"
+    reply = Target.model_validate(
+        {
+            "kind": "resolution",
+            "parts": [
+                {
+                    "measure": "external debt",
+                    "members": ["destination"],
+                    "entities": [{"text": "destination"}],
+                },
+                {"measure": "exports"},
+            ],
+        }
+    )
+    debt, _ = interpret_parts(
+        to_parsed(reply, query=query).parts,
+        pointer_prefixes=["/input/parts/0", "/input/parts/1"],
+        reader=reader_of(query),
+    ).parts
+    assert (debt.entities, debt.open_axes) == ((), {"destination"})
+    assert debt.restatement is not None
+    assert (debt.restatement.entities, debt.restatement.open_roles) == (None, ["destination"])
 
 
 def test_an_excluded_party_class_stays_an_entity() -> None:

@@ -13,7 +13,10 @@ member noun names ("DAC donors", "EU members") lists its members as posted.
 The parser states a question about every country in a part's `members` alone ("GDP of every
 country"), or also posts the set's words, or the World, as an entity ("GDP of all countries").
 Such an entity names no place to resolve, so it leaves the part and its side stays open
-(`_with_open_sides`), and both readings answer alike.
+(`_with_open_sides`), and both readings answer alike. An axis word of the contract posted as
+an entity ("destination") leaves the part where the reply is mapped onto the door
+(`parser_contract._without_open_axes`). One that stays refuses the part, in the query's word
+for it (`axis_entity_words`).
 
 The parser fixes a place's spelling and posts no words of the query for it, so
 `parser_name_corrections` finds the words a corrected name stands for, which the answer
@@ -34,6 +37,7 @@ from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, writes_words
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.runtime.clients.parser_contract import MEMBER_AXES
 from dfo_apis.search.runtime.degraded_reads import LOST_READ_ERRORS, note_lost_read
 from dfo_apis.search.scope.sources import match_source_words, source_dictionary
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -42,7 +46,7 @@ from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import NotFound, Resolution, Resolved
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
-from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
+from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis, whole_set
 from search.engine.entry.parsed_fields import qualifier_phrases
 from search.engine.fanout import _resolve_entities_bounded
 from search.engine.region.whole_totals import named_whole
@@ -121,15 +125,37 @@ def _asks_every_place(entity: ParsedEntity, part: ParsedPart) -> bool:
     return bool(entity.members) or (entity.role_text is None and bool(part.open_roles))
 
 
+def axis_entity_words(part: ParsedPart, *, query: str) -> dict[str, str]:
+    """The word of `query` for each unpinned entity of `part` whose text is an axis word of the
+    contract (`parser_contract.MEMBER_AXES`), by the entity's identity: "recipient" for
+    "destination" in "aid to Kenya and every recipient". An axis no noun of the query names,
+    or several do, has none."""
+    words: dict[str, str] = {}
+    for entity in part.entities or ():
+        if entity.dcid is not None or entity.text not in MEMBER_AXES:
+            continue
+        nouns = {
+            token.text.casefold()
+            for token in word_tokens(query)
+            if class_noun_axis(token.text) == entity.text
+        }
+        if len(nouns) == 1:
+            words[entity.identity] = nouns.pop()
+    return words
+
+
 def _directed(part: ParsedPart) -> list[ParsedEntity]:
     """The part's entities on a flow side with no pin. An entity the part leaves out
     (`ParsedEntity.excluded`) is none of them: its words are an exclusion's stretch
-    (`parsed_fields.parsed_exclusions`), which as a measure word would ask for it."""
+    (`parsed_fields.parsed_exclusions`), which as a measure word would ask for it. An axis
+    word (`parser_contract.MEMBER_AXES`) is none either: the parser wrote it, not the query,
+    so it is no word of the measure and refuses the part."""
     return [
         entity
         for entity in part.entities or ()
         if entity.dcid is None
         and not entity.excluded
+        and entity.text not in MEMBER_AXES
         and role_axis_for_text(entity.role_text) is not None
     ]
 

@@ -53,7 +53,7 @@ from rapidfuzz.distance import OSA
 from resolvekit import Resolver
 from resolvekit.core.api import RoutingMode
 
-from dfo_apis.search.runtime.clients.parser_contract import Target
+from dfo_apis.search.runtime.clients.parser_contract import Target, names_axis
 from dfo_data_tools.indexes.entity_resolution.shared import GEO_MODULE_IDS
 from search.engine.entry.country_adjectives import ADJECTIVES
 from search.engine.entry.region_names import REGIONS
@@ -377,10 +377,12 @@ def with_english_names(query: str) -> str:
 def drops_every_place(target: Target, query: str) -> bool:
     """Whether `target` asks for data with no place at all though `query` names a country or region.
 
+    An entity that holds an axis word ("destination", `parser_contract.names_axis`) is no place.
     An adjective does not count, since it can name a currency ("GDP in Kenyan shillings"), nor
     does a name of three letters or fewer outside `_ANY_CASING`, since the parts of an indicator
     code ("NY.GSR.NFCY.KN") are ISO codes too."""
-    if target.kind != "resolution" or target.entities or any(p.entities for p in target.parts):
+    entities = [*target.entities, *(e for part in target.parts for e in part.entities)]
+    if target.kind != "resolution" or not all(names_axis(e) for e in entities):
         return False
     return any(
         name.key in _ANY_CASING or (len(name.key) > _SHORT_NAME and name.key not in _adjectives())
