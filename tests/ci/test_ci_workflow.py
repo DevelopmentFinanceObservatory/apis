@@ -183,3 +183,29 @@ def test_no_workflow_or_script_weakens_the_served_answer_check():
     assert _WORKFLOW_PATH in paths
     setting = re.compile(rb"DFO_V2_CONFORMANCE\b")
     assert [str(p) for p in paths if p.is_file() and setting.search(p.read_bytes())] == []
+
+
+@pytest.mark.parametrize(
+    ("event_name", "base_ref", "looks"),
+    [
+        ("push", "", True),
+        ("pull_request", "dev", True),
+        ("pull_request", "main", False),
+        ("pull_request", "v2", False),
+    ],
+)
+def test_a_pull_request_into_another_branch_than_dev_looks_for_no_record(
+    event_name: str, base_ref: str, looks: bool
+) -> None:
+    """A record says nothing of the rollback rehearsal, which reads the tip of main too, so a
+    release into main cannot pass on one."""
+    (lookup,) = [step for step in _JOBS[_LOOKUP]["steps"] if step.get("id") == "lookup"]
+    values = {
+        "github.event.repository.default_branch": "dev",
+        "github.event_name": event_name,
+        "github.base_ref": base_ref,
+    }
+    condition = lookup["if"].replace("||", "or").replace("&&", "and")
+    for name, value in values.items():
+        condition = condition.replace(name, repr(value))
+    assert eval(condition, {"__builtins__": {}}) is looks

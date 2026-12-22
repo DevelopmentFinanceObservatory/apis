@@ -14,7 +14,8 @@ spend, and route 7 shares its cached parts. A derived base, or one the engine re
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date
 from typing import Any
@@ -42,6 +43,7 @@ from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.known import DatasetMoved
 from dfo_apis.v2.naming import Named, named_ids, quarantined_named
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
 
@@ -58,13 +60,15 @@ async def base_answer(
     named: Named,
     budget: RequestBudget,
     checks: edit_checks.EditChecks,
+    on_described: Callable[[], None] = lambda: None,
 ) -> Projected:
     """The one-part answer for `request`, the described dataset. `named` keeps the base's
     stored definition and every id the projection mints, and every edit it offers is checked
     by `checks`, route 5's (`project_checked`).
 
     Call inside `bound_search_deps`. `store` has the stored definitions. The describe runs
-    under `budget`, the request's one budget, which route 4 builds and enforces.
+    under `budget`, the request's one budget, which route 4 builds and enforces, and
+    `on_described` is called once it ends, before the projection.
 
     A base the id map lists under an old id is answered for the id the map gives, so the
     answer names the new id.
@@ -104,6 +108,7 @@ async def base_answer(
             refusal=description_unavailable(exc),
             named=named,
         )
+    on_described()
     context = projection_context(
         release=release, as_of=as_of, question=request.base, described=True
     )
@@ -118,6 +123,24 @@ async def base_answer(
     return projected
 
 
+_CHECKS_S = 5.0
+"""Seconds the graph reads of one answer's edit checks may take. On dev the one batched read
+of a population answer's 24 sources took 0.25 to 1.9 s, the slow ones while other reads of the
+same process were running."""
+
+_REST_OF_ANSWER_S = 1.0
+"""Seconds before the request's deadline at which the edit checks stop reading, left for the
+rest of the projection and the writes of the answer's rows."""
+
+
+def _checks_deadline() -> float:
+    """When the graph reads of one answer's edit checks end: `_CHECKS_S` from now, or
+    `_REST_OF_ANSWER_S` before the bound request deadline when that comes first."""
+    budget = time.monotonic() + _CHECKS_S
+    request = bounded_deadline(None)
+    return budget if request is None else min(budget, request - _REST_OF_ANSWER_S)
+
+
 async def project_checked(
     response: ResolveResponse | Expanded,
     *,
@@ -128,10 +151,17 @@ async def project_checked(
     """`project_named` in a worker thread, so the route 5 option checks (`edits.options_edit`)
     leave the event loop free. It runs inside `edits.option_checks`, which reads every base's
     stored scope once, and inside `edit_checks.checking` over `checks`, the checks route 5
-    stores by, so every edit the answer offers is checked as route 5 checks it."""
+    stores by, so every edit the answer offers is checked as route 5 checks it.
+
+    The edits are an extra, so their graph reads end at `_checks_deadline`. An answer whose
+    reads fail or run out of time leaves without the edits they check: each switch says
+    `service_unavailable`, and every other edit is left out."""
 
     def checked() -> Projected:
-        with edits.option_checks(), edit_checks.checking(checks, subject="route 4's answer"):
+        with (
+            edits.option_checks(),
+            edit_checks.checking(checks, subject="route 4's answer", deadline=_checks_deadline()),
+        ):
             return project_named(response, context=context, named=named)
 
     return await asyncio.to_thread(checked)
