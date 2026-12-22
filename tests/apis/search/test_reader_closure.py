@@ -65,6 +65,9 @@ _GAPS = {
     # The words before an entity the query leaves out ("excluding North Africa"); a repost
     # quotes "except North Africa" (`parsed_fields.part_words`). It leaves out the same.
     "excluded entity wording": 8,
+    # The word a lone part's query asks for its givers by where the reader opened no side. An
+    # answer that notes it restates it (`interpreted.finished_region`).
+    "giving_role": 2,
 }
 
 # Readings in the banks, and those the parsed door reads as a resolution and answers.

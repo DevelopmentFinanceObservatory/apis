@@ -263,6 +263,7 @@ def test_a_whole_set_posted_as_an_entity_opens_its_side(entities, open_roles, ke
             ["origin"],
         ),
         ("GDP and aid of every donor", ["origin"], [("origin", None)], [], ["donor"]),
+        ("GDP and aid from all donors", ["origin"], [("origin", None)], [], ["donor"]),
     ],
     ids=[
         "open-side",
@@ -273,6 +274,7 @@ def test_a_whole_set_posted_as_an_entity_opens_its_side(entities, open_roles, ke
         "on-the-other-side",
         "two-words-for-the-givers-of-several-parts",
         "one-word-for-the-givers-of-several-parts",
+        "all-of-the-givers-of-several-parts",
     ],
 )
 def test_an_axis_word_posted_as_an_entity_leaves_only_a_side_the_part_opens(
@@ -386,6 +388,15 @@ def test_a_phrase_for_donors_is_reported_where_the_answer_does_not_meet_it(
     groups = {"financingProvider": _WHOLE} if whole else None
     answer = _answered(read, asked, role="financingProvider", entities=entities, groups=groups)
     assert ("query_qualifier_dropped" in [w.code for w in answer.warnings]) is reported
+
+
+@pytest.mark.parametrize("phrase", ["from all donors", "of every donor"])
+def test_a_phrase_for_donors_is_noted_where_the_data_has_no_side(phrase) -> None:
+    """Health spending holds more than the donors' part of it."""
+    part = ParsedPart(variable_text="health spending", qualifiers=[phrase])
+    read = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
+    answer = _answered(read, read.parts[0], role="observationAbout")
+    assert [fact.asked for fact in answer.departure_facts.values()] == ["donors"]
 
 
 def _answered(

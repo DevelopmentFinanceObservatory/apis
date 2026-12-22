@@ -13,6 +13,7 @@ import gzip
 import json
 from collections.abc import Sequence
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -33,7 +34,13 @@ from dfo_apis.search.reading.matches.quantity import DenominatorRead
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from scripts.sentence_golden import golden_parts
-from search.engine.closest_match import closest_match_fact, reading_inputs, spec_closest_match_fact
+from search.engine import closest_match
+from search.engine.closest_match import (
+    closest_match_fact,
+    reading_inputs,
+    shows_measure_asked,
+    spec_closest_match_fact,
+)
 from search.engine.region.admissibility import rule_four_verdicts
 
 pytestmark = pytest.mark.usefixtures(
@@ -47,6 +54,7 @@ pytestmark = pytest.mark.usefixtures(
 
 _PANEL_DIR = Path(__file__).parents[2] / "fixtures" / "sentence_panel"
 _PRODUCT_TAX = "productTaxBasis"
+_HEALTH_PURPOSE = "CRSPurposeCode120"
 _INCLUDING_TAXES = GraphRef(ref="IncludingProductTaxes", label="Including product taxes")
 _GDP_PPP_SHAPE = "Gross domestic product (GDP), per capita, purchasing power parity (PPP)"
 # What weo-020 asks of that reading; "GDP" names the noun keyed on its price basis only beside
@@ -569,6 +577,41 @@ def test_the_values_members_declare_on_an_open_axis_reach_the_verdict(
     values_alone = dataclasses.replace(evidence, noun=None, member_names=())
 
     assert measure_verdicts(declared_measures_named(_GDP_PPP_ASKED), values_alone) == verdicts
+
+
+@pytest.mark.parametrize(
+    ("variable_text", "shown"),
+    [
+        ("health aid", True),
+        ("health ODA", True),
+        ("aid for health", True),
+        ("health workers", False),
+        ("health insurance coverage", False),
+        ("health exports", False),
+    ],
+)
+def test_a_code_label_shows_the_measure_only_with_every_other_word_shown(
+    monkeypatch, variable_text, shown
+) -> None:
+    """A reading of health ODA whose one bound code is the health purpose."""
+    evidence = reading_evidence(
+        population_type="FinancialFlow",
+        measured_property="amount",
+        stat_type="measuredValue",
+        measurement_qualifier=None,
+        measurement_denominator=None,
+        properties={},
+        noun="ODA",
+        member_names=[],
+        denominator_name=None,
+    )
+    monkeypatch.setattr(
+        closest_match,
+        "reading_inputs",
+        lambda _spec, *, measure_noun: (evidence, (_HEALTH_PURPOSE,), ()),
+    )
+    spec = cast(Spec, None)
+    assert shows_measure_asked(spec, variable_text=variable_text, measure_noun="ODA") is shown
 
 
 def test_rule_four_and_closest_match_read_a_split_reading_alike() -> None:

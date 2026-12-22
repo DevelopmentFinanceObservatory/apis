@@ -211,13 +211,15 @@ def _shared_words(names: Iterable[str]) -> frozenset[str]:
 
 def _names_bound_code(variable_text: str, bound_codes: Sequence[str]) -> bool:
     """Whether `variable_text` has an `also_called` name of a bound code whole."""
+    return any(holds_words(variable_text, name) for name in _also_called(bound_codes))
+
+
+def _also_called(bound_codes: Iterable[str]) -> Iterator[str]:
+    """The `CodeRow.also_called` names of each code in `bound_codes`."""
     index = get_index()
-    return any(
-        holds_words(variable_text, name)
-        for dcid in bound_codes
-        if (row := index.code_by_dcid(dcid)) is not None
-        for name in row.also_called
-    )
+    for dcid in bound_codes:
+        if (row := index.code_by_dcid(dcid)) is not None:
+            yield from row.also_called
 
 
 def reading_inputs(
@@ -300,20 +302,40 @@ def spec_closest_match_fact(
 def shows_measure_asked(spec: Spec, *, variable_text: str, measure_noun: str) -> bool:
     """Whether the reading `spec` answers with is the measure `variable_text` asks for, so an
     answer the binder was not sure of needs no note: every declared measure the words name
-    yields `holds` or `base`, or the words have a name of a bound code whole (`bound_code_names`,
-    `CodeRow.also_called`: "aid" and "ODA" for the ODA code), or they are the words of
-    `measure_noun`. `spec_closest_match_fact` asks less of
+    yields `holds` or `base`, or they are the words of `measure_noun`, or they have a bound
+    code's `CodeRow.also_called` name whole ("aid" for ODA). So do words with another name of a
+    bound code (`bound_code_names`) and none that the noun, such a name and the names of a
+    default the noun names (`_default_names`) all lack: "health aid" is health ODA, and "health
+    workers" is not. `spec_closest_match_fact` asks less of
     words that name no declared measure: "exports" shares one with exports of electricity."""
     evidence, bound_codes, _series = reading_inputs(spec, measure_noun=measure_noun)
     named = declared_measures_named(variable_text)
     if named and all(verdict in _SHOWN for verdict in measure_verdicts(named, evidence)):
         return True
-    if _names_bound_code(variable_text, bound_codes) or any(
-        holds_words(variable_text, name) for name in bound_code_names(bound_codes)
+    asked = _folded(_asked_words(variable_text))
+    if _names_bound_code(variable_text, bound_codes) or asked == _folded(
+        _asked_words(measure_noun)
     ):
         return True
-    asked = {fold_word(word) for word in content_words(variable_text)}
-    return asked == {fold_word(word) for word in content_words(measure_noun)}
+    names = [*bound_code_names(bound_codes), *_also_called(bound_codes)]
+    shown = [measure_noun, *names, *_default_names(measure_noun)]
+    return any(holds_words(variable_text, name) for name in names) and asked <= frozenset().union(
+        *(_folded(_evidence_words(name)) for name in shown)
+    )
+
+
+def _default_names(noun: str) -> Iterator[str]:
+    """The names of each code system default that `noun` names: "aid" for "imputed multilateral
+    ODA"."""
+    for declaration in get_index().declarations.values():
+        for default in declaration.defaults:
+            names = tuple(bound_code_names((default.code,)))
+            if any(holds_words(noun, name) for name in names):
+                yield from names
+
+
+def _folded(words: Iterable[str]) -> frozenset[str]:
+    return frozenset(map(fold_word, words))
 
 
 def _ref(ref: GraphRef | None) -> str | None:
