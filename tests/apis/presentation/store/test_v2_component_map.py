@@ -58,6 +58,7 @@ from tests.apis.datasets.test_component_retention_live import (
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
 from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 from tests.apis.presentation.shares.test_shares_door import Allowances
+from tests.apis.presentation.store.conftest import none_withdrawn
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
@@ -152,6 +153,7 @@ def _legacy_client(presentation):
         frame_store=FakeFrameStore(),
         revision_store=FakeRevisionStore(),
         share_store=LiveShareStore(store=presentation),
+        check_frame=none_withdrawn,
         allowances=Allowances(limit=50),
         caller_settings=CallerSettings(),
     )
