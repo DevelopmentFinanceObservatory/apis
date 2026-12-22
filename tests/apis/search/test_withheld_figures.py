@@ -32,24 +32,33 @@ from dfo_apis.search.models.doors.response import (
     UnsupportedPart,
 )
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.observations import SpecObservations
+from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import DownloadFacts, DownloadLicence
 from dfo_apis.search.models.spec.scope import (
     DerivedSide,
     DerivedWhole,
     Option,
     OptionAvailability,
+    SlotBinding,
 )
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
-from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.grammar import GraphRef, SlotValue, TimeWindow
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import DepartureCode
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.axes.provider_options import scope_option
+from dfo_apis.search.scope.compile import Compiled
+from dfo_apis.search.scope.compile import compile as compile_scope
+from dfo_apis.search.scope.edits import apply_binding
+from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.expand import withheld
 from dfo_apis.v2.answer.projection import project, project_named
-from search.engine import withheld_fields, withheld_figures
+from search.engine import withheld_fields, withheld_figures, withheld_options
 from search.engine.app import search_documents
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, search_deps
 from search.engine.envelope import iter_response_specs, now_ms
@@ -61,6 +70,7 @@ from search.engine.events import (
     FacetOptionsEvent,
     ObservationsEvent,
     PartSources,
+    PlaceOptionsEvent,
     ResponseEvent,
     SentenceEvent,
     SlotOptionsEvent,
@@ -78,6 +88,7 @@ from search.engine.withheld_fields import (
     without_others,
 )
 from search.engine.withheld_figures import withhold, withholding
+from search.engine.withheld_options import Picks
 from tests.apis.search import test_composite_answer as composite
 from tests.apis.search import test_dac2a_destination_populations as dac2a
 from tests.apis.search.scope import test_provider as provider
@@ -87,6 +98,7 @@ from tests.apis.search.support._harness import (
     offline_resolve,
     parse_sse,
 )
+from tests.apis.search.support._picks import Pick, stated_picks
 from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_minted_sources import (
     _coverage,  # noqa: F401  # fixture
@@ -860,16 +872,173 @@ def test_every_number_says_which_dataset_it_was_read_from() -> None:
             if whose is Whose.UNNAMED
         }
     assert undecided == set()
-    # These reach a reader of a part beside a withdrawn dataset, since no row names it.
-    assert unnamed == {
-        "Departure.text",
-        "Option.label",
-        "OptionAvailability.years",
-        "ProviderBinding.window",
-        "SlotBinding.window",
-        "SlotOption.coverage",
-        "SlotOption.served_rows",
-    }
+    # It reaches a reader of a part beside a withdrawn dataset, since no row names it.
+    assert unnamed == {"Departure.text"}
+
+
+def _pick(spec: Spec, pick: Pick) -> Spec:
+    """The answer the search door gives when `pick` of `spec` is posted."""
+    axis, value = pick
+    if axis != "scope":
+        binding = SlotBinding(slot=axis, state="value", refs=[value])
+        return provider._resubmit(apply_binding(spec.definition.identity, binding, ()), None)
+    choice = provider._provider(spec)
+    return provider._resubmit(
+        provider._scope(spec).base.identity, [provider._switch(value, choice)]
+    )
+
+
+@pytest.mark.parametrize("time", ["2015-2020", "latest"])
+def test_an_option_loses_its_rows_and_years_while_the_dataset_a_pick_of_it_reads_is_withdrawn(
+    monkeypatch: pytest.MonkeyPatch, time: str
+) -> None:
+    """Each option that states rows or years is picked at the search door, and the dataset
+    served is withdrawn. That option states them no more, and every other one still does."""
+    provider._cover(monkeypatch, range(2016, 2024))
+    spec = provider._ask("health aid from the United States to Kenya", time=time)
+    part = DefinitePart(status="definite", variable_text="health aid", spec=spec)
+    stated = stated_picks(spec)
+    served = {pick: _pick(spec, pick).spec_id for pick in stated}
+    assert ("scope", "provider:inclusive") in stated or time == "latest"
+    # The option in force is the answer itself, which `withhold` treats as a whole.
+    for spec_id in set(served.values()) - {spec.spec_id}:
+        (shown,) = withhold(_answer_of(part), frozenset({spec_id})).shown.parts
+        assert isinstance(shown, DefinitePart)
+        left = {pick: held for pick, held in stated.items() if served[pick] != spec_id}
+        assert stated_picks(shown.spec) == left
+        assert shown.spec.resolved.headline == spec.resolved.headline
+        assert "observations_withdrawn" not in {w.code for w in shown.warnings}
+    # A set that cannot be read hides them all.
+    (unchecked,) = withhold(_answer_of(part), None).shown.parts
+    assert stated_picks(unchecked.spec) == {}
+
+
+def _answer_of(part: Part) -> Resolution:
+    return _recorded("crs-001").model_copy(update={"parts": [part]})
+
+
+def test_a_switch_that_moves_a_default_of_another_axis_reads_the_moved_dataset() -> None:
+    """The inclusive scope conflicts with the active measure basis, a default, so a switch to
+    it compiles with another basis."""
+    moved = 0
+    for _, response in RECORDED:
+        for spec in iter_response_specs(response.parts):
+            scope = spec.resolved.scope_choices
+            if scope is None or ("scope", "provider:inclusive") not in stated_picks(spec):
+                continue
+            basis = next(c for c in scope.choices if c.axis == "measure_basis")
+            others = [
+                o.option_id
+                for o in basis.options
+                if o.option_id != basis.active and o.availability.status == "available"
+            ]
+            if not others:
+                continue
+            tables = tuple(
+                AxisTable(
+                    axis=choice.axis,
+                    options=tuple(choice.options),
+                    preference=(choice.active, *(others if choice is basis else ())),
+                    held=choice.active,
+                    rules={option.option_id: "test" for option in choice.options},
+                )
+                for choice in scope.choices
+            )
+            conflict = Conflict("provider:inclusive", basis.active, "test")
+            switch = provider._switch("provider:inclusive", provider._provider(spec))
+            compiled = compile_scope(
+                scope.base.identity, [switch], CompileFacts(axes=tables, conflicts=(conflict,))
+            )
+            assert isinstance(compiled, Compiled)
+            assert next(c.active for c in compiled.choices if c.axis == "measure_basis") in others
+            shown = Picks().shown(spec, frozenset({compiled.spec_id}))
+            assert ("scope", "provider:inclusive") not in stated_picks(shown)
+            moved += 1
+    assert moved
+
+
+def test_the_dataset_of_an_option_is_worked_out_once_for_the_answer_and_its_events(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A menu sent after the answer names its Spec by id. Its options follow the answer's, and
+    those of a Spec the answer does not hold go."""
+    response = _recorded("crs-001")
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart)
+    menu = max(part.spec.resolved.slot_options, key=lambda m: len(m.options))
+    counted = [o for o in menu.options if o.served_rows is not None]
+    assert len(counted) > 1
+    hashed: list[str] = []
+
+    def counting(identity: BaseIdentity) -> str:
+        hashed.append(spec_id := identity_spec_id(identity))
+        return spec_id
+
+    monkeypatch.setattr(withheld_options, "unrecorded_spec_id", counting)
+
+    def event(spec_id: str) -> SlotOptionsEvent:
+        return SlotOptionsEvent(
+            spec_id=spec_id, key=menu.key, options=menu.options, truncated=False
+        )
+
+    async def sent(withdrawn: set[str]) -> list[Event]:
+        events: list[Event] = [
+            ResponseEvent(response=response),
+            event(part.spec.spec_id),
+            event(part.spec.spec_id),
+            event("spec_" + "0" * 32),
+        ]
+        return [e async for e in withholding(_replay(events), _Reader(withdrawn))]
+
+    asyncio.run(sent(set()))
+    assert hashed == []
+    asyncio.run(sent({"spec_" + "f" * 32}))
+    assert len(hashed) == len(set(hashed))
+    picked = next(i for i in hashed if i != part.spec.spec_id)
+    _, first, second, unknown = asyncio.run(sent({picked}))
+    assert isinstance(first, SlotOptionsEvent) and isinstance(unknown, SlotOptionsEvent)
+    assert first == second
+    assert [o.value for o in first.options] == [o.value for o in menu.options]
+    left = [o for o in first.options if o.served_rows is not None]
+    assert len(left) < len(counted)
+    assert {o.served_rows for o in unknown.options} == {None}
+
+
+@pytest.mark.parametrize("place", ["country/UGA", None], ids=["named", "unnamed"])
+def test_a_place_on_offer_loses_its_years_with_the_dataset_that_binds_it(place: str | None) -> None:
+    spec = next(
+        s
+        for _, response in RECORDED
+        for s in iter_response_specs(response.parts)
+        if s.definition.identity.entities.keys() == {"observationAbout"}
+    )
+    ref = None if place is None else GraphRef(ref=place, label="Uganda")
+    offered = PlaceOptionsEvent(
+        spec_id=spec.spec_id,
+        role="observationAbout",
+        scope="peers",
+        anchor_ref="country/KEN",
+        options=[
+            SlotOption(
+                value=SlotValue(ref=ref, value_kind="entity"),
+                coverage=CoverageBare(
+                    has_data=True, window=TimeWindow(start_year=1990, end_year=2020)
+                ),
+            )
+        ],
+        truncated=False,
+    )
+    identity = spec.definition.identity
+    picked = identity_spec_id(
+        identity.model_copy(update={"entities": {"observationAbout": ["country/UGA"]}})
+    )
+    picks = Picks()
+    picks.shown(spec, frozenset({picked}))
+
+    (option,) = picks.shown_menu(offered, spec.spec_id, frozenset({picked})).options
+    assert option.coverage == CoverageBare(has_data=True)
+    other = picks.shown_menu(offered, spec.spec_id, frozenset({"spec_" + "f" * 32}))
+    assert (other is offered) == (place is not None)
 
 
 def test_a_field_with_no_ruling_is_not_shown(

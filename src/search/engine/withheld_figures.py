@@ -13,10 +13,12 @@ says why in `resolved.observations.omitted`, and has the `Warning` of the same c
 
 A part that keeps its figures can name another dataset beside them: a source with its years, a
 measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
-part and every later event, and the name stays (`withheld_fields.without_others`).
+part and every later event, and the name stays (`withheld_fields.without_others`). An option
+stays too, without the rows and years of the withdrawn dataset a pick of it reads
+(`withheld_options.Picks`).
 
-What an answer says of the question stays: the definition, the names it bound, the options it
-offers beside the answer and the count of readings.
+What an answer says of the question stays: the definition, the names it bound and the count of
+readings.
 
 A part whose rebuilding fails goes out as one that states its definition alone (`_bare_part`),
 and the failure is logged at ERROR, so a fault here costs a part its words and not the request.
@@ -27,11 +29,9 @@ on the resolution it projects.
 
 from __future__ import annotations
 
-import logging
-import traceback
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, Protocol
 
 from dfo_apis.search.models.doors.outcomes import CandidateSet, NoData
@@ -73,7 +73,6 @@ from dfo_apis.search.render.parts.candidates import candidate_differences, candi
 from dfo_apis.search.render.parts.departures import departure_tokens
 from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_apis.search.render.tokens import sentence_from_plan
-from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from search.engine.assemble import with_sentence
 from search.engine.envelope import iter_response_specs
 from search.engine.events import (
@@ -89,14 +88,13 @@ from search.engine.events import (
 )
 from search.engine.region.sentence_events import response_sentence_events
 from search.engine.withheld_fields import (
-    UnruledField,
     kept_departures,
+    log_failure,
     states_data,
     without_data,
     without_others,
 )
-
-logger = logging.getLogger(__name__)
+from search.engine.withheld_options import MENU_EVENTS, Picks
 
 _MESSAGES: Final[Mapping[ObservationsOmissionReason, str]] = {
     OBSERVATIONS_WITHDRAWN: (
@@ -123,11 +121,13 @@ class WithdrawnReader(Protocol):
 @dataclass(frozen=True, slots=True)
 class Withheld[T: (Part, ResolveResponse)]:
     """An answer or part as it may be shown: `shown`, the reason of every Spec it shows
-    without figures, by `spec_id`, and the index of every part that answers with one."""
+    without figures, by `spec_id`, the index of every part that answers with one, and the
+    datasets its options read when picked."""
 
     shown: T
     reasons: Mapping[str, ObservationsOmissionReason]
     parts: frozenset[int]
+    picks: Picks = field(default_factory=Picks)
 
 
 def _reason(spec_id: str, withdrawn: frozenset[str] | None) -> ObservationsOmissionReason | None:
@@ -313,21 +313,6 @@ def _omission_warning(
     return Warning(code=WITHDRAWAL_CHECK_FAILED, severity="warn", message=message, spec_id=spec_id)
 
 
-def _log_failure(exc: Exception, shown: str) -> None:
-    """Log where `exc` was raised and its class, as the event an alert counts. Its message can
-    quote the answer, so only the field table's own is logged (`UnruledField`)."""
-    at = traceback.extract_tb(exc.__traceback__)[-1]
-    log_event(
-        logger,
-        logging.ERROR,
-        "withholding_failed",
-        shown=shown,
-        error=type(exc).__name__,
-        at=f"{at.name}:{at.lineno}",
-        unruled=str(exc) if isinstance(exc, UnruledField) else None,
-    )
-
-
 def _bare_message(reason: ObservationsOmissionReason) -> str:
     """Why a bare part has no figures of a dataset: its withdrawal, or else the fault."""
     return _MESSAGES[reason] if reason == OBSERVATIONS_WITHDRAWN else _FAULT
@@ -417,19 +402,22 @@ def _bare_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
     return Withheld(shown, reasons, frozenset({0}))
 
 
-def withhold_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
+def withhold_part(
+    part: Part, withdrawn: frozenset[str] | None, picks: Picks | None = None
+) -> Withheld[Part]:
     """`part` as it may be shown while the datasets `withdrawn` are withdrawn, or every
     dataset when it is None. A part that names none of them passes unchanged, and one that
-    cannot be rebuilt goes out bare."""
+    cannot be rebuilt goes out bare. `picks` keeps the ids of its options' datasets for the
+    events after the answer."""
     try:
-        return _withhold_part(part, withdrawn)
+        return _withhold_part(part, withdrawn, picks or Picks())
     except Exception as exc:
-        _log_failure(exc, "bare_part")
+        log_failure(exc, "bare_part")
         return _bare_part(part, withdrawn)
 
 
-def _withhold_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
-    part = without_others(part, withdrawn)
+def _withhold_part(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Withheld[Part]:
+    part = without_others(part, withdrawn, picks)
     reasons = {
         spec.spec_id: reason
         for spec in iter_response_specs([part])
@@ -476,24 +464,25 @@ def withhold(
     dataset when it is None. A response that names none of them passes unchanged."""
     if not isinstance(response, Resolution):
         return Withheld(response, {}, frozenset())
-    outcomes = [withhold_part(part, withdrawn) for part in response.parts]
+    picks = Picks()
+    outcomes = [withhold_part(part, withdrawn, picks) for part in response.parts]
     reasons = {
         spec_id: reason for outcome in outcomes for spec_id, reason in outcome.reasons.items()
     }
     if all(outcome.shown is part for outcome, part in zip(outcomes, response.parts, strict=True)):
-        return Withheld(response, reasons, frozenset())
+        return Withheld(response, reasons, frozenset(), picks)
     withheld = frozenset(index for index, outcome in enumerate(outcomes) if outcome.parts)
     parts = [outcome.shown for outcome in outcomes]
     if not reasons and not withheld:
         # Rows beside the parts' own figures changed, and no sentence or warning states those.
         shown = response.model_copy(update={"parts": parts})
-        return Withheld(shown, reasons, withheld)
+        return Withheld(shown, reasons, withheld, picks)
     try:
         shown = _answer(response, parts, reasons, withheld)
     except Exception as exc:
-        _log_failure(exc, "bare_answer")
+        log_failure(exc, "bare_answer")
         shown = _bare_answer(response, parts)
-    return Withheld(shown, reasons, withheld)
+    return Withheld(shown, reasons, withheld, picks)
 
 
 def _bare_answer(response: Resolution, parts: list[Part]) -> Resolution:
@@ -564,7 +553,7 @@ def _sentences(response: ResolveResponse) -> list[SentenceEvent]:
     try:
         return response_sentence_events(response)
     except Exception as exc:
-        _log_failure(exc, "no_sentence_events")
+        log_failure(exc, "no_sentence_events")
         return []
 
 
@@ -578,9 +567,9 @@ def _trailing(
         return _trailing_event(event, answer, withdrawn)
     except Exception as exc:
         if not isinstance(event, DoneEvent):
-            _log_failure(exc, "no_event")
+            log_failure(exc, "no_event")
             return None
-        _log_failure(exc, "bare_done")
+        log_failure(exc, "bare_done")
         return DoneEvent(
             elapsed_ms=event.elapsed_ms,
             timed_out=event.timed_out,
@@ -594,6 +583,8 @@ def _trailing_event(
     event: Event, answer: Withheld[ResolveResponse], withdrawn: frozenset[str] | None
 ) -> Event:
     event = without_others(event, withdrawn)
+    if withdrawn != frozenset() and isinstance(event, MENU_EVENTS):
+        event = answer.picks.shown_menu(event, event.spec_id, withdrawn)
     if not answer.reasons and not answer.parts:
         return event
     if isinstance(event, ObservationsEvent):

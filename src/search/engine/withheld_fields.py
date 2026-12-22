@@ -15,11 +15,13 @@ equivalent source. The table therefore says of every number whose it is (`Whose`
 from __future__ import annotations
 
 import copy
+import logging
+import traceback
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import cache
-from typing import Any, Final, TypeAliasType, cast, get_args
+from typing import Any, Final, Protocol, TypeAliasType, cast, get_args
 
 from pydantic import BaseModel
 
@@ -33,14 +35,17 @@ from dfo_apis.search.models.spec import (
     spec,
     trace,
 )
-from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.terms import definition, entity, grammar, identity, statvar
 from dfo_apis.search.models.terms.vocab import DepartureCode
 from dfo_apis.search.reading import frame
 from dfo_apis.search.reading.words import extracted_date
 from dfo_apis.search.scope.axes.provider_options import label_without_years
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.wire import problem
 from search.engine import events
+
+logger = logging.getLogger(__name__)
 
 _WORLD: Final = "Earth"
 """The one member of a worldwide total's scope."""
@@ -187,6 +192,7 @@ class Whose(Enum):
 
     OWN = "the dataset of the Spec or part that holds the model"
     OTHER = "a dataset the model names (`Row.datasets`), which can be another than the part's"
+    PICK = "the dataset a pick of the option that holds the model reads (`withheld_options.Picks`)"
     UNNAMED = "can be another dataset than the part's, and the model does not say which"
     HOLDER = "whichever the field holding the model speaks of"
     NONE = "no dataset: the question, the definition, the code index or the service"
@@ -217,6 +223,7 @@ def _row(
     rebuilt: Mapping[str, Rebuild | _Given] | None = None,
     own: str = "",
     other: str = "",
+    pick: str = "",
     unnamed: str = "",
     holder: str = "",
     none: str = "",
@@ -225,6 +232,7 @@ def _row(
     named = {
         Whose.OWN: own,
         Whose.OTHER: other,
+        Whose.PICK: pick,
         Whose.UNNAMED: unnamed,
         Whose.HOLDER: holder,
         Whose.NONE: none,
@@ -585,7 +593,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         "value coverage relation parent party_kind",
         emptied={"member_count": None, "served_rows": None, "served_rows_exact": None},
         own="value",
-        unnamed="coverage served_rows",
+        pick="coverage served_rows",
         none="member_count",
     ),
     trace.ResolutionTrace: _row(
@@ -610,22 +618,20 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     scope.DroppedEntry: _row("entry code cause"),
     scope.ScopeChoice: _row("id axis rule provenance active options"),
     scope.Option: _row(
-        "option_id binding availability", rebuilt={"label": label_without_years}, unnamed="label"
+        "option_id binding availability", rebuilt={"label": label_without_years}, pick="label"
     ),
-    scope.SlotBinding: _row("kind slot state refs", emptied={"window": None}, unnamed="window"),
+    scope.SlotBinding: _row("kind slot state refs", emptied={"window": None}, pick="window"),
     scope.EntitiesBinding: _row("kind role add"),
     scope.ShapeBinding: _row("kind measured_property netting_basis provenance"),
-    scope.ProviderBinding: _row(
-        "kind scope provenance", emptied={"window": None}, unnamed="window"
-    ),
+    scope.ProviderBinding: _row("kind scope provenance", emptied={"window": None}, pick="window"),
     scope.SideBinding: _row("kind role refs"),
-    scope.OptionAvailability: _row("status code detail", emptied={"years": None}, unnamed="years"),
+    scope.OptionAvailability: _row("status code detail", emptied={"years": None}, pick="years"),
     scope.CompiledScope: _row("spec_id identity components"),
     scope.Component: _row(
         "role provenance identity",
         emptied={"periods": None, "content_version": None, "stat_vars": None},
         other="periods content_version stat_vars",
-        datasets=lambda component: [identity_spec_id(component.identity)],
+        datasets=lambda component: [unrecorded_spec_id(component.identity)],
     ),
     scope.LedgerStep: _row("axis prior applied revision", none="revision"),
     scope.DerivedWhole: _row(
@@ -817,18 +823,25 @@ def _ways_to_others(model: type[BaseModel]) -> tuple[str, ...]:
     )
 
 
-def without_others[T](value: T, withdrawn: frozenset[str] | None) -> T:
+class Offers(Protocol):
+    """What the options of an answer state of the datasets a pick of them reads
+    (`withheld_options.Picks`)."""
+
+    def shown[S: spec.Spec](self, held: S, withdrawn: frozenset[str] | None, /) -> S: ...
+
+
+def without_others[T](value: T, withdrawn: frozenset[str] | None, picks: Offers | None = None) -> T:
     """`value` with no figure of a dataset of `withdrawn` that a model in it names, or of any
     dataset it names when `withdrawn` is None, and `value` itself when nothing changes. The
     model keeps its names. One that does not know its dataset loses the figures too, unless
-    nothing is withdrawn."""
+    nothing is withdrawn. `picks` does the same for the options of each Spec in it."""
     if withdrawn is not None and not withdrawn:
         return value
     if isinstance(value, Mapping):
-        held = {key: without_others(item, withdrawn) for key, item in value.items()}
+        held = {key: without_others(item, withdrawn, picks) for key, item in value.items()}
         return cast("T", held) if any(held[key] is not value[key] for key in value) else value
     if isinstance(value, list | tuple):
-        items = [without_others(item, withdrawn) for item in value]
+        items = [without_others(item, withdrawn, picks) for item in value]
         if all(new is old for new, old in zip(items, value, strict=True)):
             return value
         return cast("T", items if isinstance(value, list) else tuple(items))
@@ -848,10 +861,28 @@ def without_others[T](value: T, withdrawn: frozenset[str] | None) -> T:
                 update |= stated
     for name in _ways_to_others(type(value)):
         held = getattr(value, name)
-        shown = without_others(held, withdrawn)
+        shown = without_others(held, withdrawn, picks)
         if shown is not held:
             update[name] = shown
-    return value.model_copy(update=update) if update else value
+    shown = value.model_copy(update=update) if update else value
+    if picks is not None and isinstance(shown, spec.Spec):
+        shown = picks.shown(shown, withdrawn)
+    return shown
+
+
+def log_failure(exc: Exception, shown: str) -> None:
+    """Log where `exc` was raised and its class, as the event an alert counts. Its message can
+    quote the answer, so only the field table's own is logged (`UnruledField`)."""
+    at = traceback.extract_tb(exc.__traceback__)[-1]
+    log_event(
+        logger,
+        logging.ERROR,
+        "withholding_failed",
+        shown=shown,
+        error=type(exc).__name__,
+        at=f"{at.name}:{at.lineno}",
+        unruled=str(exc) if isinstance(exc, UnruledField) else None,
+    )
 
 
 __all__ = [
@@ -859,10 +890,12 @@ __all__ = [
     "FIELDS",
     "GIVEN",
     "WARNINGS",
+    "Offers",
     "Row",
     "UnruledField",
     "Whose",
     "kept_departures",
+    "log_failure",
     "models_in",
     "row_of",
     "states_data",
