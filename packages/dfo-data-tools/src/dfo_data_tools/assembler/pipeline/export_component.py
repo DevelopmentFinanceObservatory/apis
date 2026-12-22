@@ -201,13 +201,14 @@ class ComponentPredatesRowIdentities(ComponentHoldsNoData):
 
 class ComponentExportMismatch(Exception):
     """The frame rows do not match the values the card shows one for one. Maps to
-    `internal_error`, since the stored revision and its pinned frame disagree."""
+    `internal_error`, since the stored revision and its pinned frame disagree. The message,
+    which a log prints, leaves out the component's id, since the id opens the component."""
 
     def __init__(self, *, component_id: str, revision: int, detail: str) -> None:
         self.component_id = component_id
         self.revision = revision
         self.detail = detail
-        super().__init__(f"{component_id} revision {revision}: {detail}")
+        super().__init__(f"revision {revision}: {detail}")
 
 
 @dataclass(frozen=True)

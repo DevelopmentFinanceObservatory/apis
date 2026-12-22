@@ -268,8 +268,26 @@ def test_a_request_logs_its_arrival_with_the_trace_id_and_the_requests_in_flight
         ("/v2/components/", "component", "comp_" + "0" * 26, ""),
         ("/v2/components/", "share", "ShareAaa", ""),
         ("/v2/components/", "share", "ShareAaa", ":2"),
+        ("/api/presentation/shares/", "share", "ShareAaa.", ""),
+        ("/v2/components/", "share", "comp_" + "0" * 26 + ")", ""),
+        ("/s/", "share", "ShareAaa", ""),
+        ("/api/presentation/share/", "share", "ShareAaa", ""),
+        ("/internal/components/", "component", "comp_" + "0" * 26, ""),
+        ("/api/t/", "component", "cps_" + "0" * 26, "/blocks"),
     ],
-    ids=["share", "component", "v2-component", "v2-by-share", "v2-by-slot"],
+    ids=[
+        "share",
+        "component",
+        "v2-component",
+        "v2-by-share",
+        "v2-by-slot",
+        "share-and-full-stop",
+        "component-and-bracket",
+        "short-route",
+        "singular-route",
+        "wrong-route",
+        "composition-anywhere",
+    ],
 )
 def test_both_request_lines_print_an_id_that_opens_its_page_as_a_digest(
     request_lines, path: str, kind, opening: str, rest: str
@@ -281,7 +299,12 @@ def test_both_request_lines_print_an_id_that_opens_its_page_as_a_digest(
 
 
 def test_a_request_line_prints_a_path_that_names_no_id_as_sent():
-    for path in ("/v2/components", "/internal/components/delete-account", "/api/t/ok"):
+    for path in (
+        "/v2/components",
+        "/internal/components/delete-account",
+        "/api/presentation/share-sample",
+        "/api/t/ok",
+    ):
         assert caller.logged_path(path) == path
 
 

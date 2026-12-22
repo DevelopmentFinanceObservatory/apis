@@ -693,7 +693,7 @@ class _LiveWriteContext:
         return _wrap_unavailable(
             action_detail=(
                 f"appending revision {record.revision} for component_id "
-                f"{record.component_id!r} failed"
+                f"{key_digest('component', record.component_id)} failed"
             ),
             fn=lambda: self._do_append(record=record, composition_entry=composition_entry),
             passthrough=(EditConflict,),

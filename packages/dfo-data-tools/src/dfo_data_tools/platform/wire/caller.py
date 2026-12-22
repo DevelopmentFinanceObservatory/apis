@@ -13,7 +13,7 @@ claims and a presence flag do.
 the count of requests in flight in the process, so a delay between the container taking a
 request and the app starting on it shows against the Cloud Run request log.
 
-Both lines print the path with the id of a share or a component as its digest
+Both lines print the path with the id of a share, a component or a composition as its digest
 (`logged_path`).
 
 `log_request` writes one `dfo_platform.request` line per request, through the
@@ -197,21 +197,25 @@ def client_fields_from_headers(headers: Mapping[str, str]) -> dict[str, str]:
     return fields
 
 
-_OPENING_ID = re.compile(r"(?P<route>(?<!/internal)/(?:shares|components)/+)(?P<id>[^/:]+)")
-"""The id a request path names a share or a component by. The routes under
-`/internal/components/` name none."""
-_SHARE_ID = re.compile(r"[A-Za-z0-9]{8}")
-"""The form of a share's id (`dfo_apis.presentation.store.ids.SHARE_ID_PATTERN`)."""
+_OPENING_ID = re.compile(
+    r"(?P<route>(?<!/internal)/(?i:shares?|components|s)/+|(?=(?:cmp|comp|cps)_))(?P<id>[^/:]+)"
+)
+"""An id that opens a page, in a request path: the segment after a collection, or a component's
+or a composition's id wherever it stands. The routes under `/internal/components/` name none."""
+_COMPONENT_ID = re.compile(r"(?:cmp|comp|cps)_[0-9A-HJKMNP-TV-Z]{26}")
+"""The form of the ids `dfo_apis.presentation.store.ids` mints for a component, a page and a
+composition: a prefix and a ULID."""
 
 
 def logged_path(path: str) -> str:
-    """`path` as a request line prints it: the id after `shares/` or `components/` as its
-    `key_digest`, since the id alone opens the share or the component. A route that takes a
-    component id also takes the id of a share, so a segment is read as a share's by its form,
-    and the slot after a share's id is printed as it is."""
+    """`path` as a request line prints it, each id that opens a page as its `key_digest`. The
+    digest has a component's length only when the text has the exact form of a component's or a
+    composition's id. Any other text could be a share's id with a character added, which a
+    longer digest would give away, so it takes a share's length. The slot after a share's id is
+    printed as it is."""
 
     def digest(match: re.Match[str]) -> str:
-        kind = "share" if _SHARE_ID.fullmatch(match["id"]) else "component"
+        kind = "component" if _COMPONENT_ID.fullmatch(match["id"]) else "share"
         return match["route"] + key_digest(kind, match["id"])
 
     return _OPENING_ID.sub(digest, path)

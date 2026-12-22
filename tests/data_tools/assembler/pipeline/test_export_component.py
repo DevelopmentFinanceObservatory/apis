@@ -969,8 +969,10 @@ def test_a_frame_missing_a_shown_row_refuses(frame_store, revision_store, releas
     ]
     frame_store.put(resolved_frame=dataclasses.replace(frame, frame={**frame.frame, "rows": kept}))
 
-    with pytest.raises(ComponentExportMismatch):
+    with pytest.raises(ComponentExportMismatch) as refused:
         _export(created, frame_store=frame_store, revision_store=revision_store)
+    assert refused.value.component_id == created.component_id
+    assert created.component_id not in str(refused.value)
 
 
 _CONSTANT_USD = {"currency": "USD", "prices": "constant", "base_year": 2024}

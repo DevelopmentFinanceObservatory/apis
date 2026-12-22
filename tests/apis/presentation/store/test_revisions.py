@@ -20,6 +20,7 @@ from dfo_data_tools.assembler.core.ports import (
     RevisionRecord,
     WriteTokenInUse,
 )
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from tests.apis.presentation.store.conftest import (
     CommitExplodingFakePresentationStore,
     DriverExplodingFakePresentationStore,
@@ -762,6 +763,25 @@ def test_create_in_composition_lands_neither_row_when_the_component_insert_fails
 
     assert fake.state.compositions == set()
     assert fake.state.components == {}
+
+
+def test_a_failed_append_names_the_component_by_its_digest():
+    fake = FakePresentationStore(
+        fail_before=lambda sql, params: sql.startswith("INSERT INTO presentation.component_rev"),
+    )
+    store = LivePresentationStore(store=fake)
+    component_id = store.allocate_component_id()
+
+    with (
+        pytest.raises(PresentationStoreUnavailable) as excinfo,
+        store.begin_write(component_id=component_id, is_create=True, composition_id=None) as ctx,
+    ):
+        ctx.append(
+            record=_minimal_record(component_id=component_id, revision=1), composition_entry=None
+        )
+
+    assert key_digest("component", component_id) in str(excinfo.value)
+    assert component_id not in str(excinfo.value)
 
 
 def test_list_orphaned_presentation_references_surfaces_a_manufactured_orphan():
