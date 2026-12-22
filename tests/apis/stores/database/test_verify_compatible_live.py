@@ -607,7 +607,7 @@ def test_the_check_reads_in_a_read_only_session(store, monkeypatch, capsys):
     line = json.loads(capsys.readouterr().out)
     assert ran == migrate.UNCHECKED_EXIT
     assert line["unchecked"] == "store_unreadable"
-    assert "read-only" in line["error"]
+    assert line["error"] == "ProgrammingError sqlstate=25006"
 
 
 @pytest.mark.parametrize(

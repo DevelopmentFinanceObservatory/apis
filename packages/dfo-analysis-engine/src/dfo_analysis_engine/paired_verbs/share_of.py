@@ -118,6 +118,7 @@ from dfo_analysis_engine.kernel.common import (
     first_cross_side_facet_mismatch,
     frame_keeping_role_types,
 )
+from dfo_analysis_engine.kernel.party_totals import PartyMembers
 from dfo_analysis_engine.paired_verbs.two_sided import (
     DenominatorByPartialError,
     KeyPairs,
@@ -456,6 +457,7 @@ def run_share_of(
     numerator_pinned_unit: UnitCell | None = None,
     denominator_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    party_members: PartyMembers | None = None,
 ) -> ShareOfResult:
     """Compute `numerator_frame`'s (narrowed by `numerator_entity`) share of
     `denominator_frame`'s (narrowed by `denominator_entity`) value, per
@@ -465,7 +467,8 @@ def run_share_of(
     its refusal condition. `numerator_by=()` (the default) computes a single
     total, with no key.
     `overlapping_reporters` names the member provenances whose accounts overlap,
-    which the result's `reporters_summed` counts.
+    which the result's `reporters_summed` counts. `party_members` is
+    `without_party_totals`'s `members`, for both sides.
     """
     numerator_by = tuple(numerator_by)
     denominator_by = dict(denominator_by or {})
@@ -480,6 +483,7 @@ def run_share_of(
             entity=numerator_entity,
             by=numerator_by,
             pinned_unit=numerator_pinned_unit,
+            party_members=party_members,
         )
         denominator = sum_side(
             denominator_frame,
@@ -488,6 +492,7 @@ def run_share_of(
             by=denominator_columns,
             pinned_unit=denominator_pinned_unit,
             numerator_by=numerator_by,
+            party_members=party_members,
         )
     refuse_untyped_key_matches(
         numerator_frame,
