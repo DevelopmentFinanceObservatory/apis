@@ -6,6 +6,7 @@ import asyncio
 import dataclasses
 import time
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -354,19 +355,30 @@ def test_a_leg_cut_at_the_deadline_hands_on_the_events_it_held():
     frame = FrameEvent.model_construct(kind="frame", variable_index=1)
     step = StepEvent(variable_index=1, step="shape", ran=True, ms=1)
 
+    skew = [0.0]
+    held = asyncio.Event()
+
     async def _stub_resolve_variable(variable: str, **kwargs: Any) -> RegionResult:
         if kwargs["variable_index"] == 0:
+            await held.wait()
             return _no_data_region(variable)
         await kwargs["emit"](frame)
         await kwargs["emit"](step)
+        # The deadline passes on fan-out's clock once leg 1 holds its events, so a slow
+        # runner cannot cut the leg before it sends them.
+        skew[0] = 7200.0
+        held.set()
         await asyncio.Event().wait()  # leg 1 never finishes
         raise AssertionError("unreachable")
 
     async def _scenario() -> _FanOutResult:
         out = _FanOutResult()
-        # The leg needs about a millisecond to reach `resolve_variable`.
-        with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
-            await _drain(_fan_out(out, deadline_s=1.0, holds=True))
+        clock = SimpleNamespace(monotonic=lambda: time.monotonic() + skew[0])
+        with (
+            patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable),
+            patch("search.engine.fanout.time", new=clock),
+        ):
+            await _drain(_fan_out(out, holds=True))
         return out
 
     out = asyncio.run(_scenario())
