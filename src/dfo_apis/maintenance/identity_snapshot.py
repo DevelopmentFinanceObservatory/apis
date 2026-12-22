@@ -135,14 +135,37 @@ def _version(row: Mapping[str, object]) -> Options:
     )
 
 
+def _over(own: dict[str, Any], version: Options) -> Options:
+    """The options of a read of a dataset version: its `own` over those of the `version`. A read of
+    `columns` alone can be of a grouped or cut version, so it is unknown when the version is."""
+    if version is None:
+        return own if own.keys() & {"groupby", "without_party_totals"} else None
+    return {**version, **own}
+
+
 def _name(row: Mapping[str, object]) -> Options:
-    """The options of a named rendering: its own over those of the version it was read from. A
-    file that records no option can be linked under a derived version, whose own pair it names."""
-    own = options_of(cast("Mapping[str, object]", row["name"]))
-    if own.keys() & {"groupby", "without_party_totals"}:
-        return own
-    version = _version(row)
-    return None if version is None else {**version, **own}
+    """The options of a named rendering. A file that records no option can be linked under a
+    derived version, whose own pair it names."""
+    return _over(options_of(cast("Mapping[str, object]", row["name"])), _version(row))
+
+
+def _root(root: Mapping[str, object]) -> Options:
+    """The options a recipe's root was read with (`_ROOT_READ`). Those of one marked
+    `rendering_shared` can be another request's."""
+    read = root["read"]
+    if root["shared"] is True or not isinstance(read, Mapping):
+        return None
+    own = _stated(cast("Mapping[str, object]", read))
+    return own and _over(own, _version(root))
+
+
+def _roots(row: Mapping[str, object]) -> Options:
+    """The options of a pair that names the recipe roots `row` lists: unknown when it names none,
+    or two that were not read alike."""
+    options = [
+        _root(root) for root in cast("list[Mapping[str, object]] | None", row["roots"]) or ()
+    ]
+    return options[0] if options and all(other == options[0] for other in options) else None
 
 
 @dataclass(frozen=True)
@@ -197,17 +220,22 @@ _ROOTS = (
     "jsonb_array_elements(CASE WHEN jsonb_typeof(r.recipe -> 'roots') = 'array' "
     "THEN r.recipe -> 'roots' ELSE '[]' END) AS root"
 )
-_ROOT_OPTIONS = "coalesce(root -> 'read_options', root -> 'options')"
-"""The options the frame of a recipe's root was read with (`root_options.read_options`)."""
-
-_NODE_OPTIONS = (
-    f"(SELECT CASE WHEN jsonb_array_length(jsonb_agg(DISTINCT {_ROOT_OPTIONS})) = 1 "
-    f"THEN jsonb_agg({_ROOT_OPTIONS}) -> 0 END FROM {_ROOTS} "
-    "WHERE root -> 'frame' ->> 'spec_id' = o ->> 'spec_id' "
-    "AND root -> 'frame' ->> 'content_version' = o ->> 'content_version')"
+_ROOT_READ = (
+    "jsonb_build_object('read', coalesce(root -> 'read_options', root -> 'options'), "
+    "'shared', root -> 'rendering_shared') || "
+    f"coalesce((SELECT jsonb_build_object({_DERIVED}) FROM datasets.version_record v "
+    "WHERE v.subject_id = root -> 'dataset' ->> 'spec_id' "
+    "AND v.content_version = root -> 'dataset' ->> 'content_version'), '{\"derived\": null}')"
 )
-"""The options of the pair `o` of a recipe's tree, which names a root by its frame: those of the
-recipe's roots with that frame, or null when none has it or two were read with other options."""
+"""What `_root` reads of a recipe's root: the options its frame was read with
+(`root_options.read_options`), its mark, and the dataset version they were laid over."""
+
+_NODE_ROOTS = (
+    f"jsonb_build_object('roots', (SELECT jsonb_agg({_ROOT_READ}) FROM {_ROOTS} "
+    "WHERE root -> 'frame' ->> 'spec_id' = o ->> 'spec_id' "
+    "AND root -> 'frame' ->> 'content_version' = o ->> 'content_version'))"
+)
+"""The roots of a recipe that the pair `o` of its tree names by their frame, or null for none."""
 
 DATASETS_SOURCES = (
     TableSource(
@@ -297,14 +325,15 @@ DATASETS_SOURCES = (
         columns=("spec_alias.posted_spec_id", "spec_alias.served_spec_id"),
     ),
     # A recipe's root names its dataset and the frame read from it, beside the options of that
-    # read (`roots.rendering.resolved_root`). The tree names a root by its frame alone.
+    # read (`roots.rendering.resolved_root`), which can leave out those of a grouped or cut
+    # dataset version. The tree names a root by its frame alone.
     TableSource(
         "frame_recipe",
         "".join(
             _row(
                 f"root -> '{member}' ->> 'spec_id'",
                 f"root -> '{member}' ->> 'content_version'",
-                _ROOT_OPTIONS,
+                f"jsonb_build_object('roots', jsonb_build_array({_ROOT_READ}))",
             )
             + f"FROM datasets.frame_recipe r, LATERAL {_ROOTS} "
             + f"WHERE jsonb_typeof(root -> '{member}' -> 'spec_id') = 'string' UNION ALL "
@@ -312,9 +341,10 @@ DATASETS_SOURCES = (
         )
         + _objects("root - 'dataset' - 'frame'", f"datasets.frame_recipe r, LATERAL {_ROOTS}")
         + " UNION ALL "
-        + _objects("r.recipe - 'roots'", "datasets.frame_recipe r", rendering=_NODE_OPTIONS),
+        + _objects("r.recipe - 'roots'", "datasets.frame_recipe r", rendering=_NODE_ROOTS),
         _json_count("datasets.frame_recipe r", "r.recipe"),
         columns=("frame_recipe.recipe",),
+        options=_roots,
     ),
     TableSource(
         "identity_quarantine",
@@ -713,6 +743,8 @@ class _Collected:
     identity_v2: set[str] = field(default_factory=set)
     v2_versions: dict[str, str] = field(default_factory=dict)
     """The dataset of each version of an identity version 2 dataset (`_V2_VERSIONS_SQL`)."""
+    versions: dict[tuple[str, str], Options] = field(default_factory=dict)
+    """The options of each version a `version_record` row holds."""
     rendered: int = 0
     schemas: set[str] = field(default_factory=set)
     columns: dict[str, Column] = field(default_factory=dict)
@@ -750,6 +782,8 @@ class _Collected:
         )
         self.out.write(encode(line))
         self.written[source] += 1
+        if source == "version_records" and content_version is not None:
+            self.versions[spec_id, content_version] = options
         self.named.add(spec_id)
         for version in (content_version, dataset_version):
             if version is not None:
@@ -1072,10 +1106,12 @@ def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
         except (KeyError, TypeError):
             # `frame_name.link_name` gives such a rendering no name.
             continue
+        # The name is of the file's own options, and its frame also has those of its version.
+        stated = _over(options, collected.versions.get((spec_id, version)))
+        if stated is None:
+            continue
         for name in sorted(names):
-            collected.note_rendered(
-                Rendered(spec_id=spec_id, content_version=name, options=options)
-            )
+            collected.note_rendered(Rendered(spec_id=spec_id, content_version=name, options=stated))
 
 
 def collect_databases(
@@ -1117,6 +1153,17 @@ def _note_pair(
     )
 
 
+def _minted(
+    collected: _Collected, record: Mapping[str, object], stated: Mapping[str, object]
+) -> Options:
+    """The options of the pairs of a mint record that states `stated`, over those of the dataset
+    version it names."""
+    own = _stated(stated)
+    dataset = cast("Mapping[str, object]", record["dataset"])
+    pair = cast("tuple[str, str]", (dataset.get("spec_id"), dataset.get("content_version")))
+    return own and _over(own, collected.versions.get(pair))
+
+
 def _pairs(value: object) -> Iterator[Mapping[str, object]]:
     """Each object, at any depth of `value`, whose `spec_id` member is a string."""
     if isinstance(value, Mapping):
@@ -1134,8 +1181,9 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
     records (`anchors/<layout>/<key>.json`), of every layout version the bucket has, and the names
     of its frame objects.
 
-    A mint record is two references, each with the record's options: the dataset pair it was
-    minted from, and the frame pair it names. An anchor record is one per root and per population.
+    A mint record is two references, each with the record's options over those of its dataset
+    version (`_minted`): the dataset pair it was minted from, and the frame pair it names. An
+    anchor record is one per root and per population.
     The count of mint references is two for each object listed and not gone, and that of anchors is
     of the `spec_id` members in the bytes read. No lifecycle rule deletes from this bucket, so a
     record missing at its read was deleted by hand or replaced by a tombstone after the listing.
@@ -1178,7 +1226,7 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
                     ]
                     if len(pairs) != 2 or not isinstance(stated, Mapping):
                         raise CollectionRefused(f"{name} is no mint record")
-                    options = _stated(stated)
+                    options = _minted(collected, record, stated)
                 for pair in pairs:
                     _note_pair(collected, source, pair, options)
             collected.objects[prefix] = Objects(

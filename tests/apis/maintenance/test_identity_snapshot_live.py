@@ -6,7 +6,7 @@ import io
 import json
 import os
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime
 from types import MappingProxyType
 
@@ -390,6 +390,136 @@ def test_the_part_lists_every_reference_and_no_private_text(
     assert cached["datasets.memo.payload"].unextracted_versions == (f"{_ONLY_CACHED}@{_CV_CACHED}",)
     assert cached["datasets.memo.payload"].occurrences == 2
     assert cached["datasets.memo.payload"].latest_expiry == datetime(2026, 1, 2, tzinfo=UTC)
+
+
+class _Mints:
+    """A bucket of one mint record per root."""
+
+    def __init__(self, roots: Iterable[Mapping[str, object]]) -> None:
+        self._records = {f"mints/v5/{at}.json": root for at, root in enumerate(roots)}
+
+    def names(self, prefix: str) -> list[str]:
+        return [name for name in self._records if name.startswith(prefix)]
+
+    def read(self, object_name: str) -> bytes:
+        return json.dumps(self._records[object_name]).encode()
+
+
+def test_a_read_states_its_options_only_over_those_of_a_known_version(
+    datasets,
+    presentation,  # noqa: F811
+):
+    columns, grouped = {"columns": ["party_kind"]}, {"groupby": _GROUPBY}
+    summed = {"groupby": {**_GROUPBY, "levels": None}}
+    # What each version's files record (a raw version has none, and None is no record of the
+    # version), the root's members, and the options its pairs then have.
+    cases = {
+        "raw": ([], {"options": columns}, columns),
+        "judged": ([], {"options": columns, "rendering_shared": False}, columns),
+        "shared": ([], {"options": columns, "rendering_shared": True}, None),
+        "grouped": ([grouped], {"options": columns}, columns | summed),
+        "cut": (
+            [{"without_party_totals": True}],
+            {"options": columns},
+            columns | {"without_party_totals": True},
+        ),
+        "files_silent": ([{"format": "csv"}], {"options": columns}, None),
+        "no_record": (None, {"options": columns}, None),
+        "no_record_grouped": (None, {"options": columns | grouped}, columns | grouped),
+    }
+    specs = {name: f"spec_{at:032x}" for at, name in enumerate(cases, start=1)}
+    roots = {
+        name: {
+            "dataset": {"spec_id": specs[name], "content_version": _DERIVED},
+            "frame": {"spec_id": specs[name], "content_version": _FRAME},
+            **members,
+        }
+        for name, (_, members, _) in cases.items()
+    }
+    with datasets.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes, created_at) "
+            "VALUES (%s, 1, now())",
+            (_DIGEST,),
+        )
+        for at, (name, (files, _, _)) in enumerate(cases.items()):
+            versions = [(f"ops_{at:012x}", _OCV, None)]
+            if files is not None:
+                versions.append((specs[name], _DERIVED, _CV if files else None))
+            for row in versions:
+                tx.execute(
+                    "INSERT INTO datasets.version_record (subject_id, subject_kind, "
+                    "content_version, schema_version, immutable_body, trace_id, recorded_at, "
+                    "base_content_version) VALUES (%s, 'spec', %s, 1, '{}', 't', now(), %s)",
+                    row,
+                )
+            if files is not None:
+                # A later read of the version for its kinds links a file of `columns` alone.
+                for key, rendering in enumerate((*files, columns)):
+                    tx.execute(
+                        "INSERT INTO datasets.version_artifact (subject_id, content_version, "
+                        "artifact_digest, rendering_key, rendering, media_type) "
+                        "VALUES (%s, %s, %s, %s, %s, 'text/csv')",
+                        (specs[name], _DERIVED, _DIGEST, str(key), rendering),
+                    )
+            tx.execute(
+                "INSERT INTO datasets.frame_recipe (subject_id, content_version, "
+                "normal_form_hash, replay_key, recipe, recorded_at) "
+                "VALUES (%s, %s, %s, %s, %s, now())",
+                (
+                    f"ops_{at:012x}",
+                    _OCV,
+                    name,
+                    name,
+                    {
+                        "tree": {"inputs": {"data": {"root": 0, "frame": roots[name]["frame"]}}},
+                        "roots": [roots[name]],
+                    },
+                ),
+            )
+    out = io.StringIO()
+
+    collect_part(
+        out,
+        release="rel-1",
+        datasets=datasets,
+        presentation=presentation,
+        # A mint record has no mark.
+        objects=_Mints(root for name, root in roots.items() if name != "shared"),
+    )
+
+    part = read_part(out.getvalue().splitlines(), name="apis")
+    for source, pairs in (("frame_recipe", 3), ("mint_records", 2)):
+        stated = {
+            name: [
+                line.options
+                for line in part.references
+                if line.source == source and line.spec_id == spec_id
+            ]
+            for name, spec_id in specs.items()
+            if (source, name) != ("mint_records", "shared")
+        }
+        assert stated == {name: [cases[name][2]] * pairs for name in stated}, source
+    kinds = frame_version_for(
+        content_version=_DERIVED,
+        columns=columns["columns"],
+        groupby=None,
+        without_party_totals=False,
+        enrichment_stamp=None,
+        artifact_digest=_DIGEST,
+    )
+    assert {
+        name: pair.options
+        for pair in part.rendered
+        for name, spec_id in specs.items()
+        if (pair.spec_id, pair.content_version) == (spec_id, kinds)
+    } == {
+        "raw": columns,
+        "judged": columns,
+        "shared": columns,
+        "grouped": columns | summed,
+        "cut": columns | {"without_party_totals": True},
+    }
 
 
 def test_a_version_of_a_v1_dataset_that_only_the_v2_tables_hold_is_a_reference(
