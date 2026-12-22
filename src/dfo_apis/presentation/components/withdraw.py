@@ -197,7 +197,8 @@ def withdraw_drawn_on(
     """Withdraw components indexed on these versions and collect affected page tags.
 
     Pages stay readable. Their withdrawn items stay as ids in every saved revision.
-    The immutable index covers prior drawings and components that never wrote a `hold` row.
+    The immutable index covers prior drawings and components that never wrote a `hold` row. A
+    live share slot that shows another version now stays up (`v2_components.STILL_DRAWS`).
     """
     withdrawn_versions = tuple(sorted(set(versions)))
     if not withdrawn_versions:
@@ -205,11 +206,11 @@ def withdraw_drawn_on(
     deadline = bounded_deadline(None)
     with presentation.transaction(deadline=deadline) as tx:
         rows = tx.fetch_all(
-            """
+            f"""
             SELECT c.id, c.kind, v.version_id
             FROM presentation.v2_component_version v
             JOIN presentation.v2_component c ON c.id = v.comp_id
-            WHERE v.version_id = ANY(%s)
+            WHERE v.version_id = ANY(%s) AND {v2_components.STILL_DRAWS}
             """,
             (list(withdrawn_versions),),
         )
