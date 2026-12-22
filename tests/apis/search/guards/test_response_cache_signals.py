@@ -34,7 +34,7 @@ _COVERED = {
     ("phase_election.py", "_query_rule_facts", "state.query_text"): (1, "whole text"),
     ("phase_election.py", "_settle_role_bindings", "state.query_text"): (1, "whole text"),
     ("phase_election.py", "query_rule_bindings", "facts.query_text"): (1, "whole text"),
-    ("phase_intake.py", "_phase_read_currencies", "state.query_text"): (2, "words read"),
+    ("phase_intake.py", "_currency_text", "state.query_text"): (3, "words read"),
     ("phase_rank_bind.py", "_completed_frame", "state.query_text"): (1, "whole text"),
     ("phase_rank_bind.py", "_house_dataset_step", "request.query_text"): (1, "words read"),
     ("phase_rank_bind.py", "_phase_bind", "state.query_text"): (2, "whole text"),

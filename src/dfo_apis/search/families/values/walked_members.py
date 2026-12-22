@@ -91,7 +91,6 @@ from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.role_elections import (
     RoleClassElection,
     elect_role_class,
-    is_unasked_identity_rate,
 )
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
@@ -669,8 +668,7 @@ def matches_query_slots(member: MemberFacts, slots: Mapping[str, SlotBinding]) -
             case _:
                 if prop in asserted and prop not in constraints:
                     return False
-    target_bound = slots.get("toCurrency", ("unbound",))[0] != "unbound"
-    return not is_unasked_identity_rate(constraints, target_bound=target_bound)
+    return True
 
 
 def recall_role_election(

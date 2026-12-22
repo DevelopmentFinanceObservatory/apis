@@ -2728,9 +2728,31 @@
       "lifecycle": "active"
     },
     {
+      "code": "exchange_rate_currency_unsettled",
+      "classification": "warning",
+      "definition": "An exchange rate whose question leaves its currencies unsettled. The cause param is several_fit where words of the question name several currencies the source publishes, such as rupee, and the question does not say which: words quotes them, currencies lists the codes they fit, the likeliest first, and currency_labels their names in the same order. The answer offers one candidate per currency with data, up to the candidate limit. The cause is unread where no model checked the currencies the question names, so the answer keeps the first reading of the question, and the direction of the rate is unchecked.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "search.resolve",
+          "operations": [
+            "POST /api/search/resolve"
+          ],
+          "doors": [
+            "raw_text",
+            "parsed"
+          ],
+          "channel": "diagnostics_warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "exchange_rate_direction",
       "classification": "warning",
-      "definition": "The question names both currencies of an exchange rate, in either order, and the answer gives the rate in the one direction the source publishes. The params name the currency the rate converts from (from_currency, from_label) and the currencies it converts to (to_currencies, to_labels). No inverse is computed.",
+      "definition": "The question names two or more currencies of an exchange rate, in any order, and the answer gives each rate in the one direction the source publishes. The params name the currency the rate converts from (from_currency, from_label) and the currencies it converts to (to_currencies, to_labels). No inverse is computed.",
       "owning_contract": "search",
       "owner": "platform",
       "introduced_in": "v1",

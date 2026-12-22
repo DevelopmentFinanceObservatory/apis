@@ -324,9 +324,12 @@ WARNING_CODES: frozenset[str] = frozenset(
         # An answer lists each member of a flow side whose dataset publishes the side's
         # whole total (models/parts/warning_codes.py).
         "whole_total_available",
-        # A question naming both currencies of an exchange rate is answered in the direction
-        # the source publishes (models/parts/warning_codes.py).
+        # A question naming two or more currencies of an exchange rate is answered in the
+        # direction the source publishes (models/parts/warning_codes.py).
         "exchange_rate_direction",
+        # A word of an exchange rate's question names several currencies, or no model checked
+        # the ones it names (models/parts/warning_codes.py).
+        "exchange_rate_currency_unsettled",
         # A fresh DAC2a part with no provider axis reads total ODA where the bilateral
         # default could not apply (models/parts/warning_codes.py).
         "bilateral_reading_unavailable",

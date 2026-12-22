@@ -367,7 +367,8 @@ rule out; `twin`, an equivalent reading of the elected one that answers where th
 one holds no data; `direction`, the same reading with the other direction for a place the
 question names without one, where both directions hold data; `breakdown`, the same measure
 broken down by another set of slots, offered when its family holds no total and the question
-names no breakdown that serves a member."""
+names no breakdown that serves a member, or an exchange rate into another currency the question
+names or its words fit."""
 PreviewOrder = Literal["ranked", "fixed"]
 """How a role-bearing bulk preview chose its series: `ranked` reads every series and shows
 the first by `dfo_apis.search.render.observations.series_rank`; `fixed` reads a selection made before any

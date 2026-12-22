@@ -277,6 +277,7 @@ from search.engine.region.availability import (
     role_classes_tie_at,
     series_at_places,
 )
+from search.engine.region.currency_pair import keys_by_currency_pair
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.flow_governance import governs
 from search.engine.region.grounding import _shape_with_taxonomy
@@ -5519,6 +5520,8 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
         index.declarations[prop].plain_name for prop in declared if prop in index.declarations
     ]
     currencies = state.currency_reading
+    if currencies is not None and keys_by_currency_pair(state.shape_draft):
+        resolved.extend(currencies.records())
     for phrase in state.bind_result.unplaced:
         # The currency slots answer a currency's name, whatever the binder lists.
         if currencies is not None and currencies.states(phrase):

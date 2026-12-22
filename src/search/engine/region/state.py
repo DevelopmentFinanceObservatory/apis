@@ -1656,6 +1656,7 @@ class ResolveState:
     # The elected shape narrowed to another breakdown of a family with no total, by
     # capped-shape index of its copy, with its bindings: offered beside the elected
     # breakdown as a `breakdown` candidate (`phase_place_materialise._settle_breakdown`).
+    # An exchange rate's copies for the other currencies the question names are kept here too.
     breakdown_rivals: dict[int, list[SlotBindingDraft]] = field(default_factory=dict)
     # Whether `max_candidates` cut breakdown signatures before their copies were made, so
     # the candidate set states the cut (`CandidateSet.truncated`).

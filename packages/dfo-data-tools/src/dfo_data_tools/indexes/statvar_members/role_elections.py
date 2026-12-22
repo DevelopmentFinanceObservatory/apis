@@ -230,14 +230,6 @@ def root_covers_bound_keys(
     )
 
 
-def is_unasked_identity_rate(constraints: Mapping[str, str], *, target_bound: bool) -> bool:
-    """Whether `constraints` are those of an exchange rate converting a currency to itself,
-    which is 1 everywhere, under slots that leave `toCurrency` open (`target_bound` False).
-    Such a rate is a member only of a family bound to that currency on both sides."""
-    source = constraints.get("fromCurrency")
-    return not target_bound and source is not None and source == constraints.get("toCurrency")
-
-
 def confirm_member(
     dcid: str,
     arcs: Mapping[str, tuple[str, ...]],
@@ -248,8 +240,7 @@ def confirm_member(
 ) -> Confirmation:
     """Exclude candidates whose five-tuple or slot bindings fail, required arcs are
     absent, or undeclared constraints appear. Identity slots require resolvable
-    refs, so unbound unresolved markers fail. The rate of a currency to itself fails while
-    `toCurrency` is open (`is_unasked_identity_rate`). A constraint with multiple values passes its
+    refs, so unbound unresolved markers fail. A constraint with multiple values passes its
     binding when any of them does, whatever their order. Every other check applies as well, so
     a candidate any of them rejects is rejected. One that would otherwise confirm yields no
     member and includes its first multi-valued constraint (`Confirmation.conflict`), which
@@ -290,9 +281,6 @@ def confirm_member(
         raise NotAStatisticalVariable(stat_var=dcid, type_of=arcs.get("typeOf", ()))
     if conflict is not None:
         return Confirmation(None, absence_rejected=False, conflict=conflict)
-    target_bound = slots.get("toCurrency", ("unbound",))[0] != "unbound"
-    if is_unasked_identity_rate(constraints, target_bound=target_bound):
-        return Confirmation(None, absence_rejected=False)
     roles = declared_roles(dcid, arcs.get("observationProperties", ()))
     return Confirmation(
         Member(stat_var=dcid, constraints=constraints, declared_roles=roles), absence_rejected=False

@@ -1776,7 +1776,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                         ),
                         state,
                     )
-                    result = _stating_currency_direction(result, state)
+                    result = _stating_currencies(result, state)
                     answered = _stating_idle_exclusions(
                         _with_scope_choices(_stating_unpublished_wholes(result, state)), state
                     )
@@ -1795,15 +1795,14 @@ async def _run_phases(state: ResolveState) -> RegionResult:
         await _end_related_reads(state)
 
 
-def _stating_currency_direction(result: RegionResult, state: ResolveState) -> RegionResult:
-    """`result` with the direction the source publishes its exchange rate in, where it
-    answers a question naming both currencies (`CurrencyReading.direction_warning`)."""
+def _stating_currencies(result: RegionResult, state: ResolveState) -> RegionResult:
+    """`result` with what an exchange rate states of the currencies its question names: the
+    direction the source publishes it in, a word that fits several of them, and a reading no
+    model made (`CurrencyReading.warnings`)."""
     if state.currency_reading is None or result.status in ("no_data", "unsupported"):
         return result
-    warning = state.currency_reading.direction_warning(state.bindings)
-    if warning is None:
-        return result
-    return dataclasses.replace(result, warnings=(*result.warnings, warning))
+    warnings = state.currency_reading.warnings(state.bindings)
+    return dataclasses.replace(result, warnings=(*result.warnings, *warnings))
 
 
 def _stated_direction(state: ResolveState) -> StatedDirection | None:

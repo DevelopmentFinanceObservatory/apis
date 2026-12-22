@@ -689,6 +689,12 @@ class _SettledReply:
     readings: Mapping[QualifierReadings, QualifierMatch | None]
 
 
+def _asks_one_place(state: ResolveState) -> bool:
+    """Whether the part's entities are one place, a group of places aside."""
+    sets = list(state.place_sets.values())
+    return len(sets) == 1 and sets[0].kind == "place"
+
+
 def _settle_reply(
     state: ResolveState, shape_draft: ShapeDraft, drafts: Sequence[SlotBindingDraft]
 ) -> _SettledReply:
@@ -724,7 +730,8 @@ def _settle_reply(
     drafted for it, and "GDP" binds ``activitySource`` to GrossDomesticProduction.
 
     The currencies the question names (`ResolveState.currency_reading`) decide the currency
-    slots of an exchange rate last (`CurrencyReading.bind`), whatever the reply drafted there.
+    slots of an exchange rate last (`CurrencyReading.bind`), and a draft stands where it names
+    none.
     """
     bindings = _with_every_slot_drafted(without_dataset_drafts(drafts), shape_draft)
     bindings, applied_dropped = validate_requested_all_bindings(
@@ -825,7 +832,11 @@ def _settle_reply(
     settled = with_sampled_claims(bindings, claims)
     if keys_by_currency_pair(shape_draft):
         reading = state.currency_reading
-        settled = without_unread_identity(settled) if reading is None else reading.bind(settled)
+        settled = (
+            without_unread_identity(settled)
+            if reading is None
+            else reading.bind(settled, one_place=_asks_one_place(state))
+        )
         if reading is not None and (reading.targets or reading.both_sides):
             named |= {TO_CURRENCY}
     return _SettledReply(

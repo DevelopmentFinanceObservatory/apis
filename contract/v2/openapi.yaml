@@ -90,7 +90,8 @@ x-warning-codes:
   denominator_unverified: { severity: warn }
   direction_discarded: { severity: warn }
   elected_shape_no_data: { severity: warn, optional-params: [no_data, elected] }
-  exchange_rate_direction: { severity: info, optional-params: [from_currency, from_label, to_currencies, to_labels] }
+  exchange_rate_currency_unsettled: { severity: warn, optional-params: [cause, words, currencies, currency_labels], x-cause: "several_fit where words of the question name several currencies the source publishes and the question does not say which, or unread where the currencies it names were not checked, which carries no other param.", x-words: The question's words for the currency., x-currencies: "The codes of the currencies the words fit, the likeliest first.", x-currency_labels: "The name of each of currencies, in the same order." }
+  exchange_rate_direction: { severity: info, optional-params: [from_currency, from_label, to_currencies, to_labels], x-from_currency: The code of the currency the source converts from., x-from_label: The name of from_currency., x-to_currencies: "The codes of the currencies the question names that the source converts into. Each value is an amount of one of them per unit of from_currency.", x-to_labels: "The name of each of to_currencies, in the same order." }
   family_total_absent: { severity: warn }
   members_absent_from_graph: { severity: warn }
   membership_unverified: { severity: warn }
