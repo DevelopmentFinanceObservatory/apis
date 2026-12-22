@@ -21,12 +21,14 @@ from pydantic import ValidationError
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
+    CandidatesPart,
     CatalogueAnswer,
     DeclinedAnswer,
     Resolution,
     ResolveResponse,
     StudioRoute,
 )
+from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
 from dfo_apis.search.reading.words.unit_text import (
@@ -493,6 +495,37 @@ def test_a_candidates_part_beside_another_part_names_its_asked_measure() -> None
     assert [n["kind"] for n in definite["names"]].count("measure") == 1
 
 
+@pytest.mark.parametrize(
+    ("code", "param", "fitting", "truncated", "total"),
+    [
+        ("exchange_rate_currency_unsettled", "currencies", 7, True, 7),
+        ("exchange_rate_direction", "to_currencies", 7, True, 7),
+        ("exchange_rate_currency_unsettled", "currencies", 7, False, 2),
+        ("place_scope_defaulted", "currencies", 7, True, 2),
+        ("exchange_rate_currency_unsettled", "currencies", 1, True, 2),
+    ],
+)
+def test_the_total_counts_the_currencies_the_cap_left_out(
+    code, param, fitting, truncated, total
+) -> None:
+    response = _scenario("choose-candidate-two-parts")[0]
+    assert isinstance(response, Resolution)
+    part = response.parts[0]
+    assert isinstance(part, CandidatesPart)
+    stated = Warning(
+        code=code, severity="warn", message="m", params={param: [f"C{n}" for n in range(fitting)]}
+    )
+    cut = part.model_copy(
+        update={
+            "warnings": [stated],
+            "candidates": part.candidates.model_copy(update={"truncated": truncated}),
+        }
+    )
+    changed = response.model_copy(update={"parts": [cut, *response.parts[1:]]})
+    projected = project(changed, context=CONTEXT)["parts"][0]
+    assert (len(projected["candidates"]), projected["candidates_total"]) == (2, total)
+
+
 def test_a_unit_alternative_replaces_only_the_currency_of_the_elected_unit() -> None:
     response = _offline("nd-06")
     assert isinstance(response, Resolution)
@@ -530,6 +563,18 @@ def test_a_flagged_no_data_part_states_its_elected_reading() -> None:
     assert part["sentence"] != part_v1.rendered_sentence
     assert "measure" in {t["kind"] for t in part["tokens"]}
     assert part["refusal"]["code"] == "qualifier_not_bound"
+
+
+def test_a_part_that_elected_nothing_states_its_refusal() -> None:
+    """A reading flagged as the nearest one, with none elected, is not the part's: the
+    sentence is the refusal's and the part names no dataset."""
+    response = _offline("nd-06")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    del wire["parts"][0]["no_data"]["elected_count"]
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    assert part["sentence"] == wire["parts"][0]["rendered_sentence"]
+    assert "dataset" not in part
 
 
 def test_a_flagged_no_data_part_names_the_measure_its_reading_stands_in_for() -> None:

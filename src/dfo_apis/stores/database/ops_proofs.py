@@ -15,10 +15,11 @@ Every function runs inside a caller's `Transaction`.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Any, cast
 
+from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import delete_held_id, lock_old_id
 
@@ -90,6 +91,56 @@ def recipes_of(
         (list(subject_ids),),
     )
     return [StoredRecipe(**cast("dict[str, Any]", row)) for row in rows]
+
+
+def trace_frames(
+    tx: Transaction, frames: Set[tuple[str, str]], versions: Set[VersionReference]
+) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """Two sets of the analysis `frames`, each an `ops_` id with its `ocv_`. The first has those
+    whose stored recipe reads one of `versions`, or reads another analysis frame that does. The
+    second has the others that cannot be judged: such a recipe is not stored, or does not name the
+    version of each root."""
+    roots: dict[tuple[str, str], set[tuple[str, str]]] = {}
+    unread: set[tuple[str, str]] = set()
+    pending = set(frames)
+    while pending:
+        datasets, held = zip(*sorted(pending), strict=True)
+        roots.update({frame: set() for frame in pending})
+        rows = tx.fetch_all(
+            "SELECT r.subject_id, r.content_version, root -> 'dataset' ->> 'spec_id' AS dataset, "
+            "root -> 'dataset' ->> 'content_version' AS version "
+            "FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version) "
+            "JOIN datasets.frame_recipe r "
+            "ON r.subject_id = frame.dataset AND r.content_version = frame.version, "
+            "jsonb_path_query(r.recipe, '$.roots[*]') AS root",
+            (list(datasets), list(held)),
+        )
+        for row in rows:
+            frame = (cast(str, row["subject_id"]), cast(str, row["content_version"]))
+            if row["dataset"] is not None and row["version"] is not None:
+                roots[frame].add((cast(str, row["dataset"]), cast(str, row["version"])))
+            else:
+                unread.add(frame)
+        unread |= {frame for frame in pending if not roots[frame]}
+        read = {root for frame in pending for root in roots[frame]}
+        pending = {root for root in read if root[1].startswith("ocv_")} - roots.keys()
+
+    def reading(found: set[tuple[str, str]]) -> set[tuple[str, str]]:
+        """`found` and every frame that reads one of them, at any depth."""
+        while more := {
+            frame for frame, read in roots.items() if frame not in found and read & found
+        }:
+            found = found | more
+        return found
+
+    computed = reading(
+        {
+            frame
+            for frame, read in roots.items()
+            if any(root in versions or root[1] in versions for root in read)
+        }
+    )
+    return computed & frames, (reading(unread) - computed) & frames
 
 
 def insert_proven_mapping(

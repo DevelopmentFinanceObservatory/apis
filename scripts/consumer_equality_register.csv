@@ -30,7 +30,8 @@
 #   read_by     the consumers whose code reads it; empty for a member no consumer reads
 #               yet that the replay compares at its v2 home
 #   v1_paths    the v1 envelope paths those consumers read, `[]` a list and `{}` a map;
-#               `[k!=v]` keeps the items whose member is not v (absent reads as empty)
+#               `[k!=v]` keeps the items whose member is not v (absent reads as empty), and on
+#               a member that is an object keeps that object under the same test
 #   map         keyed rows: the one `v1 member=v2 member` pair that keys the leaves.
 #               map rows: `v1=v2` pairs separated by spaces, several v2 values joined
 #               by `/`, `-` for no value at v2_path, booleans as `true` and `false`. Each v1
@@ -174,7 +175,7 @@ NoData.category,A,parts[].refusal.code,parts[].refusal.code,map,,ai,parts[].no_d
 NoData.denominator,A,parts[].refusal.detail,parts[].refusal.detail,text,,website,parts[].no_data.denominator,
 NoData.elected_count,g,parts[].refusal.detail states it; no member,parts[].refusal.params.elected_count,value,,ai,parts[].no_data.elected_count,
 NoData.entity_terms,A,parts[].refusal.detail,parts[].refusal.alternatives[relation=edit].ask.parts[].entities[].text,value,,website,parts[].no_data.entity_terms,
-NoData.flagged_match,A,parts[].sentence and parts[].tokens of the no_data part (the elected reading),parts[].sentence,text,,ai website,parts[].no_data.flagged_match,
+NoData.flagged_match,A,parts[].sentence and parts[].tokens of the no_data part (the elected reading; a nearest reading with none elected is no part of the answer),parts[].sentence,text,,ai website,parts[].no_data[elected_count!=].flagged_match,
 NoData.gate,A,parts[].refusal.code,parts[].refusal.code,value,,ai website,parts[].no_data.gate,
 NoData.message,A,parts[].refusal.detail,parts[].refusal.detail,text,,ai sdk-python sdk-typescript,parts[].no_data.message,
 NoData.nearest_real,A,parts[].alternatives[relation=nearest],parts[].alternatives[relation=nearest].dataset.id,sequence,,ai website,parts[].no_data.nearest_real,
@@ -409,7 +410,7 @@ SourceRef.label,R,route 14 GET /v2/graph/node/detail of the source token's node:
 Spec.definition,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].spec.definition,
 Spec.relaxation,A,parts[].alternatives[relation=nearest].axis,parts[].alternatives[relation=nearest].axis,value,,ai,,
 Spec.resolved,A,container,,,,ai sdk-python sdk-typescript website,parts[].spec.resolved,
-Spec.spec_id,A,parts[].dataset.id (a no_data part names the reading it elected),parts[].dataset.id,id,,ai sdk-python sdk-typescript website,parts[].spec.spec_id parts[].no_data.flagged_match.spec_id,
+Spec.spec_id,A,parts[].dataset.id (a no_data part names the reading it elected and none where it elected none),parts[].dataset.id,id,,ai sdk-python sdk-typescript website,parts[].spec.spec_id parts[].no_data[elected_count!=].flagged_match.spec_id,
 SpecAlternativeMeasure.axis,A,parts[].alternatives[relation=measure].axis,parts[].alternatives[relation=measure].axis,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.alternative_measures[].axis,
 SpecAlternativeMeasure.definition,A,"parts[].alternatives[relation=measure].dataset, .about",parts[].alternatives[relation=measure].dataset.id,sequence,,ai sdk-python sdk-typescript website,parts[].spec.resolved.alternative_measures[].definition,
 SpecAlternativeMeasure.label,A,parts[].alternatives[relation=measure].label,parts[].alternatives[relation=measure].label,sequence,,ai sdk-python sdk-typescript website,parts[].spec.resolved.alternative_measures[].label,

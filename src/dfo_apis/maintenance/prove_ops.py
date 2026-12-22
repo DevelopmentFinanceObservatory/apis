@@ -196,7 +196,11 @@ def prove_ops_command(
         return 1
     try:
         rehearsed, snapshot_references = ops_references(data)
-        references = [reference for reference in snapshot_references if not reference.options]
+        references = [
+            reference
+            for reference in snapshot_references
+            if not reference.options and not reference.options_unknown
+        ]
         settings = MaintenanceSettings()
         if not dry_run and mint_version() != 2:
             raise ValueError("identity version 2 is off, so no proven dataset can be stored")

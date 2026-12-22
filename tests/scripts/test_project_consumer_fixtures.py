@@ -209,6 +209,17 @@ def test_recorded_name_reasks_and_source_cap_license_their_surface_keys(
     }
 
 
+def test_a_shared_pair_holds_an_elected_refusal() -> None:
+    """The manifest counts the elected reading of a refusal on at least one recorded pair, so a
+    walker that cannot read `no_data[elected_count!=]` counts the row differently and fails."""
+    committed = SCENARIOS.parent / "scenarios-v2"
+    rows = json.loads((committed / EQUALITY_NAME).read_text(encoding="utf-8"))["rows"]
+    counts = json.loads((committed / MANIFEST_NAME).read_text(encoding="utf-8"))["equality"]
+    (row,) = [r for r in rows if r["member"] == "NoData.flagged_match"]
+    assert row["v1_paths"] == "parts[].no_data[elected_count!=].flagged_match"
+    assert counts["NoData.flagged_match"]["equal"] >= 1
+
+
 def test_a_dirty_apis_tree_refuses_without_allow_dirty(
     repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

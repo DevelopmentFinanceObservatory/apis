@@ -1,10 +1,13 @@
 """Private offline snapshot tests for the identity pilot."""
 
 import json
+from collections import Counter
 
 import pytest
 from dfo_spec_kit import identity
 
+from dfo_apis.datasets.identities.id_map import reduce_outcomes
+from dfo_apis.maintenance.identity_parts import REQUIRED_SOURCES
 from scripts.identity_pilot import Family, Reference, Snapshot, Taxonomy, canonical, pilot, rehearse
 
 
@@ -24,25 +27,7 @@ def snapshot(*refs: Reference) -> Snapshot:
     family = Family(
         id="flow", five_tuple="|amount|||", properties=frozenset({"sector"}), datasets=frozenset()
     )
-    inventory = dict.fromkeys(
-        (
-            "spec_definition",
-            "version_records",
-            "rendering_name",
-            "frame_spec_id",
-            "collection_member",
-            "collection_registry",
-            "identity_quarantine",
-            "share_ref",
-            "conversation.data",
-            "share.data",
-            "conversation_card_lineage",
-            "turn_specs",
-            "mint_records",
-            "anchors",
-        ),
-        0,
-    )
+    inventory = dict.fromkeys(REQUIRED_SOURCES, 0)
     inventory["spec_registry"] = len(refs)
     for ref in refs:
         ref.source = "spec_registry"
@@ -107,6 +92,28 @@ def test_merges_need_evidence_for_both_old_ids(graph_walk, hashes, support):
             assert result["support"] == support
         else:
             assert result == {"status": "held", "reason": "merge_unverified"}
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"options_unknown": True},
+        {"options": {"groupby": {"by": ["origin"]}}},
+        {"source": "identity_quarantine"},
+    ],
+    ids=["unknown", "grouped", "quarantined"],
+)
+def test_an_id_with_no_imported_bare_reference_still_holds_the_id_it_merges_with(fields):
+    renamed = reference("two", shape={"kind": "statvar_schema", "measured_property": "laterAmount"})
+    data = snapshot(reference("one"), renamed)
+    data.references[0] = data.references[0].model_copy(update=fields)
+    data.inventory = data.inventory | dict(Counter(ref.source for ref in data.references))
+
+    report = pilot(data)
+
+    assert report["references"]["two"] == {"status": "held", "reason": "merge_unverified"}
+    assert report["collisions"] == [sorted(ref.spec_id for ref in data.references)]
+    assert reduce_outcomes(data.references, report["references"]).mapped == {}
 
 
 def test_quarantine_keeps_every_reference_and_omits_candidate_ids():

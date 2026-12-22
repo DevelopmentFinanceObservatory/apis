@@ -35,7 +35,9 @@ class Warning(StrictModel):
 
     Only `observations_series_truncated`, `elected_shape_no_data`, `un_system_unavailable`,
     `whole_total_available`, `bilateral_reading_unavailable`, `currency_unmapped_omitted`,
-    `deflator_missing_omitted`, `deflator_projected`, `role_scope_defaulted` and a
+    `deflator_missing_omitted`, `deflator_projected`, `role_scope_defaulted`,
+    `stated_choice_not_applied`, `exchange_rate_direction`,
+    `exchange_rate_currency_unsettled` and a
     `query_qualifier_dropped` warning about a requested exclusion, one naming an excluded
     organisation the answer counts as a party or one that removed nothing, set `params`. A `None` `params` is left out of every dump, so other codes' warnings stay
     exactly `{code, severity, message}` plus `spec_id` where one applies.
@@ -97,7 +99,14 @@ class Warning(StrictModel):
             "projected rate or deflator, and at most ten distinct entity@year keys among them, "
             "sorted; count counts rows, not keys, and examples may leave keys out. "
             "role_scope_defaulted: {axis}, the open role axis the answer covers in full, "
-            "origin or destination. query_qualifier_dropped, where the answer counts or may "
+            "origin or destination. exchange_rate_direction: {from_currency, from_label, "
+            "to_currencies, to_labels}, the code and name of the currency the source converts "
+            "from, and of each currency the question names that it converts into. "
+            "exchange_rate_currency_unsettled: {cause, words?, currencies?, currency_labels?}, "
+            "cause several_fit where words of the question name several currencies, with those "
+            "words, the codes they fit, the likeliest first, and each one's name in the same "
+            "order, or cause unread alone where the currencies the question names were not "
+            "checked. query_qualifier_dropped, where the answer counts or may "
             "count an organisation the request left out as a source as a party to the flow: "
             "{exclusion, organisations, roles, evidence}, the requested exclusion as quoted, "
             "the organisations the reading counts or may count, each one's roles in "

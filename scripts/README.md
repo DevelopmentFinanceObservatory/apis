@@ -112,6 +112,18 @@ Needs `GEMINI_API_KEY`.
 
 By hand, when the offline suite reports a FakeLLM fixture miss.
 
+## `identity_assemble.py`
+
+Joins the part files of the services' stores into the snapshot `identity_pilot.py` rehearses, with the taxonomy and aliases packaged in this checkout. It refuses parts whose counts differ from their lines, that leave a source uncounted or a column unsearched, or that name different releases. `--accept-ungranted STORE.COLUMN` passes a column a collector had no grant to read. `dfo_apis.maintenance.identity_parts` defines the part format.
+
+```bash
+uv run python -m scripts.identity_assemble apis.jsonl ai.jsonl website.jsonl --out snapshot.json
+```
+
+No live credentials needed. Keep the parts and the snapshot in a private workspace.
+
+By hand, ahead of an identity rehearsal (`deploy/README.md`, "Identity map").
+
 ## `intake_sheet.py`
 
 Parses a golden-submission spreadsheet CSV export into a staging YAML shaped like `corpus/*.yaml`.

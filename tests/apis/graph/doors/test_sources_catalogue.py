@@ -28,6 +28,7 @@ from tests.apis.graph.conftest import FakeGraphNodeReader, make_client
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
+    source_arcs,
     un_mirror,
 )
 
@@ -367,6 +368,10 @@ class _TripleGraph:
 
     def __init__(self, arcs: dict[str, dict[str, tuple[str, ...]]]) -> None:
         self.arcs = arcs
+
+    def post(self, path, payload, *, deadline=None):
+        assert (path, payload["property"]) == ("/v2/node", "->[source,typeOf]")
+        return source_arcs(self.arcs, payload["nodes"])
 
     def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
         return {

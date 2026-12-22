@@ -22,12 +22,16 @@ from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 
 class Reference(BaseModel):
+    """One stored version 1 reference. `options_unknown` says it names a version whose rendering
+    options no store states, so it may be a groupby or a party-totals cut."""
+
     model_config = ConfigDict(extra="forbid", strict=True)
     key: str = Field(min_length=1)
     source: str | None = None
     spec_id: str
     definition: dict | None
     options: dict = Field(default_factory=dict)
+    options_unknown: bool = False
     graph_walk: bool = True
     rows_release: str | None = None
     derived_id: str | None = Field(default=None, pattern=r"^spec_[a-f0-9]{32}$")

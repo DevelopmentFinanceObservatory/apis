@@ -1818,6 +1818,13 @@ def test_a_warning_that_names_members_carries_them():
         assert schema_errors({**bare, "params": {"members": []}}, "Warning"), code
 
 
+def test_an_unsettled_currency_states_its_cause():
+    bare = {"code": "exchange_rate_currency_unsettled", "severity": "warn"}
+    assert schema_errors(bare, "Warning")
+    assert schema_errors({**bare, "params": {"words": "rupee"}}, "Warning")
+    assert schema_errors({**bare, "params": {"cause": "unread"}}, "Warning") == []
+
+
 def test_a_refusal_states_its_elected_count_as_a_param():
     refusal = {"code": "no_observations", "action": "fix", "detail": "DFO elected 3 readings."}
     assert schema_errors({**refusal, "params": {"elected_count": 3}}, "Refusal") == []
