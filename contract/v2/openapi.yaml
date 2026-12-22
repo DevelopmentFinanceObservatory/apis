@@ -1126,7 +1126,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ComponentCreateRequest" }
-      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, subject_inactive, idempotency_key_reused, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, component_withdrawn, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted, unsupported_media_type]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, subject_inactive, idempotency_key_reused, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted, unsupported_media_type]
       responses:
         "200":
           description: The same caller sent this Idempotency-Key with the same body before, and the key is still bound to that create. The response is the component that request made, as it is now. Two creates with different keys make two components, whatever their bodies.
@@ -1565,7 +1565,7 @@ paths:
           in: query
           description: The revision whose recorded drawing to read, even if the live component has since refreshed. The current revision without it.
           schema: { type: integer, minimum: 1 }
-      x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, component_withdrawn, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable]
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, version_expired, version_replaced, version_withdrawn, binding_invalid, select_limit_exceeded, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable]
       responses:
         "200":
           description: The component with its drawing.
@@ -1587,6 +1587,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
@@ -1613,7 +1614,7 @@ paths:
           in: query
           description: The revision to read. The current revision without it.
           schema: { type: integer, minimum: 1, maximum: 2147483647 }
-      x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, component_withdrawn, version_expired, version_replaced, version_withdrawn, select_limit_exceeded, rate_limited, internal_error, service_unavailable]
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, version_expired, version_replaced, version_withdrawn, select_limit_exceeded, rate_limited, allowance_exhausted, capacity_exhausted, internal_error, service_unavailable]
       responses:
         "200":
           description: The card's original drawing.

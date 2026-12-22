@@ -51,6 +51,8 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/components/{id}/legacy",
             "GET /v2/components",
             "GET /v2/components/{id}",
             "GET /v2/datasets/{id}/options",
@@ -395,6 +397,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
             "GET /v2/components/{id}",
             "PATCH /v2/components/{id}",
             "POST /v2/components"
@@ -627,6 +630,8 @@
           "endpoint": "v2",
           "operations": [
             "DELETE /v2/components/{id}",
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
             "GET /v2/components",
             "GET /v2/components/{id}",
@@ -1091,8 +1096,7 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /v2/components/{id}",
-            "PATCH /v2/components/{id}",
-            "POST /v2/components"
+            "PATCH /v2/components/{id}"
           ],
           "channel": "problem_details",
           "http_status": 410
@@ -4098,6 +4102,8 @@
           "endpoint": "v2",
           "operations": [
             "DELETE /v2/components/{id}",
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/components/{id}/legacy",
             "GET /v2/components",
             "GET /v2/components/{id}",
             "GET /v2/datasets/{id}/options",
@@ -6801,6 +6807,7 @@
           "endpoint": "v2",
           "operations": [
             "DELETE /v2/components/{id}",
+            "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /v2",
             "GET /v2/components",
@@ -8469,6 +8476,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /v2/components/{id}",
             "PATCH /v2/components/{id}",

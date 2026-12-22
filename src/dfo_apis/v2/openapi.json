@@ -2942,7 +2942,6 @@
      "allowance_exhausted",
      "select_limit_exceeded",
      "not_found",
-     "component_withdrawn",
      "dataset_unknown",
      "dataset_not_carried_over",
      "version_expired",
@@ -4086,12 +4085,18 @@
     "x-problem-codes": [
      "request_invalid",
      "unauthenticated",
+     "invalid_api_key",
      "forbidden",
      "not_found",
      "component_withdrawn",
      "version_expired",
      "version_replaced",
      "version_withdrawn",
+     "binding_invalid",
+     "select_limit_exceeded",
+     "rate_limited",
+     "allowance_exhausted",
+     "capacity_exhausted",
      "internal_error",
      "service_unavailable"
     ],
@@ -4144,6 +4149,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "422": {
       "$ref": "#/components/responses/Problem"
      },
      "500": {
@@ -4203,6 +4211,7 @@
     "x-problem-codes": [
      "request_invalid",
      "unauthenticated",
+     "invalid_api_key",
      "forbidden",
      "not_found",
      "component_withdrawn",
@@ -4211,6 +4220,8 @@
      "version_withdrawn",
      "select_limit_exceeded",
      "rate_limited",
+     "allowance_exhausted",
+     "capacity_exhausted",
      "internal_error",
      "service_unavailable"
     ],

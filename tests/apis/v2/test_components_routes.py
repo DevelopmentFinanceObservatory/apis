@@ -241,15 +241,19 @@ def test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_v
     assert "owner" not in read.json()
 
 
-def test_mounted_component_reads_share_the_class_page_capacity(monkeypatch):
+@pytest.mark.parametrize(
+    "path", ["/v2/components/{component_id}", DRAWING_PATH, LEGACY_PATH], ids=str
+)
+def test_mounted_component_reads_share_the_class_page_capacity(legacy_card, monkeypatch, path):
     from contextlib import ExitStack
 
     from dfo_apis.datasets.admission.classes import PAGE_LIMIT, WorkClass
     from dfo_apis.v2.callers import Tier
 
     monkeypatch.setenv("DFO_ADMISSION", "classes")
-    with _client(Store()) as client:
-        path = f"/v2/components/{NOTE}"
+    with _client(legacy_card) as client:
+        path = path.format(component_id=NOTE)
+        client.headers.update(_FIRST_PARTY)
         assert client.get(path).status_code == 200
         classes = client.app.state.class_admission
         with ExitStack() as held:
@@ -662,13 +666,14 @@ def test_mapped_read_preserves_transient_and_permanent_refusals(
         monkeypatch.setattr(LivePresentationStore, "read_revision", refuse)
     else:
         monkeypatch.setattr(component_render, "component_shown_rows", refuse)
-    response = _client(store, legacy_frames=legacy, raise_server_exceptions=False).get(
-        f"/v2/components/{NOTE}"
-    )
-    assert reached
-    assert (response.status_code, response.json()["code"]) == (status, code)
-    if status == 503:
-        assert response.headers["retry-after"] == "1"
+    client = _client(store, legacy_frames=legacy, raise_server_exceptions=False)
+    for path, headers in ((f"/v2/components/{NOTE}", {}), (_drawing(NOTE), _FIRST_PARTY)):
+        reached = False
+        response = client.get(path, headers=headers)
+        assert reached
+        assert (response.status_code, response.json()["code"]) == (status, code)
+        if status == 503:
+            assert response.headers["retry-after"] == "1"
 
 
 # The original card drawing the `legacy_card` projection gives, in the contract's shape.

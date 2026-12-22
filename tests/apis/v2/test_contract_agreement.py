@@ -65,6 +65,19 @@ def test_each_operation_declares_the_status_of_every_problem_code_it_lists() -> 
     assert undeclared == []
 
 
+def test_the_first_party_component_reads_list_the_codes_of_the_public_code_they_run() -> None:
+    """The drawing is the public read behind a principal proof, and the legacy drawing passes
+    the admission and the page seats every component read does, whose codes are the listing's."""
+    codes = {
+        operation["operationId"]: set(operation["x-problem-codes"])
+        for item in contract()["paths"].values()
+        for operation in item.values()
+        if isinstance(operation, dict) and "x-problem-codes" in operation
+    }
+    assert codes["getComponent"] - codes["getComponentDrawing"] == set()
+    assert codes["listComponents"] - codes["getLegacyCardDrawing"] == set()
+
+
 @pytest.mark.parametrize(
     ("stored", "status"), [(V2Stored.NEW, 201), (V2Stored.EXISTING, 200)], ids=str
 )

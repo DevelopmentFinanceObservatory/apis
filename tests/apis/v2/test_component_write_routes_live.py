@@ -1303,6 +1303,18 @@ def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, mo
     # A copy made of what the read gives, live on a page, then fixed there.
     copy = client.post(_PATH, json={**line, "view": "table"}, headers=owner)
     assert copy.status_code == 201 and copy.json()["view"] == "table", copy.text
+    # No patch changes the kind, so a component of another kind never holds a view.
+    path, stored = copy.headers["location"], _current_state(presentation, copy.json()["id"])
+    for patch in ({"kind": "key_number"}, {"kind": "key_number", "view": None}):
+        refused = _patch(client, path, patch, owner, etag=copy.headers["etag"])
+        assert (refused.status_code, refused.json()["code"], refused.json()["pointer"]) == (
+            400,
+            "request_invalid",
+            "/kind",
+        )
+    kept = client.get(path, headers=owner).json()
+    assert (kept["kind"], kept["view"], kept["revision"]) == ("line", "table", 1)
+    assert _current_state(presentation, kept["id"]) == stored
     page = {"kind": "page", "items": [copy.json()["id"]]}
     live = client.post(_PATH, json=page, headers=owner)
     snapshot = client.post(
@@ -2708,6 +2720,12 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     legacy_path = _legacy(slot_id)
     matching = client.get(legacy_path, headers=_FIRST_PARTY)
     assert matching.status_code == 200 and matching.json()["revision"] == 2
+    # A view other than the kind changes the card, as a new title does.
+    for view, status in (("table", 404), ("bar", 200), ("line", 404), (None, 200)):
+        etag = client.get(f"{_PATH}/{slot_id}", headers=owner).headers["etag"]
+        viewed = _patch(client, f"{_PATH}/{slot_id}", {"view": view}, owner, etag=etag)
+        assert viewed.status_code == 200, viewed.text
+        assert client.get(legacy_path, headers=_FIRST_PARTY).status_code == status, view
     with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.v2_component SET drawn_on = %s, drawn_since = now(), "
