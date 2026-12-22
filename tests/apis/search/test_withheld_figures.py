@@ -12,6 +12,7 @@ from typing import Any, get_args
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.models.doors.request import ResolveOptions
 from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Part,
@@ -19,10 +20,10 @@ from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
 from dfo_apis.search.models.terms.vocab import DepartureCode
-from dfo_apis.search.runtime.budgets.deadline import now_ms
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from search.engine.app import search_documents
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, search_deps
+from search.engine.envelope import now_ms
 from search.engine.events import (
     DoneEvent,
     DoneTelemetry,
@@ -98,7 +99,8 @@ def _stated(part: Part) -> str:
 
 
 def _digits(text: str) -> set[str]:
-    return set(re.findall(r"\d+", text))
+    """The numbers in `text`, without the digit of a table's name such as DAC2a."""
+    return set(re.findall(r"(?<![A-Za-z\d])\d+", text))
 
 
 @pytest.mark.parametrize("cached", [False, True], ids=["computed", "from-the-cache"])
@@ -199,11 +201,7 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
     graph, sdmx = dac2a.materialise()
     request = dac2a.SCENARIOS["H1"]()
     request = request.model_copy(
-        update={
-            "response_options": request.response_options.model_copy(
-                update={"include_observations": True}
-            )
-        }
+        update={"response_options": ResolveOptions(include_observations=True)}
     )
     events = offline_events(
         request,
@@ -271,7 +269,7 @@ def two_part_request() -> dict[str, Any]:
     france, ethiopia = dac2a.SCENARIOS["H1"](), _GROUP_QUESTIONS["every-donor"][0]()
     parts = [*france.input.parts, *ethiopia.input.parts]  # ty: ignore[unresolved-attribute]
     both = france.input.model_copy(update={"parts": parts})
-    return france.model_copy(update={"input": both}).model_dump(mode="json", exclude_unset=True)
+    return france.model_copy(update={"input": both}).model_dump(mode="json", exclude_none=True)
 
 
 def two_part_deps(monkeypatch: pytest.MonkeyPatch, reader: _Reader) -> SearchDeps:

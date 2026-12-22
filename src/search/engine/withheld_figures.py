@@ -74,6 +74,9 @@ from search.engine.events import (
 )
 from search.engine.region.sentence_events import response_sentence_events
 
+_WORLD: Final = "Earth"
+"""The one member of a worldwide total's scope."""
+
 DEPARTURES: Final[Mapping[DepartureCode, bool]] = {
     "closest_match": True,
     "measure_not_applied": True,
@@ -168,8 +171,10 @@ def _without_figures(resolved: ResolvedSpec, reason: ObservationsOmissionReason)
             "years_with_data": None,
             "coverage": CoverageBare(has_data=resolved.coverage.has_data),
             "stat_vars": resolved.stat_vars.model_copy(update={"data_date_range": None}),
-            # A scope of one member names that member. A longer one is read as its count.
-            "scope": scope if scope is not None and len(scope.members) == 1 else None,
+            # A worldwide total says so. Every other scope lists the members holding data.
+            "scope": scope
+            if scope is not None and [member.ref for member in scope.members] == [_WORLD]
+            else None,
             "role_axis_facts": [
                 fact.model_copy(
                     update={
