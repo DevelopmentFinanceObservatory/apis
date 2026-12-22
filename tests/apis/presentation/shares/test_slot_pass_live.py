@@ -967,7 +967,7 @@ def test_a_failed_share_read_logs_the_shares_digest_and_not_its_id(
 
     released, passed = capsys.readouterr().out, caplog.text
     for output, share_id in ((released, answer_share), (passed, slot_share)):
-        assert key_digest(share_id) in output
+        assert key_digest("share", share_id) in output
         assert "sqlstate=57014" in output
         assert share_id not in output
 

@@ -809,7 +809,7 @@ def run_remint_card_descriptions(
             skipped += 1
             emit(
                 "presentation_card_remint_skipped",
-                component_digest=key_digest(head.component_id),
+                component_digest=key_digest("component", head.component_id),
                 revision=head.revision,
                 reason="withdrawn",
             )
@@ -820,7 +820,7 @@ def run_remint_card_descriptions(
             emit(
                 "presentation_card_remint_failed",
                 severity="ERROR",
-                component_digest=key_digest(head.component_id),
+                component_digest=key_digest("component", head.component_id),
                 revision=head.revision,
                 error="EditConflict",
             )
@@ -831,7 +831,7 @@ def run_remint_card_descriptions(
             emit(
                 "presentation_card_remint_failed",
                 severity="ERROR",
-                component_digest=key_digest(head.component_id),
+                component_digest=key_digest("component", head.component_id),
                 revision=head.revision,
                 error=failure_text(exc),
                 traceback=failure_trace(exc),
@@ -841,7 +841,7 @@ def run_remint_card_descriptions(
             unchanged += 1
             emit(
                 "presentation_card_remint_unchanged",
-                component_digest=key_digest(head.component_id),
+                component_digest=key_digest("component", head.component_id),
                 revision=head.revision,
             )
             continue
@@ -851,7 +851,7 @@ def run_remint_card_descriptions(
         new_words = _card_words(reply.resolved_payload)
         emit(
             "presentation_card_reminted" if apply else "presentation_card_remint_planned",
-            component_digest=key_digest(head.component_id),
+            component_digest=key_digest("component", head.component_id),
             revision=head.revision,
             new_revision=reply.revision,
             changed=list(changed_members(reply.resolved_payload, old_payload)),

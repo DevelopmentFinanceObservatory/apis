@@ -514,7 +514,7 @@ def test_a_share_slot_reference_is_held_through_its_slots_settle(store, tmp_path
         assert settled == [slot]
         (done,) = backfill.pairs
         assert done.action_detail == (
-            f"{kept} is kept for share digest {key_digest('ShareAaa')} slot 1"
+            f"{kept} is kept for share digest {key_digest('share', 'ShareAaa')} slot 1"
         )
         assert backfill.holds_placed == 1
         assert (slot.kind, slot.id) in holds

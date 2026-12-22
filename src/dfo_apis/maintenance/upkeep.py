@@ -36,6 +36,7 @@ from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, RecoveredKeeps
 from dfo_apis.datasets.serving.builds.share_holds import (
     holders_to_repair,
     live_slot_pass_enabled,
+    slot_digest,
 )
 from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
 from dfo_apis.datasets.serving.builds.takedown import (
@@ -153,7 +154,6 @@ from dfo_data_tools.platform.telemetry.job_output import (
     JobRefusal,
     failure_text,
     failure_trace,
-    key_digest,
 )
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 
@@ -615,7 +615,7 @@ def repair_slots(store: DatasetStore, copies: NamedCopies) -> SlotRepairs:
                 emit(
                     "datasets_slot_repair_failed",
                     severity="ERROR",
-                    holder_digest=key_digest(holder_id),
+                    holder_digest=slot_digest(holder_id),
                     error=failure_text(exc),
                 )
     finally:

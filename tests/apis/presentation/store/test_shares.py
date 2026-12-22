@@ -209,7 +209,7 @@ def test_a_driver_failure_becomes_presentation_store_unavailable_with_its_sqlsta
     assert raised.value.sqlstate == "40001"
     assert raised.value.__context__ is None
     assert "Zz9Zz9Zz" not in str(raised.value)
-    assert key_digest("Zz9Zz9Zz") in str(raised.value)
+    assert key_digest("share", "Zz9Zz9Zz") in str(raised.value)
 
 
 def test_a_create_stores_its_kind_and_payload_as_given():

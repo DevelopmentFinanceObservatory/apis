@@ -215,14 +215,14 @@ def test_a_dry_run_lists_the_stale_cards_and_writes_nothing(
         if line["event"] == "presentation_card_remint_planned"
     }
     assert set(planned) == {
-        key_digest(world.cards[name]) for name in ("malaria", "quotient", "cached")
+        key_digest("component", world.cards[name]) for name in ("malaria", "quotient", "cached")
     }
-    malaria = planned[key_digest(world.cards["malaria"])]
+    malaria = planned[key_digest("component", world.cards["malaria"])]
     assert malaria["event"] == "presentation_card_remint_planned"
     assert (malaria["revision"], malaria["new_revision"]) == (1, 2)
     assert malaria["old_title"].startswith(f"{_STALE_TITLE},")
     assert not malaria["new_title"].startswith(f"{_STALE_TITLE},")
-    quotient = planned[key_digest(world.cards["quotient"])]
+    quotient = planned[key_digest("component", world.cards["quotient"])]
     assert quotient["old_title"] != quotient["new_title"]
     # Each line names the members the revision would change, and none of those that move on
     # every write.
@@ -263,7 +263,7 @@ def test_an_apply_revises_the_stale_cards_to_todays_records_and_a_second_run_rev
     events = {line["component_digest"]: line["event"] for line in lines[:-1]}
     selected = {name for name in world.cards if every or name != "setless"}
     assert events == {
-        key_digest(world.cards[name]): "presentation_card_reminted"
+        key_digest("component", world.cards[name]): "presentation_card_reminted"
         if name in revised
         else "presentation_card_remint_unchanged"
         for name in selected
@@ -303,7 +303,7 @@ def test_a_card_moved_during_the_run_fails_without_its_id(
 
     failed = [line for line in lines if line["event"] == "presentation_card_remint_failed"]
     assert {line["component_digest"] for line in failed} == {
-        key_digest(card) for name, card in world.cards.items() if name != "setless"
+        key_digest("component", card) for name, card in world.cards.items() if name != "setless"
     }
     assert {line["error"] for line in failed} == {"EditConflict"}
     assert not [card for card in world.cards.values() if card in json.dumps(lines)]

@@ -147,7 +147,7 @@ def _release_orphaned_answer_keeps(
                 emit(
                     "datasets_answer_keep_release_failed",
                     severity="ERROR",
-                    share_digest=key_digest(share_id),
+                    share_digest=key_digest("share", share_id),
                     error=failure_text(exc),
                 )
         if standing[share_id]:
@@ -159,7 +159,7 @@ def _release_orphaned_answer_keeps(
             emit(
                 "datasets_answer_keep_release_failed",
                 severity="ERROR",
-                share_digest=key_digest(share_id),
+                share_digest=key_digest("share", share_id),
                 version=version_id,
                 error=failure_text(exc),
             )
@@ -275,7 +275,7 @@ def run_reconcile_slot_holds(
             emit(
                 "datasets_slot_settle_failed",
                 severity="ERROR",
-                share_digest=key_digest(share_id),
+                share_digest=key_digest("share", share_id),
                 slot=slot,
                 error=failure_text(exc),
             )

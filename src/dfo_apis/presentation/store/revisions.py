@@ -170,7 +170,8 @@ class LivePresentationStore:
             raise
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
-                f"reading component_id {key_digest(component_id)} revision {revision!r} failed", exc
+                f"reading component_id {key_digest('component', component_id)} revision {revision!r} failed",
+                exc,
             )
         if failure is not None:
             raise failure
@@ -203,7 +204,7 @@ class LivePresentationStore:
             raise
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
-                f"reading composition membership for component_id {key_digest(component_id)} failed",
+                f"reading composition membership for component_id {key_digest('component', component_id)} failed",
                 exc,
             )
         if failure is not None:
@@ -225,7 +226,7 @@ class LivePresentationStore:
                 row = tx.fetch_one(sql, (subject_id,))
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
-                f"reading the write token digest for {subject_kind} {key_digest(subject_id)} failed",
+                f"reading the write token digest for {subject_kind} {key_digest(subject_kind, subject_id)} failed",
                 exc,
             )
         if failure is not None:
@@ -288,7 +289,7 @@ class LivePresentationStore:
             tx = tx_manager.__enter__()
         except Exception as exc:
             entry_failure = PresentationStoreUnavailable.from_driver_failure(
-                f"opening a write transaction for component_id {key_digest(component_id)} failed",
+                f"opening a write transaction for component_id {key_digest('component', component_id)} failed",
                 exc,
             )
         if entry_failure is not None:
@@ -316,7 +317,7 @@ class LivePresentationStore:
                 tx_manager.__exit__(None, None, None)
             except Exception as exc:
                 commit_failure = PresentationStoreUnavailable.from_driver_failure(
-                    f"committing the write transaction for component_id {key_digest(component_id)} failed",
+                    f"committing the write transaction for component_id {key_digest('component', component_id)} failed",
                     exc,
                 )
             if commit_failure is not None:
@@ -349,7 +350,8 @@ class LivePresentationStore:
             raise
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
-                f"opening a write for component_id {key_digest(component_id)} failed", exc
+                f"opening a write for component_id {key_digest('component', component_id)} failed",
+                exc,
             )
         if failure is not None:
             raise failure

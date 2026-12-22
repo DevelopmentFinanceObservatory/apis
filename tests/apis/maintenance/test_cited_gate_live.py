@@ -203,8 +203,8 @@ def test_a_kept_version_with_no_live_hold_fails_the_gate(store, tmp_path: Path):
     )
     assert _classes(unheld) == {"kept_unheld": 1}
     (failing,) = unheld.failing
-    assert f"share digest {key_digest('ShareAaa')} slot 2" in failing.detail
-    assert f"component digest {key_digest(_COMPONENT)}" in failing.detail
+    assert f"share digest {key_digest('share', 'ShareAaa')} slot 2" in failing.detail
+    assert f"component digest {key_digest('component', _COMPONENT)}" in failing.detail
     assert "ShareAaa" not in failing.detail and _COMPONENT not in failing.detail
 
 

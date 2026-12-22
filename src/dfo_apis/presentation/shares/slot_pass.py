@@ -106,6 +106,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     live_slot_pass_enabled,
     lock_slot,
     pass_batch,
+    slot_digest,
     slot_holder,
     slot_pass_keeps,
 )
@@ -407,7 +408,7 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                         logger.warning(
                             "Share digest %s slot %s: %s was withdrawn or is no longer held; "
                             "its stale check is not written",
-                            key_digest(share_id),
+                            key_digest("share", share_id),
                             slot,
                             read.on,
                         )
@@ -426,9 +427,9 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                         )
                 logger.warning(
                     "Share digest %s slot %s cannot draw %s on %s; it stays on %s",
-                    key_digest(share_id),
+                    key_digest("share", share_id),
                     slot,
-                    key_digest(read.card.component_id),
+                    key_digest("component", read.card.component_id),
                     target_frame,
                     read.on,
                     exc_info=failure,
@@ -440,7 +441,7 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
             except _KEEP_REFUSALS:
                 logger.warning(
                     "Share digest %s slot %s cannot keep %s; it stays on %s",
-                    key_digest(share_id),
+                    key_digest("share", share_id),
                     slot,
                     target_frame,
                     read.on,
@@ -479,7 +480,7 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                     logger.warning(
                         "Share digest %s slot %s cannot commit %s, withdrawn or no longer held; "
                         "it stays on %s",
-                        key_digest(share_id),
+                        key_digest("share", share_id),
                         slot,
                         target_frame,
                         read.on,
@@ -552,7 +553,7 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
     except _KEEP_REFUSALS:
         logger.warning(
             "Share digest %s slot %s cannot keep %s; it keeps no other version",
-            key_digest(share_id),
+            key_digest("share", share_id),
             slot,
             version,
             exc_info=True,
@@ -580,7 +581,7 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
             logger.warning(
                 "Share digest %s slot %s: %s was withdrawn or is no longer held; no check is "
                 "written",
-                key_digest(share_id),
+                key_digest("share", share_id),
                 slot,
                 version,
             )
@@ -609,7 +610,7 @@ def repair_slot(holder_id: str, deps: SlotDeps) -> int:
     if parsed is None:
         logger.error(
             "Share holder digest %s names no share slot; its holds are left",
-            key_digest(holder_id),
+            slot_digest(holder_id),
         )
         return 0
     share_id, slot = parsed
@@ -627,7 +628,7 @@ def repair_slot(holder_id: str, deps: SlotDeps) -> int:
             logger.error(
                 "Share digest %s slot %s has no hold on %s, the version its check names; its "
                 "holds on %s are left",
-                key_digest(share_id),
+                key_digest("share", share_id),
                 slot,
                 version,
                 sorted({hold.version_id for hold in holds}),
@@ -679,7 +680,7 @@ def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:
             parsed = holder_slot(hold.holder_id)
             if parsed is None:
                 logger.error(
-                    "Share holder digest %s names no share slot", key_digest(hold.holder_id)
+                    "Share holder digest %s names no share slot", slot_digest(hold.holder_id)
                 )
                 outcomes[Switch.FAILED] += 1
                 continue
@@ -689,7 +690,7 @@ def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:
                 logger.exception(
                     "Datasets job %r: switching holder digest %s to %s failed",
                     job.id,
-                    key_digest(hold.holder_id),
+                    slot_digest(hold.holder_id),
                     target,
                 )
                 outcomes[Switch.FAILED] += 1

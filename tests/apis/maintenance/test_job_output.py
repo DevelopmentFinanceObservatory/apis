@@ -14,11 +14,13 @@ import pytest
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings
 
+from dfo_apis.datasets.serving.builds.share_holds import slot_digest, slot_holder
 from dfo_data_tools.platform.telemetry.job_output import (
     JobRefusal,
     failure_text,
     job_entry,
     job_step,
+    key_digest,
 )
 
 _REPO = Path(__file__).parents[3]
@@ -226,6 +228,13 @@ def test_a_settings_error_names_the_setting_and_not_its_value(monkeypatch: pytes
 )
 def test_an_ordinary_error_keeps_its_message(exc: Exception, stated: str):
     assert failure_text(exc) == stated
+
+
+def test_a_share_is_named_by_a_digest_too_short_to_give_its_id():
+    share, component = key_digest("share", "ShareAaa"), key_digest("component", "ShareAaa")
+
+    assert (len(share), len(component)) == (8, 16)
+    assert slot_digest(slot_holder("ShareAaa", 2).id) == f"{share} slot 2"
 
 
 def test_an_exit_status_passes_through():

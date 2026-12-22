@@ -114,7 +114,7 @@ from typing import NamedTuple
 from pydantic import ValidationError
 
 from dfo_apis.datasets.serving.builds.keeping import Holder
-from dfo_apis.datasets.serving.builds.share_holds import holder_slot
+from dfo_apis.datasets.serving.builds.share_holds import slot_digest
 from dfo_apis.maintenance import pin_migration
 from dfo_apis.maintenance.conversation_export import (
     ConversationExport,
@@ -180,10 +180,9 @@ def holder_label(holder: Holder) -> str:
     caller. A share slot is the digest of the share's id and the slot."""
     if holder == CITED_FRAMES_HOLDER:
         return f"{holder.kind}:{holder.id}"
-    if holder.kind == "share" and (named := holder_slot(holder.id)) is not None:
-        share_id, slot = named
-        return f"share digest {key_digest(share_id)} slot {slot}"
-    return f"{holder.kind} digest {key_digest(holder.id)}"
+    if holder.kind == "share":
+        return f"share digest {slot_digest(holder.id)}"
+    return f"{holder.kind} digest {key_digest(holder.kind, holder.id)}"
 
 
 class GateClass(StrEnum):

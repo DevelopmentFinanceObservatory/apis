@@ -1505,7 +1505,7 @@ def test_remint_skips_a_card_withdrawn_by_a_takedown(presentation, store, copies
     assert failed == 0
     skipped, counts = map(json.loads, capsys.readouterr().out.splitlines())
     assert skipped["event"] == "presentation_card_remint_skipped"
-    assert skipped["component_digest"] == key_digest(map_fixtures._CARD)
+    assert skipped["component_digest"] == key_digest("component", map_fixtures._CARD)
     assert {key: counts[key] for key in ("selected", "revised", "skipped", "failed")} == {
         "selected": 1,
         "revised": 0,
