@@ -180,6 +180,7 @@ from search.engine.region.requirements import (
 from search.engine.region.result import (
     RegionResult,
     every_member_phrases,
+    source_unanswered_result,
     unserved_scope_refusal,
 )
 from search.engine.region.scope_decision import (
@@ -567,6 +568,12 @@ async def resolve_variable(
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
                 result = with_un_unavailable_warning(result, un_blocked)
+                # A party reading without data is dropped, so only the last reading of the
+                # part states that the UN pass did not finish. It is stated after the
+                # default-after-others pass, which reads our refusal and may answer the part.
+                if party_words_off and result.un_pass_unfinished:
+                    await cancel_trailing_tasks([result])
+                    result = source_unanswered_result(result)
                 # The withheld re-read runs once per request (`claim_withheld_read`) and serves
                 # only a subject-only no-data answer (`withheld.elected_series`). A party
                 # reading stands only when it answers with the party on its axis
@@ -1377,7 +1384,10 @@ async def _fill_gap(
     A UN leg that failed, or was not in by its wait, and a UN pass that fails upstream
     (`_UPSTREAM_FAILURES`) or has no time to start, leave `result` standing with
     `un_system_unavailable`, only ever on an answer the UN pool could have changed: a
-    `no_data` one or a doubted one. A leg our pass waited for and missed
+    `no_data` one or a doubted one. The `no_data` one is marked
+    `RegionResult.un_pass_unfinished`, and `resolve_variable` answers it `timed_out`, since
+    the pool might have held the answer, unless the default-after-others pass answers the
+    part. A leg our pass waited for and missed
     (`ResolveState.un_pool`) is the exception: the menu lacked the pool, so every answer
     includes the warning and no UN pass runs. A pool merged onto our pass's menu is the UN
     pass's pool when ours ends `no_data`. After a doubted answer the UN pass runs over the
@@ -1395,10 +1405,10 @@ async def _fill_gap(
     """
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
     merged = first.un_pool
+    skip = _un_pass_skip(result, first)
     if merged is not None and merged.missed is not None:
         _log_gap_fill(first, result, un_pass="skipped:un_unavailable")
-        return _with_un_search_warning(result, merged.missed)
-    skip = _un_pass_skip(result, first)
+        return _with_un_search_warning(result, merged.missed, fillable=skip is None)
     leg = first.un_leg
     if skip is not None or leg is None:
         # A part that ended before derivation started no UN leg.
@@ -1568,11 +1578,21 @@ def _unseated_un_shapes(first: ResolveState) -> list[ShapeDraft]:
     return [shape for shape in merged.shapes if shape.shape_id not in seated]
 
 
-def _with_un_search_warning(result: RegionResult, message: str) -> RegionResult:
+def _with_un_search_warning(
+    result: RegionResult, message: str, *, fillable: bool = True
+) -> RegionResult:
     """`result` with the warning that the UN pass read less than it meant to, and with
-    neither fact that the words name no measure (`_unproven_no_measure`)."""
+    neither fact that the words name no measure (`_unproven_no_measure`). A `no_data` result
+    the UN pass could have filled (`fillable`, `_un_pass_skip`) is marked
+    `RegionResult.un_pass_unfinished`."""
     warning = Warning(code=UN_SYSTEM_UNAVAILABLE, severity="warn", message=message)
-    return _unproven_no_measure(dataclasses.replace(result, warnings=(*result.warnings, warning)))
+    return _unproven_no_measure(
+        dataclasses.replace(
+            result,
+            warnings=(*result.warnings, warning),
+            un_pass_unfinished=fillable and result.status == "no_data",
+        )
+    )
 
 
 def _unproven_no_measure(result: RegionResult) -> RegionResult:

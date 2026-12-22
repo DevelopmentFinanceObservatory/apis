@@ -45,6 +45,7 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.models.parts.warning_codes import (
     ALTERNATES_UNEVALUATED,
+    ELECTED_SHAPE_NO_DATA,
     QUERY_QUALIFIER_DROPPED,
 )
 from dfo_apis.search.models.spec.options import (
@@ -256,6 +257,15 @@ class RegionResult:
     # shape elected and then refused, and every result built outside those exits leave it
     # unset.
     no_measure_matched: bool = False
+    # Whether the part has no data and the UN pass that could have answered it did not
+    # finish: its pool was lost or late, the pass failed upstream or was cut, or no time was
+    # left to start it (`pipeline._with_un_search_warning`). `pipeline.resolve_variable`
+    # answers such a part through `source_unanswered_result`.
+    un_pass_unfinished: bool = False
+    # Whether a `timed_out` refusal rests on a data source that did not answer
+    # (`source_unanswered_result`), which its sentence says. False on a part the request's
+    # own time limit cut short.
+    source_unanswered: bool = False
     # Whether the part, on a text naming sources alone (`ResolveState.sources_alone`), rests
     # only on measures the request's words for its tables do not name
     # (`phase_election.elected_measure_unnamed`), whatever its outcome: "Kenya census"
@@ -590,7 +600,8 @@ class RegionResult:
     # less than it would have read (`degraded_reads`): a member walk that settled nothing, a
     # named group dropped, the dates the unit gate could not read, the withheld-registry
     # re-read, a decision that consulted an unsettled default scope
-    # (`place.ConsultedPresence`), or an alternate's presence read. Also set on the `no_data` placeholder of a leg whose error the
+    # (`place.ConsultedPresence`), an alternate's presence read, or a UN pass that did not
+    # finish on a part without data (`source_unanswered_result`). Also set on the `no_data` placeholder of a leg whose error the
     # fan-out swallowed, which reads as a real miss. Every door reports such a leg as degraded
     # (`DoneEvent.degraded_leg`), so neither cache layer stores the response, and the part
     # memo stores no such region.
@@ -701,6 +712,43 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
         name_corrections=region.name_corrections,
         origin=region.origin,
         posted_entry=region.posted_entry,
+        degraded=True,
+    )
+
+
+def source_unanswered_result(region: RegionResult) -> RegionResult:
+    """The `timed_out` answer that replaces `region`, a `no_data` answer that a data source
+    which did not answer might have filled (`RegionResult.un_pass_unfinished`).
+
+    It includes none of `region`'s refusal: its reason, its matches, its choices and the
+    warnings about a match would tell the reader to change a question that the same words
+    may answer when asked again. It is marked `degraded`, so every door reports a degraded leg and no
+    cache stores it. The caller cancels `region`'s trailing tasks
+    (`deadline.cancel_trailing_tasks`)."""
+    return RegionResult(
+        variable_text=region.variable_text,
+        status="no_data",
+        specs=(),
+        no_data_reason="timed_out",
+        warnings=tuple(
+            warning
+            for warning in region.warnings
+            if warning.spec_id is None and warning.code != ELECTED_SHAPE_NO_DATA
+        ),
+        timing_by_step=dict(region.timing_by_step),
+        earliest_index=region.earliest_index,
+        llm_usage=region.llm_usage,
+        operations=region.operations,
+        separate=region.separate,
+        entity_words=region.entity_words,
+        entity_readings=region.entity_readings,
+        entity_surfaces=region.entity_surfaces,
+        entity_refs=region.entity_refs,
+        name_corrections=region.name_corrections,
+        admitted_qualifier_phrases=region.admitted_qualifier_phrases,
+        unapplied_qualifier_warnings=region.unapplied_qualifier_warnings,
+        whole_named=region.whole_named,
+        source_unanswered=True,
         degraded=True,
     )
 

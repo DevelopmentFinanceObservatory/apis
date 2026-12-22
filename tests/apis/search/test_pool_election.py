@@ -17,6 +17,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future
+from datetime import date
 from types import SimpleNamespace
 from typing import cast
 
@@ -28,16 +29,20 @@ from dfo_apis.search.binding.stated_words_read import StatedWord, StatedWordsOut
 from dfo_apis.search.families.shape import Pool, ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import ParsedQuantity
+from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
+from dfo_apis.search.render.parts.no_data import NO_DATA_PHRASES
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.sources import SourceScope
+from dfo_apis.v2.answer.projection import project, projection_context, refusal_code
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
+from search.engine.conjoin import assemble_region
 from search.engine.events import Event, EventSink, FrameEvent, SentenceEvent, StepEvent
 from search.engine.region import phase_intake, pipeline
 from search.engine.region.phase_rank_bind import _dataset_candidates
@@ -750,8 +755,8 @@ def test_a_un_resolve_in_within_the_wait_fills_a_part_without_data(search_settin
 def test_a_slow_un_resolve_warns_only_a_part_without_data(
     search_settings, ours_have_data: bool
 ) -> None:
-    """The UN resolve never settles. Past the wait a part without data keeps our refusal
-    and warns; the resolve runs on unawaited."""
+    """The UN resolve never settles. Past the wait a part without data warns, and the
+    resolve runs on unawaited."""
     search_settings(un_first_pass_wait_s=0.2)
     leg = _Leg()
     data = (OURS, _UN) if ours_have_data else (_UN,)
@@ -804,12 +809,12 @@ class _StalledUnReads(FakeGraph):
 
 
 @pytest.mark.parametrize("cls", [_FailingUnReads, _StalledUnReads], ids=["fails", "stalls"])
-def test_a_failed_or_stalled_un_shape_read_keeps_our_refusal_with_a_warning(
+def test_a_failed_or_stalled_un_shape_read_answers_within_the_wait(
     search_settings, cls: type[FakeGraph]
 ) -> None:
     """The UN resolve is in at once and its shape derivation fails or stalls. One wait
-    bounds the resolve and the derivation together, so a stalled read leaves our refusal
-    standing inside it."""
+    bounds the resolve and the derivation together, so a part whose read stalls answers
+    `timed_out` inside it."""
     search_settings(un_first_pass_wait_s=0.2)
     llm = ElectLLM(_UN)
     graph = _graph(cls=cls)
@@ -831,7 +836,7 @@ def test_a_failed_or_stalled_un_shape_read_keeps_our_refusal_with_a_warning(
     # A stalled read holds for 60 s, so a pass that waited on it takes at least that long;
     # 15 s tells the two apart however loaded the runner is.
     assert took < 15.0
-    assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
+    assert (result.status, result.no_data_reason) == ("no_data", "timed_out")
     assert not any(_named(llm, _UN))
     assert "un_system_unavailable" in _codes(result)
 
@@ -912,27 +917,88 @@ def _failing_un_pass(monkeypatch, error: Exception) -> None:
     monkeypatch.setattr(pipeline, "_run_phases", run)
 
 
+def _part_answers(result: RegionResult) -> tuple[NoDataPart, dict]:
+    """The part `/api` serves for `result`, and the one `/v2` projects from it."""
+    response = assemble_region(
+        result, extra_warnings=[], start_ms=0, engine_build="test", max_candidates=5
+    )
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart)
+    context = projection_context(release="r", as_of=date(2026, 1, 1), question=QUERY)
+    (projected,) = project(response, context=context)["parts"]
+    return part, projected
+
+
 @pytest.mark.parametrize(
-    ("error", "warned"),
+    ("un_pass", "reason", "unfinished", "outcome"),
     [
-        pytest.param(GraphInfraError("UN deployment unavailable"), True, id="upstream"),
-        pytest.param(RuntimeError("a bug"), False, id="defect"),
+        pytest.param(TimeoutError(), "timed_out", True, "error:TimeoutError", id="cut"),
+        pytest.param(
+            GraphInfraError("UN deployment unavailable"),
+            "timed_out",
+            True,
+            "error:GraphInfraError",
+            id="failed",
+        ),
+        pytest.param("pool_lost", "timed_out", True, "skipped:un_unavailable", id="pool-lost"),
+        pytest.param(
+            "merged_pool_lost", "timed_out", True, "skipped:un_unavailable", id="merged-pool-lost"
+        ),
+        pytest.param("no_time", "timed_out", True, "skipped:", id="no-time"),
+        pytest.param(
+            "found_nothing", "no_observations", False, "ran:no_data/", id="ran-and-found-nothing"
+        ),
+        pytest.param(
+            "not_applicable", "entity_not_resolved", False, "skipped:entity", id="not-applicable"
+        ),
+        pytest.param(
+            RuntimeError("a bug"), "no_observations", False, "error:RuntimeError", id="defect"
+        ),
     ],
 )
-def test_a_failed_un_pass_keeps_our_refusal(monkeypatch, caplog, error, warned) -> None:
-    """An upstream failure warns that the UN pool could not be read; a defect is logged
-    with its traceback and warns nothing."""
-    _failing_un_pass(monkeypatch, error)
+def test_a_part_without_data_says_so_only_once_the_un_pass_has_finished(
+    monkeypatch, caplog, search_settings, un_pass, reason, unfinished, outcome
+) -> None:
+    """Our pass finds no data at Kenya. Where the UN pass that could have filled the gap was
+    cut, failed upstream, lost its pool or had no time left, the part refuses `timed_out`,
+    which `/v2` answers with the action `retry`, claims nothing about our reading or another
+    dataset, and is degraded, so no cache stores it. A pass that ran and found nothing, one
+    that could not have helped and a defect keep our reason."""
+    entities, deadline = ("Kenya",), None
+    if isinstance(un_pass, Exception):
+        _failing_un_pass(monkeypatch, un_pass)
+    if un_pass == "merged_pool_lost":
+        search_settings(un_on_first_menu=True)
+        graph = _graph(ours=((OURS, 0.68),), un=None)
+    elif un_pass in ("pool_lost", "not_applicable"):
+        graph = _graph(un=None)
+    else:
+        graph = _graph(data=() if un_pass == "found_nothing" else (_UN,))
+    if un_pass == "not_applicable":
+        entities = ("Nowhere",)
+    if un_pass == "no_time":
+        deadline = time.monotonic() + pipeline._UN_PASS_RESERVE_S - 0.5
+    llm = ElectLLM()
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = resolve(_graph())
+        result = resolve(graph, llm=llm, entities=entities, deadline=deadline)
+    part, projected = _part_answers(result)
 
-    assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
-    assert [sv.ref for sv in result.elected_stat_vars or []] == [OURS]
-    assert ("un_system_unavailable" in _codes(result)) is warned
-    assert f"un_pass=error:{type(error).__name__} " in _gap_fill_line(caplog)
+    assert (result.status, result.no_data_reason) == ("no_data", reason)
+    assert f"un_pass={outcome}" in _gap_fill_line(caplog)
+    assert result.degraded is unfinished
+    assert ("un_system_unavailable" in _codes(result)) is unfinished
+    assert projected["refusal"]["code"] == refusal_code(part.no_data.model_dump(mode="json"))
+    assert (projected["refusal"]["action"] == "retry") is unfinished
+    assert projected.get("partial", False) is unfinished
+    if unfinished:
+        assert part.no_data.flagged_match is None and part.no_data.elected_count is None
+        assert part.no_data.message != NO_DATA_PHRASES["timed_out"]
+        assert "No other dataset serves this." not in projected["refusal"]["detail"]
+    if un_pass == "no_time":
+        assert not any(_named(llm, _UN))
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
-    assert bool(errors) is not warned
+    assert bool(errors) is isinstance(un_pass, RuntimeError)
 
 
 @pytest.mark.parametrize(
@@ -946,19 +1012,6 @@ def test_a_un_pass_refusing_the_request_propagates(monkeypatch, error) -> None:
 
     with pytest.raises(type(error)):
         resolve(_graph())
-
-
-def test_a_deadline_spent_before_the_un_pass_keeps_our_refusal_with_a_warning(caplog) -> None:
-    llm = ElectLLM()
-    deadline = time.monotonic() + pipeline._UN_PASS_RESERVE_S - 0.5
-
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = resolve(_graph(), llm=llm, deadline=deadline)
-
-    assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
-    assert "un_system_unavailable" in _codes(result)
-    assert not any(_named(llm, _UN))
-    assert "un_pass=skipped:" in _gap_fill_line(caplog)
 
 
 def _gap_result(

@@ -634,6 +634,7 @@ def build_no_data_part(
     source_code_refusal: SourceCodeRefusal | None = None,
     members_in_words: bool = False,
     role_sets: Sequence[str] = (),
+    source_unanswered: bool = False,
 ) -> NoDataPart:
     """Build a no-data part with optional grounded near-matches.
 
@@ -653,7 +654,8 @@ def build_no_data_part(
     graph candidates, and ``ambiguous_roles`` names the flow axis of each ambiguous wording
     the sentence marks as a slot, parallel to ``entity_terms``. ``options`` are the ready
     requests of a refusal that asks for a choice (`conjoin._options`).
-    ``source_terms`` are the source wordings a ``source_not_resolved`` or
+    ``source_unanswered`` is whether a ``timed_out`` part rests on a data source that did
+    not answer. ``source_terms`` are the source wordings a ``source_not_resolved`` or
     ``source_ambiguous`` outcome rests on, or the publisher code a ``source_code_*`` outcome
     rests on, and ``ambiguous_sources`` pairs each ambiguous one with its candidates. For
     ``source_ambiguous`` and ``source_code_ambiguous`` ``ambiguous_candidates`` has the
@@ -777,6 +779,7 @@ def build_no_data_part(
         source_code_refusal=source_code_refusal,
         members_in_words=members_in_words,
         role_sets=role_sets,
+        source_unanswered=source_unanswered,
     )
     rendered = sentence_from_plan(plan)
     if include_skills and skills_index is not None:
@@ -822,6 +825,7 @@ def build_no_data_part(
                 source_code_refusal=source_code_refusal,
                 members_in_words=members_in_words,
                 role_sets=role_sets,
+                source_unanswered=source_unanswered,
             ),
             nearest_real=nearest_real,
             flagged_match=flagged_match,

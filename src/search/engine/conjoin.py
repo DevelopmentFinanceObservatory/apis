@@ -1114,6 +1114,7 @@ def _status_part(
         source_code_refusal=region.source_code_refusal,
         members_in_words=region.members_in_words,
         role_sets=_typed_role_sets(region),
+        source_unanswered=region.source_unanswered,
     )
 
 

@@ -288,6 +288,12 @@ def _resolution(
 # ---------------------------------------------------------------- part
 
 
+_UNFINISHED_REASON = "timed_out"
+"""The no_data reason of a part whose search did not finish, at the request's time limit or
+because a data source did not answer. The part is `partial`, and its refusal says nothing of
+other datasets."""
+
+
 @dataclass(frozen=True, slots=True)
 class _PartBase:
     """The reading a part states and the dataset its edits apply to: the part's `status`,
@@ -334,8 +340,10 @@ def _part(
 ) -> dict[str, Any]:
     status, flagged, spec = part.status, part.flagged, part.spec
     base_id, document, base = part.dataset_id, part.document, part.base
-    partial = partial or bool(readings and readings.partial)
     nd = p.get("no_data") or {}
+    partial = (
+        partial or bool(readings and readings.partial) or nd.get("reason") == _UNFINISHED_REASON
+    )
     res = spec.get("resolved") or {}
     own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
     if flagged:
@@ -1952,7 +1960,8 @@ def _no_data_refusal(
     elected reading's public definition, and leaves the rest. It is offered where route 5
     stores it (`_unit_choice`). A choice no route 4 body states is named in the detail
     (`_left_out`), which then says nothing of other datasets, since the choice may serve. So
-    does a ratio refused for the party it divides by, whose alternatives ask what is held."""
+    does a ratio refused for the party it divides by, whose alternatives ask what is held,
+    and a part whose search did not finish (`_UNFINISHED_REASON`)."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
@@ -1977,7 +1986,11 @@ def _no_data_refusal(
         sentences.append(message)
     if left_out:
         sentences.append(_left_out(left_out))
-    elif not serving and not (alternatives and nd["reason"] == "denominator_not_available"):
+    elif not (
+        serving
+        or nd["reason"] == _UNFINISHED_REASON
+        or (alternatives and nd["reason"] == "denominator_not_available")
+    ):
         sentences.append("No other dataset serves this.")
     code = refusal_code(nd)
     refusal: dict[str, Any] = {

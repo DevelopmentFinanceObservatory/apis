@@ -10542,7 +10542,7 @@
     {
       "code": "timed_out",
       "classification": "refusal",
-      "definition": "Search stopped at the request's time limit before it resolved this part; the same question, or a narrower one, may answer when sent again.",
+      "definition": "Search did not resolve this part, because the request reached its time limit or a data source did not answer in time; the same question, or a narrower one, may answer when sent again.",
       "owning_contract": "search",
       "owner": "platform",
       "introduced_in": "v1",
