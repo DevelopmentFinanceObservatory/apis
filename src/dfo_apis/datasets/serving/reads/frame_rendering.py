@@ -65,7 +65,8 @@ duplicates' share, and `sdmx_hedge_wins`, the duplicates whose 2xx CSV response 
 (`dependency_changes`), `schema` for a head with no readable fingerprint, `imported_data`
 for a head keyed on an import the bound release does not include, `max_age`, `no_head`,
 `labels_incomplete` for a head whose version's profile labels were not read, at most once per
-recheck window (`_labels_repair_due`), or `unservable` for a current head that cannot answer the
+recheck window (`_labels_repair_due`), `scope_unsettled` for a head minted at the countries with
+data because the full list of places could not be read, as often (`_scope_repair_due`), or `unservable` for a current head that cannot answer the
 call.
 
 A rebuild whose trigger is not `worker`, which ran on a request thread and won the head, queues

@@ -40,6 +40,7 @@ from dfo_data_tools.materialise.run.dependencies import (
     dependency_changes,
     refreshed_dependencies,
     run_imported_data,
+    scope_unsettled,
     serves_several_latest_periods,
     unstamped_donor_membership,
 )
@@ -132,13 +133,27 @@ def _labels_repair_due(head: SubjectHead, *, now: datetime, deps: DefinitionDeps
     return bool(head.labels_incomplete) and now - head.materialised_at >= deps.head_recheck_interval
 
 
+def _scope_repair_due(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
+    """Whether `head` rebuilds to read its default place scope again: its run took the
+    countries with data because a read of the full list of places timed out or failed
+    (`dependencies.scope_unsettled`), so its version lacks the other places, and the head was
+    materialised at least `head_recheck_interval` ago. Every rebuild moves `materialised_at`, so
+    a definition whose scope keeps failing rebuilds at most once per recheck window, and the
+    rebuild that settles it records no such mark."""
+    return (
+        scope_unsettled(head.dependencies)
+        and now - head.materialised_at >= deps.head_recheck_interval
+    )
+
+
 def head_serves_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
     """Whether `head` serves by its recheck window alone (`head_is_fresh`) with no label
-    repair due (`_labels_repair_due`) and its provider membership current
-    (`_donor_membership_moved`)."""
+    repair (`_labels_repair_due`) or scope repair (`_scope_repair_due`) due and its provider
+    membership current (`_donor_membership_moved`)."""
     return (
         head_is_fresh(head, now=now, deps=deps)
         and not _labels_repair_due(head, now=now, deps=deps)
+        and not _scope_repair_due(head, now=now, deps=deps)
         and not _donor_membership_moved(head)
     )
 
@@ -191,6 +206,9 @@ _YEAR_COVERAGE = "year_coverage"
 
 
 _LABELS_INCOMPLETE = "labels_incomplete"
+
+
+_SCOPE_UNSETTLED = "scope_unsettled"
 
 
 # A head whose members serve at different `latest` years rebuilds under the fingerprint
@@ -272,7 +290,8 @@ def judge_head(
     `coverage` run under the definition's pinned provenances
     (`adapter.definition_read_scope`), as its materialisation does. A head whose version's
     labels were not read rebuilds once it has stood a recheck window (`_labels_repair_due`),
-    fresh or not, with no fingerprint read."""
+    fresh or not, with no fingerprint read, and so does one minted at an unsettled default
+    place scope (`_scope_repair_due`)."""
     subject_id = stored.spec_id
     if head is None:
         return Freshness(head=None, rebuild_reason=_NO_HEAD)
@@ -288,6 +307,8 @@ def judge_head(
         return Freshness(head=None, rebuild_reason=_MAX_AGE)
     if _labels_repair_due(head, now=now, deps=deps):
         return Freshness(head=None, rebuild_reason=_LABELS_INCOMPLETE)
+    if _scope_repair_due(head, now=now, deps=deps):
+        return Freshness(head=None, rebuild_reason=_SCOPE_UNSETTLED)
     with (
         definition_read_scope(stored.identity, code_index=deps.code_index),
         phase("fingerprint"),

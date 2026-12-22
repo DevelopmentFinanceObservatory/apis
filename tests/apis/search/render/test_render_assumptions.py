@@ -306,20 +306,26 @@ def test_a_role_asked_member_by_member_is_no_assumption():
     assert _open_roles(assumptions_for(spec.model_copy(update={"definition": definition}))) == []
 
 
+_COUNTRIES = "every country with data"
+
+
 @pytest.mark.parametrize(
     ("label", "members", "text"),
     [
         ("places", [("country/KEN", "Country"), ("geoId/06", "State")], "every place"),
-        ("places", [("country/GHA", "Country"), ("country/KEN", "Country")], "every country"),
-        ("countries", [("country/KEN", "Country"), ("country/UGA", None)], "every place"),
+        ("places", [("country/GHA", "Country"), ("country/KEN", "Country")], _COUNTRIES),
+        ("countries", [("country/KEN", "Country"), ("country/UGA", None)], _COUNTRIES),
+        # The countries fallback, whose members the graph does not all type as countries.
+        ("countries", [("country/HKG", "AdministrativeArea1"), ("country/KEN", None)], _COUNTRIES),
+        ("places", [("africa", "UNGeoRegion"), ("country/KEN", "Country")], "every place"),
         ("worldwide", [("Earth", "Place")], "the world as a whole"),
     ],
 )
-def test_a_request_naming_no_place_assumes_the_place_scope_as_its_members_are_typed(
+def test_a_request_naming_no_place_assumes_the_place_scope_its_members_make(
     label: str, members: list[tuple[str, str | None]], text: str
 ):
-    """ "government debt in 2020" reads across 46 places: "every country" when every member
-    is a Country, whatever the coverage dimension counts, else "every place"."""
+    """ "government debt in 2020" reads across 46 places: "every country with data" when every
+    member is a country, whatever the coverage dimension counts, else "every place"."""
     spec = _spec(
         slots=[_what_slot("Gross public sector debt")],
         coverage=CoverageBreadth(
@@ -356,7 +362,7 @@ def test_a_place_scope_is_the_one_assumption_of_the_where_slot_the_destination_s
     assert [role.axis for role in heading.roles] == ["destination", "origin"]
     assert assumptions_for(scoped) == [
         _EVERY_PROVIDER,
-        Assumption(kind="place_scope", binding_ref="where:", text="every country"),
+        Assumption(kind="place_scope", binding_ref="where:", text=_COUNTRIES),
     ]
 
 

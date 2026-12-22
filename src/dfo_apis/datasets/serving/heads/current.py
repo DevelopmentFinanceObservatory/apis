@@ -171,8 +171,8 @@ def judge_settled_head(
 def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str | None:
     """The version the head of the served definition `stored` serves by its records alone,
     as `serve_current` serves a head inside its recheck window: a head confirmed inside
-    `head_recheck_interval` whose import the bound release still includes, with no label repair
-    due (`_labels_repair_due`), whose version's stored frame is servable now and whose year
+    `head_recheck_interval` whose import the bound release still includes, with no label or
+    scope repair due (`head_serves_fresh`), whose version's stored frame is servable now and whose year
     coverage is counted. `None` for any other head, which only a settle can judge
     (`settled_version`), an aged-out frame included. It reads no graph, no frame, renders
     nothing and waits on nothing.

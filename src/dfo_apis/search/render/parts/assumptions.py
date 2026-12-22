@@ -19,8 +19,8 @@ corrected, with no graph or model call:
   `open_roles`, that an operation runs over (`"top 5 donors"`), or that the request's words
   asked every member of (`"all donors"`), is asked;
 - the place scope of a request that named no place (`resolved.scope` on
-  `observationAbout`), named by its members' types ("the world as a whole", "every
-  country", "every place").
+  `observationAbout`), named by its members ("the world as a whole", "every country with
+  data", "every place").
 
 A `dataset_resubmit` identity entry posts every slot bound and may echo the part's list
 back. Its part states the echoed items that still apply, matched by kind and binding and
@@ -81,6 +81,7 @@ CLAUSE_SEPARATOR = "; "
 
 # The members of a place scope that reads the world as one total.
 _WORLD = "Earth"
+_COUNTRY_DCID = "country/"
 
 
 @dataclass(frozen=True)
@@ -325,7 +326,7 @@ def _open_roles(
 
 def _place_scope(spec: Spec) -> list[Assumption]:
     """The `place_scope` assumption of an answer read across every place because its
-    request named none, named by its members' types (`_place_scope_text`)."""
+    request named none, named by its members (`_place_scope_text`)."""
     scope = spec.resolved.scope
     if scope is None or scope.axis != "observationAbout":
         return []
@@ -334,13 +335,18 @@ def _place_scope(spec: Spec) -> list[Assumption]:
 
 def _place_scope_text(spec: Spec) -> str:
     """The place scope's words from its members: the world as a whole for Earth alone,
-    every country when every member is typed Country, else every place."""
+    every country with data when every member is a country, as each is after the countries
+    fallback, else every place. A `country/` dcid is a country whatever its type, since the graph
+    types some, Hong Kong and the Cayman Islands among them, as administrative areas."""
     scope = spec.resolved.scope
     members = scope.members if scope is not None else []
     if [member.ref for member in members] == [_WORLD]:
         return "the world as a whole"
-    if members and all(member.entity_type == "Country" for member in members):
-        return "every country"
+    if members and all(
+        member.entity_type == "Country" or member.ref.startswith(_COUNTRY_DCID)
+        for member in members
+    ):
+        return "every country with data"
     return "every place"
 
 

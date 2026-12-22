@@ -321,6 +321,23 @@ def test_past_the_recheck_window_an_unchanged_fingerprint_costs_one_graph_read(v
     assert head is not None and head.confirmed_at == rig.clock.at
 
 
+def test_a_head_minted_at_the_countries_fallback_rebuilds_past_the_recheck_window(version_store):
+    """Its fingerprint matches, so without the mark a check would confirm it until its maximum
+    age. The rebuild settles the scope and leaves no mark, so the next check confirms."""
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.set_head_dependencies({**rig.head_dependencies(), "scope_unsettled": True})
+
+    served = []
+    for elapsed in (timedelta(seconds=1), _RECHECK, _RECHECK + timedelta(seconds=1)):
+        rig.clock.at += elapsed
+        manifest, fields = rig.serve()
+        served.append((manifest.trace["served_from"], fields.get("rebuild_reason")))
+
+    assert served == [("head", None), ("materialise", "scope_unsettled"), ("head", None)]
+    assert "scope_unsettled" not in rig.head_dependencies()
+
+
 _FIRST_FAMILY = MemberFamily(digest="a" * 64, count=3)
 _FIRST_STUBS = ("dcid:Stub_A",)
 _RECHECK_PAST = _RECHECK + timedelta(seconds=1)

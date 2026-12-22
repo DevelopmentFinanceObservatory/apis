@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal, Protocol
 
 from dfo_frame_grammar import DeflationBasis
-from pydantic import Field, model_validator
+from pydantic import Field, PrivateAttr, model_validator
 
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.definition import SpecDefinition
@@ -206,6 +206,28 @@ class ResolvedScope(StrictModel):
             "None when the graph has neither"
         )
     )
+    # Whether a later request reads the same default place scope (`settled`).
+    _settled: bool = PrivateAttr(default=True)
+
+    @property
+    def settled(self) -> bool:
+        """False for a place scope that is a countries fallback its request alone took, because
+        a read of the full list of places timed out or failed (`DefaultPlaceScope.settled`), so
+        a later request can answer over more places. The wire does not include it, and no cache
+        stores an answer over such a scope."""
+        return self._settled
+
+    def stating_settled(self, settled: bool) -> ResolvedScope:
+        """A copy whose `settled` is `settled`."""
+        stated = self.model_copy()
+        stated._settled = settled
+        return stated
+
+    def __eq__(self, other: object) -> bool:
+        """Equal when the wire state is."""
+        if not isinstance(other, ResolvedScope):
+            return NotImplemented
+        return self.__dict__ == other.__dict__
 
 
 class MeasureAxisValue(StrictModel):

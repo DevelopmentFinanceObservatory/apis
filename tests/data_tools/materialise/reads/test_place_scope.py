@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from concurrent.futures import Executor, Future, ThreadPoolExecutor, wait
+from contextlib import nullcontext
 
 import httpx
 import pytest
@@ -22,6 +23,7 @@ import pytest
 from dfo_apis.search.retrieval.clients import sdmx as sdmx_clients
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.presence import note_presence
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )
@@ -732,7 +734,8 @@ def test_a_node_check_past_its_window_or_failing_falls_back_for_the_request_only
     assert again.scope("D") == DefaultPlaceScope(places=(_AFRICA, _KEN), every_place=True)
     assert again.unsettled == frozenset()
     assert availability.read_stat_vars() == ["D"]
-    assert graph.kinds() == ["nodes", "countries", "presence", "nodes"]
+    checks = 2 if isinstance(error, GraphDeadlineExceededError) else 1
+    assert graph.kinds() == ["nodes"] * checks + ["countries", "presence", "nodes"]
 
 
 class _HeldExecutor(Executor):
@@ -1028,6 +1031,77 @@ def test_a_failed_check_keeps_the_answers_of_the_requests_that_finished():
         "place/3",
         "place/5",
     }
+
+
+class _LateNodesGraph(_Graph):
+    """Its first `late_checks` node checks answer every place but `_AFRICA`, whose request runs
+    past the window."""
+
+    def __init__(self, *, late_checks: int, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._late_checks = late_checks
+
+    def node_arcs_many(self, dcids, *, properties, deadline=None):
+        arcs = super().node_arcs_many(dcids, properties=properties, deadline=deadline)
+        if self._late_checks:
+            self._late_checks -= 1
+            note_presence([dcid for dcid in dcids if dcid != _AFRICA], held=True)
+            raise GraphDeadlineExceededError("node check window")
+        return arcs
+
+    def checks(self) -> list[set[str]]:
+        return [set(places) for kind, places in self.reads if kind == "nodes"]
+
+
+_ROOM = place_scope.PLACE_CHECK_SECONDS + place_scope.CHECK_AGAIN_RESERVE_SECONDS
+
+
+@pytest.mark.parametrize("settle", [False, True], ids=["search", "mint"])
+@pytest.mark.parametrize("remaining", [None, _ROOM + 30], ids=["no-deadline", "time-left"])
+def test_a_consulted_check_past_its_window_reads_the_places_left_once_more(settle, remaining):
+    graph = _LateNodesGraph(late_checks=1, admitted=_ADMITTED)
+
+    presence = read_default_presence(
+        graph=graph,
+        availability=_Availability(data=[("D", _KEN), ("D", _AFRICA)]),
+        stat_vars=["D"],
+        consulted=["D"],
+        deadline=None if remaining is None else time.monotonic() + remaining,
+        settle=settle,
+    )
+
+    assert presence.scope("D") == DefaultPlaceScope(places=(_AFRICA, _KEN), every_place=True)
+    assert presence.unsettled == frozenset()
+    assert graph.checks() == [{_AFRICA, _KEN}, {_AFRICA}]
+
+
+@pytest.mark.parametrize(
+    ("late_checks", "consulted", "remaining", "ambient", "checks"),
+    [
+        pytest.param(2, True, None, None, 2, id="late-twice"),
+        pytest.param(1, True, _ROOM - 1, None, 1, id="no-time-left"),
+        pytest.param(1, True, None, _ROOM - 1, 1, id="no-time-left-in-the-request"),
+        pytest.param(1, False, None, None, 1, id="probe"),
+    ],
+)
+def test_a_check_takes_the_countries_when_it_may_not_check_again(
+    late_checks, consulted, remaining, ambient, checks
+):
+    graph = _LateNodesGraph(late_checks=late_checks, admitted=_ADMITTED)
+    now = time.monotonic()
+
+    with nullcontext() if ambient is None else request_deadline(now + ambient):
+        presence = read_default_presence(
+            graph=graph,
+            availability=_Availability(data=[("D", _KEN), ("D", _AFRICA)]),
+            stat_vars=["D"],
+            consulted=["D"] if consulted else [],
+            deadline=None if remaining is None else now + remaining,
+        )
+
+    assert presence.scope("D") == _countries_of_d()
+    assert presence.unsettled == {"D"}
+    assert len(graph.checks()) == checks
 
 
 class _HeldNodesGraph(_Graph):

@@ -1324,6 +1324,29 @@ def test_a_scope_the_request_deadline_leaves_unread_propagates_as_a_timeout():
         run(graph=graph, sdmx=scope_sdmx(graph), deadline=time.monotonic() + 0.5)
 
 
+class _LatePlaceCheckGraph(FakeGraph):
+    """Runs every place check past its window while `late`."""
+
+    late = True
+
+    def node_arcs_many(self, dcids, *, properties, deadline=None):
+        if self.late and _is_place_check(dcids):
+            raise errors.GraphDeadlineExceededError("the place check ran past its window")
+        return super().node_arcs_many(dcids, properties=properties, deadline=deadline)
+
+
+def test_an_answer_over_the_countries_fallback_says_its_scope_is_not_settled():
+    graph = make_graph(obs={f"{SV}|country/A1": _one_point("2020")}, cls=_LatePlaceCheckGraph)
+
+    late = run(graph=graph, sdmx=scope_sdmx(graph))
+    graph.late = False
+    whole = run(graph=graph, sdmx=scope_sdmx(graph))
+
+    assert late.spec.resolved.scope == whole.spec.resolved.scope
+    assert (late.spec.resolved.scope.settled, late.degraded) == (False, True)
+    assert (whole.spec.resolved.scope.settled, whole.degraded) == (True, False)
+
+
 # A read that outlives the test's wait would hang it, so the hold has a ceiling.
 _HOLD_CEILING_S = 30.0
 # The timeout and its cancellation finish while the read is held. The bound is far above

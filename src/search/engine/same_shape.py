@@ -129,6 +129,7 @@ if TYPE_CHECKING:
     )
     from dfo_apis.search.models.spec.resolved_facts import (
         ResolvedFacet,
+        ResolvedScope,
     )
     from dfo_apis.search.models.spec.spec import (
         Spec,
@@ -1984,6 +1985,12 @@ def _merged_unserved_members(group: list[RegionResult]) -> tuple[GraphRef, ...]:
     return tuple(named.values())
 
 
+def _merged_scope(group: list[RegionResult]) -> ResolvedScope | None:
+    """The scope the members share, not `settled` when any member's is not."""
+    scopes = [region.spec.resolved.scope for region in group]
+    return next((scope for scope in scopes if scope is not None and not scope.settled), scopes[0])
+
+
 def _merged_data_years(group: list[RegionResult]) -> tuple[int, int] | None:
     """The merged Spec's `data_years`: the earliest first and latest last year over the
     members' spans (`ResolvedSpec.data_years`), or `None` if none states a span."""
@@ -2176,7 +2183,7 @@ def _merge_group(
         resolved_sources=resolved_sources,
         slot_options=merged_slot_options,
         entity_options=entity_options,
-        scope=base_spec.resolved.scope,
+        scope=_merged_scope(group),
         inapplicable_slots=inapplicable_slots,
         unresolved_slots=unresolved_slots,
         facet_bindings=facet_bindings,

@@ -56,7 +56,9 @@ The rule, per `StatVar`:
    under the generation stamp key and the graph client's backends, and a place another check is
    reading waits for that read, so concurrent requests and a batch of variables read each place
    once. A check that fails or runs past its window keeps the answers of the requests that
-   finished, and the places of the rest stay unanswered. Availability lists data keys the
+   finished, and the places of the rest stay unanswered. A check of the consulted lists that
+   runs past its window reads those places once more, in a second window, when the deadline
+   leaves `CHECK_AGAIN_RESERVE_SECONDS` past it. Availability lists data keys the
    graph has no node for: on dev `LifeExpectancy_Person_Female` lists `country/SouthAfrica` beside `country/ZAF`.
 4. Every other `StatVar` takes its countries with data, from one `entities_with_data_by_variable`
    read over Earth's countries and Earth for all of them, else Earth when only Earth has data,
@@ -137,6 +139,7 @@ from dfo_data_tools.datacommons.sdmx.slots import (
 )
 from dfo_data_tools.platform.generation.stamp import GenerationStamp, ttu_from_stamp_key
 from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +159,11 @@ PLACE_CHECK_SECONDS: Final = 4.0
 each confirm their lists' places within it, and a batch past it gives the StatVars whose lists it
 checks their countries for the request. On dev it reads GDP's 1,996 places in 0.52 to 0.66 s and
 2,648 places in 0.99 to 1.2 s; about one read in 20 runs past 1.9 s."""
+
+CHECK_AGAIN_RESERVE_SECONDS: Final = 30.0
+"""What the deadline must leave after a second node check window for that window to run, so the
+second check cannot use the time the rest of the answer needs. On dev the slowest answers read
+facets, observations and options for up to 26 s after their node check."""
 
 AVAILABILITY_WORKERS: Final = 16
 """The settle pool's threads, so the most availability reads running at once in the process.
@@ -815,7 +823,9 @@ def graph_places(
     a warning naming the statistical variables of `listed`. A wait or read the request's deadline ends raises
     `PlaceScopeDeadlineError`. Any other error propagates. A check that starts after `window`
     has ended reads nothing and gives `None`. `consulted` marks the check as a consulted
-    batch's, which reads itself a place a probe batch is reading (`claim_places`)."""
+    batch's, which reads itself a place a probe batch is reading (`claim_places`). One that runs
+    past `window` checks once more in a window of its own, when time is left for it
+    (`_time_to_check_again`), and that check reads only the places the first left unanswered."""
     distinct = list(dict.fromkeys(place for places in listed.values() for place in places))
     if not distinct:
         return frozenset()
@@ -825,8 +835,9 @@ def graph_places(
         cause = GraphDeadlineExceededError("the node check's window ended before it started")
         _check_fallback(listed, places=len(distinct), cause=cause)
         return None
-    bound = window if deadline is None else min(window, deadline)
-    try:
+
+    def check(until: float) -> set[str]:
+        bound = until if deadline is None else min(until, deadline)
         held, expired = _check_places(key, distinct, graph=graph, bound=bound, consulted=consulted)
         if expired:
             # Another check's deadline ended the read of `expired`. This check's bound may not.
@@ -838,6 +849,21 @@ def graph_places(
             if expired_again:
                 raise expired_again[0]
             held |= again
+        return held
+
+    try:
+        try:
+            held = check(window)
+        except GraphDeadlineExceededError as exc:
+            if not consulted or not _time_to_check_again(deadline):
+                raise
+            logger.info(
+                "The node check of %d places for %r ran past its window and checks once more: %s",
+                len(distinct),
+                list(listed),
+                exc,
+            )
+            held = check(time.monotonic() + PLACE_CHECK_SECONDS)
     except GraphDeadlineExceededError as exc:
         if past(deadline):
             raise PlaceScopeDeadlineError(list(listed)) from exc
@@ -849,6 +875,15 @@ def graph_places(
         _check_fallback(listed, places=len(distinct), cause=exc)
         return None
     return frozenset(place for place in distinct if place in held)
+
+
+def _time_to_check_again(deadline: float | None) -> bool:
+    """Whether a second node check window leaves `CHECK_AGAIN_RESERVE_SECONDS` before
+    `deadline` or the bound request deadline, whichever is earlier (`bounded_deadline`). With
+    neither set it does."""
+    bound = bounded_deadline(deadline)
+    needed = PLACE_CHECK_SECONDS + CHECK_AGAIN_RESERVE_SECONDS
+    return bound is None or bound - time.monotonic() >= needed
 
 
 type _Expired = tuple[GraphDeadlineExceededError, list[str]]
