@@ -60,7 +60,8 @@ document validates against its schema, then what the schemas cannot express:
   included, is an active code registered with its status or a code
   `proxy-codes.json` lists with its status. A document with a proxy code is
   `application/problem+json` and carries PROXY_PROBLEM_MEMBERS, its own
-  status and `retryable` true, or false for `invalid_api_key` and `route_removed`, and no 202's
+  status and `retryable` true, or false for `invalid_api_key`,
+  `origin_not_allowed` and `route_removed`, and no 202's
   operation reads `done`.
 - Each Search answer whose parts all hold a PART_STATUSES status states
   the top-level status they give: their one status, else `mixed`.
@@ -947,7 +948,7 @@ PROXY_PROBLEM_MEMBERS = ("type", "title", "status", "detail", "code", "trace_id"
 PROXY_PROBLEM_MEDIA = "application/problem+json"
 # A proxy code whose problem document is `retryable: false`, because the same
 # call refused again gets the same answer. Every other proxy code is retryable.
-PROXY_NOT_RETRYABLE = frozenset({"invalid_api_key", "route_removed"})
+PROXY_NOT_RETRYABLE = frozenset({"invalid_api_key", "origin_not_allowed", "route_removed"})
 
 
 def _check_proxy_problem(label: str, response: Mapping[str, Any]) -> list[str]:

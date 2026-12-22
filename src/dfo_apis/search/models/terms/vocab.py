@@ -353,8 +353,8 @@ qualifier_not_bound reaches this set a third way: the guard that mints it
 runs only after materialise has already confirmed the elected shape's
 members. NoData.elected_count's own derivation
 (search.engine.region.state._elected_stat_vars) keys off this same set, so
-elected_count is set for exactly these reasons and no others. Every other
-reason stops short of a graph-confirmed identity, so elected_count stays
+elected_count is set for these reasons and no others, and is None on one that
+flags the reading nearest to the question with none elected. Every other reason stops short of a graph-confirmed identity, so elected_count stays
 None there."""
 Confidence = Literal["high", "medium", "low"]
 Ordering = Literal["broadest_first", "intent_rank"]

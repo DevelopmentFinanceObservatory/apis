@@ -294,15 +294,20 @@ def _part(
     status = "candidates" if readings and readings.definite else p["status"]
     partial = partial or bool(readings and readings.partial)
     nd = p.get("no_data") or {}
+    # A no_data part that flags the reading it elected states that reading, and its refusal
+    # states why the reading serves nothing. A reading flagged as the nearest one, with none
+    # elected, is no reading of the part, which states its refusal alone.
+    flagged = (
+        status == "no_data"
+        and bool(nd.get("flagged_match"))
+        and nd.get("elected_count") is not None
+    )
     # The Spec the part reads: a definite part's, else a no_data part's elected reading.
-    spec = p.get("spec") or nd.get("flagged_match") or {}
+    spec = p.get("spec") or (nd["flagged_match"] if flagged else {})
     res = spec.get("resolved") or {}
     base_id = spec.get("spec_id")
     document = _named(spec)[1] if base_id else None
     base = edits.public_of(document, dataset_id=base_id) if document is not None else None
-    # A no_data part that flagged its elected reading states that reading, and its
-    # refusal states why the reading serves nothing.
-    flagged = status == "no_data" and bool(nd.get("flagged_match"))
     own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
     if flagged:
         own_plan, own_sentence = None, None
@@ -1898,7 +1903,8 @@ def _no_data_refusal(
     choosing one. A unit alternative's edit replaces the currency of `base`'s unit, the
     elected reading's public definition, and leaves the rest. It is offered where route 5
     stores it (`_unit_choice`). A choice no route 4 body states is named in the detail
-    (`_left_out`), which then says nothing of other datasets, since the choice may serve."""
+    (`_left_out`), which then says nothing of other datasets, since the choice may serve. So
+    does a ratio refused for the party it divides by, whose alternatives ask what is held."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
@@ -1923,7 +1929,7 @@ def _no_data_refusal(
         sentences.append(message)
     if left_out:
         sentences.append(_left_out(left_out))
-    elif not serving:
+    elif not serving and not (alternatives and nd["reason"] == "denominator_not_available"):
         sentences.append("No other dataset serves this.")
     code = refusal_code(nd)
     refusal: dict[str, Any] = {

@@ -33,7 +33,7 @@ from dfo_apis.search.render.heading import Heading, heading_for, sibling_how_pro
 from dfo_apis.search.render.parts.departures import departure_tokens
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.render.phrases.what import lower_first_word
-from dfo_apis.search.render.tokens import SENTENCE_ENDS, heading_tokens
+from dfo_apis.search.render.tokens import SENTENCE_ENDS, heading_tokens, possessive_suffix
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
@@ -69,6 +69,38 @@ class ScopeSources:
 
     polarity: Literal["include", "exclude"]
     labels: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class OtherPartyRatio:
+    """What is held for a ratio asked over one party's total where every reading divides by
+    the total of the party on the other flow axis, `base_axis`: `per` is the kind of that
+    total (`quantity.DenominatorKind`) and `base_label` its name where it is a named measure.
+    The three flags say what has figures for the party the question names, in the years it
+    asks: `ratio_held` the ratio for each member of the other party, `total_held` the measure
+    undivided, and `named_as_base_held` the ratio with the named party on the base's side,
+    where the question's words give it no direction."""
+
+    base_axis: RoleAxis
+    per: str
+    base_label: str | None
+    ratio_held: bool
+    total_held: bool
+    named_as_base_held: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class UnfilteredRatio:
+    """What is held for a ratio asked over a filter no such ratio carries: `measures` names
+    what the ratios measure ("ODA"), `per` is the kind of total they divide by, `dimensions` the plain names of the slots the filter reads on
+    ("sector") where the ratios have no code for it, `phrases` the question's words for it, and `total_held` whether the measure undivided has figures under the filter,
+    at the places and in the years asked."""
+
+    measures: tuple[str, ...]
+    per: str
+    dimensions: tuple[str, ...]
+    phrases: tuple[str, ...]
+    total_held: bool
 
 
 # Term-free wording by NoDataReason. Unknown codes use GENERIC_NO_DATA.
@@ -732,11 +764,13 @@ def no_data_message(
     source_terms: list[str] | None = None,
     scope: ScopeSources | None = None,
     denominator: NoDataDenominator | None = None,
+    held: str | None = None,
     source_code_refusal: SourceCodeRefusal | None = None,
 ) -> str:
     """The bare no-data sentence: `no_data_phrase` with every term given, plus the guidance
     a bare no_observations sentence adds, the denominators a denominator_not_available
-    refusal compared (`denominator_sentence`), the side a role_incompatible refusal's
+    refusal compared (`denominator_sentence`), what is ``held`` in place of the ratio asked
+    (`other_party_sentence`, `unfiltered_sentence`), the side a role_incompatible refusal's
     terms cannot be (`misdirected_sentence`), and the sources a scoped part was read
     under (`scope_sentence`), as `no_data_sentence_plan` renders it when it names no near
     match."""
@@ -758,6 +792,8 @@ def no_data_message(
     text = _bare_no_data_text(phrase, reason)
     if denominator is not None:
         text += denominator_sentence(denominator)
+    if held:
+        text += f" {held}"
     if misdirected := misdirected_sentence(reason, entity_terms, role_axis):
         text += f" {misdirected}"
     closing = scope_sentence(reason, scope, qualifier_terms)
@@ -800,6 +836,54 @@ def misdirected_sentence(
     )
 
 
+def other_party_sentence(
+    ratio: OtherPartyRatio, *, places: Sequence[str], measure: str | None
+) -> str:
+    """What is held in place of a ratio over the total of `places`, the party the question
+    names: "The data held is per head of the recipient's population, not Sweden's. Each
+    provider's total "ODA" is held too." `measure` is the question's measure without its
+    ratio, and the total goes unsaid where it is `None` or not held. A party the ratio is
+    also held for as the base's own reads "so it covers South Korea as a recipient, not as a
+    provider"."""
+    other: RoleAxis = "origin" if ratio.base_axis == "destination" else "destination"
+    holder, asker = axis_noun(ratio.base_axis), axis_noun(other)
+    if ratio.per == "person":
+        base = f"per head of the {holder}'s population"
+    elif ratio.per == "area":
+        base = f"per unit of the {holder}'s land area"
+    else:
+        total = lower_first_word(ratio.base_label) if ratio.base_label else "total"
+        base = f"a share of the {holder}'s {total}"
+    named = join_labels(list(places))
+    if ratio.named_as_base_held:
+        said = f"The data held is {base}, so it covers {named} as a {holder}, not as a {asker}."
+    else:
+        owner = f"{named}{possessive_suffix(named)}" if named else f"the {asker}'s"
+        said = f"The data held is {base}, not {owner}."
+    if ratio.total_held and measure:
+        said += f' Each {asker}\'s total "{measure}" is held too.'
+    return said
+
+
+def unfiltered_sentence(ratio: UnfilteredRatio, *, parties: str, measure: str | None) -> str:
+    """What is held in place of a ratio asked over a filter no such ratio carries: 'No "ODA"
+    figure per person is held by sector. Total "health ODA" from Sweden is held.' The ratios'
+    own measure is named, since figures per person of another measure may be held by sector.
+    `parties` is the question's places with their directions, and the total goes unsaid where
+    `measure` is `None` or it is not held."""
+    named = " or ".join(f'"{name}"' for name in ratio.measures)
+    per = "per person" if ratio.per == "person" else "per unit of land area"
+    figure = f"{named} figure {per}" if named else f"figure {per} of this measure"
+    if ratio.dimensions:
+        said = f"No {figure} is held by {join_labels(list(ratio.dimensions))}."
+    else:
+        quoted = join_labels([f'"{phrase}"' for phrase in ratio.phrases])
+        said = f"No {figure} is held for {quoted}."
+    if ratio.total_held and measure:
+        said += f' Total "{measure}"{parties} is held.'
+    return said
+
+
 def denominator_sentence(denominator: NoDataDenominator) -> str:
     """The sentence, with its leading space, naming the denominator a question named and
     the one the closest reading divides by: `" The question names GDP as the base, and the
@@ -822,15 +906,18 @@ def _denominator_plan(
     flagged_match: Spec,
     nearest_real: list[NearestRealSpec] | None,
     denominator: NoDataDenominator | None,
+    *,
+    elected: bool,
 ) -> list[SentenceToken]:
     """A denominator_not_available refusal's plan: the phrase, the denominators compared
-    (`denominator_sentence`), the flagged match described as `closest series`, and the
-    first nearest_real level as data that exists. ``phrase`` stays the first token, which
-    the envelope reframes."""
+    (`denominator_sentence`), the flagged match described as `closest series` where it is an
+    ``elected`` reading, and the first nearest_real level as data that exists. A flagged match
+    that was not elected is the binder's nearest guess, not checked for data, so the plan does
+    not describe it. ``phrase`` stays the first token, which the envelope reframes."""
     plan = [_text(phrase)]
     if denominator is not None and (said := denominator_sentence(denominator)):
         plan.append(_text(said))
-    if lead := _near_match_lead_plan(_near_match_heading(flagged_match)):
+    if elected and (lead := _near_match_lead_plan(_near_match_heading(flagged_match))):
         plan.extend([_text(" The closest series is "), *lead])
     if nearest_real and (
         level := _near_match_lead_plan(
@@ -1020,6 +1107,7 @@ def no_data_sentence_plan(
     source_terms: list[str] | None = None,
     scope: ScopeSources | None = None,
     denominator: NoDataDenominator | None = None,
+    held: str | None = None,
     departures: Sequence[Departure] = (),
     source_code_refusal: SourceCodeRefusal | None = None,
 ) -> list[SentenceToken]:
@@ -1040,14 +1128,15 @@ def no_data_sentence_plan(
     - ``role_incompatible`` or ``qualifier_not_bound`` with a flagged match
       returns the bare refusal to avoid contradicting it with the match.
     - ``denominator_not_available`` with a flagged match names the denominator asked and
-      found (``denominator``), describes the flagged match as `closest series` and the
-      first ``nearest_real`` entry, its level reading, as data that exists
+      found (``denominator``), describes the flagged match as `closest series` where
+      ``elected_stat_vars`` says a reading was elected, and the first ``nearest_real`` entry, its level reading, as data that exists
       (`_denominator_plan`).
     - Another flagged match whose statistical variables equal the elected set is a checked
       reading and takes the same claim form, unless the reason quotes the
       variable (`composed_variable_outcome`), whose phrase the envelope reframes.
       Other flagged matches and a ``nearest_real`` entry say that data exists for the reading.
-    - With no match, return the bare phrase. The bare entity_ambiguous phrase
+    - With no match, return the bare phrase, then what is ``held`` in place of the ratio
+      asked (`other_party_sentence`, `unfiltered_sentence`). The bare entity_ambiguous phrase
       marks each ambiguous wording as a slot token, so a client can hang the
       candidate menu on it.
 
@@ -1107,6 +1196,7 @@ def no_data_sentence_plan(
             source_code_refusal=source_code_refusal,
         )
     for closing in (
+        held,
         misdirected_sentence(reason, entity_terms, role_axis),
         scope_sentence(reason, scope, qualifier_terms),
     ):
@@ -1184,6 +1274,7 @@ def _no_data_verdict_plan(
             flagged_match,
             nearest_real,
             denominator,
+            elected=elected_stat_vars is not None,
         )
     elif flagged_match is not None:
         phrase = no_data_phrase(

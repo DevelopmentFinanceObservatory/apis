@@ -265,6 +265,7 @@ from search.engine.region.state import (
     ResolveState,
     TakerStatVars,
     for_shape,
+    named_members,
     presence_covering,
     taker_stat_vars,
 )
@@ -3505,12 +3506,18 @@ async def refuse_unread_answer(state: ResolveState) -> RegionResult:
     flagged = await _elected_flagged_match(state, members=members, open_roles=open_roles)
     if isinstance(flagged, RegionResult):
         return flagged
-    return state.no_data(
+    refusal = state.no_data(
         "qualifier_not_bound",
         flagged_match=(flagged.spec,),
         matched=flagged.matched,
         unbound_qualifiers=settle_answer(state, state.shape_draft, state.bindings),
         llm_usage=state.var_usage,
+    )
+    # No materialise result names the elected members, which tell this refusal from one that
+    # elected nothing and flags the nearest reading (`_declined_refusal`).
+    return dataclasses.replace(
+        refusal,
+        elected_stat_vars=refusal.elected_stat_vars or named_members(state.shape_draft, members),
     )
 
 

@@ -388,9 +388,15 @@ def _elected_stat_vars(
         ):
             return None
         sv_dcids = list(shape_draft.sv_arc_facts or ())
+    # materialise runs only after bind sets `shape_draft`.
+    return named_members(shape_draft, sv_dcids)
+
+
+def named_members(shape_draft: ShapeDraft, sv_dcids: Sequence[str]) -> list[GraphRef] | None:
+    """`sv_dcids`, members of `shape_draft`, as references labelled by each one's `->name`
+    arc, falling back to its dcid. `None` for no member."""
     if not sv_dcids:
         return None
-    # materialise runs only after bind sets `shape_draft`.
     arc_facts = shape_population_arcs(shape_draft)
     return [
         GraphRef(ref=dcid, label=read_name(arc_facts.get(dcid, {}), dcid) or dcid)
