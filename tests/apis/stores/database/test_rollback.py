@@ -333,6 +333,7 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
         "1015_v2_head_activation.sql",
         "1018_daily_count.sql",
         "1019_held_id.sql",
+        "1024_v2_version_unmarked_facts.sql",
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):
@@ -437,6 +438,13 @@ def test_an_older_reader_runs_only_while_no_component_or_open_intent_is_a_citati
     for refused in (cited, opened):
         assert ("precondition_rows", name) in _rollback_across(
             tmp_path, name, refused, table=_PRESENTATION_TABLE
+        )
+        # An image that has 1005 and lacks 1006 reads citations itself.
+        assert (
+            _rollback_across(
+                tmp_path, "1006_citation_kind_cite_flags.sql", refused, table=_PRESENTATION_TABLE
+            )
+            == []
         )
 
 

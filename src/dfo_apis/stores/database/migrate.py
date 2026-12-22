@@ -287,6 +287,11 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1023_v2_version_stored_facts.sql"): RollbackApproval(
         "d1889db2bb9375eebe61b7f698670de6fdf6e3b6d90e3758a6d4ac08290289f4"
     ),
+    # The same rewrite as 1023, of rows the image without `facts_format` writes beside it. The
+    # image without this file has 1023 and stores every row in the shape this file leaves.
+    (_BOOKKEEPING_TABLE, "1024_v2_version_unmarked_facts.sql"): RollbackApproval(
+        "c65d939f834a72e68f30fafcd12f8da5566bfde383612154fbbfd0d5a4af03cf"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"
@@ -336,6 +341,12 @@ _ROLLBACK_SAFE = {
             "WHERE request -> 'editing_state' ->> 'kind' = 'citation' "
             "AND state IN ('pending', 'committed', 'lost', 'abandoned') LIMIT 1"
         ),
+    ),
+    # The same rewrite as 1005, of rows the image without the citation kind writes beside it.
+    # The image without this file has 1005 and reads every row in the shape this file leaves.
+    # A rollback past 1005 meets 1005's precondition.
+    (_PRESENTATION_TABLE, "1006_citation_kind_cite_flags.sql"): RollbackApproval(
+        "bcc284884b1191d1fb6ae7aee6702e81dcca8e69296cba783c30278318c8755a"
     ),
 }
 
