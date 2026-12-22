@@ -752,7 +752,7 @@
     {
       "code": "chart_over_limit",
       "classification": "refusal",
-      "definition": "The chart would draw more series, more periods of each series, or more rows of a table than a chart holds. The refusal's fix carries limit, the limit's name, count, what the chart would draw, and cap, the most it holds. The caller narrows the values or the window and retries.",
+      "definition": "The chart would draw more series, more periods of each series, or more rows of a table than a chart holds. The refusal's fix carries limit, the limit's name, count, what the chart would draw, and cap, the most it holds. Where the series or the rows of a table are over, it also carries dimensions, the count of values of each dimension that multiplies the series, and kept, the dimension to keep as the series, which is null where none is chosen. The caller narrows the values or the window and retries.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -1480,10 +1480,6 @@
       "introduced_in": "v2",
       "mappings": [
         {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
-        },
-        {
           "endpoint": "v2",
           "operations": [
             "GET /v2/datasets/{id}",
@@ -1750,9 +1746,9 @@
       "lifecycle": "active"
     },
     {
-      "code": "definition_unreadable",
+      "code": "definition_not_servable",
       "classification": "refusal",
-      "definition": "The data definition a call names cannot be read as stated, so the call has no data to work on. The caller searches again and passes a spec_id the new search returns.",
+      "definition": "The server cannot serve data for the data definition behind a call, so the call was not run. The caller searches again, fetches data under a spec_id the new search returns, and repeats the call with it.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -8400,7 +8396,7 @@
     {
       "code": "select_invalid",
       "classification": "refusal",
-      "definition": "The values the chart selects do not pick out what it draws. Either no row of the frame holds them all together, and the refusal's fix carries dimensions, the frame's dimensions, or a headline names a value of one dimension while another dimension still holds several, and the fix is empty. In the first case the caller selects values that a row of the frame holds together. In the second it filters the other dimension to one value and passes the frame that returns.",
+      "definition": "The values the chart selects do not pick out what it draws. Either no row of the frame holds them all together, and the refusal's fix carries dimensions, the frame's dimensions, or a headline names a value of one dimension while another dimension still holds several, and the fix names no dimensions. In the first case the caller selects values that a row of the frame holds together. In the second it filters the other dimension to one value and passes the frame that returns.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -9108,7 +9104,7 @@
     {
       "code": "show_over_cap",
       "classification": "refusal",
-      "definition": "The chart would draw more values of its compared dimension than its recipe draws. The refusal's fix carries cap, the most it draws. The caller names at most that many in show and retries. Where the message offers it, the caller can leave show out instead, and the chart draws the largest.",
+      "definition": "The chart would draw more values of its compared dimension than its recipe draws. The refusal's fix carries cap, the most it draws, with argument, which is show, or dimension, the dimension over the cap. The caller names at most that many in show and retries. Where the message offers it, the caller can leave show out instead, and the chart draws the largest.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -9686,10 +9682,6 @@
           ],
           "channel": "problem_details",
           "http_status": 404
-        },
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"
@@ -10195,10 +10187,6 @@
           ],
           "channel": "problem_details",
           "http_status": 404
-        },
-        {
-          "endpoint": "mcp.tools",
-          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"
