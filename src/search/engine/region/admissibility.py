@@ -13,7 +13,9 @@ at the first that refuses it, so a shape refused on a pinned part passed every o
    a one-way indicator whose declared side is not an axis the question needs reads the other
    end of the flow, and a ratio whose declared base axis is not an axis the question needs
    divides by the other party's total, as DAC2a's ODA per capita of the recipient for
-   "ODA per capita from Norway" (``role_incompatible``. `place_roles.lacks_query_axis`).
+   "ODA per capita from Norway" (``role_incompatible``. `place_roles.lacks_query_axis`). A
+   part left with no reading and such a ratio of the measure it names refuses
+   ``denominator_not_available`` and says what is held (`phase_rank_bind._held_instead_refusal`).
 3. form: every normalisation form the question names must be honoured, a form a wording
    pattern names or, where none does, the one the part's posted quantity states
    (`phase_rank_bind._read_stated_quantity`; `quantity.serves_every_form`;
@@ -53,6 +55,7 @@ quantity read with the form, and materialise checks the elected shape against it
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
 
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
@@ -78,14 +81,20 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.reading.matches.quantity import DenominatorRead, serves_every_form
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from search.engine.region.alternate_guard import measure_class, shape_measure_class
-from search.engine.region.place_roles import lacks_query_axis, subject_shapes_refused
+from search.engine.region.place_roles import (
+    lacks_query_axis,
+    refused_ratio_base,
+    subject_shapes_refused,
+)
 from search.engine.region.state import ResolveState, for_shape, shape_vocabulary
 
 
 def judge_measure_and_roles(
     state: ResolveState, shapes: Sequence[ShapeDraft]
 ) -> list[Interpretation]:
-    """Each of `shapes` judged on its measure class and its roles (rules 1 and 2)."""
+    """Each of `shapes` judged on its measure class and its roles (rules 1 and 2). A ratio
+    refused only for the party whose total it divides by records that party's axis
+    (`Interpretation.ratio_base`)."""
     named_class = measure_class(state.variable)
     both_ends = subject_shapes_refused(state)
 
@@ -96,7 +105,12 @@ def judge_measure_and_roles(
             return "role_incompatible"
         return None
 
-    return [Interpretation(shape=shape, reason=reason(shape)) for shape in shapes]
+    def judged(shape: ShapeDraft) -> Interpretation:
+        refusal = reason(shape)
+        base = refused_ratio_base(state, shape) if refusal == "role_incompatible" else None
+        return Interpretation(shape=shape, reason=refusal, ratio_base=base)
+
+    return [judged(shape) for shape in shapes]
 
 
 def judge_pinned_parts(
@@ -111,11 +125,15 @@ def judge_pinned_parts(
     `matches` has the question's codes read in each shape's vocabulary, and `verdicts`
     rule 4's verdicts on each shape by shape id where the phase already read them
     (`rule_four_verdicts`, computed here for a shape it lacks). A part naming a source is
-    judged on the form and the nouns alone."""
+    judged on the form and the nouns alone. A ratio refused for the party it divides by
+    keeps its `Interpretation.ratio_base` only when it passes these rules too."""
     measure_axes = frozenset(axis.axis for axis in get_measure_index().axes)
     names_source = state.scope is not None and state.scope.named
 
     def judged(interpretation: Interpretation) -> Interpretation:
+        if interpretation.ratio_base is not None:
+            passes = judged(Interpretation(shape=interpretation.shape)).admissible
+            return interpretation if passes else replace(interpretation, ratio_base=None)
         shape = interpretation.shape
         if not interpretation.admissible:
             return interpretation

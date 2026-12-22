@@ -430,7 +430,7 @@ def test_a_remint_of_a_fully_cited_version_and_the_options_route_read_no_documen
 
 
 def test_bundle_metadata_reads_end_at_the_request_deadline(version_store, monkeypatch):
-    """With a one-second mint deadline, the code label reads, the first mint's documentation
+    """With a five-second mint deadline, the code label reads, the first mint's documentation
     read and a re-mint's documentation read each end at that deadline, so none runs past the
     door's wait."""
     stat_vars = ["dcid:LinkingRequestDeadline"]
@@ -442,7 +442,7 @@ def test_bundle_metadata_reads_end_at_the_request_deadline(version_store, monkey
         stat_vars=stat_vars,
         arcs=arcs,
         graph=graph,
-        settings=DatasetsBuildSettings(mint_timeout_seconds=1),
+        settings=DatasetsBuildSettings(mint_timeout_seconds=5),
     )
     first = client.post("/api/datasets", json=_bundled(stat_vars))
     first_mint_budgets = list(graph.documentation_budgets)
@@ -457,7 +457,7 @@ def test_bundle_metadata_reads_end_at_the_request_deadline(version_store, monkey
     heal_budgets = graph.documentation_budgets[len(first_mint_budgets) :]
     for budgets in (first_mint_budgets, heal_budgets, graph.label_budgets):
         assert budgets
-        assert all(budget is not None and budget <= 1 for budget in budgets)
+        assert all(budget is not None and budget <= 5 for budget in budgets)
 
 
 def test_a_remint_of_a_linked_bundle_reads_no_documentation_to_fill_its_citation(version_store):

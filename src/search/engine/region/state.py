@@ -183,6 +183,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.events import EventSink
 from search.engine.region.convertibility import UnitCoverage
+from search.engine.region.currency_pair import CurrencyReading
 from search.engine.region.materialise_step import Departed, family_total_absent_departures
 from search.engine.region.observations.entities import open_role_axis
 from search.engine.region.place_context import (
@@ -387,9 +388,15 @@ def _elected_stat_vars(
         ):
             return None
         sv_dcids = list(shape_draft.sv_arc_facts or ())
+    # materialise runs only after bind sets `shape_draft`.
+    return named_members(shape_draft, sv_dcids)
+
+
+def named_members(shape_draft: ShapeDraft, sv_dcids: Sequence[str]) -> list[GraphRef] | None:
+    """`sv_dcids`, members of `shape_draft`, as references labelled by each one's `->name`
+    arc, falling back to its dcid. `None` for no member."""
     if not sv_dcids:
         return None
-    # materialise runs only after bind sets `shape_draft`.
     arc_facts = shape_population_arcs(shape_draft)
     return [
         GraphRef(ref=dcid, label=read_name(arc_facts.get(dcid, {}), dcid) or dcid)
@@ -1239,6 +1246,10 @@ class ResolveState:
     # The per-variable recall() result: candidate stat-vars and the
     # Country-level entity names recall() alone resolved. None before recall runs.
     rcl: Recall | None = None
+    # The currencies the part names, on a part recall reads as an exchange rate
+    # (`phase_intake._read_part_currencies`). They decide the currency slots of every shape
+    # the part settles on. None on any other part.
+    currency_reading: CurrencyReading | None = None
     # Pre-expansion Country dcids from recall. Derive_shapes uses this original set.
     recall_only_place_dcids: list[str] | None = None
     # Each place the request identifies that resolved, by the request's text for it, with groups
@@ -1651,6 +1662,7 @@ class ResolveState:
     # The elected shape narrowed to another breakdown of a family with no total, by
     # capped-shape index of its copy, with its bindings: offered beside the elected
     # breakdown as a `breakdown` candidate (`phase_place_materialise._settle_breakdown`).
+    # An exchange rate's copies for the other currencies the question names are kept here too.
     breakdown_rivals: dict[int, list[SlotBindingDraft]] = field(default_factory=dict)
     # Whether `max_candidates` cut breakdown signatures before their copies were made, so
     # the candidate set states the cut (`CandidateSet.truncated`).
@@ -1809,6 +1821,10 @@ class ResolveState:
             if self.share_spans_variable
             else quantity_requirement([self.variable, *qualifier_phrases])
         )
+        self.state_frame()
+
+    def state_frame(self) -> None:
+        """State the part's door-time frame (`frame.door_frame`) from its request fields."""
         self.frame = door_frame(
             door=self.door,
             variable=self.variable,

@@ -112,6 +112,11 @@ from dfo_data_tools.indexes.code_index.model.types import BroadReading, MeasureA
 from search.engine.closest_match import words_name_elected_measure, words_name_offered_reading
 from search.engine.region.admissibility import draft_evidence
 from search.engine.region.coverage_series import holds_series, requested_window, series_reach
+from search.engine.region.currency_pair import (
+    TO_CURRENCY,
+    keys_by_currency_pair,
+    without_unread_identity,
+)
 from search.engine.region.named_source import with_named_source, without_dataset_drafts
 from search.engine.region.phase_rank_bind import (
     _admit_qualifier_matches_against_elected_shape,
@@ -631,7 +636,11 @@ def _install_vetted(state: ResolveState, vetted: SettledShape) -> RegionResult |
             unsatisfied.setdefault(normalize(r.matched_text), r.measure)
     state.satisfied_measure_phrases = frozenset(satisfied_phrases)
     owned = state.variable_matched_qualifier_phrases
+    currencies = state.currency_reading
     for phrase in sorted(unsatisfied):
+        # "real" in "Brazilian real to US dollar" names a currency, and no price basis.
+        if currencies is not None and currencies.states(phrase):
+            continue
         match = unsatisfied[phrase]
         if match is not None and match in state.measure_query_matches:
             state.require_measure(phrase, match, discloses=phrase in owned)
@@ -680,6 +689,12 @@ class _SettledReply:
     readings: Mapping[QualifierReadings, QualifierMatch | None]
 
 
+def _asks_one_place(state: ResolveState) -> bool:
+    """Whether the part's entities are one place, a group of places aside."""
+    sets = list(state.place_sets.values())
+    return len(sets) == 1 and sets[0].kind == "place"
+
+
 def _settle_reply(
     state: ResolveState, shape_draft: ShapeDraft, drafts: Sequence[SlotBindingDraft]
 ) -> _SettledReply:
@@ -713,6 +728,10 @@ def _settle_reply(
     label or through a measure noun it names (`_with_named_values`), as text-recognised:
     "greenhouse gas emissions" binds `emittedThing` to GreenhouseGas whatever the reply
     drafted for it, and "GDP" binds ``activitySource`` to GrossDomesticProduction.
+
+    The currencies the question names (`ResolveState.currency_reading`) decide the currency
+    slots of an exchange rate last (`CurrencyReading.bind`), and a draft stands where it names
+    none.
     """
     bindings = _with_every_slot_drafted(without_dataset_drafts(drafts), shape_draft)
     bindings, applied_dropped = validate_requested_all_bindings(
@@ -810,8 +829,18 @@ def _settle_reply(
     bindings, named = _with_named_values(
         bindings, shape_draft, state.variable, state.named_measures
     )
+    settled = with_sampled_claims(bindings, claims)
+    if keys_by_currency_pair(shape_draft):
+        reading = state.currency_reading
+        settled = (
+            without_unread_identity(settled)
+            if reading is None
+            else reading.bind(settled, one_place=_asks_one_place(state))
+        )
+        if reading is not None and (reading.targets or reading.both_sides):
+            named |= {TO_CURRENCY}
     return _SettledReply(
-        bindings=with_sampled_claims(bindings, claims),
+        bindings=settled,
         applied_dropped_qualifier_phrases=applied_dropped,
         admitted_ties=admitted_ties,
         elected_tie_phrases=frozenset(elected_tie_phrases),

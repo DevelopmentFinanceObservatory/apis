@@ -34,6 +34,10 @@ from dfo_apis.search.models.doors.response import (
     ROW_IDENTITY_CONTEXT,
     ResolveResponse,
 )
+from dfo_apis.search.models.parts.warning_codes import (
+    EXCHANGE_RATE_CURRENCY_UNSETTLED,
+    EXCHANGE_RATE_DIRECTION,
+)
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
@@ -290,15 +294,20 @@ def _part(
     status = "candidates" if readings and readings.definite else p["status"]
     partial = partial or bool(readings and readings.partial)
     nd = p.get("no_data") or {}
+    # A no_data part that flags the reading it elected states that reading, and its refusal
+    # states why the reading serves nothing. A reading flagged as the nearest one, with none
+    # elected, is no reading of the part, which states its refusal alone.
+    flagged = (
+        status == "no_data"
+        and bool(nd.get("flagged_match"))
+        and nd.get("elected_count") is not None
+    )
     # The Spec the part reads: a definite part's, else a no_data part's elected reading.
-    spec = p.get("spec") or nd.get("flagged_match") or {}
+    spec = p.get("spec") or (nd["flagged_match"] if flagged else {})
     res = spec.get("resolved") or {}
     base_id = spec.get("spec_id")
     document = _named(spec)[1] if base_id else None
     base = edits.public_of(document, dataset_id=base_id) if document is not None else None
-    # A no_data part that flagged its elected reading states that reading, and its
-    # refusal states why the reading serves nothing.
-    flagged = status == "no_data" and bool(nd.get("flagged_match"))
     own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
     if flagged:
         own_plan, own_sentence = None, None
@@ -1249,7 +1258,21 @@ def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> No
         ]
         _put(candidate, "warnings", warnings + _loose_match(res))
         readings.append(Reading(candidate=candidate, marks=_marks(res)))
-    _put_candidates(out, readings, alone=alone, total=None)
+    _put_candidates(out, readings, alone=alone, total=_currencies_fitting(p))
+
+
+def _currencies_fitting(p: Mapping[str, Any]) -> int | None:
+    """How many currencies the question of an exchange rate fits, where the engine's cap left
+    some out of the part's candidates. Its warnings list every one. None on any other part."""
+    if not p["candidates"]["truncated"]:
+        return None
+    stated = [
+        len(params.get("currencies") or params.get("to_currencies") or [])
+        for w in p.get("warnings") or []
+        if w.get("code") in (EXCHANGE_RATE_CURRENCY_UNSETTLED, EXCHANGE_RATE_DIRECTION)
+        and (params := w.get("params"))
+    ]
+    return max(stated, default=None)
 
 
 def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool) -> None:
@@ -1279,12 +1302,12 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
 def _put_candidates(
     out: dict[str, Any], readings: Sequence[Reading], *, alone: bool, total: int | None
 ) -> None:
-    """The part's candidates, distinct and capped, and `candidates_total`, which is `total`
-    when given, else the number of distinct candidates."""
+    """The part's candidates, distinct and capped, and `candidates_total`, the larger of
+    `total` and the number of distinct candidates."""
     distinct = distinct_sentences(readings)
     cap = MAX_CANDIDATES_ALONE if alone else MAX_CANDIDATES
     out["candidates"] = distinct[:cap]
-    out["candidates_total"] = len(distinct) if total is None else total
+    out["candidates_total"] = max(len(distinct), total or 0)
 
 
 def _marks(res: Mapping[str, Any]) -> tuple[Mark, ...]:
@@ -1880,7 +1903,8 @@ def _no_data_refusal(
     choosing one. A unit alternative's edit replaces the currency of `base`'s unit, the
     elected reading's public definition, and leaves the rest. It is offered where route 5
     stores it (`_unit_choice`). A choice no route 4 body states is named in the detail
-    (`_left_out`), which then says nothing of other datasets, since the choice may serve."""
+    (`_left_out`), which then says nothing of other datasets, since the choice may serve. So
+    does a ratio refused for the party it divides by, whose alternatives ask what is held."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
@@ -1905,7 +1929,7 @@ def _no_data_refusal(
         sentences.append(message)
     if left_out:
         sentences.append(_left_out(left_out))
-    elif not serving:
+    elif not serving and not (alternatives and nd["reason"] == "denominator_not_available"):
         sentences.append("No other dataset serves this.")
     code = refusal_code(nd)
     refusal: dict[str, Any] = {
