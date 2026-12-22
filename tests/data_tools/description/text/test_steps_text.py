@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from pydantic import TypeAdapter
 
 from dfo_data_tools.description.records.facts import ComposedVariable
 from dfo_data_tools.description.records.steps import (
+    Choice,
     ComposedUnit,
     EntityCoverage,
     LeftOut,
@@ -25,7 +27,11 @@ from dfo_data_tools.description.records.steps import (
 )
 from dfo_data_tools.description.records.stored import LONG_TEXT_MAX_LENGTH
 from dfo_data_tools.description.text.caveats_text import caveat_text
-from dfo_data_tools.description.text.citation import FIGURE_CHANGING_OPS, FIGURE_PRESERVING_OPS
+from dfo_data_tools.description.text.citation import (
+    FIGURE_CHANGING_OPS,
+    FIGURE_PRESERVING_OPS,
+    citation_line,
+)
 from dfo_data_tools.description.text.steps_text import (
     composed_names,
     describe_steps,
@@ -819,6 +825,31 @@ def test_name_computed_derives_the_name_from_the_steps(steps: list[Step], name: 
     assert name_computed(steps, _vocabulary()) == name
 
 
+def test_a_choice_of_source_words_a_source_no_label_names_as_unnamed() -> None:
+    step = Step(
+        id="m1",
+        op="choose_source",
+        choice=Choice(
+            chosen=StepRef(ref="provenance/A", label="Chosen Table"),
+            others=[StepRef(ref="provenance/B"), StepRef(ref="provenance/C")],
+            ranking=["coverage"],
+        ),
+    )
+
+    (served,) = describe_steps([step], _vocabulary()).served
+
+    assert served["text"] == "Chose Chosen Table over an unnamed source, ranking by coverage."
+
+
+def test_a_citation_line_lists_unnamed_sources_once() -> None:
+    line = citation_line(
+        retrieved=datetime.date(2026, 7, 1),
+        sources=["Unnamed source", "OECD DAC1", "Unnamed source"],
+    )
+
+    assert line.startswith("Unnamed source and OECD DAC1 (2026)")
+
+
 # The comparison
 
 _GBR = {"donor": "dcid:country/GBR"}
@@ -1188,7 +1219,7 @@ def test_a_side_names_the_entities_its_words_do_not_state(
 
 
 _NAME_BY_COMPOSER_VERSION = {
-    "9": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
+    "10": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
 }
 """The name each composer version gives a quotient whose step narrows its sides apart."""
 

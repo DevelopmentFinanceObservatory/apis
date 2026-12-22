@@ -23,6 +23,7 @@ from dfo_apis.v2.component_render import (
     component_draw_scope,
     marked_history,
 )
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A, DAC2A_BILATERAL
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import write_canonical_frame
 
@@ -40,6 +41,7 @@ def source(
     variables: tuple[str, ...] = (_VAR,),
     methods: dict[str, str] | None = None,
     unit: object = "Person",
+    provenance: str = "provenance/test",
 ) -> tuple[BytesIO, Version]:
     frame = build_frame(
         role_keys=["recipient"],
@@ -50,7 +52,7 @@ def source(
                 "time_period": period,
                 "unit": unit,
                 "value": value,
-                "provenance": "provenance/test",
+                "provenance": provenance,
                 **({"measurementMethod": methods[period]} if methods else {}),
             }
             for recipient, period, value in values
@@ -484,6 +486,55 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
         "CC BY 4.0",
     )
     assert "processed by the Development Finance Observatory" in reply["provenance"]["citation"]
+
+
+@pytest.mark.parametrize("kind", ["line", "table"])
+def test_a_chart_over_a_composite_cites_the_table_its_version_cites(kind: str) -> None:
+    """The manifest is a version of `provenance/ONEDAC2aBilateral` as the store records it: the
+    rows and the provenance facet name the composite, the citation its component table."""
+    stream, version = source(
+        (_KEN, "2023", 60105898.0), (_KEN, "2024", 94393367.0), provenance=DAC2A_BILATERAL
+    )
+    manifest = {
+        "schema_version": 1,
+        "trace": {
+            "facets": [{"axis": "provenance", "ref": DAC2A_BILATERAL, "basis": "bound"}],
+            "components": [{"role": "bilateral", "provenance": DAC2A, "stat_vars": [_VAR]}],
+        },
+        "citation": {
+            "sources": [
+                {
+                    "ref": DAC2A,
+                    "label": "OECD DAC2A",
+                    "license": "OECD Terms and Conditions",
+                    "url": "https://data-explorer.oecd.org/vis?tm=dac2a",
+                }
+            ]
+        },
+    }
+    payload = (
+        draw_chart(
+            stream,
+            version=replace(version, manifest=manifest),
+            kind=kind,
+            intent={"select": {"provenance": DAC2A_BILATERAL}},
+        )
+        .at_revision(component_id=_COMPONENT, revision=1)
+        .public()["resolved_payload"]
+    )
+
+    (cited,) = payload["provenance"]["sources"]
+    assert (cited["ref"], cited["name"], cited["licence"]) == (
+        DAC2A,
+        "OECD DAC2A",
+        "OECD Terms and Conditions",
+    )
+    assert payload["provenance"]["citation"] == (
+        "OECD DAC2A (2026), via the Development Finance Observatory"
+    )
+    if kind == "table":
+        rows = payload["component"]["rows"]
+        assert {row["dimensions"]["provenance"] for row in rows} == {"OECD DAC2A"}
 
 
 def test_rolling_chart_names_a_series_missing_from_its_recorded_latest_period() -> None:

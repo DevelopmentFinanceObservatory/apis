@@ -28,6 +28,7 @@ from dfo_data_tools.description.records.facts import (
     SourceUnitCount,
 )
 from dfo_data_tools.description.records.steps import (
+    Choice,
     ComposedUnit,
     SimpleUnit,
     Step,
@@ -45,6 +46,11 @@ from dfo_data_tools.description.words.vocabulary import (
     SourceDocumentFacts,
     Vocabulary,
     build_vocabulary,
+)
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    CRS_INCLUSIVE,
+    DAC2A,
+    DAC2A_BILATERAL,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
@@ -838,6 +844,7 @@ def test_a_graph_label_longer_than_a_served_label_is_clipped() -> None:
 
 
 _WDI = "provenance/WorldDevelopmentIndicators"
+_IMPUTED = "provenance/ONEImputedMultilateralSectors"
 _CONVERSION = Step(
     id="m1",
     op="convert",
@@ -1027,7 +1034,7 @@ def test_a_computed_version_credits_the_sources_of_its_inputs(
         served = checked(describe_version(record, _words_with_wdi(), inputs=inputs))
     else:
         drawn = [
-            drawn_series(name, {"recipient": name}).model_copy(update={"source": None})
+            drawn_series(name, {"recipient": name}).model_copy(update={"sources": []})
             for name in ("country/NGA", "country/SSD")
         ]
         served = checked(
@@ -1053,6 +1060,63 @@ def test_a_computed_version_credits_the_sources_of_its_inputs(
     assert served["cite"]["text"] == text
     assert [item["id"] for item in served["cite"]["inputs"]] == [ODA.id, GNI.id]
     assert not [gap for gap in served["gaps"] if gap.startswith("sources")]
+
+
+@pytest.mark.parametrize(
+    ("composite", "tables", "series"),
+    [
+        pytest.param(DAC2A_BILATERAL, [DAC2A], 3, id="one-table"),
+        pytest.param(CRS_INCLUSIVE, [CRS, _IMPUTED], None, id="two-tables"),
+    ],
+)
+def test_a_computed_version_over_a_composite_counts_its_series_towards_the_table(
+    composite: str, tables: list[str], series: int | None
+) -> None:
+    """A filter keeps its input's provenance cells, which name the composite, while the input
+    credits the component tables. The composite's series count towards its one table; which of
+    several tables each series draws on is not recorded."""
+    record = computed_record(
+        steps=[retrieve("s1", ODA), _on("filter", "s1", predicates=[_VALUE_ABOVE])],
+        caveats=[],
+        inputs=[ODA],
+    )
+    counted = record.series.model_copy(
+        update={"by_source_unit": [SourceUnitCount(source=composite, unit=None, series=3)]}
+    )
+    record = record.model_copy(update={"series": counted})
+
+    served = checked(describe_version(record, todays_words(), inputs=[_input_record(ODA, *tables)]))
+
+    credited = served["sources"][: len(tables)]
+    assert [(one["ref"], one["series"]) for one in credited] == [(ref, series) for ref in tables]
+
+
+def test_a_source_named_only_by_its_dcid_is_unnamed_wherever_it_is_worded() -> None:
+    """An import may give a node its own dcid as its name, and the label read answers it. The
+    dcid names nothing, so the source's label and citation, and the step that chose it, call
+    it unnamed and `gaps` names each label. A name the step stored still names its source."""
+    chosen, other = "provenance/SelfNamed", "provenance/AlsoSelfNamed"
+    choice = Choice(
+        chosen=StepRef(ref=chosen),
+        others=[StepRef(ref=other, label="Kept Table")],
+        ranking=["coverage"],
+    )
+    record = dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS),
+        steps=[Step(id="m1", op="choose_source", choice=choice)],
+        evidence=_crediting(chosen),
+    )
+
+    served = checked(describe_version(record, _words_labelling({chosen: chosen, other: other})))
+
+    (source,) = served["sources"]
+    assert (source["ref"], source["label"]) == (chosen, "Unnamed source")
+    assert served["cite"]["text"].startswith("Unnamed source (2026)")
+    step = next(step for step in served["steps"] if step["op"] == "choose_source")
+    assert step["text"] == ("Chose an unnamed source over Kept Table, ranking by coverage.")
+    assert step["choice"]["chosen"] == {"ref": chosen}
+    assert step["choice"]["others"] == [{"ref": other, "label": "Kept Table", "at_mint": True}]
+    assert {"sources.0.label", "steps.s1.choice.chosen.label"} <= set(served["gaps"])
 
 
 def test_a_computed_versions_credits_past_the_schemas_bound_keep_the_most_drawn() -> None:
@@ -1143,7 +1207,7 @@ def test_a_card_credits_only_the_inputs_its_drawn_variable_was_computed_from() -
         _input_record(_POP, "provenance/UNPopulation"),
     ]
     drawn = drawn_series("s_nga", {"stat_var": "OdaPerGni", "recipient": "country/NGA"}).model_copy(
-        update={"source": None}
+        update={"sources": []}
     )
 
     served = checked(
@@ -1291,7 +1355,7 @@ def _reporting(
         coordinates,
         latest=ReportedValue(period=period, value=value, partial=partial),
     )
-    return drawn.model_copy(update={"source": source} | ({"unit": unit} if unit else {}))
+    return drawn.model_copy(update={"sources": [source]} | ({"unit": unit} if unit else {}))
 
 
 def _unreported(recipient: str):
@@ -1513,6 +1577,11 @@ def test_a_card_leads_with_its_latest_reported_figure(series: list[Any], lead: s
             [_reporting(_NGA, "2020", 2e6), _reporting(_NGA, "2020", 1e6, source="dc/unnamed")],
             {},
             id="a-facet-no-label-names",
+        ),
+        pytest.param(
+            [_reporting(_NGA, "2020", 2e6), _reporting(_NGA, "2020", 1e6, source="dc/unnamed")],
+            {"dc/unnamed": "dc/unnamed"},
+            id="a-source-named-only-by-its-dcid",
         ),
         pytest.param(
             [
