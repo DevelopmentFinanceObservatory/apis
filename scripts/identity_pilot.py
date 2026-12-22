@@ -83,6 +83,8 @@ class Snapshot(BaseModel):
     inventory: dict[str, int]
     references: list[Reference] = Field(min_length=1)
     grouped_versions: GroupedVersions | None = None
+    absent: dict[str, str] = Field(default_factory=dict)
+    """Each source the inventory counts as 0 because its table does not exist, with the reason."""
 
     @model_validator(mode="after")
     def check_keys(self) -> Self:
@@ -343,6 +345,7 @@ def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> di
         "release": snapshot.release,
         "references": results,
         "inventory": snapshot.inventory,
+        "absent": snapshot.absent,
         "taxonomy_hash": snapshot.taxonomy.content_hash,
         "total": len(results),
         "held": dict(held),

@@ -39,7 +39,11 @@ with the count of its distinct ids and versions, and the run prints a line for e
 - `gone_objects`: the records of `ai`'s bucket that were listed and then missing at their read,
   with the ids and versions in their names. No lifecycle rule deletes from that bucket.
 - `absent`: the sources whose table the database lacks, with the known reason
-  (`identity_parts.CAN_BE_ABSENT`).
+  (`identity_parts.CAN_BE_ABSENT`). The snapshot has them too, beside the inventory that counts
+  each as 0.
+- `uncreated`: the tables the apis databases do not have yet, each with the reason. The part states
+  one only when the store has no record of the migration that creates it
+  (`identity_parts.CREATED_BY`). A source that also reads other tables is counted from those.
 
 The summary also names the stores that no collector reads (`not_read`), and the run prints a line
 for each. It gives the share of each database's or bucket's ids that the Datasets database has
@@ -110,6 +114,7 @@ from dfo_apis.maintenance.identity_parts import (
     PartRefused,
     ReferenceLine,
     read_part,
+    uncreated_reason,
 )
 from dfo_data_tools.description.records.stored import VERSION_ID_PATTERN
 from scripts.identity_pilot import Reference, Snapshot
@@ -245,6 +250,7 @@ def assemble(
         "working_taxonomy": working_taxonomy,
         "aliases": aliases,
         "inventory": {source: counted[source] for source in sorted(REQUIRED_SOURCES)},
+        "absent": _absent(parts)["sources"],
         "references": references,
         "grouped_versions": _grouped_versions(kept, references),
     }
@@ -290,6 +296,7 @@ def assemble(
             "definitions_withheld": _withheld(parts, definitions, identity_v2=identity_v2),
             "gone_objects": _gone_objects(parts),
             "absent": _absent(parts),
+            "uncreated": _uncreated(parts),
         },
         "not_read": dict(NOT_READ),
         "objects": {
@@ -511,6 +518,12 @@ def _absent(parts: Sequence[Part]) -> dict[str, Any]:
     }
 
 
+def _uncreated(parts: Sequence[Part]) -> dict[str, Any]:
+    """The tables no migration has created yet, each with the reason."""
+    tables = sorted(table for part in parts for table in part.trailer.uncreated)
+    return {"count": len(tables), "tables": {table: uncreated_reason(table) for table in tables}}
+
+
 def store_shares(parts: Sequence[Part]) -> dict[str, dict[str, int]]:
     """How many of the distinct dataset ids of each database or bucket, as `store.database`, the
     Datasets database has recorded (`known`), and how many there are (`ids`).
@@ -627,6 +640,7 @@ _IN_WORDS = {
     "definitions_withheld": "ids whose definition a collector withheld",
     "gone_objects": "bucket records deleted between their listing and their read",
     "absent": "sources whose table the database lacks",
+    "uncreated": "tables that no applied migration has created yet",
 }
 
 

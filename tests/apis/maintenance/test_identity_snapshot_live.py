@@ -5,17 +5,20 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from types import MappingProxyType
+from typing import cast
 
 import pytest
 from dfo_spec_kit import identity
 
 from dfo_apis.datasets.frames.frame_name import frame_version_for
 from dfo_apis.maintenance import identity_snapshot
-from dfo_apis.maintenance.identity_parts import SOURCES, UNGRANTED, read_part
+from dfo_apis.maintenance.identity_parts import CREATED_BY, SOURCES, UNGRANTED, Part, read_part
 from dfo_apis.maintenance.identity_snapshot import (
     DATASETS_SOURCES,
     PRESENTATION_SOURCES,
@@ -23,6 +26,8 @@ from dfo_apis.maintenance.identity_snapshot import (
     CollectionRefused,
     collect_part,
 )
+from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR as PRESENTATION_MIGRATIONS_DIR
+from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, apply_pending
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from tests.apis.presentation.components.test_component_write_crash_live import (
@@ -32,6 +37,7 @@ from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
     connect_live_as,
+    connect_to,
     live_database,  # noqa: F401 (fixture)
 )
 
@@ -44,6 +50,12 @@ pytestmark = [
     ),
 ]
 
+_RUNTIME = {
+    "datasets": os.environ.get("DATASET_STORE_RUNTIME_DB_USER", "runtime-placeholder@ci.dev"),
+    "presentation": os.environ.get(
+        "PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime-placeholder@ci.dev"
+    ),
+}
 _PRIVATE = "Private words"
 _DOCUMENT = {
     "identity_version": "spec1",
@@ -100,40 +112,6 @@ def _fill_datasets(store: LiveDatasetStore) -> None:
                     "VALUES (%s, %s, %s)",
                     (spec_id, schema_version, {"identity": _DOCUMENT}),
                 )
-        for spec_id, version in ((_ANSWERED, "spec1"), ("spec_" + "6" * 32, 2)):
-            tx.execute(
-                "INSERT INTO datasets.memo (key_hash, kind, versions_hash, payload, datasets) "
-                "VALUES (%s, 'definition', '', %s, '{}')",
-                (
-                    spec_id,
-                    json.dumps(
-                        {
-                            "identity_version": version,
-                            "definition": _DOCUMENT,
-                            "note": _IN_DEFINITION,
-                        }
-                    ).encode(),
-                ),
-            )
-        tx.execute(
-            "INSERT INTO datasets.memo (key_hash, kind, versions_hash, payload, question_hash, "
-            "datasets, expires_at) VALUES ('k', 'answer', '', %s, 'q', %s, '2026-01-02Z'), "
-            "('l', 'answer', '', %s, 'q', '{}', '2026-01-01Z')",
-            (
-                b"\xff\x00" + _ONLY_CACHED.encode(),
-                [_ONLY_CACHED, _OLD],
-                f"{_ONLY_CACHED}/{_CV_CACHED}".encode(),
-            ),
-        )
-        tx.execute(
-            "INSERT INTO datasets.v2_dataset (dataset_id, identity_version) VALUES (%s, '2')",
-            (_V2,),
-        )
-        tx.execute(
-            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
-            "release_read_at, facts, files) VALUES (%s, %s, now(), now(), 'r', now(), '{}', '{}')",
-            (_CV_V2, _V2),
-        )
         for subject, version, base, body in (
             (
                 _OLD,
@@ -235,6 +213,45 @@ def _fill_datasets(store: LiveDatasetStore) -> None:
             )
 
 
+def _fill_v2(store: LiveDatasetStore) -> None:
+    """Rows of the tables that a database serving version 1 alone does not have."""
+    with store.transaction() as tx:
+        for spec_id, version in ((_ANSWERED, "spec1"), ("spec_" + "6" * 32, 2)):
+            tx.execute(
+                "INSERT INTO datasets.memo (key_hash, kind, versions_hash, payload, datasets) "
+                "VALUES (%s, 'definition', '', %s, '{}')",
+                (
+                    spec_id,
+                    json.dumps(
+                        {
+                            "identity_version": version,
+                            "definition": _DOCUMENT,
+                            "note": _IN_DEFINITION,
+                        }
+                    ).encode(),
+                ),
+            )
+        tx.execute(
+            "INSERT INTO datasets.memo (key_hash, kind, versions_hash, payload, question_hash, "
+            "datasets, expires_at) VALUES ('k', 'answer', '', %s, 'q', %s, '2026-01-02Z'), "
+            "('l', 'answer', '', %s, 'q', '{}', '2026-01-01Z')",
+            (
+                b"\xff\x00" + _ONLY_CACHED.encode(),
+                [_ONLY_CACHED, _OLD],
+                f"{_ONLY_CACHED}/{_CV_CACHED}".encode(),
+            ),
+        )
+        tx.execute(
+            "INSERT INTO datasets.v2_dataset (dataset_id, identity_version) VALUES (%s, '2')",
+            (_V2,),
+        )
+        tx.execute(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files) VALUES (%s, %s, now(), now(), 'r', now(), '{}', '{}')",
+            (_CV_V2, _V2),
+        )
+
+
 def _fill_presentation(store: LiveDatasetStore) -> None:
     rendering = {
         "base_content_version": _CV,
@@ -293,6 +310,7 @@ def test_the_part_lists_every_reference_and_no_private_text(
     monkeypatch,
 ):
     _fill_datasets(datasets)
+    _fill_v2(datasets)
     _fill_presentation(presentation)
     monkeypatch.setattr(identity_snapshot, "FETCH_ROWS", 1)
     monkeypatch.setattr(identity_snapshot, "SEARCH_ROWS", 1)
@@ -520,6 +538,101 @@ def test_a_read_states_its_options_only_over_those_of_a_known_version(
         "grouped": columns | summed,
         "cut": columns | {"without_party_totals": True},
     }
+
+
+def _migrate(database: str, schema: str, directory: Path) -> None:
+    package = {
+        "datasets": "dataset_store_schema_migrations",
+        "presentation": "presentation_store_schema_migrations",
+    }
+    apply_pending(
+        connect=connect_to(database),
+        migrations_dir=directory,
+        substitutions={
+            "RUNTIME_DB_USER": _RUNTIME[schema],
+            "WORKER_DB_USER": os.environ.get(
+                "DATASET_STORE_WORKER_DB_USER", "worker-placeholder@ci.dev"
+            ),
+        },
+        bookkeeping_schema=schema,
+        bookkeeping_table=f"{schema}.{package[schema]}",
+    )
+
+
+def _collected(datasets: LiveDatasetStore, cards: LiveDatasetStore) -> Part:
+    out = io.StringIO()
+    collect_part(out, release="rel-1", datasets=datasets, presentation=cards, objects=_NoObjects())
+    return read_part(out.getvalue().splitlines(), name="apis")
+
+
+def test_a_database_of_version_1_alone_states_the_tables_it_lacks_and_reads_the_rest_alike(
+    datasets,
+    presentation,  # noqa: F811
+    tmp_path,
+):
+    directories = {"datasets": MIGRATIONS_DIR, "presentation": PRESENTATION_MIGRATIONS_DIR}
+    databases = {}
+    for schema, store in (("datasets", datasets), ("presentation", presentation)):
+        with store.transaction() as tx:
+            row = tx.fetch_one("SELECT current_database()::text AS name")
+        assert row is not None
+        databases[schema] = cast(str, row["name"])
+        staged = tmp_path / schema
+        staged.mkdir()
+        # Files numbered from 1000 are those a database serving version 1 alone does not have.
+        for file in directories[schema].glob("0*.sql"):
+            shutil.copy(file, staged)
+        connection = connect_to(databases[schema])()
+        connection.run(f"DROP SCHEMA {schema} CASCADE")
+        connection.commit()
+        connection.close()
+        _migrate(databases[schema], schema, staged)
+    _fill_datasets(datasets)
+    _fill_presentation(presentation)
+
+    # The runtime roles cannot read the record of applied migrations.
+    with pytest.raises(CollectionRefused, match="presentation_store_schema_migrations"):
+        _collected(datasets, presentation)
+
+    pools = [ConnectionPool(connect=connect_to(name), size=1) for name in databases.values()]
+    owned = [LiveDatasetStore(connections=pool) for pool in pools]
+    try:
+        before = _collected(*owned)
+        with owned[0].transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.dataset_store_schema_migrations (version) "
+                "VALUES ('1002_v2_versions.sql')"
+            )
+        with pytest.raises(CollectionRefused, match=r"recorded: \['datasets\.v2_dataset', "):
+            _collected(*owned)
+        with owned[0].transaction() as tx:
+            tx.execute(
+                "DELETE FROM datasets.dataset_store_schema_migrations "
+                "WHERE version = '1002_v2_versions.sql'"
+            )
+        for schema, database in databases.items():
+            _migrate(database, schema, directories[schema])
+        after = _collected(*owned)
+    finally:
+        for pool in pools:
+            pool.close_all()
+
+    assert before.trailer.uncreated == dict(CREATED_BY)
+    assert after.trailer.uncreated == {}
+    lacked = {"definition_row", "v2_version", "v2_component"}
+    assert before.trailer.absent.keys() - after.trailer.absent.keys() == lacked
+    assert before.trailer.counts == after.trailer.counts
+    assert before.trailer.counts["frame_spec_id"] == 2
+
+    def lines(part: Part) -> list[str]:
+        return sorted(line.model_dump_json(exclude={"key"}) for line in part.references)
+
+    assert lines(before) == lines(after)
+    assert before.identity_v2 == after.identity_v2 == {_V2}
+    assert before.rendered == after.rendered
+    kept = {"collections", "other_ids", "unextracted_versions", "version_columns"}
+    assert before.trailer.model_dump(include=kept) == after.trailer.model_dump(include=kept)
+    assert before.trailer.text_ids.items() <= after.trailer.text_ids.items()
 
 
 def test_a_version_of_a_v1_dataset_that_only_the_v2_tables_hold_is_a_reference(

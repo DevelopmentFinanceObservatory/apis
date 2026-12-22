@@ -23,6 +23,11 @@ table outside the `datasets` and `presentation` schemas. Every read and unread c
 searched whole for ids and versions, inside the database, which returns those alone (`search_sql`).
 The run leaves out only a column of `identity_parts.UNGRANTED` that its role has no grant on. The ids of
 cached answers are counted apart (`identity_parts.CACHED_COLUMNS`).
+
+A database that serves version 1 alone lacks the tables of `identity_parts.CREATED_BY`. The run
+goes on without one only when the store's own record of applied migrations does not have the file
+that creates it, and the part states the table and the file. The role then needs `SELECT` on that
+record (`_MIGRATIONS_TABLES`). A missing table whose migration is recorded stops the run.
 """
 
 from __future__ import annotations
@@ -35,7 +40,7 @@ import sys
 import tempfile
 import traceback
 from collections import Counter
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
@@ -50,6 +55,7 @@ from dfo_apis.maintenance.identity_parts import (
     CACHED_COLUMNS,
     CAN_BE_ABSENT,
     COLLECTION_ID_PATTERN,
+    CREATED_BY,
     FRAME_OBJECTS,
     IN_TEXT,
     UNGRANTED,
@@ -368,29 +374,35 @@ _FRAME_TABLES = (
 )
 """Every Presentation table with a `frame_spec_id` column, and its rendering."""
 
-PRESENTATION_SOURCES = (
-    TableSource(
+
+def _frames(tables: Sequence[tuple[str, str]]) -> TableSource:
+    """The source of the frames that `tables` of `_FRAME_TABLES` name."""
+    return TableSource(
         "frame_spec_id",
         " UNION ALL ".join(
             _row("frame_spec_id", "frame_content_version", rendering)
             + f"FROM presentation.{table} WHERE frame_spec_id IS NOT NULL"
-            for table, rendering in _FRAME_TABLES
+            for table, rendering in tables
         ),
         "SELECT "
         + " + ".join(
-            f"(SELECT count(frame_spec_id) FROM presentation.{table})" for table, _ in _FRAME_TABLES
+            f"(SELECT count(frame_spec_id) FROM presentation.{table})" for table, _ in tables
         )
         + " AS n",
         columns=(
             *(
                 f"{table}.{column}"
-                for table, _ in _FRAME_TABLES
+                for table, _ in tables
                 for column in ("frame_spec_id", "frame_content_version")
             ),
             "served_frame.rendering",
         ),
         options=_recorded,
-    ),
+    )
+
+
+PRESENTATION_SOURCES = (
+    _frames(_FRAME_TABLES),
     TableSource(
         "component_revision",
         _row(
@@ -737,6 +749,9 @@ class _Collected:
     collections: Counter[str] = field(default_factory=Counter)
     other_ids: Counter[str] = field(default_factory=Counter)
     written: Counter[str] = field(default_factory=Counter)
+    absent: dict[str, str] = field(default_factory=lambda: dict(ABSENT))
+    uncreated: dict[str, str] = field(default_factory=dict)
+    """The tables of `CREATED_BY` the databases lack, each with its migration."""
     named: set[str] = field(default_factory=set)
     """The ids lines name, the versions they name, and each id and version of one line as
     `<id>@<version>`."""
@@ -821,7 +836,8 @@ class _Collected:
             counts=self.counts,
             collections=dict(self.collections),
             other_ids=dict(self.other_ids),
-            absent=dict(ABSENT),
+            absent=self.absent,
+            uncreated=self.uncreated,
             identity_v2=len(self.identity_v2),
             rendered=self.rendered,
             schemas=tuple(sorted(self.schemas)),
@@ -931,9 +947,9 @@ _FILES_SQL = (
 """Each linked file, with its rendering unless a `rendering_name` row names the frame read from
 it. A file linked before that table existed has no row until a mint lists it again."""
 
-_IDENTITY_V2_SQL = (
-    "SELECT spec_id AS id FROM datasets.spec_registry WHERE identity_version = '2' "
-    "UNION ALL SELECT m.key_hash FROM (SELECT key_hash, CASE WHEN kind = 'definition' "
+_REGISTERED_V2_SQL = "SELECT spec_id AS id FROM datasets.spec_registry WHERE identity_version = '2'"
+_DEFINED_V2_SQL = (
+    "SELECT m.key_hash AS id FROM (SELECT key_hash, CASE WHEN kind = 'definition' "
     "THEN convert_from(payload, 'UTF8')::jsonb END AS body FROM datasets.memo) m "
     "WHERE m.body ->> 'identity_version' = '2'"
 )
@@ -1024,11 +1040,71 @@ def _treatments(
     return tables
 
 
+_MIGRATIONS_TABLES = MappingProxyType(
+    {
+        "datasets": "datasets.dataset_store_schema_migrations",
+        "presentation": "presentation.presentation_store_schema_migrations",
+    }
+)
+"""The store's own record of applied migrations, by schema."""
+
+
+def _uncreated(
+    tx: Transaction, schema: str, tables: Mapping[str, Mapping[str, Column]]
+) -> dict[str, str]:
+    """The tables of `CREATED_BY` that `schema` lacks, `tables` being those it has, each with the
+    migration that creates it.
+
+    Raises:
+        CollectionRefused: The store records that migration as applied, or its record is missing,
+            empty, or out of the role's reach.
+    """
+    missing = {
+        table: migration
+        for table, migration in CREATED_BY.items()
+        if table.startswith(f"{schema}.") and table not in tables
+    }
+    if not missing:
+        return {}
+    record = _MIGRATIONS_TABLES[schema]
+    version = tables.get(record, {}).get("version")
+    if version is None or not version.searched:
+        raise CollectionRefused(
+            f"the database lacks {sorted(missing)}, and the role cannot read {record}, which says "
+            "whether their migrations were applied. Run as a role with SELECT on it"
+        )
+    applied = {cast(str, row["version"]) for row in tx.fetch_all(f"SELECT version FROM {record}")}
+    if not applied:
+        raise CollectionRefused(f"{record} has no migration, so no table can be shown uncreated")
+    if lost := sorted(table for table, migration in missing.items() if migration in applied):
+        raise CollectionRefused(f"tables missing although their migration is recorded: {lost}")
+    return missing
+
+
+def _readable(source: TableSource, schema: str, uncreated: Collection[str]) -> TableSource | None:
+    """`source` without its tables of `uncreated`, or `None` when it has no other."""
+    own = {f"{schema}.{column.partition('.')[0]}" for column in source.columns}
+    if own.isdisjoint(uncreated):
+        return source
+    if own <= set(uncreated):
+        return None
+    if source.name != "frame_spec_id":
+        raise CollectionRefused(f"{source.name} reads tables of which some are not created yet")
+    return _frames([frames for frames in _FRAME_TABLES if f"{schema}.{frames[0]}" not in uncreated])
+
+
 def _collect_schema(
     tx: Transaction, collected: _Collected, schema: str, sources: Sequence[TableSource]
 ) -> None:
     tables = _treatments(tx, collected, schema, sources)
-    for source in sources:
+    uncreated = _uncreated(tx, schema, tables)
+    collected.uncreated |= uncreated
+    for declared in sources:
+        source = _readable(declared, schema, uncreated)
+        if source is None:
+            collected.absent[declared.name] = CAN_BE_ABSENT[declared.name][1]
+            collected.counts[declared.name] = 0
+            continue
         for row in _stream(tx, _listed_sql(source.rows), rows=FETCH_ROWS):
             rendering = cast("Mapping[str, object] | None", row["rendering"])
             collected.note(
@@ -1121,11 +1197,17 @@ def collect_databases(
     with collected.timed("presentation"), _snapshot(presentation) as tx:
         _collect_schema(tx, collected, "presentation", PRESENTATION_SOURCES)
     with collected.timed("datasets"), _snapshot(datasets) as tx:
-        for row in _stream(tx, _IDENTITY_V2_SQL, rows=FETCH_ROWS):
-            collected.note_v2(cast(str, row["id"]))
-        for row in _stream(tx, _V2_VERSIONS_SQL, rows=FETCH_ROWS):
-            collected.v2_versions[cast(str, row["id"])] = cast(str, row["dataset_id"])
         _collect_schema(tx, collected, "datasets", DATASETS_SOURCES)
+        for sql, table in (
+            (_REGISTERED_V2_SQL, "datasets.spec_registry"),
+            (_DEFINED_V2_SQL, "datasets.memo"),
+        ):
+            if table not in collected.uncreated:
+                for row in _stream(tx, sql, rows=FETCH_ROWS):
+                    collected.note_v2(cast(str, row["id"]))
+        if collected.uncreated.keys().isdisjoint({"datasets.v2_version", "datasets.v2_dataset"}):
+            for row in _stream(tx, _V2_VERSIONS_SQL, rows=FETCH_ROWS):
+                collected.v2_versions[cast(str, row["id"])] = cast(str, row["dataset_id"])
         _collect_rendered(tx, collected)
         collected.counts.update(dict.fromkeys(ABSENT, 0))
 
@@ -1297,8 +1379,8 @@ def collect_part(
     cutover taxonomy.
 
     Raises:
-        CollectionRefused: A source's count differs from its rows, a column is not declared, or a
-            bucket object is no record. The part has no trailer then.
+        CollectionRefused: A source's count differs from its rows, a column is not declared, a
+            table is missing that its store records as created, or a bucket object is no record. The part has no trailer then.
     """
     out.write(encode(Header(store="apis", release=release, started_at=datetime.now(UTC))))
     collected = _Collected(out)
@@ -1401,6 +1483,8 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
         ),
         release=release,
         counts=trailer.counts,
+        absent=trailer.absent,
+        uncreated=trailer.uncreated,
         collections=trailer.collections,
         other_ids=trailer.other_ids,
         objects={prefix: stated.model_dump() for prefix, stated in trailer.objects.items()},

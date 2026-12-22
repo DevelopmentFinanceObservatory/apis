@@ -12,6 +12,7 @@ from dfo_spec_kit import identity
 
 from dfo_apis.maintenance.identity_parts import (
     CAN_BE_ABSENT,
+    CREATED_BY,
     EXAMPLE,
     ID_IN_TEXT,
     IN_TEXT,
@@ -28,6 +29,7 @@ from dfo_apis.maintenance.identity_parts import (
     encode,
     read_part,
     split_match,
+    uncreated_reason,
 )
 from dfo_apis.stores.specs.runtime import runtime_rules
 from scripts.identity_assemble import assemble, main, unmatched_stores
@@ -488,6 +490,41 @@ def test_a_source_is_absent_only_where_its_table_can_be():
     gone |= {"columns": held, "schemas": ["public"]}
     with pytest.raises(PartRefused, match=r"every database has: .*'turn_specs'"):
         joined(apis, _with_trailer(empty, gone), website)
+
+
+def test_a_source_whose_table_is_not_created_yet_is_stated_with_its_reason():
+    apis, others = part("apis", *APIS), (part("ai", *AI), part("website", *WEBSITE))
+    sources = {"definition_row", "v2_version", "v2_component"}
+    end = _without(apis, *sources) | {"uncreated": dict(CREATED_BY)}
+    document, summary = joined(_with_trailer(apis, end), *others)
+    reasons = {source: CAN_BE_ABSENT[source][1] for source in sorted(sources)}
+    assert document["absent"] == reasons
+    assert Snapshot.model_validate(document).absent == reasons
+    reported = summary["reported_without_stopping"]
+    assert reported["absent"] == {"count": 3, "sources": reasons}
+    assert reported["uncreated"] == {
+        "count": len(CREATED_BY),
+        "tables": {table: uncreated_reason(table) for table in sorted(CREATED_BY)},
+    }
+
+    memo = {"datasets.memo": CREATED_BY["datasets.memo"]}
+    for wrong, reason in (
+        ({"uncreated": {}}, "absent when its table is uncreated"),
+        ({"uncreated": {"datasets.version_record": "0004"}}, "that every database has"),
+        ({"uncreated": memo | {"datasets.v2_version": "0004"}}, "that every database has"),
+        ({"absent": {}}, "absent when its table is uncreated"),
+        (
+            {
+                "columns": end["columns"]
+                | {"datasets.memo.key": {"treatment": "type", "reason": "bigint"}},
+                "absent": {},
+                "uncreated": memo,
+            },
+            "whose columns it lists",
+        ),
+    ):
+        with pytest.raises(PartRefused, match=reason):
+            joined(_with_trailer(apis, end | wrong), *others)
 
 
 @pytest.mark.parametrize(

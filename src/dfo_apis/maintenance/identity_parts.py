@@ -63,6 +63,10 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
 - `absent`: each source whose table is gone, with the evidence. Its count is 0. Only a source of
   `CAN_BE_ABSENT` can be, and `columns` must have no column of its table. `ai` states
   `plan_rewrite_backup.row` so, where no rewrite made that table.
+- `uncreated`: each table of `CREATED_BY` the database does not have yet, with the migration file
+  that creates it. The collector states one only when the store's own record of applied migrations
+  does not have that file. A source of such tables alone is `absent`, and one that also reads
+  other tables is counted from those. The apis part alone has it.
 - `identity_v2` and `rendered`: the number of those lines. The part of another store leaves both
   out.
 - `schemas`: every schema of the service's databases that has a table or a view, except
@@ -214,8 +218,30 @@ SOURCES: Mapping[str, tuple[str, ...]] = MappingProxyType(
 """Every place a version 1 reference is stored, by the service whose collector reads it. A
 snapshot needs a count of each (`REQUIRED_SOURCES`)."""
 
+CREATED_BY: Mapping[str, str] = MappingProxyType(
+    {
+        "datasets.memo": "1000_memo.sql",
+        "datasets.v2_dataset": "1002_v2_versions.sql",
+        "datasets.v2_version": "1002_v2_versions.sql",
+        "presentation.v2_component": "1000_v2_component.sql",
+        "presentation.v2_component_revision": "1000_v2_component.sql",
+        "presentation.v2_page_item": "1000_v2_component.sql",
+    }
+)
+"""The tables the apis collector reads that a database serving version 1 alone does not have, each
+with the migration that creates it."""
+
+
+def uncreated_reason(table: str) -> str:
+    """Why the database lacks `table`, one of `CREATED_BY`."""
+    return f"{CREATED_BY[table]} creates {table}, and the store has no record of applying it"
+
+
 CAN_BE_ABSENT: Mapping[str, tuple[str, str]] = MappingProxyType(
     {
+        "definition_row": ("memo", uncreated_reason("datasets.memo")),
+        "v2_version": ("v2_version", uncreated_reason("datasets.v2_version")),
+        "v2_component": ("v2_component", uncreated_reason("presentation.v2_component")),
         "collection_member": (
             "collection_member",
             "0021_drop_collections.sql drops datasets.collection_member",
@@ -514,6 +540,7 @@ class Trailer(_Line):
     collections: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
     other_ids: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
     absent: dict[str, Annotated[str, Field(min_length=1)]] = Field(default_factory=dict)
+    uncreated: dict[str, Annotated[str, Field(min_length=1)]] = Field(default_factory=dict)
     identity_v2: int = Field(default=0, ge=0)
     rendered: int = Field(default=0, ge=0)
     schemas: tuple[Annotated[str, Field(min_length=1)], ...] = Field(min_length=1)
@@ -635,6 +662,7 @@ def _check_counts(part: Part, *, name: str) -> None:
         if any(f".{CAN_BE_ABSENT[source][0]}." in column for column in trailer.columns)
     ):
         raise PartRefused(f"{name} states sources absent whose table it lists: {present}")
+    _check_uncreated(part, name=name)
     if nonzero := [source for source in trailer.absent if trailer.counts.get(source) != 0]:
         raise PartRefused(f"{name} counts rows of sources it states are gone: {sorted(nonzero)}")
     written = dict.fromkeys(sources, 0)
@@ -665,6 +693,39 @@ def _check_counts(part: Part, *, name: str) -> None:
             raise PartRefused(f"{name} lists {lines} {kind} and counts {counted}")
         if lines and part.header.store != "apis":
             raise PartRefused(f"{name} lists {kind}, which the apis part alone has")
+
+
+def _check_uncreated(part: Part, *, name: str) -> None:
+    """Check that each table stated as not created yet is one of `CREATED_BY`, with its migration
+    and no column, and that a source of those tables is absent exactly when its table is stated."""
+    trailer = part.trailer
+    if trailer.uncreated and part.header.store != "apis":
+        raise PartRefused(f"{name} states uncreated tables, which the apis part alone has")
+    if foreign := sorted(
+        table
+        for table, migration in trailer.uncreated.items()
+        if CREATED_BY.get(table) != migration
+    ):
+        raise PartRefused(f"{name} states tables uncreated that every database has: {foreign}")
+    if listed := sorted(
+        table
+        for table in trailer.uncreated
+        if any(column.startswith(f"{table}.") for column in trailer.columns)
+    ):
+        raise PartRefused(f"{name} states tables uncreated whose columns it lists: {listed}")
+    if part.header.store != "apis":
+        return
+    created = {table.partition(".")[2] for table in CREATED_BY}
+    uncreated = {table.partition(".")[2] for table in trailer.uncreated}
+    if differing := sorted(
+        source
+        for source, (table, _) in CAN_BE_ABSENT.items()
+        if table in created and (source in trailer.absent) != (table in uncreated)
+    ):
+        raise PartRefused(
+            f"{name} must state a source absent when its table is uncreated, and only then: "
+            f"{differing}"
+        )
 
 
 def _check_columns(part: Part, *, name: str) -> None:
@@ -718,6 +779,7 @@ __all__ = [
     "CACHED_COLUMNS",
     "CAN_BE_ABSENT",
     "COLLECTION_ID_PATTERN",
+    "CREATED_BY",
     "EXAMPLE",
     "FRAME_OBJECTS",
     "ID_IN_TEXT",
@@ -747,4 +809,5 @@ __all__ = [
     "options_of",
     "read_part",
     "split_match",
+    "uncreated_reason",
 ]
