@@ -336,7 +336,7 @@ class _Builder:
 
     def _aggregate(self, step: Mapping[str, Any]) -> dict[str, Any]:
         source = self.lines[step["input"]]
-        levels = {item["role"]: item["level"] for item in step["by"] if line_rules.is_level(item)}
+        levels = _levels(step)
         columns = [
             f"{STAT_VAR_PREFIX}{word}" if word in levels else self._column(word, source)
             for word in line_rules.by_words(step)
@@ -424,6 +424,54 @@ def _check_arguments(verb: str, arguments: Mapping[str, Any], *, step: str) -> N
         ) from None
 
 
+def step_at(definition: Mapping[str, Any], path: Sequence[str]) -> Mapping[str, Any] | None:
+    """The step of `definition` at `path`, the engine slots from its last step down
+    (`AnalysisRefused.path`), `None` where no step is there."""
+    steps = {step["as"]: step for step in definition["steps"]}
+    step = definition["steps"][-1]
+    for slot in path:
+        side = "input" if slot == SLOTS[_verb(step)][0] else "of"
+        if (step := steps.get(step.get(side, ""))) is None:
+            return None
+    return step
+
+
+def path_to(definition: Mapping[str, Any], name: str) -> tuple[str, ...] | None:
+    """The path of the step `name`, as `step_at` reads it, `None` where the last step does not
+    read it."""
+    steps = {step["as"]: step for step in definition["steps"]}
+
+    def below(step: Mapping[str, Any]) -> tuple[str, ...] | None:
+        if step["as"] == name:
+            return ()
+        for side, slot in zip(("input", "of"), SLOTS[_verb(step)], strict=True):
+            child = steps.get(step.get(side, ""))
+            if child is not None and slot is not None and (rest := below(child)) is not None:
+                return (slot, *rest)
+        return None
+
+    return below(definition["steps"][-1])
+
+
+def reads_two_roots(definition: Mapping[str, Any]) -> bool:
+    """Whether the steps of `definition` read two roots: two inputs, or one summed two ways, as an
+    `aggregate` by a role at a level reads its input beside a step that reads it plain."""
+    read = {
+        (step[side], tuple(sorted(_levels(step).items())))
+        for step in definition["steps"]
+        for side in ("input", "of")
+        if step.get(side) in definition["inputs"]
+    }
+    return len(read) > 1
+
+
+def _levels(step: Mapping[str, Any]) -> dict[str, int]:
+    """The level of each role an `aggregate` sums up to one."""
+    if step["op"] != "aggregate":
+        return {}
+    return {item["role"]: item["level"] for item in step["by"] if line_rules.is_level(item)}
+
+
 def steps_running(definition: Mapping[str, Any], verb: str) -> list[str]:
     """The names of the steps of `definition` that become the engine's `verb`, in step order."""
     return [step["as"] for step in definition["steps"] if _verb(step) == verb]
@@ -456,6 +504,9 @@ __all__ = [
     "derived_request",
     "growth_inputs",
     "input_root",
+    "path_to",
+    "reads_two_roots",
+    "step_at",
     "steps_running",
     "subtree_request",
 ]

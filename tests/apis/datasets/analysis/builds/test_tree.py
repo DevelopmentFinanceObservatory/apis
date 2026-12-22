@@ -22,7 +22,7 @@ from dfo_apis.datasets.analysis.builds.build import (
     summed_amounts,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request, reads_two_roots
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
@@ -425,7 +425,10 @@ _ADDED = {"as": "t", "op": "compare", "input": "total_a", "of": "total_b", "oper
 
 
 def _summed(
-    frames: Mapping[str, Frame], *steps: dict, compares: bool = True, checked: bool = True
+    frames: Mapping[str, Frame],
+    *steps: dict,
+    compares: bool | None = True,
+    checked: bool = True,
 ) -> tuple[list[float], int]:
     """The values of `steps` over `frames`, a dataset each with the sector as a slot, and the
     price of the run."""
@@ -445,7 +448,7 @@ def _summed(
         {named[name].version_id: frame for name, frame in frames.items()},
         fixture._index(extra=(), bare=False, absent_zero=False),
     )
-    source.compares = compares
+    source.compares = reads_two_roots(definition) if compares is None else compares
     prices: list[int] = []
 
     def permit(price: Price):
@@ -472,6 +475,75 @@ def test_two_datasets_with_the_same_data_are_not_added(a, b):
 
     assert refused.value.code is RefusalCode.PLACE_LEVELS_MIXED
     assert refused.value.refusal.fix["amounts_of"] == ["country/FRA", "country/FRA"]
+
+
+_BY_PARENT = {**_total("a"), "by": [{"role": "crsPurpose", "level": 0}, "period"], "as": "total_a"}
+
+
+def _sector(code: str) -> list[dict]:
+    return [
+        {
+            "as": "one",
+            "op": "filter",
+            "input": "a",
+            "where": {"column": "crsPurpose", "in": [f"dcid:CRSPurposeCode{code}"]},
+        },
+        {**_total("b"), "input": "one"},
+    ]
+
+
+def test_a_sector_is_not_added_to_the_one_it_is_part_of_in_one_input():
+    frames = {"a": _sectors("201", "202", "209")}
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _summed(
+            frames,
+            _BY_PARENT,
+            {**_total("c"), "input": "total_a"},
+            *_sector("201"),
+            {**_ADDED, "input": "total_c"},
+            compares=None,
+        )
+
+    assert refused.value.refusal.fix["amounts_of"] == ["country/FRA", "country/FRA"]
+
+
+def test_a_sector_is_added_to_the_parent_of_others_in_one_input():
+    frames = {"a": _sectors("201", "209")}
+    steps = [
+        _BY_PARENT,
+        {
+            "as": "other",
+            "op": "filter",
+            "input": "total_a",
+            "where": {"column": "crsPurpose", "in": ["dcid:CRSPurposeCode209"]},
+        },
+        {**_total("c"), "input": "other"},
+        *_sector("201"),
+        {**_ADDED, "input": "total_c"},
+    ]
+
+    summed, price = _summed(frames, *steps, compares=None)
+    _, plain = _summed(frames, *steps, compares=None, checked=False)
+
+    figures = [row["value"] for row in frames["a"].table.to_pylist()]
+    assert sum(summed) == pytest.approx(sum(figures))
+    assert price - plain == 10_000 * pricing.AMOUNT_BYTES_PER_ROW
+
+
+def test_two_sectors_of_one_input_are_added():
+    frames = {"a": _sectors("201", "202")}
+    steps = [
+        *_sector("201"),
+        {**_sector("202")[0], "as": "two"},
+        {**_total("a"), "input": "two"},
+        _ADDED,
+    ]
+
+    summed, _ = _summed(frames, *steps, compares=None)
+
+    figures = [row["value"] for row in frames["a"].table.to_pylist()]
+    assert sum(summed) == pytest.approx(sum(figures))
 
 
 def test_two_datasets_of_unlike_sectors_are_added():

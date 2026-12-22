@@ -4,7 +4,8 @@ Two places overlap when a country is inside both, or when one is inside the othe
 
 - A region or a group has the countries its list declares
   (`dfo_data_tools.indexes.entity_resolution.pack.place_members`), and Earth has every place.
-  Two income groups with no level in common, such as low and high income, share no country.
+  Two income groups with no level in common, such as low and high income, share no country, and
+  nor do two parts of one division of the world, such as two WHO regions (`PlaceMembers.apart`).
 - A country is itself. Beside a region or a group that does not list it, it is also inside every
   place its `containedInPlace` arcs lead to.
 - A place inside a country, such as a province, is inside every place its arcs lead to, up to the
@@ -135,7 +136,7 @@ class PlaceOverlaps:
                     yield PlaceOverlap(places=(ref, other), shared=None)
         for ref in refs:
             for other in refs if ref in lists.may_lack else ():
-                if new(ref, other):
+                if not lists.apart(ref, other) and new(ref, other):
                     yield PlaceOverlap(places=(ref, other), shared=None)
 
     def _types(self, refs: list[str]) -> dict[str, str]:
@@ -214,7 +215,7 @@ def _declared(refs: Collection[str]) -> _Lists:
         countries=frozenset(codes & known.countries),
         unlisted=frozenset(codes - known.countries),
         parts=known.parts if any(ref in known.parts for ref in refs) else {},
-        apart=known.apart_by_income,
+        apart=known.apart,
         past={ref: gone for ref in refs if (gone := past_countries(policy, ref))},
         may_lack=known.may_lack,
     )

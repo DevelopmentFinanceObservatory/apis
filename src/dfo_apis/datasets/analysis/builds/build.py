@@ -119,6 +119,8 @@ from dfo_apis.datasets.analysis.builds.tree import (
     derived_request,
     growth_inputs,
     input_root,
+    path_to,
+    reads_two_roots,
     steps_running,
     subtree_request,
 )
@@ -242,8 +244,8 @@ _PARTY_COLUMNS = (
 )
 
 
-# The steps that keep the rows of their input, each naming the amount it counts.
-_ROW_KEEPING_OPS = frozenset({"filter", "growth", _RANK})
+# The steps that keep the rows of their input, each naming the amount it counts in full.
+_ROW_KEEPING_OPS = frozenset({"filter", _RANK})
 
 
 def _adds(step: Mapping[str, Any]) -> bool:
@@ -383,8 +385,8 @@ class StoredVersions:
     ops: frozenset[str] = frozenset()
     # What the rows of each derived input add up, `None` where a row names its one amount.
     computed_again: dict[str, _ComputedAgain | None] = field(default_factory=dict)
-    # Whether a run may add up rows of two inputs, which a dataset's own label for its summed
-    # rows cannot tell apart.
+    # Whether a run may add up rows of two roots. A summed root's rows have a label of the
+    # dataset's own and codes of one level, which say nothing of what another root's count.
     compares: bool = False
     temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
     # What the rows of each summed root read add up, by its content version.
@@ -395,7 +397,7 @@ class StoredVersions:
         return replace(
             self,
             ops=frozenset(step["op"] for step in definition["steps"]),
-            compares=len(definition["inputs"]) > 1 and any(map(_adds, definition["steps"])),
+            compares=reads_two_roots(definition) and any(map(_adds, definition["steps"])),
         )
 
     @property
@@ -1198,15 +1200,22 @@ def _start(
         with permit(price):
             start = start_of(source.root_frame(version, groupby=groupby))
     else:
-        start = compute_analysis(
-            request,
-            source=source,
-            permit=permit,
-            ledger=deps.materialise_ledger,
-            memberships=source.memberships,
-            beside=source.held_bytes,
-            then=lambda computed: start_of(computed.evaluation.frame),
-        )
+        try:
+            start = compute_analysis(
+                request,
+                source=source,
+                permit=permit,
+                ledger=deps.materialise_ledger,
+                memberships=source.memberships,
+                beside=source.held_bytes,
+                then=lambda computed: start_of(computed.evaluation.frame),
+            )
+        except AnalysisRefused as refused:
+            # The run computed the steps up to `input_name` alone.
+            above = path_to(definition, input_name)
+            if refused.path is not None:
+                refused.path = None if above is None else (*above, *refused.path)
+            raise
     if start is None:
         raise DefinitionNotBuildable(
             f"No period of {input_name} has a value for half its lines to start a growth from."

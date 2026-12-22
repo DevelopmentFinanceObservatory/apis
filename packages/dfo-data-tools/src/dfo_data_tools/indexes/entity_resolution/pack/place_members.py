@@ -8,12 +8,15 @@ region several agencies publish under has the union of the lists read, so a coun
 counts is inside it. `past_members` are the countries that have left a group, which a frame can
 still count in it, for years when they were members. `income_levels` are the levels a World Bank
 income group covers. A country has one level a year, so two such groups with no level in common
-share no country in any year, whatever their lists have in common. `parts` names the place that
+share no country in any year, whatever their lists have in common. Nor do two groups in different
+cells of one of the `partitions`, such as two WHO regions. `parts` names the place that
 includes a part of a country, such as England, or the country a former state merged into.
 `countries` are the ones no continent includes. Any other group takes the membership policy's
 members.
 
-`past_members_not_known` are the groups that countries have left which no source read states.
+A group that changes has a row in `past_members`, empty where no country has left it or its name
+fixes its members, or is one of `past_members_not_known`, where no source read states every
+country that has left. A group can be in both.
 
 The lists are for this comparison alone. They make no region known to the resolver, the graph's
 members route or Search, which read the policy."""
@@ -42,7 +45,7 @@ class PlaceMembers:
     it is in, `countries` are those a continent lists and those in none, and `income_levels` maps
     an income group to the levels it covers. `past` maps a region or a group to the countries that
     have left it, which `regions` leaves out, and `may_lack` are the groups that may have had
-    others."""
+    others. `partitions` are sets of groups in cells, where a country is in one cell a year."""
 
     regions: Mapping[str, frozenset[str]]
     parts: Mapping[str, str]
@@ -50,11 +53,20 @@ class PlaceMembers:
     income_levels: Mapping[str, frozenset[str]]
     past: Mapping[str, frozenset[str]]
     may_lack: frozenset[str]
+    partitions: tuple[tuple[frozenset[str], ...], ...]
 
-    def apart_by_income(self, one: str, other: str) -> bool:
-        """Whether both are income groups and no country is in both in any one year."""
+    def apart(self, one: str, other: str) -> bool:
+        """Whether no country is in both groups in any one year, by their income levels or by a
+        partition that has them in two cells."""
         levels = self.income_levels
-        return one in levels and other in levels and levels[one].isdisjoint(levels[other])
+        if one in levels and other in levels and levels[one].isdisjoint(levels[other]):
+            return True
+        return any(
+            any(one in cell for cell in cells)
+            and any(other in cell for cell in cells)
+            and not any({one, other} <= cell for cell in cells)
+            for cells in self.partitions
+        )
 
 
 @cache
@@ -73,11 +85,14 @@ def place_members() -> PlaceMembers:
         countries=frozenset(raw["countries"]).union(*(regions[ref] for ref in _CONTINENTS)),
         income_levels={
             ref: frozenset(row["income_levels"])
-            for ref, row in raw["regions"].items()
+            for ref, row in (*raw["regions"].items(), *raw["past_members"].items())
             if "income_levels" in row
         },
         past={ref: frozenset(row["members"]) for ref, row in raw["past_members"].items()},
         may_lack=frozenset(raw["past_members_not_known"]),
+        partitions=tuple(
+            tuple(frozenset(cell) for cell in cells) for cells in raw["partitions"].values()
+        ),
     )
 
 

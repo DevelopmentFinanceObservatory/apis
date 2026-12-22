@@ -8,9 +8,11 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pyarrow as pa
 import pytest
 
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
+from dfo_analysis_engine.run.amounts import refuse_shared
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds.build import InputUnreadable, StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines
@@ -69,6 +71,26 @@ _TYPES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "country/AFG": (_COUNTRY, ("asia",)),
     "country/VNM": (_COUNTRY, ("asia",)),
     "country/IDN": (_COUNTRY, ("asia",)),
+    **dict.fromkeys(
+        ("country/PAK", "country/LVA", "country/COL", "country/VEN", "country/KOR"), (_COUNTRY, ())
+    ),
+    **dict.fromkeys(
+        (
+            "WorldBankSouthAsia",
+            "undata-geo/G00124200",
+            "undata-geo/G00160200",
+            "undata-geo/G00401000",
+            "undata-geo/G00402000",
+            "undata-geo/G00406200",
+            "undata-geo/G00407200",
+            "undata-geo/G00407500",
+            "undata-geo/G00407700",
+            "undata-geo/G00500540",
+            "groups/WB.IncomeGroup.Low",
+            "EuropeanUnion",
+        ),
+        (_REGION, ()),
+    ),
     "WorldBankIDATotal": (("WorldBankLendingGroup",), ()),
     "undata-geo/G00121000": (("UNGeoRegion",), ()),
     "groups/OPEC": (("Organization",), ()),
@@ -154,6 +176,36 @@ def _enrichment() -> EnrichmentLookup:
             ("groups/OPEC", "country/IDN", "country/IDN", "groups/OPEC"),
         ),
         (("groups/OPEC", "country/USA"), None),
+        (("WorldBankSouthAsia", "country/PAK"), ("WorldBankSouthAsia", "country/PAK", None)),
+        (("undata-geo/G00124200", "country/IDN"), ("undata-geo/G00124200", "country/IDN", None)),
+        (("undata-geo/G00407700", "country/IDN"), ("undata-geo/G00407700", "country/IDN", None)),
+        (
+            ("undata-geo/G00407500", "country/LVA"),
+            ("undata-geo/G00407500", "country/LVA", "country/LVA", "undata-geo/G00407500"),
+        ),
+        (
+            ("undata-geo/G00407200", "country/COL"),
+            ("undata-geo/G00407200", "country/COL", "country/COL", "undata-geo/G00407200"),
+        ),
+        (
+            ("undata-geo/G00500540", "country/VEN"),
+            ("undata-geo/G00500540", "country/VEN", "country/VEN", "undata-geo/G00500540"),
+        ),
+        (
+            ("groups/WB.IncomeGroup.Low", "country/NGA"),
+            (
+                "groups/WB.IncomeGroup.Low",
+                "country/NGA",
+                "country/NGA",
+                "groups/WB.IncomeGroup.Low",
+            ),
+        ),
+        (("undata-geo/G00401000", "country/KOR"), ("undata-geo/G00401000", "country/KOR", None)),
+        # A country is in one part of a division a year, whatever part it was in before.
+        (("undata-geo/G00407500", "undata-geo/G00406200"), None),
+        (("undata-geo/G00401000", "undata-geo/G00402000"), None),
+        (("undata-geo/G00124200", "undata-geo/G00160200"), None),
+        (("EuropeanUnion", "country/USA"), None),
         (
             ("LeastDevelopedCountries", "country/BTN"),
             ("LeastDevelopedCountries", "country/BTN", "country/BTN"),
@@ -222,6 +274,31 @@ class _Unread(FakeMintGraphReader):
 
     def node_arcs_many(self, *args: Any, **kwargs: Any) -> Any:
         raise GraphReadError("the graph did not answer")
+
+
+@pytest.mark.parametrize(
+    ("inputs", "by", "compares"),
+    [
+        (("a", "a"), ["period"], False),
+        (("a", "a"), [{"role": "sector", "level": 0}, "period"], True),
+        (("a", "b"), ["period"], True),
+    ],
+    ids=["one-input", "one-input-at-two-levels", "two-inputs"],
+)
+def test_a_run_compares_the_amounts_of_two_roots(inputs, by, compares):
+    first, second = inputs
+    steps = [
+        {**_sum(), "as": "x", "input": first, "by": by},
+        _summed("y", second),
+        _both("t", "x", "y"),
+    ]
+    source = _Places(
+        store=cast(Any, None), reads={}, enrichment=_enrichment(), held={}, groupby_index=None
+    )
+
+    reading = source.reading({"inputs": dict.fromkeys(inputs, _dataset("a")), "steps": steps})
+
+    assert reading.compares is compares
 
 
 def test_an_input_computed_again_is_priced_beside_those_already_held():
@@ -690,6 +767,210 @@ def test_a_sum_of_stored_results_reads_what_each_adds_up():
             refused.value, {"steps": step}, lines={"c": _BY_PLACE, "d": _BY_PLACE}
         )
         assert words in detail
+
+
+_REST = [*_WORLD_SUM, *_KENYA_SUM, _both("rest", "ws", "ks", "difference")]
+
+
+@pytest.mark.parametrize(
+    ("steps", "named"),
+    [
+        ([*_REST, *_NIGERIA_SUM, _both("t", "rest", "ns")], ("Earth", "country/NGA")),
+        ([*_REST, _both("t", "rest", "ws")], ("Earth", "Earth")),
+        (
+            [
+                *_REST,
+                *_NIGERIA_SUM,
+                _both("other", "ws", "ns", "difference"),
+                _both("t", "rest", "other"),
+            ],
+            ("Earth", "Earth"),
+        ),
+        (
+            [*_REST, _both("back", "rest", "ks"), _both("t", "back", "ks")],
+            ("Earth", "country/KEN"),
+        ),
+        (
+            [
+                *_WORLD_SUM,
+                *_KENYA_SUM,
+                *_NIGERIA_SUM,
+                _summed("top", "a", operation="max"),
+                _both("less", "ws", "top", "difference"),
+                _both("t", "less", "ks"),
+            ],
+            ("Earth", "country/KEN"),
+        ),
+    ],
+    ids=["a-part-left-in", "the-whole", "two-rests", "its-part-twice", "less-a-maximum"],
+)
+def test_a_sum_adds_back_to_a_difference_only_what_it_took_away(steps, named):
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_THREE, steps=steps, lines=_BY_PLACE)
+
+    assert refused.value.refusal.fix["amounts_of"] == list(named)
+    detail = step_refusal_detail(refused.value, {"steps": steps}, lines={"a": _BY_PLACE})
+    assert detail.startswith("The step t would add up two values")
+
+
+@pytest.mark.parametrize(
+    ("steps", "values"),
+    [
+        ([*_KENYA_SUM, _both("t", "c", "ks")], [100]),
+        ([*_NIGERIA_SUM, _both("t", "c", "ns")], None),
+    ],
+    ids=["the-part-taken-away", "another-part"],
+)
+def test_a_stored_difference_states_what_it_took_away(steps, values):
+    derived = {"c": ("a", _REST)}
+
+    if values is not None:
+        assert _built(_THREE, steps=steps, lines=_BY_PLACE, derived=derived) == values
+        return
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_THREE, steps=steps, lines=_BY_PLACE, derived=derived)
+    assert refused.value.refusal.fix["amounts_of"] == ["Earth", "country/NGA"]
+
+
+def test_the_growth_taken_away_is_added_back():
+    rows = _in("2019", ("country/KEN", 2.0), ("Earth", 90.0)) + _in("2020", _KENYA, _WORLD)
+    grown = {"op": "growth", "operation": "difference", "period": {"from": 2019, "to": 2020}}
+    steps = [
+        _only("k", "country/KEN"),
+        {**grown, "as": "kg", "input": "k"},
+        _summed("ks", "kg"),
+        _only("w", "Earth"),
+        {**grown, "as": "wg", "input": "w"},
+        _summed("ws", "wg"),
+        _both("rest", "ws", "ks", "difference"),
+        _both("t", "rest", "ks"),
+    ]
+
+    assert _built(rows, steps=steps, lines=_BY_PLACE) == [10]
+
+
+def test_a_growth_taken_away_does_not_make_room_for_its_place():
+    """World less Kenya's growth still counts Kenya, so Kenya is not added back to it."""
+    spans = _in("2019/2020", ("country/KEN", 5.0), _WORLD)
+    years = _in("2019", ("country/KEN", 2.0)) + _in("2020", _KENYA)
+    steps = [
+        *_WORLD_SUM,
+        {
+            "as": "g",
+            "op": "growth",
+            "input": "b",
+            "operation": "difference",
+            "period": {"from": 2019, "to": 2020},
+        },
+        _summed("gs", "g"),
+        _both("less", "ws", "gs", "difference"),
+        *_KENYA_SUM,
+        _both("t", "less", "ks"),
+    ]
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(spans, years, steps=steps, lines=_BY_PLACE, variables=dict.fromkeys("ab", "dcid:SV"))
+
+    assert refused.value.refusal.fix["amounts_of"] == ["Earth", "country/KEN"]
+
+
+def test_two_differences_that_take_one_amount_away_twice_are_not_added():
+    steps = [
+        _both("x", "a", "b", "difference"),
+        {"as": "xw", "op": "filter", "input": "x", "where": {"column": "place", "in": ["Earth"]}},
+        _summed("w", "xw"),
+        {
+            "as": "xk",
+            "op": "filter",
+            "input": "x",
+            "where": {"column": "place", "in": ["country/KEN"]},
+        },
+        _summed("k", "xk"),
+        _both("t", "w", "k"),
+    ]
+    other = _in("2020", ("country/KEN", 1.0), ("Earth", 10.0))
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_THREE, other, steps=steps, lines=_BY_PLACE, variables={"b": "dcid:Other"})
+
+    assert refused.value.refusal.fix["amounts_of"] == ["Earth", "country/KEN"]
+
+
+@pytest.mark.parametrize(
+    ("steps", "name"),
+    [
+        (
+            [
+                _only("k", "country/KEN"),
+                _summed("one", "k"),
+                _summed("two", "a"),
+                _both("t", "one", "two"),
+            ],
+            "two",
+        ),
+        (
+            [
+                _summed("one", "a"),
+                _only("k", "country/KEN"),
+                _summed("two", "k"),
+                _both("t", "two", "one"),
+            ],
+            "one",
+        ),
+        ([*_KENYA_SUM, *_WORLD_SUM, _both("first", "ks", "ks"), _both("t", "ws", "first")], "t"),
+        (
+            [*_KENYA_SUM, *_WORLD_SUM, _both("first", "ks", "ws"), _both("t", "first", "ks")],
+            "first",
+        ),
+    ],
+    ids=["the-second-side", "a-side-stated-first", "the-last-of-two-sums", "a-sum-under-a-sum"],
+)
+def test_a_refusal_names_its_step_where_another_runs_the_same_verb(steps, name):
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_THREE, steps=steps, lines=_BY_PLACE)
+
+    detail = step_refusal_detail(refused.value, {"steps": steps}, lines={"a": _BY_PLACE})
+    assert detail.startswith(f"The step {name} would add up")
+
+
+def _amounts_of(place: str, side: int, reporter: str | None) -> dict[str, Any]:
+    return {
+        "amounts.cell": 0,
+        "amounts.side": side,
+        "stat_var": "dcid:SV",
+        "observationAbout": place,
+        "time_period": "2020",
+        "reporting_organisation": reporter,
+    }
+
+
+@pytest.mark.parametrize(
+    ("reporters", "refuses"),
+    [
+        ((None, "org/A"), True),
+        (("org/A", None), True),
+        (("org/A", "org/A"), True),
+        ((None, None), True),
+        (("org/A", "org/B"), False),
+    ],
+)
+def test_an_amount_that_names_no_reporter_may_be_any_reporters(reporters, refuses):
+    held = _Places(
+        store=cast(Any, None), reads={}, enrichment=_enrichment(), held={}, groupby_index=None
+    )
+    cells = pa.Table.from_pylist(
+        [
+            _amounts_of("country/KEN", 0, reporters[0]),
+            _amounts_of("Earth", 1, reporters[1]),
+        ]
+    )
+
+    if not refuses:
+        refuse_shared(cells, memberships=held.memberships)
+        return
+    with pytest.raises(AnalysisRefused) as refused:
+        refuse_shared(cells, memberships=held.memberships)
+    assert refused.value.refusal.fix["amounts_of"] == ["Earth", "country/KEN"]
 
 
 def test_a_stored_result_beside_the_dataset_it_was_made_from_counts_an_amount_once():

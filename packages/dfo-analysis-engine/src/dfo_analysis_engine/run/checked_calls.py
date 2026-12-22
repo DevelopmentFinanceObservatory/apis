@@ -332,7 +332,7 @@ def _amounts(outcome: Outcome, inputs: Sequence[Input], *, most: int | None) -> 
     own = outcome.names_rows and names_its_amounts(
         frame, [(read.frame, read.amounts) for read in inputs]
     )
-    if own and all(read.amounts is None for read in inputs):
+    if own and not outcome.changes_values and all(read.amounts is None for read in inputs):
         return None
     return replace(fed(frame.table, outcome.feeds, most=most), own=own)
 
@@ -885,7 +885,14 @@ def _aggregate(
     collapses = result.period_label is not None and len(result.collapsed_periods) > 1
     return Outcome(
         result=result,
-        feeds=(_feed(frame, call.checked.table, on=call.group_by),),
+        feeds=(
+            _feed(
+                frame,
+                call.checked.table,
+                on=call.group_by,
+                in_part=op_spec.aggregation != "sum",
+            ),
+        ),
         names_rows=True,
         input_content_versions=[frame.content_version],
         marker=merged_marker([frame.marker]),
@@ -906,13 +913,25 @@ def _aggregate(
 _ADDING = frozenset({"sum", "mean"})
 
 
-def _feed(frame: Input, rows: pa.Table, *, on: Collection[str] | Mapping[str, str]) -> Feed:
-    """The `rows` of `frame` a call reads, by the columns its result has of them."""
+def _feed(
+    frame: Input,
+    rows: pa.Table,
+    *,
+    on: Collection[str] | Mapping[str, str],
+    taken: bool = False,
+    in_part: bool = False,
+    change: bool = False,
+) -> Feed:
+    """The `rows` of `frame` a call reads, by the columns its result has of them, and how its
+    values count them (`Feed`)."""
     return Feed(
         frame=frame.frame,
         amounts=frame.amounts,
         rows=rows,
         on=dict(on) if isinstance(on, Mapping) else {column: column for column in on},
+        taken=taken,
+        in_part=in_part,
+        change=change,
     )
 
 
@@ -944,9 +963,12 @@ def growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) 
                 frame,
                 frame.frame.table.filter(pc.is_in(periods, value_set=ends)),
                 on=entity_by,
+                in_part=op_spec.change == "relative",
+                change=op_spec.change != "relative",
             ),
         ),
         names_rows=True,
+        changes_values=True,
         input_content_versions=[frame.content_version],
         marker=merged_marker(
             [frame.marker], dimensionless=op_spec.change == "relative", inherited_stat_var=True
@@ -991,6 +1013,7 @@ def _rank(
                 frame,
                 call.window.table,
                 on=(*by, TIME_PERIOD_COLUMN) if result.per_period else by,
+                in_part=op_spec.aggregation not in (None, "sum"),
             ),
         ),
         names_rows=True,
@@ -1071,18 +1094,22 @@ def _slice_pair(
         )
         dropped = (0, 0)
     feeds: tuple[Feed, ...] = ()
-    if memberships is not None and not compare:
+    if memberships is not None:
         on = binding(op_spec.on)
-        feeds = (
-            _feed(left, left.frame.table, on={**{key: key for key in on}, **_PERIOD}),
-            _feed(right, right.frame.table, on={**on, **_PERIOD}),
+        # `compare` gives the right side less the left.
+        first = _feed(
+            left, left.frame.table, on={**{key: key for key in on}, **_PERIOD}, taken=compare
         )
-        refuse_sum_of(
-            result.frame.table,
-            *feeds,
-            one_frame=left.content_version == right.content_version,
-            memberships=memberships,
-        )
+        second = _feed(right, right.frame.table, on={**on, **_PERIOD})
+        feeds = (first, second)
+        if not compare:
+            refuse_sum_of(
+                result.frame.table,
+                first,
+                second,
+                one_frame=left.content_version == right.content_version,
+                memberships=memberships,
+            )
     return Outcome(
         result=result,
         feeds=feeds,
@@ -1147,7 +1174,9 @@ class _SummedSides:
         )
         if side == "numerator":
             kept = [name for name in rows.column_names if name not in (VALUE_COLUMN, UNIT_COLUMN)]
-            self.feed = _feed(read, rows.select(kept), on=(*self.by, TIME_PERIOD_COLUMN))
+            self.feed = _feed(
+                read, rows.select(kept), on=(*self.by, TIME_PERIOD_COLUMN), in_part=True
+            )
 
     @property
     def feeds(self) -> tuple[Feed, ...]:
@@ -1291,11 +1320,17 @@ def _join(op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int) -> O
     return Outcome(
         result=result,
         feeds=(
-            _feed(left, left.frame.table, on={**{key: key for key in result.join_keys}, **both}),
+            _feed(
+                left,
+                left.frame.table,
+                on={**{key: key for key in result.join_keys}, **both},
+                in_part=True,
+            ),
             _feed(
                 right,
                 right.frame.table,
                 on={**dict(zip(result.join_keys, result.right_key_columns, strict=True)), **both},
+                in_part=True,
             ),
         ),
         names_rows=True,

@@ -647,7 +647,9 @@ def _evaluated_tree(
         )
         if (named := _with_summed_read(refused.refusal, reads)) is None:
             raise
-        raise AnalysisRefused(named, roots=refused.roots, verb=refused.verb) from refused
+        raise AnalysisRefused(
+            named, roots=refused.roots, verb=refused.verb, path=refused.path
+        ) from refused
     rows = evaluation.frame.num_rows
     if rows > PUBLISH_MAX_ROWS:
         raise AnalysisTooLarge(

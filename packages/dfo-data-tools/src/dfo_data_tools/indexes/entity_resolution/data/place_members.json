@@ -30,9 +30,29 @@
       "url": "https://ghoapi.azureedge.net/api/DIMENSION/COUNTRY/DimensionValues",
       "read": "2026-12-22"
     },
+    "wikipedia_asean": {
+      "name": "ASEAN, its members, none of which has left, as Wikipedia lists them (a secondary source)",
+      "url": "https://en.wikipedia.org/wiki/ASEAN",
+      "read": "2026-12-22"
+    },
+    "wikipedia_eurozone": {
+      "name": "Eurozone, its members, none of which has left, as Wikipedia lists them (a secondary source)",
+      "url": "https://en.wikipedia.org/wiki/Eurozone",
+      "read": "2026-12-22"
+    },
     "wikipedia_ldc": {
       "name": "Least developed countries, the countries that have graduated, as Wikipedia lists them (a secondary source)",
       "url": "https://en.wikipedia.org/wiki/Least_developed_countries",
+      "read": "2026-12-22"
+    },
+    "wikipedia_mercosur": {
+      "name": "Mercosur, its members and the one suspended, as Wikipedia lists them (a secondary source)",
+      "url": "https://en.wikipedia.org/wiki/Mercosur",
+      "read": "2026-12-22"
+    },
+    "wikipedia_oecd": {
+      "name": "OECD, its members with the date each joined, as Wikipedia lists them (a secondary source)",
+      "url": "https://en.wikipedia.org/wiki/OECD",
       "read": "2026-12-22"
     },
     "wikipedia_opec": {
@@ -711,6 +731,11 @@
       "sources": ["world_bank_history"],
       "members": ["country/BGR", "country/CYP", "country/CZE", "country/EST", "country/GIB", "country/GRC", "country/HRV", "country/HUN", "country/IMN", "country/LTU", "country/LVA", "country/POL", "country/PRT", "country/ROU", "country/RUS", "country/SVK", "country/SVN"]
     },
+    "EuropeanUnion": {
+      "name": "European Union",
+      "sources": ["resolvekit"],
+      "members": ["country/GBR"]
+    },
     "LatinAmericaAndCaribbeanExcludingHighIncome": {
       "name": "Latin America And Caribbean Excluding High Income",
       "sources": ["world_bank_history"],
@@ -786,6 +811,61 @@
       "sources": ["world_bank_history"],
       "members": ["country/ABW", "country/AGO", "country/ANT", "country/ASM", "country/ATG", "country/BGR", "country/BHR", "country/BRB", "country/CHL", "country/CRI", "country/CSK", "country/CYP", "country/CZE", "country/EST", "country/GIB", "country/GRC", "country/GUM", "country/GUY", "country/HRV", "country/HUN", "country/IMN", "country/KNA", "country/KOR", "country/LBN", "country/LTU", "country/LVA", "country/MAC", "country/MLT", "country/MNP", "country/MYT", "country/NAM", "country/NCL", "country/NRU", "country/OMN", "country/PAN", "country/PLW", "country/POL", "country/PRI", "country/PRT", "country/PSE", "country/ROU", "country/RUS", "country/SAU", "country/SUN", "country/SVK", "country/SVN", "country/SYC", "country/TTO", "country/TUN", "country/URY", "country/VEN", "country/YUG"]
     },
+    "groups/ASEAN": {
+      "name": "ASEAN",
+      "sources": ["wikipedia_asean"],
+      "members": []
+    },
+    "groups/BRIC": {
+      "name": "Brazil, Russia, India and China",
+      "sources": ["own_name"],
+      "members": []
+    },
+    "groups/EEA": {
+      "name": "European Economic Area",
+      "sources": ["resolvekit"],
+      "members": ["country/GBR"]
+    },
+    "groups/EU12": {
+      "name": "European Union of 12",
+      "sources": ["own_name"],
+      "members": []
+    },
+    "groups/EU15": {
+      "name": "European Union of 15",
+      "sources": ["own_name"],
+      "members": []
+    },
+    "groups/EU25": {
+      "name": "European Union of 25",
+      "sources": ["own_name"],
+      "members": []
+    },
+    "groups/EU27_2007": {
+      "name": "European Union of 27 in 2007",
+      "sources": ["own_name"],
+      "members": []
+    },
+    "groups/EU27_2020": {
+      "name": "European Union of 27 in 2020",
+      "sources": ["own_name"],
+      "members": []
+    },
+    "groups/EU28": {
+      "name": "European Union of 28",
+      "sources": ["own_name"],
+      "members": []
+    },
+    "groups/Eurozone": {
+      "name": "Euro area",
+      "sources": ["wikipedia_eurozone"],
+      "members": []
+    },
+    "groups/MERCOSUR": {
+      "name": "MERCOSUR",
+      "sources": ["wikipedia_mercosur"],
+      "members": ["country/VEN"]
+    },
     "groups/OPEC": {
       "name": "OPEC",
       "sources": ["wikipedia_opec"],
@@ -795,6 +875,30 @@
       "name": "Least developed countries",
       "sources": ["wikipedia_ldc"],
       "members": ["country/BTN", "country/BWA", "country/CPV", "country/GNQ", "country/MDV", "country/STP", "country/VUT", "country/WSM"]
+    },
+    "groups/WB.IncomeGroup.High": {
+      "name": "high income (World Bank)",
+      "sources": ["world_bank_history"],
+      "income_levels": ["high"],
+      "members": ["country/ANT", "country/ARG", "country/GNQ", "country/MUS", "country/MYT", "country/VEN"]
+    },
+    "groups/WB.IncomeGroup.Low": {
+      "name": "low income (World Bank)",
+      "sources": ["world_bank_history"],
+      "income_levels": ["low"],
+      "members": ["country/AGO", "country/ALB", "country/ARM", "country/AZE", "country/BEN", "country/BGD", "country/BIH", "country/BTN", "country/CHN", "country/CIV", "country/CMR", "country/COG", "country/COM", "country/EGY", "country/GEO", "country/GHA", "country/GIN", "country/GNQ", "country/GUY", "country/HND", "country/HTI", "country/IDN", "country/IND", "country/KEN", "country/KGZ", "country/KHM", "country/LAO", "country/LKA", "country/LSO", "country/MDA", "country/MDV", "country/MMR", "country/MNG", "country/MRT", "country/NGA", "country/NIC", "country/NPL", "country/PAK", "country/PNG", "country/SEN", "country/SLB", "country/STP", "country/TGO", "country/TJK", "country/TKM", "country/TLS", "country/TZA", "country/UKR", "country/UZB", "country/VNM", "country/ZMB", "country/ZWE"]
+    },
+    "groups/WB.IncomeGroup.LowerMiddle": {
+      "name": "lower middle income (World Bank)",
+      "sources": ["world_bank_history"],
+      "income_levels": ["lower_middle"],
+      "members": ["country/ALB", "country/ARG", "country/ARM", "country/AZE", "country/BGR", "country/BIH", "country/BLR", "country/BLZ", "country/BRA", "country/BWA", "country/CHL", "country/CHN", "country/COL", "country/CPV", "country/CRI", "country/CUB", "country/CZE", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EST", "country/FJI", "country/FSM", "country/GEO", "country/GNQ", "country/GRD", "country/GTM", "country/GUY", "country/HRV", "country/IDN", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/LCA", "country/LKA", "country/LTU", "country/LVA", "country/MDA", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MNG", "country/MNP", "country/MUS", "country/MYS", "country/PAN", "country/PER", "country/PHL", "country/POL", "country/PRK", "country/PRY", "country/ROU", "country/RUS", "country/SCG", "country/SDN", "country/SLV", "country/SSD", "country/SUR", "country/SVK", "country/SYR", "country/THA", "country/TKM", "country/TON", "country/TUR", "country/TUV", "country/UKR", "country/VCT", "country/VNM", "country/WSM", "country/XKS", "country/YEM", "country/ZAF"]
+    },
+    "groups/WB.IncomeGroup.UpperMiddle": {
+      "name": "upper middle income (World Bank)",
+      "sources": ["world_bank_history"],
+      "income_levels": ["upper_middle"],
+      "members": ["country/ABW", "country/AGO", "country/ANT", "country/ASM", "country/ATG", "country/BGR", "country/BHR", "country/BRB", "country/CHL", "country/CRI", "country/CSK", "country/CYP", "country/CZE", "country/EST", "country/GIB", "country/GRC", "country/GUM", "country/GUY", "country/HRV", "country/HUN", "country/IMN", "country/KNA", "country/KOR", "country/LBN", "country/LTU", "country/LVA", "country/MAC", "country/MLT", "country/MNP", "country/MYT", "country/NAM", "country/NCL", "country/NRU", "country/OMN", "country/PAN", "country/PLW", "country/POL", "country/PRI", "country/PRT", "country/PSE", "country/ROU", "country/RUS", "country/SAU", "country/SUN", "country/SVK", "country/SVN", "country/SYC", "country/TTO", "country/TUN", "country/URY", "country/VEN", "country/YUG"]
     },
     "undata-geo/G00100100": {
       "name": "World: High income",
@@ -861,19 +965,271 @@
       "sources": ["wikipedia_ldc"],
       "members": ["country/BTN", "country/MDV"]
     },
+    "undata-geo/G00406000": {
+      "name": "Organisation for Economic Co-operation and Development (OECD)",
+      "sources": ["wikipedia_oecd"],
+      "members": []
+    },
+    "undata-geo/G00407200": {
+      "name": "Non-OECD: Americas",
+      "sources": ["wikipedia_oecd"],
+      "members": ["country/CHL", "country/COL", "country/CRI", "country/MEX"]
+    },
+    "undata-geo/G00407500": {
+      "name": "Non-OECD: Europe",
+      "sources": ["wikipedia_oecd"],
+      "members": ["country/CZE", "country/EST", "country/FIN", "country/HUN", "country/ISR", "country/LTU", "country/LVA", "country/POL", "country/SVK", "country/SVN"]
+    },
+    "undata-geo/G00407800": {
+      "name": "Non-OECD: Western Pacific",
+      "sources": ["wikipedia_oecd"],
+      "members": ["country/AUS", "country/JPN", "country/KOR", "country/NZL"]
+    },
+    "undata-geo/G00500090": {
+      "name": "Association of Southeast Asian Nations (ASEAN)",
+      "sources": ["wikipedia_asean"],
+      "members": []
+    },
+    "undata-geo/G00500120": {
+      "name": "Brazil, Russian Federation, India, China and South Africa (BRICS)",
+      "sources": ["own_name"],
+      "members": []
+    },
+    "undata-geo/G00500270": {
+      "name": "Euro Area",
+      "sources": ["wikipedia_eurozone"],
+      "members": []
+    },
     "undata-geo/G00500470": {
       "name": "Organization of the Petroleum Exporting Countries (OPEC)",
       "sources": ["wikipedia_opec"],
       "members": ["country/AGO", "country/ARE", "country/ECU", "country/IDN", "country/QAT"]
+    },
+    "undata-geo/G00500540": {
+      "name": "Southern Common Market (MERCOSUR)",
+      "sources": ["wikipedia_mercosur"],
+      "members": ["country/VEN"]
     }
   },
   "past_members_not_known": {
+    "EastAsiaAndPacificExcludingHighIncome": {
+      "name": "East Asia And Pacific Excluding High Income"
+    },
+    "EuropeAndCentralAsiaExcludingHighIncome": {
+      "name": "Europe And Central Asia Excluding High Income"
+    },
+    "GroupOfSeven": {
+      "name": "Group of Seven"
+    },
+    "LatinAmericaAndCaribbeanExcludingHighIncome": {
+      "name": "Latin America And Caribbean Excluding High Income"
+    },
+    "MiddleEastNorthAfricaAfghanistanAndPakistanExcludingHighIncome": {
+      "name": "Middle East, North Africa, Afghanistan & Pakistan (excluding high income)"
+    },
+    "SubSaharanAfricaExcludingHighIncome": {
+      "name": "Sub Saharan Africa Excluding High Income"
+    },
+    "WorldBankEastAsiaAndPacificExcludingHighIncome": {
+      "name": "East Asia and Pacific, excluding high income (World Bank)"
+    },
+    "WorldBankEuropeAndCentralAsiaExcludingHighIncome": {
+      "name": "Europe and Central Asia, excluding high income (World Bank)"
+    },
     "WorldBankIDAOnly": {
       "name": "IDA only (World Bank)"
     },
     "WorldBankIDATotal": {
       "name": "IDA total (World Bank)"
+    },
+    "WorldBankLatinAmericaAndCaribbeanExcludingHighIncome": {
+      "name": "Latin America and Caribbean, excluding high income (World Bank)"
+    },
+    "WorldBankMiddleEastNorthAfricaAfghanistanAndPakistanExcludingHighIncome": {
+      "name": "Middle East, North Africa, Afghanistan and Pakistan, excluding high income (World Bank)"
+    },
+    "WorldBankSouthAsia": {
+      "name": "South Asia (World Bank)"
+    },
+    "WorldBankSubSaharanAfricaExcludingHighIncome": {
+      "name": "Sub-Saharan Africa, excluding high income (World Bank)"
+    },
+    "groups/AU": {
+      "name": "African Union"
+    },
+    "groups/BRICS": {
+      "name": "BRICS"
+    },
+    "groups/Commonwealth": {
+      "name": "Commonwealth of Nations"
+    },
+    "groups/G20": {
+      "name": "Group of 20"
+    },
+    "groups/G77": {
+      "name": "Group of 77"
+    },
+    "groups/G8": {
+      "name": "Group of Eight"
+    },
+    "groups/NATO": {
+      "name": "NATO"
+    },
+    "groups/OECD.DAC": {
+      "name": "Development Assistance Committee"
+    },
+    "groups/OECD.DAC.Region.America": {
+      "name": "DAC region America"
+    },
+    "groups/OECD.DAC.Region.Asia": {
+      "name": "DAC region Asia"
+    },
+    "groups/OECD.DAC.Region.CaribbeanAndCentralAmerica": {
+      "name": "DAC region Caribbean And Central America"
+    },
+    "groups/OECD.DAC.Region.EasternAfrica": {
+      "name": "DAC region Eastern Africa"
+    },
+    "groups/OECD.DAC.Region.Europe": {
+      "name": "DAC region Europe"
+    },
+    "groups/OECD.DAC.Region.FarEastAsia": {
+      "name": "DAC region Far East Asia"
+    },
+    "groups/OECD.DAC.Region.MiddleAfrica": {
+      "name": "DAC region Middle Africa"
+    },
+    "groups/OECD.DAC.Region.MiddleEast": {
+      "name": "DAC region Middle East"
+    },
+    "groups/OECD.DAC.Region.NorthOfSahara": {
+      "name": "DAC region North Of Sahara"
+    },
+    "groups/OECD.DAC.Region.NorthernAmerica": {
+      "name": "DAC region Northern America"
+    },
+    "groups/OECD.DAC.Region.Oceania": {
+      "name": "DAC region Oceania"
+    },
+    "groups/OECD.DAC.Region.SouthAmerica": {
+      "name": "DAC region South America"
+    },
+    "groups/OECD.DAC.Region.SouthAndCentralAsia": {
+      "name": "DAC region South And Central Asia"
+    },
+    "groups/OECD.DAC.Region.SouthOfSahara": {
+      "name": "DAC region South Of Sahara"
+    },
+    "groups/OECD.DAC.Region.WesternAfrica": {
+      "name": "DAC region Western Africa"
+    },
+    "groups/OECD.NonDAC": {
+      "name": "Donors outside the Development Assistance Committee"
+    },
+    "groups/Schengen": {
+      "name": "Schengen Area"
+    },
+    "groups/UN": {
+      "name": "United Nations"
+    },
+    "groups/UN.LLDC": {
+      "name": "Landlocked developing countries"
+    },
+    "groups/UN.SIDS": {
+      "name": "Small island developing States"
+    },
+    "undata-geo/G00101200": {
+      "name": "Africa: Low and middle income"
+    },
+    "undata-geo/G00121000": {
+      "name": "Eastern Mediterranean"
+    },
+    "undata-geo/G00121200": {
+      "name": "Eastern Mediterranean: Low and middle income countries"
+    },
+    "undata-geo/G00124200": {
+      "name": "South-eastern Asia: Low and middle income"
+    },
+    "undata-geo/G00134200": {
+      "name": "Americas: Low and middle income"
+    },
+    "undata-geo/G00160000": {
+      "name": "Western Pacific"
+    },
+    "undata-geo/G00160200": {
+      "name": "Western Pacific: Low and middle income"
+    },
+    "undata-geo/G00401000": {
+      "name": "Developed economies"
+    },
+    "undata-geo/G00402000": {
+      "name": "Developing economies"
+    },
+    "undata-geo/G00403000": {
+      "name": "Landlocked developing countries (LLDCs)"
+    },
+    "undata-geo/G00405000": {
+      "name": "Small Island Developing States (SIDS)"
+    },
+    "undata-geo/G00406200": {
+      "name": "OECD: Europe"
+    },
+    "undata-geo/G00406300": {
+      "name": "OECD: Americas"
+    },
+    "undata-geo/G00406500": {
+      "name": "OECD: Western Pacific"
+    },
+    "undata-geo/G00407100": {
+      "name": "Non-OECD: Africa"
+    },
+    "undata-geo/G00407200": {
+      "name": "Non-OECD: Americas"
+    },
+    "undata-geo/G00407300": {
+      "name": "Non-OECD: Asia"
+    },
+    "undata-geo/G00407400": {
+      "name": "Non-OECD: Eastern Mediterranean"
+    },
+    "undata-geo/G00407500": {
+      "name": "Non-OECD: Europe"
+    },
+    "undata-geo/G00407700": {
+      "name": "Non-OECD: South-East Asia"
+    },
+    "undata-geo/G00407800": {
+      "name": "Non-OECD: Western Pacific"
+    },
+    "undata-geo/G00500390": {
+      "name": "Group of 20 (G20)"
     }
+  },
+  "partitions": {
+    "world_bank_region": [
+      ["EastAsiaAndPacificExcludingHighIncome", "WorldBankEastAsiaAndPacificExcludingHighIncome"],
+      ["EuropeAndCentralAsiaExcludingHighIncome", "WorldBankEuropeAndCentralAsiaExcludingHighIncome"],
+      ["LatinAmericaAndCaribbeanExcludingHighIncome", "WorldBankLatinAmericaAndCaribbeanExcludingHighIncome"],
+      ["MiddleEastNorthAfricaAfghanistanAndPakistanExcludingHighIncome", "WorldBankMiddleEastNorthAfricaAfghanistanAndPakistanExcludingHighIncome"],
+      ["SubSaharanAfricaExcludingHighIncome", "WorldBankSubSaharanAfricaExcludingHighIncome"],
+      ["WorldBankSouthAsia"]
+    ],
+    "who_region": [
+      ["undata-geo/G00101200", "undata-geo/G00407100"],
+      ["undata-geo/G00121000", "undata-geo/G00121200", "undata-geo/G00407400"],
+      ["undata-geo/G00124200", "undata-geo/G00407300", "undata-geo/G00407700"],
+      ["undata-geo/G00134200", "undata-geo/G00406300", "undata-geo/G00407200"],
+      ["undata-geo/G00160000", "undata-geo/G00160200", "undata-geo/G00406500", "undata-geo/G00407800"],
+      ["undata-geo/G00406200", "undata-geo/G00407500"]
+    ],
+    "oecd_membership": [
+      ["undata-geo/G00406000", "undata-geo/G00406200", "undata-geo/G00406300", "undata-geo/G00406500"],
+      ["undata-geo/G00407100", "undata-geo/G00407200", "undata-geo/G00407300", "undata-geo/G00407400", "undata-geo/G00407500", "undata-geo/G00407700", "undata-geo/G00407800"]
+    ],
+    "development_status": [
+      ["undata-geo/G00401000"],
+      ["undata-geo/G00402000"]
+    ]
   },
   "parts": {
     "country/ATN": {

@@ -13,22 +13,29 @@ from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
 )
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
+_FILE = (
+    importlib.resources.files("dfo_data_tools.indexes.entity_resolution")
+    / "data"
+    / "place_members.json"
+)
+
 
 def test_each_list_has_countries_and_a_dated_source():
-    raw = json.loads(
-        (
-            importlib.resources.files("dfo_data_tools.indexes.entity_resolution")
-            / "data"
-            / "place_members.json"
-        ).read_text(encoding="utf-8")
-    )
+    raw = json.loads(_FILE.read_text(encoding="utf-8"))
     for ref, row in (*raw["regions"].items(), *raw["past_members"].items()):
-        assert row["members"] and all(m.startswith("country/") for m in row["members"]), ref
+        assert row["members"] or ref in raw["past_members"], ref
+        assert all(member.startswith("country/") for member in row["members"]), ref
         assert row["sources"] and set(row["sources"]) <= set(raw["sources"]), ref
     for ref, row in raw["past_members"].items():
         present = raw["regions"].get(ref, {}).get("members", ())
         assert not set(row["members"]) & set(present), ref
-    assert set(raw["past_members_not_known"]) <= set(raw["regions"])
+    grouped = {ref for cells in raw["partitions"].values() for cell in cells for ref in cell}
+    assert grouped <= set(raw["regions"])
+    for cells in raw["partitions"].values():
+        for one, other in combinations(
+            [{m for ref in cell for m in raw["regions"][ref]["members"]} for cell in cells], 2
+        ):
+            assert not one & other
     assert all(source["read"] for source in raw["sources"].values())
 
 
@@ -62,6 +69,22 @@ def test_a_group_with_no_list_takes_the_policys_members():
         declared_countries(shared_membership_policy(), "groups/NATO") or frozenset()
     )
     assert declared_countries(shared_membership_policy(), "undata-geo/G00152000") is None
+
+
+def test_every_group_that_changes_says_whether_its_past_members_are_known():
+    """A group no row describes would add up beside a country that has left it."""
+    raw = json.loads(_FILE.read_text(encoding="utf-8"))
+    policy = shared_membership_policy()
+    kinds = {membership.ref: policy.kind_of(membership.ref) for membership in policy}
+    # The lists UN M49, the graph or a place's own name gives do not change, and nor do the
+    # policy's regions and continents.
+    fixed = {"m49", "graph", "own_name"}
+    changing = {ref for ref, kind in kinds.items() if kind == "group"} | {
+        ref
+        for ref, row in raw["regions"].items()
+        if not set(row["sources"]) <= fixed | {"iso_3166_3"} and kinds.get(ref, "group") == "group"
+    }
+    assert changing <= set(raw["past_members"]) | set(raw["past_members_not_known"])
 
 
 def test_a_member_that_left_is_apart_from_those_a_group_has():

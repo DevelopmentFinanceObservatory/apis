@@ -15,7 +15,7 @@ from typing import Any
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
 from dfo_apis.datasets.analysis.builds.lines import Lines
-from dfo_apis.datasets.analysis.builds.tree import steps_running
+from dfo_apis.datasets.analysis.builds.tree import step_at, steps_running
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 _AXIS_WORDS = {"origin": "provider", "destination": "recipient"}
@@ -180,7 +180,9 @@ def step_refusal_detail(
     columns a step can filter on. A place or party has its name from `labels` with its id after
     it, since a filter step reads the id, and its name alone from then on."""
     refusal = _marked(refused.refusal)
-    return _named(_step_detail(refusal, refused.verb, definition, lines=lines), labels)
+    step = None if refused.path is None else step_at(definition, refused.path)
+    name = None if step is None else str(step["as"])
+    return _named(_step_detail(refusal, refused.verb, name, definition, lines=lines), labels)
 
 
 def levels_mixed_detail(
@@ -223,9 +225,14 @@ def _named(detail: str, labels: Labels) -> str:
 
 
 def _step_detail(
-    refusal: Refusal, verb: str | None, definition: Mapping[str, Any], *, lines: Mapping[str, Lines]
+    refusal: Refusal,
+    verb: str | None,
+    name: str | None,
+    definition: Mapping[str, Any],
+    *,
+    lines: Mapping[str, Lines],
 ) -> str:
-    step = _step_words(verb, definition)
+    step = _step_words(verb, definition) if name is None else f"the step {name}"
     if "places" in refusal.fix:
         return _sentence(_overlapping_places(refusal.fix, step=step, verb=verb))
     if "amounts_of" in refusal.fix:

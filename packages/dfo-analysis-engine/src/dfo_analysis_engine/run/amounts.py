@@ -11,17 +11,24 @@ roles and other dimensions (`amount_columns`).
 - An `aggregate`, a `share_of` and a `quotient_of` give a value the amounts of the rows summed
   into it, a share those of its numerator.
 - A `sum_of` gives a value the amounts of both sides.
-- A `compare` gives a difference, which counts no amount: World less Kenya, plus Kenya, is World.
+- A `compare` gives a difference the amounts of both sides, those of the side it subtracts as
+  taken away.
+
+An amount is counted in full, by its change, as a growth's difference counts it, or in part, as a
+mean or a share does, and any of these may be taken away. An amount taken away and the same amount
+counted the same way, in full or by its change, leave nothing, so World less Kenya, plus Kenya, is
+World. World less Kenya, plus Nigeria, still counts Nigeria twice.
 
 A frame whose rows still name their own cells states none, since each row is one amount. A root
 whose rows are sums of its own, under a variable no other root has, states the rows they were
 summed from (`Amounts.own`).
 
-Two values share an amount when some amount of the one and some amount of the other have one
-variable, periods that meet, roles whose places or parties overlap (`Memberships`), and equal
-cells on every other dimension. `refuse_shared` refuses to add them, except a `sum_of` of one
-frame and itself (`Input.content_version`): a definition that adds a figure to itself asks for
-twice the figure, and one that adds two inputs with the same amounts does not.
+Two values share an amount when some amount of the one and some amount of the other, both counted
+or both taken away, have one variable, periods that meet, roles whose places or parties overlap
+(`Memberships`), and equal cells on every other dimension, where a reporter one of them does not
+name may be the other's. `refuse_shared` refuses to add them, except a `sum_of` of one frame and
+itself (`Input.content_version`): a definition that adds a figure to itself asks for twice the
+figure, and one that adds two inputs with the same amounts does not.
 """
 
 from __future__ import annotations
@@ -55,6 +62,10 @@ _ROW = "amounts.row"
 _CELL = "amounts.cell"
 _SIDE = "amounts.side"
 _CODE = "amounts.code"
+# How a value counts an amount: in full, in part (`_PART`) or by its change (`_CHANGE`), and
+# whether it is taken away (`_TAKEN`). An absent column or cell is an amount counted in full.
+_COUNTED = "amounts.counted"
+_FULL, _PART, _TAKEN, _CHANGE = 0, 1, 2, 4
 
 NOT_KNOWN = Amounts(cells=None)
 
@@ -62,12 +73,17 @@ NOT_KNOWN = Amounts(cells=None)
 @dataclass(frozen=True, kw_only=True)
 class Feed:
     """Rows a step reads: the `rows` it uses of `frame`, whose values add up `amounts`, and the
-    column of `rows` that each column of the result in `on` was read from."""
+    column of `rows` that each column of the result in `on` was read from. `taken` says that the
+    step subtracts them, `in_part` that a value is no plain sum of them, and `change` that it is
+    the difference between two periods of them."""
 
     frame: Frame
     amounts: Amounts | None
     rows: pa.Table
     on: Mapping[str, str]
+    taken: bool = False
+    in_part: bool = False
+    change: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -79,8 +95,9 @@ class _Member:
     in_some_years: str | None = None
 
 
-type _Partners = Mapping[str, Mapping[str, _Member]]
-"""The values that overlap each value of a column, each with a member of both."""
+type _Partners = Mapping[str | None, Mapping[str | None, _Member]]
+"""The values that overlap each value of a column, each with a member of both. `None` is a cell with
+no value, which only a reporter's can overlap another."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -126,23 +143,60 @@ def fed(result: pa.Table, feeds: Sequence[Feed], *, most: int | None = None) -> 
         left = None if most is None else most - sum(part.num_rows for part in parts)
         matched = _matches(result, feed.rows, feed.on, most=left)
         if feed.amounts is None:
-            parts.append(
-                feed.rows.select(amount_columns(feed.frame))
-                .take(matched.column(_SIDE))
-                .append_column(_ROW, matched.column(_ROW))
-            )
+            rows = feed.rows.select(amount_columns(feed.frame)).take(matched.column(_SIDE))
+            parts.append(_counted(rows.append_column(_ROW, matched.column(_ROW)), feed))
             continue
         if feed.amounts.cells is None:
             return NOT_KNOWN
         sources = _source_rows(feed.rows, feed.frame)
         read = pa.table({_ROW: matched.column(_ROW), _CODE: sources.take(matched.column(_SIDE))})
         _refuse_past(left, read, _CODE, feed.amounts.cells, _ROW)
-        parts.append(
-            read.join(feed.amounts.cells, keys=_CODE, right_keys=_ROW, join_type="inner").drop(
-                [_CODE]
-            )
-        )
-    return Amounts(cells=_distinct_rows(parts))
+        joined = read.join(feed.amounts.cells, keys=_CODE, right_keys=_ROW, join_type="inner")
+        parts.append(_counted(joined.drop([_CODE]), feed))
+    return Amounts(cells=_settled(_distinct_rows(parts)))
+
+
+def _counted(cells: pa.Table, feed: Feed) -> pa.Table:
+    """`cells`, amounts of the rows of `feed`, as the step's result counts them."""
+    if not (feed.taken or feed.in_part or feed.change):
+        return cells
+    counted = _how_counted(cells)
+    if marks := _PART * feed.in_part | _CHANGE * feed.change:
+        counted = array_kernel("bit_wise_or", counted, pa.scalar(marks, pa.int8()))
+    if feed.taken:
+        counted = array_kernel("bit_wise_xor", counted, pa.scalar(_TAKEN, pa.int8()))
+    if _COUNTED in cells.column_names:
+        cells = cells.drop([_COUNTED])
+    return cells.append_column(_COUNTED, counted)
+
+
+def _how_counted(cells: pa.Table) -> pa.Array:
+    if _COUNTED not in cells.column_names:
+        return pa.repeat(pa.scalar(_FULL, pa.int8()), cells.num_rows)
+    return array_kernel("fill_null", cells.column(_COUNTED).combine_chunks(), _FULL)
+
+
+def _settled(cells: pa.Table) -> pa.Table:
+    """`cells` without each amount that is taken away and counted the same way, in full or by its
+    change, once for each time it is taken away."""
+    if _COUNTED not in cells.column_names:
+        return cells
+    counted = cast("list[int]", _how_counted(cells).to_pylist())
+    if not any(how & _TAKEN for how in counted) or all(how & _TAKEN for how in counted):
+        return cells
+    keys = [
+        name for name in cells.column_names if name not in (_COUNTED, _PROVENANCE, _SIDE, _CODE)
+    ]
+    codes = cast("list[int]", group_codes(cells, keys).codes.to_pylist())
+    added: dict[tuple[int, int], list[int]] = {}
+    for row, (code, how) in enumerate(zip(codes, counted, strict=True)):
+        if not how & (_TAKEN | _PART):
+            added.setdefault((code, how), []).append(row)
+    gone: set[int] = set()
+    for row, (code, how) in enumerate(zip(codes, counted, strict=True)):
+        if how & _TAKEN and (same := added.get((code, how & ~_TAKEN))):
+            gone.update((row, same.pop()))
+    return cells.filter(pa.array([row not in gone for row in range(cells.num_rows)]))
 
 
 def onto(
@@ -243,12 +297,27 @@ def refuse_shared(cells: pa.Table, *, memberships: Memberships, may_repeat: bool
         return
     # Most sums add values of different variables, or one value a cell, and end here.
     cells = cells.append_column(_CODE, groups.codes).filter(_on_several(groups.codes, cells))
+    cells = _settled(cells)
+    if not cells.num_rows:
+        return
+    bits = array_kernel("bit_wise_and", _how_counted(cells), pa.scalar(_TAKEN, pa.int8()))
+    taken = array_kernel("equal", bits, pa.scalar(_TAKEN, pa.int8()))
+    for alike in (array_kernel("invert", taken), taken):
+        _refuse_overlaps(cells.filter(alike), memberships=memberships, may_repeat=may_repeat)
+
+
+def _refuse_overlaps(cells: pa.Table, *, memberships: Memberships, may_repeat: bool) -> None:
+    """`refuse_shared` over `cells` all counted, or all taken away, those of a sum's cell and
+    variable under one `_CODE`."""
+    if not cells.num_rows:
+        return
+    cells = cells.filter(_on_several(cells.column(_CODE).combine_chunks(), cells))
     if not cells.num_rows:
         return
     names = [
         name
         for name in cells.column_names
-        if name not in (_CELL, _SIDE, _CODE, STAT_VAR_COLUMN, _PROVENANCE)
+        if name not in (_CELL, _SIDE, _CODE, _COUNTED, STAT_VAR_COLUMN, _PROVENANCE)
     ]
     partners = {
         name: found for name in names if (found := _partners(cells, name, memberships=memberships))
@@ -261,7 +330,7 @@ def refuse_shared(cells: pa.Table, *, memberships: Memberships, may_repeat: bool
     ):
         near = _on_several(group_codes(cells, [_CODE, *names]).codes, cells)
         for name, beside in partners.items():
-            values = pa.array(sorted(beside), type=pa.string())
+            values = pa.array(list(beside), type=pa.string())
             column = cells.column(name).combine_chunks()
             near = array_kernel("or", near, array_kernel("is_in", column, value_set=values))
         far = cells.filter(array_kernel("invert", near)).group_by([_CODE, _SIDE]).aggregate([])
@@ -330,10 +399,7 @@ def _first_shared(
         return None
     columns = [partners.get(names[index], {}) for index in stated]
     for key in sorted(holders, key=lambda key: [cell or "" for cell in key]):
-        options = [
-            (cell, *beside.get(cell, ())) if cell is not None else (cell,)
-            for cell, beside in zip(key, columns, strict=True)
-        ]
+        options = [(cell, *beside.get(cell, ())) for cell, beside in zip(key, columns, strict=True)]
         candidates: Iterable[tuple[str | None, ...]] = (
             product(*options)
             if prod(map(len, options)) <= len(holders)
@@ -373,9 +439,15 @@ def _described(
 def _partners(cells: pa.Table, name: str, *, memberships: Memberships) -> _Partners:
     """The other values of the column `name` that overlap each of its values, each with a member
     of both."""
-    if count_distinct(cells, name) < 2:
-        return {}
     values = sorted(cast("list[str]", cells.column(name).unique().drop_null().to_pylist()))
+    if name == REPORTING_ORGANISATION_COLUMN and cells.column(name).null_count:
+        # An amount that names no reporter may be any reporter's.
+        unnamed: dict[str | None, dict[str | None, _Member]] = {
+            value: {None: _Member(ref=None)} for value in values
+        }
+        return {**unnamed, None: {value: _Member(ref=None) for value in values}} if values else {}
+    if len(values) < 2:
+        return {}
     pairs: Iterable[tuple[str, str, _Member]]
     if name == PLACE_ROLE:
         pairs = (
@@ -392,7 +464,7 @@ def _partners(cells: pa.Table, name: str, *, memberships: Memberships) -> _Partn
         pairs = ((one, other, _Member(ref=None)) for one, other in _periods_that_meet(values))
     else:
         return {}
-    found: dict[str, dict[str, _Member]] = {}
+    found: dict[str | None, dict[str | None, _Member]] = {}
     for one, other, shared in pairs:
         found.setdefault(one, {})[other] = shared
         found.setdefault(other, {})[one] = shared

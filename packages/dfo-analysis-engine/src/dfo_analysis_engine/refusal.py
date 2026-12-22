@@ -1583,7 +1583,8 @@ class AnalysisRefused(Exception):
     message and `fix`. `roots` names the root indices the refused node of a
     recipe tree reads, through its inputs and theirs (`evaluate.evaluate`),
     `None` for a refusal raised outside one node. `verb` is that node's verb, `None` as well
-    outside one."""
+    outside one. `path` is where the node is: the input slot taken at each node from the top
+    of the tree down to it."""
 
     def __init__(
         self,
@@ -1591,10 +1592,12 @@ class AnalysisRefused(Exception):
         *,
         roots: tuple[int, ...] | None = None,
         verb: str | None = None,
+        path: tuple[str, ...] | None = None,
     ) -> None:
         self.refusal = refusal
         self.roots = roots
         self.verb = verb
+        self.path = path
         super().__init__(f"{refusal.code.value}: {refusal.message}")
 
     @property

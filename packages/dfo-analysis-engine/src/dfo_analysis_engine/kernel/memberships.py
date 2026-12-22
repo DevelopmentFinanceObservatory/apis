@@ -46,7 +46,8 @@ pairs known to share one come first."""
 class Amounts:
     """What the values of a frame add up. `cells` has a row for each amount a value counts: the
     value's row number in the frame and the cells that identify the amount
-    (`dfo_analysis_engine.run.amounts`). A value with no row counts none, as a difference does.
+    (`dfo_analysis_engine.run.amounts`), and how the value counts it. A value with no row counts
+    none.
     `cells` is `None` where what the values add up is not known. `own` says that each row of the
     frame still names what it counts, so a sum within the frame is checked by its columns and
     `cells` tells its values from another frame's."""

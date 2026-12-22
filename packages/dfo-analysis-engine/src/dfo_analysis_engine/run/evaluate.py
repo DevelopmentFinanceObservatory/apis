@@ -588,14 +588,19 @@ class _Walk:
                 trees[slot] = {"frame": pair(root.ref), "root": child["root"]}
                 carries[slot] = {"root": child["root"]}
             else:
-                call, trees[slot], carries[slot] = self.derived(
-                    child,
-                    with_amounts=with_amounts
-                    or (
-                        self.policy.memberships is not None
-                        and node["op_spec"]["verb"] in _ADDING_VERBS
-                    ),
-                )
+                try:
+                    call, trees[slot], carries[slot] = self.derived(
+                        child,
+                        with_amounts=with_amounts
+                        or (
+                            self.policy.memberships is not None
+                            and node["op_spec"]["verb"] in _ADDING_VERBS
+                        ),
+                    )
+                except AnalysisRefused as refused:
+                    if refused.path is not None:
+                        refused.path = (slot, *refused.path)
+                    raise
                 inputs[slot] = call.as_input()
                 pairs[slot] = pair(call.ref)
         op_spec = node["op_spec"]
@@ -627,6 +632,7 @@ class _Walk:
             if refused.roots is None:
                 refused.roots = tuple(sorted(set(_root_indices(node))))
                 refused.verb = str(op_spec["verb"])
+                refused.path = ()
             raise
         tree = {"frame": pair(call.ref), "op_spec": call.canonical_op_spec, "inputs": trees}
         if anchors := node.get(_ANCHOR_ROOTS):

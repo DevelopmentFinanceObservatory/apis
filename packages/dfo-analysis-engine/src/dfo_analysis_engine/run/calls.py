@@ -803,7 +803,8 @@ def merged_time(own: Interval | None, inputs: Sequence[Input]) -> Time:
 class Outcome:
     """What one verb's engine gave, and what the call adds to it. `feeds` are the rows whose
     amounts the result's values count (`run.amounts.fed`), and `names_rows` says that a row may name
-    its one amount itself, as a verb that keeps the variable's rows gives."""
+    its one amount itself, as a verb that keeps the variable's rows gives. `changes_values` says
+    that the row's value is another figure all the same, as a growth's is."""
 
     result: Any
     input_content_versions: list[str]
@@ -817,6 +818,7 @@ class Outcome:
     summed_reporters: pa.Array = field(default_factory=no_sets)
     feeds: tuple[Feed, ...] = ()
     names_rows: bool = False
+    changes_values: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
