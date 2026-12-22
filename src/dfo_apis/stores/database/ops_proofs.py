@@ -120,7 +120,9 @@ def recipe_roots_of(
     roots of its recipe and the inputs its version record lists (`input_content_versions`), which
     a frame stored without a recipe has too. The record names an input by its version alone, so an
     input gives a pair for each dataset recorded at that version, or one with an empty dataset for
-    none. `frames_without_inputs` says which frames neither covers. One statement reads them all."""
+    none. A sum or cut of a version, in either, gives that version in its own place: a render makes
+    it again, so revoking it alone withdraws no analysis (conformance C121a).
+    `frames_without_inputs` says which frames neither covers. One statement reads them all."""
     roots: dict[tuple[str, str], set[tuple[str, str]]] = {frame: set() for frame in frames}
     if not frames:
         return roots
@@ -134,11 +136,16 @@ def recipe_roots_of(
             SELECT frame_dataset, frame_version, read.dataset, read.version
             FROM root CROSS JOIN LATERAL (
                 SELECT named -> 'dataset' ->> 'spec_id',
-                    named -> 'dataset' ->> 'content_version'
-                FROM datasets.frame_recipe r, jsonb_path_query(r.recipe, '$.roots[*]') AS named
+                    coalesce(held.base_content_version, named -> 'dataset' ->> 'content_version')
+                FROM datasets.frame_recipe r
+                CROSS JOIN LATERAL jsonb_path_query(r.recipe, '$.roots[*]') AS named
+                LEFT JOIN datasets.version_record held
+                    ON held.subject_id = named -> 'dataset' ->> 'spec_id'
+                    AND held.content_version = named -> 'dataset' ->> 'content_version'
                 WHERE r.subject_id = root.dataset AND r.content_version = root.version
                 UNION ALL
-                SELECT coalesce(held.subject_id, ''), input.version
+                SELECT coalesce(held.subject_id, ''),
+                    coalesce(held.base_content_version, input.version)
                 FROM datasets.version_record v
                 CROSS JOIN LATERAL
                     jsonb_array_elements_text(v.input_content_versions) AS input(version)
