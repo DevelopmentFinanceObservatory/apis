@@ -103,7 +103,7 @@ from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.answer.base import base_answer, project_checked, withhold_quarantined
-from dfo_apis.v2.answer.expand import expand_candidates
+from dfo_apis.v2.answer.expand import expand_candidates, withheld
 from dfo_apis.v2.answer.projection import (
     Projected,
     ProjectionContext,
@@ -457,6 +457,8 @@ async def _engine_answer(
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
     bound = pipeline_deps(deps, uncached=skip_cache)
+    if deps.withdrawn_datasets is not None:
+        deps.withdrawn_datasets.begin()
 
     async def run(parsed: ParsedInput) -> ResolveResponse:
         return await resolve_async(
@@ -478,6 +480,8 @@ async def _engine_answer(
             expanded = await expand_candidates(response, run=run, deadline=budget.soft)
             if spend.refusal is not None:
                 raise spend.refusal
+            if deps.withdrawn_datasets is not None:
+                expanded = withheld(expanded, await deps.withdrawn_datasets.current())
     record.mark("engine")
     # The edit checks read the graph, so their reads keep the request deadline.
     with request_deadline(budget.hard):
@@ -517,9 +521,23 @@ def problem_of(exc: BaseException) -> ProblemError:
         return ProblemError("request_invalid", pointer=exc.pointer)
     if isinstance(exc, FamilyUnplaced):
         return ProblemError("facet_not_available", detail=exc.detail)
-    if isinstance(exc, EngineInfraError | TimeoutError):
+    if isinstance(exc, EngineInfraError | TimeoutError) or _store_is_unavailable(exc):
         return ProblemError("service_unavailable", detail="The answer could not be completed.")
     return ProblemError("internal_error")
+
+
+def _store_is_unavailable(exc: BaseException) -> bool:
+    """Whether `exc` is the store's or the registry's, and a later try can succeed."""
+    import pg8000.exceptions
+
+    from dfo_apis.stores.database.connection import store_is_unavailable
+    from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
+    from dfo_apis.stores.specs.errors import registry_is_unavailable
+
+    if registry_is_unavailable(exc):
+        return True
+    raised_by_the_store = DatasetStoreConnectionError | PoolTimeoutError | pg8000.exceptions.Error
+    return isinstance(exc, raised_by_the_store) and store_is_unavailable(exc)
 
 
 def _served_code(exc: Exception) -> str:

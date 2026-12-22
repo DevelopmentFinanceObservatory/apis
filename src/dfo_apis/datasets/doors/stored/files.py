@@ -65,6 +65,7 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import NamedTuple
 
 from fastapi import APIRouter, Request
@@ -149,10 +150,12 @@ from dfo_apis.stores.artifacts.store import (
     RenewingArtifactStore,
     Tier,
 )
+from dfo_apis.stores.database.connection import store_is_unavailable
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     ServableVersion,
     SnapshotNotFound,
+    SnapshotReader,
     SnapshotRevoked,
     StoredArtifactLocation,
     read_servable_version,
@@ -168,8 +171,18 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.examples import openapi_example
 from dfo_data_tools.platform.wire.problem import ProblemSpec
+from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
+
+
+class DownloadUnchecked(Backpressure):
+    """The store could not say whether the version may be served, so the door sends neither the
+    file nor a refusal of the version. It maps to retryable `service_unavailable` (503)."""
+
+    code = "service_unavailable"
+
+    detail = "the version could not be checked for this download right now; retry"
 
 
 class DownloadBackpressure(Backpressure):
@@ -498,7 +511,7 @@ def render_version_from_frame(
         source = (
             stored
             if own
-            else read_servable_version(
+            else _checked_version(
                 deps.snapshot_reader,
                 subject_id=stored.version.subject_id,
                 content_version=frame.content_version,
@@ -548,7 +561,7 @@ def renew_and_resolve(
                 render_version_from_frame(
                     stored=stored, subject_ids=subject_ids, options=options, deps=deps
                 )
-        stored = read_servable_version(
+        stored = _checked_version(
             deps.snapshot_reader,
             subject_id=stored.version.subject_id,
             content_version=content_version,
@@ -597,6 +610,37 @@ def selector_options(items: Sequence[tuple[str, str]]) -> MintOptions:
     return parse_query_options(items)
 
 
+def _checked_version(
+    reader: SnapshotReader,
+    *,
+    subject_id: str,
+    content_version: str,
+    now: datetime,
+    artifact_digest: str | None = None,
+    revoked_under: Sequence[str] = (),
+) -> ServableVersion:
+    """`read_servable_version`, the check every download passes.
+
+    Raises:
+        DownloadUnchecked: The store could not answer (`store_is_unavailable`).
+    """
+    try:
+        return read_servable_version(
+            reader,
+            subject_id=subject_id,
+            content_version=content_version,
+            now=now,
+            artifact_digest=artifact_digest,
+            revoked_under=revoked_under,
+        )
+    except Exception as exc:
+        if not store_is_unavailable(exc):
+            raise
+        logger.warning("datasets_download_unchecked error=%s", safe_diagnostics(exc))
+    # Raised outside the handler, so no driver message is its context.
+    raise DownloadUnchecked
+
+
 def read_version(
     *,
     id: str,
@@ -611,7 +655,7 @@ def read_version(
     def _read_under(
         subject_id: str, subject_ids: tuple[str, ...]
     ) -> tuple[ServableVersion, tuple[str, ...]]:
-        stored = read_servable_version(
+        stored = _checked_version(
             deps.snapshot_reader,
             subject_id=subject_id,
             content_version=content_version,
@@ -754,7 +798,7 @@ def render_file_location(
         )
     if digest is None:
         raise ArtifactExpired(id=id, content_version=content_version)
-    rendered = read_servable_version(
+    rendered = _checked_version(
         deps.snapshot_reader,
         subject_id=stored.version.subject_id,
         content_version=content_version,
@@ -943,6 +987,7 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
             ArtifactNotFound,
             ArtifactExpired,
             DownloadBackpressure,
+            DownloadUnchecked,
             # A renewal's render from the stored frame runs under a ledger reservation.
             MintBackpressure,
             SnapshotSigningFailed,
@@ -965,6 +1010,7 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
                 ),
                 ArtifactExpired(id="spec_exemplar", content_version="cv_exemplar"),
                 DownloadBackpressure(),
+                DownloadUnchecked(),
                 MintBackpressure(),
                 SnapshotSigningFailed(
                     bucket="exemplar-bucket",

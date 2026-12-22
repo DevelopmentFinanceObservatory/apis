@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pytest
 
@@ -167,6 +168,35 @@ def test_a_bound_request_deadline_leaves_the_borrow_timeout_alone(left_s):
 
     assert source.borrow_timeouts == [12.5]
     assert conn.commits == 1
+
+
+def test_a_bounded_transaction_gives_each_statement_the_time_left():
+    """The commit too. A statement after the deadline is not sent."""
+    bounds: list[float] = []
+    conn = RecordingConnection()
+    conn._usock = SimpleNamespace(settimeout=bounds.append)
+    pool = ConnectionPool(connect=lambda timeout: conn, size=1)
+    store = LiveDatasetStore(connections=pool)
+
+    with store.transaction(deadline=time.monotonic() + 5.0, bound_io=True) as tx:
+        tx.execute("SELECT 1")
+        time.sleep(0.01)
+        tx.execute("SELECT 2")
+    # The borrow, two statements, the commit, then the pool's own bound.
+    *used, kept = bounds
+    assert (len(used), kept) == (4, pool.connect_timeout)
+    assert used == sorted(used, reverse=True)
+    assert used[2] <= 5.0 - 0.01
+
+    sent = len(conn.executed)
+    with (
+        pytest.raises(PoolTimeoutError),
+        store.transaction(deadline=time.monotonic() + 0.02, bound_io=True) as tx,
+    ):
+        time.sleep(0.03)
+        tx.execute("SELECT 3")
+    assert len(conn.executed) == sent
+    assert (conn.commits, conn.rollbacks) == (1, 1)
 
 
 def test_a_given_deadline_cuts_the_borrow_timeout_to_what_it_leaves():

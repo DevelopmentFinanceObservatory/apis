@@ -293,6 +293,9 @@
   "observations_no_matching_source": {
    "severity": "warn"
   },
+  "observations_withdrawn": {
+   "severity": "warn"
+  },
   "origin_catalogue_stale": {
    "severity": "warn"
   },
@@ -369,6 +372,9 @@
     "total_label",
     "whole_of"
    ]
+  },
+  "withdrawal_check_failed": {
+   "severity": "warn"
   },
   "withheld_by_registry": {
    "severity": "warn"
@@ -6141,7 +6147,8 @@
      },
      "status": {
       "type": "string",
-      "const": "definite"
+      "const": "definite",
+      "description": "The part names one dataset. A warning may withhold its data (observations_withdrawn or withdrawal_check_failed), and the part then states no figure."
      }
     }
    },

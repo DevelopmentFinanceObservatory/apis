@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 
@@ -279,6 +280,75 @@ def test_close_all_closes_every_idle_connection_and_is_idempotent():
     assert conn.closed
 
     pool.close_all()  # no-op the second time, must not raise
+
+
+class _Socket:
+    def __init__(self) -> None:
+        self.bounds: list[float] = []
+
+    def settimeout(self, value: float) -> None:
+        self.bounds.append(value)
+
+
+def test_a_deadline_bounds_the_dial_the_ping_and_the_socket_reads():
+    """The connection goes back with the pool's own bound, for a borrower with no deadline."""
+    conn = FakeConn()
+    conn._usock = _Socket()
+    dials: list[float] = []
+
+    def connect(*, timeout: float):
+        dials.append(timeout)
+        return conn
+
+    pool = ConnectionPool(
+        connect=connect, size=1, validate_after_idle_seconds=0.0, connect_timeout=30.0
+    )
+    with pool.borrow(deadline=time.monotonic() + 0.5):
+        reads = list(conn._usock.bounds)
+    assert (len(dials), len(reads)) == (1, 1)
+    assert all(0 < bound <= 0.5 for bound in (*dials, *reads))
+    assert conn._usock.bounds[-1] == 30.0
+
+    time.sleep(0.001)
+    with pool.borrow(deadline=time.monotonic() + 0.5):
+        # The ping's bound, then the borrower's.
+        assert all(0 < bound <= 0.5 for bound in conn._usock.bounds[2:4])
+    assert (conn.ping_calls, len(dials), conn._usock.bounds[4:]) == (1, 1, [30.0])
+
+
+def test_a_slow_ping_past_the_deadline_closes_its_own_connection_alone():
+    class SlowConn(FakeConn):
+        def cursor(self) -> _FakeCursor:
+            time.sleep(0.05)
+            raise DatasetStoreConnectionError("the ping timed out")
+
+    conns: list[FakeConn] = [*(FakeConn() for _ in range(4)), SlowConn()]
+    for conn in conns:
+        conn._usock = _Socket()
+    pool = ConnectionPool(
+        connect=make_factory(*conns), size=len(conns), validate_after_idle_seconds=0.0
+    )
+    with contextlib.ExitStack() as held:
+        for _ in conns:
+            held.enter_context(pool.borrow())
+    # The pool lends the last entry first.
+    pool._idle.queue.sort(key=lambda entry: isinstance(entry[0], SlowConn))
+    time.sleep(0.001)
+
+    with pytest.raises(PoolTimeoutError), pool.borrow(deadline=time.monotonic() + 0.02):
+        pass
+
+    assert [conn.closed for conn in conns] == [False] * 4 + [True]
+    assert sum(conn.ping_calls for conn in conns) == 0
+    # The slot and the other connections serve the next borrower.
+    with pool.borrow() as conn:
+        assert conn in conns[:4]
+
+
+def test_a_borrow_whose_deadline_passes_before_the_dial_opens_nothing():
+    pool = ConnectionPool(connect=make_factory(), size=1)
+    with pytest.raises(PoolTimeoutError), pool.borrow(deadline=time.monotonic() - 1):
+        pass
 
 
 def test_a_borrow_that_dials_records_db_connect_and_a_reuse_does_not():
