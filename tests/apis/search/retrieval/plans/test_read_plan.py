@@ -2611,7 +2611,11 @@ def test_a_plan_serves_what_each_scope_and_build_serves_and_counts_it_once(monke
 
     with (
         bound_ledger_index(),
-        bound_catalogue(documenting({NORTH: dates, SOUTH: dates, PLAIN: dates})),
+        bound_catalogue(
+            replace(
+                documenting({NORTH: dates, SOUTH: dates, PLAIN: dates}), build_id="unmarked-build"
+            )
+        ),
     ):
         assert read() == ((ledger,), (ledger,), "2025")
 
