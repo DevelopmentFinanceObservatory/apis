@@ -496,10 +496,15 @@ else:
     sys.exit(2)
 """
 
-# Stands in for the registry, which refuses every read when `SERVING_EXPECTED` names no image.
+# Stands in for the registry, which refuses every read when `SERVING_EXPECTED` names no image, and
+# the first read of `FAILS_ONCE`.
 _DOCKER = """#!/bin/bash
 [ "$1 $2 $3" = "buildx imagetools inspect" ] || exit 9
 [ "$SERVING_EXPECTED" != nothing ] || exit 9
+if [ "$4" = "${FAILS_ONCE:-}" ] && [ ! -e "$0.failed" ]; then
+  touch "$0.failed"
+  exit 9
+fi
 case "$4" in
   "$SERVING_EXPECTED") commit="$SERVING_COMMIT" ;;
   "$NEWEST_EXPECTED") commit="$NEWEST_COMMIT" ;;
@@ -678,7 +683,7 @@ def test_a_rollback_is_unchecked_when_the_migration_jobs_image_may_not_know_the_
 def test_a_forward_deploy_that_drops_a_stated_protection_is_refused(tmp_path: Path, states: str):
     """The incoming image no longer knows the protection, so its own check approves. `newest` is a
     revert pushed after a rollback to an image from before the protection, and the one an override
-    passes. A deploy that keeps the protection, or adds it, passes."""
+    passes. The other moves no job. A deploy that keeps the protection, or adds it, passes."""
     repo, first, _ = _history(tmp_path)
     module = repo / "src" / "guard.py"
 
@@ -709,10 +714,8 @@ def test_a_forward_deploy_that_drops_a_stated_protection_is_refused(tmp_path: Pa
     ran, calls = deploy(reverted)
     assert ran.returncode == (5 if states == "serving" else 3)
     assert ran.stdout.count(f"::error::{reverted} does not state the protection 'hides_rows'") == 1
-    assert _updates(calls)[-2:] == [
-        ("migrate-datasets", f"--image={_BEFORE}"),
-        ("migrate-presentation", f"--image={_BEFORE}"),
-    ]
+    returned = [(f"migrate-{store}", f"--image={_BEFORE}") for store in _STORES]
+    assert _updates(calls)[-2:] == ([] if states == "serving" else returned)
     passed = 5 if states == "serving" else 0
     for override in (reverted, f"{reverted} unread"):
         assert deploy(reverted, OVERRIDE=override)[0].returncode == passed
@@ -773,6 +776,30 @@ def test_a_protection_a_migration_jobs_image_states_is_kept_when_no_serving_comm
     assert ran.returncode == kept, ran.stdout + ran.stderr
     assert ("This deploy may drop one" in ran.stdout) == bool(kept)
     assert deploy(keeps, f"{keeps} unread").returncode == 0
+
+
+@pytest.mark.parametrize(("held", "code"), [(None, 0), (33, 5)])
+def test_a_rollback_over_a_placeholder_lets_the_stores_decide(
+    tmp_path: Path, held: int | None, code: int
+):
+    """The way out for a target that drops a protection the migration jobs' image states."""
+    repo, older, newer = _history(tmp_path)
+
+    ran, calls, _ = _check(
+        tmp_path,
+        repo,
+        mode="rollback",
+        target=older,
+        serving_commit="unknown",
+        image="gcr.io/cloudrun/hello",
+        newest=newer,
+        exits={"migrate-datasets": held},
+        OVERRIDE=f"{older} unread",
+    )
+
+    assert ran.returncode == code, ran.stdout + ran.stderr
+    assert len(_executions(calls)) == 2
+    assert _updates(calls) == []
 
 
 def test_a_forward_deploy_that_can_read_no_image_says_that_no_protection_was_compared(
@@ -1151,6 +1178,19 @@ def test_a_status_the_first_read_does_not_give_is_read_once_more(
     )
 
     assert ran.returncode == code, ran.stdout + ran.stderr
+
+
+@pytest.mark.parametrize("image", [_SERVING, _BEFORE], ids=["serving", "job"])
+@pytest.mark.parametrize("mode", ["rollback", "forward"])
+def test_an_image_config_the_first_read_does_not_give_is_read_once_more(
+    tmp_path: Path, mode: str, image: str
+):
+    repo, older, newer = _history(tmp_path)
+
+    ran, _, _ = _check(tmp_path, repo, mode=mode, FAILS_ONCE=image, **_route(mode, older, newer))
+
+    assert (tmp_path / "bin" / "docker.failed").exists()
+    assert ran.returncode == 0, ran.stdout + ran.stderr
 
 
 @pytest.mark.parametrize(

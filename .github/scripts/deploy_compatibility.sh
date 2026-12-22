@@ -44,7 +44,9 @@
 # The script reads every image and commit it can, compares them, and asks every
 # store it can, and only then decides. What it could not read is one more
 # failure, and hides no other. A forward deploy whose serving commit is unread
-# has no manifest to ask the stores with.
+# has no manifest to ask the stores with. One that drops a protection no
+# override passes stops before it moves a job, since the target must change
+# whatever the stores say.
 #
 # The check's exit status, read from the execution's task, decides. 0 approves.
 # 10 to 19 refuses for a code an operator may override, and 20 to 99 for a code
@@ -220,7 +222,7 @@ finish() {
     exit 0
   fi
   if [ "$unread" -gt 0 ]; then
-    echo "::error::The compatibility check stopped the run: ${#failures[@]} failure(s), $unread of them unread. Fix what could not be read and dispatch again. To proceed without it, and accept that withdrawn data may be shown again, dispatch with override_compatibility set to '$TARGET unread' (deploy/README.md)."
+    echo "::error::The compatibility check stopped the run: ${#failures[@]} failure(s), $unread of them unread. First run this job again with the same input, since one failed read can cause this. If it stops again, fix what could not be read. Only if that does not help, dispatch with override_compatibility set to '$TARGET unread' (deploy/README.md), which accepts that withdrawn data may be shown again."
   else
     echo "::error::The compatibility check stopped the run: ${#failures[@]} failure(s). To proceed anyway, dispatch again with override_compatibility set to $TARGET (deploy/README.md)."
   fi
@@ -242,8 +244,9 @@ read_serving() {
 }
 
 # Prints the commit an image's config names as DFO_BUILD_COMMIT, which the
-# deploy sets to the commit it built the image from, or nothing.
-build_commit() {
+# deploy sets to the commit it built the image from, or nothing. Fails when the
+# registry does not give the config.
+config_commit() {
   docker buildx imagetools inspect "$1" --format '{{json .Image}}' |
     python3 -c '
 import json, sys
@@ -254,6 +257,13 @@ for entry in (image.get("config") or {}).get("Env") or []:
     if entry.startswith("DFO_BUILD_COMMIT="):
         print(entry.split("=", 1)[1])
 '
+}
+
+# The same, with a second read when the first one fails.
+build_commit() {
+  config_commit "$1" && return 0
+  sleep "${POLL_SECONDS:-10}"
+  config_commit "$1"
 }
 
 ancestor() {
@@ -447,7 +457,13 @@ compare_protections() {
     done <<<"$stated"
   done
 }
-if [ "$MODE" = forward ]; then compare_protections; fi
+if [ "$MODE" = forward ]; then
+  compare_protections
+  if [ "${#standing[@]}" -gt 0 ]; then
+    echo "The stores were not asked and no migration job was moved, since $TARGET cannot deploy whatever they hold."
+    finish
+  fi
+fi
 
 # The manifest comes from one commit, named here and nowhere else: the serving
 # commit on a forward deploy, TARGET on a rollback. A manifest carries no image
