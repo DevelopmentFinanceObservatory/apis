@@ -216,8 +216,10 @@ def bounded_materialise_slot(
     it. Inside `keying_holds_no_bytes` the
     slot raises `SlotWhileKeying` before anything else, a missing ledger included. A missing
     ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
-    (503), whose `for_swap` says whether a release swap was the cause, read as the wait ends. A
-    swap that fails in the instant between the end of the wait and that read counts as no swap.
+    (503), whose `for_swap` says whether a release swap was the cause: the wait's last look at the
+    release says so, or, when that look found it served, a read of the ledger and the release as
+    the wait ends. A swap that fails in the instant between the end of the wait and that read
+    counts as no swap.
     The wait records as the `materialise_wait` phase and adds its whole milliseconds to the
     `permit_wait_ms` count. The grant labels the request's `datasets.timings` line with the
     price's kind (`ledger_kind`) and bytes (`ledger_ask_bytes`), the bytes reserved by each class after
@@ -270,6 +272,13 @@ def bounded_materialise_slot(
             f"a {kind} slot was entered while the context holds a {held.kind} reservation"
         )
     served = bound_release_served()
+    replaced = False
+
+    def still_waiting() -> bool:
+        nonlocal replaced
+        replaced = not served()
+        return not replaced
+
     caller = caller_class()
     flight = _leading.get()
     lift = flight.is_lifted if flight is not None and caller is CallerClass.outside else None
@@ -286,19 +295,21 @@ def bounded_materialise_slot(
     with phase("materialise_wait"):
         if background:
             fits = ask <= ledger.cap(caller)
-            reservation = ledger.try_reserve(ask, caller=caller) if fits and served() else None
+            reservation = (
+                ledger.try_reserve(ask, caller=caller) if fits and still_waiting() else None
+            )
         else:
             reservation = ledger.reserve(
                 ask,
                 caller=caller,
                 timeout=_wait_seconds,
-                keep_waiting=served,
+                keep_waiting=still_waiting,
                 lift=lift,
                 poll_seconds=STALE_CHECK_SECONDS,
             )
     if reservation is None:
         # Read before anything else runs, so that a swap that ends next is still the cause.
-        for_swap = ledger.swapping() or not served()
+        for_swap = replaced or ledger.swapping() or not served()
     count("permit_wait_ms", round((time.perf_counter() - started) * 1000))
     if reservation is None:
         raise refusal(ask_bytes=ask, for_swap=for_swap)
