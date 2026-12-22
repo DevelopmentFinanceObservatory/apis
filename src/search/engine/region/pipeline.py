@@ -180,7 +180,7 @@ from search.engine.region.requirements import (
 from search.engine.region.result import (
     RegionResult,
     every_member_phrases,
-    source_unanswered_result,
+    unfinished_un_pass_result,
     unserved_scope_refusal,
 )
 from search.engine.region.scope_decision import (
@@ -572,8 +572,9 @@ async def resolve_variable(
                 # part states that the UN pass did not finish. It is stated after the
                 # default-after-others pass, which reads our refusal and may answer the part.
                 if party_words_off and result.un_pass_unfinished:
-                    await cancel_trailing_tasks([result])
-                    result = source_unanswered_result(result)
+                    refusal, result = result, unfinished_un_pass_result(result)
+                    if result.source_unanswered:
+                        await cancel_trailing_tasks([refusal])
                 # The withheld re-read runs once per request (`claim_withheld_read`) and serves
                 # only a subject-only no-data answer (`withheld.elected_series`). A party
                 # reading stands only when it answers with the party on its axis
@@ -1385,9 +1386,9 @@ async def _fill_gap(
     (`_UPSTREAM_FAILURES`) or has no time to start, leave `result` standing with
     `un_system_unavailable`, only ever on an answer the UN pool could have changed: a
     `no_data` one or a doubted one. The `no_data` one is marked
-    `RegionResult.un_pass_unfinished`, and `resolve_variable` answers it `timed_out`, since
-    the pool might have held the answer, unless the default-after-others pass answers the
-    part. A leg our pass waited for and missed
+    `RegionResult.un_pass_unfinished`, and unless the default-after-others pass answers the
+    part, `resolve_variable` answers it `timed_out`, since the pool might have held the
+    answer, or keeps a refusal the reader can act on (`result.unfinished_un_pass_result`). A leg our pass waited for and missed
     (`ResolveState.un_pool`) is the exception: the menu lacked the pool, so every answer
     includes the warning and no UN pass runs. A pool merged onto our pass's menu is the UN
     pass's pool when ours ends `no_data`. After a doubted answer the UN pass runs over the
@@ -1400,7 +1401,8 @@ async def _fill_gap(
     in the UN pass propagates, since each refuses the request on every door; a UN answer
     leaving terms unmet refuses `qualifier_not_bound` before any of them (`_run_phases`),
     and that refusal meets ours by the rules above. Any other
-    failure is a defect, logged, and leaves `result` standing. Cancellation propagates. The UN pass does not send any events: the frame, shape and
+    failure is a defect, logged, and leaves `result` standing with a cut read noted, so no
+    cache stores it. Cancellation propagates. The UN pass does not send any events: the frame, shape and
     step events on the stream describe our pass.
     """
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
@@ -1459,6 +1461,7 @@ async def _fill_gap(
         if isinstance(exc, _UPSTREAM_FAILURES):
             return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
         logger.exception("the UN pass of part %d failed", first.variable_index)
+        note_lost_read("UN pass", exc, cut=True)
         return _unproven_no_measure(result)
     un_elected = state.shape_draft
     _log_gap_fill(

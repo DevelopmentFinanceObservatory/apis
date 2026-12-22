@@ -35,6 +35,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
 from dfo_apis.search.render.parts.no_data import NO_DATA_PHRASES
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.v2.answer.projection import project, projection_context, refusal_code
@@ -47,7 +48,7 @@ from search.engine.events import Event, EventSink, FrameEvent, SentenceEvent, St
 from search.engine.region import phase_intake, pipeline
 from search.engine.region.phase_rank_bind import _dataset_candidates
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
+from search.engine.region.result import RegionResult, unfinished_un_pass_result
 from search.engine.region.state import EngineOptions, ResolveState, UnLeg, UnPool
 from tests.apis.search.support._binders import nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -905,14 +906,14 @@ def test_the_un_legs_derivation_stays_out_of_our_shape_timing(monkeypatch, searc
 # -- the UN pass's own failures and bounds --
 
 
-def _failing_un_pass(monkeypatch, error: Exception) -> None:
-    """Our pass runs; the UN pass raises `error`."""
+def _failing_un_pass(monkeypatch, error: Exception, **ours: object) -> None:
+    """Our pass runs, its result with the fields `ours` replaced; the UN pass raises `error`."""
     run_phases = pipeline._run_phases
 
     async def run(state: ResolveState) -> RegionResult:
         if state.pool == "un_system":
             raise error
-        return await run_phases(state)
+        return dataclasses.replace(await run_phases(state), **ours)
 
     monkeypatch.setattr(pipeline, "_run_phases", run)
 
@@ -946,6 +947,9 @@ def _part_answers(result: RegionResult) -> tuple[NoDataPart, dict]:
         ),
         pytest.param("no_time", "timed_out", True, "skipped:", id="no-time"),
         pytest.param(
+            "cut_after_a_question", "role_not_resolved", True, "error:TimeoutError", id="asks"
+        ),
+        pytest.param(
             "found_nothing", "no_observations", False, "ran:no_data/", id="ran-and-found-nothing"
         ),
         pytest.param(
@@ -962,11 +966,24 @@ def test_a_part_without_data_says_so_only_once_the_un_pass_has_finished(
     """Our pass finds no data at Kenya. Where the UN pass that could have filled the gap was
     cut, failed upstream, lost its pool or had no time left, the part refuses `timed_out`,
     which `/v2` answers with the action `retry`, claims nothing about our reading or another
-    dataset, and is degraded, so no cache stores it. A pass that ran and found nothing, one
-    that could not have helped and a defect keep our reason."""
+    dataset, and is degraded, so no cache stores it. A refusal of ours that asks which side
+    Kenya is on keeps its reason and is marked in the same way. A pass that ran and found
+    nothing, one that could not have helped and a defect keep our reason, and no cache stores
+    the answer beside a defect."""
     entities, deadline = ("Kenya",), None
     if isinstance(un_pass, Exception):
         _failing_un_pass(monkeypatch, un_pass)
+    if un_pass == "cut_after_a_question":
+        _failing_un_pass(
+            monkeypatch,
+            TimeoutError(),
+            no_data_reason="role_not_resolved",
+            flagged_match=None,
+            gate=None,
+            unresolved_entity_names=("Kenya",),
+            untold_groups=(("Kenya",),),
+            untold_labels=("Kenya",),
+        )
     if un_pass == "merged_pool_lost":
         search_settings(un_on_first_menu=True)
         graph = _graph(ours=((OURS, 0.68),), un=None)
@@ -980,25 +997,58 @@ def test_a_part_without_data_says_so_only_once_the_un_pass_has_finished(
         deadline = time.monotonic() + pipeline._UN_PASS_RESERVE_S - 0.5
     llm = ElectLLM()
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with (
+        caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"),
+        recording_degraded_reads() as lost,
+    ):
         result = resolve(graph, llm=llm, entities=entities, deadline=deadline)
     part, projected = _part_answers(result)
+    replaced = reason == "timed_out"
 
     assert (result.status, result.no_data_reason) == ("no_data", reason)
     assert f"un_pass={outcome}" in _gap_fill_line(caplog)
     assert result.degraded is unfinished
     assert ("un_system_unavailable" in _codes(result)) is unfinished
     assert projected["refusal"]["code"] == refusal_code(part.no_data.model_dump(mode="json"))
-    assert (projected["refusal"]["action"] == "retry") is unfinished
+    assert (projected["refusal"]["action"] == "retry") is replaced
     assert projected.get("partial", False) is unfinished
-    if unfinished:
+    if replaced:
         assert part.no_data.flagged_match is None and part.no_data.elected_count is None
         assert part.no_data.message != NO_DATA_PHRASES["timed_out"]
+    if unfinished:
         assert "No other dataset serves this." not in projected["refusal"]["detail"]
     if un_pass == "no_time":
         assert not any(_named(llm, _UN))
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
-    assert bool(errors) is isinstance(un_pass, RuntimeError)
+    defect = isinstance(un_pass, RuntimeError)
+    assert bool(errors) is defect
+    assert lost.storable is not defect
+
+
+@pytest.mark.parametrize(
+    ("reason", "offer", "kept"),
+    [
+        ("role_not_resolved", {"untold_groups": (("Kenya",),)}, True),
+        ("unit_not_resolved", {"unit_alternatives": (object(),)}, True),
+        ("denominator_not_available", {"held_instead": object()}, True),
+        ("no_observations", {"alternate_match": object()}, True),
+        ("no_observations", {"nearest_real": (object(),)}, True),
+        ("no_observations", {"window_gap_fact": object()}, True),
+        ("qualifier_not_bound", {"flagged_match": (object(),)}, True),
+        ("no_observations", {"flagged_match": (object(),)}, False),
+        ("no_matching_slice", {"flagged_match": (object(),)}, False),
+        ("variable_not_resolved", {}, False),
+    ],
+)
+def test_a_refusal_the_reader_can_act_on_stands_after_an_unfinished_un_pass(
+    reason, offer, kept
+) -> None:
+    """A refusal that offers a choice, a reading with data or a matched series keeps its reason.
+    One with a series that has no data, or with nothing, answers `timed_out`."""
+    ours = dataclasses.replace(_gap_result("no_data", reason=reason), **offer)
+    answer = unfinished_un_pass_result(ours)
+    assert answer.no_data_reason == (reason if kept else "timed_out")
+    assert answer.degraded
 
 
 @pytest.mark.parametrize(

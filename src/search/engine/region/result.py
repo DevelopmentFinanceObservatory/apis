@@ -7,7 +7,7 @@ import dataclasses
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Final, cast
 
 from dfo_apis.search.binding.source_code import SourceCodeRefusal
 from dfo_apis.search.families.series.member_facts import MemberFacts
@@ -170,6 +170,12 @@ class RoleNotAdmittedEntity:
     unlisted: UnlistedPopulation | None = None
 
 
+_NO_DATA_REASONS: Final[frozenset[NoDataReason]] = frozenset(
+    {"no_observations", "no_matching_slice"}
+)
+"""The reasons that say a matched series has no data for the question."""
+
+
 @dataclass(frozen=True)
 class RegionResult:
     """Outcome for one variable, including its Specs and response diagnostics.
@@ -260,7 +266,7 @@ class RegionResult:
     # Whether the part has no data and the UN pass that could have answered it did not
     # finish: its pool was lost or late, the pass failed upstream or was cut, or no time was
     # left to start it (`pipeline._with_un_search_warning`). `pipeline.resolve_variable`
-    # answers such a part through `source_unanswered_result`.
+    # answers such a part through `unfinished_un_pass_result`.
     un_pass_unfinished: bool = False
     # Whether a `timed_out` refusal rests on a data source that did not answer
     # (`source_unanswered_result`), which its sentence says. False on a part the request's
@@ -601,7 +607,7 @@ class RegionResult:
     # named group dropped, the dates the unit gate could not read, the withheld-registry
     # re-read, a decision that consulted an unsettled default scope
     # (`place.ConsultedPresence`), an alternate's presence read, or a UN pass that did not
-    # finish on a part without data (`source_unanswered_result`). Also set on the `no_data` placeholder of a leg whose error the
+    # finish on a part without data (`unfinished_un_pass_result`). Also set on the `no_data` placeholder of a leg whose error the
     # fan-out swallowed, which reads as a real miss. Every door reports such a leg as degraded
     # (`DoneEvent.degraded_leg`), so neither cache layer stores the response, and the part
     # memo stores no such region.
@@ -716,12 +722,38 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
     )
 
 
+def offers_next_step(region: RegionResult) -> bool:
+    """Whether the `no_data` answer `region` gives the reader something to act on: a choice
+    (the direction of a place, a currency, what is held in place of a ratio), a reading with
+    data (`alternate_match`, `nearest_real`, other years of the matched series), or a matched
+    series refused for a reason other than its having no data (`_NO_DATA_REASONS`)."""
+    return bool(
+        region.untold_groups
+        or region.unit_alternatives
+        or region.held_instead
+        or region.alternate_match
+        or region.nearest_real
+        or region.window_gap_fact
+        or (region.flagged_match and region.no_data_reason not in _NO_DATA_REASONS)
+    )
+
+
+def unfinished_un_pass_result(region: RegionResult) -> RegionResult:
+    """The answer of a part whose `no_data` answer `region` the UN pass might have filled and
+    did not finish (`RegionResult.un_pass_unfinished`). A refusal the reader can act on
+    (`offers_next_step`) stands with its reason and the `un_system_unavailable` warning,
+    marked `degraded`, and any other answers `source_unanswered_result`."""
+    if offers_next_step(region):
+        return dataclasses.replace(region, degraded=True)
+    return source_unanswered_result(region)
+
+
 def source_unanswered_result(region: RegionResult) -> RegionResult:
     """The `timed_out` answer that replaces `region`, a `no_data` answer that a data source
     which did not answer might have filled (`RegionResult.un_pass_unfinished`).
 
-    It includes none of `region`'s refusal: its reason, its matches, its choices and the
-    warnings about a match would tell the reader to change a question that the same words
+    It includes none of `region`'s refusal: its reason, its match without data and the
+    warnings about that match would tell the reader to change a question that the same words
     may answer when asked again. It is marked `degraded`, so every door reports a degraded leg and no
     cache stores it. The caller cancels `region`'s trailing tasks
     (`deadline.cancel_trailing_tasks`)."""

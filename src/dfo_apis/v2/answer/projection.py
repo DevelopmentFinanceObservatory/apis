@@ -37,6 +37,7 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
     EXCHANGE_RATE_DIRECTION,
+    UN_SYSTEM_UNAVAILABLE,
 )
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES
@@ -288,10 +289,21 @@ def _resolution(
 # ---------------------------------------------------------------- part
 
 
-_UNFINISHED_REASON = "timed_out"
-"""The no_data reason of a part whose search did not finish, at the request's time limit or
-because a data source did not answer. The part is `partial`, and its refusal says nothing of
-other datasets."""
+def _unfinished(p: Mapping[str, Any]) -> bool:
+    """Whether the no_data part `p` rests on a search that did not finish: its reason is
+    `timed_out`, or it keeps a refusal the reader can act on and warns
+    `un_system_unavailable` of a UN search or read that failed. A warning that names only
+    places the UN refuses is none, since asking again reads no more. The part is `partial`, and
+    its refusal says nothing of other datasets."""
+    if p["status"] != "no_data":
+        return False
+    if (p.get("no_data") or {}).get("reason") == "timed_out":
+        return True
+    return any(
+        w.get("code") == UN_SYSTEM_UNAVAILABLE
+        and (not (params := w.get("params")) or bool(params.get("variables")))
+        for w in p.get("warnings") or []
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -341,9 +353,8 @@ def _part(
     status, flagged, spec = part.status, part.flagged, part.spec
     base_id, document, base = part.dataset_id, part.document, part.base
     nd = p.get("no_data") or {}
-    partial = (
-        partial or bool(readings and readings.partial) or nd.get("reason") == _UNFINISHED_REASON
-    )
+    unfinished = _unfinished(p)
+    partial = partial or bool(readings and readings.partial) or unfinished
     res = spec.get("resolved") or {}
     own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
     if flagged:
@@ -405,7 +416,7 @@ def _part(
         _put(out, "preview", _preview(res))
     alternatives, truncated = _alternatives(index, p, res, base_id, base, document)
     if status == "no_data":
-        out["refusal"] = _no_data_refusal(nd, alternatives, base)
+        out["refusal"] = _no_data_refusal(nd, alternatives, base, unfinished=unfinished)
     elif status == "unsupported":
         u = p.get("unsupported") or {}
         out["refusal"] = _compact(
@@ -1948,7 +1959,11 @@ def _source_dataset(identity: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _no_data_refusal(
-    nd: Mapping[str, Any], part_alternatives: list[dict], base: Mapping[str, Any] | None
+    nd: Mapping[str, Any],
+    part_alternatives: list[dict],
+    base: Mapping[str, Any] | None,
+    *,
+    unfinished: bool,
 ) -> dict[str, Any]:
     """A no_data refusal: its alternatives are the edits and new questions that change the
     reading, its detail and `params.elected_count` state the readings DFO elected, and its
@@ -1961,7 +1976,7 @@ def _no_data_refusal(
     stores it (`_unit_choice`). A choice no route 4 body states is named in the detail
     (`_left_out`), which then says nothing of other datasets, since the choice may serve. So
     does a ratio refused for the party it divides by, whose alternatives ask what is held,
-    and a part whose search did not finish (`_UNFINISHED_REASON`)."""
+    and a part whose search did not finish (`unfinished`, `_unfinished`)."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
@@ -1987,9 +2002,7 @@ def _no_data_refusal(
     if left_out:
         sentences.append(_left_out(left_out))
     elif not (
-        serving
-        or nd["reason"] == _UNFINISHED_REASON
-        or (alternatives and nd["reason"] == "denominator_not_available")
+        serving or unfinished or (alternatives and nd["reason"] == "denominator_not_available")
     ):
         sentences.append("No other dataset serves this.")
     code = refusal_code(nd)
