@@ -12301,7 +12301,7 @@
           },
           "payload": {
             "$ref": "#/components/schemas/JsonValue",
-            "description": "website-owned JSON stored with the share as given and read back on GET, at most 10485760 bytes as compact UTF-8"
+            "description": "website-owned JSON stored with the share as given and read back on GET without what shows a withdrawn version, at most 10485760 bytes as compact UTF-8"
           },
           "write_token": {
             "anyOf": [
@@ -28498,7 +28498,7 @@
           },
           "payload": {
             "title": "Payload",
-            "description": "website-owned JSON stored with the share as given, null when there is none"
+            "description": "website-owned JSON stored with the share, null when there is none. A stored card on a withdrawn version is a text card that says so, and a share that lost a card has a notice in place of each text the assistant wrote"
           },
           "created_at": {
             "type": "string",

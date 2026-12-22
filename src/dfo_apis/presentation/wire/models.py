@@ -529,7 +529,9 @@ class ShareReadResponse(BaseModel):
         description="every slot the share has had, in order. A search share has none"
     )
     payload: object = Field(
-        description="website-owned JSON stored with the share as given, null when there is none"
+        description="website-owned JSON stored with the share, null when there is none. A stored card on a "
+        "withdrawn version is a text card that says so, and a share that lost a card has a notice "
+        "in place of each text the assistant wrote"
     )
     created_at: str = Field(description="when the share was made, as an ISO 8601 timestamp")
 

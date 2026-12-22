@@ -15,10 +15,11 @@ Every function runs inside a caller's `Transaction`.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Any, cast
 
+from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import delete_held_id, lock_old_id
 
@@ -92,6 +93,44 @@ def recipes_of(
     return [StoredRecipe(**cast("dict[str, Any]", row)) for row in rows]
 
 
+def frames_computed_from(
+    tx: Transaction, frames: Set[tuple[str, str]], versions: Set[VersionReference]
+) -> set[tuple[str, str]]:
+    """The analysis `frames`, each an `ops_` id with its `ocv_`, whose stored recipe reads one of
+    `versions`, or reads another analysis frame that does. A frame with no recipe row is left
+    out."""
+    roots: dict[tuple[str, str], set[tuple[str, str]]] = {}
+    pending = set(frames)
+    while pending:
+        datasets, held = zip(*sorted(pending), strict=True)
+        roots.update({frame: set() for frame in pending})
+        rows = tx.fetch_all(
+            "SELECT r.subject_id, r.content_version, root -> 'dataset' ->> 'spec_id' AS dataset, "
+            "root -> 'dataset' ->> 'content_version' AS version "
+            "FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version) "
+            "JOIN datasets.frame_recipe r "
+            "ON r.subject_id = frame.dataset AND r.content_version = frame.version, "
+            "jsonb_path_query(r.recipe, '$.roots[*]') AS root",
+            (list(datasets), list(held)),
+        )
+        for row in rows:
+            if row["dataset"] is not None and row["version"] is not None:
+                roots[cast(str, row["subject_id"]), cast(str, row["content_version"])].add(
+                    (cast(str, row["dataset"]), cast(str, row["version"]))
+                )
+        read = {root for frame in pending for root in roots[frame]}
+        pending = {root for root in read if root[1].startswith("ocv_")} - roots.keys()
+    reached: set[tuple[str, str]] = set()
+    while more := {
+        frame
+        for frame, read in roots.items()
+        if frame not in reached
+        and any(root in reached or root in versions or root[1] in versions for root in read)
+    }:
+        reached |= more
+    return reached & frames
+
+
 def insert_proven_mapping(
     tx: Transaction, *, old_id: str, new_id: str, proven: Collection[str]
 ) -> bool:
@@ -145,6 +184,7 @@ def insert_proven_mapping(
 __all__ = [
     "OpsProof",
     "StoredRecipe",
+    "frames_computed_from",
     "get_proof",
     "insert_proof",
     "insert_proven_mapping",

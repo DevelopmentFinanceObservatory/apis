@@ -708,6 +708,10 @@ def test_a_read_of_a_payload_naming_a_withdrawn_version_is_served_only_once_chec
     resp = door.read(share_id)
 
     assert resp.status_code == status, resp.json()
+    if dataset_store is not None:
+        # The read waits a short time for a connection, not the store's own 30 seconds.
+        [deadline] = dataset_store.deadlines
+        assert deadline is not None and deadline - time.monotonic() < 5
     if status != 200:
         code = {404: "frame_unavailable", 503: "service_unavailable"}[status]
         assert resp.json()["code"] == code
@@ -1599,10 +1603,12 @@ class _CountingDatasetStore:
 
     def __init__(self) -> None:
         self.transactions = 0
+        self.deadlines: list[float | None] = []
 
     @contextmanager
     def transaction(self, *, deadline: float | None = None):
         self.transactions += 1
+        self.deadlines.append(deadline)
         yield object()
 
 

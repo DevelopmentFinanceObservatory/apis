@@ -14,9 +14,11 @@ For component coverage, check `DFO_TAKEDOWN_COMPONENTS=true`, `DFO_EDGE_PURGE_DA
 datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON" --dry-run
 ```
 
-The dry run writes nothing. Its `datasets_takedown_planned` line lists the versions the run would withdraw and counts the shares that show them, and the `datasets_takedown_shares` lines name the shares. `cards` lose stored cards, `whole` answer as withdrawn, and `slots` show the version in a slot. Read each `unnamed` share: it has a stored card that names no version, which the takedown cannot judge. Remove it with `datasets-maintenance take-down-share SHARE_ID` if it shows the withdrawn data.
+The dry run writes nothing. Its `datasets_takedown_planned` line lists the versions the run would withdraw and counts the shares that show them, and the `datasets_takedown_shares` lines name the shares. `cards` lose stored cards, `whole` answer as withdrawn, `slots` show the version in a slot, and `text` show a notice in place of the assistant's words.
 
-A share read withholds the withdrawn data from the moment of the withdrawal, and the rows stay in the Presentation database. The words of a page are served as written, so an assistant's reply that quotes a withdrawn figure still quotes it. Read the messages of the named shares, and remove a share whose words must go.
+Two lists are served as before and need a person. Each `unnamed` share has a stored card that names no version, which the takedown cannot judge. Each `computed` share shows an `ocv_` frame an analysis computed from the version. Read each one, and remove it with `datasets-maintenance take-down-share SHARE_ID` if it shows the withdrawn data. The run exits 4 while any is left. To leave some as they are, add `--accept-unnamed N` or `--accept-computed N` with the exact count the line gives.
+
+A share read withholds the withdrawn data from the moment of the withdrawal, and the rows stay in the Presentation database. When a share loses a card, every reply, follow-up, activity summary and note the assistant wrote in it is replaced by a notice. What the person typed is served as written, their questions, notes and text cards and the titles they gave included. Read those in the named shares, and remove a share whose words must go.
 
 ## Run and verify
 
@@ -30,4 +32,4 @@ Require exit 0 and `state=purged`. Confirm that the origin refuses reads of the 
 
 ## Recover an interrupted run
 
-Exit 3 means the final check still found a live object. Exit 1 can mean a refusal, a timeout or partial work, or shares that could not be read, which `shares_unread` names. Check `waited_on`, failed object writes and component or purge errors. Correct the cause and rerun with the original arguments. Recheck all affected ids, including those already withdrawn. A `not_covered` field or a skipped purge leaves the incident open.
+Exit 4 means every version is purged and something is left for a person: components with component takedown off, or `unnamed` or `computed` shares. Exit 3 means the final check still found a live object. Exit 1 can mean a refusal, a timeout or partial work, or shares that could not be read, which `shares_unread` names. Check `waited_on`, failed object writes and component or purge errors. Correct the cause and rerun with the original arguments. Recheck all affected ids, including those already withdrawn. A `not_covered` field or a skipped purge leaves the incident open.

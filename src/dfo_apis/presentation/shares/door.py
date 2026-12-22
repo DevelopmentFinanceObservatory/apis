@@ -130,7 +130,8 @@ mode, title, revision, slots, the website's payload and created_at, and omits th
 the payload without what it shows of a version withdrawn by then (`withdrawn_cards.withhold`): a
 stored card on that version is a text card saying it was withdrawn, and a payload naming the version
 outside its cards answers 404 `frame_unavailable` with cause `revoked`. A payload that names no
-version reads no withdrawal. When the withdrawals cannot be read, the route answers 503
+version reads no withdrawal. A share that loses a card, stored or in a slot, shows a notice in
+place of each text the assistant wrote. When the withdrawals cannot be read, the route answers 503
 `service_unavailable`.
 
 While `DFO_V2_LIVE_SLOT_PASS` is on, a create, replace, snapshot or delete then brings each of
@@ -250,6 +251,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
@@ -948,6 +950,11 @@ def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
     return [part for part in parts if isinstance(part, Mapping)]
 
 
+# How long a share read waits for a datasets connection to read the withdrawals on, so a stalled
+# database holds few of the door's threads.
+_WITHDRAWALS_WAIT_SECONDS = 2.0
+
+
 def _shown(share: ShareRecord, *, deps: SharesDeps) -> ShareRecord:
     """`share` with its payload as a reader may see it now (`withdrawn_cards.withhold`).
 
@@ -961,7 +968,8 @@ def _shown(share: ShareRecord, *, deps: SharesDeps) -> ShareRecord:
         if deps.dataset_store is None:
             raise SharesUnavailable
         try:
-            with deps.dataset_store.transaction() as tx:
+            deadline = time.monotonic() + _WITHDRAWALS_WAIT_SECONDS
+            with deps.dataset_store.transaction(deadline=deadline) as tx:
                 return withdrawn_references(tx, references)
         except Exception as exc:
             sqlstate = extract_sqlstate(exc)
@@ -971,6 +979,7 @@ def _shown(share: ShareRecord, *, deps: SharesDeps) -> ShareRecord:
         payload = withhold(
             share.payload,
             kind=share.kind,
+            slots=[slot.card for slot in share.slots if slot.card is not None],
             drawn=deps.share_store.card_versions,
             withdrawn=withdrawn,
         )
