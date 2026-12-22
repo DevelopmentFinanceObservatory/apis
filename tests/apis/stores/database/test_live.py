@@ -1598,7 +1598,7 @@ def _recipe_frame_stored(live_store) -> str:
             subject_kind="spec",
             content_version=_STORED_OCV,
             schema_version=1,
-            facts=FrameLineage(input_content_versions=[]),
+            facts=FrameLineage(input_content_versions=["cv_" + "0" * 32]),
             artifacts=(
                 ArtifactRecord(
                     artifact_digest=digest,
