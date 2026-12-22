@@ -870,7 +870,7 @@ class LiveShareStore:
             )
             return True
 
-        return self._in_transaction(f"importing share {share.id!r}", write)
+        return self._in_transaction(f"importing share {key_digest('share', share.id)}", write)
 
     def card_versions(
         self, cards: Sequence[CardRevision]

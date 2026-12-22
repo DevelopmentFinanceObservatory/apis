@@ -198,7 +198,7 @@ def client_fields_from_headers(headers: Mapping[str, str]) -> dict[str, str]:
 
 
 _OPENING_ID = re.compile(
-    r"(?P<route>(?<!/internal)/(?i:shares?|components|s)/+|(?=(?:cmp|comp|cps)_))(?P<id>[^/:]+)"
+    r"(?P<route>(?<!/internal)/(?i:shares?|embed|components|s)/+|(?=(?:cmp|comp|cps)_))(?P<id>[^/:]+)"
 )
 """An id that opens a page, in a request path: the segment after a collection, or a component's
 or a composition's id wherever it stands. The routes under `/internal/components/` name none."""

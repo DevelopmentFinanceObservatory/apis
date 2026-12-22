@@ -6,7 +6,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -200,11 +200,21 @@ def test_the_digest_round_trips_as_bytes():
     assert store.read_share(share_id=created.id).write_token_sha256 == digest
 
 
-def test_a_driver_failure_becomes_presentation_store_unavailable_with_its_sqlstate():
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda store: store.read_share(share_id="Zz9Zz9Zz"),
+        lambda store: store.import_share(_imported(id="Zz9Zz9Zz")),
+    ],
+    ids=["read", "import"],
+)
+def test_a_driver_failure_becomes_presentation_store_unavailable_with_its_sqlstate(
+    call: Callable[[LiveShareStore], object],
+):
     store = LiveShareStore(store=SqlstateExplodingFakePresentationStore(sqlstate="40001"))
 
     with pytest.raises(PresentationStoreUnavailable) as raised:
-        store.read_share(share_id="Zz9Zz9Zz")
+        call(store)
 
     assert raised.value.sqlstate == "40001"
     assert raised.value.__context__ is None

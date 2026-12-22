@@ -185,13 +185,16 @@ type _CoordinateKey = tuple[tuple[str, object], ...]
 
 class ComponentHoldsNoData(Exception):
     """The revision has no frame rows to export: a note or source card, or a revision stored
-    before `series_coordinates` existed. Maps to `not_found`."""
+    before `series_coordinates` existed. Maps to `not_found`.
+
+    `detail`, which a door answers the caller with, may name the component. The message, which a
+    log prints, does not, since the id opens the component."""
 
     def __init__(self, *, component_id: str, revision: int, detail: str) -> None:
         self.component_id = component_id
         self.revision = revision
         self.detail = detail
-        super().__init__(detail)
+        super().__init__(f"revision {revision} of the component has no rows to export")
 
 
 class ComponentPredatesRowIdentities(ComponentHoldsNoData):
@@ -477,7 +480,7 @@ def _shown_card(
     created_at = record.created_at
     if created_at is None:
         raise RuntimeError(
-            f"the revision store returned revision {revision} of {component_id} without "
+            f"the revision store returned revision {revision} of the component without "
             "its created_at"
         )
     component = cast("Mapping[str, object]", record.resolved_payload["component"])

@@ -271,6 +271,7 @@ def test_a_request_logs_its_arrival_with_the_trace_id_and_the_requests_in_flight
         ("/api/presentation/shares/", "share", "ShareAaa.", ""),
         ("/v2/components/", "share", "comp_" + "0" * 26 + ")", ""),
         ("/s/", "share", "ShareAaa", ""),
+        ("/embed/", "share", "ShareAaa", ""),
         ("/api/presentation/share/", "share", "ShareAaa", ""),
         ("/internal/components/", "component", "comp_" + "0" * 26, ""),
         ("/api/t/", "component", "cps_" + "0" * 26, "/blocks"),
