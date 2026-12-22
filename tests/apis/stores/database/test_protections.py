@@ -111,6 +111,7 @@ and lack the read."""
 
 _BY_STATEMENT = {
     "withdrawn_versions_in_shares": {
+        "presentation/components/mapping.py": {"withdrawn_references"},
         "presentation/shares/door.py": {"withdrawn_references"},
         "presentation/shares/slots.py": {"slot_withdrawals"},
     },

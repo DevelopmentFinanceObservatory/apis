@@ -550,9 +550,9 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "slot_withdrawals_present",
             "withdrawn_versions_in_shares",
             "SELECT count(*) FROM presentation.component_withdrawal w WHERE EXISTS "
-            "(SELECT FROM presentation.v2_component_map m WHERE m.comp_id = w.component_id "
-            "AND m.kind IN ('component', 'slot')) AND NOT starts_with(w.cause, 'takedown:') "
-            "AND NOT starts_with(w.cause, 'legacy_')",
+            "(SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = w.component_id "
+            "AND m.kind IN ('component', 'slot')) AND substr(w.cause, 1, 9) <> 'takedown:' "
+            "AND substr(w.cause, 1, 7) <> 'legacy_'",
             created_by="1003_component_withdrawal.sql",
         ),
     ),
