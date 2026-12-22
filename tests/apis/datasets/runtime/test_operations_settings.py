@@ -3,6 +3,8 @@ the optional background queue."""
 
 from __future__ import annotations
 
+from traceback import format_exception
+
 import pytest
 
 from dfo_apis.datasets.doors.worker.app import RetryQueueSettings, WorkerSettings
@@ -43,6 +45,21 @@ def test_worker_settings_empty_var_fails_fast(
 
     with pytest.raises(DatasetsConfigError, match=empty_var):
         WorkerSettings.from_env()
+
+
+@pytest.mark.parametrize("settings", [TaskClientSettings, WorkerSettings])
+def test_a_missing_setting_is_named_without_the_others_values(
+    settings: type[TaskClientSettings] | type[WorkerSettings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = "DFO_WORKER_INVOKER_SERVICE_ACCOUNT"
+    for var, value in _TASK_CLIENT_ENV.items():
+        monkeypatch.setenv(var, value)
+    monkeypatch.delenv(missing)
+
+    with pytest.raises(DatasetsConfigError) as raised:
+        settings.from_env()
+    assert str(raised.value) == f"invalid env var {missing}: Field required"
+    assert _TASK_CLIENT_ENV["DFO_TASKS_QUEUE"] not in "".join(format_exception(raised.value))
 
 
 @pytest.mark.parametrize("settings", [TaskClientSettings, WorkerSettings, RetryQueueSettings])

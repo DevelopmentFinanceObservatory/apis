@@ -585,11 +585,11 @@ def _snapshot_observations(
         raise ObservationsGraphUnavailable() from exc
 
 
-def _names_unread() -> None:
-    """A provenance name read the assembly could not make refuses as a failed label read
-    does."""
-    logger.warning("Datasets observations door's provenance name read failed")
-    raise ObservationsGraphUnavailable()
+def _names_unread(exc: Exception) -> None:
+    """A name read the assembly could not make, of labels or of provenances, refuses as any
+    other failed graph read does."""
+    logger.warning("Datasets observations door's name read failed: %s", exc)
+    raise ObservationsGraphUnavailable() from exc
 
 
 def observations_body(observations: SpecObservations) -> dict[str, object]:

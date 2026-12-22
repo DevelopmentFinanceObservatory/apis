@@ -17,6 +17,7 @@ from dfo_analysis_engine.identity.identity import (
 )
 from dfo_analysis_engine.kernel.columnar import distinct, no_sets
 from dfo_analysis_engine.kernel.common import Exclusions, FloorGrid, entity_roles
+from dfo_analysis_engine.kernel.party_totals import PartyMembers
 from dfo_analysis_engine.paired_verbs.paired import (
     DATA_SIDE,
     PairedResult,
@@ -130,6 +131,7 @@ def call_verb(
     with_move_facts: bool = True,
     overlapping_reporters: frozenset[str] = frozenset(),
     total_members: TotalMembers | None = None,
+    party_members: PartyMembers | None = None,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
     `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
@@ -138,6 +140,9 @@ def call_verb(
     whose accounts overlap, which `VerbCall.reporters_summed` counts.
     `total_members` gives each party total's members, which a rank's step counts where it
     leaves totals out of a role it ranks (`call_steps.call_step`).
+    `party_members` gives the parties inside each total, by which a sum over a flow role keeps,
+    leaves out or refuses its totals (`kernel.party_totals`). `None` reads the frame's party
+    columns alone (`kernel.common.without_party_totals`).
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -148,13 +153,21 @@ def call_verb(
     match op_spec:
         case AggregateOpSpec():
             outcome = _aggregate(
-                op_spec, first, coverage_floor=coverage_floor, overlapping=overlapping_reporters
+                op_spec,
+                first,
+                coverage_floor=coverage_floor,
+                overlapping=overlapping_reporters,
+                party_members=party_members,
             )
         case GrowthOpSpec():
             outcome = growth(op_spec, first, overlapping=overlapping_reporters)
         case RankOpSpec():
             outcome = _rank(
-                op_spec, first, coverage_floor=coverage_floor, overlapping=overlapping_reporters
+                op_spec,
+                first,
+                coverage_floor=coverage_floor,
+                overlapping=overlapping_reporters,
+                party_members=party_members,
             )
         case FilterOpSpec():
             outcome = _filter(op_spec, first)
@@ -171,6 +184,7 @@ def call_verb(
                 first,
                 inputs.get("denominator_frame_ref", first),
                 overlapping=overlapping_reporters,
+                party_members=party_members,
             )
         case QuotientOfOpSpec():
             outcome = _quotient_of(
@@ -178,6 +192,7 @@ def call_verb(
                 first,
                 inputs.get("denominator_frame_ref", first),
                 overlapping=overlapping_reporters,
+                party_members=party_members,
             )
         case JoinOpSpec():
             outcome = _join(op_spec, first, inputs["right_frame_ref"], max_rows=max_frame_rows)
@@ -531,7 +546,13 @@ def _rank_code(
     op_spec = build_op_spec({"verb": "rank", **arguments, "frame_ref": SHAPE_FRAME_REF})
     assert isinstance(op_spec, RankOpSpec)
     try:
-        _rank(op_spec, frame, coverage_floor=coverage_floor, overlapping=frozenset())
+        _rank(
+            op_spec,
+            frame,
+            coverage_floor=coverage_floor,
+            overlapping=frozenset(),
+            party_members=None,
+        )
     except AnalysisRefused as refused:
         return refused.code
     return None
@@ -657,19 +678,31 @@ class CheckedRankCall(_CoverageCheck):
 
 @overload
 def checked_call(
-    op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float = ...
+    op_spec: AggregateOpSpec,
+    frame: Input,
+    *,
+    coverage_floor: float = ...,
+    party_members: PartyMembers | None = ...,
 ) -> CheckedAggregateCall: ...
 
 
 @overload
 def checked_call(
-    op_spec: RankOpSpec, frame: Input, *, coverage_floor: float = ...
+    op_spec: RankOpSpec,
+    frame: Input,
+    *,
+    coverage_floor: float = ...,
+    party_members: PartyMembers | None = ...,
 ) -> CheckedRankCall: ...
 
 
 @overload
 def checked_call(
-    op_spec: AggregateOpSpec | RankOpSpec, frame: Input, *, coverage_floor: float = ...
+    op_spec: AggregateOpSpec | RankOpSpec,
+    frame: Input,
+    *,
+    coverage_floor: float = ...,
+    party_members: PartyMembers | None = ...,
 ) -> CheckedAggregateCall | CheckedRankCall: ...
 
 
@@ -678,6 +711,7 @@ def checked_call(
     frame: Input,
     *,
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
+    party_members: PartyMembers | None = None,
 ) -> CheckedAggregateCall | CheckedRankCall:
     """Every refusal `call_verb` gives an `aggregate` or `rank` call of `op_spec` over
     `frame` before it reduces, in the order it gives them, and what the call then reduces,
@@ -709,6 +743,7 @@ def checked_call(
                     group_by=group_by,
                     aggregation=op_spec.aggregation,
                     pinned_unit=op_spec.unit,
+                    party_members=party_members,
                 ),
                 [frame],
             )
@@ -744,6 +779,7 @@ def checked_call(
                     partition_by=partition_by,
                     aggregation=op_spec.aggregation,
                     pinned_unit=op_spec.unit,
+                    party_members=party_members,
                 ),
                 [frame],
             )
@@ -780,9 +816,14 @@ def checked_call(
 
 
 def _aggregate(
-    op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float, overlapping: frozenset[str]
+    op_spec: AggregateOpSpec,
+    frame: Input,
+    *,
+    coverage_floor: float,
+    overlapping: frozenset[str],
+    party_members: PartyMembers | None,
 ) -> Outcome:
-    call = checked_call(op_spec, frame, coverage_floor=coverage_floor)
+    call = checked_call(op_spec, frame, coverage_floor=coverage_floor, party_members=party_members)
     result = run_with_refusals(
         "aggregate",
         lambda: reduce_aggregate(
@@ -844,9 +885,14 @@ def growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) 
 
 
 def _rank(
-    op_spec: RankOpSpec, frame: Input, *, coverage_floor: float, overlapping: frozenset[str]
+    op_spec: RankOpSpec,
+    frame: Input,
+    *,
+    coverage_floor: float,
+    overlapping: frozenset[str],
+    party_members: PartyMembers | None,
 ) -> Outcome:
-    call = checked_call(op_spec, frame, coverage_floor=coverage_floor)
+    call = checked_call(op_spec, frame, coverage_floor=coverage_floor, party_members=party_members)
     result = run_with_refusals(
         "rank",
         lambda: reduce_rank(
@@ -974,7 +1020,12 @@ def _refuse_ratio_sides(
 
 
 def _share_of(
-    op_spec: ShareOfOpSpec, numerator: Input, denominator: Input, *, overlapping: frozenset[str]
+    op_spec: ShareOfOpSpec,
+    numerator: Input,
+    denominator: Input,
+    *,
+    overlapping: frozenset[str],
+    party_members: PartyMembers | None,
 ) -> Outcome:
     require_measured(
         [("the numerator frame_ref", numerator), ("the denominator frame_ref", denominator)]
@@ -995,6 +1046,7 @@ def _share_of(
             numerator_pinned_unit=op_spec.numerator_unit,
             denominator_pinned_unit=op_spec.denominator_unit,
             overlapping_reporters=overlapping,
+            party_members=party_members,
         ),
         [numerator, denominator],
     )
@@ -1016,7 +1068,12 @@ def _share_of(
 
 
 def _quotient_of(
-    op_spec: QuotientOfOpSpec, numerator: Input, denominator: Input, *, overlapping: frozenset[str]
+    op_spec: QuotientOfOpSpec,
+    numerator: Input,
+    denominator: Input,
+    *,
+    overlapping: frozenset[str],
+    party_members: PartyMembers | None,
 ) -> Outcome:
     for side, frame in (("numerator", numerator), ("denominator", denominator)):
         require_measured([(f"the {side} frame_ref", frame)])
@@ -1036,6 +1093,7 @@ def _quotient_of(
             numerator_pinned_unit=op_spec.numerator_unit,
             denominator_pinned_unit=op_spec.denominator_unit,
             overlapping_reporters=overlapping,
+            party_members=party_members,
         ),
         [numerator, denominator],
     )

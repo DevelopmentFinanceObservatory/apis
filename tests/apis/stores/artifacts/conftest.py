@@ -359,6 +359,12 @@ class FakeGCSBlob:
         self._read_generation = bucket.generations[self.name]
         return None, len(data), len(data)
 
+    def delete(self) -> None:
+        from google.api_core.exceptions import NotFound
+
+        if self._bucket.objects.pop(self.name, None) is None:
+            raise NotFound(f"object {self.name!r} not found in bucket {self._bucket.name!r}")
+
     @property
     def size(self) -> int | None:
         """Return the stored byte length, or `None` when the object is absent."""
@@ -385,10 +391,12 @@ class FakeGCSBlob:
         ignore_flush: bool = False,
         content_type: str | None = None,
         if_generation_match: int | None = None,
-    ) -> FakeGCSBlobWriter:
-        """Open the write mode used by `_HashingSink._spill`."""
+    ) -> FakeGCSBlobWriter | io.BytesIO:
+        """Open for writing, or for reading the stored bytes."""
+        if mode == "rb":
+            return io.BytesIO(self.download_as_bytes())
         if mode != "wb":
-            raise NotImplementedError(f"FakeGCSBlob.open only supports mode='wb', got {mode!r}")
+            raise NotImplementedError(f"FakeGCSBlob.open supports 'wb' and 'rb', got {mode!r}")
         writer = FakeGCSBlobWriter(self, if_generation_match=if_generation_match)
         self._bucket.last_writer = writer
         return writer
@@ -433,6 +441,7 @@ class FakeGCSBlobWriter:
             raise PreconditionFailed(f"object {self._blob.name!r} already exists")
         bucket._land(self._blob.name, bytes(self._buffer))
         bucket.cache_control[self._blob.name] = self._blob.cache_control
+        bucket.metadata[self._blob.name] = self._blob.metadata
 
     def terminate(self) -> None:
         self.terminated = True
@@ -586,7 +595,11 @@ class FakeGCSClient:
         return self.buckets.setdefault(name, FakeGCSBucket(name))
 
     def list_blobs(
-        self, bucket_or_name: FakeGCSBucket | str, *, match_glob: str | None = None
+        self,
+        bucket_or_name: FakeGCSBucket | str,
+        *,
+        match_glob: str | None = None,
+        prefix: str = "",
     ) -> list[FakeGCSBlob]:
         name = bucket_or_name if isinstance(bucket_or_name, str) else bucket_or_name.name
         bucket = self.buckets.setdefault(name, FakeGCSBucket(name))
@@ -594,8 +607,11 @@ class FakeGCSClient:
         return [
             FakeGCSBlob(bucket, object_name)
             for object_name in bucket.objects
-            if matcher is None or matcher(object_name)
+            if object_name.startswith(prefix) and (matcher is None or matcher(object_name))
         ]
+
+    def close(self) -> None:
+        """Hold no connection to close."""
 
 
 def _glob_matcher(pattern: str) -> Callable[[str], bool]:

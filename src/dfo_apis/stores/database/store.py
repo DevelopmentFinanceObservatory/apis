@@ -173,7 +173,8 @@ class LiveDatasetStore:
                         conn.rollback()
                     except Exception as rollback_exc:
                         raise DatasetStoreConnectionError(
-                            f"rollback failed ({rollback_exc!r}) after {exc!r}; connection unusable"
+                            f"rollback failed ({type(rollback_exc).__name__}) after "
+                            f"{type(exc).__name__}; connection unusable"
                         ) from rollback_exc
                     raise
                 else:
