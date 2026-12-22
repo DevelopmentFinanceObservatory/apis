@@ -39,7 +39,8 @@ be judged. It is served, and `affected_shares` lists its share as `unnamed`. So 
 `ocv_` frame an analysis computed from a withdrawn version is served, as its frame is, and its
 share is listed as `computed`.
 
-`affected_shares` finds the shares a takedown reaches, by the same reading.
+`affected_shares` finds the shares a takedown reaches, by the same reading. `find_drawings` finds
+what draws on versions a takedown leaves, such as another version of the same data.
 """
 
 from __future__ import annotations
@@ -55,9 +56,11 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 
 __all__ = [
     "AffectedShares",
+    "Drawings",
     "PayloadReading",
     "ShareWithheld",
     "affected_shares",
+    "find_drawings",
     "read_payload",
     "withhold",
 ]
@@ -412,7 +415,7 @@ def affected_shares(
             slots = _slot_frames(tx, batch, names)
             suspects = _suspects(tx, batch, names)
             frames = _analysis_frames(tx, batch)
-            written = _once_showed(tx, batch, versions)
+            written = set(_once_showed(tx, batch, versions))
         found.slots += sorted({slot.share_id for slot in slots if slot.served & versions})
         written |= {slot.share_id for slot in slots if slot.recorded & versions}
         for slot in slots:
@@ -488,12 +491,13 @@ _FRAMELESS_CARD = (
 
 
 def _suspects(tx: Transaction, share_ids: Sequence[str], names: Sequence[str]) -> list[str]:
-    """The shares among `share_ids` whose payload may show a version in `names`."""
+    """The shares among `share_ids` whose payload may show a version in `names`, or names a
+    dataset in it."""
     rows = tx.fetch_all(
         "SELECT id FROM presentation.share WHERE id = ANY(%s) AND payload IS NOT NULL "
         # One pass over each payload finds every version in it, however many `names` there are.
         "AND (jsonb_path_exists(payload, %s::jsonpath) OR EXISTS (SELECT 1 "
-        "FROM regexp_matches(payload::text, 'cv_[0-9a-f]{32}', 'g') AS found "
+        "FROM regexp_matches(payload::text, '(?:o?cv|spec|ops)_[0-9a-f]{32}', 'g') AS found "
         "WHERE found[1] = ANY(%s))) ORDER BY id",
         (list(share_ids), _FRAMELESS_CARD, list(names)),
     )
@@ -521,9 +525,9 @@ _SHOWN_COMPONENTS = ("$.widgets[*].replaced[*]", "$.activity[*].tools[*].widgetI
 
 def _once_showed(
     tx: Transaction, share_ids: Sequence[str], versions: Set[VersionReference]
-) -> set[str]:
-    """The shares among `share_ids` whose payload names a component that drew on one of
-    `versions`."""
+) -> dict[str, set[VersionReference]]:
+    """The shares among `share_ids` whose payload names a component that drew on some of
+    `versions`, each with those versions."""
     rows = tx.fetch_all(
         "SELECT DISTINCT id, component #>> '{}' AS component FROM presentation.share, "
         "unnest(%s::text[]) AS place, jsonb_path_query(payload, place::jsonpath) AS component "
@@ -532,9 +536,11 @@ def _once_showed(
     )
     shown = [(cast(str, row["id"]), cast(str, row["component"])) for row in rows]
     drawn = card_versions(tx, [(component, None) for component in {each[1] for each in shown}])
-    return {
-        share_id for share_id, component in shown if drawn.get((component, None), set()) & versions
-    }
+    found: dict[str, set[VersionReference]] = {}
+    for share_id, component in shown:
+        if named := drawn.get((component, None), set()) & versions:
+            found.setdefault(share_id, set()).update(named)
+    return found
 
 
 def _stored_reading(tx: Transaction, share_id: str) -> PayloadReading | None:
@@ -556,6 +562,8 @@ class _SlotFrames:
     about, and the one it `served` last: a live slot's last check, else the recorded one."""
 
     share_id: str
+    slot: int
+    live: bool
     recorded: Set[VersionReference]
     served: Set[VersionReference]
 
@@ -564,10 +572,11 @@ def _slot_frames(
     tx: Transaction, share_ids: Sequence[str], names: Sequence[str]
 ) -> list[_SlotFrames]:
     """The slots of the latest revisions of the shares `share_ids` that may show a version in
-    `names` or an `ocv_` frame. A slot that records no frame, as an imported one may not, has
+    `names` or an `ocv_` frame, or on a dataset in `names`. A slot that records no frame, as an imported one may not, has
     the versions its component revision drew."""
     rows = tx.fetch_all(
-        "SELECT s.id, sl.component_id, sl.component_revision, sl.frame_spec_id AS dataset, "
+        "SELECT s.id, s.mode, sl.slot, sl.component_id, sl.component_revision, "
+        "sl.frame_spec_id AS dataset, "
         "sl.frame_content_version AS version, c.frame_spec_id AS checked_dataset, "
         "c.frame_content_version AS checked_version "
         "FROM presentation.share s JOIN presentation.share_slot sl ON sl.share_id = s.id "
@@ -577,9 +586,10 @@ def _slot_frames(
         "AND c.component_id = sl.component_id AND c.component_revision = sl.component_revision "
         "WHERE s.id = ANY(%s) AND sl.component_id IS NOT NULL "
         "AND (sl.frame_content_version IS NULL OR sl.frame_content_version = ANY(%s) "
-        "OR c.frame_content_version = ANY(%s) "
+        "OR c.frame_content_version = ANY(%s) OR sl.frame_spec_id = ANY(%s) "
+        "OR c.frame_spec_id = ANY(%s) "
         "OR starts_with(COALESCE(c.frame_content_version, sl.frame_content_version), 'ocv_'))",
-        (list(share_ids), list(names), list(names)),
+        (list(share_ids), *([list(names)] * 4)),
     )
     cards: list[CardRevision] = [
         (cast(str, row["component_id"]), cast(int, row["component_revision"])) for row in rows
@@ -590,5 +600,118 @@ def _slot_frames(
     for card, row in zip(cards, rows, strict=True):
         recorded = _frame_references(row["dataset"], row["version"]) or drawn.get(card, set())
         checked = _frame_references(row["checked_dataset"], row["checked_version"])
-        found.append(_SlotFrames(cast(str, row["id"]), recorded, checked or recorded))
+        found.append(
+            _SlotFrames(
+                cast(str, row["id"]),
+                cast(int, row["slot"]),
+                row["mode"] == "live",
+                recorded,
+                checked or recorded,
+            )
+        )
+    return found
+
+
+@dataclass
+class Drawings:
+    """What draws on each version, by the reference that names it: `shares` by id, the live
+    slots among them as `<share id>:<slot>`, and `components`, pages included, by id.
+    `analysed` has the `ocv_` frames each share shows, by share id. `named` has the frames of
+    the datasets asked about that a share shows."""
+
+    shares: dict[VersionReference, set[str]] = field(default_factory=dict)
+    live_slots: dict[VersionReference, set[str]] = field(default_factory=dict)
+    components: dict[VersionReference, set[str]] = field(default_factory=dict)
+    analysed: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
+    named: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+
+
+def find_drawings(
+    presentation: DatasetStore, versions: Set[VersionReference], *, datasets: Set[str]
+) -> Drawings:
+    """What draws on `versions`, among the shares not taken down and the components not
+    withdrawn. A share draws on a version its payload names anywhere, the parts of a search
+    share included, that a slot recorded or last served, or that a card it shows or once showed
+    drew on. It reads the shares as `affected_shares` does, with the payload of each share
+    that names one of `datasets` too, and writes nothing."""
+    found = Drawings()
+    names = sorted({v if isinstance(v, str) else v[1] for v in versions} | datasets)
+    if not names:
+        return found
+    for batch in _batches(presentation):
+        with presentation.transaction() as tx:
+            slots = _slot_frames(tx, batch, names)
+            suspects = _suspects(tx, batch, names)
+            frames = _analysis_frames(tx, batch)
+            showed = _once_showed(tx, batch, versions)
+        for slot in slots:
+            showed.setdefault(slot.share_id, set()).update(slot.recorded | slot.served)
+            frames.setdefault(slot.share_id, set()).update(_analysis_pairs(slot.served))
+            if slot.live:
+                for version in slot.served & versions:
+                    found.live_slots.setdefault(version, set()).add(f"{slot.share_id}:{slot.slot}")
+        for share_id in suspects:
+            with presentation.transaction() as tx:
+                named = _payload_references(tx, share_id)
+            showed.setdefault(share_id, set()).update(named)
+        for share_id, references in showed.items():
+            for version in references & versions:
+                found.shares.setdefault(version, set()).add(share_id)
+            for version in references:
+                if not isinstance(version, str) and version[0] in datasets:
+                    found.named.setdefault(version, set()).add(share_id)
+        for share_id, pairs in frames.items():
+            if pairs:
+                found.analysed.setdefault(share_id, set()).update(pairs)
+    with presentation.transaction() as tx:
+        found.components = _drawn_components(tx, versions)
+    return found
+
+
+def _payload_references(tx: Transaction, share_id: str) -> set[VersionReference]:
+    """Every version the payload of the share names, and those its cards with no frame drew."""
+    row = tx.fetch_one(
+        "SELECT kind, payload FROM presentation.share WHERE id = %s AND deleted_at IS NULL",
+        (share_id,),
+    )
+    if row is None:
+        return set()
+    untied = read_payload(row["payload"], kind=cast("ShareKind", row["kind"])).components
+    return _references(row["payload"], whole=False).union(*card_versions(tx, untied).values())
+
+
+def _drawn_components(
+    tx: Transaction, versions: Set[VersionReference]
+) -> dict[VersionReference, set[str]]:
+    """The components not withdrawn that drew on `versions` at any revision, as a takedown
+    withdraws them, and the v1 components with no v2 component."""
+    names = sorted({v if isinstance(v, str) else v[1] for v in versions})
+    rows: list[Mapping[str, object]] = []
+    unmapped = ""
+    if tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_version') IS NOT NULL"):
+        rows += tx.fetch_all(
+            "SELECT DISTINCT c.id, NULL AS dataset, v.version_id AS version "
+            "FROM presentation.v2_component_version v "
+            "JOIN presentation.v2_component c ON c.id = v.comp_id "
+            "WHERE v.version_id = ANY(%s) AND c.withdrawn_at IS NULL",
+            (names,),
+        )
+    if tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL"):
+        unmapped = (
+            "AND NOT EXISTS (SELECT 1 FROM presentation.v2_component_map m "
+            "WHERE m.old_id = r.component_id)"
+        )
+    rows += tx.fetch_all(
+        "SELECT DISTINCT r.component_id AS id, r.stored_intent -> 'frame_ref' ->> 'spec_id' "
+        "AS dataset, r.stored_intent -> 'frame_ref' ->> 'content_version' AS version "
+        "FROM presentation.component_revision r "
+        f"WHERE r.stored_intent -> 'frame_ref' ->> 'content_version' = ANY(%s) {unmapped}",
+        (names,),
+    )
+    found: dict[VersionReference, set[str]] = {}
+    for row in rows:
+        version = cast(str, row["version"])
+        named: set[VersionReference] = {version, (cast(str, row["dataset"]), version)}
+        for reference in named & versions:
+            found.setdefault(reference, set()).add(cast(str, row["id"]))
     return found

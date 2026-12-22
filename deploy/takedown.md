@@ -1,6 +1,6 @@
 # Take down a version and its derivatives
 
-Use this when the data must stop being served, including in citations. To remove a single drawing, use [component withdrawal](withdraw.md). A takedown survives a rebuild of the same version. A different definition can produce another version of the same rows. Identify and assess those versions separately.
+Use this when the data must stop being served, including in citations. To remove a single drawing, use [component withdrawal](withdraw.md). A takedown survives a rebuild of the same version. No command reverses it: a withdrawal is kept for good. Other versions can hold the same values and stay served. The run [names them](#check-the-other-versions) and withdraws none of them.
 
 ## Check the target
 
@@ -19,6 +19,37 @@ The dry run writes nothing. Its `datasets_takedown_planned` line lists the versi
 Two lists are served as before and need a person. Each `unnamed` share has a card the takedown cannot judge: a stored card that names no version, or an `ocv_` frame whose recipe is not stored. Each `computed` share shows an `ocv_` frame an analysis computed from the version. Read each one, and remove it with `datasets-maintenance take-down-share SHARE_ID` if it shows the withdrawn data. The run exits 4 while any is left. To leave some as they are, add `--accept-unnamed N` or `--accept-computed N` with the exact count the line gives. The flag accepts a count and not a list, and the `unnamed` shares are the same for every takedown until someone settles them, so read the ids on the `datasets_takedown_shares` lines of this run before you give it. The log names each accepted share.
 
 A share read withholds the withdrawn data from the moment of the withdrawal, and the rows stay in the Presentation database. When a share loses a card, or once showed a replaced card on the version, a notice replaces each reply, activity summary and note the assistant wrote in it, each suggestion the person clicked, and the names of the steps that made cards. An answer that never made a card has no tie to a version, so its text stays and no list names it. What the person typed is served as written, their questions, notes and text cards and the titles they gave included. Read those in the named shares, and remove a share whose words must go.
+
+## Check the other versions
+
+The dry run and the run both search for other stored versions that may hold the same data. Each one gets a `datasets_takedown_other_version` line with its id (`other_version`), its dataset, the reason in `why`, and counts of the `shares`, `live_slots` and `components` that draw on it. The `datasets_takedown_other_version_draws` lines give their ids. A live slot reads `SHARE_ID:SLOT`.
+
+| `why` | The version |
+| --- | --- |
+| `same_dataset` | belongs to the same dataset, under its v2 id or a v1 id |
+| `equal_rows` | belongs to another dataset and has the same recorded rows digest |
+| `derived` | is derived from one of the versions listed |
+| `named_by_share` | has no stored row, but a share names it beside the dataset and may still hold its values |
+
+`same_rows` is true when the rows equal those of a version being taken down, false when they differ, and null when a digest is missing. Versions whose rows differ can still share some of the withdrawn values, so check those too.
+
+Read the counts on the run's own line before you rely on the list:
+
+- `other_versions` is 0 when the search ran and found none. It is null when the search failed, and `other_versions_unread` names the error.
+- `other_version_draws_unread` means the versions are listed but what draws on them could not be read. Either failure exits 1. Correct the cause and rerun.
+- `other_versions_cut` is true when more were found than listed (`other_versions_listed`). Versions still drawn on come first. A version you take down leaves the list, so rerun to see the next ones.
+- `other_versions_unsearched` names versions with no record of their dataset, so nothing was searched for them. Take the dataset from the incident record and check it by hand.
+- `other_versions_no_rows_digest` names versions with no recorded digest, so equal rows under another dataset could not be found.
+
+For each version listed, compare its values with the withdrawn ones and choose:
+
+- If it must go, dry-run `admin takedown` on it, then take it down. Its own dry run names what that would reach.
+- If the version is sound but a share still shows the withdrawn values, remove the share with `datasets-maintenance take-down-share SHARE_ID`.
+- `admin takedown` refuses a version with no v2 row: one `named_by_share`, or a v1 version with no v2 version. Remove the shares it lists, and [withdraw](withdraw.md) its `comp_` components. A `cmp_` id has no v2 component yet, so run `datasets-maintenance map-components` first and rerun the dry run for its `comp_` id.
+- A line with `other_version` null and `drawn_by` `computed` names shares that show an analysis frame computed from a listed version. Read each one.
+- If it can stay, record the reason with the incident. The exit code does not change for a version left in place.
+
+A live slot on the withdrawn version can move to another version after the run. Rerun the same command once live cards have refreshed, and check the list again.
 
 ## Run and verify
 

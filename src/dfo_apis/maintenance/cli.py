@@ -81,7 +81,17 @@ computed from the version. An operator reads each, and runs `take-down-share` on
 name the exact counts left as they are. When the shares cannot be read, the run exits 1 with
 `shares_unread` naming the error, and a second run reads them again. `--dry-run` writes nothing,
 makes the same checks and writes one `datasets_takedown_planned` line with the versions the run
-would withdraw, the same share counts and lines, and exits as the run would for those shares.
+would withdraw, the same counts and lines, and exits as the run would for those shares and versions.
+
+Every run and dry run also searches for the other stored versions that may hold the same data
+(`dfo_apis.stores.database.same_data`): other versions of the same dataset, versions of any dataset
+with an equal recorded rows digest, and versions derived from one of those. It names each on a
+`datasets_takedown_other_version` line, and the shares, live slots and components that still draw
+on it on `datasets_takedown_other_version_draws` lines. It withdraws none of them, and finding some
+leaves the exit code as it was. The run's own line counts them: `other_versions` is 0 when the
+search ran and found none, and null, with `other_versions_unread` and exit 1, when it failed.
+`other_versions_cut` is true when more were found than were listed. No command reverses a
+takedown, as `undo` on the line says.
 
 `admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
 that `age-operations` marked at least `expiry.DELETE_AFTER_MARK` (24 hours) earlier and that is

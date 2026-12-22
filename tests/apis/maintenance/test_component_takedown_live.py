@@ -1578,3 +1578,184 @@ def test_a_takedown_that_cannot_read_the_shares_exits_1_and_a_rerun_names_them(
         1,
         {"cards": {share_id}, "text": {share_id}},
     )
+
+
+def _others(lines, event):
+    """The `event` line, each other version named with why, whether its rows are the same and its
+    counts, and the ids that draw on each."""
+    [line] = [line for line in lines if line.get("event") == event]
+    assert line["undo"]
+    named, draws = {}, {}
+    for each in lines:
+        if each.get("event") == "datasets_takedown_other_version":
+            counts = tuple(each[kind] for kind in ("shares", "live_slots", "components"))
+            named[each["other_version"]] = (each["why"], each["same_rows"], *counts)
+        elif each.get("event") == "datasets_takedown_other_version_draws":
+            draws[each["other_version"], each["drawn_by"]] = set(each["ids"])
+    return line, named, draws
+
+
+def _create_share(client, payload, kind="conversation"):
+    made = client.post(
+        "/api/presentation/shares",
+        json={"cards": [], "latest": False, "kind": kind, "payload": payload},
+    )
+    assert made.status_code == 201, made.text
+    return made.json()["id"]
+
+
+def test_a_takedown_names_the_other_versions_of_its_data_and_what_draws_on_them(
+    presentation, store, copies, monkeypatch, capsys
+):
+    """The run takes down `_INPUT`, and `_DERIVED` with it. `_OTHER` has the same dataset and
+    rows, and a share, a live slot and components are on it."""
+    from dfo_apis.maintenance import upkeep
+    from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
+
+    twin_dataset = "spec_" + "7" * 32
+    twin, twin_derived, unrelated, gone = ("cv_" + c * 32 for c in "7896")
+    v1_twin, analysis = "cv_" + "c" * 32, ("ops_" + "c" * 32, "ocv_" + "c" * 32)
+    expired = "cv_" + "d" * 32
+    with store.transaction() as tx:
+        for dataset in (twin_dataset, _OLD_DATASET):
+            tx.execute(
+                "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+                "identity_digest) VALUES (%s, 'spec2', %s, '')",
+                (dataset, dataset.encode()),
+            )
+        v2_versions.insert_dataset(tx, dataset_id=twin_dataset, identity_version="spec2")
+        seed = replace(v2_versions.get_version(tx, _OTHER), files={}, inputs={})
+        for version, dataset, rows, inputs in (
+            (twin, twin_dataset, "a", {}),
+            (twin_derived, twin_dataset, "b", {"member": twin}),
+            (unrelated, twin_dataset, "b", {}),
+            (gone, _DATASET, "a", {}),
+        ):
+            facts = {"rows_sha256": rows * 64}
+            copy = replace(seed, version_id=version, dataset_id=dataset, facts=facts, inputs=inputs)
+            v2_versions.insert_version(tx, copy)
+        tx.execute(
+            "UPDATE datasets.v2_version SET facts = %s WHERE id = ANY(%s)",
+            (json.dumps({"rows_sha256": "a" * 64}), [_INPUT, _DERIVED, _OTHER]),
+        )
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'operator', 'before')",
+            (gone,),
+        )
+        insert_pinned_mapping(
+            tx, PinnedMapping(_OLD_DATASET, _OLD_VERSION, _DATASET, _OTHER, "rows_equal")
+        )
+        _hold_v1_version(tx, _OLD_DATASET, _OLD_VERSION)
+        _hold_v1_version(tx, _OLD_DATASET, v1_twin)
+        _hold_v1_version(tx, *analysis, roots=[(_DATASET, _OTHER)])
+    replaced = _write(
+        presentation,
+        store,
+        copies,
+        _SOURCE.model_copy(update={"cite": None, "counts": (), "source_version": _OTHER}),
+    )
+    slot_share = "liveOneA"
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    map_fixtures._card_revision(presentation, 2, _OTHER)
+    map_fixtures._share(presentation, slot_share, version=_DERIVED, mode="live")
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version, freshness, checked_at) "
+            "VALUES (%s, 1, %s, 1, %s, %s, 'current', now())",
+            (slot_share, map_fixtures._CARD, _DATASET, _OTHER),
+        )
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    with _shares_client(presentation, store, FakeFrameStore()) as client:
+        shown = _chat_card("shown", (_DATASET, _INPUT), replaced=[replaced.component_id])
+        browser = _create_share(client, _conversation(shown))
+        old_pair = _create_share(
+            client, _conversation(_chat_card("old", (_OLD_DATASET, _OLD_VERSION)))
+        )
+        on_expired = _create_share(client, _conversation(_chat_card("late", (_DATASET, expired))))
+        computed = _create_share(client, _conversation(_chat_card("computed", analysis)))
+        search = _create_share(client, {"parts": [{"version": twin_derived}]}, kind="search")
+        _create_share(client, _conversation(_chat_card("apart", (twin_dataset, unrelated))))
+
+    expected = (
+        {
+            _OTHER: ("same_dataset", True, 3, 1, 2),
+            twin: ("equal_rows", True, 0, 0, 0),
+            twin_derived: ("derived", False, 1, 0, 0),
+            v1_twin: ("same_dataset", None, 0, 0, 0),
+            expired: ("named_by_share", None, 1, 0, 0),
+        },
+        {
+            (_OTHER, "shares"): {browser, slot_share, old_pair},
+            (_OTHER, "live_slots"): {f"{slot_share}:1"},
+            (_OTHER, "components"): {replaced.component_id, map_fixtures._CARD},
+            (twin_derived, "shares"): {search},
+            (expired, "shares"): {on_expired},
+            (None, "computed"): {computed},
+        },
+    )
+    for dry_run, event in (
+        (True, "datasets_takedown_planned"),
+        (False, "datasets_version_taken_down"),
+    ):
+        status, lines = run(dry_run=dry_run)
+        # What it finds is for the operator, and leaves the exit code as it was.
+        assert status == 0
+        line, *found = _others(lines, event)
+        assert tuple(found) == expected
+        counts = ("other_versions", "other_versions_listed", "other_versions_drawn_on")
+        assert [line[name] for name in counts] == [5, 5, 3]
+        assert (line["other_versions_cut"], line["severity"]) == (False, "WARNING")
+        assert not {"other_versions_unsearched", "other_versions_no_rows_digest"} & line.keys()
+    with store.transaction() as tx:
+        rows = tx.fetch_all("SELECT version_id FROM datasets.withdrawal")
+    assert {row["version_id"] for row in rows} == {_INPUT, _DERIVED, gone}
+
+    # A cut list says so, and keeps the versions still drawn on.
+    monkeypatch.setattr(upkeep, "_OTHER_VERSIONS_LISTED", 3)
+    line, named, _ = _others(run()[1], "datasets_version_taken_down")
+    assert set(named) == {_OTHER, twin_derived, expired}
+    assert (line["other_versions"], line["other_versions_listed"]) == (5, 3)
+    assert line["other_versions_cut"]
+
+
+def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
+    presentation, store, copies, monkeypatch, capsys
+):
+    from dfo_apis.maintenance import upkeep
+
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("a driver message with rows of a card")
+
+    event = "datasets_takedown_planned"
+    with monkeypatch.context() as failing:
+        failing.setattr(upkeep, "find_drawings", broken)
+        status, lines = run(dry_run=True)
+        line, named, _ = _others(lines, event)
+        assert (status, line["other_version_draws_unread"]) == (1, "RuntimeError")
+        assert named == {_OTHER: ("same_dataset", None, None, None, None)}
+        assert line["other_versions_drawn_on"] is None
+        failing.setattr(upkeep.same_data, "find_same_data", broken)
+        status, lines = run(dry_run=True)
+        line, named, _ = _others(lines, event)
+        assert (status, line["other_versions_unread"]) == (1, "RuntimeError")
+        assert (line["other_versions"], named) == (None, {})
+
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.v2_version WHERE id = %s", (_OTHER,))
+    status, lines = run()
+    line, named, draws = _others(lines, "datasets_version_taken_down")
+    assert (status, line["other_versions"], named, draws) == (0, 0, {}, {})
+    assert "other_versions_unread" not in line
+    # The fixture's versions record no rows digest, so equal rows elsewhere were not searched.
+    assert set(line["other_versions_no_rows_digest"]) == {_INPUT, _DERIVED}
+
+    # With its version rows gone, a rerun cannot tell which dataset to search.
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.v2_version WHERE id = ANY(%s)", ([_DERIVED, _INPUT],))
+    line, named, _ = _others(run()[1], "datasets_version_taken_down")
+    assert set(line["other_versions_unsearched"]) == {_INPUT, _DERIVED}
+    assert (line["severity"], named) == ("WARNING", {})
