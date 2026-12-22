@@ -9,10 +9,14 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.datasets.identities.adapter import to_materialisation_request
-from dfo_apis.datasets.identities.shape import StatVarShape
+from dfo_apis.datasets.identities.adapter import (
+    resolve_definition_members,
+    to_materialisation_request,
+)
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.frames.stated_unit import stated_unit_of
@@ -21,6 +25,8 @@ from dfo_data_tools.materialise.run.pipeline import materialise_group, materiali
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.materialise._group_support import (
     BARE_A,
     BARE_B,
@@ -876,28 +882,87 @@ def test_a_row_its_source_states_no_unit_for_takes_the_stated_unit_in_both_mints
     assert group.content_version == spec.content_version
 
 
-def test_a_stored_identity_binding_a_growth_rates_unit_to_null_remints_in_percent():
-    """An identity stored before a growth rate's facets stated `Percent` binds its unit to
-    null. Re-minted, it binds the unit the `statType` fixes (`to_materialisation_request`),
-    selects the facet its source serves with no unit and states `Percent`, as an identity
-    binding `Percent` does."""
-    shape = StatVarShape(
-        stat_var=STAT_VAR_A,
-        declared_roles=(ROLE,),
-        slots=(),
-        measured_property="amount",
-        population_type="EconomicActivity",
-        stat_type="growthRate",
+_GROWTH_FIVE_TUPLE = {
+    "population_type": "EconomicActivity",
+    "measured_property": "amount",
+    "stat_type": "growthRate",
+}
+_GROWTH_ROW = StatVarRow(
+    dcid=BARE_A,
+    observation_properties=(ROLE,),
+    constraint_properties={},
+    datasets=("PROV1",),
+    measurement_qualifier=None,
+    measurement_denominator=None,
+    **_GROWTH_FIVE_TUPLE,
+)
+
+
+def _growth_index(**rows: tuple[StatVarRow, ...]) -> CodeIndex:
+    return CodeIndex(
+        stamp=IndexStamp(
+            graph_endpoint="test", code_counts={}, statvar_shape_counts={}, content_hash="growth"
+        ),
+        **{"declarations": (), "codes": (), "statvars": (), **rows},
     )
+
+
+@pytest.mark.parametrize("unit", [None, "Percent"], ids=["null-unit", "percent"])
+@pytest.mark.parametrize(
+    ("identity_shape", "index"),
+    [
+        pytest.param({"kind": "stat_var", "id": BARE_A}, _growth_index(), id="pinned"),
+        pytest.param(
+            {"kind": "statvar_schema", **_GROWTH_FIVE_TUPLE},
+            _growth_index(statvars=(_GROWTH_ROW,)),
+            id="index",
+        ),
+        pytest.param(
+            {"kind": "statvar_schema", **_GROWTH_FIVE_TUPLE},
+            _growth_index(listed_statvars=(_GROWTH_ROW,)),
+            id="listed",
+        ),
+        pytest.param({"kind": "statvar_schema", **_GROWTH_FIVE_TUPLE}, _growth_index(), id="walk"),
+    ],
+)
+def test_a_growth_rate_mints_its_rows_in_percent_however_its_member_resolved(
+    identity_shape: dict[str, str], index: CodeIndex, unit: str | None
+):
+    """A growth rate's rows arrive with no unit and its `statType` fixes `Percent`. The mint
+    keeps and states them in `Percent` whether the identity pins the `StatVar` or describes
+    it, whichever path resolves the member. The identity binds `Percent` as the origin
+    catalogue states it on the facet (`graph_reads.admit_facets`), or null as one stored
+    before the facets stated it does."""
     identity = {
         "identity_version": "spec1",
-        "shape": {"kind": "stat_var", "id": BARE_A},
+        "shape": identity_shape,
         "slots": [],
         "entities": {ROLE: [ENTITY]},
-        "facets": {"measurementMethod": {"ref": "METH1"}, "unit": {"ref": None}},
+        "facets": {
+            "measurementMethod": {"state": "value", "ref": "METH1"},
+            "unit": {"state": "value", "ref": unit},
+        },
         "requested_window": {"kind": "all"},
     }
-    request = to_materialisation_request(identity, shape=shape, code_index=get_index())
+    (shape,) = resolve_definition_members(
+        identity,
+        spec_id="spec_test",
+        graph=FakeMintGraphReader(
+            arcs={
+                BARE_A: {
+                    "typeOf": ("StatisticalVariable",),
+                    "populationType": ("EconomicActivity",),
+                    "measuredProperty": ("amount",),
+                    "statType": ("growthRate",),
+                    "observationProperties": (ROLE,),
+                }
+            }
+        ),
+        enumerator=MemberEnumerator(),
+        code_index=index,
+        bounds=mint_bounds(),
+    ).shapes
+    request = to_materialisation_request(identity, shape=shape, code_index=index)
     sdmx, _requests = sdmx_client_for(
         {
             BARE_A: CSV_HEADER
@@ -916,13 +981,16 @@ def test_a_stored_identity_binding_a_growth_rates_unit_to_null_remints_in_percen
     result = materialise_spec(
         request,
         sdmx=sdmx,
-        graph=FakeGraphReader(facets={(BARE_A, ENTITY): [replace(SHARED_FACET, unit=None)]}),
+        graph=FakeGraphReader(facets={(BARE_A, ENTITY): [replace(SHARED_FACET, unit=unit)]}),
         parties={},
         materialiser_build="build-123",
         capability_version="cap-v1",
-        coverage=coverage_for([(BARE_A, "facet1")], unit=None),
+        coverage=coverage_for([(BARE_A, "facet1")], unit=unit),
     )
 
     frame = only_chunk(result)
     assert [row[frame.columns.index("unit")] for row in frame.rows] == ["Percent"]
-    assert result.trace.to_dict()["stated_units"][0]["unit"] == "Percent"
+    trace = result.trace.to_dict()
+    assert trace["stated_units"][0]["unit"] == "Percent"
+    # A described identity names its members' arcs, so only a pinned one's trace repeats them.
+    assert ("stat_type" in trace["resolved_stat_vars"][0]) is (identity_shape["kind"] == "stat_var")

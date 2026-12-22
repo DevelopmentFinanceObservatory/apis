@@ -3,8 +3,9 @@
 takes).
 
 The `statType` is the one the graph states for the `StatVar` (`stated_unit_of`'s argument): a
-mint reads it with the shape (`dfo_apis.datasets.identities.adapter`) and a Search preview with the member's
-facts. The code index states none but `measuredValue`. The stated unit is part of what every
+mint takes it from the resolved shape (`dfo_apis.datasets.identities.shape.StatVarShape`), read with a pinned
+`StatVar` or stated by the described identity its members match, and a Search preview from the member's
+facts. The stated unit is part of what every
 reader sees as the facet's and the row's unit: a facet stating none takes it as it is read
 (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`, and a mint's probe in `served_rows.admitted`), and so
 does each row's null `unit` cell as SDMX returns it (`fill_stated_units`), so an election, a
