@@ -297,11 +297,12 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1025_v2_version_rows_digest.sql"): RollbackApproval(
         "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766"
     ),
-    # A new table the prior image never names, so it runs beside it and enforces no block: it
+    # A new table the prior image never names, and an index on `spec_alias`, whose rows it reads
+    # and writes as before. The prior image runs beside both and enforces no block: it
     # publishes new versions of a blocked dataset, which `dataset_blocks_present` refuses. The
     # versions taken down stay withdrawn.
     (_BOOKKEEPING_TABLE, "1027_v2_dataset_block.sql"): RollbackApproval(
-        "956fba3b17c99459468a081e8faa1f55838771ca27e0fa72f8f93606ea8947ea"
+        "8867e91bebdf21cf0f0a37f5026fc93c0bc945f3eaa7e6f9ed7ba8507219f441"
     ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(

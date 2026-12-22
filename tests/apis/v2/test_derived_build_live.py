@@ -1083,6 +1083,10 @@ def test_no_way_a_head_turns_stale_brings_a_blocked_dataset_back(
     following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
     assert _build(rig, following).status_code == 201
     first, other = _latest(rig, base), "cv_" + "7" * 32
+    # Fixed to a version of the base that stands: the block of its dataset still refuses it.
+    fixed = _derived(
+        rig, {"inputs": {"aid": {"dataset": base, "version": first}}, "steps": [_rank("aid")]}
+    )
     _sql(
         "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
         "release_read_at, facts, files, inputs, expires_at) SELECT %s, dataset_id, built_at, "
@@ -1123,7 +1127,7 @@ def test_no_way_a_head_turns_stale_brings_a_blocked_dataset_back(
     before = _sql(counts)
 
     with bound_release(release):
-        answers = {name: _build(rig, name) for name in (base, following)}
+        answers = {name: _build(rig, name) for name in (base, following, fixed)}
 
     if stale_base is None:
         served = answers.pop(base)

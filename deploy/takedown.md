@@ -4,7 +4,7 @@ Use this when the data must stop being served, including in citations. To remove
 
 ## Check the target
 
-Correct the graph first, then take down. While the graph holds the figures, a new question can reach them through another dataset, with another period or set of places, and a reader can make one after the takedown. The block covers the datasets of the versions withdrawn and those derived from them. The run [lists the other stored versions](#check-the-other-versions) that may hold the figures, and each one that does needs a takedown of its own. A dataset with no stored version is not covered, and neither is a build through `/api`.
+Correct the graph first, then take down. While the graph holds the figures, a new question can reach them through another dataset, with another period or set of places, and a reader can make one after the takedown. The block covers the datasets of the versions withdrawn and those derived from them. The run [lists the other stored versions](#check-the-other-versions) that may hold the figures, and each one that does needs a takedown of its own. A dataset with no stored version is not covered, and neither is a build through `/api`. One dataset can also have two ids: a v1 `spec_` id and the id its definition resolves to. The block covers every id that the id map or a stored alias binds to the dataset, and the alias is stored the first time a build or a read resolves the v1 definition. An old id with neither, such as one whose definition now resolves to another id, asks the same question with no link to it, so its builds publish. Take the old ids from the incident record and check each one by hand.
 
 Record the incident, operator, environment, dataset, exact version and reason. The `--reason` text is public: `/api` quotes it to anyone who asks for a v1 id of a withdrawn version. Keep names, contracts and other internal details in the incident record. The dry run repeats this in `reason_is_public`. Confirm the replacement version independently for a correction. Run the maintenance image as a dedicated operator with `roles/storage.objectAdmin` on both dataset buckets and access to both stores. Replacing an object with a tombstone requires create and delete permissions. Use a separate job with this service account, bind the purge secret there, and confirm the execution identity before starting. Leave the scheduled job’s permissions unchanged.
 
@@ -60,20 +60,32 @@ A live slot on the withdrawn version can move to another version after the run. 
 
 ## Correct the source and lift the block
 
-While a dataset is blocked, a request that would build it, build a dataset derived from it, or rebuild one of its versions answers 410 `version_withdrawn`, before any graph read, and queues no job. The answer names the version taken down, with no link to a replacement. A build that began before the takedown ends with the same refusal. Versions published before and not withdrawn are served until they expire. The run's `datasets_version_taken_down` line reports the state in four fields:
+While a dataset is blocked, a request that would build it, build a dataset derived from it, or rebuild one of its versions answers 410 before any graph read, and queues no job. The code is `version_withdrawn`, and the answer names the version taken down, with no link to a replacement. When the request names the withdrawn version itself, to rebuild it or as a fixed input of a definition, and that version was replaced, the code is `version_replaced` and the answer links to the replacement.
+
+Versions that were not withdrawn wait for the lift too when they need a build: one that lost a file, and an expired one that a reader cites. Their 410 then names the version taken down, which is another version than the one asked for.
+
+A build that began before the takedown ends with the same refusal. Versions published before and not withdrawn are served until they expire. The run's `datasets_version_taken_down` line reports the state in four fields:
 
 - `blocked_datasets` names the datasets that are blocked.
 - `open_datasets` names those that take new versions, because the takedown ran with `--source-corrected` or a block was lifted.
-- `versions_without_dataset` names versions with no record of their dataset, so nothing could be blocked for them.
+- `versions_without_dataset` names versions with no record of their dataset, so nothing could be blocked for them, and the line is a `WARNING`. Take the dataset from the incident record and check it by hand.
 - `block_limits` states what a block does not cover.
 
-`admin migrate-pins` and `admin backfill-cited-frames` import no version of a blocked dataset. They report the pin or pair as `dataset_blocked`, name the dataset, and go on with the rest. `migrate-pins` exits 1 while one is left, and no flag accepts it. Rerun the command after the lift.
+`admin migrate-pins` and `admin backfill-cited-frames` import old frames, and a corrected source does not correct an old frame. So they refuse a frame of any dataset that has a block, one that stands or a lifted one, `--source-corrected` included. They report the pin or pair as `dataset_blocked` and go on with the rest, and exit 1 while one is left. Run either with `--dry-run` first. It writes one line for each, `datasets_pin_unmigrated` or `datasets_cited_frame_skipped`, with the pair, its `dataset`, the version taken down in `blocked_by_version`, and `block`, which is `stands` or `lifted`.
+
+Compare the values of each frame with the withdrawn ones. If the frame holds none of them, name it on the next run, once per frame:
+
+```sh
+datasets-maintenance admin migrate-pins --accept-blocked "$DATASET@$VERSION=$REASON"
+```
+
+`backfill-cited-frames` takes the same flag. If the frame holds a withdrawn value, leave it out and settle what cites it.
 
 The dry run lists the datasets it `would_block`. A repeat of the command leaves an existing block as it is, lifted or not.
 
 If the source is corrected before the takedown, add `--source-corrected`. The datasets then stay open, and only a build that began before the takedown is refused. `--replaced-by` sends readers to another version and does not state that the source is corrected, so the block is set with it too.
 
-Once the source is corrected, preview the lift and then apply it:
+Lift only once the corrected release is the one served. Builds keep what they read from the graph under the served release, so a build after an earlier lift can read the old figures again. Then preview the lift and apply it:
 
 ```sh
 datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON"

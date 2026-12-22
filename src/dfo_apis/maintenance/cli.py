@@ -115,14 +115,20 @@ rebuild of the dataset, or of one derived from it, publishes, and a request for 
 answers the `410` of the version taken down. `--source-corrected` states that the source no longer
 has the figures: the datasets stay open, and only a build that began before the takedown is
 refused. `--replaced-by` alone does not say so. The line names `blocked_datasets`, `open_datasets`
-and `versions_without_dataset`, whose dataset no row names, and says in `block_limits` what a block
-does not cover. The dry run names the datasets it `would_block`. A rerun leaves every block as it
-is, a lifted one included. `/api` quotes the takedown's `--reason` to anyone who asks for a v1 id
-of the version, as the dry run says in `reason_is_public`.
+and `versions_without_dataset`, whose dataset no row names, so nothing was blocked for them and the
+line is a `WARNING`, and says in `block_limits` what a block does not cover. The dry run names the
+datasets it `would_block`. A rerun leaves every block as it is, a lifted one included. `/api` quotes
+the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in
+`reason_is_public`.
 
-`admin migrate-pins` and `admin backfill-cited-frames` import no version of a blocked dataset.
-They leave the pin or the pair as `dataset_blocked`, naming the dataset and the version taken down,
-and go on. A rerun after the lift takes it.
+`admin migrate-pins` and `admin backfill-cited-frames` import no version of a dataset that has a
+block, one that stands or a lifted one, since a corrected source does not correct an old frame. They
+leave the pin or the pair as `dataset_blocked` and go on. Its line names the `dataset`, the
+`blocked_dataset` with the version taken down (`blocked_by_version`), and in `block` whether the
+block `stands` or was `lifted`. `--dry-run` writes the same line for each. `--accept-blocked
+DATASET_ID@VERSION_ID=REASON`, repeated for each, takes one by name once its values are compared
+with the withdrawn ones, and writes a `datasets_blocked_import_accepted` `WARNING` line with the
+reason.
 
 `admin lift-block spec_... --reason TEXT [--by NAME] [--apply]` runs by hand, once the source is
 corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
@@ -215,7 +221,8 @@ writes nothing, and writes one `datasets_ops_counted` line: the referenced `ops_
 have a `Replayable` recipe, how many of those decompile, and the reasons of the rest. It reads
 the settings `sweep` reads and the graph release settings.
 
-`admin migrate-pins [--dry-run] [--accept-shortfall CODE]...` runs by hand, once, when
+`admin migrate-pins [--dry-run] [--accept-shortfall CODE]...
+[--accept-blocked DATASET_ID@VERSION_ID=REASON]...` runs by hand, once, when
 Presentation switches to v2 ids, after `admin load-id-map` and with identity version 2 on. It
 keeps each version record with live `pin` or `presentation_draft` references as a v2
 version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
@@ -248,42 +255,41 @@ opens the release once, before the database, and with none to open it exits 1 wi
 `datasets_maintenance_failed` line whose `reason` is `graph_release_unavailable`.
 
 `admin backfill-cited-frames --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
-[--dry-run] [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by
-hand, after `admin migrate-pins`, with identity version 2 on
-(`dfo_apis.maintenance.cited_frames`). It first reads
-`ai`'s conversation export `NAME` from `BUCKET` and refuses it, with exit 1, when its bytes do
-not hash to `HEX`, its header's pair count differs from its lines, or it was generated more than
-24 hours ago. It then classes each pair of live pins, live references (card heads and live share
-slots) and the export as `admin cited-frames-gate` does, acts on each pair it can repair, and
-classes that pair again. A pair a live holder's pin cites is kept from the frame `ai`'s frame
-bucket `BUCKET` keeps under the same pair once its rows mint the old `cv_`: its canonical
-Parquet and CSV are staged in the working bucket under `{cv}/kept/{sha}/`, and it is kept as
-`migrate-pins` would, with the version row, a file job for its xlsx and its bundle and a
-`pinned_version_map` row in one transaction, then a `hold` row for each holder. Any other pair
-with no servable version is imported: its canonical Parquet and CSV go to the working bucket
-under `{cv}/kept/{sha}/`, and one transaction writes an unkept version row, its file jobs and a
-`pinned_version_map` row. Every pair with a servable version that is not kept for its citers, an
-import included, is then kept from its stored objects: they are copied to the pinned bucket, and
-the version takes a `hold` row for each pin holder and each live reference's own holder, and for
-the `pin` holder `cited-frames` for a conversation or a reference with no holder of its own,
-which no door releases. A card head's holder is its component. A live share slot cites the pair
-it serves under the slot's holder while the slot pass keeps the slot, and under `cited-frames`
-otherwise, since a settle then ends every hold of that holder; a slot serving a frame other than
-its card's also cites the card's frame under the card's component, since a read draws it
-`stale`. A slot's hold is placed by settling the slot (`slot_pass.settle_slot`), under its lock,
-on the version it then serves. It writes one `datasets_cited_frame_skipped` `WARNING` line per
-pair whose final class fails the gate or whose action was refused, with the action, the class
-and the evidence, the accepted and unmatched lines `admin cited-frames-gate` writes, then one
-`datasets_cited_frames_backfilled` line with the count of each class and each action. An action
-that raises is logged and reported as `error` while the run goes on. An `--accept` takes the
-gate's form and passes the same `v2_expired` pairs. It exits 1 when any final class fails the
-gate and no `--accept` or `--accept-shortfall` passes it, any action raised, an `--accept`
-passed no pair, or a refusal of the gate's stands (`inventory_empty`, `id_map_empty`,
-`nothing_proven`). `--accept-shortfall` takes the list the gate and `migrate-pins` take.
-`--dry-run` writes nothing and names the action each pair would take, and a rerun writes nothing
-for a pair that passes. It reads `BUCKET` and writes nothing to it, so its identity needs object
-read on that bucket. It opens the served graph release once at its start, and with none to open
-it exits 1 as `admin migrate-pins` does.
+[--dry-run] [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...
+[--accept-blocked DATASET_ID@VERSION_ID=REASON]...` runs by hand, after `admin migrate-pins`, with
+identity version 2 on (`dfo_apis.maintenance.cited_frames`). It first reads `ai`'s conversation
+export `NAME` from `BUCKET` and refuses it, with exit 1, when its bytes do not hash to `HEX`, its
+header's pair count differs from its lines, or it was generated more than 24 hours ago. It then
+classes each pair of live pins, live references (card heads and live share slots) and the export as
+`admin cited-frames-gate` does, acts on each pair it can repair, and classes that pair again. A pair
+a live holder's pin cites is kept from the frame `ai`'s frame bucket `BUCKET` keeps under the same
+pair once its rows mint the old `cv_`: its canonical Parquet and CSV are staged in the working
+bucket under `{cv}/kept/{sha}/`, and it is kept as `migrate-pins` would, with the version row, a
+file job for its xlsx and its bundle and a `pinned_version_map` row in one transaction, then a
+`hold` row for each holder. Any other pair with no servable version is imported: its canonical
+Parquet and CSV go to the working bucket under `{cv}/kept/{sha}/`, and one transaction writes an
+unkept version row, its file jobs and a `pinned_version_map` row. Every pair with a servable version
+that is not kept for its citers, an import included, is then kept from its stored objects: they are
+copied to the pinned bucket, and the version takes a `hold` row for each pin holder and each live
+reference's own holder, and for the `pin` holder `cited-frames` for a conversation or a reference
+with no holder of its own, which no door releases. A card head's holder is its component. A live
+share slot cites the pair it serves under the slot's holder while the slot pass keeps the slot, and
+under `cited-frames` otherwise, since a settle then ends every hold of that holder; a slot serving a
+frame other than its card's also cites the card's frame under the card's component, since a read
+draws it `stale`. A slot's hold is placed by settling the slot (`slot_pass.settle_slot`), under its
+lock, on the version it then serves. It writes one `datasets_cited_frame_skipped` `WARNING` line per
+pair whose final class fails the gate or whose action was refused, with the action, the class and
+the evidence, the accepted and unmatched lines `admin cited-frames-gate` writes, then one
+`datasets_cited_frames_backfilled` line with the count of each class and each action. An action that
+raises is logged and reported as `error` while the run goes on. An `--accept` takes the gate's form
+and passes the same `v2_expired` pairs. It exits 1 when any final class fails the gate and no
+`--accept` or `--accept-shortfall` passes it, any action raised, an `--accept` passed no pair, or a
+refusal of the gate's stands (`inventory_empty`, `id_map_empty`, `nothing_proven`).
+`--accept-shortfall` takes the list the gate and `migrate-pins` take. `--dry-run` writes nothing and
+names the action each pair would take, and a rerun writes nothing for a pair that passes. It reads
+`BUCKET` and writes nothing to it, so its identity needs object read on that bucket. It opens the
+served graph release once at its start, and with none to open it exits 1 as `admin migrate-pins`
+does.
 
 `admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
 [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by hand after
@@ -1198,12 +1204,23 @@ def _version_id(value: str) -> str:
 
 
 def cited_accept_flag(value: str) -> AcceptEntry:
-    """A `cited-frames-gate --accept DATASET_ID@VERSION_ID=REASON` flag."""
+    """A `DATASET_ID@VERSION_ID=REASON` flag: `cited-frames-gate --accept`, or `--accept-blocked`."""
     pair, _, reason = value.partition("=")
     dataset_id, _, version_id = pair.partition("@")
     if not dataset_id or not version_id or not reason.strip():
         raise argparse.ArgumentTypeError(f"{value!r} is not DATASET_ID@VERSION_ID=REASON")
     return dataset_id, version_id, reason.strip()
+
+
+def _accepts_blocked(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--accept-blocked",
+        action="append",
+        type=cited_accept_flag,
+        metavar="DATASET_ID@VERSION_ID=REASON",
+        help="take one old frame of a dataset a takedown blocked, once its values are compared "
+        "with the withdrawn ones",
+    )
 
 
 def _dataset_id(value: str) -> str:
@@ -1375,6 +1392,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=sorted(ACCEPTABLE_SHORTFALLS),
         help="exit 0 with pins left under this outcome; the run names the count",
     )
+    _accepts_blocked(migrate_pins)
     migrate_pins.set_defaults(run=migrate_pins_command)
     cited_frames = admin_tasks.add_parser(
         "backfill-cited-frames",
@@ -1400,6 +1418,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=sorted(ACCEPTABLE_SHORTFALLS),
         help="pass the pairs left under this class, as cited-frames-gate does",
     )
+    _accepts_blocked(cited_frames)
     cited_frames.set_defaults(
         run=functools.partial(backfill_cited_frames_command, inventory=reference_citers)
     )

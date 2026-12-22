@@ -95,7 +95,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from dfo_apis.datasets.serving.builds.publication import (
     VERSION_LIFETIME,
@@ -183,23 +183,34 @@ class VersionWithdrawn(Exception):
 
 
 class DatasetBlocked(Exception):
-    """A block refuses a new version of the dataset (`dataset_blocks.refusing_block`), so an
-    import of one writes nothing."""
+    """A takedown blocked the dataset, or one it is derived from, so an import of a new version of
+    it writes nothing (`dataset_blocks.import_block`), whether the block stands or was lifted."""
 
     def __init__(self, dataset_id: str, block: DatasetBlock) -> None:
-        super().__init__(
-            f"dataset {dataset_id} is blocked since the takedown of {block.version_id}"
-            + (f" of {block.dataset_id}" if block.dataset_id != dataset_id else "")
-        )
         self.dataset_id = dataset_id
         self.block = block
+        self.state: Literal["stands", "lifted"] = "stands" if block.lifted_at is None else "lifted"
+        super().__init__(
+            f"dataset {dataset_id} was blocked by the takedown of {block.version_id}"
+            + (f" of {block.dataset_id}" if block.dataset_id != dataset_id else "")
+            + f", and the block {'stands' if block.lifted_at is None else 'was lifted'}"
+        )
+
+    @property
+    def fields(self) -> dict[str, str]:
+        """The block in a log line of the import it refuses."""
+        return {
+            "dataset": self.dataset_id,
+            "blocked_dataset": self.block.dataset_id,
+            "blocked_by_version": self.block.version_id,
+            "block": self.state,
+        }
 
 
-def refuse_blocked(tx: Transaction, dataset_id: str) -> None:
-    """Raise `DatasetBlocked` when a block refuses a version of `dataset_id`."""
-    block = dataset_blocks.refusing_block(tx, dataset_id)
-    if block is not None:
-        raise DatasetBlocked(dataset_id, block)
+def import_refusal(tx: Transaction, dataset_id: str) -> DatasetBlocked | None:
+    """What refuses an import of a new version of `dataset_id` (`dataset_blocks.import_block`)."""
+    block = dataset_blocks.import_block(tx, dataset_id)
+    return None if block is None else DatasetBlocked(dataset_id, block)
 
 
 class DatasetUnregistered(LookupError):
@@ -376,17 +387,19 @@ def store_in_place(
     version: Version,
     mapping: PinnedMapping,
     lost: Mapping[FileFormat, RecordedFile] | None = None,
+    block_accepted: bool = False,
 ) -> StoredInPlace:
     """Store `version`, whose objects are in the working bucket under the names its `files`
     record, unkept, and write `mapping`, in one transaction, as the module docstring states.
     No object is copied or read. `lost` is the `files` of the row in which the caller found
-    an object gone. Every write inserts when absent, so a rerun writes nothing.
+    an object gone. `block_accepted` says that an operator compared the frame's values with the
+    withdrawn ones and took it in spite of the dataset's block. Every write inserts when absent, so a rerun writes nothing.
 
     Raises:
         VersionWithdrawn: The `cv_` is withdrawn or replaced. The map row and the pair's v1
             revocation are written first.
-        DatasetBlocked: A block refuses a new version of the dataset, and the call would insert,
-            refresh or repair the row. Nothing is written.
+        DatasetBlocked: The dataset has a block, lifted or not, `block_accepted` is unset, and the
+            call would insert, refresh or repair the row. Nothing is written.
         VersionExpired: The `cv_` has a row past its `expires_at` with a live `hold`, a name of
             `version.files` has no working-tier registration, or the objects under them are
             too old to give an `expires_at` after the database clock.
@@ -417,7 +430,9 @@ def store_in_place(
                 or (row.expires_at is not None and row.expires_at <= now)
                 or (lost is not None and row.files == lost)
             ):
-                refuse_blocked(tx, version.dataset_id)
+                refusal = None if block_accepted else import_refusal(tx, version.dataset_id)
+                if refusal is not None:
+                    raise refusal
             if row is None:
                 identity_version = v2_versions.registered_identity_version(tx, version.dataset_id)
                 if identity_version is None:
@@ -689,10 +704,10 @@ __all__ = [
     "VersionUnknown",
     "VersionWithdrawn",
     "file_location",
+    "import_refusal",
     "is_v2_version",
     "keep",
     "recover_keeps",
-    "refuse_blocked",
     "release",
     "store_in_place",
 ]

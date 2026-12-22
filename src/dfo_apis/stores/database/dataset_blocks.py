@@ -8,8 +8,10 @@ one of its rows is not lifted. Only `lift` lifts one, and nothing deletes one, s
 outlives the dataset, the version and their definitions.
 
 `refusing_block` is the rule for builds. It reads every dataset the build's definition is
-derived from, so a dataset is refused while one below it is blocked, and both ids of a dataset
-the id map moved. `blocked_datasets` reads the block of many datasets at once and follows no
+derived from, so a dataset is refused while one below it is blocked. Every function here takes
+the ids that `datasets.id_map` and `datasets.spec_alias` bind to one another, in either direction,
+as one dataset. `import_block` is the rule for an import of an old frame, which a lifted block
+refuses too. `blocked_datasets` reads the block of many datasets at once and follows no
 input: a takedown blocks the datasets of the derived versions it withdraws in rows of their own.
 
 Every function runs inside a caller's `Transaction`.
@@ -96,30 +98,42 @@ def would_block(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
     return [cast(str, row["dataset_id"]) for row in rows]
 
 
+# The other ids of the dataset `{of}`: the one the id map moved it to or from, and those
+# `spec_alias` binds it to, since a posted id and its canonical one build the same rows.
+_OTHER_IDS = """
+    SELECT m.old_id FROM datasets.id_map m WHERE m.new_id = {of}
+    UNION ALL SELECT m.new_id FROM datasets.id_map m WHERE m.old_id = {of}
+    UNION ALL SELECT a.served_spec_id FROM datasets.spec_alias a WHERE a.posted_spec_id = {of}
+    UNION ALL SELECT a.posted_spec_id FROM datasets.spec_alias a WHERE a.served_spec_id = {of}
+"""
+
+
 def blocked_datasets(tx: Transaction, dataset_ids: Sequence[str]) -> frozenset[str]:
-    """Those of `dataset_ids` that are blocked, in one statement by primary key. A dataset the id
-    map moved is blocked under its new id while its old id is."""
+    """Those of `dataset_ids` that are blocked, in one statement by index. A dataset is blocked
+    under each of its ids (`_OTHER_IDS`) while one of them is."""
     if not dataset_ids:
         return frozenset()
     rows = tx.fetch_all(
-        "WITH named AS (SELECT unnest(%s::text[]) AS id) "
-        "SELECT b.dataset_id FROM named JOIN datasets.dataset_block b ON b.dataset_id = named.id "
-        "WHERE b.lifted_at IS NULL "
-        "UNION SELECT m.new_id FROM named JOIN datasets.id_map m ON m.new_id = named.id "
-        "JOIN datasets.dataset_block b ON b.dataset_id = m.old_id WHERE b.lifted_at IS NULL",
+        "WITH RECURSIVE own(named, dataset_id) AS ("
+        "SELECT id, id FROM unnest(%s::text[]) AS given(id) "
+        "UNION SELECT own.named, other.id FROM own CROSS JOIN LATERAL "
+        f"({_OTHER_IDS.format(of='own.dataset_id')}) AS other(id)) "
+        "SELECT DISTINCT own.named FROM own "
+        "JOIN datasets.dataset_block b ON b.dataset_id = own.dataset_id "
+        "WHERE b.lifted_at IS NULL",
         (sorted(set(dataset_ids)),),
     )
-    return frozenset(cast(str, row["dataset_id"]) for row in rows)
+    return frozenset(cast(str, row["named"]) for row in rows)
 
 
 # The dataset, every dataset its stored definition is derived from, through others too, and
-# the other id of each one the id map moved.
-_TREE = """
+# every other id of each one.
+_TREE = f"""
     WITH RECURSIVE tree(dataset_id) AS (
         SELECT %s::text
         UNION
         SELECT below.dataset_id FROM tree CROSS JOIN LATERAL (
-            SELECT CASE jsonb_typeof(i.value) WHEN 'string' THEN i.value #>> '{}'
+            SELECT CASE jsonb_typeof(i.value) WHEN 'string' THEN i.value #>> '{{}}'
                    ELSE i.value ->> 'dataset' END AS dataset_id
             FROM datasets.spec_definition s
             CROSS JOIN LATERAL jsonb_each(
@@ -127,13 +141,12 @@ _TREE = """
                 WHEN 'object' THEN s.definition -> 'identity' -> 'inputs' END
             ) AS i(name, value)
             WHERE s.spec_id = tree.dataset_id
-            UNION ALL
-            SELECT m.old_id FROM datasets.id_map m WHERE m.new_id = tree.dataset_id
-            UNION ALL
-            SELECT m.new_id FROM datasets.id_map m WHERE m.old_id = tree.dataset_id
+            UNION ALL {_OTHER_IDS.format(of="tree.dataset_id")}
         ) AS below
         WHERE below.dataset_id IS NOT NULL
     )
+    SELECT {", ".join(f"b.{name}" for name in _COLUMNS.split(", "))}
+    FROM tree JOIN datasets.dataset_block b ON b.dataset_id = tree.dataset_id
 """
 
 
@@ -146,19 +159,31 @@ def refusing_block(
     read the source before its correction. A publication calls it under the retention lock
     (`v2_versions.lock_retention`)."""
     row = tx.fetch_one(
-        f"{_TREE} SELECT {', '.join(f'b.{name}' for name in _COLUMNS.split(', '))} "
-        "FROM tree JOIN datasets.dataset_block b ON b.dataset_id = tree.dataset_id "
-        "WHERE b.lifted_at IS NULL OR b.lifted_at >= %s::timestamptz "
+        f"{_TREE} WHERE b.lifted_at IS NULL OR b.lifted_at >= %s::timestamptz "
         "ORDER BY b.dataset_id <> %s, b.set_at DESC, b.dataset_id, b.version_id LIMIT 1",
         (dataset_id, read_at, dataset_id),
     )
     return None if row is None else _block(row)
 
 
-# The dataset's rows under both ids of an id map move.
+def import_block(tx: Transaction, dataset_id: str) -> DatasetBlock | None:
+    """The block that refuses an import of an old frame into `dataset_id`, `None` when the dataset
+    and those it is derived from have none: one that stands, else a lifted one, the dataset's own
+    and the newest first. An import reads no source, so a corrected source says nothing of the
+    frame's values and a lift does not admit them."""
+    row = tx.fetch_one(
+        f"{_TREE} ORDER BY b.lifted_at IS NOT NULL, b.dataset_id <> %s, b.set_at DESC, "
+        "b.dataset_id, b.version_id LIMIT 1",
+        (dataset_id, dataset_id),
+    )
+    return None if row is None else _block(row)
+
+
+# The dataset's rows under every one of its ids.
 _OWN = (
-    "dataset_id IN (SELECT %s::text UNION SELECT old_id FROM datasets.id_map WHERE new_id = %s "
-    "UNION SELECT new_id FROM datasets.id_map WHERE old_id = %s)"
+    "dataset_id IN (WITH RECURSIVE own(dataset_id) AS (SELECT %s::text UNION "
+    "SELECT other.id FROM own CROSS JOIN LATERAL "
+    f"({_OTHER_IDS.format(of='own.dataset_id')}) AS other(id)) SELECT dataset_id FROM own)"
 )
 
 
@@ -166,7 +191,7 @@ def blocks_of(tx: Transaction, dataset_id: str) -> list[DatasetBlock]:
     """Every block of the dataset, lifted ones included, oldest first."""
     rows = tx.fetch_all(
         f"SELECT {_COLUMNS} FROM datasets.dataset_block WHERE {_OWN} ORDER BY set_at, version_id",
-        (dataset_id,) * 3,
+        (dataset_id,),
     )
     return [_block(row) for row in rows]
 
@@ -181,7 +206,7 @@ def lift(
         f"UPDATE datasets.dataset_block SET lifted_at = clock_timestamp(), lifted_by = %s, "
         f"lift_reason = %s WHERE lifted_at IS NULL AND {{}} RETURNING {_COLUMNS}"
     )
-    own = tx.fetch_all(returning.format(_OWN), (lifted_by, reason, *(dataset_id,) * 3))
+    own = tx.fetch_all(returning.format(_OWN), (lifted_by, reason, dataset_id))
     derived = tx.fetch_all(
         returning.format(
             "version_id IN (SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = ANY(%s))"
@@ -207,6 +232,7 @@ __all__ = [
     "DatasetBlock",
     "blocked_datasets",
     "blocks_of",
+    "import_block",
     "lift",
     "refusing_block",
     "set_blocks",

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -180,7 +180,12 @@ def _pin(
 
 
 def _migrate(
-    store: LiveDatasetStore, rig: _Rig, *, gone: Collection[str] = (), dry_run: bool = False
+    store: LiveDatasetStore,
+    rig: _Rig,
+    *,
+    gone: Collection[str] = (),
+    dry_run: bool = False,
+    accept_blocked: Mapping[tuple[str, str], str] | None = None,
 ) -> PinMigration:
     return migrate_pins(
         store,
@@ -191,6 +196,7 @@ def _migrate(
         copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
         missing_components=lambda ids: [i for i in ids if i in gone],
         dry_run=dry_run,
+        accept_blocked=accept_blocked,
     )
 
 
@@ -1365,55 +1371,83 @@ def test_store_in_place_over_an_existing_row_of_the_cv(store, tmp_path: Path, ca
         assert (mapped, revoked) == (mapping, [(_OLD, old)])
 
 
-@pytest.mark.parametrize("row", ["none", "expired"])
-def test_a_pin_of_a_blocked_dataset_is_left_until_the_block_is_lifted(
-    store, tmp_path: Path, monkeypatch, row
+@pytest.mark.parametrize("block", ["stands", "lifted"])
+@pytest.mark.parametrize("row", ["none", "expired", "lost"])
+def test_a_pin_of_a_dataset_with_a_block_is_left_until_it_is_accepted_by_name(
+    store, tmp_path: Path, monkeypatch, row, block
 ):
     """A takedown of another version blocked the dataset the pin maps to. The migration would
-    write a new version of it, so it leaves the pin and names the dataset, before it stages an
-    object and again under the retention lock, and a run after the lift takes the pin."""
+    write a version of it from the pinned frame, so it leaves the pin and names the dataset, a
+    dry run included, before it stages an object and again under the retention lock. A lift does
+    not admit the frame. The operator's acceptance of this pin does, and one of another does not."""
     rig = _rig(store, tmp_path)
-    if row == "none":
-        dataset = _other_dataset(rig)
-        _, kept = _pin(store, rig, target=dataset)
-    else:
-        dataset = rig.dataset
-        _, kept = _pin(store, rig, target=dataset)
+    dataset = _other_dataset(rig) if row == "none" else rig.dataset
+    old, kept = _pin(store, rig, target=dataset)
+    if row == "expired":
         _sql(
             "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
             kept,
         )
+    if row == "lost":
+        ((name,),) = _sql(
+            "SELECT files -> 'csv' ->> 'object' FROM datasets.v2_version WHERE id = %s", kept
+        )
+        (rig.files.objects.root / name).unlink()
+    withdrawn = "cv_" + "8" * 32
     _sql(
         "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
         "VALUES (%s, %s, 'version_withdrawn', 'ops')",
         dataset,
-        "cv_" + "8" * 32,
+        withdrawn,
+    )
+    if block == "lifted":
+        _sql(
+            "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+            "lift_reason = 'corrected'"
+        )
+    lines: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        pin_migration, "emit", lambda event, **fields: lines.append(fields | {"event": event})
     )
     before = _state()
+    other = {(_OLD, "cv_" + "7" * 32): "another pin"}
 
-    runs = [_migrate(store, rig, dry_run=True), _migrate(store, rig)]
-    with monkeypatch.context() as late:
-        # The block commits after the first check, and `store_in_place` reads it.
-        checks: list[str] = []
-        refuse = keeping.refuse_blocked
+    runs = [_migrate(store, rig, dry_run=True), _migrate(store, rig, accept_blocked=other)]
+    if row != "lost":
+        with monkeypatch.context() as late:
+            # The block commits after the first check, and `store_in_place` reads it.
+            answers = [lambda tx, dataset_id: None, keeping.import_refusal]
+            late.setattr(keeping, "import_refusal", lambda *given: answers.pop(0)(*given))
+            runs.append(_migrate(store, rig))
+        assert answers == []
 
-        def second_only(tx, dataset_id):
-            checks.append(dataset_id)
-            if len(checks) > 1:
-                refuse(tx, dataset_id)
-
-        late.setattr(keeping, "refuse_blocked", second_only)
-        runs.append(_migrate(store, rig))
-
-    assert [_counts(run) for run in runs] == [{"dataset_blocked": 1}] * 3
-    assert [run.outcome().exit_code for run in runs] == [1] * 3
-    assert checks == [dataset] * 2
+    for run in runs:
+        assert _counts(run) == {"dataset_blocked": 1}
+        lines.clear()
+        assert pin_migration.report_migration(run, dry_run=False, accepted=()) == 1
+        assert (
+            lines[0].items()
+            >= {
+                "event": "datasets_pin_unmigrated",
+                "subject_id": _OLD,
+                "content_version": old,
+                "outcome": "dataset_blocked",
+                "dataset": dataset,
+                "blocked_dataset": dataset,
+                "blocked_by_version": withdrawn,
+                "block": block,
+            }.items()
+        )
     assert _state() == before
-    _sql(
-        "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
-        "lift_reason = 'corrected'"
+    lines.clear()
+    accepted = {(_OLD, old): "no withdrawn value"}
+    assert _counts(_migrate(store, rig, accept_blocked=accepted)) == {"migrated": 1}
+    (line,) = lines
+    assert (line["event"], line["reason"], line["block"]) == (
+        "datasets_blocked_import_accepted",
+        "no withdrawn value",
+        block,
     )
-    assert _counts(_migrate(store, rig)) == {"migrated": 1}
 
 
 def test_the_kept_series_fold_continuations_by_the_rule_the_stored_facts_use(

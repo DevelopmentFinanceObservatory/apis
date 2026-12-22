@@ -67,8 +67,10 @@ not mint the old `cv_` or do not read as a canonical frame, a map row of the pai
 another target, an object under a kept file's name with other bytes, a version another keep is
 copying (`keep_in_flight`), and a keep that failed. A pin of a withdrawn kept `cv_` is counted and skipped as `withdrawn` with
 no `hold` row and no keep, and a run that is not a dry run writes the pair's map row and its v1 revocation, so v1 stops serving the pair. A
-pin whose kept `cv_` would be a new version of a dataset a takedown blocked is left as
-`dataset_blocked`, with nothing written, and a rerun after `admin lift-block` takes it. A
+pin whose kept `cv_` would be a new version of a dataset with a block, one that stands or a lifted
+one (`dataset_blocks.import_block`), is left as `dataset_blocked` with nothing written, since a
+corrected source does not correct the pinned frame. `--accept-blocked` takes one such pin by name,
+once its values are compared with the withdrawn ones. A
 holder that is gone beside a live one does not get a
 `hold` row and is counted in `holders_gone`. A pin whose migration raises anything else is
 logged with its traceback and counted as `error`, and the run goes on to the next pin; a
@@ -252,6 +254,7 @@ class Skipped:
     content_version: str
     outcome: Outcome
     detail: str
+    blocked: keeping.DatasetBlocked | None = None
 
 
 @dataclass
@@ -302,10 +305,14 @@ class PinMigration:
 
 
 class PinSkipped(Exception):
-    """A pin left on the v1 path, with its outcome and evidence."""
+    """A pin left on the v1 path, with its outcome and evidence, and what refused it when that
+    was a block of its dataset."""
 
-    def __init__(self, outcome: Outcome, detail: str) -> None:
+    def __init__(
+        self, outcome: Outcome, detail: str, *, blocked: keeping.DatasetBlocked | None = None
+    ) -> None:
         super().__init__(detail)
+        self.blocked = blocked
         self.outcome = outcome
         self.detail = detail
 
@@ -385,6 +392,7 @@ def migrate_pins(
     copies: NamedCopies,
     missing_components: Callable[[Sequence[str]], Collection[str]],
     dry_run: bool = False,
+    accept_blocked: Mapping[tuple[str, str], str] | None = None,
 ) -> PinMigration:
     """Keep every live pin as a v2 version, as the module docstring states, and count each
     pin's outcome. A pin whose migration raises anything but a skip is logged with its
@@ -392,7 +400,8 @@ def migrate_pins(
     v1 records, `pinned` reads the pinned bucket's objects, `working` and `working_writes` read,
     write and delete the working bucket's, `copies` copies a version's objects to the pinned
     bucket for `keep`, and `missing_components` names the component ids Presentation has no row
-    of. With `dry_run`
+    of. `accept_blocked` maps each pin an operator takes in spite of a block of its dataset, by
+    subject and version, to the reason. With `dry_run`
     nothing is written. A pin whose version a takedown withdrew after its keep finished is
     counted `withdrawn`: the takedown revoked the pair through its map row."""
     pins = live_pins(store)
@@ -406,7 +415,9 @@ def migrate_pins(
                 planned,
                 copies=copies,
                 dry_run=dry_run,
+                working=working,
                 working_writes=working_writes,
+                accept_blocked=accept_blocked or {},
                 stage_files=partial(
                     place_kept_files, working, working_writes, planned.version.files, encoded
                 ),
@@ -414,7 +425,13 @@ def migrate_pins(
         except PinSkipped as skip:
             migration.outcomes[skip.outcome] += 1
             migration.skipped.append(
-                Skipped(pin.subject_id, pin.content_version, skip.outcome, skip.detail)
+                Skipped(
+                    pin.subject_id,
+                    pin.content_version,
+                    skip.outcome,
+                    skip.detail,
+                    blocked=skip.blocked,
+                )
             )
             continue
         except Exception as exc:
@@ -777,8 +794,10 @@ def keep_planned(
     *,
     copies: NamedCopies,
     dry_run: bool,
+    working: NamedReads,
     working_writes: WorkingWrites,
     stage_files: Callable[[WriteGrant], None],
+    accept_blocked: Mapping[tuple[str, str], str],
 ) -> tuple[Outcome, int]:
     """Keep `planned`, or with `dry_run` only judge it, and return the pin's outcome and how
     many `hold` rows the keep placed. The pinned map row of the pair is written before any
@@ -790,19 +809,24 @@ def keep_planned(
     built or kept version of the same `cv_` gets the map row (`map_pair`) and is kept from its
     files through `keeping.keep`. One whose working objects the keep finds gone, or that
     expired since it was read, is staged and stored from the proven files instead, and a dry
-    run judges it the same way.
+    run judges it the same way. Where the dataset has a block, `working` tells whether a
+    built version lost an object, so a dry run names every pin a block refuses.
 
     Raises:
         PinSkipped: the kept `cv_` is withdrawn, and the map row and the v1 revocation of the
             pair are written unless `dry_run` is set or the map already has the pair under
             another version, which writes nothing and leaves that version's mapping to govern
-            the pair. A block refuses a new version of the dataset (`dataset_blocked`), which
-            writes nothing. The pinned map has the pair elsewhere. Another keep is copying the
+            the pair. The keep would store a new version of a dataset that has a block and
+            `accept_blocked` does not name the pair (`dataset_blocked`), which writes nothing. The pinned map has the pair elsewhere. Another keep is copying the
             version's working objects. An object under a kept file's name has other bytes. The
             keep failed.
     """
     version, mapping = planned.version, planned.mapping
+    accepted = (mapping.old_dataset, mapping.old_version) in accept_blocked
     with store.transaction() as tx:
+        # Read before the withdrawal: a takedown writes both at once, so a run that sees the
+        # block sees the withdrawal, and maps and revokes a pair whose own version went.
+        refusal = keeping.import_refusal(tx, version.dataset_id)
         row = v2_versions.get_version(tx, version.version_id)
         withdrawal = v2_versions.get_withdrawal(tx, version.version_id)
         held = {
@@ -831,12 +855,21 @@ def keep_planned(
         and mapped is not None
     ):
         return Outcome.ALREADY_MIGRATED, 0
-    if row is None or (row.expires_at is not None and row.expires_at <= now):
-        try:
-            with store.transaction() as tx:
-                keeping.refuse_blocked(tx, version.dataset_id)
-        except keeping.DatasetBlocked as exc:
-            raise PinSkipped(Outcome.DATASET_BLOCKED, str(exc)) from None
+    if refusal is not None and (
+        row is None
+        or (row.expires_at is not None and row.expires_at <= now)
+        or (
+            row.kept_at is None
+            and any(
+                not working.exists(recorded.object_name)
+                for name, recorded in row.files.items()
+                if name in version.files
+            )
+        )
+    ):
+        if not accepted:
+            raise PinSkipped(Outcome.DATASET_BLOCKED, str(refusal), blocked=refusal)
+        emit_block_accepted("migrate-pins", mapping, refusal, accept_blocked)
     if dry_run:
         return Outcome.MIGRATED, 0
     stage_and_keep = partial(
@@ -846,6 +879,7 @@ def keep_planned(
         copies=copies,
         working_writes=working_writes,
         stage_files=stage_files,
+        block_accepted=accepted,
     )
     try:
         if row is None or (row.expires_at is not None and row.expires_at <= now):
@@ -865,7 +899,7 @@ def keep_planned(
     except keeping.VersionWithdrawn:
         raise PinSkipped(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn") from None
     except keeping.DatasetBlocked as exc:
-        raise PinSkipped(Outcome.DATASET_BLOCKED, str(exc)) from None
+        raise PinSkipped(Outcome.DATASET_BLOCKED, str(exc), blocked=exc) from None
     except keeping.MappingConflict:
         raise PinSkipped(
             Outcome.MAPPING_CONFLICT,
@@ -882,6 +916,26 @@ def keep_planned(
         logger.warning("the keep of %s failed", version.version_id, exc_info=True)
         raise PinSkipped(Outcome.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
     return Outcome.MIGRATED, placed
+
+
+def emit_block_accepted(
+    task: str,
+    mapping: PinnedMapping,
+    refusal: keeping.DatasetBlocked,
+    accept_blocked: Mapping[tuple[str, str], str],
+) -> None:
+    """Write the `datasets_blocked_import_accepted` line of a pair whose frame `task` takes in
+    spite of `refusal`, with the operator's reason."""
+    pair = (mapping.old_dataset, mapping.old_version)
+    emit(
+        "datasets_blocked_import_accepted",
+        severity="WARNING",
+        task=task,
+        subject_id=mapping.old_dataset,
+        content_version=mapping.old_version,
+        reason=accept_blocked[pair],
+        **refusal.fields,
+    )
 
 
 def map_pair(store: DatasetStore, mapping: PinnedMapping) -> None:
@@ -930,10 +984,12 @@ def _stage_and_keep(
     working_writes: WorkingWrites,
     stage_files: Callable[[WriteGrant], None],
     lost: Mapping[FileFormat, RecordedFile] | None = None,
+    block_accepted: bool = False,
 ) -> int:
     """Register the working-tier names of `planned`'s files (`register_working`), write them
     to the working bucket (`stage_files`), store the version unkept with the pair's map row
-    (`keeping.store_in_place`, with `lost` the files of the row in which an object had gone),
+    (`keeping.store_in_place`, with `lost` the files of the row in which an object had gone and
+    `block_accepted` whether an operator took the pair in spite of a block),
     then keep it for each holder (`keeping.keep`), and return how many `hold` rows the keeps
     placed. No `hold` or pinned object exists before the version row and its map row commit
     together. A withdrawal met at the registration or as a tombstone under a staged name
@@ -961,7 +1017,13 @@ def _stage_and_keep(
         with suppress(keeping.MappingConflict, keeping.VersionWithdrawn):
             map_pair(store, planned.mapping)
         raise
-    keeping.store_in_place(store, version=version, mapping=planned.mapping, lost=lost)
+    keeping.store_in_place(
+        store,
+        version=version,
+        mapping=planned.mapping,
+        lost=lost,
+        block_accepted=block_accepted,
+    )
     placed = 0
     for holder in planned.holders:
         placed += keeping.keep(store, copies, version_id=version.version_id, holder=holder).placed
@@ -1025,11 +1087,18 @@ def register_working(
     return grant
 
 
-def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | None = None) -> int:
+def migrate_pins_command(
+    *,
+    dry_run: bool,
+    accept_shortfalls: Sequence[str] | None = None,
+    accept_blocked: Sequence[tuple[str, str, str]] | None = None,
+) -> int:
     """Run `migrate_pins` over the runtime store, the pinned bucket and Presentation's
     components, once, when Presentation switches to v2 ids. The whole run reads the one graph
     release the process serves when it starts (`served_release.bind_served_release`). Writes one
-    `datasets_pin_unmigrated` `WARNING` line per skipped pin with its outcome and evidence, the
+    `datasets_pin_unmigrated` `WARNING` line per skipped pin with its outcome and evidence, and for a
+    `dataset_blocked` one the dataset and whether its block stands or was lifted, one
+    `datasets_blocked_import_accepted` line per pin `accept_blocked` takes in spite of a block, the
     accepted and refused lines of its `RunOutcome` (`RunOutcome.emit_shortfalls`), then one
     `datasets_pins_migrated` line with the counts, `dry_run` and the outcome's fields. Exits 1
     for unreadable settings, identity version 2 off, an `accept_shortfalls` code outside
@@ -1079,6 +1148,7 @@ def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | No
                     referenced_component_ids=ids
                 ),
                 dry_run=dry_run,
+                accept_blocked=blocked_accepts(accept_blocked),
             )
         except Exception as exc:
             logger.exception("migrating the pins failed")
@@ -1090,6 +1160,13 @@ def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | No
             )
             return 1
     return report_migration(migration, dry_run=dry_run, accepted=accepted)
+
+
+def blocked_accepts(
+    entries: Sequence[tuple[str, str, str]] | None,
+) -> dict[tuple[str, str], str]:
+    """The `--accept-blocked` entries as a map from each pair to the operator's reason."""
+    return {(dataset_id, version_id): reason for dataset_id, version_id, reason in entries or ()}
 
 
 def report_migration(migration: PinMigration, *, dry_run: bool, accepted: Iterable[str]) -> int:
@@ -1105,6 +1182,7 @@ def report_migration(migration: PinMigration, *, dry_run: bool, accepted: Iterab
             content_version=skipped.content_version,
             outcome=skipped.outcome.value,
             detail=skipped.detail,
+            **({} if skipped.blocked is None else skipped.blocked.fields),
         )
     run.emit_shortfalls()
     emit(
@@ -1141,7 +1219,9 @@ __all__ = [
     "PlannedKeep",
     "Skipped",
     "WorkingWrites",
+    "blocked_accepts",
     "component_ids",
+    "emit_block_accepted",
     "keep_planned",
     "kept_files",
     "live_pins",

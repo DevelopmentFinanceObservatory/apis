@@ -17,7 +17,7 @@ from dfo_apis.datasets.serving.builds import publication, takedown
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.maintenance import cli, upkeep
-from dfo_apis.stores.database import dataset_blocks
+from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.v2_versions import VersionSource
 from tests.apis.datasets.serving.builds._support import (
     build_deps,
@@ -169,6 +169,89 @@ def test_a_block_that_ended_refuses_only_a_build_that_began_before(store, jobs, 
     assert _take_down(store, buckets).blocks == [block]
 
 
+def test_a_lift_that_commits_while_a_publication_waits_does_not_admit_it(store, jobs, buckets):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    _take_down(store, buckets)
+    job, read_at = _claimed(jobs, dataset), datetime.now(UTC)
+    outcomes: list[object] = []
+
+    def lift_now():
+        with store.transaction() as tx:
+            dataset_blocks.lift(tx, dataset, lifted_by="ops", reason="corrected")
+
+    waiting = threading.Thread(
+        target=lambda: outcomes.append(
+            _publish_next(store, jobs, dataset, read_at=read_at, job=job)
+        ),
+        daemon=True,
+    )
+    with store.transaction() as other:
+        v2_versions.lock_retention(other, exclusive=True)
+        waiting.start()
+        _await_lock_wait(waiting)
+        # Another session's lift, which takes no retention lock.
+        lifting = threading.Thread(target=lift_now, daemon=True)
+        lifting.start()
+        lifting.join(30)
+        assert not lifting.is_alive()
+    waiting.join(30)
+
+    (outcome,) = outcomes
+    assert isinstance(outcome, Refused)
+    assert isinstance(_publish_next(store, jobs, dataset), Published)
+
+
+@pytest.mark.parametrize("blocked", ["old", "new"])
+@pytest.mark.parametrize("binding", ["id_map", "spec_alias"])
+def test_a_block_covers_the_dataset_under_its_other_id(store, jobs, buckets, binding, blocked):
+    """Two ids of one dataset, bound by the id map or by an alias. A takedown under either refuses
+    a build under the other and of a dataset derived from the other, and a lift under the other
+    opens both."""
+    deps = build_deps(store)
+    ids = {
+        "old": register_definition(deps),
+        "new": register_definition(deps, window={"kind": "latest"}),
+    }
+    other = ids["new" if blocked == "old" else "old"]
+    derived = register_definition(deps, window={"kind": "range", "start_year": 2020})
+    _sql(
+        "INSERT INTO datasets.spec_definition (spec_id, schema_version, definition) VALUES "
+        "(%s, 2, jsonb_build_object('identity', jsonb_build_object('inputs', "
+        "jsonb_build_object('x', %s::text))))",
+        derived,
+        other,
+    )
+    if binding == "id_map":
+        _sql(
+            "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+            "VALUES (%s, %s, 'spec_v1', 'single')",
+            ids["old"],
+            ids["new"],
+        )
+    else:
+        _sql(
+            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+            ids["old"],
+            ids["new"],
+        )
+    _publish(store, jobs, buckets, ids[blocked], _BASE)
+    _take_down(store, buckets)
+
+    refused = _publish_next(store, jobs, other)
+
+    assert isinstance(refused, Refused)
+    assert refused.problem["code"] == "version_withdrawn"
+    with store.transaction() as tx:
+        assert dataset_blocks.blocked_datasets(tx, list(ids.values())) == set(ids.values())
+        through = dataset_blocks.refusing_block(tx, derived)
+        assert through is not None and through.dataset_id == ids[blocked]
+        own, _ = dataset_blocks.lift(tx, other, lifted_by="ops", reason="corrected")
+        assert [block.version_id for block in own] == [_BASE]
+        assert dataset_blocks.blocked_datasets(tx, list(ids.values())) == frozenset()
+    assert isinstance(_publish_next(store, jobs, other), Published)
+
+
 @pytest.fixture
 def lift(monkeypatch, store):
     """`admin lift-block` through the CLI, over `store`: its exit status and its line."""
@@ -217,7 +300,7 @@ def test_a_lift_opens_the_dataset_and_those_blocked_through_it(store, jobs, buck
     assert (status, planned["event"]) == (0, "datasets_block_lift_planned")
     assert [block["version"] for block in planned["blocks"]] == [_BASE]
     assert [block["dataset"] for block in planned["derived_blocks"]] == [derived]
-    assert blocked() == {dataset, derived}
+    assert blocked() == {dataset, derived, old_id}
     assert _dataset(store, dataset).stale_at is None
     assert isinstance(_publish_next(store, jobs, dataset), Refused)
 

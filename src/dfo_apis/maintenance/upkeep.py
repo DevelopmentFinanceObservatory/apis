@@ -1311,7 +1311,8 @@ _BLOCK_LIMITS = (
     "a block stops new versions of the datasets named and of those derived from them. While the "
     "graph still has the figures, a new question can reach them in another dataset, with another "
     "period or set of places. Correct the graph first, and take down each version listed that "
-    "has them. A dataset with no stored version is not blocked"
+    "has them. A dataset with no stored version is not blocked, and neither is an old id that "
+    "neither the id map nor a stored alias binds to a blocked dataset"
 )
 
 # How many `datasets_takedown_other_version` lines one run writes. Versions still drawn on come
@@ -1661,7 +1662,8 @@ def takedown_command(
     What it finds there does not change the exit code otherwise. The takedown blocks the
     dataset of each version it withdraws, unless `source_corrected` says that the source no
     longer has the figures, and the line names the datasets blocked and left open
-    (`_block_fields`). With
+    (`_block_fields`). The line is at least a `WARNING` when a version names no dataset, since
+    nothing could be blocked for it. With
     `dry_run` it writes nothing at all (`_plan_takedown`). A run the takedown refuses, or one
     that waited past `takedown.TAKEDOWN_LOCK_TIMEOUT` for a lock, writes one
     `datasets_maintenance_failed` line, the latter naming the lock in `waited_on`, and exits
@@ -1759,12 +1761,17 @@ def takedown_command(
         close_shared_pool()
     unread = not shares.read or not others.read or cards.left is None
     failed = bool(outcome.failed) or aftermath_failed or unread
+    blocks = _block_fields(outcome.blocks, [*outcome.withdrawn, *outcome.already])
     emit(
         "datasets_version_taken_down",
         severity="ERROR"
         if failed
         else "WARNING"
-        if aftermath_owed or shares.owed or others.check or cards.left
+        if aftermath_owed
+        or shares.owed
+        or others.check
+        or cards.left
+        or blocks["versions_without_dataset"]
         else "INFO",
         version=outcome.version_id,
         replaced_by=replaced_by,
@@ -1778,7 +1785,7 @@ def takedown_command(
         failed_writes=outcome.failed,
         soft_deleted_pinned=outcome.soft_deleted,
         undo=_NO_UNDO,
-        **_block_fields(outcome.blocks, [*outcome.withdrawn, *outcome.already]),
+        **blocks,
         **cards.fields,
         **shares.fields,
         **others.fields,
