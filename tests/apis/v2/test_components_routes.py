@@ -476,8 +476,15 @@ def test_a_saved_card_whose_version_read_fails_answers_for_a_retry_and_keeps_its
     frame = {"spec_id": "spec_example", "content_version": "version_example"}
     record = SimpleNamespace(
         stored_intent={"frame_ref": frame},
-        resolved_payload={"component": {"type": "bar_chart"}},
-        series_coordinates=[{"id": "s1"}],
+        resolved_payload={
+            "component": {
+                "type": "bar_chart",
+                "series": [
+                    {"id": "s1", "label": "Kenya", "points": [{"period": "2021", "value": 1}]}
+                ],
+            }
+        },
+        series_coordinates=[{"id": "s1", "coordinates": {}}],
         created_at=NOW,
     )
     monkeypatch.setattr(LivePresentationStore, "read_revision", lambda *_, **__: record)

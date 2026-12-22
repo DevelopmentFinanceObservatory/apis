@@ -1476,8 +1476,10 @@ _LISTED_ANALYSIS = ("ops_" + "9" * 32, "ocv_" + "9" * 32)
 
 def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copies, presentation):
     """The versions come from the recipe, from the record's inputs, or from both, at any depth.
-    An analysis with neither is refused, for another cause than a withdrawal."""
+    An analysis with neither is refused, for another cause than a withdrawal. A recorded sum among
+    them is judged by the version it sums, so revoking the sum alone withdraws nothing."""
     old = (_OLD_DATASET, _OLD_VERSION)
+    summed = (_OLD_DATASET, "cv_" + "9" * 32)
     frames = {
         name: ("ops_" + c * 32, "ocv_" + c * 32)
         for name, c in {
@@ -1488,10 +1490,15 @@ def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copi
             "untraced": "e",
             "over untraced": "f",
             "unnamed root": "0",
+            "sum listed": "1",
+            "sum named": "2",
         }.items()
     }
     with store.transaction() as tx:
         _hold_v1_version(tx, *old)
+        _hold_v1_version(tx, *summed, base=_OLD_VERSION)
+        _hold_v1_version(tx, *frames["sum listed"], inputs=[summed[1]])
+        _hold_v1_version(tx, *frames["sum named"], roots=[summed])
         _hold_v1_version(tx, *frames["listed"], inputs=[_OTHER, _DERIVED])
         _hold_v1_version(tx, *frames["listed old"], inputs=[_OLD_VERSION])
         _hold_v1_version(tx, *frames["over listed"], inputs=[frames["listed"][1]])
@@ -1511,15 +1518,21 @@ def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copi
         return found
 
     unknown = dict.fromkeys(("untraced", "over untraced", "unnamed root"), "unknown")
+
+    def revoke(pair):
+        with store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+                "revoked_at) VALUES (%s, %s, 'withdrawn', now())",
+                pair,
+            )
+
+    revoke(summed)
     assert refusals() == unknown
     _takedown(store, copies, presentation)
-    with store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
-            "revoked_at) VALUES (%s, %s, 'withdrawn', now())",
-            old,
-        )
-    assert refusals() == unknown | dict.fromkeys(("listed", "listed old", "over listed"), "revoked")
+    revoke(old)
+    computed = ("listed", "listed old", "over listed", "sum listed", "sum named")
+    assert refusals() == unknown | dict.fromkeys(computed, "revoked")
 
 
 @pytest.mark.parametrize("cause", ["withdrawn", "revoked", "revoked two deep"])
