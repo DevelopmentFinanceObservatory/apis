@@ -37,6 +37,8 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
     EXCHANGE_RATE_DIRECTION,
+    OBSERVATIONS_WITHDRAWN,
+    WITHDRAWAL_CHECK_FAILED,
 )
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES, WITHHELD_REASONS
@@ -55,7 +57,7 @@ from dfo_apis.v2.answer.candidates import (
 )
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
 from dfo_apis.v2.codes import DEFINITION_POST
-from dfo_apis.v2.naming import Named
+from dfo_apis.v2.naming import Named, named_ids
 
 MAX_CANDIDATES = 6
 """Candidates of a part in an answer of several parts."""
@@ -413,7 +415,9 @@ def _part(
         warnings += _loose_match(res)
     elif flagged:
         warnings += _component_warnings(res)
-    _put(out, "warnings", warnings)
+    if readings:
+        warnings += _withheld_readings(readings)
+    _put(out, "warnings", _of_shown_datasets(warnings, out))
     if partial:
         out["partial"] = True
     return out
@@ -1328,6 +1332,29 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
         _put(candidate, "warnings", _warnings(d.get("warnings"), dataset_id) + _loose_match(res))
         out_readings.append(Reading(candidate=candidate, marks=_marks(res)))
     _put_candidates(out, out_readings, alone=alone, total=readings.total)
+
+
+_WITHHELD = (OBSERVATIONS_WITHDRAWN, WITHDRAWAL_CHECK_FAILED)
+
+
+def _of_shown_datasets(warnings: list[dict], part: Mapping[str, Any]) -> list[dict]:
+    """`warnings` without a withheld dataset's that `part` does not name, such as the nearest
+    match of a refusal: the answer has no definition row for its link."""
+    if not any(w["code"] in _WITHHELD for w in warnings):
+        return warnings
+    named = named_ids(part)
+    return [w for w in warnings if w["code"] not in _WITHHELD or w["dataset"]["id"] in named]
+
+
+def _withheld_readings(readings: PartReadings) -> list[dict]:
+    """The warning of each reading shown without its figures, for the part that lists it. A
+    client that reads a part's warnings alone learns which candidate is withheld."""
+    return [
+        _warning(w.model_dump(mode="json", exclude_none=True))
+        for part in readings.definite
+        for w in part.warnings
+        if w.code in _WITHHELD and w.spec_id == part.spec.spec_id
+    ]
 
 
 def _put_candidates(

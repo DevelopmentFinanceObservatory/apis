@@ -20,6 +20,7 @@ from dfo_apis.search.models.doors.request import ParsedInput, ResolveOptions
 from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
+    NoDataPart,
     Part,
     Resolution,
     ResolveResponse,
@@ -33,7 +34,9 @@ from dfo_apis.search.models.terms.vocab import DepartureCode
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.axes.provider_options import scope_option
 from dfo_apis.v2 import edit_checks
-from dfo_apis.v2.answer.projection import project
+from dfo_apis.v2.answer.candidates import Expanded, PartReadings
+from dfo_apis.v2.answer.expand import withheld
+from dfo_apis.v2.answer.projection import project, project_named
 from search.engine import withheld_fields
 from search.engine.app import search_documents
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, search_deps
@@ -305,9 +308,103 @@ def test_a_recorded_answer_goes_out_without_figures_when_nothing_could_be_checke
     dumped = answer.shown.model_dump(mode="json")
     assert Resolution.model_validate(dumped).model_dump(mode="json") == dumped
     with edit_checks.unchecked():
-        projected = project(answer.shown, context=CONTEXT)
-    assert schema_errors(projected) == []
+        projected = project_named(answer.shown, context=CONTEXT)
+    assert schema_errors(projected.answer) == []
+    # A dataset the answer names with no row of its definition fails the request.
+    projected.named.rows_of(projected.answer)
+    for part in projected.answer["parts"]:
+        for candidate in part.get("candidates", []):
+            dataset = candidate["dataset"]
+            assert dataset in _withheld_datasets(candidate)
+            assert dataset in _withheld_datasets(part)
+        if "candidates" not in part and "dataset" in part:
+            assert _withheld_datasets(part) == [part["dataset"]]
     assert withhold(response, frozenset({"spec_" + "0" * 32})).shown is response
+
+
+def _withheld_datasets(node: dict[str, Any]) -> list[dict[str, str]]:
+    """The dataset each withdrawal warning of a `/v2` part or candidate names."""
+    codes = {"observations_withdrawn", "withdrawal_check_failed"}
+    return [w["dataset"] for w in node.get("warnings", []) if w["code"] in codes]
+
+
+def _recorded(case: str) -> Resolution:
+    return next(response for name, response in RECORDED if name == case)
+
+
+def test_a_part_with_one_withdrawn_candidate_warns_of_that_one() -> None:
+    """The part and the candidate both warn, on `/v2` too, and the other candidate stays as it
+    was."""
+    response = _recorded("weo-005")
+    (part,) = response.parts
+    assert isinstance(part, CandidatesPart)
+    withdrawn, clean = part.candidates.specs
+    shown = withhold(response, frozenset({withdrawn.spec_id})).shown
+    (after,) = shown.parts
+    assert isinstance(after, CandidatesPart)
+    assert [w.spec_id for w in after.warnings if w.code == "observations_withdrawn"] == [
+        withdrawn.spec_id
+    ]
+    first, second = (spec.resolved.observations for spec in after.candidates.specs)
+    assert first is not None and first.omitted is not None
+    assert first.omitted.reason == "observations_withdrawn"
+    assert second == clean.resolved.observations
+    with edit_checks.unchecked():
+        (projected,) = project(shown, context=CONTEXT)["parts"]
+    named = {candidate["dataset"]["id"]: candidate for candidate in projected["candidates"]}
+    of_it = [named[withdrawn.spec_id]["dataset"]]
+    assert _withheld_datasets(projected) == of_it
+    assert _withheld_datasets(named[withdrawn.spec_id]) == of_it
+    assert _withheld_datasets(named[clean.spec_id]) == []
+
+
+def test_a_withdrawn_reading_of_an_ambiguous_name_warns_on_its_candidate_and_part() -> None:
+    """`/v2` reads each reading of an ambiguous name as an answer of its own."""
+    asked = next(
+        response
+        for _, response in RECORDED
+        if len(response.parts) == 1
+        and isinstance(response.parts[0], NoDataPart)
+        and response.parts[0].no_data.reason == "entity_ambiguous"
+    )
+    readings = [_recorded(case).parts[0] for case in ("crs-001", "crs-025")]
+    assert all(isinstance(reading, DefinitePart) for reading in readings)
+    expanded = Expanded(asked, {0: PartReadings(cast("Any", tuple(readings)), 2, False)})
+    withdrawn = cast("DefinitePart", readings[0]).spec.spec_id
+    with edit_checks.unchecked():
+        answer = project(withheld(expanded, frozenset({withdrawn})), context=CONTEXT)
+    (part,) = answer["parts"]
+    named = {c["dataset"]["id"]: _withheld_datasets(c) for c in part["candidates"]}
+    assert {key: len(found) for key, found in named.items()}[withdrawn] == 1
+    assert sum(len(found) for found in named.values()) == 1
+    assert _withheld_datasets(part) == named[withdrawn]
+    assert schema_errors(answer) == []
+
+
+def test_a_part_keeps_its_figures_beside_a_withdrawn_equivalent_reading() -> None:
+    """On `/api` the part's warning names the reading and not the part's dataset. `/v2` lists no
+    equivalent reading, so its answer is the one before the takedown."""
+    response = _recorded("choose-option-beside-definite")
+    before = response.parts[0]
+    assert isinstance(before, DefinitePart)
+    (twin,) = before.spec.resolved.equivalent_readings or ()
+    shown = withhold(response, frozenset({twin.spec_id})).shown
+    after = shown.parts[0]
+    assert isinstance(after, DefinitePart)
+    assert [w.spec_id for w in after.warnings if w.code == "observations_withdrawn"] == [
+        twin.spec_id
+    ]
+    assert after.rendered_sentence == before.rendered_sentence
+    kept, changed = (
+        part.spec.resolved.model_dump(exclude={"equivalent_readings"}) for part in (before, after)
+    )
+    assert kept == changed
+    (reading,) = after.spec.resolved.equivalent_readings or ()
+    assert reading.resolved.observations is not None
+    assert reading.resolved.observations.omitted is not None
+    assert reading.resolved.observations.omitted.reason == "observations_withdrawn"
+    with edit_checks.unchecked():
+        assert project(shown, context=CONTEXT) == project(response, context=CONTEXT)
 
 
 def test_the_walk_finds_the_figures_of_a_recorded_answer() -> None:
@@ -625,6 +722,16 @@ def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
     assert ["observations_withdrawn" in found for found in codes] == [True, False]
     assert after[1]["spec"]["resolved"] == before[1]["spec"]["resolved"]
     assert after[0]["spec"]["resolved"].get("headline") is None
+    counts = [
+        {
+            option.get("member_count")
+            for menu in part["spec"]["resolved"]["slot_options"]
+            for option in menu["options"]
+        }
+        for part in (before[0], after[0])
+    ]
+    assert counts[0] - {None}
+    assert counts[1] == {None}
 
     reader.ids = None
     unchecked = ask()["parts"]

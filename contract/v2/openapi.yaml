@@ -2804,6 +2804,8 @@ components:
         status:
           type: string
           const: definite
+          description: The part names one dataset. A warning may withhold its data (observations_withdrawn
+            or withdrawal_check_failed), and the part then states no figure.
     PartCandidates:
       type: object
       required:
