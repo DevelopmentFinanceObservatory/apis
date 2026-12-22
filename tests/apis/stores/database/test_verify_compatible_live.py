@@ -441,32 +441,44 @@ def _revocation(tx: Transaction) -> None:
     )
 
 
+_SHARES = "withdrawn_versions_in_shares"
+_CARDS = "withdrawn_versions_in_components"
+
+
 @pytest.mark.parametrize(
-    ("table", "seed", "code"),
+    ("table", "seed", "codes"),
     [
-        (_BOOKKEEPING_TABLE, None, None),
-        (_BOOKKEEPING_TABLE, _withdrawal, "share_withdrawals_present"),
-        (_BOOKKEEPING_TABLE, _revocation, "share_revocations_present"),
+        (_BOOKKEEPING_TABLE, None, {}),
+        (
+            _BOOKKEEPING_TABLE,
+            _withdrawal,
+            {"share_withdrawals_present": _SHARES, "component_card_withdrawals_present": _CARDS},
+        ),
+        (
+            _BOOKKEEPING_TABLE,
+            _revocation,
+            {"share_revocations_present": _SHARES, "component_card_revocations_present": _CARDS},
+        ),
         *(
-            (_PRESENTATION_TABLE, partial(_component_withdrawal, cause=cause), code)
-            for cause, code in (
-                ("admin:wrong figures", "slot_withdrawals_present"),
-                ("owner_withdrawn", "slot_withdrawals_present"),
-                ("takedown:cv_1", None),
-                ("legacy_slot_empty", None),
+            (_PRESENTATION_TABLE, partial(_component_withdrawal, cause=cause), codes)
+            for cause, codes in (
+                ("admin:wrong figures", {"slot_withdrawals_present": _SHARES}),
+                ("owner_withdrawn", {"slot_withdrawals_present": _SHARES}),
+                ("takedown:cv_1", {}),
+                ("legacy_slot_empty", {}),
             )
         ),
     ],
     ids=["no-takedown", "withdrawal", "revocation", "operator", "owner", "by-takedown", "v1"],
 )
 def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_cards(
-    store, tmp_path, capsys, table, seed, code
+    store, tmp_path, capsys, table, seed, codes
 ):
-    """The images hold the same migrations, so only the statement tells them apart."""
+    """The images hold the same migrations, so only the statement tells them apart. `codes` maps
+    each code the withdrawal gives on the store of `table` to the protection it asks for."""
     if seed is not None:
         with store.transaction() as tx:
             seed(tx)
-    protection = "withdrawn_versions_in_shares"
     silent = {
         "bookkeeping_table": table,
         "migrations": migrate.migration_manifest(_DIRS[table]),
@@ -485,15 +497,29 @@ def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_ca
         return ran, _lines(capsys)
 
     ran, lines = run(silent)
-    if code is None:
-        assert (ran, lines[0]["unstated"]) == (0, [protection])
+    if not codes:
+        asked = {_BOOKKEEPING_TABLE: [_CARDS, _SHARES], _PRESENTATION_TABLE: [_SHARES]}
+        assert (ran, lines[0]["unstated"]) == (0, asked[table])
         return
-    reason = f"the other image does not state that it honours {protection}"
-    row = {"store": table, "subject": protection, "count": 1, "reason": reason}
-    assert (ran, lines) == (REFUSED_EXIT, [{"refused": code, **row}])
-    assert run(silent | {"honours": [protection]})[0] == 0
+    rows = {
+        code: {
+            "store": table,
+            "subject": protection,
+            "count": 1,
+            "reason": f"the other image does not state that it honours {protection}",
+        }
+        for code, protection in codes.items()
+    }
+    assert ran == REFUSED_EXIT
+    assert {line.pop("refused"): line for line in lines} == rows
+    assert run(silent | {"honours": [_CARDS, _SHARES]})[0] == 0
+    for stated in (_CARDS, _SHARES):
+        left = {code for code, protection in codes.items() if protection != stated}
+        ran, lines = run(silent | {"honours": [stated]})
+        assert ran == (REFUSED_EXIT if left else 0)
+        assert {line["refused"] for line in lines if "refused" in line} == left
     ran, lines = run(silent, "forward")
-    assert (ran, lines[0]) == (0, {"warning": code, **row})
+    assert (ran, {line.pop("warning"): line for line in lines if "warning" in line}) == (0, rows)
 
 
 def _head_without(directory: Path, *names: str) -> dict[str, str]:
@@ -581,7 +607,7 @@ def test_the_check_reads_in_a_read_only_session(store, monkeypatch, capsys):
     line = json.loads(capsys.readouterr().out)
     assert ran == migrate.UNCHECKED_EXIT
     assert line["unchecked"] == "store_unreadable"
-    assert "read-only" in line["error"]
+    assert line["error"] == "ProgrammingError sqlstate=25006"
 
 
 @pytest.mark.parametrize(

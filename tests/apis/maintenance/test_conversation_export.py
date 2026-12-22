@@ -18,6 +18,7 @@ from dfo_apis.maintenance.conversation_export import (
     Role,
     read_conversation_export,
 )
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 from tests.apis.datasets.serving.builds._support import DirectoryObjects
 
 _NAME = "exports/conversation-frames/v1/20261215T090000Z.jsonl"
@@ -128,3 +129,46 @@ def test_a_tampered_or_stale_export_is_refused(
     assert refused.value.reason is reason
     if data is _DENIED:
         assert "Forbidden" in str(refused.value)
+
+
+_HEADER, _FIRST, _SECOND = _encode().splitlines()
+
+
+@pytest.mark.parametrize(
+    ("data", "stated"),
+    [
+        (_HEADER.replace(b':1,"gen', b':"MADEUP","gen'), "line 1: 'export_version' is not 1"),
+        (_HEADER.replace(b"00Z", b"00"), "line 1: 'generated_at' names no time zone"),
+        (_HEADER.replace(b"2026-", b"MADEUP"), "line 1: 'generated_at' is not a date and time"),
+        (_HEADER.replace(b'"pairs"', b'"MADEUP"'), "line 1: no 'pairs'"),
+        (b"", "the export is empty"),
+        (b"\xff", "the export is not UTF-8"),
+        (_HEADER + b"\n\n" + _FIRST + b"\n" + _SECOND[:60], "line 4: not JSON at column 52"),
+        (_HEADER + b'\n["MADEUP"]', "line 2: a list, not an object"),
+        (_HEADER + b"\n" + _FIRST.replace(b'"roles"', b'"MADEUP"'), "line 2: no 'roles'"),
+        (
+            _HEADER + b"\n" + _FIRST.replace(b'["fetched","member","served"]', b"[]"),
+            "line 2: the pair has no role",
+        ),
+        (
+            _HEADER + b"\n" + _FIRST.replace(b"fetched", b"MADEUP"),
+            "line 2: 'roles' names one that is not served, requested, member, fetched",
+        ),
+        (
+            _HEADER + b"\n" + _FIRST.replace(b'"cv_' + b"1" * 32 + b'"', b'{"MADEUP":1}'),
+            "line 2: 'spec_id' and 'content_version' are not two strings",
+        ),
+    ],
+)
+def test_a_malformed_export_is_refused_by_line_and_member_with_no_value_of_it(
+    tmp_path: Path, data: bytes, stated: str
+):
+    with pytest.raises(ExportRefused) as refused:
+        read_conversation_export(
+            _bucket(tmp_path, data),
+            _NAME,
+            sha256=hashlib.sha256(data).hexdigest(),
+            now=_GENERATED,
+        )
+
+    assert failure_text(refused.value) == f"ExportRefused: malformed: {stated}"
