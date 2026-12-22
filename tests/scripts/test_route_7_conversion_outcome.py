@@ -53,6 +53,7 @@ _CONVERSION = UnitConversion(
 _PART = DefinitePart.model_construct(
     spec=SimpleNamespace(
         resolved=SimpleNamespace(
+            scope=None,
             unit_conversion=_CONVERSION,
             facets={},
             price_bases=None,
@@ -266,7 +267,10 @@ def _slot_part(menu: dict[str, Any]) -> Any:
     return DefinitePart.model_construct(
         spec=SimpleNamespace(
             resolved=SimpleNamespace(
-                slots=[], slot_options=[SlotOptions.model_validate(menu)], facet_options=[]
+                scope=None,
+                slots=[],
+                slot_options=[SlotOptions.model_validate(menu)],
+                facet_options=[],
             )
         )
     )
