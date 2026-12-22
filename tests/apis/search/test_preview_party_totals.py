@@ -14,6 +14,7 @@ import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_apis.datasets.frames import party_totals as frames
 from dfo_apis.datasets.frames.party_totals import cut_frame, cut_party_totals
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_SERIES_TRUNCATED
 from dfo_apis.search.models.spec.resolved_facts import DownloadFacts
@@ -857,33 +858,29 @@ def test_coverage_cuts_each_row_as_the_build(monkeypatch, seed):
     names = {"donor": "provider", "recipient": "recipient"}
     cut = left_out.cut([tuple((name, "") for name in names.values())])
     assert cut is not None
-    kept_by_row: dict[tuple, set[int]] = {}
-    for sv in sorted({_PIN_VARIABLES.get(facet, _SV) for _p, _r, facet, _y in rows}):
-        found = coverage.series_years(
-            variables=[sv],
-            bound={"recipient": frozenset(bound)} if bound else {},
-            with_facets=True,
-        )
-        assert found is not None and found.facets is not None
-        kept = party_totals.coverage_cut(
-            found.facets,
-            role_columns=cast(Any, names),
-            cut=cut,
-            facet_metadata=coverage.facet_metadata,
-            horizon=coverage.horizon,
-        )
-        assert kept is not None
-        columns = [
-            pc.cast(found.facets.rows.column(name), pa.string()).to_pylist()
-            for name in (VARIABLE_COLUMN, FACET_COLUMN, DONOR_COLUMN, RECIPIENT_COLUMN)
-        ]
-        for key, mask in zip(zip(*columns, strict=True), kept.tolist(), strict=True):
-            bits = party_totals.mask_bits(mask)
-            years = {
-                coverage.horizon.epoch_year + b for b in range(bits.bit_length()) if bits >> b & 1
-            }
-            if years:
-                kept_by_row[key] = years
+    found = coverage.series_years(
+        variables=sorted({_PIN_VARIABLES.get(facet, _SV) for _p, _r, facet, _y in rows}),
+        bound={"recipient": frozenset(bound)} if bound else {},
+        with_facets=True,
+    )
+    assert found is not None and found.facets is not None
+    kept, refused = party_totals.coverage_cut(
+        found.facets,
+        role_columns=cast(Any, names),
+        cut=cut,
+        facet_metadata=coverage.facet_metadata,
+        horizon=coverage.horizon,
+    )
+    assert not refused
+    columns = [
+        pc.cast(found.facets.rows.column(name), pa.string()).to_pylist()
+        for name in (VARIABLE_COLUMN, FACET_COLUMN, DONOR_COLUMN, RECIPIENT_COLUMN)
+    ]
+    kept_by_row = {
+        key: {coverage.horizon.epoch_year + b for b in range(bits.bit_length()) if bits >> b & 1}
+        for key, mask in zip(zip(*columns, strict=True), kept.tolist(), strict=True)
+        if (bits := party_totals.mask_bits(mask))
+    }
     assert kept_by_row == _built_years(rows, roles=roles)
     _assert_counts_match(rows, bound, exact=None)
 
@@ -1155,6 +1152,83 @@ def test_a_sampled_cut_counts_each_lost_year_once():
         )
     assert kept is not None
     assert (kept.lost(*_pair(_DAC_TOTAL)), kept.lost_rows()) == (1, 1)
+
+
+def test_a_sampled_cut_reads_and_cuts_its_variables_together(monkeypatch):
+    """A sampled preview of many variables costs one coverage read and one cut pass, and
+    keeps the years a cut of each variable alone keeps. `pc` continues `p` for the even
+    variables and is the facet the odd ones serve."""
+    variables = [f"dcid:Purpose{n}" for n in range(12)]
+    years = list(range(2015, 2021))
+    coverage = build_coverage_index(
+        [
+            (sv, facet, provider, _KENYA, held)
+            for sv in variables
+            for facet, provider, held in (
+                ("p", _DAC_TOTAL, years),
+                ("p", _FRANCE, years),
+                ("pc", _DAC_TOTAL, list(range(2015, 2024))),
+                ("pc", _FRANCE, list(range(2015, 2019))),
+            )
+        ],
+        role_names=dict.fromkeys(variables, RoleNames(donor="provider", recipient="recipient")),
+        facet_metadata=_PIN_FACETS,
+    )
+    reads = {
+        sv: party_totals.CoverageRead(
+            facets=frozenset({"pc"} if at % 2 else {"p", "pc"}),
+            continuing=frozenset() if at % 2 else frozenset({"pc"}),
+            first_year=None,
+            last_year=None,
+        )
+        for at, sv in enumerate(variables)
+    }
+    counts = {"reads": 0, "cuts": 0}
+    series_years, series_kept_masks = type(coverage).series_years, frames.series_kept_masks
+
+    def counted_read(self, **kwargs):
+        counts["reads"] += 1
+        return series_years(self, **kwargs)
+
+    def counted_cut(*args, **kwargs):
+        counts["cuts"] += 1
+        return series_kept_masks(*args, **kwargs)
+
+    def cut(found):
+        kept = party_totals.sampled_cut(
+            coverage,
+            found,
+            bound=_SAMPLED_ROLES.bound,
+            role_names=_SAMPLED_ROLES.role_names,
+            left_out=_OPEN_PROVIDER,
+            include=frozenset(),
+        )
+        assert kept is not None
+        return kept
+
+    _bind(monkeypatch, _PIN_PARTIES, _MEMBERS)
+    alone = {sv: cut({sv: read}) for sv, read in reads.items()}
+    with monkeypatch.context() as patch:
+        patch.setattr(type(coverage), "series_years", counted_read)
+        patch.setattr(frames, "series_kept_masks", counted_cut)
+        together = cut(reads)
+
+    assert counts == {"reads": 1, "cuts": 1}
+    points = [(str(year), 1.0) for year in range(2015, 2024)]
+    kept = {
+        (sv, provider): together.points(sv, _pair(provider)[1], points)
+        for sv in variables
+        for provider in (_DAC_TOTAL, _FRANCE)
+    }
+    assert kept == {
+        (sv, provider): alone[sv].points(sv, _pair(provider)[1], points) for sv, provider in kept
+    }
+    lone_total = {
+        at: [date for date, _value in kept[variables[at], _DAC_TOTAL] or ()] for at in (0, 1)
+    }
+    # An even variable's `pc` rows past the cutover hold the total alone, so it stays. An odd
+    # variable serves `pc` whole, where the total sits beside France.
+    assert lone_total == {0: ["2021", "2022", "2023"], 1: []}
 
 
 def test_one_refused_variable_leaves_the_others_cut(monkeypatch):

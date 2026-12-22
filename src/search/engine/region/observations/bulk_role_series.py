@@ -607,22 +607,18 @@ def _coverage_kept(
     year. None where the plan has no roles or the cut is not decided."""
     if plan.roles is None:
         return None
-    reads: list[CoverageRead] = []
+    reads: dict[str, CoverageRead] = {}
     rows = 0
     for sv in plan.served_members:
         first, last = plan.member_years(sv)
         candidates = plan.served_candidates(sv)
         rows += sum(c.pair_count for c in candidates)
         facets = frozenset(c.facet_id for c in candidates)
-        reads.append(
-            CoverageRead(
-                variables=(sv,),
-                facets=facets,
-                first_year=first,
-                last_year=last,
-                continuing=facets
-                & frozenset(plan.continuing) - frozenset(plan.selected.get(sv, ())),
-            )
+        reads[sv] = CoverageRead(
+            facets=facets,
+            first_year=first,
+            last_year=last,
+            continuing=facets & frozenset(plan.continuing) - frozenset(plan.selected.get(sv, ())),
         )
     return sampled_cut(
         coverage,
