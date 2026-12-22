@@ -33,7 +33,7 @@ class RefCountedSingleton[T]:
 
     @property
     def current(self) -> T | None:
-        """The shared instance, or `None` when none is built. Takes no holder, builds nothing and
+        """The shared instance, or `None` when none is built. Does not add a holder, builds nothing and
         does not wait for a build in progress. The caller must not release it.
         """
         # Read lock-free, since `acquire` keeps the lock for a whole build.

@@ -5,11 +5,11 @@ starves on a quiet instance. A liveness probe calls this route on every instance
 stays open while a due recheck runs (`ReleaseService.refresh`, `CatalogueService.refresh`).
 
 The route reads the services the process already serves (`RefCountedSingleton.current`). It builds
-none and takes no lease, so it does nothing where no surface serves one. It answers 200 whatever
+none and does not take a lease, so it does nothing where no surface serves one. It answers 200 whatever
 the recheck did, since a failed or slow one leaves the instance serving what it had, and a
 liveness failure would restart it.
 
-One thread of the route's own does the waiting, whatever the number of callers, so a full shared
+One dedicated thread does the waiting, whatever the number of callers, so a full shared
 executor cannot delay the answer. A call that finds a wait running joins it, and every call
 answers within `REFRESH_TIMEOUT_SECONDS`.
 
@@ -18,7 +18,8 @@ On the Graph surface a release swap pins the catalogue
 two rechecks never overlap here. While the release's runs, requests start none for the catalogue
 (`CatalogueService.hold_rechecks`), the catalogue's starts only once the release's has finished,
 and one that outlasts its call is finished before the next release recheck. A process nobody calls
-the route on goes back to rechecks that requests start, once the services' holds end.
+the route on goes back to rechecks that requests start, three recheck intervals after the
+last call.
 """
 
 from __future__ import annotations

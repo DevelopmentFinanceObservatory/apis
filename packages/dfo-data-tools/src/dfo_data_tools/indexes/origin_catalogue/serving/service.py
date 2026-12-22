@@ -128,7 +128,7 @@ class CatalogueService:
         self._in_flight: concurrent.futures.Future[None] | None = None
         # Set by `recheck_only_on_refresh()`.
         self._recheck_only_on_refresh = False
-        # The `refresh()` calls running now, and the clock time their hold on `snapshot()` ends.
+        # The `refresh()` calls running now, and the clock time `snapshot()` may start rechecks again.
         self._refreshing = 0
         self._refresh_hold_until = float("-inf")
         self._consecutive_failures = 0
@@ -175,7 +175,7 @@ class CatalogueService:
 
         Returns `False` when the recheck is still running after `timeout`, else
         `True`, which a failed reload gives too: it is logged and keeps the
-        served snapshot. A recheck that outlasts `timeout` carries on, and the
+        served snapshot. A recheck that outlasts `timeout` runs on, and the
         next call joins it."""
         with self.hold_rechecks():
             recheck = self._join_or_start_recheck()
@@ -266,7 +266,7 @@ class CatalogueService:
         with self._refresh_lock:
             if self._in_flight is not None:
                 return self._in_flight
-            # Read under the lock, so a recheck that has just ended is not run again.
+            # Read under the lock, so a recheck that ended since the first check is not run again.
             if not self._recheck_due():
                 return None
             future: concurrent.futures.Future[None] = concurrent.futures.Future()

@@ -16,7 +16,7 @@ cache (`dfo_apis.datasets.runtime.profile_breadth`), and one byte ledger that ad
 Before it claims, the route waits for a due recheck of the graph release and then of the origin
 catalogue (`ReleaseService.refresh`, `CatalogueService.refresh`), so a swap runs while the
 delivery is open and Cloud Run gives the instance CPU. The two share `REFRESH_TIMEOUT_SECONDS`.
-A recheck that fails keeps what the process serves, and one that outlasts the cap carries on
+A recheck that fails keeps what the process serves, and one that outlasts the cap runs on
 beside the run. While the release's is still running the catalogue's does not start, so no
 catalogue loads beside a release's view build. The delivery claims its row in every case. Both
 services recheck only there (`recheck_only_on_refresh`), since a swap that starts during a run

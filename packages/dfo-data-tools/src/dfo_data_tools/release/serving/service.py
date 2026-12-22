@@ -532,7 +532,7 @@ class ReleaseService:
         self._in_flight: concurrent.futures.Future[None] | None = None
         # Set by `recheck_only_on_refresh()`.
         self._recheck_only_on_refresh = False
-        # The `refresh()` calls running now, and the clock time their hold on `snapshot()` ends.
+        # The `refresh()` calls running now, and the clock time `snapshot()` may start rechecks again.
         self._refreshing = 0
         self._refresh_hold_until = float("-inf")
         self._hooks_lock = threading.Lock()
@@ -603,8 +603,8 @@ class ReleaseService:
 
         Returns `False` when the recheck is still running after `timeout`, else `True`, which a
         failed or refused recheck gives too: it is logged and keeps the served release. A recheck
-        that outlasts `timeout` carries on, and the next call joins it. The recheck enters the swap
-        guards, so the caller must hold nothing they wait for."""
+        that outlasts `timeout` runs on, and the next call joins it. The recheck enters the swap
+        guards, so the caller must have released everything they wait for."""
         with self.hold_rechecks():
             recheck = self._join_or_start_recheck()
             if recheck is None or concurrent.futures.wait([recheck], timeout=timeout).done:
@@ -748,7 +748,7 @@ class ReleaseService:
         with self._refresh_lock:
             if self._in_flight is not None:
                 return self._in_flight
-            # Read under the lock, so a recheck that has just ended is not run again.
+            # Read under the lock, so a recheck that ended since the first check is not run again.
             if not self._recheck_due():
                 return None
             future: concurrent.futures.Future[None] = concurrent.futures.Future()
