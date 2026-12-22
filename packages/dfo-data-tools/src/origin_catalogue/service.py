@@ -6,7 +6,11 @@ builds it fails startup when no build can be loaded. It rechecks
 `current.json` at most once per `ORIGIN_CATALOGUE_RECHECK_SECONDS` and
 reloads only when `build_id` changes. The recheck runs on a daemon thread
 started by a request, because background loops starve under
-`cpu_idle=true`. A failed reload, or a build over the memory budget, keeps
+`cpu_idle=true`. The thread starves too once no request is open, so a caller
+that can wait calls `refresh()`, which starts or joins the recheck and waits
+for it inside the caller's request. `snapshot()` starts no recheck while a
+`refresh()` runs or for `REFRESH_HOLD_INTERVALS` recheck intervals after it,
+and none at all after `recheck_only_on_refresh()`. A failed reload, or a build over the memory budget, keeps
 the last good snapshot serving. Each swap runs the `on_swap` callbacks.
 
 The recheck thread collects the replaced build's cycles and refreezes the heap
@@ -24,7 +28,8 @@ import concurrent.futures
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from pydantic import Field
@@ -44,6 +49,9 @@ logger = logging.getLogger(__name__)
 
 _ARTIFACT_URI_ENV_VAR = "ORIGIN_CATALOGUE_URI"
 DEFAULT_RECHECK_SECONDS = 300.0
+# A process whose caller stops calling `refresh()` rechecks from `snapshot()` again after this
+# many recheck intervals.
+REFRESH_HOLD_INTERVALS = 3
 # Logs the first reload failure and each tenth consecutive failure.
 _FAILURE_LOG_EVERY_N = 10
 
@@ -87,7 +95,8 @@ class _Loaded:
 
 
 class CatalogueService:
-    """Has the loaded catalogue and refreshes it in the background.
+    """Has the loaded catalogue and reloads it on a recheck thread, which
+    `snapshot()` starts and leaves running, or `refresh()` waits for.
 
     `recheck_seconds <= 0` disables refresh. `loader` defaults to
     `load_catalogue` under this service's memory budget and UN setting.
@@ -115,6 +124,11 @@ class CatalogueService:
         # Serialises pointer reads and loads, avoiding duplicate full loads.
         self._load_lock = threading.Lock()
         self._in_flight: concurrent.futures.Future[None] | None = None
+        # Set by `recheck_only_on_refresh()`.
+        self._recheck_only_on_refresh = False
+        # The `refresh()` calls running now, and the clock time `snapshot()` may start rechecks again.
+        self._refreshing = 0
+        self._refresh_hold_until = float("-inf")
         self._consecutive_failures = 0
         self._swap_callbacks: list[Callable[[], None]] = []
         # Read lock-free, since the GIL makes this reference's assignment and read atomic.
@@ -122,9 +136,55 @@ class CatalogueService:
 
     def snapshot(self) -> Catalogue:
         """The loaded catalogue, without waiting for I/O. Starts a due
-        recheck on a daemon thread. Bind the result for the whole request."""
-        self._maybe_start_refresh()
+        recheck on a daemon thread, unless rechecks are left to `refresh()`.
+        Bind the result for the whole request."""
+        if self._recheck_due() and not self._held_for_refresh():
+            self._join_or_start_recheck()
         return self._loaded.snapshot
+
+    def recheck_only_on_refresh(self) -> None:
+        """Stops `snapshot()` starting rechecks for the life of this service.
+        For a process that calls `refresh()` before each piece of work, where a
+        recheck started during the work would outlast its request."""
+        self._recheck_only_on_refresh = True
+
+    @contextmanager
+    def hold_rechecks(self) -> Generator[None]:
+        """Stops `snapshot()` starting rechecks for the block and `REFRESH_HOLD_INTERVALS` recheck
+        intervals after it."""
+        with self._refresh_lock:
+            self._refreshing += 1
+        try:
+            yield
+        finally:
+            with self._refresh_lock:
+                self._refresh_hold_until = (
+                    self._clock() + REFRESH_HOLD_INTERVALS * self._recheck_seconds
+                )
+                self._refreshing -= 1
+
+    def refresh(self, *, timeout: float) -> bool:
+        """Waits up to `timeout` seconds for the recheck in flight, or for one
+        it starts when one is due, so the reload runs while the caller's
+        request is open. Returns at once when there is neither. `snapshot()`
+        starts no recheck during the call or for `REFRESH_HOLD_INTERVALS`
+        recheck intervals after it returns.
+
+        Returns `False` when the recheck is still running after `timeout`, else
+        `True`, which a failed reload gives too: it is logged and keeps the
+        served snapshot. A recheck that outlasts `timeout` runs on, and the
+        next call joins it."""
+        with self.hold_rechecks():
+            recheck = self._join_or_start_recheck()
+            if recheck is None or concurrent.futures.wait([recheck], timeout=timeout).done:
+                return True
+        logger.warning(
+            "origin catalogue: refresh stopped waiting after %.1f s, still serving build %r "
+            "while the recheck runs on",
+            timeout,
+            self._loaded.snapshot.build_id,
+        )
+        return False
 
     def loaded_build_id(self) -> str:
         """The loaded catalogue's build id. Starts no recheck, so a cache
@@ -158,19 +218,48 @@ class CatalogueService:
         if future is not None:
             future.result()
 
-    def _maybe_start_refresh(self) -> None:
+    def _held_for_refresh(self) -> bool:
+        """Whether rechecks are left to `refresh()`, so `snapshot()` starts none."""
+        return (
+            self._recheck_only_on_refresh
+            or self._refreshing > 0
+            or self._clock() < self._refresh_hold_until
+        )
+
+    def _recheck_due(self) -> bool:
         if self._recheck_seconds <= 0:
-            return
-        if self._clock() - self._loaded.checked_at < self._recheck_seconds:
-            return
+            return False
+        return self._clock() - self._loaded.checked_at >= self._recheck_seconds
+
+    def _join_or_start_recheck(self) -> concurrent.futures.Future[None] | None:
+        """The recheck in flight, or one started here when one is due, else
+        `None`. When its thread cannot start, logs that and gives a finished
+        future."""
         with self._refresh_lock:
             if self._in_flight is not None:
-                return
+                return self._in_flight
+            # Read under the lock, so a recheck that ended since the first check is not run again.
+            if not self._recheck_due():
+                return None
             future: concurrent.futures.Future[None] = concurrent.futures.Future()
             self._in_flight = future
-        threading.Thread(
-            target=self._run_refresh, args=(future,), daemon=True, name="origin-catalogue-recheck"
-        ).start()
+        try:
+            threading.Thread(
+                target=self._run_refresh,
+                args=(future,),
+                daemon=True,
+                name="origin-catalogue-recheck",
+            ).start()
+        except (RuntimeError, MemoryError) as exc:
+            with self._refresh_lock:
+                self._in_flight = None
+            future.set_result(None)
+            logger.warning(
+                "origin catalogue: could not start the recheck thread, still serving build %r: %s",
+                self._loaded.snapshot.build_id,
+                exc,
+            )
+        return future
 
     def _run_refresh(self, future: concurrent.futures.Future[None]) -> None:
         try:
