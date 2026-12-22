@@ -242,7 +242,7 @@ from search.engine.region.resubmit_request import options_definition_plan, plan_
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
-from search.engine.withheld_figures import WithdrawnReader, withholding
+from search.engine.withheld_figures import WithdrawnReader, withhold_options, withholding
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.admission.class_executor import Seat
@@ -873,17 +873,39 @@ async def list_options(
     response's own compute -- the graph/SDMX work -- is what a cache hit
     skips; see options.options_response_cache's own module docstring for
     the key and the warning-free-result caching rule.
+
+    An option that states its years loses them after that cache while the dataset its pick
+    reads is withdrawn, as beside an answer (`withheld_figures.withhold_options`).
     """
     # The generation stamp keys the memos `role_options` reads. `timing_ms.total` leaves the
     # wait for it out.
     await deps.generation.refresh_if_stale()
     start_ms = now_ms()
+    # Options state years only when the caller asks for coverage.
+    datasets = deps.withdrawn_datasets if body.include_coverage else None
+    if datasets is not None:
+        datasets.begin()
     computed = await role_options(body, deps)
+    options, warnings = computed.options, list(computed.warnings)
+    if datasets is not None:
+        held = await asyncio.to_thread(
+            withhold_options,
+            options.items,
+            ("side", body.for_.role),
+            identity=body.identity,
+            withdrawn=await datasets.current(),
+        )
+        options = options.model_copy(update={"items": held.options})
+        warnings += held.warnings
     # Rebuild diagnostics per request so trace ID and timing describe this call.
-    diagnostics = make_diagnostics(build_commit(), list(computed.warnings), {}, now_ms() - start_ms)
-    result = OptionsResponse(diagnostics=diagnostics, for_=body.for_, options=computed.options)
+    diagnostics = make_diagnostics(build_commit(), warnings, {}, now_ms() - start_ms)
+    result = OptionsResponse(diagnostics=diagnostics, for_=body.for_, options=options)
     # Keep the `for` alias and meaningful `coverage=null` for unconfirmed SSE coverage.
-    return JSONResponse(result.model_dump(mode="json", by_alias=True, exclude_none=True))
+    return JSONResponse(
+        result.model_dump(mode="json", by_alias=True, exclude_none=True),
+        # An HTTP cache would keep years past a takedown.
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"

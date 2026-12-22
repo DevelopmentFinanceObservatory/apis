@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import suppress
 from functools import partial
-from typing import Final, Self
+from typing import Final, Literal, Self
 
 from dfo_apis.search.models.parts.departure import Departure, SideTotal
 from dfo_apis.search.models.spec.coverage import CoverageBare
@@ -41,6 +41,9 @@ from search.engine.withheld_fields import log_failure
 
 type Menu = SlotOptions | EntityOptions | SlotOptionsEvent | EntityOptionsEvent | PlaceOptionsEvent
 
+type OptionAxis = tuple[Literal["slot", "side"], str]
+"""What a pick of a menu's option binds: a constraint slot's property, or an engine role."""
+
 type _Key = tuple[str, str, str, str]
 """An option: its Spec's id, its kind, what it binds and the value or option id."""
 
@@ -50,8 +53,9 @@ MENU_EVENTS: Final = (SlotOptionsEvent, EntityOptionsEvent, PlaceOptionsEvent)
 class Picks:
     """The datasets that picks of one answer's options read, each id worked out once.
 
-    `shown` learns the identity of each Spec it is given. The menus and departures sent after
-    the answer name their Spec by id alone (`shown_menu`, `departures`). An option whose id
+    `shown` learns the identity of each Spec it is given, and `learn` that of a dataset whose
+    options are listed without an answer. The menus and departures sent after the answer name
+    their Spec by id alone (`shown_menu`, `departures`). An option whose id
     cannot be worked out because of a fault loses its figures. `faulted` says so, and leaving
     the context logs one line for them all."""
 
@@ -72,10 +76,14 @@ class Picks:
         """Whether a fault left an option of the Specs `spec_ids`, or of any, without figures."""
         return any(spec_ids is None or key[0] in spec_ids for key in self._faults)
 
+    def learn(self, spec_id: str, identity: BaseIdentity) -> None:
+        """Keep `identity`, the one a pick of an option of `spec_id` edits."""
+        self._identities.setdefault(spec_id, identity)
+
     def shown[S: Spec](self, spec: S, withdrawn: frozenset[str] | None) -> S:
         """`spec` with no row count or years on an option whose pick reads a dataset of
         `withdrawn`, or on any option when it is None, and `spec` itself when nothing changes."""
-        self._identities.setdefault(spec.spec_id, spec.definition.identity)
+        self.learn(spec.spec_id, spec.definition.identity)
         resolved = spec.resolved
         update: dict[str, object] = {}
         for name in ("slot_options", "entity_options"):
@@ -93,16 +101,27 @@ class Picks:
 
     def shown_menu[M: Menu](self, menu: M, spec_id: str, withdrawn: frozenset[str] | None) -> M:
         """`menu` of the Spec `spec_id` as `shown` leaves it."""
-        options = [
-            _without_figures(option)
-            if _states_figures(option)
-            and self._withdrawn(_menu_key(menu, spec_id, option), withdrawn, self._bound)
-            else option
-            for option in menu.options
-        ]
+        options = self.shown_options(menu.options, _menu_axis(menu), spec_id, withdrawn)
         if all(new is old for new, old in zip(options, menu.options, strict=True)):
             return menu
         return menu.model_copy(update={"options": options})
+
+    def shown_options(
+        self,
+        options: Sequence[SlotOption],
+        axis: OptionAxis,
+        spec_id: str,
+        withdrawn: frozenset[str] | None,
+    ) -> list[SlotOption]:
+        """The `options` of `axis` of the dataset `spec_id`, each without its row count and years
+        where its pick reads a dataset of `withdrawn`, or where `withdrawn` is None."""
+        return [
+            _without_figures(option)
+            if states_figures(option)
+            and self._withdrawn((spec_id, *axis, _ref(option)), withdrawn, self._bound)
+            else option
+            for option in options
+        ]
 
     def departures(
         self,
@@ -211,12 +230,15 @@ class Picks:
         return frozenset(ids)
 
 
-def _menu_key(menu: Menu, spec_id: str, option: SlotOption) -> _Key:
-    ref = option.value.ref.ref if option.value.ref is not None else ""
+def _ref(option: SlotOption) -> str:
+    return option.value.ref.ref if option.value.ref is not None else ""
+
+
+def _menu_axis(menu: Menu) -> OptionAxis:
     if isinstance(menu, SlotOptions | SlotOptionsEvent):
-        return spec_id, "slot", menu.key.property.ref if menu.key.property is not None else "", ref
+        return "slot", menu.key.property.ref if menu.key.property is not None else ""
     role = "observationAbout" if isinstance(menu, PlaceOptionsEvent) else menu.role
-    return spec_id, "side", role or "", ref
+    return "side", role or ""
 
 
 def _total_windows(identity: BaseIdentity, year: int) -> list[IdentityWindow]:
@@ -236,7 +258,8 @@ def _read_whole(identity: BaseIdentity, total: SideTotal, window: IdentityWindow
     return whole.model_copy(update={"requested_window": window})
 
 
-def _states_figures(option: SlotOption) -> bool:
+def states_figures(option: SlotOption) -> bool:
+    """Whether `option` states rows or years, beyond whether it has data."""
     held = option.coverage
     return option.served_rows is not None or (
         held is not None and held != CoverageBare(has_data=held.has_data)
@@ -304,4 +327,4 @@ def _switches(
             yield partial(edited, base, {**move, choice.axis: option})
 
 
-__all__ = ["MENU_EVENTS", "Picks"]
+__all__ = ["MENU_EVENTS", "OptionAxis", "Picks", "states_figures"]
