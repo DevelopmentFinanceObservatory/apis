@@ -141,19 +141,31 @@ def edit_to(
 
 def switched_nodes(base: Mapping[str, Any], identity_document: Mapping[str, Any]) -> list[str]:
     """The graph nodes the check of `edit_to`'s edit of `base` into `identity_document` reads
-    (`edit_checks.check_graph_refs`): the members of every role and the values of every facet
-    the target binds otherwise than `base`. Empty where the identity rules or the importer
-    refuse the target, or it is a new question, since `edit_to` then checks no edit."""
-    target = public_of(identity_document)
-    if target is None or any(base.get(member) != target.get(member) for member in _KEPT):
+    (`edit_checks.names_read`), over the roles and facets the target binds otherwise than
+    `base`. Empty where the check reads none, as for a source the code index declares, where
+    the identity rules or the importer refuse the target, or it is a new question, since
+    `edit_to` then checks no edit, and inside `edit_checks.unchecked`."""
+    checks = edit_checks.current()
+    target = public_of(identity_document) if checks is not None else None
+    if (
+        checks is None
+        or target is None
+        or any(base.get(member) != target.get(member) for member in _KEPT)
+    ):
         return []
-    return [
-        ref
-        for member in _MERGED
-        for key, value in (target.get(member) or {}).items()
-        if value != (base.get(member) or {}).get(key)
-        for ref in edit_checks.bound_refs(value)
-    ]
+    return edit_checks.names_read(
+        checks,
+        roles=_changed(base, target, "roles"),
+        facets=_changed(base, target, "facets"),
+        aliases=runtime.runtime_rules().aliases,
+        kept=base.get("facets"),
+    )
+
+
+def _changed(base: Mapping[str, Any], target: Mapping[str, Any], member: str) -> dict[str, Any]:
+    """The entries of `target`'s `member`, one of `_MERGED`, that `base` does not bind alike."""
+    before, after = base.get(member) or {}, target.get(member) or {}
+    return {key: value for key, value in after.items() if key not in before or before[key] != value}
 
 
 def unit_edit(
@@ -202,10 +214,7 @@ def _edit_to_target(
     clear: list[str] = []
     for member in _MERGED:
         before, after = base.get(member) or {}, target.get(member) or {}
-        changed = {
-            key: value for key, value in after.items() if key not in before or before[key] != value
-        }
-        if changed:
+        if changed := _changed(base, target, member):
             edit_set[member] = changed
         clear += [f"{member}.{key}" for key in sorted(before.keys() - after.keys())]
     before_open, after_open = base.get("open_roles") or [], target.get("open_roles") or []
