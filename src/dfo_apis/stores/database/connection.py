@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import ClassVar, Protocol, Self, cast
 
 import pg8000
+import pg8000.core
 import pg8000.exceptions
 from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -20,6 +21,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from dfo_apis.stores.database.bounds import CONNECT_TIMEOUT_SECONDS
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreConnectionError
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
+
+# The fields of a Postgres error that name something: the SQLSTATE, schema, table, column and
+# constraint.
+_ERROR_NAMES = ("C", "s", "t", "c", "n")
 
 
 class _Connector(Protocol):
@@ -54,6 +60,7 @@ def _connect_via_connector(
     connector: _Connector,
     instance_connection_name: str,
     *,
+    store: str,
     timeout: float,
     kwargs: dict[str, object],
 ) -> DBAPIConnection:
@@ -94,14 +101,43 @@ def _connect_via_connector(
         if not cv.wait_for(lambda: ready, timeout=timeout):
             abandoned = True
             raise DatasetStoreConnectionError(
-                f"connector.connect to {instance_connection_name!r} did not "
-                f"return within {timeout}s"
+                f"failed to connect to {store}: no answer within {timeout}s"
             )
 
     if error is not None:
+        _drop_credentials(error)
         raise error
     assert result is not None
     return result
+
+
+def _drop_credentials(exc: BaseException) -> None:
+    """Drop the credentials a failed dial's error carries, in place, down its chain.
+
+    The connector calls the Cloud SQL Admin API with the service account's bearer token. A
+    refused call raises aiohttp's `ClientResponseError`, whose `repr` prints the request's
+    headers. A token exchange that answers a malformed body raises google-auth's `RefreshError`
+    with that body as its second argument.
+    """
+    from aiohttp import ClientResponseError, RequestInfo
+    from google.auth.exceptions import GoogleAuthError
+    from multidict import CIMultiDict, CIMultiDictProxy
+
+    link: BaseException | None = exc
+    seen: set[int] = set()
+    while link is not None and id(link) not in seen:
+        seen.add(id(link))
+        if isinstance(link, ClientResponseError):
+            sent = link.request_info
+            link.request_info = RequestInfo(
+                sent.url, sent.method, CIMultiDictProxy(CIMultiDict()), sent.real_url
+            )
+            link.headers = None
+            link.history = ()
+            link.args = (link.request_info, ())
+        elif isinstance(link, GoogleAuthError):
+            link.args = link.args[:1]
+        link = link.__cause__ or link.__context__
 
 
 def _bound_connector_socket_io(conn: DBAPIConnection, *, timeout: float) -> None:
@@ -119,6 +155,32 @@ def _bound_connector_socket_io(conn: DBAPIConnection, *, timeout: float) -> None
     usock.settimeout(timeout)
 
 
+def _keep_error_names_only(conn: DBAPIConnection) -> None:
+    """Drop what a Postgres error quotes as the driver reads it off the connection.
+
+    The message, the detail and the statement can hold a row's values. An error raised from
+    `conn` keeps its class, and its `args[0]` holds the fields of `_ERROR_NAMES` alone, so no
+    log line, span, traceback or stored text built from it can state a value. The driver's table
+    of message handlers is test-pinned. A connection without it raises a connection error.
+    """
+    handlers = getattr(conn, "message_types", None)
+    if not isinstance(handlers, dict) or pg8000.core.ERROR_RESPONSE not in handlers:
+        raise DatasetStoreConnectionError(
+            "connection has no error handler to replace -- pg8000's `message_types` contract broke"
+        )
+    read_error = handlers[pg8000.core.ERROR_RESPONSE]
+
+    def read_names(data: bytes, context: pg8000.core.Context) -> None:
+        read_error(data, context)
+        assert context.error is not None
+        sent = context.error.args[0]
+        context.error = pg8000.exceptions.DatabaseError(
+            {key: sent[key] for key in _ERROR_NAMES if key in sent}
+        )
+
+    handlers[pg8000.core.ERROR_RESPONSE] = read_names
+
+
 def connect(
     *,
     connector: object | None,
@@ -130,11 +192,14 @@ def connect(
     password: str | None = None,
     enable_iam_auth: bool = False,
     timeout: float = CONNECT_TIMEOUT_SECONDS,
+    store: str = "the database",
 ) -> DBAPIConnection:
     """Open one pg8000 connection via Cloud SQL Connector or plain TCP.
 
     The connector path uses IAM when enabled. Plain TCP requires a password.
-    Transport and authentication failures become `DatasetStoreConnectionError`.
+    Transport and authentication failures become `DatasetStoreConnectionError`, which names
+    `store` and no host, database or user. An error the
+    server sends on the open connection states names and no values (`_keep_error_names_only`).
     """
     try:
         if connector is not None and instance_connection_name:
@@ -148,16 +213,18 @@ def connect(
             conn = _connect_via_connector(
                 cast(_Connector, connector),
                 instance_connection_name,
+                store=store,
                 timeout=timeout,
                 kwargs=kwargs,
             )
             _bound_connector_socket_io(conn, timeout=timeout)
+            _keep_error_names_only(conn)
             return conn
         if password is None:
             raise DatasetStoreConnectionError(
                 "plain-TCP connect requires a password (no IAM fallback without the connector)"
             )
-        return pg8000.connect(
+        conn = pg8000.connect(
             host=host,
             port=port,
             database=database,
@@ -165,11 +232,14 @@ def connect(
             password=password,
             timeout=timeout,
         )
+        _keep_error_names_only(conn)
+        return conn
     except DatasetStoreConnectionError:
         raise
     except Exception as exc:
+        status = getattr(exc, "status", None) or extract_sqlstate(exc)
         raise DatasetStoreConnectionError(
-            f"failed to connect to {host}:{port}/{database} as {user!r}: {exc}"
+            f"failed to connect to {store}: {type(exc).__name__}" + (f" {status}" if status else "")
         ) from exc
 
 
@@ -181,6 +251,13 @@ def _validation_error_message(exc: ValidationError, *, env_prefix: str) -> str:
         for error in exc.errors()
     ]
     return "; ".join(lines)
+
+
+def required_env(name: str) -> str:
+    """The environment variable `name`. Raises `DatasetStoreConfigError` naming it when unset."""
+    if (value := os.environ.get(name)) is None:
+        raise DatasetStoreConfigError(f"missing required env var {name}")
+    return value
 
 
 class BaseConnectionSettings(BaseSettings):
@@ -199,6 +276,8 @@ class BaseConnectionSettings(BaseSettings):
     model_config = SettingsConfigDict(frozen=True)
 
     config_error: ClassVar[type[Exception]] = DatasetStoreConfigError
+    store_name: ClassVar[str] = "the datasets store"
+    """What a failed connection calls the store."""
 
     instance_connection_name: str | None = None
     host: str = "127.0.0.1"
@@ -272,6 +351,7 @@ class BaseConnectionSettings(BaseSettings):
                 password=self.password,
                 enable_iam_auth=self.enable_iam_auth,
                 timeout=self.connect_timeout,
+                store=self.store_name,
             )
 
         return _connect

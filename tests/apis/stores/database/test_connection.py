@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 
 import pg8000
 import pg8000.exceptions
 import pytest
+from aiohttp import ClientResponseError, RequestInfo
+from google.auth.exceptions import RefreshError
+from multidict import CIMultiDict, CIMultiDictProxy
+from pg8000.core import ERROR_RESPONSE, Context
+from yarl import URL
 
 from dfo_apis.stores.database.connection import ConnectionSettings, connect, default_is_broken
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreConnectionError
+from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
 
 
 class _FakeUsock:
@@ -23,9 +30,17 @@ class _FakeUsock:
         self.settimeout_calls.append(value)
 
 
+def _read_error(data: bytes, context: Context) -> None:
+    """Stands in for pg8000's handler of an error the server sends."""
+    context.error = pg8000.exceptions.DatabaseError(
+        {field[:1].decode(): field[1:].decode() for field in data.split(b"\0") if field}
+    )
+
+
 class _FakeConnection:
     def __init__(self) -> None:
         self._usock = _FakeUsock()
+        self.message_types = {ERROR_RESPONSE: _read_error}
 
 
 class _FakeConnector:
@@ -84,7 +99,7 @@ def test_plain_tcp_branch_calls_pg8000_connect_with_expected_args(monkeypatch):
 
     def fake_pg8000_connect(**kwargs):
         calls.append(kwargs)
-        return object()
+        return _FakeConnection()
 
     monkeypatch.setattr(pg8000, "connect", fake_pg8000_connect)
 
@@ -176,6 +191,110 @@ def test_connector_path_connection_without_usock_raises():
         )
 
 
+def _dial(monkeypatch: pytest.MonkeyPatch, path: str, opened: object) -> object:
+    monkeypatch.setattr(pg8000, "connect", lambda **kwargs: opened)
+    return connect(
+        connector=_FakeConnector(connection=opened) if path == "connector" else None,
+        instance_connection_name="proj:region:inst" if path == "connector" else None,
+        host="unused",
+        port=5432,
+        database="datasets",
+        user="runtime",
+        password="x",
+    )
+
+
+@pytest.mark.parametrize("path", ["connector", "tcp"])
+def test_an_error_the_server_sends_keeps_its_names_and_no_value(monkeypatch, path: str):
+    opened = _FakeConnection()
+    _dial(monkeypatch, path, opened)
+    context = Context(None)
+
+    opened.message_types[ERROR_RESPONSE](
+        b"SERROR\0C23505\0Mduplicate key\0DKey (name)=(marker)\0WCOPY marker\0qINSERT marker\0"
+        b"sdatasets\0tjob_row\0cname\0njob_row_name\0",
+        context,
+    )
+
+    assert context.error is not None
+    assert context.error.args == (
+        {"C": "23505", "s": "datasets", "t": "job_row", "c": "name", "n": "job_row_name"},
+    )
+
+
+@pytest.mark.parametrize("path", ["connector", "tcp"])
+def test_a_connection_whose_errors_cannot_be_cleaned_is_refused(monkeypatch, path: str):
+    opened = _FakeConnection()
+    del opened.message_types
+
+    with pytest.raises(DatasetStoreConnectionError, match="message_types"):
+        _dial(monkeypatch, path, opened)
+
+
+_TOKEN = "made-up-token"
+
+
+def _refused_admin_call() -> Exception:
+    """The connector's error when the Cloud SQL Admin API refuses the service account."""
+    url = URL("https://sqladmin.example/connectSettings")
+    sent = CIMultiDictProxy(CIMultiDict({"Authorization": f"Bearer {_TOKEN}"}))
+    return ClientResponseError(
+        RequestInfo(url, "GET", sent, url), (), status=403, message="Forbidden", headers=sent
+    )
+
+
+def _malformed_token_answer() -> Exception:
+    return RefreshError("no access token in the response", f'{{"accessToken": "{_TOKEN}"}}')
+
+
+def _behind_another_error() -> Exception:
+    error = RuntimeError("the refresh failed")
+    error.__cause__ = _refused_admin_call()
+    return error
+
+
+@pytest.mark.parametrize(
+    ("refused", "stated", "dial"),
+    [
+        (_refused_admin_call, "403", "ClientResponseError 403"),
+        (_malformed_token_answer, "no access token", "RefreshError"),
+        (_behind_another_error, "the refresh failed", "RuntimeError"),
+    ],
+)
+def test_a_refused_dial_logs_no_credential(refused, stated: str, dial: str):
+    original = refused()
+    assert _TOKEN in repr(original) + repr(original.__cause__)
+
+    with pytest.raises(DatasetStoreConnectionError) as raised:
+        connect(
+            connector=_FakeConnector(raises=original),
+            instance_connection_name="proj:region:inst",
+            host="unused",
+            port=5432,
+            database="datasets",
+            user="runtime@proj.iam",
+            enable_iam_auth=True,
+            store="the datasets store",
+        )
+
+    assert str(raised.value) == f"failed to connect to the datasets store: {dial}"
+    assert raised.value.__cause__ is original
+    record = logging.LogRecord(
+        "t",
+        logging.ERROR,
+        __file__,
+        1,
+        "%r %r %r",
+        (raised.value, original, original.__cause__),
+        (type(raised.value), raised.value, raised.value.__traceback__),
+    )
+    for formatter in (logging.Formatter(), JsonFormatter(project="p-1")):
+        line = formatter.format(record)
+        assert stated in line
+        assert _TOKEN not in line
+    assert _TOKEN not in repr(vars(original)) + repr(original.args)
+
+
 def test_connector_path_hung_connect_raises_promptly_instead_of_blocking():
     release = threading.Event()
 
@@ -208,6 +327,7 @@ def test_connector_path_late_completing_dial_closes_the_connection():
     class _FakeCloseableConnection:
         def __init__(self) -> None:
             self._usock = _FakeUsock()
+            self.message_types = {ERROR_RESPONSE: _read_error}
             self.close_calls = 0
 
         def close(self) -> None:
@@ -244,6 +364,7 @@ def test_connector_path_on_time_success_does_not_close_the_connection():
     class _FakeCloseableConnection:
         def __init__(self) -> None:
             self._usock = _FakeUsock()
+            self.message_types = {ERROR_RESPONSE: _read_error}
             self.close_calls = 0
 
         def close(self) -> None:
@@ -509,6 +630,7 @@ class TestConnectCallable:
             "password": None,
             "enable_iam_auth": True,
             "timeout": 12.5,
+            "store": "the datasets store",
         }
 
     def test_plain_tcp_wiring_threads_the_optional_runtime_password_through(self, monkeypatch):
@@ -520,7 +642,7 @@ class TestConnectCallable:
 
         def fake_connect(**kwargs):
             captured.update(kwargs)
-            return object()
+            return _FakeConnection()
 
         monkeypatch.setattr(pg8000, "connect", fake_connect)
 

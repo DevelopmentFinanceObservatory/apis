@@ -58,6 +58,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.dataset_records.snapshot import ArtifactNotFound, SnapshotRevoked
 from dfo_data_tools.assembler.core.ports import TRANSIENT_FRAME_REASONS, FrameRef, FrameUnavailable
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.wire.caller import Caller
 
 __all__ = [
@@ -145,12 +146,12 @@ def pin(
             if exc.reason in TRANSIENT_FRAME_REASONS:
                 raise
             logger.warning(
-                "root %s at %s of %s at %s left unpinned for %s: %s %s",
+                "root %s at %s of %s at %s left unpinned for component_digest=%s: %s %s",
                 root.spec_id,
                 root.content_version,
                 frame_ref.spec_id,
                 frame_ref.content_version,
-                component_id,
+                key_digest("component", component_id),
                 exc.reason,
                 exc.detail,
             )

@@ -46,6 +46,7 @@ from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_data_tools.indexes.binding.release import bound_served_release, current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
 from dfo_data_tools.release.serving.service import get_release_service
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ def ops_references(snapshot: bytes) -> tuple[str, list[Reference]]:
         if not isinstance(release, str):
             raise TypeError("the release is not a string")
     except (KeyError, TypeError, ValidationError, json.JSONDecodeError) as exc:
-        raise ValueError(f"unreadable snapshot: {type(exc).__name__}: {exc}") from exc
+        raise JobRefusal(f"unreadable snapshot: {failure_text(exc)}") from exc
     return release, [reference for reference in references if reference.spec_id.startswith("ops_")]
 
 
@@ -191,7 +192,7 @@ def prove_ops_command(
             severity="ERROR",
             task="prove-ops",
             reason=exc.reason.value,
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     try:
@@ -203,9 +204,14 @@ def prove_ops_command(
         ]
         settings = MaintenanceSettings()
         if not dry_run and mint_version() != 2:
-            raise ValueError("identity version 2 is off, so no proven dataset can be stored")
+            raise JobRefusal("identity version 2 is off, so no proven dataset can be stored")
     except (ValueError, ValidationError) as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="prove-ops", error=str(exc))
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="prove-ops",
+            error=failure_text(exc),
+        )
         return 1
     store = LiveDatasetStore(connections=shared_pool())
     redirects: dict[str, Redirect] = {}
@@ -239,7 +245,7 @@ def prove_ops_command(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="prove-ops",
-            error=f"{type(exc).__name__}: {exc}",
+            error=failure_text(exc),
         )
         return 1
     finally:
