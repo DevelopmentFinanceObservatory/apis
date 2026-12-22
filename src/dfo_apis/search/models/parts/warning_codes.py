@@ -182,6 +182,13 @@ UNIT_CONVERSION_UNAVAILABLE = "unit_conversion_unavailable"
 # answer shows the longest run they cover (`convertibility.unit_request_period`). It
 # discloses a `year_unavailable` departure.
 DATE_COVERAGE_PARTIAL = "date_coverage_partial"
+# An answer to a question naming two or more currencies of an exchange rate states which
+# way the source publishes the rate, since the question may name them in either order.
+EXCHANGE_RATE_DIRECTION = "exchange_rate_direction"
+# The currencies of an exchange rate's question are unsettled: a word of it names several
+# ("rupee"), each offered as a candidate, or no model checked the currencies it names.
+# Its params name the cause and, for a shared word, the word and the currencies.
+EXCHANGE_RATE_CURRENCY_UNSETTLED = "exchange_rate_currency_unsettled"
 
 
 # A grounded near-match Spec disproves entity- or variable-level failure for

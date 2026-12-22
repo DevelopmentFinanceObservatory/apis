@@ -353,8 +353,8 @@ qualifier_not_bound reaches this set a third way: the guard that mints it
 runs only after materialise has already confirmed the elected shape's
 members. NoData.elected_count's own derivation
 (search.engine.region.state._elected_stat_vars) keys off this same set, so
-elected_count is set for exactly these reasons and no others. Every other
-reason stops short of a graph-confirmed identity, so elected_count stays
+elected_count is set for these reasons and no others, and is None on one that
+flags the reading nearest to the question with none elected. Every other reason stops short of a graph-confirmed identity, so elected_count stays
 None there."""
 Confidence = Literal["high", "medium", "low"]
 Ordering = Literal["broadest_first", "intent_rank"]
@@ -367,7 +367,8 @@ rule out; `twin`, an equivalent reading of the elected one that answers where th
 one holds no data; `direction`, the same reading with the other direction for a place the
 question names without one, where both directions hold data; `breakdown`, the same measure
 broken down by another set of slots, offered when its family holds no total and the question
-names no breakdown that serves a member."""
+names no breakdown that serves a member, or an exchange rate into another currency the question
+names or its words fit."""
 PreviewOrder = Literal["ranked", "fixed"]
 """How a role-bearing bulk preview chose its series: `ranked` reads every series and shows
 the first by `dfo_apis.search.render.observations.series_rank`; `fixed` reads a selection made before any

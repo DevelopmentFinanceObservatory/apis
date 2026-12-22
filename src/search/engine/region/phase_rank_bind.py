@@ -66,6 +66,7 @@ from dfo_apis.search.binding.binders.jev.request import move_questions
 from dfo_apis.search.binding.binders.part_log import elapsed_ms
 from dfo_apis.search.binding.source_code import SeriesCodeMembers, names_only_code
 from dfo_apis.search.families.series.facts import read_constraints, read_five_tuple, read_name
+from dfo_apis.search.families.series.member_facts import IndexMemberFacts
 from dfo_apis.search.families.shape import (
     ShapeDraft,
     SlotKeyDraft,
@@ -89,6 +90,7 @@ from dfo_apis.search.families.values.measure_election import (
     declared_datasets,
     other_families_properties,
     part_datasets,
+    ratio_base_axis,
     shape_listed_rows,
     shape_part_datasets,
     vocabulary_datasets,
@@ -133,6 +135,7 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.reading.frame import Frame, SlotDefault, with_recall
 from dfo_apis.search.reading.interpretation import Interpretation, InterpretationSet
 from dfo_apis.search.reading.matches.measure_verdict import measure_verdicts
@@ -176,11 +179,15 @@ from dfo_apis.search.reading.matches.quantity import (
     DenominatorKind,
     DenominatorRead,
     NamedDenominator,
+    NamedNormalisation,
     QuantityOutput,
     names_only_form,
     normalisation_class,
     posted_quantity_answer,
     read_denominators,
+    schema_denominator_kind,
+    shape_denominator_kind,
+    stated_denominator,
     statvar_denominators,
     with_stated_form,
 )
@@ -195,6 +202,7 @@ from dfo_apis.search.reading.words.function_words import (
 )
 from dfo_apis.search.reading.words.role_text import names_flow_parties
 from dfo_apis.search.reading.words.time_bind import parse_time_text
+from dfo_apis.search.render.parts.no_data import OtherPartyRatio, UnfilteredRatio
 from dfo_apis.search.render.phrases.labels import humanize_ref
 from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
@@ -277,6 +285,8 @@ from search.engine.region.availability import (
     role_classes_tie_at,
     series_at_places,
 )
+from search.engine.region.coverage_series import holds_series
+from search.engine.region.currency_pair import keys_by_currency_pair
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.flow_governance import governs
 from search.engine.region.grounding import _shape_with_taxonomy
@@ -285,9 +295,11 @@ from search.engine.region.phase_intake import _UPSTREAM_FAILURES, _derive_pool
 from search.engine.region.phase_timing import timed_step
 from search.engine.region.place_roles import (
     PlaceAssignment,
+    PlaceSet,
     held_party_words,
     names_a_place,
     on_undirected_axis,
+    other_party_base,
     part_states,
     parties_of_kind,
     placed_roles,
@@ -1226,6 +1238,7 @@ _COPIED_FIELDS = frozenset(
         "bound_facet_axes",
         "unit_request_basis",
         "unit_elected_selections",
+        "currency_reading",
         "recall_only_place_dcids",
         "place_sets",
         "party_sets",
@@ -1569,10 +1582,13 @@ async def _prune_and_rank(
     )
     judged = judge_measure_and_roles(state, floored)
     admissible = [i.shape for i in judged if i.admissible]
+    # The pinned parts judge a ratio refused for the party it divides by too, since the
+    # part refuses on it only where it is the measure asked for (`_held_instead_refusal`).
+    judgeable = [i.shape for i in judged if i.admissible or i.ratio_base is not None]
     # The kinds of the denominators the shapes divide by class each one's form, and the
     # quantity read lists them by name to read the form and base the phrase states.
     with timed_step(state, "shape_denominators"):
-        await _read_denominators(state, admissible)
+        await _read_denominators(state, judgeable)
     state.code_pinned = _pins_on_code(state, admissible)
     with timed_step(state, "shape_quantity"):
         if admissible:
@@ -1583,17 +1599,16 @@ async def _prune_and_rank(
     pinned_part_read = _match_query_qualifiers(
         sources,
         qualifiers=state.qualifiers,
-        vocabularies=(shape_vocabulary(i.shape) for i in judged if i.admissible),
+        vocabularies=(shape_vocabulary(shape) for shape in judgeable),
     )
     state.pinned_part_matches = pinned_part_read.matches
     state.declared_names = tuple(declared_measures_named(state.variable))
     state.named_measures = _named_measure_nouns(state, state.declared_names)
-    admissible = [i.shape for i in judged if i.admissible]
-    own = own_member_verdicts(admissible, state.named_measures, state.denominator_reads)
+    own = own_member_verdicts(judgeable, state.named_measures, state.denominator_reads)
     await read_held_families(
         [
             shape
-            for shape in admissible
+            for shape in judgeable
             if shape.held_family is not None and "contradicts" in own.get(shape.shape_id, ())
         ]
     )
@@ -1601,7 +1616,7 @@ async def _prune_and_rank(
         shape.shape_id: rule_four_verdicts(
             shape, state.named_measures, state.denominator_reads, own.get(shape.shape_id)
         )
-        for shape in admissible
+        for shape in judgeable
     }
     judged = judge_pinned_parts(
         state,
@@ -1661,6 +1676,22 @@ async def _prune_and_rank(
     # rules below, the house policies and the measure basis read the part as its directed
     # twin.
     state.undirected = await read_part_index(settle_undirected_axis, state, eligible_shapes)
+    # A ratio that divides by the party on the other axis answers another question, as it
+    # does for a place named with a direction (`place_roles.lacks_query_axis`).
+    if state.undirected is not None:
+        bases = {id(shape): other_party_base(state, shape) for shape in eligible_shapes}
+        judged = [
+            replace(i, reason="role_incompatible", ratio_base=base)
+            if (base := bases.get(id(i.shape))) is not None
+            else i
+            for i in judged
+        ]
+        state.interpretations = InterpretationSet(interpretations=tuple(judged))
+        eligible_shapes = [shape for shape in eligible_shapes if bases[id(shape)] is None]
+        if not eligible_shapes:
+            return await _refuse_without_a_menu(
+                state, _refused_on_pinned(judged, excluding), pinned_part_read
+            )
     # A reading that could place that place only beside a place named with a direction
     # leaves, so the binder cannot elect one that merges the two (`on_undirected_axis`).
     eligible_shapes = on_undirected_axis(state, eligible_shapes)
@@ -1880,7 +1911,12 @@ async def _refuse_without_a_menu(
     """End the phase of a part that does not offer any reading and has refused some. With a
     not-electable list the menu is empty and bind runs, so the model can name the nearest
     refused reading (`_refused_menu`). With none the part refuses here
-    (`_refusal_before_bind`)."""
+    (`_refusal_before_bind`). A part whose ratio is held only over the total of the party on
+    the other flow axis refuses here on that (`_held_instead_refusal`), whatever else it
+    refused."""
+    if (refusal := await _held_instead_refusal(state)) is not None:
+        await _record_shape_step(state)
+        return refusal
     if refused:
         return await _refused_menu(state, refused, pinned_part_read)
     await _record_shape_step(state)
@@ -1899,6 +1935,236 @@ async def _refused_menu(
     await _send_frame(state, ())
     state.interpretations = replace(state.interpretations, refused_on_pinned=tuple(refused))
     await _record_shape_step(state)
+
+
+async def _held_instead_refusal(
+    state: ResolveState,
+    *,
+    nearest: Interpretation | None = None,
+    llm_usage: dict | None = None,
+) -> RegionResult | None:
+    """The ``denominator_not_available`` refusal of a part whose ratio is held only otherwise
+    than it asks, naming what is held (`_held_instead`) and flagging no series, since none
+    was elected. `None` for any other part."""
+    held = await read_part_index(_held_instead, state, nearest)
+    if held is None:
+        return None
+    return replace(
+        state.no_data("denominator_not_available", llm_usage=llm_usage), held_instead=held
+    )
+
+
+def _held_instead(
+    state: ResolveState, nearest: Interpretation | None
+) -> OtherPartyRatio | UnfilteredRatio | None:
+    """What is held in place of the ratio the part asks for. `nearest` is the refused reading
+    the bind model named as nearest to it, `None` before the bind.
+
+    Where a filter the question names reads on no ratio of the measure, it is the measure
+    undivided under that filter (`_unfiltered_ratio`): "health ODA per capita from Sweden".
+    Else, where the readings held divide by the total of the party on the other flow axis
+    (`Interpretation.ratio_base`), it is that ratio (`_other_party_ratio`): "ODA per capita
+    from Sweden", which DAC2a holds per head of the recipient's population. The question
+    names the measure when it names a code of the ratio's slots, or when `nearest` is a
+    reading of the same quantity. `None` where neither holds."""
+    judged = state.interpretations.interpretations
+    refused = [
+        i.shape
+        for i in sorted(judged, key=lambda i: _rank_key(i.shape))
+        if i.ratio_base is not None
+    ]
+    near = nearest.shape if nearest is not None else None
+    ratio = next(
+        (
+            shape
+            for shape in refused
+            if _code_phrases(state, shape) or (near is not None and _same_quantity(near, shape))
+        ),
+        None,
+    )
+    level = near if nearest is not None and nearest.pinned_failure == "form" else ratio
+    if level is not None and (unfiltered := _unfiltered_ratio(state, level)) is not None:
+        return unfiltered
+    return _other_party_ratio(state, ratio) if ratio is not None else None
+
+
+def _code_phrases(state: ResolveState, shape: ShapeDraft) -> dict[str, str]:
+    """The question's phrases that read a code of `shape`'s slots, each with the slot's
+    property, the measure axes aside."""
+    measure_axes = frozenset(axis.axis for axis in get_measure_index().axes)
+    slots = shape_vocabulary(shape) - measure_axes
+    return {
+        match.phrase: match.code_system
+        for match in for_shape(state.pinned_part_matches, shape)
+        if match.code_system in slots
+    }
+
+
+def _undivided(state: ResolveState, quantity: ShapeDraft) -> list[ShapeDraft]:
+    """The judged readings of `quantity` that divide by nothing and were refused for it."""
+    return [
+        i.shape
+        for i in state.interpretations.interpretations
+        if i.pinned_failure == "form"
+        and i.shape.meas_denom_dcid is None
+        and is_role_bearing(i.shape)
+        and _same_quantity(i.shape, quantity)
+    ]
+
+
+def _unfiltered_ratio(state: ResolveState, quantity: ShapeDraft) -> UnfilteredRatio | None:
+    """What is held where the question names a filter that no ratio of `quantity` over the
+    kind of total it asks for carries: CRS reads "health" in "health ODA per capita", and
+    DAC2a, the one dataset holding ODA per person, does not. A family carries a phrase when a
+    row of it publishes the phrase's code: DAC2a names humanitarian aid and holds no ratio of
+    it. The ratios are named by the codes they publish, in the question's words where it reads
+    one and by the code's label otherwise. `None` where some family of such
+    ratios reads every phrase the undivided readings read, and where the index holds none."""
+    kind = next((k for form, k in _BASE_KINDS if form in state.quantity_requirement.named), None)
+    if kind is None:
+        return None
+    index = get_index()
+    ratios = [
+        family
+        for five_tuple, families in index.families_by_five_tuple.items()
+        if (five_tuple.population_type, five_tuple.measured_property)
+        == (quantity.pop_type_dcid, quantity.meas_prop_dcid)
+        and five_tuple.measurement_denominator is not None
+        and schema_denominator_kind(five_tuple.measurement_denominator) == kind
+        for family in families
+    ]
+    if not ratios:
+        return None
+    asked = [
+        state.variable,
+        *(match.matched_text for coded in state.qualifiers or () for match in coded.matches),
+    ]
+    vocabularies = {family.properties: family.datasets for family in ratios}
+    readings = read_by_vocabulary(asked, index, vocabularies=vocabularies, datasets=vocabularies)
+    named: set[str] = set()
+    measures: dict[str, str] = {}
+    read_by_ratios: list[frozenset[str]] = []
+    for family in ratios:
+        matches = [m for text in readings for m in text.by_vocabulary[family.properties].matches]
+        published = {
+            pair
+            for row in family.rows
+            for pair in IndexMemberFacts(row=row).read_constraints().items()
+        }
+        named |= {match.phrase for match in matches}
+        words = {(m.code_system, m.code_dcid): m.matched_text for m in matches}
+        measures |= {
+            code: words.get((prop, code), row.label)
+            for prop, code in sorted(published)
+            if prop in index.declarations and (row := index.code_by_dcid(code)) is not None
+        }
+        read_by_ratios.append(
+            frozenset(m.phrase for m in matches if (m.code_system, m.code_dcid) in published)
+        )
+    levels = _undivided(state, quantity)
+    filters: dict[str, str] = {}
+    for shape in levels:
+        read = _code_phrases(state, shape)
+        filters |= {
+            phrase: prop
+            for phrase, prop in read.items()
+            if not any(phrases_within({phrase}, held) for held in read_by_ratios)
+        }
+    if not filters:
+        return None
+    declared = index.declarations
+    return UnfilteredRatio(
+        measures=tuple(dict.fromkeys(measures.values())),
+        per=kind,
+        dimensions=tuple(
+            dict.fromkeys(
+                declared[prop].plain_name
+                for phrase, prop in filters.items()
+                if not phrases_within({phrase}, named)
+            )
+        ),
+        phrases=tuple(filters),
+        total_held=any(
+            phrases_within(filters.keys(), _code_phrases(state, shape).keys())
+            and _figures_at(state, shape, _named_sets(state, shape))
+            for shape in levels
+        ),
+    )
+
+
+# The kind of total each form over people or land divides by.
+_BASE_KINDS: tuple[tuple[NamedNormalisation, DenominatorKind], ...] = (
+    ("per_person", "person"),
+    ("per_area", "area"),
+)
+
+
+def _other_party_ratio(state: ResolveState, shape: ShapeDraft) -> OtherPartyRatio | None:
+    """What is held for ratio `shape`, which divides by the total of the party the question
+    does not name, read from the request's coverage snapshot. The named party is also read
+    on the base's side where no word of the question gives it a direction
+    (`DoorRole.stated`), so "South Korea ODA per capita" finds the aid South Korea received."""
+    base_axis = ratio_base_axis(shape, get_index())
+    if base_axis is None:
+        return None
+    named: RoleAxis = "origin" if base_axis == "destination" else "destination"
+    base = stated_denominator(shape)
+    read = state.denominator_reads.get(base) if base is not None else None
+    sets = _named_sets(state, shape).get(named, ())
+    undirected = not any(role.stated for roles in state.entity_roles.values() for role in roles)
+    return OtherPartyRatio(
+        base_axis=base_axis,
+        per=shape_denominator_kind(shape) or (read.kind if read is not None else "unknown"),
+        base_label=read.name if read is not None else None,
+        ratio_held=_figures_at(state, shape, {named: sets}),
+        total_held=any(
+            _figures_at(state, level, {named: sets})
+            for level in _undivided(state, shape)
+            if named in role_names_by_axis(level)
+        ),
+        named_as_base_held=undirected and _figures_at(state, shape, {base_axis: sets}),
+    )
+
+
+def _named_sets(
+    state: ResolveState, shape: ShapeDraft
+) -> Mapping[EntityRoleKey, tuple[PlaceSet, ...]]:
+    """The part's places on `shape`'s roles, empty where `shape` refuses them."""
+    assignment = placed_roles(state, shape).assignment
+    return {} if isinstance(assignment, str) else assignment.sets
+
+
+def _figures_at(
+    state: ResolveState,
+    shape: ShapeDraft,
+    sets: Mapping[EntityRoleKey, Sequence[PlaceSet]],
+) -> bool:
+    """Whether the coverage snapshot holds figures for `shape`, under the codes the question
+    names on its slots, at `sets` in the years asked. A read that cannot tell counts as
+    none, since the refusal states what is held."""
+    if not any(sets.values()):
+        return False
+    slots = {slot.property_dcid: slot.axis for slot in shape.slot_keys if slot.property_dcid}
+    codes: dict[str, list[str]] = {}
+    for match in for_shape(state.pinned_part_matches, shape):
+        if match.code_system in slots and match.code_dcid not in codes.get(match.code_system, ()):
+            codes.setdefault(match.code_system, []).append(match.code_dcid)
+    bindings = [
+        SlotBindingDraft(
+            axis=slots[prop],
+            property_dcid=prop,
+            kind="value" if len(values) == 1 else "set",
+            value_dcids=values,
+        )
+        for prop, values in codes.items()
+    ]
+    return holds_series(state, shape, sets, bindings=bindings) is True
+
+
+def _same_quantity(one: ShapeDraft, other: ShapeDraft) -> bool:
+    """Whether two shapes share a population type and a measured property, whatever they
+    divide by: an ODA amount and ODA per person."""
+    return (one.pop_type_dcid, one.meas_prop_dcid) == (other.pop_type_dcid, other.meas_prop_dcid)
 
 
 def _refusal_before_bind(state: ResolveState, *, llm_usage: dict | None = None) -> RegionResult:
@@ -5517,7 +5783,13 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
     slot_nouns = [
         index.declarations[prop].plain_name for prop in declared if prop in index.declarations
     ]
+    currencies = state.currency_reading
+    if currencies is not None and keys_by_currency_pair(state.shape_draft):
+        resolved.extend(currencies.records())
     for phrase in state.bind_result.unplaced:
+        # The currency slots answer a currency's name, whatever the binder lists.
+        if currencies is not None and currencies.states(phrase):
+            continue
         if _names_carried_per_head_rate(phrase, state.shape_draft, state.denominator_kinds):
             continue
         # A phrase as long as the noun that names it is the noun, singular or plural.
@@ -6653,6 +6925,10 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         if bind_result.ask
         else None
     )
+    if bind_result.ask and (
+        held := await _held_instead_refusal(state, nearest=nearest, llm_usage=_var_usage)
+    ):
+        return held
     if nearest is not None:
         _stand_in_declined(state, nearest)
     elif not state.capped_shapes:

@@ -22,10 +22,12 @@ from dfo_apis.search.retrieval.clients.graph import (
 )
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall, recall
+from dfo_apis.search.runtime.clients.llm_clients import sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
     carry,
     note_degraded_read,
+    note_words_read,
     recording_degraded_reads,
 )
 from dfo_apis.search.runtime.errors import EngineInfraError, RoleSignatureError
@@ -49,6 +51,12 @@ from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Gr
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.envelope import _emit_step, now_ms
+from search.engine.region.currency_pair import (
+    CurrencyReading,
+    joined_texts,
+    read_currencies,
+    read_recalled_families,
+)
 from search.engine.region.party_aliases import bound_party_spans
 from search.engine.region.place_roles import (
     PlaceAssignment,
@@ -141,8 +149,110 @@ async def _phase_recall(state: ResolveState) -> None:
     )
 
 
-async def _phase_resolve_places(state: ResolveState) -> None:
-    """Build the place set of every name recall resolved (`state.place_sets`).
+async def _read_part_currencies(state: ResolveState) -> RegionResult | None:
+    """Read which currencies the part names, when recall's best candidate measures an
+    exchange rate and its family is keyed by a pair of currencies
+    (`currency_pair.recalled_families`), and refuse ``qualifier_not_bound`` on a pair or a
+    currency no member holds (`CurrencyReading.missing`). A part naming a publisher code
+    answers from the code's own variables and reads none. When no model answers, the part
+    keeps the binder's draft, and no cache stores the answer (`CurrencyReading.unread`).
+
+    The raw-text door reads a currency's words as whatever they look like: "euro" as a place,
+    "US" in "US dollar" as the United States, "Kenyan shilling" as a unit to convert to. Such
+    an entity leaves the part, and so does the unit phrase, since an exchange rate is stated
+    in the currency it converts to. A parsed request states its entities and unit itself, and
+    keeps them. The member converting into each named currency joins the candidates at the
+    best one's score, or at the score floor where that is higher: the resolve scores
+    the name of the family, and the question names the member. The rate of a currency to itself
+    leaves them unless the question names it on both sides, so recall is no evidence for it."""
+    rcl = cast(Recall, state.rcl)
+    hits = rcl.candidates if rcl.hits is None else rcl.hits
+    if state.pool != "ours" or state.source_code is not None or not hits:
+        return None
+    families = await read_recalled_families(hits)
+    if families is None:
+        return None
+    raw = state.door == "raw_text"
+    query = _currency_text(state)
+    t0 = now_ms()
+    reading, usage = await read_currencies(
+        query,
+        families,
+        places=list(dict.fromkeys(state.entities)) if raw else [],
+        phrases=state.dropped_qualifier_phrases,
+        binder=state.binder,
+        deadline=state.deadline,
+    )
+    state.timing["currencies"] = now_ms() - t0
+    state.var_usage = sum_usage(state.var_usage, usage)
+    state.currency_reading = reading
+    if reading.unread:
+        note_degraded_read("currencies")
+    if raw:
+        _drop_currency_words(state, reading)
+    if missing := reading.missing():
+        return state.no_data(
+            "qualifier_not_bound", unbound_qualifiers=missing, llm_usage=state.var_usage
+        )
+    score = max(hits[0].score, settings().unknown_score_threshold)
+    named = [
+        DetectedSV(
+            dcid=families.members[code], score=score, type_of="StatisticalVariable", sentence=None
+        )
+        for code in reading.targets
+    ]
+    rcl = cast(Recall, state.rcl)
+    held = {sv.dcid for sv in named}
+    if not reading.both_sides and families.fixed in families.members:
+        held.add(families.members[families.fixed])
+    state.rcl = rcl.model_copy(
+        update={
+            "candidates": [*named, *(sv for sv in rcl.candidates if sv.dcid not in held)],
+            "hits": [*named, *(sv for sv in hits if sv.dcid not in held)],
+        }
+    )
+    return None
+
+
+def _currency_text(state: ResolveState) -> str:
+    """The part's words, which may name a currency: the query of a raw-text request with one
+    part, and otherwise the part's variable, dropped phrases, unit and entities, each once."""
+    if state.query_text is not None:
+        note_words_read(state.query_text)
+        return state.query_text
+    for text in (state.variable, *state.dropped_qualifier_phrases):
+        note_words_read(text)
+    unit = () if state.unit_text is None else (state.unit_text,)
+    return joined_texts([state.variable, *state.dropped_qualifier_phrases, *unit, *state.entities])
+
+
+def _drop_currency_words(state: ResolveState, reading: CurrencyReading) -> None:
+    """Take from the part each entity that is a currency's name alone, and the unit phrase
+    when the part names a currency, and state its frame again. The answer's trace records
+    what those words bind (`CurrencyReading.records`)."""
+    for name in state.entities:
+        if name in reading.places:
+            logger.info("the entity %r names a currency and leaves the part", name)
+    state.entities = [name for name in state.entities if name not in reading.places]
+    rcl = cast(Recall, state.rcl)
+    state.rcl = rcl.model_copy(
+        update={
+            "resolutions": {
+                name: resolution
+                for name, resolution in rcl.resolutions.items()
+                if name not in reading.places
+            }
+        }
+    )
+    if reading.names_any and state.unit_text_best_effort:
+        state.unit_text = None
+        state.unit_text_best_effort = False
+    state.state_frame()
+
+
+async def _phase_resolve_places(state: ResolveState) -> RegionResult | None:
+    """Read the currencies the part names (`_read_part_currencies`), whose refusal ends the
+    part, then build the place set of every name recall resolved (`state.place_sets`).
 
     A group is a set of its resolver-confirmed members, with the group's node when the
     resolver returned one. An empty or oversized group does not get any set, so its name stays
@@ -171,6 +281,11 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     phrase's stretches naming a party a place set binds are read once, from the committed
     names (`ResolveState.party_alias_spans`, `bound_party_spans`).
     """
+    # Before any place is read, since a currency's words can look like a place.
+    refused = await _read_part_currencies(state)
+    if refused is not None:
+        return refused
+
     # The type checker narrows locals, while state attributes need this explicit cast.
     rcl = cast(Recall, state.rcl)
 
