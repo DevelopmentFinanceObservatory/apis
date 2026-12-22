@@ -1105,7 +1105,7 @@ def _slice_pair(
                 result.frame.table,
                 first,
                 second,
-                one_frame=left.content_version == right.content_version
+                one_frame=op_spec.right_frame_ref in (None, op_spec.frame_ref)
                 and first.on == second.on
                 and arguments["left_entity"] == arguments["right_entity"],
                 memberships=memberships,

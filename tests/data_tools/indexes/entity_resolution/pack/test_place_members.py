@@ -99,6 +99,8 @@ def test_a_member_that_left_is_apart_from_those_a_group_has():
         ("groups/OPEC", "country/AGO"),
         ("undata-geo/G00500470", "country/IDN"),
         ("groups/UN.LDC", "country/BWA"),
+        ("groups/UN.LDC", "country/LAO"),
+        ("undata-geo/G00404000", "country/LAO"),
         ("GroupOfSeven", "country/RUS"),
         ("WorldBankSouthAsia", "country/PAK"),
         ("groups/Commonwealth", "country/IRL"),

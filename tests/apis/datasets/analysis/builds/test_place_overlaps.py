@@ -858,8 +858,8 @@ def test_a_value_counts_an_amount_as_often_as_its_steps_say(steps, outcome, stor
         _built(_FOUR, steps=needed, lines=_BY_PLACE, derived=derived)
     assert refused.value.refusal.fix["amounts_of"] == list(outcome)
     detail = step_refusal_detail(refused.value, {"steps": needed}, lines={"a": _BY_PLACE})
-    verb = "take away" if refused.value.refusal.fix["taken_away"] else "add up"
-    assert detail.startswith(f"The step t would {verb} two values for 2020")
+    verb = "take away" if refused.value.refusal.fix["taken_away"] else "count"
+    assert detail.startswith(f"The result of the step t would {verb} two values for 2020")
     assert refused.value.refusal.fix["same_data"] is (outcome[0] == outcome[1])
     assert ("count the same data" in detail) is (outcome[0] == outcome[1])
     assert "filter step" not in detail
@@ -907,6 +907,14 @@ def _needed(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
             97,
             id="a-share-less-another",
         ),
+        pytest.param([_summed("n1", "n"), _plus("t", "ks", "n1")], 7, id="a-top-and-a-sum-apart"),
+        pytest.param([_summed("n1", "n"), _plus("t", "n1", "ks")], 7, id="a-sum-and-a-top-apart"),
+        pytest.param([_summed("w1", "w"), _plus("t", "ks", "w1")], None, id="a-top-in-a-sum"),
+        pytest.param(
+            [_summed("w1", "w"), _less("r", "w1", "ks"), _plus("t", "r", "ns")],
+            None,
+            id="a-sum-less-a-top-and-a-top",
+        ),
     ],
 )
 def test_a_figure_that_is_no_plain_sum_is_added_only_to_places_apart(steps, outcome):
@@ -919,6 +927,52 @@ def test_a_figure_that_is_no_plain_sum_is_added_only_to_places_apart(steps, outc
     assert refused.value.refusal.fix["in_part"]
     detail = step_refusal_detail(refused.value, {"steps": needed}, lines={"a": _BY_PLACE})
     assert "is not known" in detail and "includes" not in detail
+
+
+@pytest.mark.parametrize(
+    ("inputs", "steps", "shared"),
+    [
+        (
+            (_in("2020", _KENYA), _in("2020", _KENYA)),
+            [_summed("x", "a"), _summed("y", "b"), _plus("t", "x", "y")],
+            ["country/KEN", "country/KEN"],
+        ),
+        (
+            (_in("2020", ("country/KEN", 5.0), ("Earth", 5.0)),),
+            [*_KENYA_SUM, *_WORLD_SUM, _plus("t", "ks", "ws")],
+            ["Earth", "country/KEN"],
+        ),
+    ],
+    ids=["two-datasets", "a-place-and-its-region"],
+)
+def test_two_results_with_equal_figures_are_not_one(inputs, steps, shared):
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(*inputs, steps=steps, lines=_BY_PLACE)
+
+    assert refused.value.refusal.fix["amounts_of"] == shared
+
+
+@pytest.mark.parametrize("sides", [("ws", "c"), ("c", "ws")])
+def test_a_difference_from_a_stored_result_that_cannot_be_read_is_refused(sides):
+    steps = [*_WORLD_SUM, _less("t", *sides)]
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_THREE, steps=steps, lines=_BY_PLACE, derived={"c": ("a", None)})
+
+    detail = step_refusal_detail(refused.value, {"steps": steps}, lines={"a": _BY_PLACE})
+    assert "what they add up is not known" in detail
+    assert "repeat its steps here" in detail and "fewer rows" in detail
+
+
+def test_a_difference_from_a_stored_sum_computes_no_input_again(monkeypatch):
+    monkeypatch.setattr(
+        StoredVersions, "_read_again", lambda *_, **__: pytest.fail("the sum was computed again")
+    )
+    stored = {"c": ("a", _WORLD_SUM), "d": ("a", _KENYA_SUM)}
+
+    built = _built(_THREE, steps=[_less("t", "c", "d")], lines=_BY_PLACE, derived=stored)
+
+    assert built == [97]
 
 
 def _growth(name: str, source: str) -> dict[str, Any]:
@@ -1062,7 +1116,7 @@ def test_a_refusal_names_its_step_where_another_runs_the_same_verb(steps, name):
         _built(_THREE, steps=steps, lines=_BY_PLACE)
 
     detail = step_refusal_detail(refused.value, {"steps": steps}, lines={"a": _BY_PLACE})
-    assert detail.startswith(f"The step {name} would add up")
+    assert f"step {name} would " in detail
 
 
 def _amounts_of(place: str, side: int, reporter: str | None) -> dict[str, Any]:
@@ -1105,6 +1159,24 @@ def test_an_amount_that_names_no_reporter_may_be_any_reporters(reporters, refuse
     with pytest.raises(AnalysisRefused) as refused:
         refuse_shared(cells, memberships=held.memberships)
     assert refused.value.refusal.fix["amounts_of"] == ["Earth", "country/KEN"]
+
+
+def test_a_refusal_names_one_pair_however_its_rows_come():
+    held = _Places(
+        store=cast(Any, None), reads={}, enrichment=_enrichment(), held={}, groupby_index=None
+    )
+    rows = [
+        _amounts_of(place, side, None)
+        for side in (0, 1, 2)
+        for place in ("country/KEN", "country/NGA", "EasternAfrica", "Earth", "wikidataId/Q9")
+    ]
+
+    def named(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        with pytest.raises(AnalysisRefused) as refused:
+            refuse_shared(pa.Table.from_pylist(rows), memberships=held.memberships)
+        return refused.value.refusal.fix
+
+    assert named(rows) == named(rows[::-1]) == named(rows[7:] + rows[:7])
 
 
 def _unread(count: int) -> tuple[list[str], _Places]:

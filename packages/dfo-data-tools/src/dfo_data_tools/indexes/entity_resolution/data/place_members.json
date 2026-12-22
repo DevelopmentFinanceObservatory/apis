@@ -445,8 +445,8 @@
     },
     "country/SCG": {
       "name": "Serbia and Montenegro",
-      "sources": ["iso_3166_3"],
-      "members": ["country/MNE", "country/SRB"]
+      "sources": ["iso_3166_3", "wikipedia_yugoslavia"],
+      "members": ["country/MNE", "country/SRB", "country/XKS"]
     },
     "country/SUN": {
       "name": "USSR",
@@ -487,6 +487,11 @@
       "name": "South America",
       "sources": ["m49"],
       "members": ["country/ARG", "country/BOL", "country/BRA", "country/BVT", "country/CHL", "country/COL", "country/ECU", "country/FLK", "country/GUF", "country/GUY", "country/PER", "country/PRY", "country/SGS", "country/SUR", "country/URY", "country/VEN"]
+    },
+    "groups/UN.LDC": {
+      "name": "Least developed countries",
+      "sources": ["resolvekit", "wikipedia_ldc"],
+      "members": ["country/AFG", "country/AGO", "country/BDI", "country/BEN", "country/BFA", "country/BGD", "country/CAF", "country/COD", "country/COM", "country/DJI", "country/ERI", "country/ETH", "country/GIN", "country/GMB", "country/GNB", "country/HTI", "country/KHM", "country/KIR", "country/LBR", "country/LSO", "country/MDG", "country/MLI", "country/MMR", "country/MOZ", "country/MRT", "country/MWI", "country/NER", "country/NPL", "country/RWA", "country/SDN", "country/SEN", "country/SLB", "country/SLE", "country/SOM", "country/SSD", "country/TCD", "country/TGO", "country/TLS", "country/TUV", "country/TZA", "country/UGA", "country/YEM", "country/ZMB"]
     },
     "undata-geo/G00000770": {
       "name": "Czechoslovakia [former]",
@@ -661,8 +666,8 @@
     },
     "undata-geo/G00404000": {
       "name": "Least developed countries (LDCs)",
-      "sources": ["m49", "resolvekit"],
-      "members": ["country/AFG", "country/AGO", "country/BDI", "country/BEN", "country/BFA", "country/BGD", "country/CAF", "country/COD", "country/COM", "country/DJI", "country/ERI", "country/ETH", "country/GIN", "country/GMB", "country/GNB", "country/HTI", "country/KHM", "country/KIR", "country/LAO", "country/LBR", "country/LSO", "country/MDG", "country/MLI", "country/MMR", "country/MOZ", "country/MRT", "country/MWI", "country/NER", "country/NPL", "country/RWA", "country/SDN", "country/SEN", "country/SLB", "country/SLE", "country/SOM", "country/SSD", "country/TCD", "country/TGO", "country/TLS", "country/TUV", "country/TZA", "country/UGA", "country/YEM", "country/ZMB"]
+      "sources": ["m49", "resolvekit", "wikipedia_ldc"],
+      "members": ["country/AFG", "country/AGO", "country/BDI", "country/BEN", "country/BFA", "country/BGD", "country/CAF", "country/COD", "country/COM", "country/DJI", "country/ERI", "country/ETH", "country/GIN", "country/GMB", "country/GNB", "country/HTI", "country/KHM", "country/KIR", "country/LBR", "country/LSO", "country/MDG", "country/MLI", "country/MMR", "country/MOZ", "country/MRT", "country/MWI", "country/NER", "country/NPL", "country/RWA", "country/SDN", "country/SEN", "country/SLB", "country/SLE", "country/SOM", "country/SSD", "country/TCD", "country/TGO", "country/TLS", "country/TUV", "country/TZA", "country/UGA", "country/YEM", "country/ZMB"]
     },
     "undata-geo/G00404100": {
       "name": "Least developed countries (LDCs): Africa",
@@ -671,8 +676,8 @@
     },
     "undata-geo/G00404300": {
       "name": "Least developed countries (LDCs): Asia",
-      "sources": ["m49"],
-      "members": ["country/AFG", "country/BGD", "country/KHM", "country/LAO", "country/MMR", "country/NPL", "country/TLS", "country/YEM"]
+      "sources": ["m49", "wikipedia_ldc"],
+      "members": ["country/AFG", "country/BGD", "country/KHM", "country/MMR", "country/NPL", "country/TLS", "country/YEM"]
     },
     "undata-geo/G00405000": {
       "name": "Small Island Developing States (SIDS)",
@@ -1074,7 +1079,7 @@
     "groups/UN.LDC": {
       "name": "Least developed countries",
       "sources": ["wikipedia_ldc"],
-      "members": ["country/BTN", "country/BWA", "country/CPV", "country/GNQ", "country/MDV", "country/STP", "country/VUT", "country/WSM"]
+      "members": ["country/BTN", "country/BWA", "country/CPV", "country/GNQ", "country/LAO", "country/MDV", "country/STP", "country/VUT", "country/WSM"]
     },
     "groups/WB.IncomeGroup.High": {
       "name": "high income (World Bank)",
@@ -1173,7 +1178,7 @@
     "undata-geo/G00404000": {
       "name": "Least developed countries (LDCs)",
       "sources": ["wikipedia_ldc"],
-      "members": ["country/BTN", "country/BWA", "country/CPV", "country/GNQ", "country/MDV", "country/STP", "country/VUT", "country/WSM"]
+      "members": ["country/BTN", "country/BWA", "country/CPV", "country/GNQ", "country/LAO", "country/MDV", "country/STP", "country/VUT", "country/WSM"]
     },
     "undata-geo/G00404100": {
       "name": "Least developed countries (LDCs): Africa",
@@ -1183,7 +1188,7 @@
     "undata-geo/G00404300": {
       "name": "Least developed countries (LDCs): Asia",
       "sources": ["wikipedia_ldc"],
-      "members": ["country/BTN", "country/MDV"]
+      "members": ["country/BTN", "country/LAO", "country/MDV"]
     },
     "undata-geo/G00406000": {
       "name": "Organisation for Economic Co-operation and Development (OECD)",

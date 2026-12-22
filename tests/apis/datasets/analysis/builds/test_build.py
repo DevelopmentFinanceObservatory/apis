@@ -883,6 +883,26 @@ def test_two_sums_that_share_a_party_are_not_added():
     assert refused.value.refusal.fix["shared_member"] == "country/DEU"
 
 
+def test_a_total_is_not_added_to_the_sum_of_members_that_equals_it():
+    flows = _in_2020(DACCountriesTotal=5.0, country_DEU=3.0, country_FRA=2.0)
+    steps = [
+        _sum(name="all"),
+        {
+            "as": "kept",
+            "op": "filter",
+            "input": "a",
+            "where": {"column": "provider", "in": ["DACCountriesTotal"]},
+        },
+        _sum(source="kept", name="total"),
+        {"as": "t", "op": "compare", "operation": "sum", "input": "all", "of": "total"},
+    ]
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_PROVIDER, flows, *steps)
+
+    assert refused.value.code is RefusalCode.PLACE_LEVELS_MIXED
+
+
 def test_a_step_over_a_filter_that_keeps_nothing_is_told_so():
     steps = [
         {

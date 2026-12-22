@@ -1456,30 +1456,11 @@ class Refusal:
         one of the values is a mean, a share or another figure that is no plain sum, so that how
         often it counts the amount is not known. `same` says that the two are one amount, and
         `taken` that both values take it away."""
-        first, second = refs
-        if in_part:
-            found = (
-                f"one counts {first} and the other {second}, at least one of them in a figure "
-                "that is no plain sum"
-            )
-        elif same:
-            found = f"both count the same data for {first}" if first else "both count the same data"
-        elif first == second:
-            found = f"both include {first}"
-        elif member is None:
-            found = f"one includes {first} and the other {second}, which may share amounts"
-        elif in_some_years is not None:
-            found = (
-                f"one includes {first} and the other {second}, and {member} was in "
-                f"{in_some_years} in some years"
-            )
-        else:
-            found = f"one includes {first} and the other {second}, which share {member}"
         return cls(
             code=RefusalCode.PLACE_LEVELS_MIXED,
             message=(
-                f"Two values for {period} cannot both be {'taken away' if taken else 'added'}: {found}. "
-                "Leave one of the two out."
+                f"Two values for {period} cannot both be {'taken away' if taken else 'added'}, as "
+                "they count one amount or may share one. Leave one of the two out."
             ),
             fix={
                 "column": type_column(PLACE_ROLE),
@@ -1496,13 +1477,13 @@ class Refusal:
 
     @classmethod
     def amounts_not_known(cls) -> Self:
-        """`place_levels_mixed` for a sum of values of a stored result whose own inputs cannot be
+        """`place_levels_mixed` for a sum or a difference of values of a stored result whose own inputs cannot be
         read again, so that nothing says what each value counts."""
         return cls(
             code=RefusalCode.PLACE_LEVELS_MIXED,
             message=(
-                "What the values of an input add up is not known, so a sum of them could count "
-                "amounts twice. Sum the inputs it was made from."
+                "What the values of an input add up is not known, so the result could count "
+                "amounts twice. Read the inputs it was made from."
             ),
             fix={"column": type_column(PLACE_ROLE), "types": [], "amounts_of": []},
         )

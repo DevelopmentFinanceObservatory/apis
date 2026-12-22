@@ -158,8 +158,8 @@ def verb_of(node: Mapping[str, Any]) -> Verb:
 def reads_amounts(node: Mapping[str, Any], *, stated: Callable[[int], bool]) -> bool:
     """Whether the verb of `node` checks what its inputs' values add up (`run.amounts`): one that
     adds them, or a `compare` that takes away a difference or a growth, or takes from one, so that
-    an amount can be taken away twice or added back. `stated` tells of each root whether its values are sums
-    of amounts, which may be such a difference."""
+    an amount can be taken away twice or added back. `stated` tells of each root whether its values
+    are sums of amounts, or not known, which may be such a difference."""
 
     def differs(child: Mapping[str, Any]) -> bool:
         if "root" in child:
@@ -593,8 +593,9 @@ class _Walk:
     reached: int = 0
 
     def _stated(self, root: int) -> bool:
+        """Whether the values of `root` may count amounts its rows do not name."""
         amounts = self.roots[root].input.amounts
-        return amounts is not None and amounts.cells is not None
+        return amounts is not None and (amounts.cells is not None or not amounts.own)
 
     def derived(
         self, node: Mapping[str, Any], *, with_amounts: bool

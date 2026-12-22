@@ -371,13 +371,18 @@ def _in_some_years(shared: str, group: str, refs: tuple[str, str]) -> str:
 def _shared_amounts(fix: Mapping[str, Any], *, step: str) -> str:
     if not fix["amounts_of"]:
         return (
-            f"{step} would add up values of an input that was itself computed, and what they add "
-            "up is not known, so it could count amounts twice. Read the inputs it was made from."
+            f"{step} reads values of an input that was itself computed, and what they add up is "
+            "not known, so the result could count amounts twice. Read the datasets that input was "
+            "made from and repeat its steps here, or make that input from fewer rows."
         )
     first, second = fix["amounts_of"]
     shared = fix["shared_member"]
     taken = fix.get("taken_away", False)
-    opening = f"{step} would {'take away' if taken else 'add up'} two values for {fix['period']}"
+    # The step may be a difference, which adds what an earlier step took away.
+    opening = (
+        f"the result of {step} would {'take away' if taken else 'count'} two values for "
+        f"{fix['period']}"
+    )
     twice = "amounts would be taken away twice" if taken else "amounts would count twice"
     if fix.get("in_part"):
         found = (

@@ -67,7 +67,7 @@ adds no amount twice (`dfo_analysis_engine.run.amounts`). A derived version stor
 statement, so before a tree that adds values is priced, each derived input is computed once more
 from its own definition and recorded inputs, under a reservation of its own
 (`StoredVersions.read_inputs_again`). Where that cannot be done, what the input's values add up
-is not known, and a sum over them is refused.
+is not known, and a sum or a difference of them is refused.
 
 A root read summed over statistical variables, an input whose lines keep a slot or an
 `aggregate` by a role at a level, is its version's canonical frame summed as v1 renders the
@@ -480,16 +480,21 @@ class StoredVersions:
         """Compute each derived version among `versions` again from its definition and the inputs
         it recorded, for what its rows add up, when a step of `definition` checks it. Each run
         holds `permit` of its own price. A version whose run cannot be made is left out, so what
-        its rows add up is not known."""
+        its rows add up is not known, and a step that checks it is refused."""
         steps = definition["steps"]
         if _checks_amounts(steps) or (
             any(step["op"] == "compare" for step in steps)
             and any(map(self._subtracts, versions.values()))
         ):
             self._read_again(versions, permit=permit, ledger=ledger)
+            return
+        # No step adds, and what one takes away holds no difference, so nothing is checked.
+        for version in versions.values():
+            self.computed_again.setdefault(version.version_id, None)
 
     def _subtracts(self, version: InputVersion) -> bool:
-        """Whether `version` is computed through a difference or a growth, its inputs included."""
+        """Whether `version` is computed through a difference or a growth, its inputs included, or
+        its definition cannot be read to tell."""
         row = self.version(version.version_id)
         if not row.inputs:
             return False
@@ -497,7 +502,7 @@ class StoredVersions:
         try:
             definition, _ = self.recorded_definition(row, inputs)
         except InputUnreadable:
-            return False
+            return True
         return any(map(is_difference, definition["steps"])) or any(
             map(self._subtracts, inputs.values())
         )
