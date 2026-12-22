@@ -34,12 +34,18 @@ from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
-from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUED_MAX, JOB_MAX_ATTEMPTS
+from dfo_apis.datasets.serving.operations.jobs import (
+    CALLER_QUEUED_MAX,
+    CALLER_QUEUED_TOTAL_MAX,
+    JOB_MAX_ATTEMPTS,
+    rebuild_mode,
+)
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs.definition import public_definition
+from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -1194,12 +1200,12 @@ def test_a_derived_job_frees_its_slot_while_another_callers_input_build_runs(rig
     assert rig.runtime.job_store.get(input_job.id).state == "pending"
 
 
-def _queued(rig, dataset_id: str, caller: str):
+def _queued(rig, dataset_id: str, caller: str, *, mode: str = "latest"):
     """A worker build of `dataset_id` that `caller` queued."""
     job, inserted = rig.runtime.job_store.create_or_join(
         kind="build",
         dataset=dataset_id,
-        mode="latest",
+        mode=mode,
         build_rule=rig.runtime.build_rule,
         estimate=Estimate(rows=1, requests=1),
         inline=False,
@@ -1627,10 +1633,13 @@ def test_a_derived_build_whose_input_outlives_the_wait_hands_both_jobs_off(
 ):
     """The input build runs inline in the derived job's slot and keeps adding rows past the
     request's wait: it hands its own job off, and the derived job, finding that job live, hands
-    itself off. Neither job fails or spends an attempt."""
+    itself off to wait on it, with the caller one job short of the queue cap. Neither job fails or spends an attempt."""
     base = _base(rig)
     following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
     started = threading.Event()
+    others = [f"spec_{n:032d}" for n in range(CALLER_QUEUED_MAX - 1)]
+    for other in others:
+        _queued(rig, other, _SIGNED_IN["x-dfo-caller"])
 
     def build(**kwargs):
         started.set()
@@ -1654,12 +1663,16 @@ def test_a_derived_build_whose_input_outlives_the_wait_hands_both_jobs_off(
     assert started.is_set()
     rows = _sql(
         "SELECT dataset, id = %s, state, attempt_count - deferrals, dispatched_at IS NOT NULL, "
-        "problem FROM datasets.operation WHERE kind = 'build' ORDER BY dataset",
+        "problem FROM datasets.operation WHERE kind = 'build' AND dataset <> ALL(%s) "
+        "ORDER BY dataset",
         accepted.json()["id"],
+        others,
     )
     assert rows == sorted(
-        [(base, False, "pending", 0, True, None), (following, True, "pending", 0, True, None)]
+        [(base, False, "pending", 0, True, None), (following, True, "pending", 0, False, None)]
     )
+    waiting = rig.runtime.job_store.get(accepted.json()["id"])
+    assert rig.runtime.job_store.get(waiting.waiting_on).dataset == base
 
 
 @pytest.mark.parametrize("cause", ["full-ledger", "release-swap", "built-elsewhere"])
@@ -1729,6 +1742,151 @@ def test_a_derived_build_deferred_for_its_input_meets_its_callers_queue_cap(rig)
     assert _sql("SELECT state FROM datasets.operation WHERE dataset = %s", following) == [
         ("failed",)
     ]
+
+
+def _asked_of_the_worker(rig, dataset_id: str):
+    return rig.client.post(
+        f"/v2/datasets/{dataset_id}/versions",
+        content="{}",
+        headers={**_JSON, **_SIGNED_IN, "Prefer": "wait=0"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("tree", "others", "status"),
+    [
+        ("followed", CALLER_QUEUED_MAX - 1, 202),
+        ("followed", CALLER_QUEUED_MAX, 429),
+        ("nested", CALLER_QUEUED_MAX - 1, 202),
+        ("nested", CALLER_QUEUED_MAX, 429),
+        ("expired", CALLER_QUEUED_MAX - 1, 202),
+        ("expired", CALLER_QUEUED_MAX, 429),
+        # The build reads its fresh input as it stands, so the queued job counts too.
+        ("fresh", CALLER_QUEUED_MAX - 1, 429),
+    ],
+)
+def test_a_build_sent_to_the_worker_leaves_its_queued_input_out_of_its_callers_cap(
+    rig, tree, others, status
+):
+    """`others` queued jobs are of datasets the build does not read, and still count."""
+    base, caller = _base(rig), _SIGNED_IN["x-dfo-caller"]
+    mode = "latest"
+    if tree == "expired":
+        assert _build(rig, base).status_code == 201
+        first = _latest(rig, base)
+        derived = _fixed_derive(rig, (base, first))
+        _sql(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+            first,
+        )
+        mode = rebuild_mode(first)
+    else:
+        derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+        if tree == "fresh":
+            assert _build(rig, derived).status_code == 201
+        if tree != "followed":
+            derived = _derived(rig, {"inputs": {"in": derived}, "steps": [_rank("in")]})
+    needed = _queued(rig, base, "user:" + "d" * 32, mode=mode)
+    for n in range(others):
+        _queued(rig, f"spec_{n:032d}", caller)
+    _sql("UPDATE datasets.operation SET caller = %s WHERE id = %s", caller, needed.id)
+
+    answer = _asked_of_the_worker(rig, derived)
+
+    assert answer.status_code == status, answer.text
+    assert rig.runtime.job_store.get(needed.id).status == "queued"
+
+
+def test_derived_builds_that_share_one_queued_input_still_count_against_each_other(rig):
+    base = _base(rig)
+    _queued(rig, base, _SIGNED_IN["x-dfo-caller"])
+    derived = [
+        _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid", f"top{n}")]})
+        for n in range(CALLER_QUEUED_MAX + 1)
+    ]
+
+    answers = [_asked_of_the_worker(rig, dataset).status_code for dataset in derived]
+
+    assert answers == [202] * CALLER_QUEUED_MAX + [429]
+
+
+def _queued_past_the_limits(rig, dataset_id: str) -> None:
+    """A queued worker build of the signed-in caller's, however many the caller has."""
+    job = _queued(rig, dataset_id, "user:" + "d" * 32)
+    caller = _SIGNED_IN["x-dfo-caller"]
+    _sql("UPDATE datasets.operation SET caller = %s WHERE id = %s", caller, job.id)
+
+
+def _derive_with_queued_inputs(rig, inputs: int) -> str:
+    """A derived dataset that follows `inputs` derived datasets, each with a queued build of
+    the signed-in caller's."""
+    base = _base(rig)
+    follows = {
+        f"in{n}": _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid", f"top{n}")]})
+        for n in range(inputs)
+    }
+    for dataset in follows.values():
+        _queued_past_the_limits(rig, dataset)
+    return _derived(rig, {"inputs": follows, "steps": [_rank("in0")]})
+
+
+def test_a_callers_queued_builds_are_limited_in_all_with_those_a_build_waits_on(rig):
+    """Four builds, four that follow them, and one that follows all eight. The next build
+    follows the same eight, so `CALLER_QUEUED_MAX` alone would accept it."""
+    base = _base(rig)
+
+    def follow(names: list[str], step: str) -> str:
+        inputs = {f"in{n}": name for n, name in enumerate(names)}
+        return _derived(rig, {"inputs": inputs, "steps": [_rank("in0", step)]})
+
+    lower = [follow([base], f"low{n}") for n in range(CALLER_QUEUED_MAX)]
+    upper = [follow(lower, f"up{n}") for n in range(CALLER_QUEUED_MAX)]
+    last, refused = (follow([*lower, *upper], step) for step in ("last", "refused"))
+
+    accepted = [_asked_of_the_worker(rig, name).status_code for name in [*lower, *upper, last]]
+    answer = _asked_of_the_worker(rig, refused)
+
+    assert accepted == [202] * CALLER_QUEUED_TOTAL_MAX
+    assert (answer.status_code, answer.json()["code"]) == (429, "rate_limited")
+
+
+def test_a_hand_off_leaves_out_every_queued_input_of_the_build(rig):
+    """The build waits on its first input alone, and the second is queued as well."""
+    derived = _derive_with_queued_inputs(rig, 2)
+    for n in range(CALLER_QUEUED_MAX - 1):
+        _queued_past_the_limits(rig, f"spec_{n:032d}")
+
+    accepted = rig.client.post(
+        f"/v2/datasets/{derived}/versions",
+        content="{}",
+        headers={**_JSON, **_SIGNED_IN, "Prefer": "wait=4"},
+    )
+
+    assert accepted.status_code == 202, accepted.text
+    job = rig.runtime.job_store.get(accepted.json()["id"])
+    assert (job.status, job.deferrals) == ("queued", 1)
+    assert job.waiting_on is not None
+
+
+@pytest.mark.parametrize(("live", "status"), [(False, 503), (True, 202)])
+def test_only_a_worker_insert_reads_the_inputs_and_a_failed_read_asks_for_a_retry(
+    rig, monkeypatch, live, status
+):
+    base = _base(rig)
+    if live:
+        _queued(rig, base, "user:" + "c" * 32)
+
+    def no_connection(*_args, **_kwargs):
+        raise SpecRegistryUnavailable("no free connection")
+
+    monkeypatch.setattr(builds, "input_builds", no_connection)
+
+    answer = _asked_of_the_worker(rig, base)
+
+    assert answer.status_code == status, answer.text
+    if not live:
+        problem = answer.json()
+        assert (problem["code"], problem["action"]) == ("service_unavailable", "retry")
 
 
 @pytest.mark.parametrize(

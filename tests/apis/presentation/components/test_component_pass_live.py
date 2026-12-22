@@ -754,6 +754,8 @@ def test_a_graph_down_past_the_attempt_cap_leaves_the_job_queued_until_it_answer
         assert not run_component_pass(job=job, deps=_labelled(presentation, store, copies, labels))
         queued = jobs.get(job.id)
         assert queued.state == "pending" and queued.attempt_count - queued.deferrals == 0
+        # An outage is no release swap.
+        assert (queued.swap_deferrals, queued.swap_deferred_since) == (0, None)
         recoverable = jobs.recoverable_jobs(retry_after=timedelta(seconds=-1), limit=100)
         assert job.id in {listed.id for listed in recoverable}
         job = jobs.claim(job.id, submission_count=queued.submission_count)
