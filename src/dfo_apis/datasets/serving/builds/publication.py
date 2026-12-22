@@ -94,8 +94,9 @@ timed out or failed (`BuiltVersion.scope_unsettled`) does not replace a head tha
 list and that route 8 can serve. After the withdrawal check it writes no version, records that
 the head was kept (`v2_versions.keep_head`) and completes the job with the head's version, so
 its files are orphans. A build that raises while it repairs a head at such a scope keeps that
-head the same way (`keep_after_failure`). The staleness rule then calls the head fresh for
-`staleness.SCOPE_RETRY`, after which the next request builds again.
+head the same way (`keep_after_failure`). No build of the dataset is then due for
+`staleness.SCOPE_RETRY` (`staleness.dataset_build_reason`), and the head stays as stale as the
+staleness rule finds it.
 """
 
 from __future__ import annotations
@@ -195,7 +196,8 @@ class Published:
     job to the version when this publication moved the head of a dataset that live share slots
     keep a version of, for the caller to dispatch too, and `None` otherwise.
     `component_pass_job` is the independent pass over live component subscribers. `kept` says
-    whether the build left the head in place, and the version is then the head's."""
+    whether the build left the head in place, and the version is then the head's, whose build
+    began reading its sources `head_age` before."""
 
     version_id: str
     inserted: bool
@@ -209,6 +211,7 @@ class Published:
     completed: bool = False
     repaired: bool = False
     kept: bool = False
+    head_age: timedelta | None = None
 
 
 @dataclass(frozen=True)
@@ -372,6 +375,7 @@ def _publish(
                 sources=built.sources,
                 problem=problem,
                 own=own,
+                serving=serving,
             )
         identity_version = v2_versions.registered_identity_version(tx, built.dataset_id)
         if identity_version is None:
@@ -380,7 +384,7 @@ def _publish(
             tx, dataset_id=built.dataset_id, identity_version=identity_version
         )
         now = v2_versions.database_now(tx)
-        kept = _keep_full_head(tx, job=job, observation=observation)
+        kept = _keep_full_head(tx, job=job, observation=observation, serving=serving)
         if kept is not None:
             return kept
         written = _write_version(tx, built=built, now=now, copied=copied, lost=lost)
@@ -394,6 +398,7 @@ def _publish(
                 sources=built.sources,
                 problem=job_withdrawal_problem(tx, written, subject=built.version_id),
                 own=written,
+                serving=serving,
             )
         rewritten = any(written)
         file_jobs = (
@@ -508,6 +513,7 @@ def _refuse(
     sources: Sequence[VersionSource],
     problem: Mapping[str, object],
     own: v2_versions.Withdrawal | None,
+    serving: ServingRelease | None = None,
 ) -> Refused | Published:
     """Fail the job with `problem`. A `latest` build refused for the `cv_`'s own withdrawal
     `own` observes the head, and counts as the dataset's check when the head moved
@@ -515,7 +521,7 @@ def _refuse(
     withdrawal the `cv_` inherits from an input, or one of an input, observes nothing. The head
     can only name a version row of its dataset, so a `cv_` with no such row observes
     nothing. A build that keeps the head (`_keep_full_head`) refuses nothing."""
-    kept = _keep_full_head(tx, job=job, observation=observation)
+    kept = _keep_full_head(tx, job=job, observation=observation, serving=serving)
     if kept is not None:
         return kept
     if own is not None and own.inherited_from is None and job.mode == "latest":
@@ -553,7 +559,11 @@ def _head_version(tx: Transaction, dataset_id: str) -> tuple[str, ...]:
 
 
 def _keep_full_head(
-    tx: Transaction, *, job: Job, observation: v2_versions.Observation
+    tx: Transaction,
+    *,
+    job: Job,
+    observation: v2_versions.Observation,
+    serving: ServingRelease | None,
 ) -> Published | None:
     """Keep the head of `job`'s dataset and complete the job with its version, when the build
     `observation` describes took the countries with data for the full list of places and the
@@ -564,7 +574,7 @@ def _keep_full_head(
     head = v2_versions.get_head(tx, job.dataset)
     if head is None or head.sources is None or head.dataset.scope_unsettled:
         return None
-    return _keep(tx, job=job, head=head)
+    return _keep(tx, job=job, head=head, serving=serving)
 
 
 def keep_after_failure(
@@ -590,18 +600,22 @@ def keep_after_failure(
         reason = dataset_stale_reason(tx, head, serving=serving, now=now)
         if reason is not StaleReason.SCOPE_UNSETTLED:
             return None
-        return _keep(tx, job=job, head=head)
+        return _keep(tx, job=job, head=head, serving=serving)
 
 
-def _keep(tx: Transaction, *, job: Job, head: v2_versions.Head) -> Published | None:
+def _keep(
+    tx: Transaction, *, job: Job, head: v2_versions.Head, serving: ServingRelease | None
+) -> Published | None:
     """Record that `head` was kept and complete the fenced `job` with its version, or `None`
     when route 8 cannot serve that version, since it has expired or was withdrawn. The caller
-    holds the retention lock, so no takedown commits meanwhile, and the dataset row."""
+    holds the retention lock, so no takedown commits meanwhile, and the dataset row.
+    `Published.stale` compares source revisions only under a `serving` release."""
     version_id = head.dataset.latest_version
     version = None if version_id is None else v2_versions.get_version(tx, version_id)
     if version is None or v2_versions.get_withdrawal(tx, version.version_id) is not None:
         return None
-    if version.expires_at is not None and version.expires_at <= v2_versions.database_now(tx):
+    now = v2_versions.database_now(tx)
+    if version.expires_at is not None and version.expires_at <= now:
         return None
     v2_versions.keep_head(tx, dataset_id=job.dataset)
     succeeded = complete_job(
@@ -614,9 +628,10 @@ def _keep(tx: Transaction, *, job: Job, head: v2_versions.Head) -> Published | N
         inserted=False,
         refreshed=False,
         latest=True,
-        stale=False,
+        stale=_head_stale(tx, head, serving=serving, now=now),
         job=succeeded,
         kept=True,
+        head_age=None if head.dataset.head_read_at is None else now - head.dataset.head_read_at,
     )
 
 

@@ -40,7 +40,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     live_slot_pass_enabled,
     slot_digest,
 )
-from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import dataset_build_reason
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
     Reconciled,
@@ -754,7 +754,8 @@ def map_components_command(
 def stale_live_datasets(
     store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
 ) -> list[str]:
-    """Return stale live datasets oldest first, regardless of holder kind."""
+    """The live datasets a build is due for (`staleness.dataset_build_reason`), oldest first,
+    regardless of holder kind."""
     stale: list[v2_versions.Dataset] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
@@ -762,7 +763,7 @@ def stale_live_datasets(
             head = v2_versions.get_head(tx, dataset_id)
             if head is None or head.dataset.latest_version is None:
                 continue
-            if dataset_stale_reason(tx, head, serving=None, now=now) is not None:
+            if dataset_build_reason(tx, head, serving=None, now=now) is not None:
                 stale.append(head.dataset)
     stale.sort(key=lambda d: (d.head_read_at is not None, d.head_read_at, d.dataset_id))
     return [dataset.dataset_id for dataset in stale]

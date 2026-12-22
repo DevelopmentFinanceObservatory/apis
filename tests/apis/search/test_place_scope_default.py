@@ -33,6 +33,7 @@ from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
+from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -43,6 +44,7 @@ from search.engine.region.pipeline import (
 )
 from search.engine.region.result import (
     RegionResult,
+    stating_lost_reads,
 )
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._member_bounds import mint_bounds
@@ -1432,3 +1434,31 @@ def test_an_answer_on_a_countries_fallback_says_so_to_the_engine_alone(
     else:
         assert result.no_data_reason == "no_observations"
         assert result.search_unfinished is unsettled
+
+
+@pytest.mark.parametrize(
+    ("reason", "marked"),
+    [
+        ("no_observations", True),
+        ("facet_not_available", True),
+        ("rate_coverage_gap", True),
+        ("no_matching_slice", False),
+        ("variable_not_resolved", False),
+        ("unit_not_resolved", False),
+    ],
+)
+def test_a_refusal_is_unfinished_only_where_more_places_could_answer_it(reason, marked) -> None:
+    refusal = RegionResult(
+        variable_text="aid",
+        status="no_data",
+        specs=(),
+        no_data_reason=reason,
+        warnings=(),
+        timing_by_step={},
+    )
+
+    stated = stating_lost_reads(refusal, DegradedReads(unsettled={SV}))
+
+    assert (stated.degraded, stated.search_unfinished) == (True, marked)
+    # A read lost elsewhere says nothing of the places.
+    assert not stating_lost_reads(refusal, DegradedReads(reads=["labels"])).search_unfinished

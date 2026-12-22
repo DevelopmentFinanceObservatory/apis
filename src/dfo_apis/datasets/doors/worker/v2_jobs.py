@@ -66,7 +66,7 @@ rebuilt from its recorded window when it has expired; a withdrawn one fails the 
 (`InputUnreadable`). A rebuild that returns another `cv_` fails the job with
 `410 version_expired` for that input, its `next` naming the rebuilt version. A `rebuild:cv_...` job takes each input
 version the named version recorded the same way, as a fixed input of its recorded dataset. An input that names a dataset is that
-dataset's latest version while its head is fresh (`staleness.dataset_stale_reason`) and the
+dataset's latest version while no build of it is due (`staleness.dataset_build_reason`) and the
 version has not expired, else the version a build of it returns. Each input build is the
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
 derived job's slot, under the derived job's `InlineStop`: an input build stopped with the
@@ -168,7 +168,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     job_withdrawal_problem,
     keep_after_failure,
 )
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_build_reason
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_waiters
@@ -611,10 +611,12 @@ def _run_build(
     elif outcome.kept:
         logger.warning(
             "Datasets job %r: attempt %d could not read the full list of places; the head %s, "
-            "which has it, stays",
+            "which has it, stays (%s old, stale: %s)",
             job.id,
             job.attempt_count,
             outcome.version_id,
+            outcome.head_age,
+            outcome.stale,
         )
     else:
         logger.info(
@@ -643,10 +645,12 @@ def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
     if kept is None:
         return False
     logger.warning(
-        "Datasets job %r: attempt %d failed; the head %s stays",
+        "Datasets job %r: attempt %d failed; the head %s stays (%s old, stale: %s)",
         job.id,
         job.attempt_count,
         kept.version_id,
+        kept.head_age,
+        kept.stale,
         exc_info=exc,
     )
     return True
@@ -1040,7 +1044,7 @@ def input_versions(
 
 def _fresh_latest(dataset_id: str, *, store: DatasetStore) -> v2_versions.Version | None:
     """The latest version of `dataset_id` while a build that follows the dataset reads it as it
-    stands: unexpired, not withdrawn, and with a fresh head. `None` when that build asks for a
+    stands: unexpired, not withdrawn, and with no build of it due. `None` when that build asks for a
     new one."""
     serving = ServingRelease.of(current_release())
     with store.transaction() as tx:
@@ -1053,7 +1057,7 @@ def _fresh_latest(dataset_id: str, *, store: DatasetStore) -> v2_versions.Versio
             latest is not None
             and (latest.expires_at is None or latest.expires_at > now)
             and v2_versions.get_withdrawal(tx, latest.version_id) is None
-            and dataset_stale_reason(tx, head, serving=serving, now=now) is None
+            and dataset_build_reason(tx, head, serving=serving, now=now) is None
         )
     return latest if fresh else None
 

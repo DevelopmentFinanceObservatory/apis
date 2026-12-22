@@ -22,16 +22,19 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
+import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import cast, override
 
 import httpx
 import pytest
 
 from dfo_apis.datasets.doors.minting.definition import resolve_spec_requests
+from dfo_apis.datasets.serving.heads import current
 from dfo_apis.datasets.serving.heads.current import (
     serve_current,
 )
@@ -39,7 +42,9 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
     StoredHeadAnswer,
     serve_stored_head,
 )
-from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.heads.kinds import spec_id
+from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads import serve
 from dfo_apis.datasets.serving.reads.definition_deps import (
@@ -190,6 +195,7 @@ class _Rig:
         self.stored: StoredDefinition
         self.stored, self.request = _registered(self.deps)
         self.options = MintOptions(bundle=False)
+        self.resolve: Callable[[], list[MaterialisationRequest]] = lambda: [self.request]
 
     def serve(
         self, request: MaterialisationRequest | None = None
@@ -197,11 +203,10 @@ class _Rig:
         """Serve a GET of the definition, returning the manifest and the call's timing labels
         and counts."""
         timings = PhaseTimings()
-        resolved = request if request is not None else self.request
         with collecting(timings):
             manifest = serve_current(
                 self.stored,
-                resolve_requests=lambda: [resolved],
+                resolve_requests=self.resolve if request is None else lambda: [request],
                 options=self.options,
                 trigger="get",
                 deps=self.deps,
@@ -224,6 +229,15 @@ class _Rig:
                 "UPDATE datasets.subject_head SET dependencies = %s WHERE subject_id = %s",
                 (dependencies, self.stored.spec_id),
             )
+
+    def shorten_head(self) -> None:
+        """Mark the head as built while the full list of places could not be read."""
+        self.set_head_dependencies({**self.head_dependencies(), "scope_unsettled": True})
+
+    def lose_frames(self) -> None:
+        """Drop every stored file, so no head answers a call."""
+        with self.version_store.transaction() as tx:
+            tx.execute("DELETE FROM datasets.version_artifact")
 
     def materialisation_runs(self) -> int:
         """The `datasets.materialisation` rows recorded for the definition."""
@@ -328,7 +342,7 @@ def test_a_head_minted_at_the_countries_fallback_rebuilds_past_the_recheck_windo
     age. The rebuild settles the scope and leaves no mark, so the next check confirms."""
     rig = _Rig(version_store, dated=True)
     rig.serve()
-    rig.set_head_dependencies({**rig.head_dependencies(), "scope_unsettled": True})
+    rig.shorten_head()
 
     served = []
     for elapsed in (timedelta(seconds=1), _RECHECK, _RECHECK + timedelta(seconds=1)):
@@ -340,7 +354,7 @@ def test_a_head_minted_at_the_countries_fallback_rebuilds_past_the_recheck_windo
     assert "scope_unsettled" not in rig.head_dependencies()
 
 
-def _fall_back(monkeypatch: pytest.MonkeyPatch) -> None:
+def _fall_back(monkeypatch: pytest.MonkeyPatch, _rig: _Rig) -> None:
     """Every later build takes the countries for the full list of places."""
     build = serve.build_version
 
@@ -351,30 +365,44 @@ def _fall_back(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(serve, "build_version", fallen_back)
 
 
-def _fail_builds(monkeypatch: pytest.MonkeyPatch) -> None:
-    def failing(**_kwargs):
-        raise GraphReadError("the place list read failed", upstream_status=503)
+def _graph_down(*_args, **_kwargs):
+    raise GraphReadError("the graph did not answer", upstream_status=503)
 
-    monkeypatch.setattr(serve, "build_version", failing)
+
+def _fail_builds(monkeypatch: pytest.MonkeyPatch, _rig: _Rig) -> None:
+    monkeypatch.setattr(serve, "build_version", _graph_down)
+
+
+def _fail_member_read(_monkeypatch: pytest.MonkeyPatch, rig: _Rig) -> None:
+    rig.resolve = _graph_down
+
+
+def _fill_the_queue(monkeypatch: pytest.MonkeyPatch, _rig: _Rig) -> None:
+    def full(**_kwargs):
+        raise OperationBacklogFull(in_flight=1, limit=1)
+
+    monkeypatch.setattr(current, "submit_over_budget", full)
 
 
 @pytest.mark.parametrize(
     ("short", "break_builds", "past"),
     [
         pytest.param(True, _fail_builds, _RECHECK, id="failed-repair"),
+        pytest.param(True, _fail_member_read, _RECHECK, id="failed-member-read"),
+        pytest.param(True, _fill_the_queue, _RECHECK, id="full-queue"),
         pytest.param(False, _fall_back, _MAX_AGE, id="fallback-over-a-full-list"),
     ],
 )
 def test_a_rebuild_that_cannot_better_the_head_leaves_it_and_waits_a_recheck_window(
-    version_store, monkeypatch, short, break_builds, past
+    version_store, monkeypatch, caplog, short, break_builds, past
 ):
     """The stored version answers, the run is recorded nowhere, and the next try comes a window
     after this one, whatever the head's own age."""
     rig = _Rig(version_store, dated=True)
     minted, _ = rig.serve()
     if short:
-        rig.set_head_dependencies({**rig.head_dependencies(), "scope_unsettled": True})
-    break_builds(monkeypatch)
+        rig.shorten_head()
+    break_builds(monkeypatch, rig)
 
     served = []
     for elapsed in (past, _RECHECK - timedelta(seconds=1), timedelta(seconds=1)):
@@ -385,18 +413,98 @@ def test_a_rebuild_that_cannot_better_the_head_leaves_it_and_waits_a_recheck_win
 
     assert served == [("head", True), ("head", False), ("head", True)]
     assert rig.materialisation_runs() == 1
+    # Each attempt logs how old the head it leaves is, which its confirmations hide.
+    ages = [record.args[-1] for record in caplog.records if "in place" in record.msg]
+    assert ages == [past.total_seconds(), (past + _RECHECK).total_seconds()]
 
 
-def test_a_fallback_replaces_a_head_at_a_fallback(version_store, monkeypatch):
+@pytest.mark.parametrize(
+    ("short", "servable", "past"),
+    [
+        pytest.param(True, True, _RECHECK, id="over-a-fallback"),
+        pytest.param(True, False, _RECHECK, id="over-a-fallback-that-cannot-answer"),
+        pytest.param(False, False, _RECHECK, id="over-a-full-list-that-cannot-answer"),
+        pytest.param(False, False, _MAX_AGE, id="over-an-old-full-list-that-cannot-answer"),
+    ],
+)
+def test_a_fallback_replaces_a_head_at_a_fallback_or_one_that_cannot_answer(
+    version_store, monkeypatch, short, servable, past
+):
     rig = _Rig(version_store, dated=True)
     rig.serve()
-    rig.set_head_dependencies({**rig.head_dependencies(), "scope_unsettled": True})
-    _fall_back(monkeypatch)
+    if short:
+        rig.shorten_head()
+    if not servable:
+        rig.lose_frames()
+    _fall_back(monkeypatch, rig)
+    rig.clock.at += past
+
+    first, _ = rig.serve()
+    second, _ = rig.serve()
+
+    assert (first.trace["served_from"], second.trace["served_from"]) == ("materialise", "head")
+    assert rig.materialisation_runs() == 2
+    assert rig.head_dependencies()["scope_unsettled"] is True
+
+
+def test_a_caller_answers_from_a_short_head_while_another_repairs_it(version_store):
+    """It waits for nothing, its deadline past, and leaves the confirmation to the caller whose
+    repair runs."""
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.shorten_head()
     rig.clock.at += _RECHECK
+    rig.deps = replace(rig.deps, deadline=time.monotonic())
+    subject_id = rig.stored.spec_id
+    before = rig.deps.head_store.read_head(subject_id)
 
-    manifest, _ = rig.serve()
+    with rig.deps.rebuilds.turn(subject_id, deadline=None, wait_seconds=0):
+        manifest, _ = rig.serve()
 
-    assert (manifest.trace["served_from"], rig.materialisation_runs()) == ("materialise", 2)
+    assert manifest.trace["served_from"] == "head"
+    assert rig.deps.head_store.read_head(subject_id) == before
+
+
+def test_a_mint_answers_from_a_short_head_whose_repair_goes_to_the_worker(
+    version_store, monkeypatch
+):
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    rig.shorten_head()
+    rig.clock.at += _RECHECK
+    for module in (current, spec_id):
+        monkeypatch.setattr(module, "within_sync_budget", lambda _estimate, **_: False)
+    tasks = FakeTaskClient()
+    rig.deps = replace(
+        rig.deps,
+        operation_store=LiveOperationStore(store=FakeOperationDatasetStore()),
+        task_client=tasks,
+    )
+    deps = SimpleNamespace(
+        to_definition_deps=lambda: rig.deps,
+        **{
+            name: getattr(rig.deps, name)
+            for name in (
+                "coverage",
+                "member_concurrency",
+                "settings",
+                "operation_store",
+                "task_client",
+            )
+        },
+    )
+
+    manifest = spec_id.serve_mint(
+        rig.stored,
+        requests=[rig.request],
+        options=rig.options,
+        deps=cast(MintDeps, deps),
+        trace_id=None,
+    )
+
+    assert manifest.trace["served_from"] == "head"
+    assert manifest.content_version == minted.content_version
+    assert len(tasks.enqueued) == 1
 
 
 _FIRST_FAMILY = MemberFamily(digest="a" * 64, count=3)

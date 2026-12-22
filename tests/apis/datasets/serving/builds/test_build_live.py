@@ -773,7 +773,7 @@ def test_a_build_at_the_countries_fallback_replaces_only_a_head_at_one(
     [pytest.param(True, "succeeded", id="repair"), pytest.param(False, "failed", id="window")],
 )
 def test_a_failed_repair_of_a_short_scope_returns_the_stored_version(
-    store, jobs, objects, monkeypatch, short, status
+    store, jobs, objects, monkeypatch, caplog, short, status
 ):
     """A head stale for its scope alone answers when its repair fails. One stale for its age
     fails the job."""
@@ -793,6 +793,8 @@ def test_a_failed_repair_of_a_short_scope_returns_the_stored_version(
     row = _head(store, dataset)
     assert row.latest_version == _FIRST
     assert (row.head_kept_at is not None) is short
+    ages = [record.args[3] for record in caplog.records if "stays" in record.msg]
+    assert [round(kept / age) for kept in ages] == [1] * short
 
 
 def _blocked_lock_waits() -> int:

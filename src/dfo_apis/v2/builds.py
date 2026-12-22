@@ -20,16 +20,20 @@
    (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
    builds, in a separate transaction, so a request answered with a `410` records it too and a
    dataset requested daily keeps its definition. Without `rebuild`, the dataset's
-   latest version is served at once (`Served`) while its head is fresh
-   (`staleness.dataset_stale_reason`, the rule route 6's `stale` reads) and the version has not
+   latest version is served at once (`Served`) while no build of it is due
+   (`staleness.dataset_build_reason`) and the version has not
    expired. The check writes nothing else. A withdrawn or replaced latest version answers its
-   `410` while the head is fresh, expired or not. Otherwise the
+   `410` while no build is due, expired or not. A version whose build could not read the full
+   list of places is served the same way 15 minutes after that build, and the request queues
+   its repair for the worker (`_queue_repair`): a background job under no caller, so no
+   sign-in, limit or wait of the caller applies to it, and a repair that cannot be queued is
+   logged and left to the next request. Otherwise the
    dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
    a build of the same bytes is refused, observes the head, clears the mark and answers that
-   `410` (`builds.publication.publish_version`), so each stale mark costs one build. A head
-   whose build could not read the full list of places builds again after 15 minutes, and a
-   build that fails or falls short then answers the stored version
-   (`publication.keep_after_failure`). An inline build under the default wait never checks the
+   `410` (`builds.publication.publish_version`), so each stale mark costs one build. A repair
+   that fails leaves the stored version (`publication.keep_after_failure`), as does any build
+   that falls short of a version with the full list of places, and the next build is then due
+   15 minutes later. An inline build under the default wait never checks the
    places a second time, since its reads end 27 seconds after the request and that check needs
    34 seconds left.
 3. The cost of the dataset's whole tree (`v2_jobs.tree_estimate`), read under the request
@@ -149,7 +153,11 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
 )
 from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    StaleReason,
+    dataset_build_reason,
+)
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -803,10 +811,10 @@ def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
 def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
-    """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
-    the request builds the latest version. The dataset's use is committed in a separate
-    transaction first, so the use is recorded even for a request answered with a `410` or
-    `404`. The serving release is read before the store transaction opens, so no release
+    """Step 1 and 2: the served latest version, its repair queued when one is due, the version a
+    rebuild names, or `None` when the request builds the latest version. The dataset's use is
+    committed in a separate transaction first, so the use is recorded even for a request
+    answered with a `410` or `404`. The serving release is read before the store transaction opens, so no release
     binding runs while the transaction has a connection checked out."""
     if rebuild is not None:
         return _named_version(runtime, dataset_id=dataset_id, version_id=rebuild)
@@ -821,19 +829,39 @@ def _stored_state(
         latest = v2_versions.get_version(tx, head.dataset.latest_version)
         if latest is None:
             return None
-        if (
-            dataset_stale_reason(tx, head, serving=serving, now=v2_versions.database_now(tx))
-            is not None
-        ):
+        due = dataset_build_reason(tx, head, serving=serving, now=v2_versions.database_now(tx))
+        if due is not None and due is not StaleReason.SCOPE_UNSETTLED:
             return None
         problem = version_problem(
             tx, dataset_id=dataset_id, version_id=latest.version_id, version=latest
         )
-        if problem is None:
-            return Served(latest)
-        if problem.code == "version_expired":
-            return None
-        raise problem
+        if problem is not None:
+            if problem.code == "version_expired":
+                return None
+            raise problem
+    if due is not None:
+        _queue_repair(runtime, dataset_id)
+    return Served(latest)
+
+
+def _queue_repair(runtime: DatasetsRuntime, dataset_id: str) -> None:
+    """Join or queue the background build that repairs the place scope of the served latest
+    version, and dispatch it to the worker. The job names no caller and no estimate, which the
+    worker reads itself, so nothing of the request is checked or charged for it. Any refusal or
+    failure is logged, since the request already has its answer."""
+    try:
+        job, inserted = runtime.job_store.create_or_join(
+            kind="build",
+            dataset=dataset_id,
+            mode="latest",
+            build_rule=runtime.build_rule,
+            estimate=Estimate(rows=0, requests=0),
+            inline=False,
+            priority="background",
+        )
+        _dispatched(runtime, job, written=inserted)
+    except Exception:
+        logger.warning("v2 dataset %r: queueing its repair failed", dataset_id, exc_info=True)
 
 
 def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str) -> Version:

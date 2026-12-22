@@ -424,6 +424,11 @@ class _Flight:
 _leading: ContextVar[_Flight | None] = ContextVar("datasets_leading_rebuild", default=None)
 
 
+class RebuildRunning(Exception):
+    """A rebuild of the subject runs, and the caller has an answer without it
+    (`RebuildFlights.turn` with `joins` false)."""
+
+
 class RebuildFlights:
     """Lets the callers that need one rebuild of a subject, or one render of a stored
     version's rendering, share it, within this process.
@@ -468,6 +473,7 @@ class RebuildFlights:
         *,
         deadline: float | None,
         wait_seconds: float,
+        joins: bool = True,
     ) -> Generator[bool]:
         """Enter once no rebuild or render of `key` the caller could share is running,
         yielding whether the caller waited for one. The text below says rebuild, and applies to
@@ -491,6 +497,9 @@ class RebuildFlights:
         answer raises the same `MintBackpressure`, so a waiting caller drops a replaced release
         within one such slice while the rebuild it waits on still runs.
 
+        With `joins` false a caller arriving while a rebuild of the subject runs raises
+        `RebuildRunning` at once, and one that finds none running leads it.
+
         A background mint (`admission_headroom` above zero) waits for no rebuild: one arriving
         while a rebuild of the subject runs raises `MintBackgroundDeclined` at once, since that
         rebuild already warms the subject.
@@ -506,6 +515,8 @@ class RebuildFlights:
         flight = _Flight()
         running = self._claim(key, flight)
         waited = running is not None
+        if running is not None and not joins:
+            raise RebuildRunning()
         if running is not None and admission_headroom():
             raise MintBackgroundDeclined()
         if running is not None:

@@ -119,9 +119,10 @@ def max_age(head: SubjectHead, *, deps: DefinitionDeps) -> timedelta:
 
 def keeps_place_over_fallback(head: SubjectHead | None) -> bool:
     """Whether `head` stays in place of a rebuild that took the countries with data because a
-    read of the full list of places timed out or failed: its own run read the full list, and
-    its version may still be served, so it is keyed on no replaced import, serves its `latest`
-    members at one period and was read under the current provider membership."""
+    read of the full list of places timed out or failed, when it can answer the call: its own
+    run read the full list, and its version may still be served, so it is keyed on no replaced
+    import, serves its `latest` members at one period and was read under the current provider
+    membership."""
     return (
         head is not None
         and not scope_unsettled(head.dependencies)
@@ -131,19 +132,32 @@ def keeps_place_over_fallback(head: SubjectHead | None) -> bool:
     )
 
 
-def confirm_kept_head(
-    head: SubjectHead, requests: Sequence[MaterialisationRequest], *, deps: DefinitionDeps
-) -> SubjectHead:
-    """`head`, confirmed though a rebuild of it failed, so it serves for a recheck window
-    before the next one is tried. The head a concurrent update left when one won."""
-    subject_id = head.subject_id
-    written = deps.head_store.confirm_head(
-        subject_id=subject_id,
-        content_version=head.content_version,
-        family=definition_family(requests),
-        basis=family_basis(deps),
+def confirm_kept_head(head: SubjectHead, *, reason: str, deps: DefinitionDeps) -> None:
+    """Confirm `head` after a rebuild of it for `reason` failed or fell short, so it serves for
+    a recheck window before the next one is tried, stating the family it stated before. The
+    log line gives the head's age, which the confirmation leaves out of `confirmed_at`. Called
+    from the handler of the rebuild's exception, which the line includes. A failure to write
+    the confirmation is logged, and the next call then tries the rebuild."""
+    logger.warning(
+        "Datasets: a rebuild of %r (%s) left the head %s in place, %d s after its run",
+        head.subject_id,
+        reason,
+        head.content_version,
+        (deps.now() - head.materialised_at).total_seconds(),
+        exc_info=True,
     )
-    return written or deps.head_store.read_head(subject_id) or head
+    basis = family_basis(deps)
+    try:
+        deps.head_store.confirm_head(
+            subject_id=head.subject_id,
+            content_version=head.content_version,
+            family=head_family(head, basis=basis),
+            basis=basis,
+        )
+    except DatasetsStoreUnavailable:
+        logger.warning(
+            "Datasets: confirming the kept head of %r failed", head.subject_id, exc_info=True
+        )
 
 
 def head_is_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:

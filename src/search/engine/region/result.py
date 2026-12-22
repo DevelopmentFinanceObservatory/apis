@@ -271,8 +271,9 @@ class RegionResult:
     # finish, the UN pass (`pipeline._fill_gap`) or the one over the later datasets
     # (`pipeline._default_after_others`): it ran out of time, or lost its pool or a read to a
     # failure that may pass (`errors.may_answer_later`). `pipeline.resolve_variable`
-    # answers such a part through `unfinished_search_result`. Also set on a `no_observations`
-    # part that consulted an unsettled default scope (`stating_lost_reads`), whose reason stands.
+    # answers such a part through `unfinished_search_result`. Also set on a
+    # refusal read at the places of an unsettled default scope (`stating_lost_reads`), whose
+    # reason stands.
     search_unfinished: bool = False
     # Whether the part has no data and a later pass that could have answered it failed,
     # whatever the failure, so no answer may say that no other dataset serves the part.
@@ -747,17 +748,26 @@ def offers_next_step(region: RegionResult) -> bool:
     )
 
 
+# The refusals that rest on what the graph has at the places of a default scope, so a scope with
+# more places can answer the part: no data there, no facet there that serves the bound ones, and no
+# rate for the currencies of the facets there. Every other reason is decided on the request's
+# words, the shapes' properties, or a recipe or denominator the graph declares.
+_READ_AT_PLACES: frozenset[NoDataReason] = frozenset(
+    {"no_observations", "facet_not_available", "rate_coverage_gap"}
+)
+
+
 def stating_lost_reads(region: RegionResult, lost: DegradedReads) -> RegionResult:
-    """`region` marked `degraded` when its record `lost` is. A `no_observations` part that
-    consulted a default scope which fell back to countries for this request alone
+    """`region` marked `degraded` when its record `lost` is. A refusal read at the places of a
+    default scope (`_READ_AT_PLACES`) that fell back to countries for this request alone
     (`DegradedReads.unsettled`) is marked `search_unfinished` too, since a later request may
-    find data at the places the fallback left out."""
+    answer from the places the fallback left out."""
     if not lost.degraded:
         return region
     unfinished = (
         bool(lost.unsettled)
         and region.status == "no_data"
-        and region.no_data_reason == "no_observations"
+        and region.no_data_reason in _READ_AT_PLACES
     )
     return dataclasses.replace(
         region, degraded=True, search_unfinished=region.search_unfinished or unfinished

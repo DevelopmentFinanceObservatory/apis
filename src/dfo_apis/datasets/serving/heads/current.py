@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable, Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from dfo_apis.datasets.admission.admission import (
+    RebuildRunning,
     elected_provenances,
     identity_role_keys,
     refuse_excel_over_estimate,
@@ -284,11 +285,17 @@ def serve_current(
     rebuild names its `rebuild_reason` on the timings line.
 
     A head whose run took the countries with data because a read of the full list of places
-    timed out or failed rebuilds past that window. When that rebuild raises, the head answers
-    and is confirmed, so the next one is tried a window later. When it is submitted as an
-    operation, the head answers while the worker runs it. A rebuild that takes that fallback
-    itself does not replace a head that has the full list (`keeps_place_over_fallback`): it
-    records nothing, and the head answers and is confirmed in the same way.
+    timed out or failed is due a repair past that window. Whether that head can answer the call
+    is decided before the repair starts. When it can, the repair only tries to better that
+    answer: whatever refuses or fails it (the member read, admission, the ledger, the build),
+    the head answers, and it is confirmed, so the next repair is tried a window later. A repair
+    submitted as an operation leaves the head unconfirmed until the worker runs it. One caller
+    at a time waits for its repair, and the others answer from the head at once. When the head
+    cannot answer, the rebuild is an ordinary one, and its version is recorded and served even
+    when it took the fallback again. An ordinary rebuild that takes the fallback asks whether
+    a head with the full list can answer (`keeps_place_over_fallback`) before it records
+    anything: that head then answers and is confirmed, and otherwise the rebuild's version
+    replaces it.
 
     Admission runs before any fetch. A caller that admitted the request passes its estimate as
     `admitted`, which sizes the raw-fetch guard. Otherwise an `options` call refuses an estimate
@@ -300,7 +307,7 @@ def serve_current(
     backlog refusal stands only on a head read that follows it.
 
     Rebuilds share one run per subject in this process (`deps.rebuilds`). Every other caller
-    waits for that run until its request deadline, then reads the head again and is served
+    the head cannot answer waits for that run until its request deadline, then reads the head again and is served
     from it. The run ends once the head advances, so a waiter needing no rendering, or another
     one, never waits on the rendering the rebuilding caller asked for, and callers asking for
     the same rendering share one render of it (`head_rendering`). When the run ended without
@@ -395,11 +402,88 @@ def _check_currency(
     rebuild_reason = answer_from_head(verdict)
     if not isinstance(rebuild_reason, str):
         return rebuild_reason
-    rebuild_requests = requests()
+    held = answer_from_head(Freshness(head=head)) if rebuild_reason == SCOPE_UNSETTLED else None
+    rebuild = functools.partial(
+        _rebuild,
+        stored,
+        snapshot,
+        head=head,
+        rebuilds_ended=rebuilds_ended,
+        rebuild_reason=rebuild_reason,
+        requests=requests,
+        answer_from_head=answer_from_head,
+        now=now,
+        options=options,
+        trigger=trigger,
+        deps=deps,
+        trace_id=trace_id,
+        admitted=admitted,
+        progress=progress,
+        strip_pointer=strip_pointer,
+        revoked_under=revoked_under,
+        on_materialised=on_materialised,
+    )
+    if head is None or held is None or isinstance(held, str):
+        return rebuild()
+    # The stored version answers, so nothing below may refuse or fail the call.
+    try:
+        return rebuild(joins=False)
+    except (MaterialisationCancelled, HeadFenceLost):
+        raise
+    except (RebuildRunning, OperationSubmitted):
+        # The caller leading the repair, or the worker, judges the head when it ends.
+        pass
+    except Exception:
+        confirm_kept_head(head, reason=rebuild_reason, deps=deps)
+    return held
+
+
+def _rebuild(
+    stored: StoredDefinition,
+    snapshot: CoverageSnapshot,
+    *,
+    head: SubjectHead | None,
+    rebuilds_ended: int,
+    rebuild_reason: str,
+    requests: Callable[[], Sequence[MaterialisationRequest]],
+    answer_from_head: Callable[[Freshness], Manifest | str],
+    now: datetime,
+    options: MintOptions | None,
+    trigger: Trigger,
+    deps: DefinitionDeps,
+    trace_id: str | None,
+    admitted: Estimate | None,
+    progress: RowProgress | None,
+    strip_pointer: bool,
+    revoked_under: Sequence[str],
+    on_materialised: Callable[[str], None] | None,
+    joins: bool = True,
+) -> Manifest | None:
+    """Rebuild the subject for `rebuild_reason` over the observed `head` in this process's one
+    run of it, and answer from the result. `None` means another caller rebuilt or confirmed the
+    subject since `head` was read. With `joins` false a run already under way raises
+    `RebuildRunning` before anything is read (`RebuildFlights.turn`)."""
+    subject_id = stored.spec_id
+    if joins:
+        # Read before the wait, so a caller whose members do not resolve refuses at once.
+        requests()
+    kept: list[Manifest] = []
+
+    def head_answers() -> bool:
+        """Whether `head` stays over a run at the countries fallback, its answer in `kept`."""
+        if not keeps_place_over_fallback(head):
+            return False
+        answer = answer_from_head(Freshness(head=head))
+        if isinstance(answer, str):
+            return False
+        kept.append(answer)
+        return True
+
     with deps.rebuilds.turn(
         subject_id,
         deadline=deps.deadline,
         wait_seconds=deps.settings.materialise_wait_seconds,
+        joins=joins,
     ):
         # A rebuild of this subject that ended since this caller read the head advanced it,
         # whether or not the caller waited. One that failed left it, and this caller then
@@ -413,7 +497,7 @@ def _check_currency(
         try:
             served = materialise_and_record(
                 stored,
-                requests=rebuild_requests,
+                requests=requests(),
                 options=options,
                 trigger=trigger,
                 deps=deps,
@@ -423,35 +507,14 @@ def _check_currency(
                 admitted=admitted,
                 progress=progress,
                 strip_pointer=strip_pointer,
-                keep_head=keeps_place_over_fallback(head),
+                keep_head=head_answers,
             )
-        except (MaterialisationCancelled, HeadFenceLost):
-            raise
-        except Exception as exc:
-            if head is not None and (
-                rebuild_reason == SCOPE_UNSETTLED or isinstance(exc, ScopeFellBack)
-            ):
-                if isinstance(exc, OperationSubmitted):
-                    # The worker judges the head again, so it stays unconfirmed until its run.
-                    kept = head
-                else:
-                    kept = confirm_kept_head(head, rebuild_requests, deps=deps)
-                    logger.warning(
-                        "Datasets: a rebuild of %r (%s) left the head in place",
-                        subject_id,
-                        rebuild_reason,
-                        exc_info=exc,
-                    )
-                answer = answer_from_head(Freshness(head=kept))
-                if not isinstance(answer, str):
-                    return answer
-                if isinstance(exc, ScopeFellBack):
-                    raise DatasetsStoreUnavailable(
-                        f"the head of {subject_id} cannot answer, and its rebuild could not "
-                        "read the full list of places"
-                    ) from exc
-            if not isinstance(exc, OperationBacklogFull):
-                raise
+        except ScopeFellBack:
+            # `head_answers` kept the head, so there is one.
+            assert head is not None
+            confirm_kept_head(head, reason=rebuild_reason, deps=deps)
+            return kept[-1]
+        except OperationBacklogFull:
             # The refusal stands only on a head read that follows it.
             with phase("head_read"):
                 current = deps.head_store.read_head(subject_id)
@@ -667,12 +730,12 @@ def materialise_and_record(
     admitted: Estimate | None,
     progress: RowProgress | None,
     strip_pointer: bool,
-    keep_head: bool,
+    keep_head: Callable[[], bool],
 ) -> ServedDefinition:
     """Admit, materialise, record the version and the run under `trigger`, and advance the head
     from `expected_head`. With `strip_pointer` a body-pointing refusal is marked
-    `without_pointers`. With `keep_head` a run at the countries fallback records nothing and
-    raises `ScopeFellBack`.
+    `without_pointers`. A run at the countries fallback whose head `keep_head` keeps records
+    nothing and raises `ScopeFellBack`.
 
     The materialisation reads under `deps.variable_breadth` with `refuse_unread`, since the
     version stores its election: a single-place tie the breadth would decide refuses
