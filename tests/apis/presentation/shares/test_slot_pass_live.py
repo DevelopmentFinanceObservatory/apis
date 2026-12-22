@@ -8,7 +8,7 @@ import hashlib
 import os
 import threading
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -66,6 +66,8 @@ from dfo_data_tools.assembler.testing.fakes import (
     FakeReleaseRegistry,
     FakeRevisionStore,
 )
+from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
@@ -83,6 +85,7 @@ from tests.apis.presentation.shares.test_share_data_door import (
     serve_door,
     stated,
 )
+from tests.apis.presentation.store.conftest import SqlstateExplodingFakePresentationStore
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -912,6 +915,36 @@ def test_reconcile_with_the_setting_off_leaves_a_slots_holds_whose_pin_fails(wor
 
     assert done.failed == 1
     assert world.holds() == {holder: [_O]}
+
+
+def test_a_failed_share_read_logs_the_shares_digest_and_not_its_id(
+    world, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+):
+    """The answer-keep release and the slot pass, each over a share whose read Postgres
+    refuses."""
+    [holder] = world.live_slots(1)
+    slot_share = holder.partition(":")[0]
+    answer_share = "MADEUPshareid0000"
+    with world.store.transaction() as tx:
+        v2.insert_hold(
+            tx, version_id=_O, holder_kind="pin", holder_id=answer_holder(answer_share).id
+        )
+        tx.execute("UPDATE datasets.hold SET created_at = now() - interval '1 day'")
+    job = world.publish(_A, minutes=1).pass_job
+    assert job is not None
+    refused = cast("LiveDatasetStore", SqlstateExplodingFakePresentationStore(sqlstate="57014"))
+    slots = replace(world.deps.slots, share_store=LiveShareStore(store=refused))
+    world.deps = replace(world.deps, slots=slots)
+    caplog.handler.setFormatter(JsonFormatter(project=None))
+
+    assert slot_holds._release_orphaned_answer_keeps(world.store, refused) == (0, 1)
+    assert world.run(job).outcomes[Switch.FAILED] == 1
+
+    released, passed = capsys.readouterr().out, caplog.text
+    for output, share_id in ((released, answer_share), (passed, slot_share)):
+        assert key_digest("share", share_id) in output
+        assert "sqlstate=57014" in output
+        assert share_id not in output
 
 
 def test_reconcile_ends_the_answer_keeps_of_a_share_that_is_gone_and_past_the_grace(world):

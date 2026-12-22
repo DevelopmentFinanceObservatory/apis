@@ -418,6 +418,16 @@ def test_two_legacy_datasets_mapped_to_one_dataset_are_held():
     assert outcome == Held(reason=HeldReason.MAPPED_TOGETHER, at="inputs")
 
 
+def test_a_rank_that_keeps_every_member_is_held_for_its_limit():
+    recipe = _recorded_rank(_RANKED)
+    # A recorded recipe leaves out a limit the rank did not set.
+    del recipe["tree"]["op_spec"]["parameters"]["limit"]
+
+    outcome = decompile(recipe)
+
+    assert outcome == Held(reason=HeldReason.PARAMETER, at="tree.op_spec.parameters.limit")
+
+
 def test_a_root_with_no_mapped_dataset_is_held():
     recipe = _compiled(_canonical(_COMPARE))
 

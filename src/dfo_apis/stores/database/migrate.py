@@ -27,6 +27,12 @@ from typing import Literal, cast
 from dfo_apis.stores.database import connection
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreError
+from dfo_data_tools.platform.telemetry.job_output import (
+    JobRefusal,
+    failure_text,
+    job_entry,
+    job_step,
+)
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BOOKKEEPING_SCHEMA = "datasets"
@@ -45,12 +51,12 @@ class MigrationTemplateError(DatasetStoreError):
 def _validate_bookkeeping_identifiers(*, bookkeeping_schema: str, bookkeeping_table: str) -> None:
     """Validate DDL identifiers before SQL runs. Invalid names raise `ValueError`."""
     if not _VALID_BOOKKEEPING_SCHEMA.fullmatch(bookkeeping_schema):
-        raise ValueError(
+        raise JobRefusal(
             f"invalid bookkeeping_schema {bookkeeping_schema!r}: must match "
             f"{_VALID_BOOKKEEPING_SCHEMA.pattern}"
         )
     if not _VALID_BOOKKEEPING_TABLE.fullmatch(bookkeeping_table):
-        raise ValueError(
+        raise JobRefusal(
             f"invalid bookkeeping_table {bookkeeping_table!r}: must match "
             f"{_VALID_BOOKKEEPING_TABLE.pattern}"
         )
@@ -414,7 +420,7 @@ def read_manifest(text: str, *, bookkeeping_table: str) -> Manifest:
     try:
         manifest = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ManifestError(f"the manifest is not JSON: {exc}") from exc
+        raise ManifestError(f"the manifest is not JSON: {failure_text(exc)}") from exc
     if not isinstance(manifest, dict) or manifest.keys() - {"honours"} != {
         "bookkeeping_table",
         "migrations",
@@ -798,7 +804,7 @@ def run_compatibility_check(
     if bookkeeping_table not in V2_STATE:
         return unchecked("config_invalid", f"{bookkeeping_table} is no store's bookkeeping table")
     if (other_manifest is None) == (other_manifest_env is None):
-        raise ValueError("name exactly one of other_manifest and other_manifest_env")
+        raise JobRefusal("name exactly one of other_manifest and other_manifest_env")
     if other_manifest_env is not None:
         source = f"${other_manifest_env}"
         text = os.environ.get(other_manifest_env, "")
@@ -809,11 +815,11 @@ def run_compatibility_check(
         try:
             text = cast(Path, other_manifest).read_text()
         except (OSError, UnicodeDecodeError) as exc:
-            return unchecked("manifest_invalid", f"{source}: {exc}")
+            return unchecked("manifest_invalid", f"{source}: {failure_text(exc)}")
     try:
         other = read_manifest(text, bookkeeping_table=bookkeeping_table)
     except ManifestError as exc:
-        return unchecked("manifest_invalid", f"{source}: {exc}")
+        return unchecked("manifest_invalid", f"{source}: {failure_text(exc)}")
     try:
         refusals = verify_compatible(
             connect=connect,
@@ -824,7 +830,7 @@ def run_compatibility_check(
             direction=direction,
         )
     except Exception as exc:  # at the process boundary, any failure to read is unchecked
-        return unchecked("store_unreadable", f"{type(exc).__name__}: {exc}")
+        return unchecked("store_unreadable", failure_text(exc))
     for refusal in refusals:
         line = {
             "warning" if refusal.warning else "refused": refusal.code,
@@ -905,16 +911,17 @@ def apply_pending(
                     )
                 continue
             rendered = render(path.read_text(), substitutions=substitutions)
-            cursor = conn.cursor()
-            try:
-                cursor.execute(rendered)
-                cursor.execute(
-                    f"INSERT INTO {bookkeeping_table} (version, content_sha256) VALUES (%s, %s)",
-                    (version, content_hash),
-                )
-            finally:
-                cursor.close()
-            conn.commit()
+            with job_step(f"migration {version}"):
+                cursor = conn.cursor()
+                try:
+                    cursor.execute(rendered)
+                    cursor.execute(
+                        f"INSERT INTO {bookkeeping_table} (version, content_sha256) VALUES (%s, %s)",
+                        (version, content_hash),
+                    )
+                finally:
+                    cursor.close()
+                conn.commit()
             applied.append(version)
         return applied
     except BaseException:
@@ -924,6 +931,7 @@ def apply_pending(
         conn.close()
 
 
+@job_entry
 def main(argv: Sequence[str] | None = None) -> int:
     """Run `python -m dfo_apis.stores.database.migrate up` or `verify-compatible`.
 
@@ -952,12 +960,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             enable_iam_auth=False,
         )
         if not compatible:
-            runtime_user = os.environ["DATASET_STORE_RUNTIME_DB_USER"]
-            worker_user = os.environ["DATASET_STORE_WORKER_DB_USER"]
-    except (DatasetStoreConfigError, KeyError) as exc:
+            runtime_user = connection.required_env("DATASET_STORE_RUNTIME_DB_USER")
+            worker_user = connection.required_env("DATASET_STORE_WORKER_DB_USER")
+    except DatasetStoreConfigError as exc:
         if compatible:
-            return print_unchecked("config_invalid", store=table, error=f"{exc}")
-        print(f"ERROR: {exc}", file=sys.stderr)
+            return print_unchecked("config_invalid", store=table, error=failure_text(exc))
+        print(f"ERROR: {failure_text(exc)}", file=sys.stderr)
         return 1
 
     if compatible:
@@ -978,7 +986,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             bookkeeping_table=table,
         )
     except (DatasetStoreError, ValueError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {failure_text(exc)}", file=sys.stderr)
         return 1
     if applied:
         print(f"applied: {', '.join(applied)}")

@@ -7,7 +7,6 @@ import re
 import shutil
 import sys
 import tempfile
-import traceback
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -53,6 +52,7 @@ from dfo_data_tools.description.records.stored import (
     same_version_family,
 )
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text, failure_trace
 
 if TYPE_CHECKING:
     from dfo_apis.maintenance.cited_gate import CitingReference
@@ -331,18 +331,18 @@ def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition
         _ACCEPTED_SPEC_ID.fullmatch(spec_id)
         and _ACCEPTED_CONTENT_VERSION.fullmatch(content_version)
     ):
-        raise ValueError(
+        raise JobRefusal(
             f"{value!r} is not SPEC_ID@CONTENT_VERSION=DISPOSITION with a spec id matching "
             f"{VERSION_ID_PATTERN} and a content version matching {CONTENT_VERSION_PATTERN}"
         )
     if not same_version_family(id=spec_id, content_version=content_version):
-        raise ValueError(f"{value!r} pairs a spec id and a content version of different families")
+        raise JobRefusal(f"{value!r} pairs a spec id and a content version of different families")
     try:
         disposition = FrameReferenceDisposition(named)
     except ValueError:
-        raise ValueError(f"{value!r} names no disposition {named!r}") from None
+        raise JobRefusal(f"{value!r} names no disposition {named!r}") from None
     if disposition is FrameReferenceDisposition.SERVED:
-        raise ValueError(f"{value!r} accepts served, which passes unaccepted")
+        raise JobRefusal(f"{value!r} accepts served, which passes unaccepted")
     return (spec_id, content_version), disposition
 
 
@@ -356,7 +356,7 @@ def accepted_references(values: Sequence[str]) -> dict[FramePair, FrameReference
     for value in values:
         pair, disposition = accepted_reference(value)
         if pair in accepted:
-            raise ValueError(f"--accept names {pair[0]}@{pair[1]} twice")
+            raise JobRefusal(f"--accept names {pair[0]}@{pair[1]} twice")
         accepted[pair] = disposition
     return accepted
 
@@ -389,7 +389,7 @@ def _refuse_unsafe_characters(text: str) -> None:
             if char in " \t":
                 continue
             if unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp", "Zs"}:
-                raise ValueError(
+                raise JobRefusal(
                     f"U+{ord(char):04X} at line {line_number} column {column}; entries are "
                     "separated by U+0020 spaces, tabs and newlines alone"
                 )
@@ -421,7 +421,7 @@ class ReferenceGateAcceptsUnreadable(Exception):
     """The object `REFERENCE_GATE_ACCEPTS_URI` names could not be read as UTF-8 text."""
 
     def __init__(self, uri: str, cause: Exception) -> None:
-        super().__init__(f"{uri} could not be read: {type(cause).__name__}: {cause}")
+        super().__init__(f"{uri} could not be read: {failure_text(cause)}")
 
 
 class AcceptsObject(NamedTuple):
@@ -448,11 +448,11 @@ def reference_gate_accepts_object(uri: str) -> AcceptsObject:
     """
     location, marker, generation = uri.rpartition("#")
     if not marker or not _GENERATION.fullmatch(generation):
-        raise ValueError(f"{uri!r} pins no generation; name gs://bucket/object#GENERATION")
+        raise JobRefusal(f"{uri!r} pins no generation; name gs://bucket/object#GENERATION")
     try:
         target = _gcs_object(location)
     except ValueError as exc:
-        raise ValueError(f"{uri}: {exc}") from None
+        raise JobRefusal(f"{uri}: {failure_text(exc)}") from None
     try:
         held = (
             storage_client()
@@ -466,7 +466,7 @@ def reference_gate_accepts_object(uri: str) -> AcceptsObject:
     try:
         accepts = reference_gate_accepts(text)
     except ValueError as exc:
-        raise ValueError(f"{uri}: {exc}") from exc
+        raise JobRefusal(f"{uri}: {failure_text(exc)}") from exc
     return AcceptsObject(
         accepts=accepts, generation=int(generation), sha256=hashlib.sha256(held).hexdigest()
     )
@@ -848,7 +848,7 @@ def _gcs_object(value: str) -> GcsObject:
     """
     bucket, _, name = value.removeprefix(_GCS_SCHEME).partition("/")
     if not value.startswith(_GCS_SCHEME) or not bucket or not name or name.endswith("/"):
-        raise ValueError(f"{value!r} names no gs://bucket/object")
+        raise JobRefusal(f"{value!r} names no gs://bucket/object")
     return GcsObject(bucket=bucket, name=name)
 
 
@@ -914,7 +914,7 @@ def _reference_gate_accepted() -> dict[FramePair, FrameReferenceDisposition]:
     try:
         accepted = reference_gate_accepts(os.environ.get(REFERENCE_GATE_ACCEPTS, ""))
     except ValueError as exc:
-        raise ValueError(f"{REFERENCE_GATE_ACCEPTS}: {exc}") from exc
+        raise JobRefusal(f"{REFERENCE_GATE_ACCEPTS}: {failure_text(exc)}") from exc
     uri = os.environ.get(REFERENCE_GATE_ACCEPTS_URI, "").strip()
     if not uri:
         return accepted
@@ -922,7 +922,7 @@ def _reference_gate_accepted() -> dict[FramePair, FrameReferenceDisposition]:
     united = dict(accepted)
     for pair, disposition in held.accepts.items():
         if united.setdefault(pair, disposition) is not disposition:
-            raise ValueError(
+            raise JobRefusal(
                 f"{uri}: {pair[0]}@{pair[1]}={disposition} names a pair "
                 f"{REFERENCE_GATE_ACCEPTS} accepts as {united[pair]}"
             )
@@ -994,9 +994,9 @@ def _listed(
             sys.stderr,
             severity="ERROR",
             task=task,
-            error=str(exc),
+            error=failure_text(exc),
             error_type=type(exc).__name__,
-            traceback=traceback.format_exc(),
+            traceback=failure_trace(exc),
         )
         return 2
     return code

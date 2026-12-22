@@ -27,9 +27,15 @@ class Owner(BaseModel):
 class SubjectInactive(Exception):
     """The subject was deleted or moved while a write was pending."""
 
+    def __init__(self) -> None:
+        super().__init__("the subject was deleted or moved while a write was pending")
+
 
 class LegacyOutOfDate(Exception):
     """The legacy row changed since it was mapped."""
+
+    def __init__(self) -> None:
+        super().__init__("the legacy row changed since it was mapped")
 
 
 def owner_of(row: Row) -> Owner | None:
@@ -85,7 +91,7 @@ def fence_subject(tx: Transaction, owner: Owner, *, moved_to: Owner | None = Non
         if target["state"] != "active" or (
             row["state"] != "active" and row["moved_to"] != moved_to.subject
         ):
-            raise SubjectInactive(owner.subject)
+            raise SubjectInactive
     tx.execute(
         "UPDATE presentation.component_subject SET state = %s, moved_to = %s "
         "WHERE owner_kind = %s AND owner = %s",
@@ -169,7 +175,7 @@ def claim_legacy_authority(tx: Transaction, component_ids: Sequence[str]) -> Non
             mapped["legacy_owner"],
             mapped["legacy_deleted_at"],
         ):
-            raise LegacyOutOfDate(old_id)
+            raise LegacyOutOfDate
         tx.execute(
             "UPDATE presentation.v2_component_map SET authority = 'v2' WHERE old_id = %s",
             (old_id,),

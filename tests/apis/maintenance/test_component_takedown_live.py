@@ -52,6 +52,7 @@ from dfo_data_tools.materialise.output.formats import (
     write_canonical_frame,
 )
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.serving.builds._support import grant_for
@@ -2386,7 +2387,7 @@ def test_remint_skips_a_card_withdrawn_by_a_takedown(presentation, store, copies
     assert failed == 0
     skipped, counts = map(json.loads, capsys.readouterr().out.splitlines())
     assert skipped["event"] == "presentation_card_remint_skipped"
-    assert skipped["component_id"] == map_fixtures._CARD
+    assert skipped["component_digest"] == key_digest("component", map_fixtures._CARD)
     assert {key: counts[key] for key in ("selected", "revised", "skipped", "failed")} == {
         "selected": 1,
         "revised": 0,

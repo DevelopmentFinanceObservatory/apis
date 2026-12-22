@@ -34,6 +34,7 @@ from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
 from tests.apis.v2.support import schema_errors
@@ -616,7 +617,9 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
             ),
             deadline=None,
         )
-        assert logged == [(NOTE, 3, envelope_bytes(projected), ROW_ENVELOPE_BYTES)]
+        assert logged == [
+            (key_digest("component", NOTE), 3, envelope_bytes(projected), ROW_ENVELOPE_BYTES)
+        ]
         assert envelope_bytes(projected) > ROW_ENVELOPE_BYTES
     else:
         assert logged == []

@@ -151,13 +151,15 @@ class ReleaseMismatch(Exception):
 class RevisionNotFound(Exception):
     """No revision numbered `revision` exists for `component_id`.
 
-    `get_component` raises `EditConflict` when no current revision exists. The detail names the requested component and revision."""
+    `get_component` raises `EditConflict` when no current revision exists. `detail`, which a door
+    answers the caller with, names the component. The message, which a log prints, does not,
+    since the id opens the component."""
 
     def __init__(self, *, component_id: str, revision: int, detail: str) -> None:
         self.component_id = component_id
         self.revision = revision
         self.detail = detail
-        super().__init__(detail)
+        super().__init__(f"the component has no revision {revision}")
 
 
 class WriteRefused(Exception):

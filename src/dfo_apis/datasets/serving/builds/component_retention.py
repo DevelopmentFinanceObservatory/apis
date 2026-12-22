@@ -33,7 +33,7 @@ class ComponentWithdrawn(Exception):
 
     def __init__(self, component_id: str) -> None:
         self.component_id = component_id
-        super().__init__(f"component {component_id} has been withdrawn")
+        super().__init__("the component has been withdrawn")
 
 
 class ReservationCancelled(Exception):

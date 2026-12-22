@@ -46,6 +46,7 @@ from dfo_data_tools.assembler.core.write_token import (
 )
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.test_component_retention_live import (
@@ -55,6 +56,7 @@ from tests.apis.datasets.test_component_retention_live import (
     _OTHER,
     _holders,
 )
+from tests.apis.maintenance._holder_guide import holder_queries
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
 from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 from tests.apis.presentation.shares.test_shares_door import Allowances
@@ -252,6 +254,47 @@ def test_saved_pages_keep_two_exact_revisions_and_frames(presentation, store, co
     assert ("component", first) in _holders(store, _DERIVED)
     assert ("component", second) in _holders(store, _OTHER)
     assert _map(presentation, store, copies).mapped == 0
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_the_deploy_guide_finds_a_share_a_card_and_a_page_from_their_digests(
+    presentation, store, copies
+):
+    """The share's row shows the card of its latest revision and the frame its check serves."""
+    _card_revision(presentation, 1, _DERIVED)
+    _card_revision(presentation, 2, _OTHER)
+    _share(presentation, "oldOneAb", mode="live")
+    _share(presentation, "oldTwoAb")
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, "oldOneAb")
+    assert page
+    _share(presentation, "oldOneAb", revision=2, card_revision=2, version=_OTHER)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version, freshness, checked_at) "
+            "VALUES ('oldOneAb', 1, %s, 2, %s, %s, 'stale', now())",
+            (_CARD, _DATASET, _DERIVED),
+        )
+        tx.execute("INSERT INTO presentation.composition (composition_id) VALUES ('cps_a')")
+
+    def found(table, digest):
+        with presentation.transaction() as tx:
+            return tx.fetch_all(holder_queries(digest=digest)[table])
+
+    (share,) = found("presentation.share", key_digest("share", "oldOneAb"))
+    assert (share["id"], share["component_id"], share["deleted_at"]) == ("oldOneAb", _CARD, None)
+    assert (share["frame_spec_id"], share["frame_content_version"]) == (_DATASET, _OTHER)
+    assert (share["served_spec_id"], share["served_version"]) == (_DATASET, _DERIVED)
+    for kind, old_or_new in (("component", _CARD), ("page", page)):
+        assert found("presentation.component", key_digest(kind, old_or_new)) == [
+            {"component_id": old_or_new}
+        ]
+    assert found("presentation.composition", key_digest("composition", "cps_a")) == [
+        {"composition_id": "cps_a"}
+    ]
 
 
 @pytest.mark.live
@@ -701,7 +744,10 @@ def test_scheduled_mapping_continues_past_an_unexpected_error(
     )
     assert result == mapping.Mapped(1, 1, None)
     [failure] = [record for record in caplog.records if record.exc_info]
-    assert failure.getMessage() == "component_mapping_failed id=oldOneAb"
+    assert (
+        failure.getMessage()
+        == f"component_mapping_failed kind=share digest={key_digest('share', 'oldOneAb')}"
+    )
     assert str(failure.exc_info[1]) == "an invalid stored projection"
     assert mapping.mapped_component_id(presentation, "oldTwoAb") is not None
 
