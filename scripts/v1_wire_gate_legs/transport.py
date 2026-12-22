@@ -4,8 +4,11 @@
 method, URL and body. `mode="replay"` answers each request from the stored exchanges. A
 one-page `/v2/node` read is also answered node by node from the recorded reads, because
 concurrent reads (the schema build, the Skills index, the code walks) group nodes into
-batches by timing, while each node's entry is the same in any batch. A request it cannot
-answer is a miss; `raise_for_misses` turns the misses into one line per request naming
+batches by timing, while each node's entry is the same in any batch. A `/v2/observation`
+read of facets alone is answered pair by pair, a variable at an entity, for the same
+reason: the client leaves out the pairs its small cache holds, and the order in which
+parallel reads land decides which those are. A request it cannot answer, one reading a
+node or pair no recorded request read included, is a miss; `raise_for_misses` turns the misses into one line per request naming
 the recording's commit, the base tree's commit and the command that re-records the leg.
 
 Both libraries' transports are patched with the same handlers, and each response is built
@@ -64,6 +67,7 @@ SECRET_PATTERNS = (
 KEPT_RESPONSE_HEADERS = ("content-type",)
 OFFLINE_GRAPH = "https://graph.offline.invalid"
 NODE_PATH = "/v2/node"
+OBSERVATION_PATH = "/v2/observation"
 # Largest committed recording, compressed.
 MAX_RECORDING_BYTES = 5 * 1024 * 1024
 
@@ -148,6 +152,76 @@ def node_entries(rows: Iterable[dict[str, Any]]) -> dict[tuple[str, str], Any]:
         for node in nodes:
             entries.setdefault((batch, node), answer.get("data", {}).get(node))
     return entries
+
+
+def facet_read(method: str, url: str, body: bytes) -> tuple[str, list[str], list[str]] | None:
+    """A `/v2/observation` read of facets alone as its method and URL without the query, its
+    variables and its entities. `None` for any other request: one that selects a date or a
+    value, or carries any parameter but the select, the variables and the entities."""
+    from urllib.parse import parse_qs, urlsplit
+
+    parts = urlsplit(url)
+    if not parts.path.endswith(OBSERVATION_PATH):
+        return None
+    if method == "GET" and not body:
+        query = parse_qs(parts.query, keep_blank_values=True)
+        if set(query) != {"select", "variable.dcids", "entity.dcids"}:
+            return None
+        select, variables, entities = (
+            query[name] for name in ("select", "variable.dcids", "entity.dcids")
+        )
+    elif method == "POST" and not parts.query:
+        try:
+            read = json.loads(body)
+        except ValueError:
+            return None
+        if not isinstance(read, dict) or set(read) != {"select", "variable", "entity"}:
+            return None
+        if any(set(read[name]) != {"dcids"} for name in ("variable", "entity")):
+            return None
+        select, variables, entities = (
+            read["select"],
+            read["variable"]["dcids"],
+            read["entity"]["dcids"],
+        )
+    else:
+        return None
+    if sorted(select) != ["entity", "facet", "variable"] or not variables or not entities:
+        return None
+    return f"{method} {parts.scheme}://{parts.netloc}{parts.path}", variables, entities
+
+
+@dataclass(frozen=True)
+class FacetPair:
+    """One variable at one entity in a recorded facet read: its entry, `None` where the
+    answer holds none, and the facets the entry names."""
+
+    entry: Any
+    facets: dict[str, Any]
+
+
+def facet_pairs(rows: Iterable[dict[str, Any]]) -> dict[tuple[str, str, str], FacetPair | None]:
+    """Each pair the recorded facet reads asked for, keyed by `facet_read`'s first member,
+    the variable and the entity. `None` marks a pair no answer may be built from: two
+    recorded answers differ on it, or one that read it is paged or has an unknown member."""
+    pairs: dict[tuple[str, str, str], FacetPair | None] = {}
+    for row in rows:
+        read = facet_read(row["method"], row["url"], decode(row["body"]))
+        if read is None or row["status"] != 200:
+            continue
+        answer = json.loads(decode(row["response"]))
+        whole = not set(answer) - {"byVariable", "facets"}
+        held, facets = answer.get("byVariable", {}), answer.get("facets", {})
+        where, variables, entities = read
+        for variable in variables:
+            by_entity = held.get(variable, {}).get("byEntity", {})
+            for entity in entities:
+                entry = by_entity.get(entity)
+                named = [facet["facetId"] for facet in (entry or {}).get("orderedFacets", [])]
+                pair = FacetPair(entry, {name: facets.get(name) for name in named})
+                at = (where, variable, entity)
+                pairs[at] = pair if whole and pairs.get(at, pair) == pair else None
+    return pairs
 
 
 SUBCLASS_LISTING = "<-subClassOf"
@@ -338,6 +412,7 @@ class Exchanges:
     commits: tuple[str, ...] = ()
     day: str = "unknown"
     _nodes: dict[tuple[str, str], Any] | None = None
+    _pairs: dict[tuple[str, str, str], FacetPair | None] | None = None
 
     def lookup(self, request: Any) -> Any:
         """The recorded answer to `request` in its own library, or `None`."""
@@ -345,7 +420,6 @@ class Exchanges:
         url = str(request.url)
         name = key(request.method, url, request.content)
         found = self.stored.get(name)
-        read = node_read(request.method, url, request.content)
         if found is not None:
             return library.Response(
                 found["status"],
@@ -353,23 +427,71 @@ class Exchanges:
                 content=decode(found["response"]),
                 request=request,
             )
+        body = self._node_answer(request.method, url, request.content)
+        if body is None:
+            body = self._facet_answer(request.method, url, request.content)
+        if body is None:
+            return None
+        return library.Response(
+            200,
+            headers={"content-type": "application/json"},
+            content=json.dumps(body).encode("utf-8"),
+            request=request,
+        )
+
+    def _node_answer(self, method: str, url: str, body: bytes) -> dict[str, Any] | None:
+        """A one-page node read's answer from each node's recorded entry, or `None`."""
+        read = node_read(method, url, body)
         if read is None:
             return None
         if self._nodes is None:
             self._nodes = node_entries(self.stored.values())
-        if any((read[0], node) not in self._nodes for node in read[1]):
+        batch, nodes = read
+        if any((batch, node) not in self._nodes for node in nodes):
             return None
-        data = {
-            node: self._nodes[read[0], node]
-            for node in read[1]
-            if self._nodes[read[0], node] is not None
-        }
-        return library.Response(
-            200,
-            headers={"content-type": "application/json"},
-            content=json.dumps({"data": data}).encode("utf-8"),
-            request=request,
-        )
+        held = {node: self._nodes[batch, node] for node in nodes}
+        return {"data": {node: entry for node, entry in held.items() if entry is not None}}
+
+    def _facet_answer(self, method: str, url: str, body: bytes) -> dict[str, Any] | None:
+        """A facet read's answer from each pair's recorded entry, in the graph's shape: `{}`
+        for a variable with no data at any entity, and no `facets` when none is named. `None`
+        when a pair is not recorded or not usable (`facet_pairs`), or when two pairs give one
+        facet id different facets."""
+        read = facet_read(method, url, body)
+        if read is None:
+            return None
+        if self._pairs is None:
+            self._pairs = facet_pairs(self.stored.values())
+        where, variables, entities = read
+        by_variable: dict[str, Any] = {}
+        facets: dict[str, Any] = {}
+        for variable in variables:
+            by_variable[variable] = {}
+            for entity in entities:
+                pair = self._pairs.get((where, variable, entity))
+                if pair is None:
+                    return None
+                if pair.entry is not None:
+                    by_variable[variable].setdefault("byEntity", {})[entity] = pair.entry
+                for name, facet in pair.facets.items():
+                    if facets.setdefault(name, facet) != facet:
+                        return None
+        return {"byVariable": by_variable} | ({"facets": facets} if facets else {})
+
+    def _refused_pair(self, method: str, url: str, body: bytes) -> str:
+        """The end of a miss line that names the first recorded pair `facet_pairs` refuses."""
+        read = facet_read(method, url, body)
+        if read is None or self._pairs is None:
+            return ""
+        where, variables, entities = read
+        for variable in variables:
+            for entity in entities:
+                if self._pairs.get((where, variable, entity), ()) is None:
+                    return (
+                        f" | recorded answers for {variable} at {entity} differ, "
+                        "or one is paged or has an unknown member"
+                    )
+        return ""
 
     def answer(self, request: Any) -> Any:
         found = self.lookup(request)
@@ -377,7 +499,8 @@ class Exchanges:
             count(request)
         if found is None:
             body = shown_body(request.content.decode("utf-8", "replace"))
-            self.misses.append(f"{request.method} {request.url} {body}".rstrip())
+            refused = self._refused_pair(request.method, str(request.url), request.content)
+            self.misses.append(f"{request.method} {request.url} {body}".rstrip() + refused)
             raise miss_error(request, f"no recorded exchange for {request.method} {request.url}")
         return found
 
@@ -398,7 +521,7 @@ class Exchanges:
                 "response": encode(response.content),
             },
         )
-        self._nodes = None
+        self._nodes = self._pairs = None
         return library_of(request).Response(
             response.status_code, headers=headers, content=response.content, request=request
         )

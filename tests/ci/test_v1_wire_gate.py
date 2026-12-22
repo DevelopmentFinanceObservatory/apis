@@ -10,7 +10,9 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType
 from typing import Literal
@@ -20,6 +22,8 @@ import httpx
 import httpx2
 import pytest
 
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from scripts import v1_wire_gate as gate
 from scripts.v1_wire_gate_legs import transport
 
@@ -322,6 +326,202 @@ def test_a_leg_records_and_replays_through_each_http_library(
     with pytest.raises(transport.ExchangeMiss, match="recorded on c0ffee") as missed:
         transport.raise_for_misses(replay, "graph")
     assert "v1_wire_gate.py record" in str(missed.value)
+
+
+def observed(request: httpx.Request | httpx2.Request) -> dict:
+    """The mixer's answer to an observation read. `v0` has no data anywhere."""
+    if request.method == "GET":
+        asked = httpx.QueryParams(request.url.query)
+        variables, entities = asked.get_list("variable.dcids"), asked.get_list("entity.dcids")
+    else:
+        body = json.loads(request.content)
+        variables, entities = body["variable"]["dcids"], body["entity"]["dcids"]
+    held = [variable for variable in variables if variable != "v0"]
+    return {
+        "byVariable": {"v0": {}}
+        | {
+            variable: {
+                "byEntity": {
+                    entity: {"orderedFacets": [{"facetId": f"f-{variable}", "obsCount": 2}]}
+                    for entity in entities
+                }
+            }
+            for variable in held
+        },
+        "facets": {
+            f"f-{variable}": {"importName": variable, "unit": f"unit-{variable}"}
+            for variable in held
+        },
+    }
+
+
+@pytest.mark.parametrize("url_budget", [None, 4000], ids=["post", "get"])
+def test_parallel_facet_reads_replay_however_the_cache_splits_them(
+    tmp_path: Path, url_budget: int | None
+) -> None:
+    """Two reads sharing variables, once one after the other and once with the second
+    checking the facet cache before the first has landed, send different requests, read the
+    same facets, and replay from one recording. A pair no request recorded still misses."""
+    path = tmp_path / "leg.json.gz"
+    first, second = ["v0", "v1", "v2"], ["v0", "v2", "v3"]
+    sent: list[list[str]] = []
+    first_sent, second_sent = threading.Event(), threading.Event()
+
+    def client() -> GraphClient:
+        return GraphClient(
+            base_url=f"{transport.OFFLINE_GRAPH}/core/api",
+            obs_cache_size=100,
+            observation_get_url_budget_bytes=url_budget,
+        )
+
+    def variables_of(request: httpx.Request) -> list[str]:
+        read = transport.facet_read(request.method, str(request.url), request.content)
+        assert read is not None
+        return read[1]
+
+    def live(_transport: object, request: httpx.Request) -> httpx.Response:
+        sent.append(variables_of(request))
+        library = transport.library_of(request)
+        return library.Response(200, json=observed(request), request=request)
+
+    with (
+        patch.object(httpx.HTTPTransport, "handle_request", live),
+        patch.object(httpx2.HTTPTransport, "handle_request", live),
+        transport.exchanges(path, mode="record") as seen,
+    ):
+        graph = client()
+        in_turn = [graph.observation_facets_batch(asked, ["e1"]) for asked in (first, second)]
+    transport.save(seen, path, commits=["c0ffee"], day="2026-12-18")
+    assert sent == [["v0", "v1", "v2"], ["v3"]]
+
+    replayed: list[list[str]] = []
+    answer = transport.Exchanges.answer
+
+    def held_until_both_are_sent(self: transport.Exchanges, request: httpx.Request) -> object:
+        replayed.append(variables_of(request))
+        (second_sent if first_sent.is_set() else first_sent).set()
+        assert second_sent.wait(10)
+        return answer(self, request)
+
+    transport.READS.clear()
+    with (
+        patch.object(transport.Exchanges, "answer", held_until_both_are_sent),
+        transport.exchanges(path, mode="replay") as replay,
+        ThreadPoolExecutor(2) as pool,
+    ):
+        graph = client()
+        one = pool.submit(graph.observation_facets_batch, first, ["e1"])
+        assert first_sent.wait(10)
+        two = pool.submit(graph.observation_facets_batch, second, ["e1"])
+        at_once = [one.result(), two.result()]
+    assert replayed == [first, second]
+    assert replay.misses == []
+    assert at_once == in_turn
+    assert at_once[1]["v3"]["e1"][0].unit == "unit-v3"
+    assert sorted(item[-2:] for item in transport.READS) == ["v0", "v1", "v2", "v3"]
+
+    with transport.exchanges(path, mode="replay") as replay:
+        for variables, entity in ((["v1", "v4"], "e1"), (["v1"], "e2")):
+            with pytest.raises(GraphReadError):
+                client().observation_facets_batch(variables, [entity])
+    assert len(set(replay.misses)) == 2
+
+
+FACETS = ("variable", "entity", "facet")
+
+
+def observation(*variables: str, select: tuple[str, ...] = FACETS, **more: object) -> httpx.Request:
+    body = {"select": select, "variable": {"dcids": variables}, "entity": {"dcids": ["e"]}} | more
+    return httpx.Request(
+        "POST", f"{transport.OFFLINE_GRAPH}/core/api/v2/observation", content=json.dumps(body)
+    )
+
+
+def facet_answer(unit: str, *variables: str, **more: object) -> dict:
+    entry = {"byEntity": {"e": {"orderedFacets": [{"facetId": "f"}]}}}
+    return {"byVariable": dict.fromkeys(variables, entry), "facets": {"f": {"unit": unit}}} | more
+
+
+def test_a_regrouped_facet_answer_has_the_shape_the_graph_sends() -> None:
+    seen = transport.Exchanges(mode="record")
+    recorded_answer = facet_answer("u", "v1") | {
+        "byVariable": facet_answer("u", "v1")["byVariable"] | {"none": {}}
+    }
+    seen.keep(observation("v1", "none"), httpx.Response(200, json=recorded_answer))
+    assert seen.lookup(observation("none", "v1")).json() == recorded_answer
+    assert seen.lookup(observation("none")).json() == {"byVariable": {"none": {}}}
+
+
+@pytest.mark.parametrize(
+    ("second", "answer", "asked", "named"),
+    [
+        (
+            observation("v1", "v2"),
+            facet_answer("other", "v1", "v2"),
+            observation("v2", "v1"),
+            "v1 at e",
+        ),
+        (observation("v2"), facet_answer("other", "v2"), observation("v1", "v2"), None),
+        (
+            observation("v2"),
+            facet_answer("u", "v2", nextToken="n"),
+            observation("v1", "v2"),
+            "v2 at e",
+        ),
+    ],
+    ids=["one-pair-two-answers", "one-facet-id-two-facets", "paged"],
+)
+def test_a_facet_answer_is_not_built_from_recordings_that_disagree_or_stop_short(
+    second: httpx.Request, answer: dict, asked: httpx.Request, named: str | None
+) -> None:
+    seen = transport.Exchanges(mode="record")
+    seen.keep(observation("v1"), httpx.Response(200, json=facet_answer("u", "v1")))
+    seen.keep(second, httpx.Response(200, json=answer))
+    assert seen.lookup(second).json() == answer
+    with pytest.raises(transport.ExchangeMiss):
+        seen.answer(asked)
+    [miss] = seen.misses
+    assert (f"recorded answers for {named} differ" in miss) is (named is not None)
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"select": (*FACETS, "date", "value")},
+        {"date": "LATEST"},
+        {"date": ""},
+        {"filter": {"domains": ["example.org"]}},
+    ],
+    ids=["dated-select", "date", "empty-date", "filter"],
+)
+def test_any_other_observation_read_replays_on_its_exact_body(more: dict) -> None:
+    seen = transport.Exchanges(mode="record")
+    asked = observation("v1", "v2", **more)
+    seen.keep(asked, httpx.Response(200, json=facet_answer("u", "v1", "v2")))
+    assert seen.lookup(asked) is not None
+    assert seen.lookup(observation("v2", "v1", **more)) is None
+
+
+def test_a_variable_added_to_a_facet_read_replays_and_shows_in_the_comparison(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "leg.json.gz"
+    seen = transport.Exchanges(mode="record")
+    seen.keep(observation("v1", "v2"), httpx.Response(200, json=facet_answer("u", "v1", "v2")))
+    transport.save(seen, path, commits=["c0ffee"], day="2026-12-18")
+
+    def leg(*reads: tuple[str, ...]) -> dict:
+        transport.READS.clear()
+        with transport.exchanges(path, mode="replay"), httpx.Client() as client:
+            for variables in reads:
+                client.send(observation(*variables))
+        return {"reads": {"search": dict(transport.READS)}}
+
+    base = leg(("v1",))
+    assert gate.judge(base, leg(("v1",), ("v1",)), masks=[], allowed={})[0] == []
+    failures, _ = gate.judge(base, leg(("v2", "v1")), masks=[], allowed={})
+    assert len(failures) == 1
+    assert "v2" in failures[0].split("\n")[0]
 
 
 def test_a_recording_from_another_day_is_refused(tmp_path: Path) -> None:
