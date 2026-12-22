@@ -73,6 +73,7 @@ def test_read_current_raises_draft_not_found_for_an_unknown_component():
         store.read_current(component_id="cmp_never_created")
     assert excinfo.value.subject_kind == "component"
     assert excinfo.value.subject_id == "cmp_never_created"
+    assert "cmp_never_created" not in str(excinfo.value)
 
 
 def test_read_revision_raises_draft_not_found_for_an_unknown_component():

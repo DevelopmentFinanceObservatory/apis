@@ -30,6 +30,7 @@ from dfo_apis.stores.database.component_counts import Count
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
 _LEASE = timedelta(seconds=60)
@@ -1232,7 +1233,10 @@ def recover_component_writes(
             )
         except Exception:
             failed += 1
-            logger.exception("component withdrawal release failed for %s", component_id)
+            logger.exception(
+                "component withdrawal release failed for component_digest=%s",
+                key_digest("component", component_id),
+            )
     return Recovery(settled=settled, released=released, failed=failed)
 
 

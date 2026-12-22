@@ -13,6 +13,7 @@ from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.shares import MAX_SHARE_CARDS
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
 
@@ -255,7 +256,10 @@ def withdraw_drawn_on(
             )
         except Exception:
             failed.append(component_id)
-            logger.exception("component takedown failed for %s", component_id)
+            logger.exception(
+                "component takedown failed for component_digest=%s",
+                key_digest("component", component_id),
+            )
 
     for page in page_draws:
         page_id = cast(str, page["id"])
@@ -268,7 +272,9 @@ def withdraw_drawn_on(
             )
         except Exception:
             failed.append(page_id)
-            logger.exception("page hold reconciliation failed for %s", page_id)
+            logger.exception(
+                "page hold reconciliation failed for page_digest=%s", key_digest("page", page_id)
+            )
 
     pages = set(direct_pages)
     for linked in page_parents.values():

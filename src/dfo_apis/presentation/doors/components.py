@@ -309,7 +309,7 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
     if isinstance(exc, DraftNotFound):
         return refused(
             "not_found",
-            detail=str(exc),
+            detail=exc.detail,
             retryable=retryable_for("not_found"),
         )
     if isinstance(exc, RevisionNotFound):

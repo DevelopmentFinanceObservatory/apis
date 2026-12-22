@@ -634,7 +634,7 @@ The repair checks every identity version 2 row, expired or not, in batches of 50
 
 ### Database errors in the logs
 
-A migration or a `datasets-maintenance` task that Postgres refuses prints the error's type, its SQLSTATE, the schema, table, column and constraint names, the step and the frames, and no value of the row (`dfo_data_tools.platform.telemetry.job_output`). The connection drops the error's message, detail and statement as the driver reads them (`dfo_apis.stores.database.connection`), so the services' logs hold none of them either. An error with no named object, such as `42501` (permission denied) or `42601` (syntax), is read from its SQLSTATE and the frames. For a migration such an error (`42704`, `22007`, `P0001`) leaves only the file and the SQLSTATE. To find the statement, run the file in `psql` between `BEGIN` and `ROLLBACK`, with `\set ON_ERROR_STOP on`, on a copy of the database, or on the instance itself while the services are closed. `psql` prints row values to that terminal, so paste its output nowhere. Work on a copy of the file, and first replace `{{RUNTIME_DB_USER}}` and `{{WORKER_DB_USER}}` in it with the role names the migration job has in `DATASET_STORE_RUNTIME_DB_USER` and `DATASET_STORE_WORKER_DB_USER`, or in `PRESENTATION_STORE_RUNTIME_DB_USER` for a presentation file, as `migrate` does. To find the rows, read the constraint's rule with `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'NAME'` and select the rows of the table that break it. A line with a `share_digest`, a `component_digest`, a `holder_digest` or a `digest` names a row by the id of a share or a component, since anyone who has the id can read it: `encode(sha256(convert_to(KEY, 'UTF8')), 'hex')` starts with the digest. A share's digest has 8 hex digits and any other 16 ([find a holder](#find-a-holder-from-its-digest)). A `holder_digest` is the share's digest and the slot, as `DIGEST slot N`.
+A migration or a `datasets-maintenance` task that Postgres refuses prints the error's type, its SQLSTATE, the schema, table, column and constraint names, the step and the frames, and no value of the row (`dfo_data_tools.platform.telemetry.job_output`). The connection drops the error's message, detail and statement as the driver reads them (`dfo_apis.stores.database.connection`), so the services' logs hold none of them either. An error with no named object, such as `42501` (permission denied) or `42601` (syntax), is read from its SQLSTATE and the frames. For a migration such an error (`42704`, `22007`, `P0001`) leaves only the file and the SQLSTATE. To find the statement, run the file in `psql` between `BEGIN` and `ROLLBACK`, with `\set ON_ERROR_STOP on`, on a copy of the database, or on the instance itself while the services are closed. `psql` prints row values to that terminal, so paste its output nowhere. Work on a copy of the file, and first replace `{{RUNTIME_DB_USER}}` and `{{WORKER_DB_USER}}` in it with the role names the migration job has in `DATASET_STORE_RUNTIME_DB_USER` and `DATASET_STORE_WORKER_DB_USER`, or in `PRESENTATION_STORE_RUNTIME_DB_USER` for a presentation file, as `migrate` does. To find the rows, read the constraint's rule with `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'NAME'` and select the rows of the table that break it. A line with a `share_digest`, a `component_digest`, a `page_digest`, a `holder_digest` or a `digest` names a row by the id of a share or a component, since anyone who has the id can read it: `encode(sha256(convert_to(KEY, 'UTF8')), 'hex')` starts with the digest. A share's digest has 4 hex digits and any other 16 ([find a holder](#find-a-holder-from-its-digest)). A `holder_digest` is the share's digest and the slot, as `DIGEST slot N`.
 
 The database server writes its own log, which quotes rows. By default it logs a refused row's `DETAIL` and the statement, and `log_error_verbosity=terse` still leaves the statement and messages such as `invalid input syntax for type integer: "..."`. So before the cutover's first migration, set `log_min_messages=fatal` and `log_min_error_statement=panic` on the production instance, and leave `log_statement`, `log_min_duration_statement` and pgAudit unset. Neither flag restarts the instance. While they are set, the server logs only failed logins and lost sessions for every service, so the jobs' own lines are the record of an error. `gcloud sql instances patch --database-flags` replaces the whole list, so first save it with `gcloud sql instances describe INSTANCE --project="$PROJECT_ID" --format='json(settings.databaseFlags)'`, then patch with every saved flag and these two. Check them with `SHOW log_min_messages` and `SHOW log_min_error_statement` in a new session. When the last migration, backfill and conversion has finished, patch again with the saved list alone, and check that both read `warning` and `error`, the defaults. Apply no dfo-infra change to the `platform` stack in between, since Terraform owns the list and puts it back.
 
@@ -932,23 +932,43 @@ Before rolling forward again, put the triggers back with the same job on the `/v
 
 #### Find a holder from its digest
 
-The gate and the backfill name a holder by its kind and the start of the SHA-256 of its id, since anyone who has a share's or a component's id can open it. A component's or a pin's digest has 16 hex digits. A share's has 8, because its id is short enough to try every one: about 50,000 possible ids fit each digest, so the digest alone does not give the id. `pin:cited-frames` is a constant and is printed as it is. No repair needs the id: `admin backfill-cited-frames` finds the holders itself and places the holds a `kept_unheld` pair lacks. To look at one holder, put the digest in the query for its kind. The query prints the id to that terminal, so paste its output nowhere.
+The gate, the backfill and the other jobs name a holder by its kind and the start of the SHA-256 of its id, since anyone who has a share's or a component's id can open it. A component's, a page's or a pin's digest has 16 hex digits. A share's has 4, because its id is short enough to hash every one and the share route is public: about 3.3 billion possible ids fit each digest, too many to request one by one. `admin takedown`, `admin withdraw` and `take-down-share` print the ids themselves, because the operator acts on them. `pin:cited-frames` is a constant and is printed as it is. No repair needs the id: `admin backfill-cited-frames` finds the holders itself and places the holds a `kept_unheld` pair lacks. To look at one holder, put the digest in the query for its kind. The query prints the id to that terminal, so paste its output nowhere.
 
 ```sql
--- "share digest DIGEST slot N", in the presentation database. DIGEST has 8 digits, so two
--- shares can come back. The one meant draws the line's pair in its slot N, by its row in
--- presentation.share_slot or presentation.share_slot_check.
-SELECT id, kind, created_at FROM presentation.share
-WHERE left(encode(sha256(convert_to(id, 'UTF8')), 'hex'), 8) = 'DIGEST';
+-- "share digest DIGEST slot N", in the presentation database: each share the digest fits, with
+-- the card and the frame of its slot N and the frame its last check serves.
+SELECT s.id, s.kind, s.created_at, s.deleted_at, card.component_id,
+       card.frame_spec_id, card.frame_content_version,
+       served.frame_spec_id AS served_spec_id, served.frame_content_version AS served_version
+FROM presentation.share s
+LEFT JOIN LATERAL (
+    SELECT * FROM presentation.share_slot
+    WHERE share_id = s.id AND slot = N ORDER BY revision DESC LIMIT 1
+) card ON true
+LEFT JOIN presentation.share_slot_check served
+    ON served.share_id = s.id AND served.slot = N
+    AND served.component_id = card.component_id
+    AND served.component_revision = card.component_revision
+WHERE left(encode(sha256(convert_to(s.id, 'UTF8')), 'hex'), 4) = 'DIGEST';
 
--- "component digest DIGEST", in the presentation database
+-- "component digest DIGEST", "component_digest=DIGEST" or "page_digest=DIGEST", in the
+-- presentation database: a `cmp_` id, or the `comp_` id of a component or a page
 SELECT component_id FROM presentation.component
-WHERE encode(sha256(convert_to(component_id, 'UTF8')), 'hex') LIKE 'DIGEST%';
+WHERE encode(sha256(convert_to(component_id, 'UTF8')), 'hex') LIKE 'DIGEST%'
+UNION ALL
+SELECT id FROM presentation.v2_component
+WHERE encode(sha256(convert_to(id, 'UTF8')), 'hex') LIKE 'DIGEST%';
+
+-- "composition DIGEST", in the presentation database
+SELECT composition_id FROM presentation.composition
+WHERE encode(sha256(convert_to(composition_id, 'UTF8')), 'hex') LIKE 'DIGEST%';
 
 -- "pin digest DIGEST", in the datasets database
 SELECT DISTINCT principal FROM datasets.artifact_reference
 WHERE encode(sha256(convert_to(principal, 'UTF8')), 'hex') LIKE 'DIGEST%';
 ```
+
+Among 10,000 stored shares, a digest fits the right one and, about one time in seven, another. When several come back, the share meant is the one whose slot N has the line's pair, as its card's frame or as the frame it serves. If the line has no pair, compare its component digest with the digest of `component_id`, and drop a share created after the line's time or deleted before it. A `component_mapping_deferred` or `component_mapping_failed` line gives the kind of its digest as `kind=share` or `kind=component`. If two shares still fit, treat the line as naming both.
 
 ### The component pass reads labels
 

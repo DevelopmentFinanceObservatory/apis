@@ -233,7 +233,7 @@ def test_an_ordinary_error_keeps_its_message(exc: Exception, stated: str):
 def test_a_share_is_named_by_a_digest_too_short_to_give_its_id():
     share, component = key_digest("share", "ShareAaa"), key_digest("component", "ShareAaa")
 
-    assert (len(share), len(component)) == (8, 16)
+    assert (len(share), len(component)) == (4, 16)
     assert slot_digest(slot_holder("ShareAaa", 2).id) == f"{share} slot 2"
 
 
