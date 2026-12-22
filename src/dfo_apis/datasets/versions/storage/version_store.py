@@ -137,7 +137,7 @@ from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailabl
 from dfo_apis.datasets.wire.warnings import REPORTER_CODES, with_verdict_in_place
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
-from dfo_apis.stores.database import dataset_blocks, v2_versions
+from dfo_apis.stores.database import dataset_blocks, v2_versions, withdrawals
 from dfo_apis.stores.database.pinned_map import withdrawn_references
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -492,6 +492,32 @@ def refuse_blocked_build(tx: Transaction, subject_id: str, *, read_at: datetime 
         )
 
 
+def _refuse_withdrawn_rows(tx: Transaction, record: VersionRecord) -> None:
+    """Raise `SnapshotRevoked` when a takedown withdrew the v2 version that holds the rows of
+    `record`, or of the version it groups or cuts, in the same dataset
+    (`withdrawals.withdrawal_of_rows`). A takedown can revoke only a v1 version that exists, and a
+    lifted block refuses no build, so without this check a build after the lift would serve the
+    withdrawn rows again. Another dataset with equal rows is not refused."""
+    if not record.subject_id.startswith("spec_"):
+        return
+    rows, version = record.frame_sha256, record.content_version
+    if record.base_content_version is not None:
+        version = record.base_content_version
+        base = tx.fetch_one(
+            "SELECT frame_sha256 FROM datasets.version_record "
+            "WHERE subject_id = %s AND content_version = %s",
+            (record.subject_id, version),
+        )
+        rows = None if base is None else cast("str | None", base["frame_sha256"])
+    if rows is None:
+        return
+    withdrawal = withdrawals.withdrawal_of_rows(tx, record.subject_id, rows)
+    if withdrawal is not None:
+        raise SnapshotRevoked(
+            id=record.subject_id, content_version=version, reason=withdrawal.reason
+        )
+
+
 def _refuse_withdrawn_base(tx: Transaction, record: VersionRecord, base: str) -> None:
     """Raise `SnapshotRevoked` when `base`, the version `record` groups or cuts, is withdrawn
     (`pinned_map.withdrawn_references`), as an analysis over the grouping is judged."""
@@ -518,13 +544,16 @@ def _insert_version(
     judged_built_at: datetime | None = None,
 ) -> bool:
     """Insert `record` and link its artefacts, each under the head a derived record was
-    rendered from (`base_content_version`). `True` when this call created the row.
+    rendered from (`base_content_version`). `True` when this call created the row. It refuses
+    rows that a takedown withdrew (`_refuse_withdrawn_rows`), so the caller holds the retention
+    lock.
     `judged_built_at` is the build that judged this write's record (`VersionWrite`), which
     orders the reads a rebuild stores on a version already on record
     (`_refresh_rebuilt_reads`). A version already on record whose profile's labels were not
     read takes `record`'s profile when its labels were (`_refresh_labelled_profile`), and one
     whose reporter verdict was counted under another overlap policy, or none, takes
     `record`'s verdict and policy stamp (`refresh_reporter_verdict`)."""
+    _refuse_withdrawn_rows(tx, record)
     inserted_row = tx.fetch_one(
         _INSERT_VERSION_SQL,
         (
@@ -987,8 +1016,8 @@ class LiveVersionRecordWriter:
                 if record.content_version.startswith("ocv_"):
                     _refuse_withdrawn(tx, record)
                 # A dataset version on record adds no figures, so a read that renders or
-                # describes it again is not refused. A new grouping of a version that stands adds
-                # none either.
+                # describes it again is not refused under a block. A new grouping of a version
+                # that stands adds none either.
                 if created and record.base_content_version is not None:
                     _refuse_withdrawn_base(tx, record, record.base_content_version)
                 elif created:
@@ -1060,6 +1089,8 @@ class LiveVersionRecordWriter:
                     now=now,
                     judged_built_at=write.judged_built_at,
                 )
+                if created and record.base_content_version is not None:
+                    _refuse_withdrawn_base(tx, record, record.base_content_version)
                 written = WrittenVersion(created=created, state=_state(tx, record))
         except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked):
             raise

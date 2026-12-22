@@ -7,6 +7,10 @@ listing of its prefixes found, in both buckets, was a tombstone, by a listing be
 `listed_at` on the database clock. The table's check refuses a listing begun before
 `withdrawn_at`.
 
+`withdrawal_of_rows` finds the withdrawal that covers a set of rows. The id of a base version is a
+digest of its dataset and its rows (`version_id.base_version_id`), so it needs no version row,
+which the daily delete can have removed.
+
 Every function runs inside a caller's `Transaction`.
 """
 
@@ -17,7 +21,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import cast
 
+from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.version_id import base_version_id
 
 
 @dataclass(frozen=True)
@@ -44,6 +50,24 @@ def unpurged(tx: Transaction, version_ids: Sequence[str] | None = None) -> list[
     return [
         Unpurged(cast(str, row["version_id"]), cast(datetime, row["withdrawn_at"])) for row in rows
     ]
+
+
+# The protection `verify-compatible` asks an image for before a rollback to it: its `/api` writes
+# refuse the rows of a withdrawn version (`version_store._refuse_withdrawn_rows`).
+HONOURS = "withdrawn_rows_in_api"
+
+
+def withdrawal_of_rows(
+    tx: Transaction, dataset_id: str, rows_sha256: str
+) -> v2_versions.Withdrawal | None:
+    """The withdrawal of the base version of the dataset that holds the rows with the digest
+    `rows_sha256`, under any of the dataset's ids (`dataset_blocks.dataset_ids`)."""
+    versions = [
+        base_version_id(dataset_id=each, rows_sha256=rows_sha256)
+        for each in dataset_blocks.dataset_ids(tx, dataset_id)
+    ]
+    found = v2_versions.withdrawals_of(tx, versions)
+    return found[0] if found else None
 
 
 def purged_within(tx: Transaction, within: timedelta) -> list[str]:
@@ -98,5 +122,6 @@ __all__ = [
     "insert_purge",
     "purged_within",
     "unpurged",
+    "withdrawal_of_rows",
     "withdrawn_before",
 ]

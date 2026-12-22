@@ -534,6 +534,14 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "SELECT count(*) FROM datasets.dataset_block WHERE lifted_at IS NULL",
             created_by="1029_v2_dataset_block.sql",
         ),
+        # Once a block is lifted, only the withdrawal says that its rows may not be served, and an
+        # image that does not compare the rows of a build with it serves them through `/api`.
+        StateCheck(
+            "api_row_withdrawals_present",
+            "withdrawn_rows_in_api",
+            "SELECT count(*) FROM datasets.withdrawal",
+            created_by="1002_v2_versions.sql",
+        ),
         # A stored share holds the numbers of the cards it shows. An image without the code that
         # hides them serves them after their version is taken down. The shares are
         # in the Presentation database, so any takedown counts, whether or not a share shows it.
@@ -688,6 +696,7 @@ NEVER_OVERRIDE: dict[str, int] = {
     "migration_unapproved": 42,
     "dataset_blocks_present": 43,
     "dataset_blocks_in_api_present": 44,
+    "api_row_withdrawals_present": 45,
 }
 """Each code no override passes, and `verify-compatible`'s exit status when it refuses."""
 

@@ -25,6 +25,7 @@ from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailabl
 from dfo_apis.maintenance import cli, upkeep
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.v2_versions import VersionSource
+from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage, SnapshotRevoked
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
@@ -519,7 +520,64 @@ def test_a_blocked_dataset_keeps_the_v1_versions_that_stand(store, jobs, buckets
         writer.record_version(_v1_record(dataset, _V1_NEXT, base=_V1))
 
     assert refused.value.content_version == _V1
+    # A build of a blocked dataset is refused for the block. Once it is lifted, for the base.
+    with store.transaction() as tx:
+        dataset_blocks.lift(tx, dataset, lifted_by="ops", reason="corrected")
+    with pytest.raises(SnapshotRevoked) as refused:
+        writer.write_version(VersionWrite(record=_v1_record(dataset, _V1_NEXT, base=_V1)))
+    assert refused.value.content_version == _V1
     assert _v1_written(dataset) == ([_V1, _V1_GROUPED], [])
+
+
+@pytest.mark.parametrize("binding", ["same", "alias", "posted", "map"])
+def test_rows_of_a_withdrawn_version_are_refused_with_no_block_and_no_version_row(store, binding):
+    """The withdrawal names the v2 dataset's version by its id alone, as after a lift and the
+    daily delete. Its rows, and a new grouping of a version that holds them, are refused under
+    each id of the dataset. Other rows, and equal rows of another dataset, are not."""
+    deps = build_deps(store)
+    dataset = register_definition(deps)
+    subject = dataset if binding == "same" else register_definition(deps, window={"kind": "latest"})
+    other = register_definition(deps, window={"kind": "range", "start_year": 2001})
+    if binding in ("alias", "posted"):
+        posted, served = (subject, dataset) if binding == "alias" else (dataset, subject)
+        _sql(
+            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+            posted,
+            served,
+        )
+    elif binding == "map":
+        _sql(
+            "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+            "VALUES (%s, %s, 'spec_v1', 'single')",
+            subject,
+            dataset,
+        )
+    writer = LiveVersionRecordWriter(store=store)
+    withdrawn = replace(_v1_record(subject, _V1), frame_sha256="a" * 64)
+    writer.record_version(withdrawn)
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'ops', 'licence')",
+        base_version_id(dataset_id=dataset, rows_sha256="a" * 64),
+    )
+
+    for refused in (
+        replace(withdrawn, content_version=_V1_NEXT),
+        _v1_record(subject, _V1_GROUPED, base=_V1),
+    ):
+        for write in (
+            writer.record_version,
+            lambda record: writer.write_version(VersionWrite(record=record)),
+        ):
+            with pytest.raises(SnapshotRevoked) as error:
+                write(refused)
+            assert error.value.reason == "licence"
+    assert _v1_written(subject) == ([_V1], [])
+
+    assert writer.record_version(
+        replace(withdrawn, content_version=_V1_NEXT, frame_sha256="b" * 64)
+    )
+    assert writer.record_version(replace(withdrawn, subject_id=other))
 
 
 @pytest.mark.parametrize("by", ["revocation", "alias", "map"])

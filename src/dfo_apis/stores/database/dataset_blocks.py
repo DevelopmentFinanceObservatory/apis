@@ -227,12 +227,20 @@ def import_blocks(tx: Transaction, dataset_id: str) -> list[DatasetBlock]:
     return [_block(row) for row in rows]
 
 
-# The dataset's rows under every one of its ids.
-_OWN = (
-    "dataset_id IN (WITH RECURSIVE own(dataset_id) AS (SELECT %s::text UNION "
+# Every id of the dataset.
+_IDS = (
+    "WITH RECURSIVE own(dataset_id) AS (SELECT %s::text UNION "
     "SELECT other.id FROM own CROSS JOIN LATERAL "
-    f"({_OTHER_IDS.format(of='own.dataset_id')}) AS other(id)) SELECT dataset_id FROM own)"
+    f"({_OTHER_IDS.format(of='own.dataset_id')}) AS other(id)) SELECT dataset_id FROM own"
 )
+
+# The dataset's rows under every one of its ids.
+_OWN = f"dataset_id IN ({_IDS})"
+
+
+def dataset_ids(tx: Transaction, dataset_id: str) -> list[str]:
+    """Every id of the dataset, `dataset_id` among them, sorted."""
+    return sorted(cast(str, row["dataset_id"]) for row in tx.fetch_all(_IDS, (dataset_id,)))
 
 
 def blocks_of(tx: Transaction, dataset_id: str) -> list[DatasetBlock]:
@@ -281,6 +289,7 @@ __all__ = [
     "DatasetBlock",
     "blocked_datasets",
     "blocks_of",
+    "dataset_ids",
     "import_blocks",
     "lift",
     "refusing_block",

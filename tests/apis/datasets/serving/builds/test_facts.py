@@ -29,9 +29,9 @@ from dfo_apis.datasets.serving.builds.files import (
     read_codebook,
     write_version_files,
 )
-from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
+from dfo_apis.stores.database.version_id import base_version_id
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow, WholeMarker
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,

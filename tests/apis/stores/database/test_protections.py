@@ -120,6 +120,10 @@ _BY_STATEMENT = {
         "datasets/serving/reads/serve.py": {"record_version"},
         "datasets/versions/manifests/manifest.py": {"record_version"},
     },
+    "withdrawn_rows_in_api": {
+        "datasets/serving/builds/keeping.py": {"withdrawn_references"},
+        "datasets/serving/reads/serve.py": {"write_version"},
+    },
     "withdrawn_inputs_at_computed_addresses": {
         "datasets/analysis/published.py": {"read_version_state"},
         "datasets/doors/computed/export_files.py": {"read_version_state"},
