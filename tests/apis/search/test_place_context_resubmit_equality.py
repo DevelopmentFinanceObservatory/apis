@@ -926,8 +926,8 @@ _FIRST_ANSWER_READ: dict[str, frozenset[str]] = {
     "role-bearing-elected-subject-alternate": frozenset({_PPP}),
 }
 
-# The StatVars a no-data answer reads beside those, for the readings with a binding relaxed that
-# it may suggest.
+# The StatVars an answer that offers no data reads beside those, for the readings with a binding
+# relaxed that it may suggest.
 _RELAXED_READ: dict[str, frozenset[str]] = {
     "two-member-shape-bound-female": frozenset({_MALE}),
 }
@@ -958,7 +958,7 @@ def _check_case(case: _Case, monkeypatch: pytest.MonkeyPatch) -> str:
         nearest = [sv for spec in result.nearest_real or () for sv in _stat_vars(spec)]
         assert sorted(nearest) == sorted(answer.nearest), (case.id, nearest)
         read = _FIRST_ANSWER_READ[case.route.name]
-        if answer.kind == "no_data":
+        if not answer.offered:
             read |= _RELAXED_READ.get(case.route.name, frozenset())
         assert first_reads == read, (case.id, first_reads)
     else:
