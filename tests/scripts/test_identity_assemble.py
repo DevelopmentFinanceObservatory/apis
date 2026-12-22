@@ -62,13 +62,17 @@ def part(
     v2: tuple[str, ...] = (),
     rendered: tuple[Rendered, ...] = (),
     unextracted: dict[str, tuple[str, ...]] | None = None,
+    other_ids: dict[str, int] | None = None,
 ) -> str:
     """A part whose columns are named after its sources, one each."""
-    counts = dict.fromkeys(SOURCES[store], 0) | Counter(item.source for item in lines)
+    counts = dict.fromkeys(SOURCES[store], 0) | (
+        Counter(item.source for item in lines) + Counter(other_ids or {})
+    )
     end = Trailer.model_validate(
         {
             "counts": counts,
             "identity_v2": len(v2),
+            "other_ids": other_ids or {},
             "rendered": len(rendered),
             "columns": {
                 source: {"treatment": "read", "sources": (source,)} for source in SOURCES[store]
@@ -162,6 +166,11 @@ def test_the_join_makes_a_snapshot_the_rehearsal_accepts():
             "no reference names",
             id="id-only-in-text",
         ),
+        pytest.param(
+            (part("apis", *APIS), part("ai", other_ids={"turn_specs": 1}), part("website")),
+            "name no spec_",
+            id="damaged-id",
+        ),
     ],
 )
 def test_parts_that_do_not_make_one_snapshot_are_refused(texts, reason):
@@ -217,6 +226,22 @@ _GROUPBY = {"groupby": {"by": ["time_period"]}}
             id="mint-record-of-a-version-with-no-record",
         ),
         pytest.param(
+            (
+                line(8, "version_records", _OLD, content_version=_CARD),
+                line(
+                    9,
+                    "rendering_name",
+                    _OLD,
+                    content_version="cv_" + "c" * 32,
+                    dataset_version=_CARD,
+                    options={**_GROUPBY, "columns": ["name"]},
+                ),
+            ),
+            (),
+            _GROUPBY,
+            id="derived-version-of-a-named-rendering",
+        ),
+        pytest.param(
             (),
             (Rendered(spec_id=_OLD, content_version=_CARD, options=_GROUPBY),),
             _GROUPBY,
@@ -226,23 +251,48 @@ _GROUPBY = {"groupby": {"by": ["time_period"]}}
 )
 def test_a_card_pair_takes_the_options_apis_knows_or_is_held_as_unknown(known, rendered, options):
     card = line(5, "turn_frame_lineage", _OLD, content_version=_CARD)
-    document, summary = joined(
-        part("apis", *APIS, *known, rendered=rendered), part("ai", card), part("website")
-    )
+    parts = (part("apis", *APIS, *known, rendered=rendered), part("ai", card), part("website"))
+    # A `version_records` row of an unknown version is a reference too.
+    count = 0 if options is not None else 1 + len(known)
+    if count:
+        with pytest.raises(PartRefused, match="unknown options"):
+            joined(*parts)
+    document, summary = joined(*parts, accept_options_unknown=count)
     reference = next(ref for ref in document["references"] if ref["key"] == card.key)
     assert reference["options_unknown"] is (options is None)
     assert reference["options"] == (options or {})
-    assert ("turn_frame_lineage" in summary["options_unknown"]) is (options is None)
-    outcome = pilot(Snapshot.model_validate(document))["references"][card.key]
+    pair = {"spec_id": _OLD, "content_version": _CARD, "references": count}
+    assert summary["options_unknown"]["pairs"] == ([pair] if count else [])
+    outcomes = pilot(Snapshot.model_validate(document))["references"]
     if options is None:
-        assert outcome == {"status": "held", "reason": "options_unknown"}
+        assert outcomes[card.key] == {"status": "options_unknown"}
+        assert outcomes[f"{1:032x}"]["status"] == "publishable"
 
 
-def test_a_reference_whose_version_was_dropped_is_held():
+def test_a_reference_whose_version_was_dropped_has_unknown_options():
     dropped = line(5, "turn_specs", _OLD, version_dropped=True)
-    document, summary = joined(part("apis", *APIS), part("ai", dropped), part("website"))
+    document, summary = joined(
+        part("apis", *APIS), part("ai", dropped), part("website"), accept_options_unknown=1
+    )
     assert document["references"][-1]["options_unknown"] is True
     assert summary["versions_dropped"] == 1
+
+
+def test_a_definition_on_a_line_serves_its_id_and_is_listed_as_outside_the_registry():
+    share = line(8, "share_ref", _OLD, definition=_DOCUMENT)
+    wrong = line(9, "share_ref", _UNKNOWN, definition=_DOCUMENT)
+    texts = (part("apis"), part("ai", *AI[:1]), part("website", share, wrong))
+    document, summary = joined(*texts)
+    by_key = {int(ref["key"], 16): ref for ref in document["references"]}
+    assert by_key[5]["definition"] == _DOCUMENT
+    assert summary["defined_outside_registry"] == {
+        "count": 1,
+        "definition_row": [],
+        "reference_line": [_OLD],
+    }
+    row = line(10, "definition_row", _OLD, definition=_DOCUMENT)
+    _, summary = joined(part("apis", row), *texts[1:])
+    assert summary["defined_outside_registry"]["definition_row"] == [_OLD]
 
 
 _WHOLE = part("website", *WEBSITE).splitlines()

@@ -45,6 +45,7 @@ from typing import Any, Protocol, TextIO, cast
 from dfo_apis.datasets.frames.frame_name import complete_rendering, frame_version_for
 from dfo_apis.datasets.render.recorded_rendering import ordered_mintings, recorded_mintings
 from dfo_apis.maintenance.identity_parts import (
+    COLLECTION_ID_PATTERN,
     ID_IN_TEXT,
     Column,
     Header,
@@ -240,7 +241,8 @@ DATASETS_SOURCES = (
         _row(
             "n.spec_id",
             "n.frame_version",
-            "jsonb_build_object('name', n.rendering) || CASE WHEN v.subject_id IS NULL "
+            "jsonb_build_object('name', n.rendering, 'dataset_version', CASE WHEN "
+            f"n.content_version ~ '{CONTENT_VERSION_PATTERN}' THEN n.content_version END) || CASE WHEN v.subject_id IS NULL "
             f"THEN '{{\"derived\": null}}' ELSE jsonb_build_object({_DERIVED}) END",
         )
         + "FROM datasets.rendering_name n LEFT JOIN datasets.version_record v "
@@ -606,6 +608,7 @@ class _Collected:
 
     out: TextIO
     counts: dict[str, int] = field(default_factory=dict)
+    collections: Counter[str] = field(default_factory=Counter)
     other_ids: Counter[str] = field(default_factory=Counter)
     written: Counter[str] = field(default_factory=Counter)
     named: set[str] = field(default_factory=set)
@@ -622,19 +625,22 @@ class _Collected:
         spec_id: str | None,
         content_version: str | None,
         *,
+        is_collection: bool = False,
+        dataset_version: str | None = None,
         version_dropped: bool = False,
         options: Options = None,
         definition: dict[str, Any] | None = None,
     ) -> None:
         """Write one reference, or count a row whose id is outside the grammar."""
         if spec_id is None:
-            self.other_ids[source] += 1
+            (self.collections if is_collection else self.other_ids)[source] += 1
             return
         line = ReferenceLine(
             key=secrets.token_hex(16),
             source=source,
             spec_id=spec_id,
             content_version=content_version,
+            dataset_version=dataset_version,
             version_dropped=version_dropped or None,
             definition=definition,
             options=options,
@@ -662,6 +668,7 @@ class _Collected:
         accounted = self.named | self.identity_v2
         return Trailer(
             counts=self.counts,
+            collections=dict(self.collections),
             other_ids=dict(self.other_ids),
             absent=dict(ABSENT),
             identity_v2=len(self.identity_v2),
@@ -686,6 +693,7 @@ def _listed_sql(rows: str) -> str:
         f"SELECT CASE WHEN q.spec_id ~ '{VERSION_ID_PATTERN}' THEN q.spec_id END AS spec_id, "
         f"CASE WHEN q.content_version ~ '{CONTENT_VERSION_PATTERN}' THEN q.content_version END "
         f"AS content_version, q.content_version !~ '{CONTENT_VERSION_PATTERN}' AS version_dropped, "
+        f"q.spec_id ~ '{COLLECTION_ID_PATTERN}' AS is_collection, "
         f"q.rendering, q.definition FROM ({rows}) q"
     )
 
@@ -804,6 +812,12 @@ def _collect_schema(
                 source.name,
                 cast("str | None", row["spec_id"]),
                 cast("str | None", row["content_version"]),
+                is_collection=row["is_collection"] is True,
+                dataset_version=(
+                    cast("str | None", rendering["dataset_version"])
+                    if rendering is not None and source.options is _name
+                    else None
+                ),
                 version_dropped=row["version_dropped"] is True,
                 options=None if rendering is None else source.options(rendering),
                 definition=cast("dict[str, Any] | None", row["definition"]),
@@ -828,7 +842,7 @@ def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
     """Write the options of each frame whose file has options and no `rendering_name` row, under
     the names `ai` can have given it: `groupby.by` sorted or as given, and the file's digest in the
     name or not. A name that took an enrichment stamp cannot be computed, since a file does not
-    record the stamp, so a reference to it is held."""
+    record the stamp, so the assembler counts a reference to it as `options_unknown`."""
     for row in _stream(tx, _FILES_SQL, rows=FETCH_ROWS):
         if row["rendering"] is None:
             continue
@@ -876,6 +890,7 @@ def collect_databases(
 
 _VERSION_ID = re.compile(VERSION_ID_PATTERN)
 _CONTENT_VERSION = re.compile(CONTENT_VERSION_PATTERN)
+_COLLECTION_ID = re.compile(COLLECTION_ID_PATTERN)
 _ID_IN_TEXT = re.compile(ID_IN_TEXT)
 _NAMED_IN_RECORD = re.compile(rb'"spec_id"\s*:\s*"')
 
@@ -890,6 +905,7 @@ def _note_pair(
         source,
         spec_id if isinstance(spec_id, str) and _VERSION_ID.fullmatch(spec_id) else None,
         version if named else None,
+        is_collection=isinstance(spec_id, str) and _COLLECTION_ID.fullmatch(spec_id) is not None,
         version_dropped=version is not None and not named,
         options=options,
     )
@@ -1000,7 +1016,12 @@ def collect_part(
     differing = {
         source: {"counted": count, "read": read}
         for source, count in collected.counts.items()
-        if (read := collected.written[source] + collected.other_ids[source]) != count
+        if (
+            read := collected.written[source]
+            + collected.collections[source]
+            + collected.other_ids[source]
+        )
+        != count
     }
     if differing:
         raise CollectionRefused(f"rows read differ from the counts: {differing}")
@@ -1019,7 +1040,7 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
     """Write the part to the new local file or new `gs://` object `out`. The part is written to a
     scratch file first, so a failed run leaves nothing at `out`. It writes one
     `datasets_identity_references_collected` line with the counts, a `WARNING` when a column's
-    text holds an id no line names, and exits 0. Any failure exits 1 with one
+    text holds an id no line names or a row's id is damaged, and exits 0. Any failure exits 1 with one
     `datasets_maintenance_failed` line. Once the run reads, an error of the database or a parser
     can quote a stored value, so the line has the message of a
     `CollectionRefused` or a failed connection alone, and the SQLSTATE."""
@@ -1082,9 +1103,10 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
     emit(
         "datasets_identity_references_collected",
         sys.stderr,
-        severity="WARNING" if unextracted else "INFO",
+        severity="WARNING" if unextracted or trailer.other_ids else "INFO",
         release=release,
         counts=trailer.counts,
+        collections=trailer.collections,
         other_ids=trailer.other_ids,
         objects={prefix: stated.model_dump() for prefix, stated in trailer.objects.items()},
         identity_v2=trailer.identity_v2,

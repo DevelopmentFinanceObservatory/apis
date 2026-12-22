@@ -5,14 +5,14 @@ its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "hel
 `reduce_outcomes` reduces those outcomes to the mappings of bare v1 `spec_` and `ops_` ids:
 
 - A reference made with a rendering option (`party_totals`, `without_party_totals` or
-  `groupby`) is skipped, since a bare id names none.
+  `groupby`) is skipped, since a bare id names none. So is one whose options are unknown
+  (`Reference.options_unknown`), which says nothing of its id's other references.
 - An old id with any reference of status `held` maps to nothing and is set aside, with the first of
   its references' reasons in alphabetical order.
 - An old id with any other reference whose status is not `publishable`, or none, maps to
   nothing and is not set aside: it has no reason a `held_id` record can state, and the
   reduction lists it as `unpublishable`. So does an `ops_` id to which `admin prove-ops` gives
-  one of its proof reasons (`ops_proof.ProofReason`, `ops_decompile.HeldReason`), and an old id
-  with a reference whose rendering options are unknown (`Reference.options_unknown`).
+  one of its proof reasons (`ops_proof.ProofReason`, `ops_decompile.HeldReason`).
 - An old id whose publishable references name more than one target maps to nothing.
 
 Every kept mapping has its target's `support`, and every set-aside old id its reason.
@@ -81,10 +81,7 @@ def reduce_outcomes(
     held: dict[str, HeldReason] = {}
     dropped: set[str] = set()
     for reference in references:
-        if _rendered(reference):
-            continue
-        if reference.options_unknown:
-            dropped.add(reference.spec_id)
+        if _rendered(reference) or reference.options_unknown:
             continue
         outcome = outcomes[reference.key]
         status = outcome.get("status")

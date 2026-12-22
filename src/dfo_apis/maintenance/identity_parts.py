@@ -22,13 +22,15 @@ Each reference is one line (`ReferenceLine`), with absent members left out:
 - `source`: one of the service's names in `SOURCES`.
 - `spec_id`: a `spec_` or `ops_` id in the grammar of `VERSION_ID_PATTERN`.
 - `content_version`: the version named beside it, in the grammar of `CONTENT_VERSION_PATTERN`.
+- `dataset_version`: on a `rendering_name` line, the dataset version the named file is linked
+  under. A grouped or cut version is also cited by that one.
 - `version_dropped`: true when the row names a version outside that grammar. The line has no
   `content_version` then.
 - `definition`: the identity document, when the row holds one.
 - `options`: the rendering options the row states, with only the members of `OPTION_NAMES`. An
   empty object says the row shows the pair is plain, with no option. A row that does not say has
-  no `options`, and the assembler looks the pair up in the apis part. It holds the reference
-  when apis does not know the pair either.
+  no `options`, and the assembler looks the pair up in the apis part. It refuses the snapshot
+  when apis does not know the pair either, until the operator accepts the count.
 
 Two kinds of line are the apis part's alone, and a part of another store with one is refused:
 
@@ -42,8 +44,11 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
 
 - `counts`: the references of every source of the store, each counted by a query of its own that
   does not share the extraction's query. A source with no row has 0.
-- `other_ids`: how many of those rows name something that is neither a `spec_` nor an `ops_` id,
-  such as a quarantined collection. The collector writes no line and no value for them.
+- `collections`: how many of those rows name a retired collection, by the form of its id
+  (`COLLECTION_ID_PATTERN`). A collection has no identity version 2 dataset.
+- `other_ids`: how many name anything else that is no `spec_` or `ops_` id, such as a damaged id.
+  The collector writes no line and no value for either, since the value can be any text. The
+  assembler refuses the snapshot until the operator accepts each source's count.
 - `absent`: each source whose table is gone, with the evidence. Its count is 0.
 - `identity_v2` and `rendered`: the number of those lines.
 - `columns`: every column of the service's schemas, as `schema.table.column`, and how the
@@ -176,6 +181,9 @@ def cannot_hold_id(type_name: str) -> bool:
     return type_name.removesuffix("[]") in _IDLESS_TYPES
 
 
+COLLECTION_ID_PATTERN = r"^col_[0-9a-zA-Z_]{1,64}$"
+"""The id of a retired collection."""
+
 EXAMPLE = """\
 {"part_version":1,"store":"website","release":"rel-1","started_at":"2026-01-05T09:00:00Z"}
 {"key":"5f0c5f0c5f0c5f0c5f0c5f0c5f0c5f0c","source":"share_ref",\
@@ -188,7 +196,7 @@ EXAMPLE = """\
 "spec_id":"ops_4444444444","content_version":"ocv_5555555555",\
 "options":{"groupby":{"by":["time_period"]}}}
 {"counts":{"share_ref":1,"conversation.data":2,"share.data":1},\
-"other_ids":{"conversation.data":1},"absent":{},"identity_v2":0,"rendered":0,\
+"collections":{"conversation.data":1},"other_ids":{},"absent":{},"identity_v2":0,"rendered":0,\
 "columns":{\
 "public.share_ref.spec_id":{"treatment":"read","sources":["share_ref"]},\
 "public.conversation.data":{"treatment":"read","sources":["conversation.data"]},\
@@ -205,7 +213,7 @@ EXAMPLE = """\
 "objects":{},"read_at":{"website":["2026-01-05T09:00:00Z","2026-01-05T09:00:04Z"]}}
 """
 """A part of the website's store, with a few of its columns: three references, one row of
-`conversation.data` whose id is no `spec_` or `ops_` id, and one id its text holds under a key the
+`conversation.data` that names a retired collection, and one id its text holds under a key the
 extraction does not read. The collectors of `ai` and the website write this form."""
 
 type SpecId = Annotated[str, Field(pattern=VERSION_ID_PATTERN)]
@@ -240,6 +248,7 @@ class ReferenceLine(_Line):
     source: str
     spec_id: SpecId
     content_version: str | None = Field(default=None, pattern=CONTENT_VERSION_PATTERN)
+    dataset_version: str | None = Field(default=None, pattern=CONTENT_VERSION_PATTERN)
     version_dropped: Literal[True] | None = None
     definition: dict[str, Any] | None = None
     options: Options | None = None
@@ -248,6 +257,8 @@ class ReferenceLine(_Line):
     def _coherent(self) -> Self:
         if self.version_dropped and self.content_version is not None:
             raise ValueError("a dropped version is stated beside a version")
+        if self.dataset_version is not None and self.source != "rendering_name":
+            raise ValueError("a rendering_name line alone states a dataset version")
         return self
 
 
@@ -312,6 +323,7 @@ class Trailer(_Line):
     """The last line of a part."""
 
     counts: dict[str, Annotated[int, Field(ge=0)]]
+    collections: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
     other_ids: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
     absent: dict[str, Annotated[str, Field(min_length=1)]] = Field(default_factory=dict)
     identity_v2: int = Field(default=0, ge=0)
@@ -410,7 +422,10 @@ def _check_counts(part: Part, *, name: str) -> None:
     sources = set(SOURCES[part.header.store])
     if missing := sources - trailer.counts.keys():
         raise PartRefused(f"{name} has no count of {sorted(missing)}")
-    if foreign := (trailer.counts.keys() | trailer.other_ids.keys()) - sources:
+    if (
+        foreign := (trailer.counts.keys() | trailer.collections.keys() | trailer.other_ids.keys())
+        - sources
+    ):
         raise PartRefused(f"{name} counts sources of another store: {sorted(foreign)}")
     if nonzero := [source for source in trailer.absent if trailer.counts.get(source) != 0]:
         raise PartRefused(f"{name} counts rows of sources it states are gone: {sorted(nonzero)}")
@@ -420,9 +435,17 @@ def _check_counts(part: Part, *, name: str) -> None:
             raise PartRefused(f"{name} has a reference of a source its store does not own")
         written[reference.source] += 1
     differing = {
-        source: {"lines": lines, "other_ids": other, "counted": trailer.counts[source]}
+        source: {
+            "lines": lines,
+            "collections": collections,
+            "other_ids": other,
+            "counted": trailer.counts[source],
+        }
         for source, lines in sorted(written.items())
-        if lines + (other := trailer.other_ids.get(source, 0)) != trailer.counts[source]
+        if lines
+        + (collections := trailer.collections.get(source, 0))
+        + (other := trailer.other_ids.get(source, 0))
+        != trailer.counts[source]
     }
     if differing:
         raise PartRefused(f"{name} differs from its counts: {differing}")
@@ -455,6 +478,7 @@ def _check_columns(part: Part, *, name: str) -> None:
 
 
 __all__ = [
+    "COLLECTION_ID_PATTERN",
     "EXAMPLE",
     "ID_IN_TEXT",
     "OPTION_NAMES",

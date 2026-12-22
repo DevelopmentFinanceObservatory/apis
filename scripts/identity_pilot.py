@@ -11,7 +11,8 @@ graph_walk=false only for a verified index placement, or supply rows_sha256
 from rows built on that same release.
 A groupby also needs a publishable base and the candidate derived_id and
 derived_rows_sha256 on that release. Unverified renderings stay held. A
-reference with options_unknown is held as options_unknown.
+reference with options_unknown has the outcome options_unknown: it is neither
+held nor publishable, and leaves the other references to its id alone.
 
 The rehearsal uses the same canonicaliser as the published vectors. An `ops_`
 reference has no definition and stays held, unless `--ops-outcomes` names the
@@ -106,8 +107,6 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
     frozen, aliases = snapshot.taxonomy, snapshot.aliases
     if ref.source in {"identity_quarantine", "collection_registry"}:
         raise Held("placement_error")
-    if ref.options_unknown:
-        raise Held("options_unknown")
     expected = import_publishable(ref, frozen, aliases)
     stored = json.loads(expected)
     family = next(f for f in frozen.families if f.id == stored["family"])
@@ -190,6 +189,9 @@ def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> di
     results = {}
     collisions = []
     for ref in snapshot.references:
+        if ref.options_unknown:
+            results[ref.key] = {"status": "options_unknown"}
+            continue
         try:
             candidate = rehearse_public(ref, snapshot)
         except (Held, identity.IdentityError) as error:
@@ -258,6 +260,7 @@ def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> di
         "taxonomy_hash": snapshot.taxonomy.content_hash,
         "total": len(results),
         "held": dict(held),
+        "options_unknown": sum(ref.options_unknown for ref in snapshot.references),
         "held_share": held.total() / len(snapshot.references),
         "collisions": collisions,
     }

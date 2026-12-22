@@ -7,18 +7,20 @@ workspace. It opens no store. `dfo_apis.maintenance.identity_parts` defines the 
 The snapshot names the release and holds the cutover taxonomy, the working taxonomy and the
 aliases packaged with this checkout, so `admin load-id-map` accepts it on an image with the same
 cutover files. Each reference takes its definition from the registry, else from a definition row,
-else from its own line. A reference with no definition stays in the snapshot, where the
+else from any reference's line whose document hashes to the id. `admin load-id-map` reads the
+registry alone and refuses the other ids as `source_missing`, so the summary lists them. A reference with no definition stays in the snapshot, where the
 rehearsal holds it.
 
 A reference takes the options its own line states. One that states none takes those apis knows its
 pair by: the rendering's name, the dataset version, the file the frame was read from, or a mint
 record. One that names no version names the dataset, which is plain. A reference whose pair apis
-does not know, or whose version was dropped, is marked `options_unknown`, and the rehearsal holds
-it under that reason. The version is then dropped.
+does not know, or whose version was dropped, is marked `options_unknown`. The rehearsal neither
+holds nor publishes it, and it leaves the other references to its id alone. The summary lists each
+such id and version. The snapshot itself has no versions.
 
 A reference to an id recorded at identity version 2 is left out, since it needs no import, and
 the inventory counts what is left. The summary printed at the end counts what was left out, the
-references held for unknown options, the bucket objects gone before their read, the columns not
+retired collections, the bucket objects gone before their read, the columns not
 searched, and each accepted id with the columns it was found in.
 
 The run refuses, writes nothing and exits 1 when:
@@ -30,7 +32,10 @@ The run refuses, writes nothing and exits 1 when:
 - a column's text holds an id that no reference of any part names. Find the key it is stored
   under, and extend that collector. `--accept-unextracted ID` passes one id that is no
   reference, such as an example in a text,
-- an accepted id is in no column's text, or a reference names it.
+- an accepted id is in no column's text, or a reference names it,
+- a row names something that is no `spec_`, `ops_` or `col_` id. A part holds no such value, since
+  it can be any text, so `--accept-other-ids SOURCE=COUNT` passes the count of one source,
+- a reference is `options_unknown`. `--accept-options-unknown COUNT` passes exactly that many.
 """
 
 from __future__ import annotations
@@ -41,10 +46,11 @@ import hashlib
 import json
 import sys
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from dfo_spec_kit import identity
 from pydantic import ValidationError
 
 import dfo_apis.stores.specs.runtime as identity_runtime
@@ -58,6 +64,8 @@ from dfo_apis.maintenance.identity_parts import (
 from scripts.identity_pilot import Snapshot
 
 TAXONOMY_DIRECTORY = Path(identity_runtime.__file__).with_name("taxonomy")
+_MINTING = ("groupby", "without_party_totals")
+"""The options that make another dataset version."""
 _DEFINITION_SOURCES = ("spec_definition", "definition_row")
 _RENDERING_SOURCES = ("rendering_name", "version_records", "mint_records")
 """The sources that say what a pair is rendered as, in the order they are asked. A later one is
@@ -72,6 +80,8 @@ def assemble(
     working_taxonomy: dict[str, Any],
     aliases: dict[str, str],
     accept_unextracted: Collection[str] = (),
+    accept_other_ids: Mapping[str, int] | None = None,
+    accept_options_unknown: int = 0,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The snapshot document of `parts` and a summary of what it holds. The taxonomies are in the
     packaged files' form.
@@ -89,11 +99,24 @@ def assemble(
         parts, named={line.spec_id for line in lines} | identity_v2, accepted=accept_unextracted
     )
 
+    other_ids = {
+        source: count for part in parts for source, count in part.trailer.other_ids.items()
+    }
+    if other_ids != (accept_other_ids or {}):
+        raise PartRefused(
+            f"rows that name no spec_, ops_ or col_ id: {other_ids}, "
+            f"and accepted: {dict(accept_other_ids or {})}"
+        )
+
     definitions: dict[str, dict[str, Any]] = {}
     for source in _DEFINITION_SOURCES:
         for line in lines:
             if line.source == source and line.definition is not None:
                 definitions.setdefault(line.spec_id, line.definition)
+    for line in lines:
+        if line.spec_id not in definitions and _defines(line):
+            definitions[line.spec_id] = line.definition or {}
+    registered = {line.spec_id for line in lines if line.source == "spec_definition"}
     renderings: dict[tuple[str, str | None], dict[str, Any] | None] = {}
     for source in _RENDERING_SOURCES:
         for line in lines:
@@ -108,9 +131,33 @@ def assemble(
                 pair = (rendered.spec_id, rendered.content_version)
                 if renderings.get(pair) is None:
                     renderings[pair] = rendered.options
+    derived = {
+        (line.spec_id, line.content_version)
+        for line in lines
+        if line.source == "version_records" and line.options is None
+    }
+    for line in lines:
+        # A grouped or cut version whose own files record no option is what its named rendering is.
+        pair = (line.spec_id, line.dataset_version)
+        if pair in derived and renderings.get(pair) is None and line.options:
+            minting = {name: line.options[name] for name in _MINTING if name in line.options}
+            renderings[pair] = minting or None
     kept = [line for line in lines if line.spec_id not in identity_v2]
     references = [_reference(line, definitions, renderings) for line in kept]
     counted = Counter(line.source for line in kept)
+    unknown = [line for line, ref in zip(kept, references, strict=True) if ref["options_unknown"]]
+    unknown_pairs = [
+        {"spec_id": spec_id, "content_version": version, "references": count}
+        for (spec_id, version), count in sorted(
+            Counter((line.spec_id, line.content_version) for line in unknown).items(),
+            key=lambda item: (item[0][0], item[0][1] or ""),
+        )
+    ]
+    if len(unknown) != accept_options_unknown:
+        raise PartRefused(
+            f"{len(unknown)} references have unknown options and {accept_options_unknown} are "
+            f"accepted: {unknown_pairs}"
+        )
     document = {
         "release": release,
         "taxonomy": taxonomy,
@@ -125,9 +172,11 @@ def assemble(
         "identity_v2_left_out": dict(
             Counter(line.source for line in lines if line.spec_id in identity_v2)
         ),
-        "other_ids": {
-            source: count for part in parts for source, count in part.trailer.other_ids.items()
+        "collections": {
+            source: count for part in parts for source, count in part.trailer.collections.items()
         },
+        "other_ids": other_ids,
+        "defined_outside_registry": _outside_registry(kept, definitions, registered),
         "absent": {
             source: reason for part in parts for source, reason in part.trailer.absent.items()
         },
@@ -135,9 +184,11 @@ def assemble(
             reference["definition"] is None and reference["spec_id"].startswith("spec_")
             for reference in references
         ),
-        "options_unknown": dict(
-            Counter(ref["source"] for ref in references if ref["options_unknown"])
-        ),
+        "options_unknown": {
+            "count": len(unknown),
+            "by_source": dict(Counter(line.source for line in unknown)),
+            "pairs": unknown_pairs,
+        },
         "versions_dropped": sum(line.version_dropped is True for line in kept),
         "accepted_unextracted": accepted,
         "objects": {
@@ -159,6 +210,29 @@ def assemble(
         },
     }
     return document, summary
+
+
+def _defines(line: ReferenceLine) -> bool:
+    """Whether the definition on `line` is its id's own."""
+    if line.definition is None:
+        return False
+    try:
+        return identity.spec_id_from_value(line.definition) == line.spec_id
+    except identity.IdentityError:
+        return False
+
+
+def _outside_registry(
+    lines: Sequence[ReferenceLine], definitions: Collection[str], registered: Collection[str]
+) -> dict[str, Any]:
+    """The ids whose only definition is outside the registry, by where it is."""
+    rows = {line.spec_id for line in lines if line.source == "definition_row"}
+    ids = ({line.spec_id for line in lines} & set(definitions)) - set(registered)
+    return {
+        "count": len(ids),
+        "definition_row": sorted(ids & rows),
+        "reference_line": sorted(ids - rows),
+    }
 
 
 def _reference(
@@ -218,6 +292,13 @@ def _packaged(name: str) -> Any:
     return json.loads(gzip.decompress(data) if name.endswith(".gz") else data)
 
 
+def _source_count(value: str) -> tuple[str, int]:
+    source, _, count = value.rpartition("=")
+    if source not in REQUIRED_SOURCES:
+        raise argparse.ArgumentTypeError(f"no source is named {source!r}")
+    return source, int(count)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("parts", type=Path, nargs="+", metavar="PART")
@@ -228,6 +309,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=[],
         metavar="ID",
         help="an id found in a column's text that is no reference; repeat per id",
+    )
+    parser.add_argument(
+        "--accept-other-ids",
+        action="append",
+        default=[],
+        type=_source_count,
+        metavar="SOURCE=COUNT",
+        help="the rows of a source that name no spec_, ops_ or col_ id; repeat per source",
+    )
+    parser.add_argument(
+        "--accept-options-unknown",
+        type=int,
+        default=0,
+        metavar="COUNT",
+        help="the exact number of references whose rendering options are unknown",
     )
     args = parser.parse_args(argv)
     cutover, working = identity_runtime.TAXONOMY_FILES
@@ -242,6 +338,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             working_taxonomy=_packaged(working),
             aliases=_packaged("aliases.json"),
             accept_unextracted=args.accept_unextracted,
+            accept_other_ids=dict(args.accept_other_ids),
+            accept_options_unknown=args.accept_options_unknown,
         )
         Snapshot.model_validate(document)
     except PartRefused as exc:

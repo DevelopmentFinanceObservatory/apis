@@ -164,7 +164,7 @@ def _fill_datasets(store: LiveDatasetStore) -> None:
                 },
             ),
         )
-        for kind, subject in (("spec", _OLD), ("collection", "col_1")):
+        for kind, subject in (("spec", _OLD), ("collection", "col_1"), ("spec", "spec_damaged")):
             tx.execute(
                 "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, incoming_bytes, "
                 "trace_id) VALUES (%s, %s, %s, %s)",
@@ -244,7 +244,7 @@ def test_the_part_lists_every_reference_and_no_private_text(
     )
 
     text = out.getvalue()
-    for private in (_PRIVATE, "abcd1234", "col_1", "c1"):
+    for private in (_PRIVATE, "abcd1234", "col_1", "spec_damaged", "c1"):
         assert f'"{private}' not in text
     part = read_part(text.splitlines(), name="apis")
     listed = Counter(
@@ -273,6 +273,9 @@ def test_the_part_lists_every_reference_and_no_private_text(
         ("frame_spec_id", _OLD, _CV, "unknown"): 1,
         ("frame_spec_id", _OLD, _CV, "groupby"): 1,
     }
+    assert part.trailer.collections == {"identity_quarantine": 1}
+    named = next(line for line in part.references if line.content_version == _FRAME)
+    assert (named.source, named.dataset_version) == ("rendering_name", _CV)
     assert part.trailer.other_ids == {"identity_quarantine": 1, "presentation_share.payload": 1}
     assert part.trailer.counts["presentation_share.payload"] == 2
     assert part.trailer.counts.keys() == set(SOURCES["apis"])
