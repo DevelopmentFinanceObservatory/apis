@@ -23,7 +23,8 @@ grouped, cut or of unknown options (`no_bare_reference`).
 
 An id or a version that no reference names and that only cached answers hold does not stop the run.
 The answers expire within 168 hours, and the summary gives the count, the ids, the versions and the
-latest expiry (`cached_only`). The website's usage log does not stop it either, and the summary
+latest expiry (`cached_only`). A frame object that no reference names does not stop it, since the
+object outlives the record of its mint (`unnamed_frames`). The website's usage log does not stop it either, and the summary
 gives its counts, ids and versions (`usage_log`).
 
 The summary lists the ids whose definition a collector withheld, and apart from them those that no
@@ -45,7 +46,9 @@ The run refuses, writes nothing and exits 1 when:
   reference, such as an example in a text,
 - a column's text holds a version that no reference of any part names. It is given as
   `<id>@<version>` where the text has the id before it, and a reference names it only when it has
-  both. `--accept-unextracted-version VALUE` passes one, by the value the refusal gives,
+  both. `--accept-unextracted-version VALUE` passes one, by the value the refusal gives.
+  A version whose id is recorded at identity version 2 passes, and the summary lists it
+  (`identity_v2_versions`), since the text can put a version after an id that is not its own,
 - an accepted id or version is in no column's text, or a reference names it,
 - a column is `ungranted` and is none of `identity_parts.UNGRANTED`, which hold the names and
   checksums of migration files. `--accept-ungranted STORE.COLUMN` passes one, named as the refusal names it,
@@ -121,7 +124,7 @@ def assemble(
     named = {line.spec_id for line in lines} | identity_v2
     accepted = _check_unextracted(parts, named=named, accepted=accept_unextracted)
     named_versions = _named_versions(lines)
-    accepted_versions = _check_versions(
+    accepted_versions, identity_v2_versions = _check_versions(
         parts,
         named=named_versions,
         identity_v2=identity_v2,
@@ -223,6 +226,8 @@ def assemble(
         "versions_dropped": sum(line.version_dropped is True for line in kept),
         "accepted_unextracted": accepted,
         "accepted_unextracted_versions": accepted_versions,
+        "identity_v2_versions": identity_v2_versions,
+        "unnamed_frames": _unnamed_frames(parts, named=named | named_versions),
         "cached_only": _cached_only(
             parts, known=named | accepted.keys() | named_versions | accepted_versions.keys()
         ),
@@ -344,18 +349,31 @@ def _check_versions(
     named: Collection[str],
     identity_v2: Collection[str],
     accepted: Collection[str],
-) -> dict[str, list[str]]:
-    """The stores each accepted version was found in, by its entry."""
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """The stores each accepted version was found in, by its entry, and the same of each version
+    that passes because its id is recorded at identity version 2."""
     unnamed: dict[str, list[str]] = {}
+    passed: dict[str, list[str]] = {}
     for part in parts:
-        for entry in set(part.trailer.unextracted_versions) - set(named):
-            if entry.rpartition("@")[0] not in identity_v2:
-                unnamed.setdefault(entry, []).append(part.header.store)
+        for entry in sorted(set(part.trailer.unextracted_versions) - set(named)):
+            kept = passed if entry.rpartition("@")[0] in identity_v2 else unnamed
+            kept.setdefault(entry, []).append(part.header.store)
     if left := {entry: sorted(unnamed[entry]) for entry in sorted(unnamed.keys() - set(accepted))}:
         raise PartRefused(f"text holds versions no reference names: {left}")
     if unused := sorted(set(accepted) - unnamed.keys()):
         raise PartRefused(f"accepted versions that are named, or in no column's text: {unused}")
-    return {entry: sorted(stores) for entry, stores in sorted(unnamed.items())}
+    return (
+        {entry: sorted(stores) for entry, stores in sorted(unnamed.items())},
+        {entry: sorted(stores) for entry, stores in sorted(passed.items())},
+    )
+
+
+def _unnamed_frames(parts: Sequence[Part], *, named: Collection[str]) -> dict[str, Any]:
+    """The ids and versions of the frame objects no part names, and the count of the versions."""
+    frames = [part.trailer.unnamed_frames for part in parts if part.trailer.unnamed_frames]
+    ids = {spec_id for stated in frames for spec_id in stated.ids} - set(named)
+    versions = {version for stated in frames for version in stated.versions} - set(named)
+    return {"count": len(versions), "ids": sorted(ids), "versions": sorted(versions)}
 
 
 def _withheld(

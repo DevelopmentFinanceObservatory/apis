@@ -102,6 +102,11 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   then empty, and its versions are not in `unextracted_versions`. The assembler reports them and
   does not stop. An id that another column holds unnamed is in that column's `unextracted` too,
   and stops it. The part of another store with this member is refused.
+- `unnamed_frames`: the ids and versions in the names of the frame objects of `ai`'s bucket
+  (`FRAME_OBJECTS`) that no line names. An object outlives the record of its mint, and one that no
+  record names is no reference. The column's own `unextracted` is then empty, and its versions are
+  not in `unextracted_versions`. The assembler reports them and does not stop, unless another
+  column holds the same one unnamed. The apis part alone has it.
 - `cached_ids`: the same for the rows of a cache that expires (`CachedIds`), which `text_ids` and
   `unextracted_versions` then leave out. The apis part alone has it, for `CACHED_COLUMNS`, and a part of another store with
   it is refused. An id found there and nowhere else
@@ -269,6 +274,9 @@ CACHED_COLUMNS = ("datasets.memo.payload", "datasets.memo.datasets")
 """The columns that hold a cached answer and the ids it names. A row expires 168 hours after it is
 written and is then deleted, so no stored reference depends on it."""
 
+FRAME_OBJECTS = "ai_bucket.frames/"
+"""The column that stands for the names of the frame objects in `ai`'s bucket."""
+
 COLLECTION_ID_PATTERN = r"^col_[0-9a-zA-Z_]{1,64}$"
 """The id of a retired collection."""
 
@@ -424,6 +432,13 @@ class CachedIds(_Line):
         return self
 
 
+class UnnamedFrames(_Line):
+    """The ids and versions in the names of frame objects that no line names."""
+
+    ids: tuple[SpecId, ...]
+    versions: tuple[VersionInText, ...]
+
+
 class UsageLog(_Line):
     """The ids of a usage log, which nothing opens a dataset from."""
 
@@ -454,6 +469,7 @@ class Trailer(_Line):
     unextracted_versions: tuple[VersionInText, ...]
     definitions_withheld: tuple[SpecId, ...]
     usage_log: dict[Literal["event.props"], UsageLog] = Field(default_factory=dict)
+    unnamed_frames: UnnamedFrames | None = None
     cached_ids: dict[str, CachedIds] = Field(default_factory=dict)
     objects: dict[str, Objects] = Field(default_factory=dict)
     read_at: dict[str, tuple[AwareDatetime, AwareDatetime]]
@@ -600,6 +616,8 @@ def _check_columns(part: Part, *, name: str) -> None:
         )
     if trailer.usage_log and part.header.store != "website":
         raise PartRefused(f"{name} states a usage log, which the website's part alone has")
+    if trailer.unnamed_frames is not None and part.header.store != "apis":
+        raise PartRefused(f"{name} states unnamed frames, which the apis part alone has")
     if trailer.cached_ids and part.header.store != "apis":
         raise PartRefused(f"{name} states cached ids, which the apis part alone has")
     if foreign := trailer.cached_ids.keys() - set(CACHED_COLUMNS):
@@ -624,6 +642,7 @@ __all__ = [
     "CACHED_COLUMNS",
     "COLLECTION_ID_PATTERN",
     "EXAMPLE",
+    "FRAME_OBJECTS",
     "ID_IN_TEXT",
     "IN_TEXT",
     "OPTION_NAMES",
@@ -643,6 +662,7 @@ __all__ = [
     "RenderedLine",
     "TextIds",
     "Trailer",
+    "UnnamedFrames",
     "UsageLog",
     "cannot_hold_id",
     "encode",

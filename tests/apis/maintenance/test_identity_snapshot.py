@@ -27,7 +27,7 @@ from dfo_apis.stores.database.bounds import TransactionBounds
 _SPEC = "spec_" + "1" * 32
 _OTHER = "spec_" + "3" * 32
 _NESTED = "spec_" + "4" * 32
-_CV = "cv_" + "2" * 32
+_CV, _HELD = "cv_" + "2" * 32, "cv_" + "5" * 32
 
 _PERSONAL = {
     "actor",
@@ -148,7 +148,7 @@ def _json(value: object) -> bytes:
 
 def test_bucket_records_of_every_layout_are_read_and_an_expired_object_is_not_counted():
     pair = {"spec_id": _SPEC, "content_version": _CV}
-    mint = {"frame": pair, "dataset": pair, "scope": {f"source_{_NESTED}": "free text"}}
+    mint = {"frame": pair, "dataset": pair, "scope": {f"source_{_NESTED}": f"/{_OTHER}/{_HELD}"}}
     grouped = {"format": "parquet", "groupby": {"by": ["time_period"]}}
     part, _, _ = _collect(
         {
@@ -156,6 +156,7 @@ def test_bucket_records_of_every_layout_are_read_and_an_expired_object_is_not_co
             "mints/v5/b.json": _json({**mint, "options": grouped}),
             "mints/v5/expired.json": None,
             f"frames/v5/{_OTHER}/{_CV}.parquet": None,
+            f"frames/v5/{_OTHER}/{_HELD}.parquet": None,
             "anchors/v5/c.json": _json(
                 {
                     "populations": [
@@ -173,10 +174,13 @@ def test_bucket_records_of_every_layout_are_read_and_an_expired_object_is_not_co
     assert part.trailer.objects["mints/"].model_dump() == {"listed": 3, "gone": 1}
     options = [line.options for line in part.references if line.source == "mint_records"]
     assert options == [None, None, *[{"groupby": {"by": ["time_period"]}}] * 2]
-    assert part.trailer.text_ids["ai_bucket.mints/"].unextracted == (_NESTED,)
-    assert part.trailer.text_ids["ai_bucket.frames/"].unextracted == (_OTHER,)
-    # Each other pair of the records is a line.
-    assert part.trailer.unextracted_versions == (f"{_OTHER}@{_CV}",)
+    assert part.trailer.text_ids["ai_bucket.mints/"].unextracted == (_OTHER, _NESTED)
+    # No record names the pair of the frame object. A record also holds one version of the two.
+    frames = part.trailer.unnamed_frames
+    assert frames is not None
+    assert (frames.ids, frames.versions) == ((_OTHER,), (f"{_OTHER}@{_CV}", f"{_OTHER}@{_HELD}"))
+    assert part.trailer.text_ids["ai_bucket.frames/"].unextracted == ()
+    assert part.trailer.unextracted_versions == (f"{_OTHER}@{_HELD}",)
 
 
 @pytest.mark.parametrize("data", [b"not json", b"[]", b'{"dataset":{}}'])

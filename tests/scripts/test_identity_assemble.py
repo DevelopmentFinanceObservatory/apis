@@ -274,7 +274,10 @@ def test_a_version_found_in_text_passes_when_a_part_names_it_or_the_operator_acc
         part("website", unextracted_versions=(entry,)),
     )
     if named:
-        assert joined(*parts)[1]["accepted_unextracted_versions"] == {}
+        _, summary = joined(*parts)
+        assert summary["accepted_unextracted_versions"] == {}
+        passed = {entry: ["website"]} if entry.startswith(_V2) else {}
+        assert summary["identity_v2_versions"] == passed
         with pytest.raises(PartRefused, match="accepted versions"):
             joined(*parts, accept_unextracted_versions=[entry])
     else:
@@ -282,6 +285,18 @@ def test_a_version_found_in_text_passes_when_a_part_names_it_or_the_operator_acc
             joined(*parts)
         _, summary = joined(*parts, accept_unextracted_versions=[entry])
         assert summary["accepted_unextracted_versions"] == {entry: ["website"]}
+
+
+def test_a_frame_object_no_reference_names_is_reported_unless_a_column_holds_it_too():
+    pair = f"{_UNKNOWN}@{_CARD}"
+    frames = {"ids": (_UNKNOWN,), "versions": (pair, f"{_OLD}@{_FRAME}")}
+    apis = part("apis", *APIS, unnamed_frames=frames)
+    _, summary = joined(apis, part("ai"), part("website"))
+    assert summary["unnamed_frames"] == {"count": 1, "ids": [_UNKNOWN], "versions": [pair]}
+
+    held = part("apis", *APIS, unnamed_frames=frames, unextracted_versions=(pair,))
+    with pytest.raises(PartRefused, match="versions no reference names"):
+        joined(held, part("ai"), part("website"))
 
 
 def test_the_usage_log_is_reported_and_does_not_stop_the_run():
@@ -520,6 +535,10 @@ def _trailer(edit) -> list[str]:
         pytest.param(
             part("ai", usage_log={"event.props": {"references": 0, "ids": ()}}).splitlines(),
             id="usage-log-in-the-ai-part",
+        ),
+        pytest.param(
+            part("ai", unnamed_frames={"ids": (), "versions": ()}).splitlines(),
+            id="unnamed-frames-in-the-ai-part",
         ),
         pytest.param(
             _trailer(lambda end: end["schemas"].append("archive")), id="schema-with-no-column"

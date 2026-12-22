@@ -49,6 +49,7 @@ from dfo_apis.datasets.render.recorded_rendering import ordered_mintings, record
 from dfo_apis.maintenance.identity_parts import (
     CACHED_COLUMNS,
     COLLECTION_ID_PATTERN,
+    FRAME_OBJECTS,
     IN_TEXT,
     UNGRANTED,
     CachedIds,
@@ -61,6 +62,7 @@ from dfo_apis.maintenance.identity_parts import (
     RenderedLine,
     TextIds,
     Trailer,
+    UnnamedFrames,
     cannot_hold_id,
     encode,
     options_of,
@@ -565,9 +567,9 @@ BUCKET_COLUMNS = MappingProxyType(
     {
         f"ai_bucket.{_MINTS}": Column(treatment="read", sources=("mint_records",)),
         f"ai_bucket.{_ANCHORS}": Column(treatment="read", sources=("anchors",)),
-        f"ai_bucket.{_FRAMES}": Column(
+        FRAME_OBJECTS: Column(
             treatment="unread",
-            reason="the names of frame objects, each the pair a stored reference gives. The "
+            reason="the names of frame objects, which outlive the records of their mints. The "
             "names are searched, and no frame is read",
         ),
     }
@@ -685,12 +687,13 @@ class _Collected:
         return sorted(
             entry
             for entry in found.versions - self.named
-            if entry.rpartition("@")[0] not in self.identity_v2
-            and entry.rpartition("@")[2] not in self.v2_versions
+            if entry.rpartition("@")[2] not in self.v2_versions
         )
 
     def trailer(self) -> Trailer:
         accounted = self.named | self.identity_v2
+        frames = self.found.get(FRAME_OBJECTS, _Found())
+        in_columns = [found for column, found in self.found.items() if column != FRAME_OBJECTS]
         return Trailer(
             counts=self.counts,
             collections=dict(self.collections),
@@ -704,14 +707,20 @@ class _Collected:
                 column: TextIds(
                     found=len(found.ids),
                     occurrences=found.occurrences,
-                    unextracted=tuple(sorted(found.ids - accounted)),
+                    unextracted=(
+                        () if column == FRAME_OBJECTS else tuple(sorted(found.ids - accounted))
+                    ),
                 )
                 for column, found in self.found.items()
             },
             unextracted_versions=tuple(
-                sorted({v for found in self.found.values() for v in self.unnamed_versions(found)})
+                sorted({v for found in in_columns for v in self.unnamed_versions(found)})
             ),
             definitions_withheld=(),
+            unnamed_frames=UnnamedFrames(
+                ids=tuple(sorted(frames.ids - accounted)),
+                versions=tuple(self.unnamed_versions(frames)),
+            ),
             cached_ids={
                 column: CachedIds(
                     found=len(found.ids),
@@ -1054,7 +1063,7 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
             )
         frames = objects.names(_FRAMES)
         collected.objects[_FRAMES] = Objects(listed=len(frames), gone=0)
-        found = collected.found.setdefault(f"ai_bucket.{_FRAMES}", _Found())
+        found = collected.found.setdefault(FRAME_OBJECTS, _Found())
         for name in frames:
             found.add(_IN_TEXT.findall(name))
 
