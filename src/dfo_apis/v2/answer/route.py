@@ -521,9 +521,23 @@ def problem_of(exc: BaseException) -> ProblemError:
         return ProblemError("request_invalid", pointer=exc.pointer)
     if isinstance(exc, FamilyUnplaced):
         return ProblemError("facet_not_available", detail=exc.detail)
-    if isinstance(exc, EngineInfraError | TimeoutError):
+    if isinstance(exc, EngineInfraError | TimeoutError) or _store_is_unavailable(exc):
         return ProblemError("service_unavailable", detail="The answer could not be completed.")
     return ProblemError("internal_error")
+
+
+def _store_is_unavailable(exc: BaseException) -> bool:
+    """Whether `exc` is the store's or the registry's, and a later try can succeed."""
+    import pg8000.exceptions
+
+    from dfo_apis.stores.database.connection import store_is_unavailable
+    from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
+    from dfo_apis.stores.specs.errors import registry_is_unavailable
+
+    if registry_is_unavailable(exc):
+        return True
+    raised_by_the_store = DatasetStoreConnectionError | PoolTimeoutError | pg8000.exceptions.Error
+    return isinstance(exc, raised_by_the_store) and store_is_unavailable(exc)
 
 
 def _served_code(exc: Exception) -> str:

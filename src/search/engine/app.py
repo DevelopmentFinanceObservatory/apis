@@ -1135,6 +1135,10 @@ def _withdrawn_datasets(owned: AsyncExitStack) -> WithdrawnReader | None:
     where the process has no Datasets store (`stores.database.provider.shared_pool`), which
     then serves no stored version."""
     if not os.environ.get("DATASET_STORE_RUNTIME_DB_USER"):
+        logger.warning(
+            "withdrawn_datasets_unchecked: DATASET_STORE_RUNTIME_DB_USER is unset, so answers "
+            "show the figures of withdrawn datasets"
+        )
         return None
     from dfo_apis.stores.database.withdrawn_datasets import WithdrawnDatasets
 

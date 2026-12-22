@@ -4,6 +4,9 @@ handlers answer routing and unhandled failures with them."""
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pg8000.exceptions
 import pytest
@@ -12,6 +15,8 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError
+from dfo_apis.v2 import builds
 from dfo_apis.v2.problems import (
     ProblemError,
     check_next_request,
@@ -87,7 +92,7 @@ class _Body(BaseModel):
 _STORE_FAILURES = {
     "no-connection": PoolTimeoutError("no connection"),
     "store-connection": DatasetStoreConnectionError("dead"),
-    "transport": pg8000.exceptions.InterfaceError("dead"),
+    "transport": pg8000.exceptions.InterfaceError("network error"),
     "cut-statement": pg8000.exceptions.DatabaseError({"C": "57014"}),
 }
 
@@ -213,6 +218,34 @@ def test_a_statement_the_store_refuses_for_good_is_an_internal_error() -> None:
     response = TestClient(_app(), raise_server_exceptions=False).get("/v2/store/bad-statement")
 
     assert (response.status_code, response.json()["code"]) == (500, "internal_error")
+
+
+@pytest.mark.parametrize("write", ["promote", "store"])
+@pytest.mark.parametrize("transient", [True, False])
+def test_a_definition_write_is_retryable_only_when_a_later_try_can_succeed(
+    monkeypatch: pytest.MonkeyPatch, write: str, transient: bool
+) -> None:
+    failure = SpecRegistryStoreError("registering failed", transient=transient)
+
+    def fail(*_: object, **__: object) -> None:
+        raise failure
+
+    store = SimpleNamespace(transaction=lambda deadline=None: nullcontext())
+    if write == "store":
+        monkeypatch.setattr(builds, "store_v2_definition", fail)
+    else:
+        monkeypatch.setattr(builds.definition_rows, "read_definition_row", fail)
+
+    with pytest.raises((ProblemError, SpecRegistryStoreError)) as raised:
+        if write == "store":
+            builds.store_definition(cast(Any, store), dataset_id="spec_a", canonical=b"{}")
+        else:
+            builds.promote_definition(cast(Any, store), "spec_a")
+
+    if transient:
+        assert cast(ProblemError, raised.value).code == "service_unavailable"
+    else:
+        assert raised.value is failure
 
 
 @pytest.mark.parametrize(

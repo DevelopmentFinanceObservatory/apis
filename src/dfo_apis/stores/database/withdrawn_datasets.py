@@ -2,11 +2,14 @@
 
 Every Search answer looks its dataset ids up in the set, which `WithdrawnDatasets` reads whole
 (`v2_versions.withdrawn_dataset_ids`) and keeps for `KEPT_S`, so an answer follows a takedown
-within that time. One read runs at a time and every answer waiting for it shares it. An answer
-waits at most `READ_BUDGET_S`, the bound of the read with its pool borrow.
+within that time. One read runs at a time and every answer waiting for it shares it. A read is
+bound with its pool borrow, its dial and its socket reads: by `READ_BUDGET_S` while the last set
+can serve in its place, and by `COLD_BUDGET_S` otherwise, since an instance quiet for `USABLE_S`
+has no set and no open connection. An answer waits as long as the bound of the case it is in.
 
 A failed read leaves the last set in use until it is `USABLE_S` old, and the next read waits
-`RETRY_S`. With no set, or an older one, `current` returns `None`: the caller cannot tell which
+`RETRY_S` and takes up to `COLD_BUDGET_S`, so a dial slower than `READ_BUDGET_S` still brings a
+new set. With no set, or an older one, `current` returns `None`: the caller cannot tell which
 datasets are withdrawn, and each call reads again. Reads that fail for `STALE_S` log
 `withdrawn_datasets_stale`, the line an operator's alert reads, before the set runs out.
 """
@@ -21,6 +24,7 @@ import time
 from collections.abc import Callable
 
 from dfo_apis.stores.database.definition_rows import bound_statement
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import withdrawn_dataset_ids
@@ -40,7 +44,11 @@ RETRY_S = 5.0
 """The least time from a failed read to the next while the last set still serves."""
 
 READ_BUDGET_S = 0.5
-"""The bound on a read, its pool borrow included, and on how long an answer waits for it."""
+"""The bound on a read while the last set can serve, and on how long an answer waits for it."""
+
+COLD_BUDGET_S = 2.0
+"""The bound on a read with no set to fall back on, or after a failed one, and on how long an
+answer with no set waits for it."""
 
 _FIRST_READ_BUDGET_S = 10.0
 """The bound on the read `prime` starts, which dials the first connection of the pool."""
@@ -54,6 +62,7 @@ class WithdrawnDatasets:
         self._clock = clock
         self._store: LiveDatasetStore | None = None
         self._borrowing = threading.Lock()
+        self._closed = False
         self._ids: frozenset[str] = frozenset()
         self._read_at: float | None = None
         self._retry_at = 0.0
@@ -70,7 +79,8 @@ class WithdrawnDatasets:
         now = self._clock()
         if self._usable(now, KEPT_S) or (self._usable(now, USABLE_S) and now < self._retry_at):
             return
-        self._start(READ_BUDGET_S)
+        warm = self._usable(now, USABLE_S) and self._failing_since is None
+        self._start(READ_BUDGET_S if warm else COLD_BUDGET_S)
 
     async def current(self) -> frozenset[str] | None:
         """The ids of the datasets whose current stored version is withdrawn, or `None` when
@@ -82,10 +92,12 @@ class WithdrawnDatasets:
         return self._ids if self._usable(self._clock(), USABLE_S) else None
 
     async def aclose(self) -> None:
-        """Wait for a running read, then return the pool."""
+        """Wait for a running read, up to `COLD_BUDGET_S`, then return the pool. A read still
+        running then opens no pool of its own."""
         if self._reading is not None and not self._reading.done():
-            await asyncio.wait({self._reading})
+            await asyncio.wait({self._reading}, timeout=COLD_BUDGET_S)
         with self._borrowing:
+            self._closed = True
             borrowed, self._store = self._store, None
         if borrowed is not None:
             await asyncio.to_thread(close_shared_pool)
@@ -94,12 +106,12 @@ class WithdrawnDatasets:
         return self._read_at is not None and now - self._read_at < limit
 
     def _wait_s(self) -> float:
-        """How long a caller waits for the running read: its budget, less the time the read has
-        run already when the last set can serve in its place."""
+        """How long a caller waits for the running read: `COLD_BUDGET_S` with no set, and with
+        one that can serve in its place `READ_BUDGET_S`, less the time the read has run."""
         now = self._clock()
         if self._usable(now, USABLE_S):
             return max(0.0, self._reading_since + READ_BUDGET_S - now)
-        return READ_BUDGET_S
+        return COLD_BUDGET_S
 
     def _start(self, budget_s: float) -> None:
         if self._reading is not None and not self._reading.done():
@@ -132,9 +144,11 @@ class WithdrawnDatasets:
 
     def _read(self, deadline: float) -> frozenset[str]:
         with self._borrowing:
+            if self._closed:
+                raise PoolTimeoutError("the reader is closed")
             if self._store is None:
                 self._store = LiveDatasetStore(connections=shared_pool())
             store = self._store
-        with store.transaction(deadline=deadline) as tx:
+        with store.transaction(deadline=deadline, bound_io=True) as tx:
             bound_statement(tx, deadline)
             return withdrawn_dataset_ids(tx)

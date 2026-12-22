@@ -25,6 +25,7 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Protocol
 
 from dfo_apis.stores.database.bounds import BORROW_TIMEOUT_SECONDS, TransactionBounds
+from dfo_apis.stores.database.connection import bound_socket_io
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import (
     DatasetStoreConnectionError,
@@ -74,7 +75,9 @@ class ConnectionSource(Protocol):
 
     connect_timeout: float
 
-    def borrow(self, *, timeout: float | None = ...) -> AbstractContextManager[DBAPIConnection]: ...
+    def borrow(
+        self, *, timeout: float | None = ..., deadline: float | None = ...
+    ) -> AbstractContextManager[DBAPIConnection]: ...
 
 
 class _LiveTransaction:
@@ -104,6 +107,28 @@ class _LiveTransaction:
             return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
         finally:
             cursor.close()
+
+
+class _BoundTransaction(_LiveTransaction):
+    """A transaction whose every statement reads its socket under the time `deadline` leaves."""
+
+    def __init__(self, conn: DBAPIConnection, deadline: float) -> None:
+        super().__init__(conn)
+        self._deadline = deadline
+
+    def bound(self) -> None:
+        left = self._deadline - time.monotonic()
+        if left <= 0:
+            raise PoolTimeoutError("the deadline passed inside the transaction")
+        bound_socket_io(self._conn, timeout=left)
+
+    def execute(self, sql: str, params: Sequence[object] = ()) -> None:
+        self.bound()
+        super().execute(sql, params)
+
+    def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]:
+        self.bound()
+        return super().fetch_all(sql, params)
 
 
 class LiveDatasetStore:
@@ -136,10 +161,12 @@ class LiveDatasetStore:
         *,
         commit_guard: Callable[[], None] | None = None,
         deadline: float | None = None,
+        bound_io: bool = False,
     ) -> Generator[Transaction, None, None]:
         """Synchronous operation. Async callers run it in a worker thread. The borrow waits
         the configured timeout, cut to what `deadline`, a `time.monotonic` instant, leaves
-        (module docstring).
+        (module docstring). With `bound_io`, `deadline` cuts the dial and each socket read and
+        write too, for a caller that would sooner fail than wait for a slow connection.
 
         Raises:
             PoolTimeoutError: no connection freed up in time, or `deadline` has passed.
@@ -162,9 +189,18 @@ class LiveDatasetStore:
         self._local.in_transaction = True
         count("db_transactions")
         try:
-            with self._connections.borrow(timeout=borrow_timeout) as conn:
+            with (
+                self._connections.borrow(timeout=borrow_timeout, deadline=deadline)
+                if bound_io
+                else self._connections.borrow(timeout=borrow_timeout)
+            ) as conn:
                 try:
-                    yield _LiveTransaction(conn)
+                    if bound_io and deadline is not None:
+                        bounded = _BoundTransaction(conn, deadline)
+                        yield bounded
+                        bounded.bound()
+                    else:
+                        yield _LiveTransaction(conn)
                     if commit_guard is not None:
                         commit_guard()
                 except BaseException as exc:

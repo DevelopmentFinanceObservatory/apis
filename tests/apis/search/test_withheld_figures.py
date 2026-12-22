@@ -6,37 +6,55 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import AsyncGenerator, Iterable
-from typing import Any, get_args
+from collections import Counter
+from collections.abc import AsyncGenerator, Iterable, Iterator
+from contextlib import suppress
+from pathlib import Path
+from typing import Any, TypeAliasType, cast, get_args
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 
-from dfo_apis.search.models.doors.request import ResolveOptions
+from dfo_apis.search.models.doors.request import ParsedInput, ResolveOptions
 from dfo_apis.search.models.doors.response import (
+    CandidatesPart,
     DefinitePart,
     Part,
     Resolution,
     ResolveResponse,
 )
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.spec.observations import SpecObservations
 from dfo_apis.search.models.spec.resolved_facts import DownloadFacts, DownloadLicence
+from dfo_apis.search.models.spec.scope import Option, OptionAvailability
+from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import DepartureCode
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.scope.axes.provider_options import scope_option
+from dfo_apis.v2 import edit_checks
+from dfo_apis.v2.answer.projection import project
+from search.engine import withheld_fields
 from search.engine.app import search_documents
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, search_deps
-from search.engine.envelope import now_ms
+from search.engine.envelope import iter_response_specs, now_ms
 from search.engine.events import (
     DoneEvent,
     DoneTelemetry,
+    EntityOptionsEvent,
     Event,
     FacetOptionsEvent,
     ObservationsEvent,
     ResponseEvent,
     SentenceEvent,
+    SlotOptionsEvent,
 )
 from search.engine.response_cache_keys import from_entry, to_entry
-from search.engine.withheld_figures import DEPARTURES, withhold, withholding
+from search.engine.withheld_fields import DEPARTURES, FIELDS, WARNINGS, Row, without_data
+from search.engine.withheld_figures import withhold, withholding
+from tests.apis.search import test_composite_answer as composite
 from tests.apis.search import test_dac2a_destination_populations as dac2a
+from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.support._harness import (
     EMPTY_SDMX,
     offline_events,
@@ -44,6 +62,7 @@ from tests.apis.search.support._harness import (
     parse_sse,
 )
 from tests.apis.search.support._search_app import search_app
+from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
 from tests.apis.v2.answer.test_projection import PANEL
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -160,12 +179,112 @@ def test_a_withheld_group_answer_holds_no_digit_the_question_lacks(
     assert shown.spec.definition == part.spec.definition
 
 
-@pytest.mark.parametrize(("case", "response"), PANEL, ids=[case for case, _ in PANEL])
+_RECORDINGS = Path(__file__).parents[2] / "fixtures"
+_CONTRACT = Path(__file__).parents[3] / "contract"
+
+
+def _resolutions(document: object) -> Iterator[Resolution]:
+    """Every resolution in a recording, less those a scenario breaks on purpose."""
+    if isinstance(document, dict):
+        if document.get("kind") == "resolution" and isinstance(document.get("parts"), list):
+            with suppress(ValueError):
+                yield Resolution.model_validate(document)
+            return
+        document = list(document.values())
+    if isinstance(document, list):
+        for item in document:
+            yield from _resolutions(item)
+
+
+def _recorded_answers() -> list[tuple[str, Resolution]]:
+    folders = (
+        _RECORDINGS / "recorded_answers",
+        _RECORDINGS / "consumer_surface_recordings",
+        _CONTRACT / "client" / "scenarios",
+    )
+    return PANEL + [
+        (path.stem, answer)
+        for folder in folders
+        for path in sorted(folder.glob("*.json"))
+        for answer in _resolutions(json.loads(path.read_bytes()))
+    ]
+
+
+RECORDED = _recorded_answers()
+
+_NOT_FROM_THE_DATA = re.compile(
+    r"""
+    # Ids, hashes and versions.
+    (^|.*\.)(spec_id|shape_id|member_digest|coverage_stamp|capability_version|rule_version
+      |schema_version|measure)$
+    | .*\.offers\.\[\]$ | .*scope_choices\.(choices\.\[\]\.)?id$
+    # The definition, whose hash is the dataset's id.
+    | (^|.*\.)(definition|identity|base|compiled\.identity)\..*
+    # Names, of properties, codes and units.
+    | .*(property|measurement_denominator|ref|facets\.unit)\.(ref|label)$
+    | .*(shape|expansion\.added\.\[\]|scope_choices\.choices\.\[\]\.options\.\[\])\.label$
+    | .*\.(option_id|active)$
+    # What the reader asked, and where in the question it stands.
+    | (restatement|operations)\..* | .*\.trace\.requested_window\..*
+    | .*\.(start|end)$ | .*entity_choice$
+    # Counts that follow from the definition, and the service's own settings and timings.
+    | .*\.shape\.member_count$ | .*\.stat_vars\.served_count$
+    | .*\.open_axis_facts\.\[\]\.distinct_count$ | candidates\.max_candidates$
+    | .*\.default_base_year$ | timing_ms\..*
+    """,
+    re.VERBOSE,
+)
+"""Where a withheld part may hold a number that its question and its definition do not."""
+
+
+def _numbers(value: object, path: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
+    """Each number in `value`, a part as JSON, with the path it stands at."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _numbers(item, (*path, key))
+    elif isinstance(value, list):
+        for item in value:
+            yield from _numbers(item, (*path, "[]"))
+    elif isinstance(value, int | float) and not isinstance(value, bool):
+        yield ".".join(path), str(value)
+    elif isinstance(value, str):
+        for number in _digits(value.replace(",", "")):
+            yield ".".join(path), number
+
+
+def _asked_numbers(response: Resolution, part: Part) -> set[str]:
+    """The numbers of the question, and the years, units and names its definitions bind. A
+    candidates part also counts its readings."""
+    held = {number for _, number in _numbers(response.query_echo.raw_query or "")}
+    for spec in iter_response_specs([part]):
+        window = spec.definition.identity.requested_window
+        held |= {number for _, number in _numbers(window.model_dump(mode="json"))}
+        held |= _digits(spec.resolved.shape.label)
+        unit = spec.resolved.facets.get("unit")
+        held |= _digits(unit.label or "") if unit is not None else set()
+    if isinstance(part, CandidatesPart):
+        held.add(str(len(part.candidates.specs)))
+    return held
+
+
+def _left(response: Resolution, part: Part) -> set[tuple[str, str]]:
+    """The numbers of the withheld `part` that only the data can have given. A zero is the
+    neutral value of a count the wire requires."""
+    asked = _asked_numbers(response, part) | {"0"}
+    return {
+        (path, number)
+        for path, number in _numbers(part.model_dump(mode="json"))
+        if number not in asked and not _NOT_FROM_THE_DATA.match(path)
+    }
+
+
+@pytest.mark.parametrize(("case", "response"), RECORDED, ids=[case for case, _ in RECORDED])
 def test_a_recorded_answer_goes_out_without_figures_when_nothing_could_be_checked(
     case: str, response: Resolution
 ) -> None:
-    """Each recorded answer, which lost the facts its renderer read, is worded again and says
-    why each of its Specs has no figure."""
+    """Each recorded answer, which lost the facts its renderer read, is worded again, says why
+    each of its Specs has no figure and holds no number that only the data can have given, in
+    any field of `/api` or in what `/v2` makes of it."""
     answer = withhold(response, None)
 
     assert isinstance(answer.shown, Resolution)
@@ -181,11 +300,180 @@ def test_a_recorded_answer_goes_out_without_figures_when_nothing_could_be_checke
         if isinstance(part, DefinitePart):
             assert part.spec.resolved.headline is None
             assert part.spec.resolved.rendered_sentence
+        assert _left(response, part) == set()
+    # The neutral values pass the contract's own checks.
+    dumped = answer.shown.model_dump(mode="json")
+    assert Resolution.model_validate(dumped).model_dump(mode="json") == dumped
+    with edit_checks.unchecked():
+        projected = project(answer.shown, context=CONTEXT)
+    assert schema_errors(projected) == []
     assert withhold(response, frozenset({"spec_" + "0" * 32})).shown is response
 
 
-def test_every_departure_code_says_whether_a_withheld_part_keeps_it() -> None:
+def test_the_walk_finds_the_figures_of_a_recorded_answer() -> None:
+    """Most recorded answers state a number that only their data gave."""
+    found = [case for case, answer in RECORDED if any(_left(answer, p) for p in answer.parts)]
+    assert len(found) > len(RECORDED) / 2
+
+
+def test_a_refusal_that_dates_the_data_it_did_not_find_loses_the_years_unchecked() -> None:
+    """It names no dataset, so no set of withdrawn ones can hold it."""
+    (response,) = [answer for case, answer in PANEL if case == "weo-032"]
+    assert [d.code for d in response.parts[0].departures] == ["year_unavailable"]
+    (shown,) = cast(Resolution, withhold(response, None).shown).parts
+    assert shown.departures == []
+    assert "1980" not in (shown.rendered_sentence or "")
+
+
+@pytest.mark.parametrize("time_text", ["2015-2020", "latest"])
+def test_a_withheld_composite_states_no_year_its_tables_serve(
+    monkeypatch: pytest.MonkeyPatch, time_text: str
+) -> None:
+    """Its components state the years each serves, and its provider options the years they
+    cover, the active one's label included."""
+    composite.streamed_composite(monkeypatch)
+    # The imputed table ends in 2020 and the bilateral one goes on.
+    provider._cover(monkeypatch, range(2005, 2021))
+    request = composite._fresh()
+    (asked,) = cast(ParsedInput, request.input).parts
+    parts = [asked.model_copy(update={"time_text": time_text})]
+    question = composite.QUESTION.replace("2015 to 2020", time_text)
+    request = request.model_copy(
+        update={
+            "input": request.input.model_copy(update={"parts": parts, "user_message": question})
+        }
+    )
+    (response,) = [
+        e.response for e in composite.stream_events(request) if isinstance(e, ResponseEvent)
+    ]
+    assert isinstance(response, Resolution)
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart)
+    scope = part.spec.resolved.scope_choices
+    assert scope is not None and all(c.periods for c in scope.compiled.components)
+
+    (shown,) = withhold(response, frozenset({part.spec.spec_id})).shown.parts
+
+    assert isinstance(shown, DefinitePart)
+    assert _left(response, shown) == set()
+    kept = shown.spec.resolved.scope_choices
+    assert kept is not None
+    assert [c.provenance for c in kept.compiled.components] == [
+        c.provenance for c in scope.compiled.components
+    ]
+    assert [[o.option_id for o in c.options] for c in kept.choices] == [
+        [o.option_id for o in c.options] for c in scope.choices
+    ]
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        scope_option("inclusive", window=(2020, 2020)),
+        scope_option(
+            "inclusive",
+            OptionAvailability(status="partial", years=[(2005, 2007), (2010, 2020)]),
+            window=(2010, 2020),
+        ),
+        scope_option("inclusive", label="Aid, all donors"),
+    ],
+    ids=["latest", "partial", "undated"],
+)
+def test_a_withheld_provider_option_states_no_year(option: Option) -> None:
+    shown = without_data(option)
+    assert set(_numbers(shown.model_dump(mode="json"))) == set()
+    named = scope_option("inclusive").label
+    assert shown.label == ("Aid, all donors" if option.label == "Aid, all donors" else named)
+    assert shown.option_id == option.option_id
+
+
+def _models(annotation: object) -> Iterator[type[BaseModel]]:
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        yield annotation
+    if isinstance(annotation, TypeAliasType):
+        yield from _models(annotation.__value__)
+    for argument in get_args(annotation):
+        yield from _models(argument)
+
+
+def test_every_field_an_answer_or_its_stream_can_hold_has_a_ruling() -> None:
+    """A field added to one of these models, or to a new one inside them, fails here until
+    `withheld_fields.FIELDS` says what becomes of it."""
+    unread, seen = list(_models(Event)), set()
+    unruled: set[str] = set()
+    while unread:
+        model = unread.pop()
+        if model in seen:
+            continue
+        seen.add(model)
+        origin = model.__pydantic_generic_metadata__["origin"] or model
+        row = FIELDS.get(origin)
+        if row is None:
+            unruled.add(origin.__name__)
+            continue
+        if not isinstance(row, Row):
+            continue
+        fields = model.model_fields
+        ruled = Counter([*row.stays, *row.emptied, *row.rebuilt])
+        held = Counter([*fields, *model.__private_attributes__])
+        unruled |= {f"{origin.__name__}.{name}" for name in (ruled - held) + (held - ruled)}
+        unread += [
+            inner
+            for name, info in fields.items()
+            if name not in row.emptied
+            for inner in _models(info.annotation)
+        ]
+    # A withheld Spec's preview is built new, from the reason alone.
+    assert unruled == {SpecObservations.__name__}
+    # A row for a model nothing holds rules on nothing.
+    held_models = {m.__pydantic_generic_metadata__["origin"] or m for m in seen}
+    assert FIELDS.keys() - held_models == set()
+
+
+def test_a_field_with_no_ruling_is_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    unruled = {**FIELDS, GraphRef: Row(stays=frozenset({"ref"}))}
+    monkeypatch.setattr(withheld_fields, "FIELDS", unruled)
+    with pytest.raises(LookupError):
+        without_data(GraphRef(ref="country/KEN", label="Kenya"))
+
+
+def test_every_code_says_whether_a_withheld_part_keeps_it() -> None:
     assert DEPARTURES.keys() == set(get_args(DepartureCode))
+    registry = json.loads((_CONTRACT / "registries" / "codes.json").read_bytes())
+    assert WARNINGS.keys() == {
+        entry["code"]
+        for entry in registry["entries"]
+        for mapping in entry["mappings"]
+        if mapping["channel"] == "diagnostics_warning" and mapping["endpoint"].startswith("search")
+    }
+
+
+def test_a_response_level_warning_stays_for_the_part_that_states_its_figures() -> None:
+    """The response repeats a warning of its clean part, which stays, and one of its withheld
+    part, which goes."""
+    answers = dict(PANEL)
+    withheld, clean = (answers[case].parts[0] for case in ("crs-001", "crs-025"))
+    assert isinstance(withheld, DefinitePart)
+    of_withheld, of_clean = (
+        Warning(code="role_scope_defaulted", severity="info", message=message)
+        for message in ("12 donors", "7 donors")
+    )
+    response = answers["crs-001"].model_copy(
+        update={
+            "parts": [
+                withheld.model_copy(update={"warnings": [of_withheld]}),
+                clean.model_copy(update={"warnings": [of_clean]}),
+            ],
+            "diagnostics": answers["crs-001"].diagnostics.model_copy(
+                update={"warnings": [of_withheld, of_clean]}
+            ),
+        }
+    )
+
+    shown = withhold(response, frozenset({withheld.spec.spec_id})).shown
+
+    assert shown.diagnostics.warnings == [of_clean]
+    assert shown.parts[1].warnings == [of_clean]
 
 
 class _Reader:
@@ -244,6 +532,10 @@ def test_a_stream_states_a_withdrawn_part_without_figures_in_every_event(
     for event in sent:
         if isinstance(event, SentenceEvent) and event.spec_id == spec_id:
             assert _digits("".join(token.text for token in event.sentence_plan)) <= asked
+            bound = [slot.binding.model_dump(mode="json") for slot in event.slots]
+            assert {number for _, number in _numbers(bound)} == asked
+        elif isinstance(event, EntityOptionsEvent | SlotOptionsEvent) and event.spec_id == spec_id:
+            assert {(o.served_rows, o.member_count) for o in event.options} <= {(None, None)}
         elif isinstance(event, ResponseEvent):
             (shown,) = event.response.parts
             assert "observations_withdrawn" in {w.code for w in shown.warnings}

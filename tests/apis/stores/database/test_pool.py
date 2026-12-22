@@ -281,6 +281,46 @@ def test_close_all_closes_every_idle_connection_and_is_idempotent():
     pool.close_all()  # no-op the second time, must not raise
 
 
+class _Socket:
+    def __init__(self) -> None:
+        self.bounds: list[float] = []
+
+    def settimeout(self, value: float) -> None:
+        self.bounds.append(value)
+
+
+def test_a_deadline_bounds_the_dial_the_ping_and_the_socket_reads():
+    """The connection goes back with the pool's own bound, for a borrower with no deadline."""
+    conn = FakeConn()
+    conn._usock = _Socket()
+    dials: list[float] = []
+
+    def connect(*, timeout: float):
+        dials.append(timeout)
+        return conn
+
+    pool = ConnectionPool(
+        connect=connect, size=1, validate_after_idle_seconds=0.0, connect_timeout=30.0
+    )
+    with pool.borrow(deadline=time.monotonic() + 0.5):
+        reads = list(conn._usock.bounds)
+    assert (len(dials), len(reads)) == (1, 1)
+    assert all(0 < bound <= 0.5 for bound in (*dials, *reads))
+    assert conn._usock.bounds[-1] == 30.0
+
+    time.sleep(0.001)
+    with pool.borrow(deadline=time.monotonic() + 0.5):
+        # The ping's bound, then the borrower's.
+        assert all(0 < bound <= 0.5 for bound in conn._usock.bounds[2:4])
+    assert (conn.ping_calls, len(dials), conn._usock.bounds[4:]) == (1, 1, [30.0])
+
+
+def test_a_borrow_whose_deadline_passes_before_the_dial_opens_nothing():
+    pool = ConnectionPool(connect=make_factory(), size=1)
+    with pytest.raises(PoolTimeoutError), pool.borrow(deadline=time.monotonic() - 1):
+        pass
+
+
 def test_a_borrow_that_dials_records_db_connect_and_a_reuse_does_not():
     pool = ConnectionPool(connect=make_factory(FakeConn()), size=1)
 

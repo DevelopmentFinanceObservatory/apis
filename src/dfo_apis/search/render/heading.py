@@ -316,7 +316,7 @@ def heading_for(
     the latest-year label when the request specifies the latest year (`_asks_latest`).
 
     A Spec that shows no figure of its dataset (`ResolvedSpec.figures_withheld`) states no
-    count, and its period is the span of years the request named (`_named_window`).
+    count, and its period is the span of years the request named (`named_window`).
     """
     resolved = spec.resolved
     withheld = resolved.figures_withheld
@@ -324,7 +324,7 @@ def heading_for(
         resolved.slots,
         resolved.entities,
         resolved.shape,
-        _named_window(spec) if withheld else resolved.coverage.window,
+        named_window(spec) if withheld else resolved.coverage.window,
         latest=_asks_latest(spec),
         facts=resolved.sentence_facts,
         served=None if withheld else resolved.stat_vars.data_date_range,
@@ -358,7 +358,7 @@ def heading_for(
     return replace(plan, byline=replace(plan.byline, method=method))
 
 
-def _named_window(spec: Spec) -> TimeWindow | None:
+def named_window(spec: Spec) -> TimeWindow | None:
     """The span of years the request named, from the identity, or None when it named none. A
     composite answering a request for the latest year binds the year its data elected
     (`_asks_latest`), which the request did not name."""

@@ -744,7 +744,7 @@ def _raise(exc: Exception):
         ),
         (
             (builds, "store_v2_definition"),
-            SpecRegistryStoreError("store down"),
+            SpecRegistryStoreError("store down", transient=True),
             "service_unavailable",
         ),
         (

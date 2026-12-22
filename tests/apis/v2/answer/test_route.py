@@ -23,6 +23,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+import pg8000.exceptions
 import pytest
 from pydantic import ValidationError
 
@@ -32,6 +33,8 @@ from dfo_apis.search.models.doors.response import DefinitePart, Resolution, Reso
 from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import route
@@ -1275,6 +1278,38 @@ def test_an_unregistered_base_answers_dataset_unknown_before_any_read():
         reply = asyncio.run(call(app, body))
     assert reply.status == 404
     assert reply.json()["code"] == "dataset_unknown"
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "code"),
+    [
+        (DatasetStoreConnectionError("dead"), 503, "service_unavailable"),
+        (pg8000.exceptions.InterfaceError("network error"), 503, "service_unavailable"),
+        (pg8000.exceptions.DatabaseError({"C": "57014"}), 503, "service_unavailable"),
+        (SpecRegistryStoreError("down", transient=True), 503, "service_unavailable"),
+        (pg8000.exceptions.DatabaseError({"C": "42601"}), 500, "internal_error"),
+        (SpecRegistryStoreError("a fault"), 500, "internal_error"),
+    ],
+    ids=["dial", "transport", "cut", "registry", "bad-statement", "registry-fault"],
+)
+def test_a_base_whose_store_does_not_answer_is_retryable(monkeypatch, failure, status, code):
+    """A statement the store refuses for good stays a fault of the service."""
+    from dfo_apis.v2.answer import base
+    from tests.apis.v2.options_support import StoredDatasets
+
+    def stored(*_: object) -> None:
+        raise failure
+
+    monkeypatch.setattr(base, "stored_dataset", stored)
+    app = build_v2_app(
+        [RouteGroup.SEARCH],
+        datasets=StoredDatasets({}).runtime(),
+        search_deps=_cell(),
+        search_answers=_services(Definitions(), Ledger()),
+        edit_checks=fake_graph_checks(),
+    )
+    reply = asyncio.run(call(app, {"base": "spec_" + "a" * 32}))
+    assert (reply.status, reply.json()["code"]) == (status, code)
 
 
 def test_route_4_is_absent_without_the_search_group():

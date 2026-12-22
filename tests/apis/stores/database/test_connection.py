@@ -15,8 +15,17 @@ from multidict import CIMultiDict, CIMultiDictProxy
 from pg8000.core import ERROR_RESPONSE, Context
 from yarl import URL
 
-from dfo_apis.stores.database.connection import ConnectionSettings, connect, default_is_broken
-from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreConnectionError
+from dfo_apis.stores.database.connection import (
+    ConnectionSettings,
+    connect,
+    default_is_broken,
+    store_is_unavailable,
+)
+from dfo_apis.stores.database.errors import (
+    DatasetStoreConfigError,
+    DatasetStoreConnectionError,
+    PoolTimeoutError,
+)
 from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
 
 
@@ -399,6 +408,45 @@ class TestDefaultIsBroken:
 
     def test_true_for_dataset_store_connection_error(self):
         assert default_is_broken(DatasetStoreConnectionError("x")) is True
+
+
+def _refused_dial(sqlstate: str) -> DatasetStoreConnectionError:
+    failed = DatasetStoreConnectionError("failed to connect")
+    failed.__cause__ = pg8000.exceptions.DatabaseError({"C": sqlstate})
+    return failed
+
+
+@pytest.mark.parametrize(
+    ("exc", "transient"),
+    [
+        *(
+            (pg8000.exceptions.DatabaseError({"C": sqlstate}), True)
+            for sqlstate in ("08006", "40001", "40P01", "53300", "55P03", "57014", "57P01")
+        ),
+        *(
+            (pg8000.exceptions.DatabaseError({"C": sqlstate}), False)
+            for sqlstate in ("0A000", "21000", "22P02", "23505", "25006", "28000", "3D000")
+        ),
+        *(
+            (pg8000.exceptions.DatabaseError({"C": sqlstate}), False)
+            for sqlstate in ("42601", "54001", "55006", "57000", "XX000")
+        ),
+        (PoolTimeoutError("no connection"), True),
+        (DatasetStoreConnectionError("no answer"), True),
+        (_refused_dial("57P03"), True),
+        (_refused_dial("28P01"), False),
+        (pg8000.exceptions.InterfaceError("network error"), True),
+        (pg8000.exceptions.InterfaceError("connection is closed"), True),
+        (pg8000.exceptions.InterfaceError("Cursor closed"), False),
+        (ConnectionResetError(), True),
+        (ValueError("a fault"), False),
+    ],
+    ids=str,
+)
+def test_only_a_failure_a_later_try_can_clear_makes_the_store_unavailable(
+    exc: Exception, transient: bool
+) -> None:
+    assert store_is_unavailable(exc) is transient
 
 
 class TestConnectionSettingsFromEnv:

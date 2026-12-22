@@ -48,7 +48,9 @@ class _ExhaustedSource:
         self.borrow_timeouts: list[float | None] = []
 
     @contextmanager
-    def borrow(self, *, timeout: float | None = 30.0) -> Generator[RecordingConnection]:
+    def borrow(
+        self, *, timeout: float | None = 30.0, deadline: float | None = None
+    ) -> Generator[RecordingConnection]:
         self.borrow_timeouts.append(timeout)
         raise PoolTimeoutError("no connection")
         yield RecordingConnection()

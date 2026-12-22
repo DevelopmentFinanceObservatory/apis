@@ -732,6 +732,17 @@ def scope_option(
     )
 
 
+def label_without_years(option: Option) -> str:
+    """The label of `option` without the years `scope_option` states in it, which its binding or
+    its availability holds."""
+    held = getattr(option.binding, "window", None)
+    for window in (*([held] if held else []), *(option.availability.years or ())):
+        stated = OPTION_LABELS.provider_years.format(label="", years=_years_label(window))
+        if option.label.endswith(stated):
+            return option.label.removesuffix(stated)
+    return option.label
+
+
 def not_offered_availability(why: NotOfferedWhy, **detail: str) -> OptionAvailability:
     """An option's `provider_not_offered` availability for `why`, with `detail` beside it
     (`slot`, `pointer`)."""

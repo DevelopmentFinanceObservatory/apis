@@ -127,7 +127,7 @@ def test_a_link_to_a_revoked_version_refuses_snapshot_revoked_and_signs_nothing(
     [
         PoolTimeoutError("no connection"),
         DatasetStoreConnectionError("dead"),
-        pg8000.exceptions.InterfaceError("dead"),
+        pg8000.exceptions.InterfaceError("network error"),
         pg8000.exceptions.DatabaseError({"C": "57014"}),
     ],
     ids=["no-connection", "store-connection", "transport", "cut-statement"],

@@ -25,7 +25,7 @@ from dfo_apis.stores.database.errors import (
     DatasetStoreConnectionError,
     PoolTimeoutError,
 )
-from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 # The fields of a Postgres error that name something: the SQLSTATE, schema, table, column and
 # constraint.
@@ -48,15 +48,32 @@ def default_is_broken(exc: BaseException) -> bool:
     return isinstance(exc, (pg8000.exceptions.InterfaceError, OSError, DatasetStoreConnectionError))
 
 
+# The SQLSTATEs a later try can clear: a lost connection (08), a transaction rolled back for
+# serialisation or a deadlock (40), exhausted resources (53), a cancelled statement (57014), a
+# server shutting down or starting (57P) and a lock not granted in time (55P03).
+_TRANSIENT_SQLSTATES = ("08", "40", "53", "57014", "57P", "55P03")
+
+# What pg8000 says on a connection that is lost. It raises `InterfaceError` for a misuse of the
+# driver too, and gives neither an SQLSTATE.
+_LOST_CONNECTION = ("network error", "connection is closed")
+
+
 def store_is_unavailable(exc: BaseException) -> bool:
-    """Whether `exc`, raised by a read of the store, says the store could not answer: no free or
-    working connection, or an error a later try can clear, such as a cut statement
-    (`store_failure_is_permanent`). A read that failed so has checked nothing."""
-    if isinstance(exc, PoolTimeoutError) or default_is_broken(exc):
+    """Whether `exc`, raised by a call on the store, says the store could not answer and a later
+    try can: no free connection, a lost one, or an SQLSTATE of `_TRANSIENT_SQLSTATES`. A failed
+    dial counts by the SQLSTATE the server refused it with, so a wrong password or database does
+    not. A read that failed so has checked nothing."""
+    if isinstance(exc, DatasetStoreConnectionError):
+        sqlstate = extract_sqlstate(exc.__cause__) if exc.__cause__ is not None else None
+        return sqlstate is None or sqlstate.startswith(_TRANSIENT_SQLSTATES)
+    if isinstance(exc, PoolTimeoutError | OSError):
         return True
-    return isinstance(exc, pg8000.exceptions.DatabaseError) and not store_failure_is_permanent(
-        extract_sqlstate(exc)
-    )
+    if isinstance(exc, pg8000.exceptions.InterfaceError):
+        return isinstance(exc.__cause__, OSError) or exc.args[:1] in {
+            (said,) for said in _LOST_CONNECTION
+        }
+    sqlstate = extract_sqlstate(exc)
+    return sqlstate is not None and sqlstate.startswith(_TRANSIENT_SQLSTATES)
 
 
 def build_connector():
@@ -155,8 +172,9 @@ def _drop_credentials(exc: BaseException) -> None:
         link = link.__cause__ or link.__context__
 
 
-def _bound_connector_socket_io(conn: DBAPIConnection, *, timeout: float) -> None:
-    """pg8000 ignores `timeout` on supplied sockets, so set private `_usock` directly.
+def bound_socket_io(conn: DBAPIConnection, *, timeout: float) -> None:
+    """Bound each read and write on `conn` by `timeout`. pg8000 ignores its own `timeout` on
+    supplied sockets, so set private `_usock` directly.
 
     This API is test-pinned. Missing `_usock` raises a connection error to
     keep query I/O bounded.
@@ -164,8 +182,7 @@ def _bound_connector_socket_io(conn: DBAPIConnection, *, timeout: float) -> None
     usock = getattr(conn, "_usock", None)
     if usock is None or not hasattr(usock, "settimeout"):
         raise DatasetStoreConnectionError(
-            "connector-path connection has no usable _usock -- pg8000's "
-            "private socket attribute contract broke"
+            "connection has no usable _usock -- pg8000's private socket attribute contract broke"
         )
     usock.settimeout(timeout)
 
@@ -232,7 +249,7 @@ def connect(
                 timeout=timeout,
                 kwargs=kwargs,
             )
-            _bound_connector_socket_io(conn, timeout=timeout)
+            bound_socket_io(conn, timeout=timeout)
             _keep_error_names_only(conn)
             return conn
         if password is None:
@@ -350,12 +367,13 @@ class BaseConnectionSettings(BaseSettings):
             )
         return settings
 
-    def connect_callable(self, *, connector: object | None) -> Callable[[], DBAPIConnection]:
-        """A zero-arg callable suitable for `ConnectionPool(connect=...)` or
-        `migrate.apply_pending(connect=...)`.
+    def connect_callable(self, *, connector: object | None) -> Callable[..., DBAPIConnection]:
+        """A callable suitable for `ConnectionPool(connect=...)` or
+        `migrate.apply_pending(connect=...)`. It takes no argument, or the `timeout` of a dial
+        shorter than `connect_timeout`.
         """
 
-        def _connect() -> DBAPIConnection:
+        def _connect(*, timeout: float | None = None) -> DBAPIConnection:
             return connect(
                 connector=connector,
                 instance_connection_name=self.instance_connection_name,
@@ -365,7 +383,7 @@ class BaseConnectionSettings(BaseSettings):
                 user=self.user,
                 password=self.password,
                 enable_iam_auth=self.enable_iam_auth,
-                timeout=self.connect_timeout,
+                timeout=self.connect_timeout if timeout is None else timeout,
                 store=self.store_name,
             )
 
