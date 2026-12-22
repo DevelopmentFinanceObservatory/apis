@@ -5757,7 +5757,7 @@
             }
           },
           "404": {
-            "description": "not_found: a card or revision that does not exist or was withdrawn, or a write_token whose share was taken down. frame_unavailable: with cause revoked and issues, a payload that shows withdrawn data; otherwise a card's frame that cannot be pinned, with the reason as its cause.",
+            "description": "not_found: a card or revision that does not exist or was withdrawn, or a write_token whose share was taken down. frame_unavailable: with cause revoked and issues, a payload that shows withdrawn data; otherwise a card's frame, or an answer's dataset or version, that cannot be served or kept, with the reason as its cause.",
             "content": {
               "application/problem+json": {
                 "schema": {

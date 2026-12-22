@@ -21,9 +21,8 @@ at `/payload`. A payload that shows withdrawn data, by the reading `GET` makes o
 (`withdrawn_cards.require_unwithdrawn`). The refusal has an issue for each stored card at fault,
 its `pointer` the card's place in `/payload/widgets` and its `member` the card's string `id`, then
 one with the pointer `/payload` when something outside those cards is at fault. An expired version
-refuses nothing. A payload that names no version and no component reads no withdrawal, and when
-the withdrawals cannot be read the create answers retryable 503 `service_unavailable`. The
-create spends one unit of the caller's `share` limit
+refuses nothing. When the withdrawals cannot be read, the create answers retryable 503
+`service_unavailable`. The create spends one unit of the caller's `share` limit
 (`dfo_apis.datasets.admission.allowance`, caller named by `dfo_data_tools.platform.wire.caller.resolve_caller`), refusing 429
 `allowance_exhausted` once it is spent. It then pins the frame each card revision draws
 (`dfo_apis.presentation.store.card_pins.pin_card_frames`), live or snapshot, since a share first including a card
@@ -138,8 +137,7 @@ revision absent from this service 404 `not_found`, and a frame that cannot be pi
 mode, title, revision, slots, the website's payload and created_at, and omits the token. It serves
 the payload without what it shows of a version withdrawn by then (`withdrawn_cards.withhold`): a
 stored card on that version is a text card saying it was withdrawn, and a payload naming the version
-outside its cards answers 404 `frame_unavailable` with cause `revoked`. A payload that names no
-version reads no withdrawal. A share that loses a card, stored or in a slot, shows a notice in
+outside its cards answers 404 `frame_unavailable` with cause `revoked`. A share that loses a card, stored or in a slot, shows a notice in
 place of each text the assistant wrote. When the withdrawals cannot be read, the route answers 503
 `service_unavailable`.
 
@@ -2040,7 +2038,8 @@ def build_shares_door(
                 "description": "not_found: a card or revision that does not exist or was "
                 "withdrawn, or a write_token whose share was taken down. frame_unavailable: with "
                 "cause revoked and issues, a payload that shows withdrawn data; otherwise a "
-                "card's frame that cannot be pinned, with the reason as its cause.",
+                "card's frame, or an answer's dataset or version, that cannot be served or kept, "
+                "with the reason as its cause.",
                 "content": {
                     PROBLEM_JSON: {"schema": {"$ref": "#/components/schemas/ProblemDetails"}}
                 },
