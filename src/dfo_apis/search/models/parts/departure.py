@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from pydantic import Field
+from pydantic.json_schema import SkipJsonSchema
 
-from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.base import StrictModel, UndatedText
 from dfo_apis.search.models.terms.vocab import DEPARTURE_ORDER, DepartureCode
 
 WHERE_REF = "where:"
@@ -34,7 +35,15 @@ part's identity binds `measurementMethod`. Its options are the Spec's `facet_opt
 entry with axis `measurementMethod`."""
 
 
-class Departure(StrictModel):
+class SideTotal(StrictModel):
+    """A published total of one side of the flow, and the year its data stops."""
+
+    role: str = Field(description="the identity's role key on the side")
+    refs: list[str] = Field(description="the dcids of the total, as an identity names the side")
+    year: int = Field(description="the last year of the total, or its first")
+
+
+class Departure(UndatedText):
     """One way this part's answer differs from what its request asked, stated
     for people in `text` and for code in `code`, `asked`, and `shown`.
 
@@ -158,6 +167,15 @@ class Departure(StrictModel):
             "sentence carries the same text "
             "as a segment='departure' token after its part's heading and byline, and "
             "so does the rendered_sentence of a part that is not definite"
+        ),
+    )
+    total: SkipJsonSchema[SideTotal | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "the total whose year `text` states and `undated` leaves out, where an identity "
+            "that reads it differs from the part's in its side and its years alone. Only the "
+            "engine sets it, and a dump carries it as it carries `undated`"
         ),
     )
 

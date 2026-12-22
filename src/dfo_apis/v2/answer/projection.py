@@ -36,11 +36,13 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
     EXCHANGE_RATE_DIRECTION,
+    OBSERVATIONS_WITHDRAWN,
     UN_SYSTEM_UNAVAILABLE,
+    WITHDRAWAL_CHECK_FAILED,
 )
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import SentenceToken
-from dfo_apis.search.models.terms.vocab import SCOPE_AXES
+from dfo_apis.search.models.terms.vocab import SCOPE_AXES, WITHHELD_REASONS
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
@@ -442,7 +444,7 @@ def _part(
         warnings += _loose_match(res)
     elif flagged:
         warnings += _component_warnings(res)
-    _put(out, "warnings", warnings)
+    _put(out, "warnings", _of_own_dataset(warnings, out))
     if partial:
         out["partial"] = True
     return out
@@ -1097,9 +1099,11 @@ def _clear(base_id: str | None, base: dict | None, ref: str | None) -> dict | No
 def _members(res: Mapping[str, Any]) -> dict | None:
     """The part's members: how many have observations at its places (`count`, a floor
     unless `exact`), how many variables a build of its dataset serves (`served`, absent
-    where Search could not settle the membership) and the members' digest."""
+    where Search could not settle the membership) and the members' digest. None on a part
+    shown without figures (`WITHHELD_REASONS`), as `count` is read from the data."""
     stat_vars = res.get("stat_vars") or {}
-    if stat_vars.get("member_count") is None:
+    omitted = (res.get("observations") or {}).get("omitted") or {}
+    if stat_vars.get("member_count") is None or omitted.get("reason") in WITHHELD_REASONS:
         return None
     return _compact(
         {"count": stat_vars["member_count"], "exact": stat_vars.get("member_count_exact")}
@@ -1355,6 +1359,17 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
         _put(candidate, "warnings", _warnings(d.get("warnings"), dataset_id) + _loose_match(res))
         out_readings.append(Reading(candidate=candidate, marks=_marks(res)))
     _put_candidates(out, out_readings, alone=alone, total=readings.total)
+
+
+_WITHHELD = (OBSERVATIONS_WITHDRAWN, WITHDRAWAL_CHECK_FAILED)
+
+
+def _of_own_dataset(warnings: list[dict], part: Mapping[str, Any]) -> list[dict]:
+    """`warnings` without a withheld dataset's that is not the one `part` names as its own. A
+    withheld candidate has the warning itself, and the nearest match of a refusal has no
+    definition row for the warning's link."""
+    own = part.get("dataset")
+    return [w for w in warnings if w["code"] not in _WITHHELD or w.get("dataset") in (None, own)]
 
 
 def _put_candidates(
@@ -2018,7 +2033,8 @@ def _no_data_refusal(
                 alternatives.append({"relation": "edit", "label": unit["label"], "edit": edit})
     serving = [a["dataset"]["id"] for a in readings if a.get("dataset")]
     sentences = []
-    if (count := nd.get("elected_count")) is not None:
+    # 0 where the part is shown without its figures (`withheld_fields`): the count is theirs.
+    if count := nd.get("elected_count"):
         noun = "reading" if count == 1 else "readings"
         sentences.append(f"DFO elected {count} {noun}.")
     if message := nd.get("message"):
@@ -2035,7 +2051,7 @@ def _no_data_refusal(
         "action": _action(code),
         "detail": " ".join(sentences),
     }
-    if count is not None:
+    if count:
         refusal["params"] = {"elected_count": count}
     _put(refusal, "alternatives", alternatives)
     if serving:

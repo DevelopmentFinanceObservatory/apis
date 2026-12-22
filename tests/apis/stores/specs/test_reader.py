@@ -7,11 +7,12 @@ from contextlib import contextmanager
 
 import pytest
 
-from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
 from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
+    registry_is_unavailable,
 )
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -218,15 +219,19 @@ def test_every_read_raises_for_a_quarantined_posted_or_bound_served_id(quarantin
 
 
 @pytest.mark.parametrize(
-    ("exc", "raised"),
+    ("exc", "raised", "retryable"),
     [
-        (PoolTimeoutError("no connection freed up"), SpecRegistryUnavailable),
-        (RuntimeError("driver fault"), SpecRegistryStoreError),
+        (PoolTimeoutError("no connection freed up"), SpecRegistryUnavailable, True),
+        (DatasetStoreConnectionError("dead"), SpecRegistryStoreError, True),
+        (RuntimeError("driver fault"), SpecRegistryStoreError, False),
     ],
-    ids=["pool-timeout", "store-error"],
+    ids=["pool-timeout", "lost-connection", "store-error"],
 )
-def test_read_served_spec_ids_maps_store_faults(exc: Exception, raised: type):
+def test_read_served_spec_ids_maps_store_faults(
+    exc: Exception, raised: type[Exception], retryable: bool
+):
     reader = LiveSpecReader(store=_RaisingFakeDatasetStore(exc))
 
-    with pytest.raises(raised):
+    with pytest.raises(raised) as failed:
         reader.read_served_spec_ids("spec_x")
+    assert registry_is_unavailable(failed.value) is retryable

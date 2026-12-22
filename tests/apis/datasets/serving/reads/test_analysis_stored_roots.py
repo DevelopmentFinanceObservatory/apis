@@ -66,7 +66,10 @@ from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapsh
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.timings import count
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets._version_record_store import (
+    FakeVersionRecordDatasetStore,
+    block_dataset,
+)
 from tests.apis.datasets.doors.minting.test_definition_door import _client
 from tests.apis.datasets.doors.minting.test_definition_door_currency import (
     _PAST_INTERVAL,
@@ -573,6 +576,34 @@ def test_a_head_past_the_serve_stale_ceiling_answers_202(
 
     assert response.status_code == 202, response.text
     assert len(response.json()["operations"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("age", "status"),
+    [
+        (_PAST_INTERVAL, 200),
+        (timedelta(seconds=DatasetsBuildSettings().head_max_age_seconds), 410),
+        (timedelta(seconds=DatasetsBuildSettings().head_serve_stale_max_age_seconds), 410),
+    ],
+    ids=["past-the-window", "past-the-maximum-age", "past-the-ceiling"],
+)
+def test_a_stored_root_of_a_blocked_dataset_reads_its_head_until_a_rebuild_is_due(
+    monkeypatch: pytest.MonkeyPatch, age: timedelta, status: int
+) -> None:
+    """No rebuild can run under a takedown's block, so none is queued: a head due for one
+    refuses, and a younger one is read as it stands."""
+    rig = _Rig(monkeypatch)
+    block_dataset(rig.store, rig.spec_id)
+    rig.heads.age_head(rig.spec_id, age=age)
+
+    response = rig.stored(_UNSUMMED)
+
+    assert response.status_code == status, response.text
+    if status == 200:
+        assert response.json()["resolved_roots"][0]["freshness"] == "stale"
+    else:
+        assert response.json()["code"] == "snapshot_revoked"
+    assert rig.tasks.enqueued == []
 
 
 @pytest.mark.parametrize("served", [True, False], ids=["served", "file-gone"])

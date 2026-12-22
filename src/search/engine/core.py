@@ -127,6 +127,7 @@ from search.engine.resolve_trace import (
 from search.engine.response_cache_flow import CacheScope, PartMemoScope, mixer_verified
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.wire import with_entry
+from search.engine.withheld_figures import WithdrawnReader, withholding
 
 logger = logging.getLogger(__name__)
 
@@ -1118,6 +1119,7 @@ async def resolve_async(
     record: ResolveRecord | None = None,
     binder: Binder | None = None,
     definition_rows: DefinitionWriter | None = None,
+    withdrawn_datasets: WithdrawnReader | None = None,
     on_interpretation: Callable[[InterpretationEvent, RouteEvent | None], None] | None = None,
 ) -> ResolveResponse:
     """Drain ``resolve_events`` into one buffered response.
@@ -1129,6 +1131,9 @@ async def resolve_async(
     ``budget``, ``record`` and ``binder`` reach ``resolve_events``.
     ``definition_rows`` stores the definition rows of the ids each event names before the
     event is read (``definition_rows.definitions_first``), so before the response returns.
+    ``withdrawn_datasets`` leaves the figures of withdrawn datasets out of the response
+    (``withheld_figures.withholding``). A caller that shows the response without it withholds
+    them itself (``withheld_figures.withhold``).
     ``on_interpretation`` is called once with the run's interpretation, sent before the
     fan-out, and the Studio offer (``RouteEvent``) that precedes it on a raw-text request, or
     ``None``. A caller can act on both while the run goes on. A run with no
@@ -1162,6 +1167,8 @@ async def resolve_async(
     )
     if definition_rows is not None:
         events = definitions_first(events, definition_rows)
+    if withdrawn_datasets is not None:
+        events = withholding(events, withdrawn_datasets)
     offer: RouteEvent | None = None
     interpreted = False
     async for event in events:

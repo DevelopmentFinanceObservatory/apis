@@ -2237,6 +2237,9 @@ def _settle_places(
         total_years=span,
         over=reading.axis,
         whole_of=reading.whole_of,
+        total=reading.members
+        if (total.bindings, total.shape) == (settled.bindings, settled.shape)
+        else (),
     )
     return assignment, replace(settled, inferred_facts=(*settled.inferred_facts, fact))
 

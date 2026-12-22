@@ -36,6 +36,7 @@ import pytest
 from starlette import testclient
 from starlette.testclient import _TestClientTransport
 
+from tests.apis._inline_reads import InlineReads
 from tests.apis.v2 import conformance
 
 _REPORT = os.environ.get("DFO_V2_CONFORMANCE_REPORT", "")
@@ -229,3 +230,16 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
         for part in parts:
             merged.write(part.read_text(encoding="utf-8"))
             part.unlink()
+
+
+@pytest.fixture
+def _related_reads_inline(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
+    """Run each related-measures read on the thread that starts it, so it has ended when the
+    answer takes it and the answer states it however long the machine stalls. On its own
+    thread a read the doubles serve in milliseconds can miss its 1 s wall-clock deadline when
+    a garbage collection pauses the worker. A test marked `related_read_threads` keeps the
+    threads, as one of the deadline or of the wait for the read does."""
+    if request.node.get_closest_marker("related_read_threads") is None:
+        from search.engine.region import related_read
+
+        monkeypatch.setattr(related_read, "read_runner", InlineReads())

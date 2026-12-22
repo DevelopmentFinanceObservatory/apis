@@ -298,6 +298,7 @@ _STATUSES = {
     41: "migration_absent",
     42: "migration_unapproved",
     43: "dataset_blocks_present",
+    44: "dataset_blocks_in_api_present",
 }
 """Images of every age return these, so a row may be added here, and none may change or go."""
 

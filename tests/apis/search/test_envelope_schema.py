@@ -149,6 +149,7 @@ def test_unsupported_response_validates_against_schema(response_schema, monkeypa
         place_options_pool=None,
         shared_skills_index=None,
         response_cache=None,
+        withdrawn_datasets=None,
         part_memo=None,
         generation=None,
         budget=None,

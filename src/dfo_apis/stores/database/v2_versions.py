@@ -18,6 +18,7 @@ them.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -625,13 +626,60 @@ def lock_retention(tx: Transaction, *, exclusive: bool = False) -> None:
 
 
 def limit_lock_waits(tx: Transaction, timeout: timedelta) -> None:
-    """Bound every lock wait of the rest of the transaction by `timeout`
-    (`lock_timeout`): a statement that waits longer fails with `lock_not_available`, and the
-    transaction rolls back."""
+    """Bound every lock wait of the rest of the transaction by `timeout` (`lock_timeout`): a
+    statement that waits longer fails with `lock_not_available`, and the transaction rolls
+    back."""
     tx.execute(
         "SELECT set_config('lock_timeout', %s, true)",
         (f"{int(timeout.total_seconds() * 1000)}ms",),
     )
+
+
+_TIMEOUT_STEP = timedelta(seconds=1)
+
+
+class TimeLimitPassed(Exception):
+    """A `TimeLimited` transaction asked for a statement past its limit."""
+
+
+class TimeLimited:
+    """`tx` with one bound on the whole transaction from here, lock waits included: a statement
+    runs under a `statement_timeout` of what is left of `limit`, set again once `_TIMEOUT_STEP`
+    has passed, so the transaction holds and waits for its locks at most `limit` plus that step.
+    A statement cut by it fails with `query_canceled`, and one that would start past it raises
+    `TimeLimitPassed`. The server ends a session whose client falls silent for `limit`."""
+
+    def __init__(self, tx: Transaction, limit: timedelta) -> None:
+        self._tx = tx
+        self._idle = f"{int(limit.total_seconds() * 1000)}ms"
+        self._ends = time.monotonic() + limit.total_seconds()
+        self._set_at: float | None = None
+
+    def _limit(self) -> None:
+        now = time.monotonic()
+        if self._set_at is not None and now - self._set_at < _TIMEOUT_STEP.total_seconds():
+            return
+        # A timeout of 0 would turn the bound off.
+        if (left_ms := int((self._ends - now) * 1000)) <= 0:
+            raise TimeLimitPassed("the transaction's time limit has passed")
+        self._set_at = now
+        self._tx.execute(
+            "SELECT set_config('statement_timeout', %s, true), "
+            "set_config('idle_in_transaction_session_timeout', %s, true)",
+            (f"{left_ms}ms", self._idle),
+        )
+
+    def execute(self, sql: str, params: Sequence[object] = ()) -> None:
+        self._limit()
+        self._tx.execute(sql, params)
+
+    def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
+        self._limit()
+        return self._tx.fetch_one(sql, params)
+
+    def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]:
+        self._limit()
+        return self._tx.fetch_all(sql, params)
 
 
 def lock_input_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
@@ -783,6 +831,73 @@ def withdrawn_version_ids(tx: Transaction) -> list[str]:
     """The `cv_` of every withdrawal, sorted. A withdrawal outlives its version row."""
     rows = tx.fetch_all("SELECT version_id FROM datasets.withdrawal ORDER BY version_id")
     return [cast(str, row["version_id"]) for row in rows]
+
+
+def _clean_latest(column: str) -> str:
+    """A SQL condition true when the dataset whose id is in `column` has a current version that
+    is not withdrawn."""
+    return f"""EXISTS (
+        SELECT 1 FROM datasets.v2_dataset d
+         WHERE d.dataset_id = {column} AND d.latest_version IS NOT NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = d.latest_version
+           )
+    )"""
+
+
+_BLOCKED_DATASETS = f"""
+            UNION
+            SELECT b.dataset_id FROM datasets.dataset_block b
+             WHERE b.lifted_at IS NULL AND NOT {_clean_latest("b.dataset_id")}
+"""
+"""The datasets a standing block keeps without figures, for `withdrawn_dataset_ids`."""
+
+
+def withdrawn_dataset_ids(tx: Transaction) -> frozenset[str]:
+    """The id of every dataset whose current stored version (`latest_version`) is withdrawn, with
+    each other id of one: the ids `id_map` pairs, and the posted and served ids `spec_alias`
+    pairs. An id whose own current version is clean stays out, and ends the walk. It is the one
+    statement of which datasets Search shows no figure of. A dataset leaves the set when a clean
+    version becomes its latest.
+
+    The walk starts from the withdrawals and follows indexes, so its cost grows with the
+    withdrawals and stays clear of the number of datasets.
+
+    A dataset whose block stands (`datasets.dataset_block`) and that has no clean latest version
+    is in the set too, since the daily delete removes the withdrawn version and the dataset's row
+    after twelve months without use, and leaves the block. A database without that table answers
+    from the withdrawals alone."""
+    blocks = tx.fetch_one("SELECT to_regclass('datasets.dataset_block') IS NOT NULL AS present")
+    blocked = _BLOCKED_DATASETS if blocks is not None and blocks["present"] else ""
+    rows = tx.fetch_all(
+        f"""
+        WITH RECURSIVE withdrawn(id) AS (
+            SELECT d.dataset_id
+              FROM datasets.withdrawal w
+              JOIN datasets.v2_version v ON v.id = w.version_id
+              JOIN datasets.v2_dataset d
+                ON d.dataset_id = v.dataset_id AND d.latest_version = v.id
+            {blocked}
+            UNION
+            SELECT other.id
+              FROM withdrawn CROSS JOIN LATERAL (
+                  SELECT m.old_id FROM datasets.id_map m WHERE m.new_id = withdrawn.id
+                  UNION ALL
+                  SELECT m.new_id FROM datasets.id_map m WHERE m.old_id = withdrawn.id
+                  UNION ALL
+                  SELECT a.posted_spec_id FROM datasets.spec_alias a
+                   WHERE a.served_spec_id = withdrawn.id
+                  UNION ALL
+                  SELECT a.served_spec_id FROM datasets.spec_alias a
+                   WHERE a.posted_spec_id = withdrawn.id
+              ) AS other(id)
+             WHERE other.id IS NOT NULL
+               AND NOT {_clean_latest("other.id")}
+        )
+        SELECT id FROM withdrawn
+        """
+    )
+    return frozenset(cast(str, row["id"]) for row in rows)
 
 
 def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdrawal]:

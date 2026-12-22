@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 from google.api_core.exceptions import Forbidden
 
-from dfo_apis.datasets.serving.builds import keeping, publication, takedown
+from dfo_apis.datasets.serving.builds import keeping, publication
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.takedown import (
     Takedown,
@@ -248,6 +248,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
         replaced_by: str | None = None,
         *,
         dry_run: bool = False,
+        **options: int,
     ) -> tuple[int, list[dict[str, object]]]:
         current.clear()
         current.update(buckets)
@@ -267,6 +268,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
             replaced_by=replaced_by,
             by="ops",
             dry_run=dry_run,
+            **options,
         )
         return status, list(lines)
 
@@ -1037,26 +1039,24 @@ def test_a_takedown_reads_the_files_between_the_withdrawal_and_the_tombstones(
     assert _live(buckets) == _EMPTY
 
 
-def test_a_takedown_waiting_past_its_lock_bound_writes_nothing_and_a_rerun_withdraws_the_tree(
-    store, jobs, buckets, command, monkeypatch
+def test_a_takedown_waiting_past_its_time_limit_writes_nothing_and_a_rerun_withdraws_the_tree(
+    store, jobs, buckets, command
 ):
-    """Every lock the takedown's transaction waits for is bounded, a row lock after the
-    retention lock too: a version row another transaction holds fails the run within the
-    bound, with nothing written and the lock named, and a rerun after the holder ends goes
-    on."""
+    """The takedown's transaction is bounded as a whole, a row lock after the retention lock
+    included: a version row another transaction holds fails the run within the limit, with
+    nothing written and the lock named, and a rerun after the holder ends goes on."""
     deps = build_deps(store)
     base_dataset = register_definition(deps)
     derived_dataset = register_definition(deps, window={"kind": "latest"})
     _publish(store, jobs, buckets, base_dataset, _BASE)
     _publish(store, jobs, buckets, derived_dataset, _DERIVED, inputs={"x": _BASE})
-    monkeypatch.setattr(takedown, "TAKEDOWN_LOCK_TIMEOUT", timedelta(seconds=1))
     holder = connect_live()
     try:
         holder.cursor().execute(
             "SELECT id FROM datasets.v2_version WHERE id = %s FOR UPDATE", (_DERIVED,)
         )
         started = time.monotonic()
-        status, lines = command(buckets)
+        status, lines = command(buckets, time_limit=1)
         waited = time.monotonic() - started
     finally:
         holder.rollback()
