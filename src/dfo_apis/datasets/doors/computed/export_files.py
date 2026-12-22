@@ -55,7 +55,8 @@ one guard (`_servable_facts`), so they cannot disagree. A version's revocation, 
 version's, under the id it is recorded under, the id the request named or any served id bound
 to that id refuses `snapshot_revoked`, a quarantine of the named id or a served id bound to it
 refuses `identity_quarantined`, and the recorded version and file stay the ones served. A
-derived frame has its roots' data, so the same guard covers every root of its recipe. The link
+derived frame has its roots' data, so the same guard covers every version it was computed from,
+at any depth, and the ids and quarantines of each root of its recipe. The link
 then signs a URL to the pinned copy. It never renders. The pinned tier never expires its
 objects, so a link keeps working until its version is taken down.
 
@@ -149,11 +150,13 @@ from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
 from dfo_apis.datasets.wire.models.manifest import CitationModel, CoverageModel
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
+from dfo_apis.datasets.wire.refusals.store_errors import store_answering
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
 from dfo_apis.stores.artifacts.store import ArtifactStore, StoredArtifact, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     ServableVersion,
+    SnapshotInputsUnknown,
     SnapshotRevoked,
     StoredArtifactLocation,
     read_servable_version,
@@ -601,12 +604,13 @@ def _prepare_derived(
 ) -> _Prepare:
     """Read and check the derived frame `request` names, and return the prepare of its file."""
     frame = request.frame
-    read_servable_version(
-        current.snapshot_reader,
-        subject_id=frame.spec_id,
-        content_version=frame.content_version,
-        now=current.now(),
-    )
+    with store_answering("the check of an exported frame"):
+        read_servable_version(
+            current.snapshot_reader,
+            subject_id=frame.spec_id,
+            content_version=frame.content_version,
+            now=current.now(),
+        )
     recipe = current.recipe_store.read_recipe(
         spec_id=frame.spec_id, content_version=frame.content_version
     )
@@ -842,12 +846,17 @@ def _check_version(
 
     Raises:
         IdentityQuarantined: `named` or a served id bound to it is quarantined.
-        SnapshotRevoked: The version is revoked.
+        SnapshotRevoked: The version is revoked, or a version a derived frame was computed from
+            is withdrawn.
+        SnapshotInputsUnknown: The store cannot name what a derived frame was computed from.
+        DatasetsStoreUnavailable: The store could not be read.
         RuntimeError: No version record stands behind the export, which no write allows.
     """
-    state = current.snapshot_reader.read_version_state(
-        subject_id, content_version, revoked_under=_served_ids(named, current=current)
-    )
+    revoked_under = _served_ids(named, current=current)
+    with store_answering("the check of an exported frame"):
+        state = current.snapshot_reader.read_version_state(
+            subject_id, content_version, revoked_under=revoked_under
+        )
     if state is None:
         raise RuntimeError(
             f"the export of {frame.spec_id!r} at {frame.content_version!r} rests on "
@@ -859,6 +868,8 @@ def _check_version(
             content_version=frame.content_version,
             reason=state.revocation.reason,
         )
+    if state.inputs_unknown:
+        raise SnapshotInputsUnknown(id=frame.spec_id, content_version=frame.content_version)
 
 
 def _check_roots(

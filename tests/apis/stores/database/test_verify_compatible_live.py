@@ -445,6 +445,7 @@ def _revocation(tx: Transaction) -> None:
 
 _SHARES = "withdrawn_versions_in_shares"
 _CARDS = "withdrawn_versions_in_components"
+_ADDRESSES = "withdrawn_inputs_at_computed_addresses"
 _INPUTS = "withdrawn_components_and_inputs_in_shares"
 
 
@@ -458,6 +459,7 @@ _INPUTS = "withdrawn_components_and_inputs_in_shares"
             {
                 "share_withdrawals_present": _SHARES,
                 "component_card_withdrawals_present": _CARDS,
+                "computed_address_withdrawals_present": _ADDRESSES,
                 "share_input_withdrawals_present": _INPUTS,
             },
         ),
@@ -467,6 +469,7 @@ _INPUTS = "withdrawn_components_and_inputs_in_shares"
             {
                 "share_revocations_present": _SHARES,
                 "component_card_revocations_present": _CARDS,
+                "computed_address_revocations_present": _ADDRESSES,
                 "share_input_revocations_present": _INPUTS,
             },
         ),
@@ -527,7 +530,7 @@ def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_ca
     ran, lines = run(silent)
     if not codes:
         asked = {
-            _BOOKKEEPING_TABLE: [_INPUTS, _CARDS, _SHARES],
+            _BOOKKEEPING_TABLE: [_INPUTS, _ADDRESSES, _CARDS, _SHARES],
             _PRESENTATION_TABLE: [_INPUTS, _SHARES],
         }
         assert (ran, lines[0]["unstated"]) == (0, asked[table])
@@ -543,8 +546,8 @@ def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_ca
     }
     assert ran == REFUSED_EXIT
     assert {line.pop("refused"): line for line in lines} == rows
-    assert run(silent | {"honours": [_CARDS, _INPUTS, _SHARES]})[0] == 0
-    for stated in (_CARDS, _INPUTS, _SHARES):
+    assert run(silent | {"honours": [_ADDRESSES, _CARDS, _INPUTS, _SHARES]})[0] == 0
+    for stated in (_ADDRESSES, _CARDS, _INPUTS, _SHARES):
         left = {code for code, protection in codes.items() if protection != stated}
         ran, lines = run(silent | {"honours": [stated]})
         assert ran == (REFUSED_EXIT if left else 0)

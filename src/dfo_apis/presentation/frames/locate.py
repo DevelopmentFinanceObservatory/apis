@@ -28,6 +28,7 @@ from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
+from dfo_apis.datasets.wire.refusals.store_errors import store_answering
 from dfo_apis.presentation.frames.admission import io_failure
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.named import ObjectMissing
@@ -35,6 +36,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.dataset_records.snapshot import (
     ServableVersion,
+    SnapshotInputsUnknown,
     SnapshotNotFound,
     SnapshotRevoked,
     StoredArtifactLocation,
@@ -202,16 +204,21 @@ def v1_location(
 def _v1_servable(
     deps, frame_ref: FrameRef, *, revoked_under: Sequence[str], now: datetime.datetime
 ) -> ServableVersion:
-    """The v1 record of the ref, raising `SnapshotNotFound` for none and `revoked` for a
-    revoked version or base version."""
+    """The v1 record of the ref, raising `SnapshotNotFound` for none, `revoked` for a revoked
+    version or base version or an analysis frame computed from a withdrawn one, `unknown` for an
+    analysis frame whose inputs the store cannot name, and `DatasetsStoreUnavailable` for a store
+    that cannot answer."""
     try:
-        return read_servable_version(
-            deps.snapshots,
-            subject_id=frame_ref.spec_id,
-            content_version=frame_ref.content_version,
-            now=now,
-            revoked_under=revoked_under,
-        )
+        with store_answering("the check of a stored frame"):
+            return read_servable_version(
+                deps.snapshots,
+                subject_id=frame_ref.spec_id,
+                content_version=frame_ref.content_version,
+                now=now,
+                revoked_under=revoked_under,
+            )
+    except SnapshotInputsUnknown as exc:
+        raise FrameUnavailable(reason="unknown", detail=str(exc)) from None
     except SnapshotRevoked as exc:
         raise _revoked(
             spec_id=frame_ref.spec_id,

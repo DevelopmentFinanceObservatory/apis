@@ -17,9 +17,9 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence, Set
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Literal, cast
 
-from dfo_apis.stores.database.pinned_map import VersionReference
+from dfo_apis.stores.database.pinned_map import VersionReference, withdrawn_references
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import delete_held_id, lock_old_id
 
@@ -187,6 +187,28 @@ def frames_without_inputs(tx: Transaction, frames: Set[tuple[str, str]]) -> set[
     return {(cast(str, row["dataset"]), cast(str, row["version"])) for row in rows}
 
 
+def withdrawn_frame(
+    tx: Transaction, frames: Sequence[tuple[str, str]]
+) -> tuple[tuple[str, str], Literal["revoked", "unknown"]] | None:
+    """The first of `frames`, each a dataset or `ops_` id with its version, that may not be shown,
+    and why: `revoked` when it is withdrawn, or is an analysis computed at any depth from a
+    version that is, `unknown` when the store cannot name what an analysis was computed from. A
+    withdrawn frame comes before one of unknown inputs. The withdrawals of every frame are read
+    together, and so are the inputs of every analysis. A card, a slot and a stored analysis
+    frame's own addresses are all judged here."""
+    inputs = recipe_roots_of(tx, {frame for frame in frames if frame[1].startswith("ocv_")})
+    drawn = {frame: {frame} | inputs.get(frame, set()) for frame in frames}
+    references: dict[tuple[str, str], set[VersionReference]] = {
+        frame: {*pairs, *(version for _, version in pairs)} for frame, pairs in drawn.items()
+    }
+    if withdrawn := withdrawn_references(tx, set().union(*references.values())):
+        return next(frame for frame, named in references.items() if named & withdrawn), "revoked"
+    analyses = {pair for pairs in drawn.values() for pair in pairs if pair[1].startswith("ocv_")}
+    if unnamed := frames_without_inputs(tx, analyses):
+        return next(frame for frame, pairs in drawn.items() if pairs & unnamed), "unknown"
+    return None
+
+
 def insert_proven_mapping(
     tx: Transaction, *, old_id: str, new_id: str, proven: Collection[str]
 ) -> bool:
@@ -247,4 +269,5 @@ __all__ = [
     "recipe_roots_of",
     "recipes_of",
     "trace_frames",
+    "withdrawn_frame",
 ]
