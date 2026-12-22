@@ -21,6 +21,7 @@ import time
 import types
 import weakref
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
@@ -35,6 +36,7 @@ import dfo_data_tools.release.serving.service as service_module
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.doors.deps import DepsOverrides, open_deps
 from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.doors.worker import app as worker_app
 from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH, build_worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -569,6 +571,10 @@ class TestService:
         assert {path.name for path in tmp_path.iterdir()} == {"shared"}
 
 
+def _no_new_thread(_thread: threading.Thread) -> None:
+    raise RuntimeError("can't start new thread")
+
+
 class _GatedLoader:
     """Opens releases as `open_release` does, holding each load after the first until `gate`
     is set."""
@@ -606,7 +612,7 @@ class TestRefresh:
         assert service.snapshot().release_id == second.release_id
 
     def test_a_timed_out_refresh_leaves_the_load_for_the_next_caller_to_join(
-        self, root: str, local_dir: Path
+        self, root: str, local_dir: Path, caplog: pytest.LogCaptureFixture
     ):
         first = build_test_release(root, tables=sample_tables())
         clock = _Clock()
@@ -615,14 +621,21 @@ class TestRefresh:
         second = build_test_release(root, tables=_other_tables())
         clock.now += _RECHECK
 
-        service.refresh(timeout=0.01)
+        assert service.refresh(timeout=0.01) is False
         assert service.snapshot().release_id == first.release_id
+        (timed_out,) = _events(caplog, "graph_release_refresh_timed_out")
+        assert timed_out["waited_seconds"] == 0.01
         assert loader.loading.wait(10)
 
-        joined = threading.Thread(target=service.refresh, kwargs={"timeout": 10})
-        joined.start()
-        loader.gate.set()
-        joined.join(10)
+        with ThreadPoolExecutor(1) as pool:
+            joined = pool.submit(service.refresh, timeout=10)
+            try:
+                # Still waiting while the load is held.
+                with pytest.raises(TimeoutError):
+                    joined.result(0.2)
+            finally:
+                loader.gate.set()
+            assert joined.result(10) is True
 
         assert service.snapshot().release_id == second.release_id
         assert loader.loads == 2
@@ -642,9 +655,28 @@ class TestRefresh:
         build_test_release(root, tables=_other_tables())
         clock.now += _RECHECK
 
-        service.refresh(timeout=10)
+        assert service.refresh(timeout=10) is True
 
         assert service.snapshot().release_id == first.release_id
+
+    @pytest.mark.parametrize("start", ["snapshot", "refresh"])
+    def test_a_recheck_whose_thread_cannot_start_is_left_to_the_next_call(
+        self, root: str, local_dir: Path, monkeypatch: pytest.MonkeyPatch, start: str
+    ):
+        first = build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        service = _service(root, local_dir, clock=clock)
+        second = build_test_release(root, tables=_other_tables())
+        clock.now += _RECHECK
+
+        with monkeypatch.context() as patched:
+            patched.setattr(threading.Thread, "start", _no_new_thread)
+            if start == "refresh":
+                assert service.refresh(timeout=10) is True
+            assert service.snapshot().release_id == first.release_id
+
+        service.refresh(timeout=10)
+        assert service.snapshot().release_id == second.release_id
 
     def test_a_due_snapshot_starts_no_recheck_after_the_first_refresh(
         self, root: str, local_dir: Path
@@ -1494,6 +1526,37 @@ class TestWorker:
 
         assert served_at_claim == [(second.release_id, "fake-catalogue")]
         assert bound == [second.release_id]
+
+    def test_no_catalogue_load_starts_beside_a_release_swap_that_outlasts_the_cap(
+        self, root: str, local_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(worker_app, "REFRESH_TIMEOUT_SECONDS", 0.01)
+        first = build_test_release(root, tables=sample_tables())
+        clock = _Clock()
+        loader = _GatedLoader()
+        service = _service(root, local_dir, clock=clock, loader=loader)
+        build_test_release(root, tables=_other_tables())
+        catalogue_loads: list[str] = []
+
+        def load_catalogue(uri: str) -> FakeCatalogue:
+            catalogue_loads.append(uri)
+            return FakeCatalogue(build_id="fake-catalogue")
+
+        catalogue = CatalogueService(
+            artifact_uri="fake://origin-catalogue",
+            recheck_seconds=_RECHECK,
+            clock=clock,
+            loader=load_catalogue,
+        )
+        clock.now += _RECHECK
+
+        try:
+            assert self._bound_release(service, catalogue=catalogue) == [first.release_id]
+            catalogue.close()
+            assert len(catalogue_loads) == 1
+        finally:
+            loader.gate.set()
+            service.close()
 
     def test_a_delivery_runs_on_the_served_release_when_its_reload_fails(
         self, root: str, local_dir: Path

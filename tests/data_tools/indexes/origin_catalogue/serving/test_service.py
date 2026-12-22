@@ -6,6 +6,7 @@ import gc
 import json
 import threading
 import weakref
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -155,7 +156,7 @@ def test_snapshot_current_waits_for_a_published_build(tmp_path: Path) -> None:
 
 
 def test_refresh_serves_a_due_build_on_return_and_joins_a_load_that_outlasts_it(
-    tmp_path: Path,
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     uri = _uri(tmp_path)
     publish_sample(uri)
@@ -177,13 +178,19 @@ def test_refresh_serves_a_due_build_on_return_and_joins_a_load_that_outlasts_it(
     assert service.snapshot().build_id == "build-a"
 
     now[0] = 11.0
-    service.refresh(timeout=0.01)
+    assert service.refresh(timeout=0.01) is False
     assert service.snapshot().build_id == "build-a"
+    assert [r.levelname for r in caplog.records if r.name == service_module.__name__] == ["WARNING"]
 
-    joined = threading.Thread(target=service.refresh, kwargs={"timeout": 10})
-    joined.start()
-    gate.set()
-    joined.join(10)
+    with ThreadPoolExecutor(1) as pool:
+        joined = pool.submit(service.refresh, timeout=10)
+        try:
+            # Still waiting while the load is held.
+            with pytest.raises(TimeoutError):
+                joined.result(0.2)
+        finally:
+            gate.set()
+        assert joined.result(10) is True
     assert service.snapshot().build_id == "build-b"
     assert len(loads) == 2
 
@@ -197,8 +204,32 @@ def test_a_failed_reload_in_refresh_keeps_the_last_good_snapshot(tmp_path: Path)
     publish_sample(uri, build_id="build-b")
     (tmp_path / "catalogue" / FORMAT_ROOT / "versions" / "build-b" / "topics.parquet").unlink()
     now[0] = 11.0
-    service.refresh(timeout=10)
+    assert service.refresh(timeout=10) is True
     assert service.snapshot() is first
+
+
+@pytest.mark.parametrize("start", ["snapshot", "refresh"])
+def test_a_recheck_whose_thread_cannot_start_is_left_to_the_next_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: str
+) -> None:
+    def no_new_thread(_thread: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    uri = _uri(tmp_path)
+    publish_sample(uri)
+    now = [0.0]
+    service = CatalogueService(artifact_uri=uri, recheck_seconds=10, clock=lambda: now[0])
+    publish_sample(uri, build_id="build-b")
+    now[0] = 11.0
+
+    with monkeypatch.context() as patched:
+        patched.setattr(threading.Thread, "start", no_new_thread)
+        if start == "refresh":
+            assert service.refresh(timeout=10) is True
+        assert service.snapshot().build_id == "build-a"
+
+    service.refresh(timeout=10)
+    assert service.snapshot().build_id == "build-b"
 
 
 def test_a_due_snapshot_starts_no_recheck_after_the_first_refresh(tmp_path: Path) -> None:

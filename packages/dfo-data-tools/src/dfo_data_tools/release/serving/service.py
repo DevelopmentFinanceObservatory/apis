@@ -7,7 +7,9 @@ most once per `recheck_seconds`, starts a daemon thread that reads the pointer.
 The recheck is request-triggered because background loops starve when
 `cpu_idle=true`. The thread starves too once no request is open, so a caller that can wait
 calls `refresh()`, which starts or joins the recheck and waits for it inside the caller's
-request. From its first call `snapshot()` starts no recheck. When the pointer has moved,
+request. From its first call `snapshot()` starts no recheck. A wait that runs out logs
+`graph_release_refresh_timed_out`, and a recheck whose thread cannot start logs
+`graph_release_recheck_unstarted` and leaves the next call to try again. When the pointer has moved,
 the thread downloads and maps the new release beside the old one, then
 enters every registered swap guard to build its views and flip the served
 release. The download does not need any guard, since the local directory is an
@@ -564,18 +566,28 @@ class ReleaseService:
             self._join_or_start_recheck()
         return self._served.release
 
-    def refresh(self, *, timeout: float) -> None:
+    def refresh(self, *, timeout: float) -> bool:
         """Waits up to `timeout` seconds for the recheck in flight, or for one it starts when
         one is due, so the swap runs while the caller's request is open. Returns at once when
         there is neither. From the first call, `snapshot()` starts no recheck.
 
-        A failed or refused recheck is logged and keeps the served release. A recheck that
-        outlasts `timeout` carries on, and the next call joins it. The recheck enters the swap
+        Returns `False` when the recheck is still running after `timeout`, else `True`, which a
+        failed or refused recheck gives too: it is logged and keeps the served release. A recheck
+        that outlasts `timeout` carries on, and the next call joins it. The recheck enters the swap
         guards, so the caller must hold nothing they wait for."""
         self._refreshed_by_caller = True
         recheck = self._join_or_start_recheck()
-        if recheck is not None:
-            concurrent.futures.wait([recheck], timeout=timeout)
+        if recheck is None or concurrent.futures.wait([recheck], timeout=timeout).done:
+            return True
+        log_event(
+            logger,
+            logging.WARNING,
+            "graph_release_refresh_timed_out",
+            service="graph_release",
+            waited_seconds=round(timeout, 3),
+            served_release_id=self._served.release.release_id,
+        )
+        return False
 
     def serves(self, release: Release) -> bool:
         """Whether `release` is the served release, without starting a recheck."""
@@ -693,7 +705,8 @@ class ReleaseService:
         return self._clock() - self._served.checked_at >= self._recheck_seconds
 
     def _join_or_start_recheck(self) -> concurrent.futures.Future[None] | None:
-        """The recheck in flight, or one started here when one is due, else `None`."""
+        """The recheck in flight, or one started here when one is due, else `None`. When its
+        thread cannot start, logs that and gives a finished future."""
         with self._refresh_lock:
             if self._in_flight is not None:
                 return self._in_flight
@@ -702,9 +715,22 @@ class ReleaseService:
                 return None
             future: concurrent.futures.Future[None] = concurrent.futures.Future()
             self._in_flight = future
-        threading.Thread(
-            target=self._run_recheck, args=(future,), daemon=True, name="graph-release-recheck"
-        ).start()
+        try:
+            threading.Thread(
+                target=self._run_recheck, args=(future,), daemon=True, name="graph-release-recheck"
+            ).start()
+        except (RuntimeError, MemoryError) as exc:
+            with self._refresh_lock:
+                self._in_flight = None
+            future.set_result(None)
+            log_event(
+                logger,
+                logging.WARNING,
+                "graph_release_recheck_unstarted",
+                served_release_id=self._served.release.release_id,
+                exception_type=type(exc).__name__,
+                detail=str(exc),
+            )
         return future
 
     def _run_recheck(self, future: concurrent.futures.Future[None]) -> None:

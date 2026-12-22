@@ -122,7 +122,8 @@ class CatalogueService:
         # Serialises pointer reads and loads, avoiding duplicate full loads.
         self._load_lock = threading.Lock()
         self._in_flight: concurrent.futures.Future[None] | None = None
-        # Set by the first `refresh()`. `snapshot()` starts no recheck afterwards.
+        # Set by `recheck_only_on_refresh()` and the first `refresh()`. `snapshot()` starts no
+        # recheck afterwards.
         self._refreshed_by_caller = False
         self._consecutive_failures = 0
         self._serve_callbacks: tuple[Callable[[Catalogue], None], ...] = ()
@@ -138,18 +139,32 @@ class CatalogueService:
             self._join_or_start_recheck()
         return self._loaded.snapshot
 
-    def refresh(self, *, timeout: float) -> None:
+    def recheck_only_on_refresh(self) -> None:
+        """Stops `snapshot()` starting rechecks, as the first `refresh()` does,
+        without starting or awaiting one."""
+        self._refreshed_by_caller = True
+
+    def refresh(self, *, timeout: float) -> bool:
         """Waits up to `timeout` seconds for the recheck in flight, or for one
         it starts when one is due, so the reload runs while the caller's
         request is open. Returns at once when there is neither. From the first
         call, `snapshot()` starts no recheck.
 
-        A failed reload is logged and keeps the served snapshot. A recheck that
-        outlasts `timeout` carries on, and the next call joins it."""
-        self._refreshed_by_caller = True
+        Returns `False` when the recheck is still running after `timeout`, else
+        `True`, which a failed reload gives too: it is logged and keeps the
+        served snapshot. A recheck that outlasts `timeout` carries on, and the
+        next call joins it."""
+        self.recheck_only_on_refresh()
         recheck = self._join_or_start_recheck()
-        if recheck is not None:
-            concurrent.futures.wait([recheck], timeout=timeout)
+        if recheck is None or concurrent.futures.wait([recheck], timeout=timeout).done:
+            return True
+        logger.warning(
+            "origin catalogue: refresh stopped waiting after %.1f s, still serving build %r "
+            "while the recheck runs on",
+            timeout,
+            self._loaded.snapshot.build_id,
+        )
+        return False
 
     def loaded_build_id(self) -> str:
         """The loaded catalogue's build id. Starts no recheck, so a cache
@@ -214,7 +229,9 @@ class CatalogueService:
         return self._clock() - self._loaded.checked_at >= self._recheck_seconds
 
     def _join_or_start_recheck(self) -> concurrent.futures.Future[None] | None:
-        """The recheck in flight, or one started here when one is due, else `None`."""
+        """The recheck in flight, or one started here when one is due, else
+        `None`. When its thread cannot start, logs that and gives a finished
+        future."""
         with self._refresh_lock:
             if self._in_flight is not None:
                 return self._in_flight
@@ -223,9 +240,22 @@ class CatalogueService:
                 return None
             future: concurrent.futures.Future[None] = concurrent.futures.Future()
             self._in_flight = future
-        threading.Thread(
-            target=self._run_refresh, args=(future,), daemon=True, name="origin-catalogue-recheck"
-        ).start()
+        try:
+            threading.Thread(
+                target=self._run_refresh,
+                args=(future,),
+                daemon=True,
+                name="origin-catalogue-recheck",
+            ).start()
+        except (RuntimeError, MemoryError) as exc:
+            with self._refresh_lock:
+                self._in_flight = None
+            future.set_result(None)
+            logger.warning(
+                "origin catalogue: could not start the recheck thread, still serving build %r: %s",
+                self._loaded.snapshot.build_id,
+                exc,
+            )
         return future
 
     def _run_refresh(self, future: concurrent.futures.Future[None]) -> None:
