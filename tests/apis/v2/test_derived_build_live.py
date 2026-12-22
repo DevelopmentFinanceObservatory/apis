@@ -21,7 +21,9 @@ from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
+from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
@@ -200,18 +202,10 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
     assert again.json()["id"] == facts["id"]
 
 
-@pytest.mark.parametrize(
-    "extra, expected_status, chained",
-    [
-        ("DACAllRecipients", 201, False),
-        ("country/ZZZ", 422, False),
-        ("DACAllRecipients", 201, True),
-    ],
-    ids=["total", "unknown", "compared"],
-)
-def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, chained):
+def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
+    """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016,
+    and its version 2 equivalent, both served by `rig`. Return their ids."""
     donor = "country/DEU"
-    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
     graph = FakeMintGraphReader(
         arcs={
             _STAT_VAR: {
@@ -280,16 +274,31 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     rig.deps.registry.register_definition(
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
-    inputs = {"aid": base.spec_id}
+    public = public_definition(dict(base.identity))
+    public["roles"] = {"provider": [donor], "recipient": list(values)}
+    peer, canonical = prepare_definition(public, rules=enabled_rules())
+    assert peer != base.spec_id
+    # A definition row holds the canonical public definition its id hashes.
+    _store_definition(rig.store, peer, json.loads(canonical))
+    return base.spec_id, peer
+
+
+@pytest.mark.parametrize(
+    "extra, expected_status, chained",
+    [
+        ("DACAllRecipients", 201, False),
+        ("country/ZZZ", 422, False),
+        ("DACAllRecipients", 201, True),
+    ],
+    ids=["total", "unknown", "compared"],
+)
+def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, chained):
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
+    base, peer = _recipients(rig, values)
+    inputs = {"aid": base}
     steps = []
     rank_input = "aid"
     if chained:
-        public = public_definition(dict(base.identity))
-        public["roles"] = {"provider": [donor], "recipient": list(values)}
-        peer, canonical = prepare_definition(public, rules=enabled_rules())
-        assert peer != base.spec_id
-        # A definition row holds the canonical public definition its id hashes.
-        _store_definition(rig.store, peer, json.loads(canonical))
         inputs["peer"] = peer
         rank_input = "combined"
         steps.append(
@@ -310,7 +319,7 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     version = created.json()
     assert version["resolved_periods"]["period"] == "2016"
     source = rig.client.get(
-        f"/v2/datasets/{base.spec_id}/versions/{version['inputs']['aid']}/data?format=json"
+        f"/v2/datasets/{base}/versions/{version['inputs']['aid']}/data?format=json"
     )
     assert source.status_code == 200, source.text
     assert {row["financingRecipient"]: row["value"] for row in source.json()["items"]} == values
@@ -325,7 +334,7 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     if chained:
         assert all("financingProvider" not in row for row in rows)
     else:
-        assert all(row["financingProvider"] == donor for row in rows)
+        assert all(row["financingProvider"] == "country/DEU" for row in rows)
     assert all(row["status"] is None for row in rows)
     # Route 11's rows are the CSV's rows, with its enrichment columns, an empty cell as null.
     with rig.store.transaction() as tx:
@@ -342,6 +351,93 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
         ]
         for row in rows
     ] == lines
+
+
+_SUM = {"as": "total", "op": "aggregate", "input": "aid", "by": "period", "operation": "sum"}
+_EACH_SHARE = {"as": "part", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
+
+
+@pytest.mark.parametrize(
+    "steps, expected",
+    [
+        ([_SUM], [(None, 6000)]),
+        ([{**_SUM, "operation": "mean"}], [(None, 2000)]),
+        ([{"as": "part", "op": "share", "input": "aid", "of": "aid"}], [(None, 100)]),
+        (
+            [_SUM, _EACH_SHARE],
+            [("country/GHA", 100 / 6), ("country/KEN", 50), ("country/NGA", 100 / 3)],
+        ),
+    ],
+    ids=["sum", "mean", "share", "share-of-sum"],
+)
+def test_a_step_that_adds_recipients_up_leaves_out_the_total_they_add_up_to(rig, steps, expected):
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000}
+    base, _ = _recipients(rig, {**values, "DACAfrica": 6000})
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    version_facts = created.json()
+    assert not schema_errors("VersionFacts", version_facts)
+    [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", version_facts["id"])
+    assert not schema_errors("StoredVersionFacts", stored)
+    # The version says which rows it leaves out.
+    for facts in (version_facts, stored):
+        assert facts["warnings"]
+        for warning in facts["warnings"]:
+            assert (warning["code"], warning["severity"]) == ("members_left_out", "warn")
+            assert [member["id"] for member in warning["params"]["members"]] == ["DACAfrica"]
+            assert (warning["params"]["kind"], warning["params"]["rows"]) == ("total", 1)
+    with rig.store.transaction() as tx:
+        record = v2_versions.get_version(tx, version_facts["id"])
+    assert record is not None
+    frame = read_version_frame(record, reads=rig.runtime.build_services.reads)
+    rows = sorted(
+        ((row.get("financingRecipient"), row["value"]) for row in frame.table.to_pylist()),
+        key=str,
+    )
+    assert rows == [(member, pytest.approx(value)) for member, value in expected]
+    assert not [name for name in frame.columns if "_party_" in name]
+
+
+@pytest.mark.parametrize("ranked", [False, True], ids=["sum", "rank-of-a-sum"])
+@pytest.mark.parametrize(
+    "extra, named",
+    [("country/ZZZ", "country/ZZZ"), ("DACAfrica", "is 9,000, and")],
+    ids=["no-known-kind", "a-total-its-members-miss"],
+)
+def test_a_sum_that_could_count_twice_fails_with_the_steps_refusal(rig, extra, named, ranked):
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, extra: 9000})
+    steps = [{**_SUM, "by": ["provider", "period"]}, _rank("total")] if ranked else [_SUM]
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+
+    refused = _build(rig, derived)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "place_levels_mixed")
+    assert named in problem["detail"]
+    assert "filter step on recipient" in problem["detail"]
+    assert _sql(
+        "SELECT state FROM datasets.operation WHERE kind = 'build' AND dataset = %s", derived
+    ) == [("failed",)]
+
+
+def test_a_step_call_the_engine_finds_invalid_is_a_server_fault(rig, monkeypatch, caplog):
+    base, _ = _recipients(rig, {"country/GHA": 1000})
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+
+    def invalid(*args, **kwargs):
+        raise AnalysisRefused(Refusal(code=RefusalCode.OP_SPEC_INVALID, message="bad", fix={}))
+
+    monkeypatch.setattr(derived_build, "compute_analysis", invalid)
+
+    failed = _build(rig, derived)
+
+    assert failed.status_code == 500, failed.text
+    assert failed.json()["code"] == "internal_error"
+    assert any(record.levelname == "ERROR" and record.exc_info for record in caplog.records)
 
 
 @pytest.mark.parametrize(

@@ -2096,7 +2096,8 @@ def load_id_map_command(
     the counts. Exits 1, before the database opens, for an object absent or of other bytes
     (`reason` `unreadable` or `digest_mismatch`), a rehearsal it cannot read, a deployment
     with identity version 2 off, or other aliases than the image serves, and after the load
-    for any refused mapping, an `ops_` id without its redirect among them."""
+    for any refused mapping, among them an `ops_` id the report publishes and the map has no
+    redirect for. An `ops_` id the rehearsal holds is set aside, which refuses nothing."""
     try:
         with conversation_export.bucket_reads(bucket) as reads:
             report_bytes = conversation_export.read_pinned_object(

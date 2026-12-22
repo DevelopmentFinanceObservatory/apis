@@ -56,6 +56,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
     PartyKind,
     class_column,
     enrichment_role,
+    kind_column,
     whole_column,
 )
 from dfo_analysis_engine.vocabulary.unit_refs import is_relative_change
@@ -141,6 +142,9 @@ MAX_LABEL_CHARS = 200
 # How many of each side's sampled keys a key-matching refusal's message lists.
 # `fix` includes the whole sample.
 _KEY_SAMPLE_IN_MESSAGE = 5
+
+# How many of the parties beside a total `Refusal.party_totals_unsettled` names.
+_EXAMPLE_MEMBERS = 3
 
 # The party kinds a filter keeps to compare or rank a flow side's members: private parties
 # are of kind `party` too, told apart by their class.
@@ -1321,7 +1325,12 @@ class Refusal:
                     f"{', '.join(_MEMBER_KINDS)} alone. Then retry with that result's frame_ref; "
                     f"{class_column(role)!r} tells private parties from official ones."
                 ),
-                fix={"column": column, "types": list(types), "member_kinds": list(_MEMBER_KINDS)},
+                fix={
+                    "column": column,
+                    "types": list(types),
+                    "member_kinds": list(_MEMBER_KINDS),
+                    **({"example_members": list(members)} if members else {}),
+                },
             )
         return cls(
             code=RefusalCode.PLACE_LEVELS_MIXED,
@@ -1338,6 +1347,67 @@ class Refusal:
                 "that carry it alone."
             ),
             fix={"column": column, "types": list(types)},
+        )
+
+    @classmethod
+    def party_totals_unsettled(
+        cls,
+        *,
+        role: str,
+        total: str,
+        total_value: float,
+        period: str,
+        overlapping: Sequence[str],
+        parties_value: float | None,
+        members_known: bool,
+    ) -> Self:
+        """`place_levels_mixed` for a sum that would add `total` to parties of its cell that may
+        lie inside it (`dfo_analysis_engine.kernel.party_totals`). `parties_value` is what those
+        parties add up to, `None` for a total beside a total on another role, and `members_known`
+        whether they are known to lie inside `total`. `fix` keeps the first few of `overlapping`
+        and their count."""
+        found = (
+            "a sum over both roles would add them"
+            if parties_value is None
+            else f"they add up to {parties_value:g}, and the total is {total_value:g}"
+        )
+        return cls(
+            code=RefusalCode.PLACE_LEVELS_MIXED,
+            message=(
+                f"The {role} parties in this frame cannot be pooled: in {period}, {total} is "
+                f"beside {len(overlapping)} parties that may lie inside it, and {found}. Filter "
+                f"the frame on {role!r} to the total alone or to the parties alone."
+            ),
+            fix={
+                "column": kind_column(role),
+                "types": [],
+                "total": total,
+                "total_value": total_value,
+                "period": period,
+                "member_count": len(overlapping),
+                "example_members": list(overlapping[:_EXAMPLE_MEMBERS]),
+                "parties_value": parties_value,
+                "members_known": members_known,
+            },
+        )
+
+    @classmethod
+    def total_counted_as_party(cls, *, role: str, total: str, other: str) -> Self:
+        """`place_levels_mixed` for a mean, a maximum or a minimum that would count the group
+        total `total` as one party beside `other` (`dfo_analysis_engine.kernel.party_totals`)."""
+        return cls(
+            code=RefusalCode.PLACE_LEVELS_MIXED,
+            message=(
+                f"The {role} parties in this frame cannot be compared as single parties: {total} "
+                f"is a group total beside {other}. Filter the frame on {role!r} to the total "
+                "alone or to the parties alone, or add the role to the grouping."
+            ),
+            fix={
+                "column": kind_column(role),
+                "types": [],
+                "total": total,
+                "counted_beside": other,
+            },
         )
 
     @classmethod
@@ -1412,11 +1482,19 @@ class AnalysisRefused(Exception):
     """The engine declined the call. `refusal` has its code, retry mode,
     message and `fix`. `roots` names the root indices the refused node of a
     recipe tree reads, through its inputs and theirs (`evaluate.evaluate`),
-    `None` for a refusal raised outside one node."""
+    `None` for a refusal raised outside one node. `verb` is that node's verb, `None` as well
+    outside one."""
 
-    def __init__(self, refusal: Refusal, *, roots: tuple[int, ...] | None = None) -> None:
+    def __init__(
+        self,
+        refusal: Refusal,
+        *,
+        roots: tuple[int, ...] | None = None,
+        verb: str | None = None,
+    ) -> None:
         self.refusal = refusal
         self.roots = roots
+        self.verb = verb
         super().__init__(f"{refusal.code.value}: {refusal.message}")
 
     @property

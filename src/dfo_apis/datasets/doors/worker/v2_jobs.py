@@ -22,8 +22,10 @@ returns the same `cv_` replaces the row's files whole (`publication.publish_vers
 `lost`), so route 11 serves the file again; a build that returns another `cv_` leaves the row. It builds and publishes (`builds.build.build_and_publish`), writing
 progress every `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the
 synchronous call would answer (`job_problem` of `classify_definition_exception`, with its pointer and wait), a version 2
-definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, an
-unclassified failure with `internal_error`. An attempt that lost its job stops at its next
+definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, a
+derived build whose data a step refuses (`AnalysisRefused`) with that refusal's `422`
+(`step_refused_problem`), and an unclassified failure, or a step the engine calls invalid
+(`op_spec_invalid`), with `internal_error`. An attempt that lost its job stops at its next
 chunk and writes nothing more. An inline attempt whose request stopped waiting for it
 (`InlineStop`) stops at its next chunk too, and hands its job to the worker in place of
 failing it. Past that point an error hands the job off too, unless its problem is one a
@@ -124,10 +126,13 @@ from dfo_apis.datasets.analysis.builds.build import (
     Recorded,
     build_derived,
     derived_definition,
+    input_lines,
 )
+from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
+from dfo_apis.datasets.doors.worker.step_refusals import levels_mixed_detail, step_refusal_detail
 from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds import later_files
@@ -748,13 +753,25 @@ def _derived_outcome(
             lost=lost,
         )
     except AnalysisRefused as refused:
-        if refused.code is RefusalCode.PLACE_LEVELS_MIXED and any(
-            step["op"] == "rank" for step in definition["steps"]
-        ):
+        if refused.code is RefusalCode.OP_SPEC_INVALID:
+            # The definition's steps passed `check_steps` when it was stored, so the call the
+            # build made of them is at fault.
+            raise
+        with services.store.transaction() as tx:
+            lines = input_lines(tx, definition, versions=versions)
+        if refused.code is RefusalCode.PLACE_LEVELS_MIXED and refused.verb == "rank":
             raise DefinitionNotBuildable(
-                "The ranking requires places at a comparable level and known party kinds."
+                levels_mixed_detail(refused.refusal, verb=refused.verb, lines=lines)
             ) from refused
-        raise
+        logger.warning(
+            "Datasets job %r of %s: a step refuses its data: %s", job.id, job.dataset, refused
+        )
+        job_store.fail(
+            job.id,
+            attempt=job.attempt_count,
+            problem=step_refused_problem(refused, definition=definition, lines=lines),
+        )
+        return None
     except InputUnreadable:
         withdrawn = _withdrawn_input(versions, store=services.store)
         if withdrawn is None:
@@ -1457,6 +1474,27 @@ def not_buildable_problem(exc: DefinitionNotBuildable) -> dict[str, object]:
         "code": "requested_option_unavailable",
         "action": "fix",
         "detail": exc.detail,
+    }
+
+
+def step_refused_problem(
+    refused: AnalysisRefused, *, definition: Mapping[str, Any], lines: Mapping[str, Lines]
+) -> dict[str, object]:
+    """The `/v2` problem for a derived build whose data one of its steps refuses. The engine's
+    code is stored, which `v2.codes.stored_problem` answers as `derive_step_invalid` with that
+    code as its cause, or as the v2 code of a size ceiling. Its detail is in the words of
+    `definition` and the `lines` of its inputs (`step_refusals.step_refusal_detail`)."""
+    code = refused.code
+    ceiling = code is RefusalCode.FRAME_TOO_LARGE
+    return {
+        "status": 422,
+        "code": code.value,
+        "action": "fix",
+        "detail": (
+            "A step's result is too large to store. Narrow its inputs, or add a filter step."
+            if ceiling
+            else step_refusal_detail(refused, definition, lines=lines)
+        ),
     }
 
 
