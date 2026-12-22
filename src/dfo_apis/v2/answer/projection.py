@@ -260,10 +260,15 @@ def _resolution(
     parts_v1 = wire.get("parts") or []
     timed_out = bool((wire.get("diagnostics") or {}).get("timed_out"))
     alone = len(parts_v1) == 1
+    bases = [_part_base(p, readings.get(i)) for i, p in enumerate(parts_v1)]
+    _prime_switches(
+        (part.base, p.get("sources") or []) for part, p in zip(bases, parts_v1, strict=True)
+    )
     parts = [
         _part(
             i,
             p,
+            bases[i],
             wire.get("sentence_plan"),
             alone=alone,
             partial=timed_out,
@@ -283,17 +288,23 @@ def _resolution(
 # ---------------------------------------------------------------- part
 
 
-def _part(
-    index: int,
-    p: Mapping[str, Any],
-    top_plan: Sequence[Mapping[str, Any]] | None,
-    *,
-    alone: bool,
-    partial: bool,
-    readings: PartReadings | None = None,
-) -> dict[str, Any]:
+@dataclass(frozen=True, slots=True)
+class _PartBase:
+    """The reading a part states and the dataset its edits apply to: the part's `status`,
+    whether it is a no_data part that states the reading it elected (`flagged`), the reading's
+    `spec`, its dataset id and engine identity, and `base`, the public definition an edit of
+    it applies to, `None` where route 5 refuses every edit of it."""
+
+    status: str
+    flagged: bool
+    spec: Mapping[str, Any]
+    dataset_id: str | None
+    document: dict[str, Any] | None
+    base: dict[str, Any] | None
+
+
+def _part_base(p: Mapping[str, Any], readings: PartReadings | None) -> _PartBase:
     status = "candidates" if readings and readings.definite else p["status"]
-    partial = partial or bool(readings and readings.partial)
     nd = p.get("no_data") or {}
     # A no_data part that flags the reading it elected states that reading, and its refusal
     # states why the reading serves nothing. A reading flagged as the nearest one, with none
@@ -305,10 +316,27 @@ def _part(
     )
     # The Spec the part reads: a definite part's, else a no_data part's elected reading.
     spec = p.get("spec") or (nd["flagged_match"] if flagged else {})
+    dataset_id = spec.get("spec_id")
+    document = _named(spec)[1] if dataset_id else None
+    base = edits.public_of(document, dataset_id=dataset_id) if document is not None else None
+    return _PartBase(status, flagged, spec, dataset_id, document, base)
+
+
+def _part(
+    index: int,
+    p: Mapping[str, Any],
+    part: _PartBase,
+    top_plan: Sequence[Mapping[str, Any]] | None,
+    *,
+    alone: bool,
+    partial: bool,
+    readings: PartReadings | None = None,
+) -> dict[str, Any]:
+    status, flagged, spec = part.status, part.flagged, part.spec
+    base_id, document, base = part.dataset_id, part.document, part.base
+    partial = partial or bool(readings and readings.partial)
+    nd = p.get("no_data") or {}
     res = spec.get("resolved") or {}
-    base_id = spec.get("spec_id")
-    document = _named(spec)[1] if base_id else None
-    base = edits.public_of(document, dataset_id=base_id) if document is not None else None
     own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
     if flagged:
         own_plan, own_sentence = None, None
@@ -1526,7 +1554,6 @@ def _alternatives(
                 )
             )
     sources = p.get("sources") or []
-    _prime_switches(sources, edit_base)
     active_listed = any(source.get("current") for source in sources)
     for source in sources:
         alternative = _source_alternative(source, base_id, edit_base, active_listed=active_listed)
@@ -1806,14 +1833,16 @@ def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) ->
 
 
 def _prime_switches(
-    sources: Sequence[Mapping[str, Any]], base: Mapping[str, Any] | edits.EditRefused
+    parts: Iterable[tuple[Mapping[str, Any] | None, Sequence[Mapping[str, Any]]]],
 ) -> None:
-    """Read in one batch every graph node the checks of the source switches from `base` read
-    (`_source_alternative`), so a part of many sources asks the graph once."""
-    if isinstance(base, edits.EditRefused):
-        return
+    """Read in one batch every graph node the checks of the source switches of `parts` read
+    (`_source_alternative`), so an answer asks the graph for them once however many parts and
+    sources it has. A part is its public definition, `None` where route 5 refuses every edit
+    of it, and its sources."""
     nodes = [
         ref
+        for base, sources in parts
+        if base is not None
         for source in sources
         if not source.get("current") and (identity := source.get("identity"))
         for ref in edits.switched_nodes(base, identity)

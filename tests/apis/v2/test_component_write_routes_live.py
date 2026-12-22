@@ -1248,6 +1248,127 @@ def test_an_empty_title_is_refused_and_a_null_one_removes_the_title(
     assert removed.status_code == 200 and "title" not in removed.json(), removed.text
 
 
+def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, monkeypatch):
+    """The view is part of the editing state alone. The rows, the drawing, the CSV and the image
+    stay those of the kind, and a component without a view reads as if none existed."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    drawing = _drawing_client(presentation, rig)
+    version = version_fixtures._built(rig)["id"]
+    line = {
+        "kind": "line",
+        "source": {"dataset": rig.dataset},
+        "select": {"intent": {}},
+        "title": "Kept",
+    }
+
+    def chart(path):
+        drawn = drawing.get(
+            DRAWING_PATH.format(component_id=path.rsplit("/", 1)[1]), headers=_FIRST_PARTY
+        ).json()
+        return drawn.get("view"), drawn["payload"]["chart"]["resolved_payload"]["component"]
+
+    def files(path):
+        return [client.get(f"{path}?format={form}").content for form in ("csv", "png")]
+
+    plain = client.post(_PATH, json=line, headers=owner)
+    assert plain.status_code == 201 and "view" not in plain.json(), plain.text
+    path = plain.headers["location"]
+    assert "view" not in _current_state(presentation, plain.json()["id"])
+    drawn, shown = chart(path), files(path)
+
+    etag = plain.headers["etag"]
+    for view in ("table", "bar", "line"):
+        patched = _patch(client, path, {"view": view}, owner, etag=etag)
+        assert patched.status_code == 200, patched.text
+        assert (patched.json()["kind"], patched.json()["view"]) == ("line", view)
+        assert not schema_errors("Component", patched.json())
+        assert patched.json()["payload"] == plain.json()["payload"]
+        assert chart(path) == (view, drawn[1])
+        assert files(path) == shown
+        etag = patched.headers["etag"]
+    renamed = _patch(client, path, {"title": "Renamed"}, owner, etag=etag)
+    assert (renamed.json()["title"], renamed.json()["view"]) == ("Renamed", "line")
+    removed = _patch(
+        client, path, {"title": "Kept", "view": None}, owner, etag=renamed.headers["etag"]
+    )
+    assert removed.status_code == 200, removed.text
+    changing = {"revision", "revisions", "created_at"}
+    before, after = plain.json(), removed.json()
+    assert list(after) == list(before)
+    assert {k: v for k, v in after.items() if k not in changing} == {
+        k: v for k, v in before.items() if k not in changing
+    }
+
+    # A copy made of what the read gives, live on a page, then fixed there.
+    copy = client.post(_PATH, json={**line, "view": "table"}, headers=owner)
+    assert copy.status_code == 201 and copy.json()["view"] == "table", copy.text
+    # No patch changes the kind, so a component of another kind never holds a view.
+    path, stored = copy.headers["location"], _current_state(presentation, copy.json()["id"])
+    for patch in ({"kind": "key_number"}, {"kind": "key_number", "view": None}):
+        refused = _patch(client, path, patch, owner, etag=copy.headers["etag"])
+        assert (refused.status_code, refused.json()["code"], refused.json()["pointer"]) == (
+            400,
+            "request_invalid",
+            "/kind",
+        )
+    kept = client.get(path, headers=owner).json()
+    assert (kept["kind"], kept["view"], kept["revision"]) == ("line", "table", 1)
+    assert _current_state(presentation, kept["id"]) == stored
+    page = {"kind": "page", "items": [copy.json()["id"]]}
+    live = client.post(_PATH, json=page, headers=owner)
+    snapshot = client.post(
+        _PATH, json={**page, "snapshot": [{"revision": 1, "version": version}]}, headers=owner
+    )
+    assert (live.status_code, snapshot.status_code) == (201, 201), snapshot.text
+    fixed = _patch(
+        client, live.headers["location"], {"fix": True}, owner, etag=live.headers["etag"]
+    )
+    assert fixed.status_code == 200, fixed.text
+    current = client.get(copy.headers["location"], headers=owner)
+    again = _patch(
+        client, copy.headers["location"], {"view": "bar"}, owner, etag=current.headers["etag"]
+    )
+    assert again.json()["view"] == "bar", again.text
+    for saved in (live, snapshot):
+        (item,) = client.get(saved.headers["location"] + "?expand=items").json()["items"]
+        assert (item["view"], item["drawn_on"]["version"]) == ("table", version)
+    mine = client.get(f"{_PATH}?owner=me", headers=owner).json()["items"]
+    assert {item["id"]: item.get("view") for item in mine if item["kind"] == "line"} == {
+        plain.json()["id"]: None,
+        copy.json()["id"]: "bar",
+    }
+
+
+@pytest.mark.parametrize(
+    ("kind", "view"),
+    [("table", "table"), ("key_number", "table"), ("note", "bar"), ("line", "pie"), ("line", None)],
+)
+def test_a_view_a_component_cannot_have_is_refused(
+    store, presentation, tmp_path, monkeypatch, kind, view
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    body = {"kind": kind}
+    if kind != "note":
+        version_fixtures._built(rig)
+        body["source"] = {"dataset": rig.dataset}
+    created = client.post(_PATH, json=body, headers=owner)
+    assert created.status_code == 201, created.text
+    refused = [client.post(_PATH, json={**body, "view": view}, headers=owner)]
+    # A null view is a removal, which only a patch has.
+    if view is not None:
+        path, etag = created.headers["location"], created.headers["etag"]
+        refused.append(_patch(client, path, {"view": view}, owner, etag=etag))
+    for answer in refused:
+        assert (answer.status_code, answer.json()["code"], answer.json()["pointer"]) == (
+            400,
+            "request_invalid",
+            "/view",
+        )
+    assert _components(presentation) == {created.json()["id"]}
+
+
 def _current_state(presentation, component_id: str) -> dict:
     with presentation.transaction() as tx:
         row = tx.fetch_one(
@@ -2620,6 +2741,12 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
                 f"DELETE FROM datasets.{table} WHERE (subject_id, content_version) = (%s, %s)", pair
             )
     assert client.get(legacy_path, headers=_FIRST_PARTY).content == matching.content
+    # A view other than the kind changes the card, as a new title does.
+    for view, status in (("table", 404), ("bar", 200), ("line", 404), (None, 200)):
+        etag = client.get(f"{_PATH}/{slot_id}", headers=owner).headers["etag"]
+        viewed = _patch(client, f"{_PATH}/{slot_id}", {"view": view}, owner, etag=etag)
+        assert viewed.status_code == 200, viewed.text
+        assert client.get(legacy_path, headers=_FIRST_PARTY).status_code == status, view
     with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.v2_component SET drawn_on = %s, drawn_since = now(), "
