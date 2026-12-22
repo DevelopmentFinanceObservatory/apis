@@ -9,6 +9,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NO_DISPATCHABLE_FACET,
     OBSERVATIONS_NO_MATCHING_SOURCE,
     OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_TIMED_OUT,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.render.observations import (
@@ -19,7 +20,9 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.observation_settings import (
     observation_settings,
 )
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from search.engine.region.observations import fetch
 from search.engine.region.result import FacetAxisFilter
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -95,7 +98,18 @@ def test_no_matching_source_parity():
     assert warn.code == OBSERVATIONS_NO_MATCHING_SOURCE
 
 
-def test_probe_failed_parity():
+@pytest.mark.parametrize(
+    ("exc", "code"),
+    [
+        pytest.param(GraphReadError("down"), OBSERVATIONS_PROBE_FAILED, id="failed"),
+        pytest.param(GraphDeadlineExceededError("cut"), OBSERVATIONS_TIMED_OUT, id="deadline"),
+    ],
+)
+def test_a_lost_pair_read_parity(monkeypatch: pytest.MonkeyPatch, exc: Exception, code: str):
+    def lost(*_args, **_kwargs):
+        raise exc
+
+    monkeypatch.setattr(fetch, "_preview_one", lost)
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
@@ -112,13 +126,13 @@ def test_probe_failed_parity():
     observations, warn = build_observations_planned(
         ["Count_Person"],
         {"observationAbout": ["country/IND"]},
-        graph=FakeGraph(raise_on_call=True),
+        graph=FakeGraph(),
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         coverage=empty_coverage_snapshot(),
     )
     _assert_parity(observations, warn)
-    assert warn.code == OBSERVATIONS_PROBE_FAILED
+    assert warn.code == code
 
 
 _BULK_SV = "TEST/ParityBulk_Population"

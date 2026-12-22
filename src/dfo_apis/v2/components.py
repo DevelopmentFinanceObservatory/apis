@@ -97,7 +97,7 @@ LEGACY_PATH = "/internal/presentation/components/{component_id}/legacy"
 
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
 _OLD_ID = re.compile(r"(?:cmp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})")
-_EDITING_MEMBERS = ("title", "text", "source", "select")
+_EDITING_MEMBERS = ("view", "title", "text", "source", "select")
 
 
 @dataclass(frozen=True, slots=True)
