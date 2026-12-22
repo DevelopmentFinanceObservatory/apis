@@ -144,8 +144,8 @@ def test_native_line_preview_joins_a_recorded_estimate_continuation():
 
 
 def test_the_enrichment_columns_of_served_rows_are_not_roles():
-    """`stat_var_label`, each role's label, code and party columns and each facet's label sit beside the columns
-    they describe and are not roles of their own."""
+    """`stat_var_label`, each role's label, code and party columns and each facet's label sit beside
+    the columns they describe and are not roles of their own."""
     columns = (
         "stat_var",
         "provider",

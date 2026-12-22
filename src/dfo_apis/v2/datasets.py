@@ -43,13 +43,14 @@
 - Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
   the row groups of the version's named Parquet that contain them (`page_table`), the CSV's
-  columns and cells with the names the build read, in the `short` class, with
+  columns and cells with the names they were written with, in the `short` class, with
   a `page_token` bound to the version. A recorded object missing from the bucket answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. Each format is read
   from the stored file `v2_versions.STORED_KEYS` names: `parquet` is the named Parquet, and `frame`
-  the canonical frame whose rows the version id is computed from. `parquet` and `json` of a version
-  with no named Parquet answer `503 service_unavailable` with cause `file_pending`. A file is signed
+  the canonical frame whose rows the version id is computed from. `parquet`, `json` and `xlsx` of a
+  version with no named Parquet answer `503 service_unavailable` with cause `file_pending`
+  (`v2_versions.names_pending`). A file is signed
   under the name `{cv}.{extension}`, `.zip` for the bundle. A format the version cannot make
   (`v2_versions.can_make`) answers `404 not_found` naming the formats it can. An xlsx or bundle the version can make but has
   not stored is read from its newest file job, and the route writes nothing: publication and
@@ -114,7 +115,6 @@ from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
 from dfo_apis.datasets.serving.operations.jobs import (
-    FILE_KINDS,
     file_restart_at,
     problem_for,
     ready_in,
@@ -594,11 +594,15 @@ def datasets_router(
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             if format == "bundle":
                 _check_licences(tx, found)
+        if format != "json" and not v2_versions.can_make(
+            found.files, v2_versions.STORED_KEYS[format]
+        ):
+            raise _cannot_make(found, format)
+        if v2_versions.names_pending(found.files, format):
+            raise _file_pending(found, format, FILE_PENDING_RETRY_AFTER_SECONDS)
         if format == "json":
             return _json_rows(runtime, request, found, page_size=page_size, page_token=page_token)
         stored_key = v2_versions.STORED_KEYS[format]
-        if not v2_versions.can_make(found.files, stored_key):
-            raise _cannot_make(found, format)
         recorded = found.files.get(stored_key)
         if recorded is None:
             raise _unwritten(runtime, found, format)
@@ -800,15 +804,13 @@ def _cannot_make(version: Version, file_format: PublicFormat) -> ProblemError:
 def _unwritten(
     runtime: DatasetsRuntime, version: Version, file_format: PublicFormat
 ) -> ProblemError:
-    """The problem of a file `version` has not stored, read from the newest file job of a
-    prepared file (`FILE_KINDS`) and writing nothing. A live job answers `503
+    """The problem of a prepared file (`FILE_KINDS`) `version` can write and has not stored, read
+    from its newest file job and writing nothing. A live job answers `503
     service_unavailable` with cause `file_pending` and its wait (`jobs.ready_in`). No job
     answers the same with the `recover` period. A failed job that `recover` starts again or
     replaces answers it with the wait until `recover` may (`jobs.file_restart_at`) plus the
     period, so the caller asks again once the file can be ready. A job that failed for good
     answers its problem."""
-    if file_format not in FILE_KINDS:
-        return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
     with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         newest = later_files(tx, version).get(file_format)
     if newest is not None and newest.status in ("queued", "running"):
@@ -935,18 +937,10 @@ def _json_rows(
     page_token: str | None,
 ) -> Response:
     """A page of the version's rows, read from the row groups of its named Parquet that contain
-    them, so every page states the names the build read and no page reads the graph. A version
-    with no named Parquet answers `503 service_unavailable` with cause `file_pending`. A Parquet
+    them, so every page states the names the file has and no page reads the graph. A Parquet
     object missing from the bucket answers `410 version_expired` with the rebuild request, and a
     read past the instance's open page reads (`PageReads`) answers `503 capacity_exhausted`."""
     offset = _row_offset(page_token, version)
-    if "data" not in version.files:
-        raise ProblemError(
-            "service_unavailable",
-            detail=f"The rows of {version.version_id} are not written yet.",
-            cause="file_pending",
-            retry_after=FILE_PENDING_RETRY_AFTER_SECONDS,
-        )
     tier, object_name = file_location(version, "data")
     try:
         pages = (

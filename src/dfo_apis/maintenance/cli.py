@@ -276,17 +276,17 @@ nothing.
 
 `admin write-names [--dry-run]` runs by hand (`dfo_apis.maintenance.named_files`). It writes the
 named Parquet, the CSV and the codebook of every unexpired v2 version that has no named Parquet,
-working and kept copies alike, from its canonical Parquet and the names the graph and the code
-index give, and replaces its xlsx and bundle jobs. It deletes no version and changes no id or
-row of data. Each version commits alone, so a stopped run is started again. It writes one
-`datasets_names_unwritten` `WARNING` line per version left as `unreadable`, `names_unread` or
-`failed`, then one `datasets_names_written` line with `working` and `kept`, the versions without
-the file by the copy they are read from, `written`, the count of each reason and `dry_run`. It
-exits 1 when a version is left under one of those three, for unreadable settings and for a run
-that raised. A `withdrawn` version and one that `expired` during the run fail nothing. `--dry-run`
-reads the canonical Parquet files and no graph, writes nothing and counts what a run would write.
-It reads the graph, release and catalogue settings `backfill-warnings` reads and the two
-buckets.
+working and kept copies alike, from its canonical Parquet and the names the graph and the code index
+give, and replaces its xlsx and bundle jobs. It deletes no version and changes no id or row of data.
+Each version commits alone, so a stopped run is started again. It writes one
+`datasets_names_unwritten` `WARNING` line per version left as `unreadable`, `names_unread`,
+`changed` or `failed`, then one `datasets_names_written` line with `working` and `kept`, the
+versions without the file by the copy they are read from, `written`, the count of each reason and
+`dry_run`. It exits 1 when a version is left under one of those four, for unreadable settings and
+for a run that raised. A `withdrawn` version and one that `expired` during the run fail nothing.
+`--dry-run` reads the canonical Parquet files and no graph, writes nothing and counts what a run
+would write. It reads the graph, release and catalogue settings `backfill-warnings` reads and the
+two buckets.
 
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has

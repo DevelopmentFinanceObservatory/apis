@@ -93,8 +93,8 @@ def test_the_bundle_s_table_schema_comes_from_the_parquet_footer_alone():
 
 
 def test_the_table_schema_states_the_columns_a_stored_csv_has():
-    """A stored CSV with no `stat_var_label` or `unit_label` column has a schema of the columns it has; one
-    whose columns the writer does not write is refused."""
+    """A stored CSV with no `stat_var_label` or `unit_label` column has a schema of the columns it
+    has; one whose columns the writer does not write is refused."""
     stored = encode_version_files(
         lambda: iter((_frame(10),)), enrichment=NO_ENRICHMENT, formats=("parquet", "csv")
     )

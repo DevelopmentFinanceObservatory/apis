@@ -384,7 +384,9 @@ def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> int | 
     # `LabelReads` reads as an `EnrichmentLookup` does, through its `lookup`.
     lookup = cast("EnrichmentLookup", labels)
     try:
-        projected = served_rows(lookup, labels.code_index, rows, deadline=labels.deadline)
+        projected = served_rows(
+            lookup, labels.code_index, rows, version=target, deadline=labels.deadline
+        )
     except LabelsUnreadable as exc:
         logger.warning(
             "component_pass component=%s target=%s label_fault=%s",

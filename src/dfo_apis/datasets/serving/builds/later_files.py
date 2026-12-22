@@ -7,8 +7,9 @@ so no attempt overwrites another's bytes. `record_later_file` then adds it to th
 `files` and marks the job done in one transaction, fenced on the job's attempt, so a lapsed
 attempt that finishes late records nothing and its object is an orphan. The same transaction
 takes the version row only while it records the canonical Parquet the job read
-(`v2_versions.lock_built`): a build that rewrote the row since fails the job with
-`jobs.FILES_REPLACED`, and the build's file job writes the file from the new CSV.
+(`v2_versions.lock_built`). A build or `admin write-names` that replaced the CSV since fails the
+job with `jobs.FILES_REPLACED`, so the attempt records nothing, and a new file job writes the file
+from the new CSV.
 
 A withdrawn version does not get a file. `write_later_file` registers the object's name
 (`write_grants.register`), which reads the withdrawal of the version and its inputs, before it
@@ -21,7 +22,7 @@ under `{cv}/` and over the name the job registered (`takedown.reconcile_withdraw
 record commits first, takedown finds the recorded file there and writes a tombstone over it.
 
 The xlsx has the rows of the version's named Parquet (`files.NAMED_FILE`, stored under `data`):
-the CSV's columns and cells, with the names the build read, `value` a number and every other
+the CSV's columns and cells, with the names it was written with, `value` a number and every other
 column text. Every text the workbook receives, each header and each cell, loses the characters a
 workbook cannot contain (openpyxl's `ILLEGAL_CHARACTERS_RE`: the control characters but tab, line
 feed and carriage return), as the file contract asks (`workbook_chunks`). The writer is v1's

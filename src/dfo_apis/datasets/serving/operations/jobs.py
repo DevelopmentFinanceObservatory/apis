@@ -610,9 +610,10 @@ def insert_file_jobs(
 ) -> list[Job]:
     """Inserts a `pending` file job for each of `FILE_KINDS` whose source files the row of
     `version_id` records (`v2_versions.can_make_sql`), inside the publication transaction, and
-    returns every live file job of those kinds: the ones this call inserted and any a concurrent
-    or earlier publication left live. A version kept from a pinned frame records no named Parquet
-    and no codebook, so it gets no file job until its row records them. `at` replaces the database clock in tests."""
+    returns every live file job of those kinds: the ones this call inserted and any a concurrent or
+    earlier publication left live. A version kept from a pinned frame records no named Parquet and
+    no codebook, so it gets no file job until its row records them. `at` replaces the database clock
+    in tests."""
     row = tx.fetch_one(
         "SELECT ARRAY(SELECT kind FROM unnest(%s::text[]) AS k(kind) "
         f"WHERE {can_make_sql('v.files', 'k.kind')}) AS kinds "

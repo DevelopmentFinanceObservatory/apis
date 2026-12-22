@@ -506,9 +506,9 @@ def write_version_files(
     progress: RowProgress | None = None,
     formats: Collection[FileFormat] | None = None,
 ) -> Mapping[FileFormat, RecordedFile]:
-    """Write every file of the frame `frame_chunks` yields (`FILE_NAMES`), or its `formats`
-    files only, under the attempt's prefix, through `grant`, which registered `attempt_names`, and return each file's object
-    name, size and SHA-256. A cancelled `progress` stops the writes between files
+    """Write every file of the frame `frame_chunks` yields (`FILE_NAMES`), or its `formats` files
+    only, under the attempt's prefix, through `grant`, which registered `attempt_names`, and return
+    each file's object name, size and SHA-256. A cancelled `progress` stops the writes between files
     (`MaterialisationCancelled`)."""
     prefix = attempt_prefix(version_id=version_id, job_id=job_id, attempt=attempt)
     files: dict[FileFormat, RecordedFile] = {}

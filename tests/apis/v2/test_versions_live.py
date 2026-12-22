@@ -1857,13 +1857,14 @@ def test_the_frame_format_reproduces_the_version_s_id(store, tmp_path):
 
 def test_a_version_with_no_named_parquet_answers_not_ready_until_one_is_written(store, tmp_path):
     """Such a version, as one built before the named Parquet, has its frame and its CSV. Its
-    `parquet`, `json` and `xlsx` are not ready, and no file job starts for the xlsx."""
+    `parquet`, `json` and `xlsx` are not ready, an xlsx prepared before included, and no file
+    job starts for the xlsx."""
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     (job_id, _) = _newest_file_job(cv, "xlsx")
     _sql("UPDATE datasets.v2_version SET files = files - 'data' WHERE id = %s", cv)
 
-    for file_format in ("parquet", "json", "xlsx"):
+    def not_ready(file_format: str) -> None:
         waiting = _data(rig, cv, file_format)
         assert (waiting.status_code, waiting.json()["cause"], waiting.json()["action"]) == (
             503,
@@ -1871,6 +1872,9 @@ def test_a_version_with_no_named_parquet_answers_not_ready_until_one_is_written(
             "retry",
         ), file_format
         assert int(waiting.headers["retry-after"]) > 0
+
+    for file_format in ("parquet", "json", "xlsx"):
+        not_ready(file_format)
     for file_format in ("csv", "frame"):
         assert _data(rig, cv, file_format).status_code == 302
     files = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()["files"]
@@ -1896,6 +1900,18 @@ def test_a_version_with_no_named_parquet_answers_not_ready_until_one_is_written(
     _sql("DELETE FROM datasets.operation WHERE kind <> 'build'")
     recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
     assert (_file_job_count(cv, "xlsx"), _file_job_count(cv, "bundle")) == (0, 1)
+
+    _sql(
+        "UPDATE datasets.v2_version "
+        "SET files = files || jsonb_build_object('xlsx', files -> 'csv') WHERE id = %s",
+        cv,
+    )
+    not_ready("xlsx")
+    files = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()["files"]
+    assert files["xlsx"] == {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx",
+        "state": "pending",
+    }
 
 
 def _keep_by_hand(store: LiveDatasetStore, rig: _Rig, cv: str) -> None:

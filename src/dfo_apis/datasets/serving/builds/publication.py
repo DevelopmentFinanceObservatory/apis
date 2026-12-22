@@ -30,36 +30,35 @@ it or after it:
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
-4. The version row. A new `cv_` is inserted with everything the build wrote: files, facts,
-   release, reads, window, periods, inputs and the v1 manifest facts, `built_at` now by the
-   database clock and `expires_at` `VERSION_LIFETIME` later, capped at `WORKING_OBJECT_LIFETIME`
-   after the earliest working-tier registration of the files' names
-   (`write_grants.earliest_registration`), which no object under them predates, so the row
-   expires before the working bucket's lifecycle deletes one of its objects. A recorded name
-   with no registration rolls the transaction back (`UnregisteredFiles`). A `cv_` that exists and has
-   expired is rewritten whole from this build (`v2_versions.refresh_expired_version`). An
-   unexpired row that no release built, one `admin migrate-pins` kept (`release` `None`), is
-   completed from this build: its release, reads, facts, window, periods, inputs and manifest
-   become this build's, and it keeps its files, `kept_at`, `expires_at` and `hold` rows
+4. The version row. A new `cv_` is inserted with everything the build wrote: files, facts, release,
+   reads, window, periods, inputs and the v1 manifest facts, `built_at` now by the database clock
+   and `expires_at` `VERSION_LIFETIME` later, capped at `WORKING_OBJECT_LIFETIME` after the earliest
+   working-tier registration of the files' names (`write_grants.earliest_registration`), which no
+   object under them predates, so the row expires before the working bucket's lifecycle deletes one
+   of its objects. A recorded name with no registration rolls the transaction back
+   (`UnregisteredFiles`). A `cv_` that exists and has expired is rewritten whole from this build
+   (`v2_versions.refresh_expired_version`). An unexpired row that no release built, one `admin
+   migrate-pins` kept (`release` `None`), whose recorded objects are all there, is completed from
+   this build: its release, reads, facts, window, periods, inputs and manifest become this build's,
+   and it keeps its files, `kept_at`, `expires_at` and `hold` rows
    (`v2_versions.complete_unbuilt_version`), so no row names this build's objects and `admin
-   write-names` alone gives the row the files with the names. An unexpired row whose recorded
-   object went missing, when the caller
-   names the files it found incomplete (`lost`, a `rebuild:cv_...` job's repair) and the row
-   still records them, takes this build's files, facts, release, reads, window, periods,
-   inputs and manifest whole, so an xlsx or bundle written from the old CSV goes with them,
-   and keeps its `kept_at`, `cited_at`, `expires_at` and `hold` rows
-   (`v2_versions.replace_build`). The equal `cv_` proves equal rows, so the file digests may
-   differ. A kept row reads its files from the pinned bucket, so this build's files are copied
-   there first (`copy_to_pinned`). A transaction that finds such a row before they are copied
-   rolls back, copies them and runs again. The pinned copies are registered first
+   write-names` alone gives the row the files with the names. An unexpired row whose recorded object
+   went missing, with a release or without, when the caller names the files it found incomplete
+   (`lost`, which every build checks with `keeping.lost_files`) and the row still records them,
+   takes this build's files, facts, release, reads, window, periods, inputs and manifest whole, so
+   an xlsx or bundle written from the old CSV goes with them, and keeps its `kept_at`, `cited_at`,
+   `expires_at` and `hold` rows (`v2_versions.replace_build`). The equal `cv_` proves equal rows, so
+   the file digests may differ. A kept row reads its files from the pinned bucket, so this build's
+   files are copied there first (`copy_to_pinned`). A transaction that finds such a row before they
+   are copied rolls back, copies them and runs again. The pinned copies are registered first
    (`write_grants.register`), and a registration or a copy refused for a withdrawal leaves the
-   refusal to the transaction that follows. Any other unexpired row stays as it was. So
-   publishing is idempotent on the `cv_`. A refresh and a repair fail the version's live file
-   jobs, which read the replaced CSV, with `jobs.FILES_REPLACED` in the same transaction
-   (`jobs.fail_live_file_jobs`), so a running attempt records nothing and step 8 inserts
-   fresh ones. An existing row is locked before the
-   rewrite, and the lock returns its withdrawal (`v2_versions.lock_version`), so a takedown
-   that committed while publication waited on the lock refuses the version as step 2 does.
+   refusal to the transaction that follows. Any other unexpired row stays as it was. So publishing
+   is idempotent on the `cv_`. A refresh and a repair fail the version's live file jobs, which read
+   the replaced CSV, with `jobs.FILES_REPLACED` in the same transaction
+   (`jobs.fail_live_file_jobs`), so a running attempt records nothing and step 8 inserts fresh ones.
+   An existing row is locked before the rewrite, and the lock returns its withdrawal
+   (`v2_versions.lock_version`), so a takedown that committed while publication waited on the lock
+   refuses the version as step 2 does.
 5. `version_source`: when the row was inserted, rewritten or completed, the source revisions
    this build read, in place of any recorded before.
 6. The head (`v2_versions.observe_head`): a build's observation is the activation of the
@@ -344,7 +343,8 @@ def _publish(
     pinned bucket.
 
     Raises:
-        _PinnedCopyNeeded: The `cv_` has a kept row to repair and `copied` is false, which rolls the transaction back.
+        _PinnedCopyNeeded: The `cv_` has a kept row to repair and `copied` is false, which rolls
+            the transaction back.
     """
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         v2_versions.lock_retention(tx)
@@ -618,7 +618,7 @@ def _write_version(
             raise _PinnedCopyNeeded
         written = _Written(repaired=v2_versions.replace_build(tx, version, expected=lost))
         if written.repaired and row.kept_at is not None:
-            _log_orphaned_pinned(row, kept=built.files)
+            log_orphaned_pinned(row, kept=built.files)
     elif unexpired and row.release is None:
         written = _Written(completed=v2_versions.complete_unbuilt_version(tx, version))
     else:
@@ -655,7 +655,7 @@ def _working_expiry(tx: Transaction, *, built: BuiltVersion, now: datetime) -> d
     return min(now + VERSION_LIFETIME, registered + WORKING_OBJECT_LIFETIME)
 
 
-def _log_orphaned_pinned(
+def log_orphaned_pinned(
     row: v2_versions.Version, *, kept: Mapping[FileFormat, RecordedFile]
 ) -> None:
     """Log at ERROR each object of the repaired kept `row` the pinned bucket may still store
@@ -696,6 +696,7 @@ __all__ = [
     "UnregisteredFiles",
     "fenced_withdrawal",
     "job_withdrawal_problem",
+    "log_orphaned_pinned",
     "publish_version",
     "refuse_withdrawn",
 ]

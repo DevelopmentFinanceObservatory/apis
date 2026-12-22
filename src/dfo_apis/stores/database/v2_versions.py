@@ -74,6 +74,17 @@ def can_make(files: Mapping[FileFormat, object], file_format: FileFormat) -> boo
     )
 
 
+def names_pending(
+    files: Mapping[FileFormat, object], file_format: PublicFormat | Literal["json"]
+) -> bool:
+    """Whether a version that records `files` has yet to write `file_format`: one of the three
+    formats that state the named Parquet's rows (`parquet`, `json` and `xlsx`), while it records
+    none. An xlsx prepared before the named Parquet was written has other names, so it waits with
+    the other two. Route 10 lists such a format as `pending` and route 11 answers it `503` with
+    cause `file_pending`."""
+    return file_format in ("parquet", "json", "xlsx") and "data" not in files
+
+
 def can_make_sql(files: str, file_format: str) -> str:
     """Whether a file job can write the file the text expression `file_format` names now, as an
     SQL condition over the `jsonb` expression `files`, a version's recorded files: the version
@@ -169,10 +180,11 @@ class Version:
         `admin migrate-pins` under a directory of the Parquet's content hash
         (`{cv}/kept/{sha}/`), so the token follows the Parquet: it changes with every build
         attempt and every staging of other Parquet bytes, and stays when a file job adds an
-        xlsx or a bundle or a staging changes only the CSV. A finisher that read the row earlier
-        compares the token under the row lock (`lock_built`). Every rewrite of the build columns
-        also fails the version's live file jobs, and a keep's finisher compares the whole
-        `files`."""
+        xlsx or a bundle, a staging changes only the CSV, or `admin write-names` replaces every
+        file but the canonical Parquet. A file job's record compares it under the row lock
+        (`lock_built`), and every rewrite of `files` fails the version's live file jobs, which
+        stops the record of a job that read the old CSV. A reader that needs the same files
+        compares `files`."""
         parquet = self.files.get("parquet")
         return None if parquet is None else parquet.object_name
 
@@ -513,7 +525,7 @@ def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
 
 @dataclass(frozen=True)
 class Moved:
-    """A version row locked by `lock_built` whose build columns another build rewrote since
+    """A version row locked by `lock_built` whose canonical Parquet another build replaced since
     the caller read it: its `build_token` is another. `withdrawal` is the version's, read after
     the lock, `None` when it has none."""
 
@@ -523,10 +535,10 @@ class Moved:
 
 def lock_built(tx: Transaction, version_id: str, token: str | None) -> LockedVersion | Moved:
     """The version row locked as `lock_version` locks it, with its withdrawal, or `Moved` when
-    the row's `build_token` differs from `token`, the one the caller read before it wrote or
-    copied anything. A file job's record (`later_files.record_later_file`) and a keep's last
-    transaction (`keeping._finish`) take the row through it, so a finisher whose build was
-    replaced records, marks or releases nothing for the new one. A row that is gone is a
+    the row's `build_token` differs from `token`, the one the caller read before it wrote
+    anything. A file job's record (`later_files.record_later_file`) takes the row through it, so
+    a job whose build was replaced records nothing for the new one. The other files can have
+    changed under the same token (`Version.build_token`). A row that is gone is a
     `LockedVersion` with no row."""
     locked = lock_version(tx, version_id)
     if locked.row is not None and locked.row.build_token != token:
@@ -624,19 +636,15 @@ def replace_files(
     files: Mapping[FileFormat, RecordedFile],
     *,
     facts: Mapping[str, object],
-    expected: Mapping[FileFormat, RecordedFile],
-) -> bool:
+) -> None:
     """Make `files` the whole of the version's `files`, and `facts` the sizes and digests its
-    `facts` state for them (`facts.files_facts`), while its `files` are still `expected`. Every
-    other column stays. Return whether it did. The caller locks the row first
-    (`lock_version`)."""
-    row = tx.fetch_one(
+    `facts` state for them (`facts.files_facts`). Every other column stays. The caller locks the
+    row (`lock_version`) and checks the `files` it replaces first."""
+    tx.execute(
         "UPDATE datasets.v2_version SET files = %s, "
-        "facts = jsonb_set(facts, '{files}', %s::jsonb) "
-        "WHERE id = %s AND files = %s::jsonb RETURNING id",
-        (_files_json(files), dict(facts), version_id, _files_json(expected)),
+        "facts = jsonb_set(facts, '{files}', %s::jsonb) WHERE id = %s",
+        (_files_json(files), dict(facts), version_id),
     )
-    return row is not None
 
 
 def record_file(

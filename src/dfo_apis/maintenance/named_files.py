@@ -11,11 +11,13 @@ copies alike. For each it reads the canonical Parquet and checks it against its 
 reads the graph fields of the nodes the frame names as a build does (`facts.read_build_fields`),
 and writes the named Parquet, the CSV and the codebook to the working bucket under a prefix of
 the run's own, `{cv}/names-{run}.1/`. A kept version's three files are then copied to the pinned
-bucket. One transaction locks the row and, while its `files` are the ones the run read, records
-the canonical Parquet with the three new files (`v2_versions.replace_files`), fails the version's
+bucket. The run reads the row again as it starts on the version, and one transaction locks the
+row and, while its `files` are still exactly the ones that read gave, records the canonical
+Parquet with the three new files (`v2_versions.replace_files`), fails the version's
 live xlsx and bundle jobs with `jobs.FILES_REPLACED`, so a running attempt records nothing, and
 queues new ones, which the `recover` task dispatches. An xlsx or bundle recorded before is dropped
-with the CSV it was written from. The version's id, its canonical Parquet, its `release`,
+with the CSV it was written from, and each object a kept version no longer names is logged
+(`publication.log_orphaned_pinned`). The version's id, its canonical Parquet, its `release`,
 `kept_at`, `expires_at` and `hold` rows and every other fact stay, and no version is deleted.
 
 The names and codes are those the graph and the code index give when the run reads them. A
@@ -29,8 +31,9 @@ version's pinned objects.
 A version left as it was is counted under one reason: `withdrawn`, one a takedown withdrew,
 and `expired`, one that expired during the run, both out of scope; `unreadable`, whose canonical
 Parquet is gone, has other bytes or is no canonical frame; `names_unread`, whose graph read
-failed; and `failed`, for any other error. The run writes one `datasets_names_unwritten`
-`WARNING` line for each version under the last three, then one `datasets_names_written` line, and
+failed; `changed`, whose `files` another writer changed while the run wrote its own; and
+`failed`, for any other error. The run writes one `datasets_names_unwritten`
+`WARNING` line for each version under the last four, then one `datasets_names_written` line, and
 exits 1 when any version is left under them. A rerun visits those versions again.
 
 `--dry-run` reads the same rows and canonical Parquet files, reads no graph, writes nothing and
@@ -44,18 +47,15 @@ import logging
 import time
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import cast
 
 from dfo_frame_grammar import Frame, FrameError
 from pyarrow import ArrowException
 from pydantic import ValidationError
 
-from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
-from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.runtime.config import DatasetsConfigError, DatasetsSettings
 from dfo_apis.datasets.serving.builds.facts import files_facts, frame_refs, read_build_fields
 from dfo_apis.datasets.serving.builds.files import (
@@ -64,13 +64,17 @@ from dfo_apis.datasets.serving.builds.files import (
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.builds.publication import copy_to_pinned, fenced_withdrawal
+from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
+from dfo_apis.datasets.serving.builds.publication import (
+    copy_to_pinned,
+    fenced_withdrawal,
+    log_orphaned_pinned,
+)
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
     fail_live_file_jobs,
     insert_file_jobs,
 )
-from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
 from dfo_apis.maintenance.descriptions import WarningBackfillSettings
 from dfo_apis.maintenance.run_outcome import RunOutcome, summary_severity
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -84,7 +88,7 @@ from dfo_apis.stores.artifacts.named import (
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
-from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -95,7 +99,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
-from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.release.serving.service import get_release_service
@@ -118,6 +121,7 @@ class Left(StrEnum):
     EXPIRED = "expired"
     UNREADABLE = "unreadable"
     NAMES_UNREAD = "names_unread"
+    CHANGED = "changed"
     FAILED = "failed"
 
 
@@ -198,14 +202,20 @@ def write_names(writer: NameWriter, *, dry_run: bool = False) -> NamesRun:
 
 
 def _visit(writer: NameWriter, version: Version, *, dry_run: bool) -> tuple[Left | None, str]:
-    """Write `version`'s named files, and return why it was left with the evidence, `None` when
-    it has them now. An error of one version leaves that version and the run goes on."""
+    """Write the named files of `version`, as its row stands now, and return why it was left with
+    the evidence, `None` when it has them. A row that gained `data` since it was listed is done.
+    An error of one version leaves that version and the run goes on."""
     try:
         with writer.store.transaction() as tx:
             if v2_versions.get_withdrawal(tx, version.version_id) is not None:
                 return Left.WITHDRAWN, ""
-        frame = _canonical_frame(writer.reads, version)
-        return (None if dry_run else _write(writer, version, frame)), ""
+            row = v2_versions.get_version(tx, version.version_id)
+            if row is None or _expired(tx, row):
+                return Left.EXPIRED, ""
+        if "data" in row.files:
+            return None, ""
+        frame = _canonical_frame(writer.reads, row)
+        return (None if dry_run else _write(writer, row, frame)), ""
     except FrameUnreadable as exc:
         return Left.UNREADABLE, str(exc)
     except GraphReadError as exc:
@@ -213,6 +223,10 @@ def _visit(writer: NameWriter, version: Version, *, dry_run: bool) -> tuple[Left
     except Exception as exc:
         logger.exception("writing the names of version %s failed", version.version_id)
         return Left.FAILED, f"{type(exc).__name__}: {exc}"
+
+
+def _expired(tx: Transaction, row: Version) -> bool:
+    return row.expires_at is not None and row.expires_at <= v2_versions.database_now(tx)
 
 
 def _canonical_frame(reads: Mapping[Tier, NamedReads], version: Version) -> Frame:
@@ -250,7 +264,7 @@ def _write(writer: NameWriter, version: Version, frame: Frame) -> Left | None:
             writer.enrichment, frame_refs(chunks), deadline=time.monotonic() + NAMES_READ_SECONDS
         ),
         code_index=writer.code_index,
-        price_basis=_price_basis(version, writer.code_index),
+        price_basis=version_price_basis(version, writer.code_index),
     )
     run = f"names-{uuid.uuid4().hex}"
     with writer.store.transaction() as tx:
@@ -281,40 +295,19 @@ def _write(writer: NameWriter, version: Version, frame: Frame) -> Left | None:
     return _record(writer, version, written)
 
 
-def _price_basis(version: Version, code_index: CodeIndex) -> Callable[[object], PriceBasis | None]:
-    """The price basis a build of `version` gives its native units (`native_price_basis`), read
-    from the manifest facts stored with it. A derived version's build gives none."""
-    if version.inputs or version.manifest is None:
-        return lambda _stat_var: None
-    definition = cast("Mapping[str, object]", version.manifest.get("definition") or {})
-    trace = cast("Mapping[str, object]", version.manifest.get("trace") or {})
-    return native_price_basis(
-        code_index,
-        resolved_stat_var_refs=refs_from_resolved_stat_vars(
-            cast("list[Mapping[str, object]]", trace.get("resolved_stat_vars") or [])
-        ),
-        shape_qualifier=shape_measurement_qualifier(
-            cast("Mapping[str, object]", definition.get("identity") or {})
-        ),
-    )
-
-
 def _record(
     writer: NameWriter, version: Version, written: Mapping[FileFormat, RecordedFile]
 ) -> Left | None:
     """Record `written` on the row, with the canonical Parquet it has, and replace its file
-    jobs. A kept row takes them once they are in the pinned bucket, so a row found kept before
-    the copy is left until they are copied.
-
-    Raises:
-        RuntimeError: The row's `files` changed since the run read them, so the version is left
-            to a rerun.
-    """
+    jobs, while the row's `files` are exactly `version`'s, the ones the run read. A row with any
+    other files is left for a rerun. A kept row takes them once they are in the pinned bucket, so
+    a version kept since the run read it is copied and its row locked again."""
     version_id = version.version_id
     files: dict[FileFormat, RecordedFile] = {"parquet": version.files["parquet"], **written}
+    kept = version.kept_at is not None
     copied = False
     while True:
-        if version.kept_at is not None and not copied:
+        if kept and not copied:
             copy_to_pinned(
                 writer.store,
                 writer.copies,
@@ -328,19 +321,18 @@ def _record(
             row, withdrawal = v2_versions.lock_version(tx, version_id)
             if withdrawal is not None:
                 return Left.WITHDRAWN
-            if row is None or (
-                row.expires_at is not None and row.expires_at <= v2_versions.database_now(tx)
-            ):
+            if row is None or _expired(tx, row):
                 return Left.EXPIRED
-            if row.kept_at is None or copied:
-                if not v2_versions.replace_files(
-                    tx, version_id, files, facts=files_facts(files), expected=version.files
-                ):
-                    raise RuntimeError(f"the files of version {version_id} changed during the run")
+            if row.files != version.files:
+                return Left.CHANGED
+            kept = row.kept_at is not None
+            if copied or not kept:
+                v2_versions.replace_files(tx, version_id, files, facts=files_facts(files))
+                if kept:
+                    log_orphaned_pinned(row, kept=files)
                 fail_live_file_jobs(tx, version_id=version_id, problem=FILES_REPLACED)
                 insert_file_jobs(tx, dataset=version.dataset_id, version_id=version_id)
                 return None
-        version = row
 
 
 def write_names_command(*, dry_run: bool = False) -> int:

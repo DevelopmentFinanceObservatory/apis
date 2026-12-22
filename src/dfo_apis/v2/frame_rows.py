@@ -16,6 +16,7 @@ from dfo_apis.presentation.components.selection import (
     bounded_rows,
     envelope_bytes,
 )
+from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -36,9 +37,11 @@ def served_rows(
     runtime: DatasetsRuntime,
     rows: Sequence[Mapping[str, object]],
     *,
+    version: Version | None,
     component: str | None = None,
 ) -> list[dict[str, Any]]:
-    """A component's `payload.rows` (`row_projection.served_rows`), with the label read
+    """A component's `payload.rows` (`row_projection.served_rows`), the rows of `version`, `None`
+    for a saved v1 card on a frame with no v2 version, with the label read
     stopping at the deadline the definition and options routes take
     (`definition.sdmx_deadline`). A read
     of `component` refused for the bound logs `component_rows_over_bound` at warning with
@@ -56,7 +59,7 @@ def served_rows(
     deadline = sdmx_deadline(runtime.settings.definition_timeout_seconds)
     try:
         projected = row_projection.projected_rows(
-            deps.enrichment, deps.code_index, rows, deadline=deadline
+            deps.enrichment, deps.code_index, rows, version=version, deadline=deadline
         )
     except GraphReadError:
         raise _labels_unavailable() from None

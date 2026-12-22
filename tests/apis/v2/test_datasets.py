@@ -1,7 +1,8 @@
 """Route 11's JSON page reads only the Parquet row groups that hold its rows
 (`dfo_apis.v2.datasets.page_table`), the named Parquet states the columns and names the CSV and
-the xlsx do, a component's rows have the same shape (`frame_rows.served_rows`), a page is within the instance's page reads (`PageReads`), and the page token and
-`Prefer: wait=` readers refuse malformed values as `request_invalid`."""
+the xlsx do, a component's rows have the same shape (`frame_rows.served_rows`), a page is within
+the instance's page reads (`PageReads`), and the page token and `Prefer: wait=` readers refuse
+malformed values as `request_invalid`."""
 
 from __future__ import annotations
 
@@ -190,7 +191,8 @@ def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
 
 def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
     """A component selects its rows from the Parquet as stored, with each unit a struct, and
-    serves them in the row shape route 11's JSON pages serve."""
+    serves them in the row shape route 11's JSON pages serve, each native unit with the price
+    basis the version's build gave it."""
     table = pa.table(
         {
             "stat_var": ["dcid:SV_A", "dcid:SV_B"],
@@ -219,10 +221,19 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
         settings=SimpleNamespace(definition_timeout_seconds=30),
     )
 
-    served = served_rows(runtime, selected)  # ty: ignore[invalid-argument-type]
+    version = SimpleNamespace(
+        inputs={},
+        manifest={"definition": {"identity": {"shape": {"measurement_qualifier": "Nominal"}}}},
+    )
+
+    served = served_rows(runtime, selected, version=version)  # ty: ignore[invalid-argument-type]
 
     assert isinstance(selected[0]["unit"], dict)
-    assert served == page_rows(table, CsvEnrichment(fields=fields, code_index=None))
+    assert served == page_rows(
+        table,
+        CsvEnrichment(fields=fields, code_index=None, price_basis=lambda _stat_var: "current"),
+    )
+    assert {row["unit_label"] for row in served} == {"Current US dollars"}
     assert (served[0]["unit"], served[0]["financingRecipient_label"]) == ("USDollar", "Kenya")
     assert [row["stat_var_label"] for row in served] == ["Aid", None]
 
@@ -250,11 +261,11 @@ def test_a_variable_named_only_by_its_own_id_has_no_label_in_any_row() -> None:
             "value": [1.0, 2.0],
         }
     )
-    enrichment = read_enrichment(deps.enrichment, None, table, deadline=None)
+    enrichment = read_enrichment(deps.enrichment, None, table, version=None, deadline=None)
     stored = _stored(table, enrichment)
 
     page = pq.read_table(io.BytesIO(stored["data"])).to_pylist()
-    component = served_rows(runtime, table.to_pylist())  # ty: ignore[invalid-argument-type]
+    component = served_rows(runtime, table.to_pylist(), version=None)  # ty: ignore[invalid-argument-type]
     written = list(csv.DictReader(io.StringIO(stored["csv"].decode())))
 
     for rows, empty in ((page, None), (component, None), (written, "")):
@@ -279,7 +290,7 @@ def test_a_component_label_read_past_its_deadline_answers_a_retryable_503() -> N
     rows = [{"stat_var": "dcid:SV_A", "financingRecipient": "country/KEN"}]
 
     with pytest.raises(ProblemError) as raised:
-        served_rows(runtime, rows)  # ty: ignore[invalid-argument-type]
+        served_rows(runtime, rows, version=None)  # ty: ignore[invalid-argument-type]
 
     assert len(asked) == 1 and asked[0] is not None
     assert (raised.value.code, raised.value.retry_after) == ("service_unavailable", 3)

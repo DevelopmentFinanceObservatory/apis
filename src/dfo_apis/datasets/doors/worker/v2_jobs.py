@@ -8,29 +8,29 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 (`operations.dispatch.claim_and_dispatch_job`) settles it.
 
 `run_build_job` resolves the job's dataset to its definition and requests
-(`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
-to its served definition as a retrieval does (`heads.served_spec`). A version 2 dataset
-resolves to its registered definition, whose members the build core reads through the
-translated query (`builds.engine_query.legacy_build_definition`) and scopes to its family
+(`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves to
+its served definition as a retrieval does (`heads.served_spec`). A version 2 dataset resolves to its
+registered definition, whose members the build core reads through the translated query
+(`builds.engine_query.legacy_build_definition`) and scopes to its family
 (`builds.engine_query.scope_to_family`). It registers no served definition. A `rebuild:cv_...` job
 reads under the window end and the `latest` years the named version recorded
-(`build.under_recorded_window`, `build.under_recorded_periods`), so unchanged upstream data
-return the same `cv_`, a newer year included; a job whose version row is gone fails with
-`404 dataset_unknown`. Before it builds, it checks that every object the row's `files` record
-is in the bucket it is read from (`keeping.file_location`). When one is missing, a build that
-returns the same `cv_` replaces the row's files whole (`publication.publish_version`'s
-`lost`), so route 11 serves the file again; a build that returns another `cv_` leaves the row. It builds and publishes (`builds.build.build_and_publish`), writing
-progress every `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the
-synchronous call would answer (`job_problem` of `classify_definition_exception`, with its pointer and wait), a version 2
-definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, an
-unclassified failure with `internal_error`. An attempt that lost its job stops at its next
-chunk and writes nothing more. An inline attempt whose request stopped waiting for it
-(`InlineStop`) stops at its next chunk too, and hands its job to the worker in place of
-failing it. Past that point an error hands the job off too, unless its problem is one a
-retry cannot clear (`_is_refusal`), which fails the job as it would at any time.
-A publication that wrote the version row hands its file jobs to `BuildServices.dispatch`,
-and one that moved the head of a dataset that live share slots keep a version of hands it
-its pass job too.
+(`build.under_recorded_window`, `build.under_recorded_periods`), so unchanged upstream data return
+the same `cv_`, a newer year included; a job whose version row is gone fails with `404
+dataset_unknown`. It builds and publishes (`builds.build.build_and_publish`). A build of any mode
+that returns the `cv_` of an unexpired row checks that every object the row's `files` record is in
+the bucket it is read from (`keeping.lost_files`), and replaces the row's files whole when one is
+missing (`publication.publish_version`'s `lost`), so route 11 serves the file again. A build that
+returns another `cv_` leaves the row. It writes progress every `build.PROGRESS_WRITE_SECONDS`. A
+refusal fails the job with the problem the synchronous call would answer (`job_problem` of
+`classify_definition_exception`, with its pointer and wait), a version 2 definition the build core
+cannot read (`DefinitionNotBuildable`) with its `422`, an unclassified failure with
+`internal_error`. An attempt that lost its job stops at its next chunk and writes nothing more. An
+inline attempt whose request stopped waiting for it (`InlineStop`) stops at its next chunk too, and
+hands its job to the worker in place of failing it. Past that point an error hands the job off too,
+unless its problem is one a retry cannot clear (`_is_refusal`), which fails the job as it would at
+any time. A publication that wrote the version row hands its file jobs to `BuildServices.dispatch`,
+and one that moved the head of a dataset that live share slots keep a version of hands it its pass
+job too.
 
 A derived dataset's build (`analysis.builds.build.build_derived`) first checks its cost: each
 attempt recomputes the cost of its whole tree (`tree_estimate`, from the inputs a
@@ -71,16 +71,15 @@ or, once expired, the larger of those rows and its dataset's `tree_estimate`, wi
 estimate's requests, since the build rebuilds it. A fixed input with no row, or whose unexpired
 facts record no row count, leaves the tree `uncounted`, which route 8 never runs inline.
 
-`run_file_job` prepares the xlsx or the bundle of a published version (`later_files`) from
-the version's recorded files alone, with the same progress writes, so the lease renews while it
-renders. A job whose version cannot make its file (`v2_versions.can_make`), such as a bundle of a
-version with no codebook, fails with `404 not_found`. An xlsx job whose version has no named
-Parquet yet fails with the retryable `503 service_unavailable`, cause `file_pending`. A bundle of a version one of whose sources
-is on the licence deny-list (`export_files.restricted_sources`) fails with `403
+`run_file_job` prepares the xlsx or the bundle of a published version (`later_files`) from the
+version's recorded files alone, with the same progress writes, so the lease renews while it renders.
+A job whose version cannot make its file (`v2_versions.can_make`), such as a bundle of a version
+with no codebook, fails with `404 not_found`. An xlsx job whose version has no named Parquet yet
+fails with the retryable `503 service_unavailable`, cause `file_pending`. A bundle of a version one
+of whose sources is on the licence deny-list (`export_files.restricted_sources`) fails with `403
 licence_not_redistributable` before anything is read. An xlsx of more than
-`later_files.XLSX_MAX_ROWS` rows, counted from the version's facts, or from the canonical
-Parquet's footer
-when they record none, fails with `422 too_many_rows`, its `next` the Parquet file, before
+`later_files.XLSX_MAX_ROWS` rows, counted from the version's facts, or from the canonical Parquet's
+footer when they record none, fails with `422 too_many_rows`, its `next` the Parquet file, before
 anything is downloaded, and so does one whose charge (`pricing.xlsx_file`, by the recorded
 named Parquet and CSV bytes) is past the ledger's class cap. Under one ledger reservation, the xlsx
 charge or the build charge (`pricing.build`) for a bundle, it reads the version's files from the
@@ -458,21 +457,16 @@ def _run_build(
     stop: InlineStop | None,
 ) -> None:
     recorded: v2_versions.Version | None = None
-    repairable = False
     if job.mode.startswith(REBUILD_MODE_PREFIX):
         with services.store.transaction() as tx:
             recorded = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_MODE_PREFIX))
-            read_at = v2_versions.database_now(tx)
         if recorded is None or recorded.dataset_id != job.dataset:
             job_store.fail(job.id, attempt=job.attempt_count, problem=VERSION_GONE)
             return
-        # Publication repairs the files of an unexpired row only. An expired one is refreshed.
-        repairable = recorded.expires_at is None or recorded.expires_at > read_at
     progress = JobProgress(
         job=job, job_store=job_store, stopped=None if stop is None else stop.stopped
     )
     try:
-        lost = _lost_files(services, recorded) if recorded is not None and repairable else None
         with progress.writing():
             derived = _build_definition(job.dataset, deps=deps, store=services.store)
             if derived is not None:
@@ -484,7 +478,6 @@ def _run_build(
                     deps=deps,
                     services=services,
                     progress=progress,
-                    lost=lost,
                     inline=inline,
                     stop=stop,
                 )
@@ -497,7 +490,6 @@ def _run_build(
                     deps=deps,
                     services=services,
                     progress=progress,
-                    lost=lost,
                 )
     except MaterialisationCancelled:
         if stop is not None and stop.stopped():
@@ -555,27 +547,6 @@ def _run_build(
         _dispatch_left(outcome, services=services)
 
 
-def _lost_files(
-    services: BuildServices, recorded: v2_versions.Version
-) -> Mapping[FileFormat, v2_versions.RecordedFile] | None:
-    """`recorded.files` when an object they name is missing from the bucket it is read from
-    (`keeping.file_location`), else `None`. A tier the worker has no reads of checks
-    nothing. A failed lookup raises, and the build fails as for any other error."""
-    for file_format in recorded.files:
-        tier, object_name = file_location(recorded, file_format)
-        reads = services.reads.get(tier)
-        if reads is not None and not reads.exists(object_name):
-            logger.warning(
-                "Datasets version %s: its %s object %s is missing; a rebuild of the same "
-                "version replaces its files",
-                recorded.version_id,
-                file_format,
-                object_name,
-            )
-            return recorded.files
-    return None
-
-
 def _base_outcome(
     job: Job,
     *,
@@ -583,10 +554,9 @@ def _base_outcome(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress,
-    lost: Mapping[FileFormat, v2_versions.RecordedFile] | None,
 ) -> Publication:
     """Build and publish a base dataset's version, a rebuild under the window end and periods
-    `recorded` states, repairing the row whose files are `lost`."""
+    `recorded` states."""
     stored, requests = resolve_build_requests(dataset_id=job.dataset, deps=deps)
     if recorded is not None and recorded.window_end is not None:
         requests = under_recorded_window(requests, recorded.window_end)
@@ -599,7 +569,6 @@ def _base_outcome(
         deps=deps,
         services=services,
         progress=progress,
-        lost=lost,
     )
 
 
@@ -631,15 +600,14 @@ def _derived_outcome(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress,
-    lost: Mapping[FileFormat, v2_versions.RecordedFile] | None,
     inline: bool,
     stop: InlineStop | None,
 ) -> Publication | None:
-    """Check the tree's cost and the job it waited on, take the input versions, record them
-    on the job and build the derived version, as the module docstring describes, repairing the
-    row whose files are `lost`. The input builds run under `stop`, and an input job that is
-    live once `stop` has stopped the attempt raises `MaterialisationCancelled`, so the attempt
-    hands the job off. `None` when the job failed or went back on the queue."""
+    """Check the tree's cost and the job it waited on, take the input versions, record them on the
+    job and build the derived version, as the module docstring describes. The input builds run under
+    `stop`, and an input job that is live once `stop` has stopped the attempt raises
+    `MaterialisationCancelled`, so the attempt hands the job off. `None` when the job failed or went
+    back on the queue."""
     if job.waiting_on is not None and not _waited_job_settled(
         job, definition=definition, recorded=recorded, job_store=job_store, services=services
     ):
@@ -689,7 +657,6 @@ def _derived_outcome(
             deps=deps,
             services=services,
             progress=progress,
-            lost=lost,
         )
     except AnalysisRefused as refused:
         if refused.code is RefusalCode.PLACE_LEVELS_MIXED and any(

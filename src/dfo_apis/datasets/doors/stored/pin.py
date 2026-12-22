@@ -81,11 +81,12 @@ spends above (`retention_admission.spend_keep_units`) and refuses as that copy r
 `hold` placed and nothing copied. A repeat pin by the same holder, or a keep of a version kept
 already, spends nothing, as a Presentation pin's keep does (`dfo_apis.presentation.frames.pins`).
 A keep writes no artefact reference and walks no serving frame, since it copies every file the
-version records. The body's digest must be the SHA-256 of the version's canonical Parquet, named
-Parquet or CSV (`_PINNABLE_FORMATS`), else the pin refuses `ArtifactNotFound`, checked against the row the keep locks, so a build that
-rewrites the version between the check and the `hold` is checked again. A withdrawn version refuses `SnapshotRevoked`, a version past
-its expiry or whose objects have gone refuses `ArtifactExpired`, and a keep whose copy did not
-finish refuses the retryable `CopyClaimUnsettled`, which a retry or the `recover` task finishes.
+version records. The body's digest must be the SHA-256 of the version's canonical Parquet or CSV
+(`_PINNABLE_FORMATS`), else the pin refuses `ArtifactNotFound`, checked against the row the keep
+locks, so a version whose files change between the check and the `hold` is checked again. A
+withdrawn version refuses `SnapshotRevoked`, a version past its expiry or whose objects have gone
+refuses `ArtifactExpired`, and a keep whose copy did not finish refuses the retryable
+`CopyClaimUnsettled`, which a retry or the `recover` task finishes.
 `pinned_at` is when the holder's live `hold` row was written, so a repeat pin answers the same
 time. With the setting off, or for any other version, the pin takes the v1 path above.
 
@@ -345,14 +346,11 @@ def pin_artifact(
     return pinned_at
 
 
-_PINNABLE_FORMATS: frozenset[v2_versions.FileFormat] = frozenset(
-    v2_versions.STORED_KEYS[public] for public in ("parquet", "frame", "csv")
-)
-"""The stored files whose digest a pin of a v2 version may name, the ones the v1 version page lists
-(`stored_v2`)."""
+# The files whose digest a pin of a v2 version may name, the formats a v1 pin names.
+_PINNABLE_FORMATS: tuple[v2_versions.FileFormat, ...] = ("parquet", "csv")
 
 
-# How many times a pin checks a v2 version again after a build rewrote it between the check
+# How many times a pin checks a v2 version again after its files changed between the check
 # and the keep, before it refuses the retryable `CopyClaimUnsettled`.
 _KEEP_ATTEMPTS = 3
 
@@ -382,15 +380,15 @@ def keep_v2_version(
     units a new pinned copy spends for `caller` in `allowances`
     (`retention_admission.spend_keep_units`).
 
-    The digest is checked against the row the keep locks: `keeping.keep` takes the row checked
-    here as `built`, and when a build rewrote the version in between, the rewritten row is read
-    and checked again, so the `hold` and the copy are of the files whose digest the pin named.
+    The digest is checked against the row the keep locks: `keeping.keep` takes the row checked here
+    as `built`, and when its files changed in between, the row is read and checked again, so the
+    `hold` and the copy are of the files whose digest the pin named.
 
     Raises:
         PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted, PinUnitHeld: As
             `copy_to_pinned`. Nothing is kept.
         SnapshotRevoked: The version is withdrawn.
-        ArtifactNotFound: `artifact_digest` is none of the version's `_PINNABLE_FORMATS` files.
+        ArtifactNotFound: `artifact_digest` is neither the version's `parquet` nor `csv` file.
         ArtifactExpired: The version is past its expiry, or an object it names has gone.
         CopyClaimUnsettled: The keep's copy did not finish, or builds kept rewriting the
             version. A retry or `recover` finishes it.

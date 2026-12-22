@@ -422,7 +422,6 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
         deps=None,  # ty: ignore[invalid-argument-type]
         services=SimpleNamespace(store=store),  # ty: ignore[invalid-argument-type]
         progress=None,  # ty: ignore[invalid-argument-type]
-        lost=None,
         inline=False,
         stop=None,
     )

@@ -93,6 +93,7 @@ from dfo_apis.datasets.serving.builds.files import (
     attempt_names,
     write_version_files,
 )
+from dfo_apis.datasets.serving.builds.keeping import lost_files
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -116,7 +117,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
+from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
@@ -274,15 +275,14 @@ def build_and_publish(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
-    lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> Publication:
-    """Build the version of `job.dataset` that `stored` and its resolved `requests` define,
-    under `job`'s claimed attempt, and publish it, repairing the row whose files are `lost`
-    (`publication.publish_version`). `stored` is the job's dataset's definition,
-    served at version 1 and registered at version 2, whose id the `cv_` hashes. The build core
-    reads its query (`engine_query.legacy_build_definition`), and the v1 manifest facts record
-    that query under `stored`'s id, the form v1 readers parse. A definition stating
-    `party_totals: left_out` builds the frame `leave_party_totals_out` cuts.
+    """Build the version of `job.dataset` that `stored` and its resolved `requests` define, under
+    `job`'s claimed attempt, and publish it (`publication.publish_version`), replacing the files of
+    a row that lost one (`keeping.lost_files`). `stored` is the job's dataset's definition, served
+    at version 1 and registered at version 2, whose id the `cv_` hashes. The build core reads its
+    query (`engine_query.legacy_build_definition`), and the v1 manifest facts record that query
+    under `stored`'s id, the form v1 readers parse. A definition stating `party_totals: left_out`
+    builds the frame `leave_party_totals_out` cuts.
 
     Raises `DefinitionNotBuildable` for a version 2 definition the build core cannot read, and
     what the build core raises for the definition: an estimate over the async limits
@@ -350,7 +350,7 @@ def build_and_publish(
         built=built,
         serving=ServingRelease.of(served),
         copies=services.copies,
-        lost=lost,
+        lost=lost_files(services.store, services.reads, built.version_id),
     )
 
 

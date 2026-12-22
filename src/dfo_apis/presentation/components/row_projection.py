@@ -4,7 +4,7 @@ Every component's `payload.rows` states the canonical Parquet's rows in the row 
 `format=json` pages (`page_rows`): each id bare, a unit as its text, then the variable's label,
 each role's label, code, code system and party columns, and the label of the unit, the measurement
 method and the provenance. A component's names are read from the graph when the rows are served
-(`read_enrichment`), while route 11 serves the names the build read, so the two can
+(`read_enrichment`), while route 11 serves the names the version's files have, so the two can
 differ. `served_rows` projects the rows a component
 selected from the Parquet and bounds the projection (`selection.bounded_rows`), so the `/v2`
 component read and the component pass's check of a drawing measure the same rows.
@@ -20,7 +20,9 @@ from dfo_frame_grammar import UNIT_COLUMN, Frame, unit_cell_array, unit_cell_fro
 
 from dfo_apis.datasets.serving.builds.facts import frame_refs, read_entity_fields
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, enriched_chunks
+from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 from dfo_apis.presentation.components.selection import bounded_rows, encoded
+from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
@@ -47,12 +49,15 @@ def read_enrichment(
     code_index: CodeIndex | None,
     table: pa.Table,
     *,
+    version: Version | None,
     deadline: float | None,
 ) -> CsvEnrichment:
     """The enrichment of the rows of `table`, read from the graph when they are served: the
     fields of the nodes the rows name (`facts.frame_refs`, `facts.read_entity_fields`), read
     through `lookup`, the process's cached `EnrichmentLookup`, so the read grows with the rows
-    and a node read once is cached across reads; and `code_index`. The read stops at
+    and a node read once is cached across reads; `code_index`; and the price basis the build of
+    `version`, the version the rows are of, gave its native units (`version_price_basis`), none
+    for a saved v1 card's rows of no v2 version. The read stops at
     `deadline`, an absolute `time.monotonic()` value, or at the graph transport's timeout when
     it is `None`.
 
@@ -61,7 +66,11 @@ def read_enrichment(
     """
     frame = Frame(columns=tuple(table.column_names), table=table)
     fields = read_entity_fields(lookup, frame_refs(lambda: iter([frame])), deadline=deadline)
-    return CsvEnrichment(fields=fields, code_index=code_index)
+    return CsvEnrichment(
+        fields=fields,
+        code_index=code_index,
+        price_basis=version_price_basis(version, code_index),
+    )
 
 
 def stored_rows(rows: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
@@ -97,6 +106,7 @@ def served_rows(
     code_index: CodeIndex | None,
     rows: Sequence[Mapping[str, object]],
     *,
+    version: Version | None,
     deadline: float | None,
 ) -> list[dict[str, Any]]:
     """`rows`, rows of a version's canonical Parquet as read (`selection.read_rows`,
@@ -109,7 +119,9 @@ def served_rows(
         GraphReadError: the label read failed (`read_enrichment`).
         SelectionRejected: `limit_exceeded` for projected rows past the row or byte bound.
     """
-    return bounded_rows(projected_rows(lookup, code_index, rows, deadline=deadline))
+    return bounded_rows(
+        projected_rows(lookup, code_index, rows, version=version, deadline=deadline)
+    )
 
 
 def projected_rows(
@@ -117,10 +129,11 @@ def projected_rows(
     code_index: CodeIndex | None,
     rows: Sequence[Mapping[str, object]],
     *,
+    version: Version | None,
     deadline: float | None,
 ) -> list[dict[str, Any]]:
-    """`rows` as route 11's JSON pages state them (`page_rows`), before the component bound
-    `served_rows` applies.
+    """`rows`, rows of `version`, as route 11's JSON pages state them (`page_rows`), before the
+    component bound `served_rows` applies.
 
     Raises:
         GraphReadError: the label read failed (`read_enrichment`).
@@ -128,7 +141,9 @@ def projected_rows(
     if not rows:
         return []
     table = pa.Table.from_pylist([dict(row) for row in rows])
-    return page_rows(table, read_enrichment(lookup, code_index, table, deadline=deadline))
+    return page_rows(
+        table, read_enrichment(lookup, code_index, table, version=version, deadline=deadline)
+    )
 
 
 __all__ = [

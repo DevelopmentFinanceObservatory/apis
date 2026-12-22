@@ -559,7 +559,9 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
     passed = outcome(
         lambda: component_pass._check_draw(
             {"kind": "table", "editing_state": state},
-            SimpleNamespace(dataset_id="spec_example", version_id="version_next"),
+            SimpleNamespace(
+                dataset_id="spec_example", version_id="version_next", inputs={}, manifest=None
+            ),
             deps,
         )
     )
@@ -570,6 +572,7 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
                 SimpleNamespace(editing_state=state),
                 FrameRef(spec_id="spec_example", content_version="version_example"),
             ),
+            version=None,
         )
     )
 
@@ -608,6 +611,7 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
                 SimpleNamespace(editing_state=state),
                 FrameRef(spec_id="spec_example", content_version="version_example"),
             ),
+            version=None,
             deadline=None,
         )
         assert logged == [(NOTE, 3, envelope_bytes(projected), ROW_ENVELOPE_BYTES)]

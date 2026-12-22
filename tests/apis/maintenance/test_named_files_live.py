@@ -16,9 +16,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.takedown import take_down
+from dfo_apis.datasets.serving.operations.jobs import FILES_REPLACED
 from dfo_apis.maintenance import named_files
 from dfo_apis.maintenance.cli import main
 from dfo_apis.maintenance.named_files import NamesRun, NameWriter, report_names, write_names
@@ -41,7 +43,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.test_versions_live import _built, _Rig, _rig, _sql
+from tests.apis.v2.test_versions_live import _built, _newest_file_job, _Rig, _rig, _sql
 
 pytestmark = [
     pytest.mark.live,
@@ -118,7 +120,7 @@ def _built_id(rig: _Rig) -> str:
     return response.json()["id"]
 
 
-def test_a_run_gives_working_and_kept_versions_their_named_files(store, tmp_path: Path):
+def test_a_run_gives_working_and_kept_versions_their_named_files(store, tmp_path: Path, caplog):
     rig = _rig(store, tmp_path)
     working, kept = _working_and_kept(store, rig)
     _sql(
@@ -137,6 +139,9 @@ def test_a_run_gives_working_and_kept_versions_their_named_files(store, tmp_path
     run = write_names(_writer(rig))
 
     assert run == counted
+    # The kept version's old CSV stays in the pinned bucket with no row naming it.
+    orphans = [record.args for record in caplog.records if "in the pinned bucket" in record.message]
+    assert orphans == [(kept, before[kept].files["csv"].object_name)]
     for version_id, old in before.items():
         version = _version(store, version_id)
         assert set(version.files) == _NAMED
@@ -311,6 +316,93 @@ def test_a_version_kept_while_its_files_are_written_gets_them_in_the_pinned_buck
         assert (rig.files.pinned.root / recorded.object_name).is_file()
 
 
+def test_a_version_built_and_kept_during_the_run_keeps_the_build_s_files(
+    store, tmp_path: Path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    version_id = _built(rig)["id"]
+    _without_names(version_id)
+    before = _version(store, version_id)
+    write = named_files.write_version_files
+    kept: list[v2.Version] = []
+
+    def built_and_kept_meanwhile(*args, **kwargs):
+        written = write(*args, **kwargs)
+        (rig.files.objects.root / before.files["csv"].object_name).unlink()
+        assert rig.post(body=json.dumps({"rebuild": version_id})).status_code in (200, 201)
+        copies = DirectoryCopies(rig.files.objects, rig.files.pinned.root)
+        keeping.keep(store, copies, version_id=version_id, holder=Holder("component", "c"))
+        kept.append(_version(store, version_id))
+        return written
+
+    monkeypatch.setattr(named_files, "write_version_files", built_and_kept_meanwhile)
+
+    assert dict(write_names(_writer(rig)).left) == {"changed": 1}
+    (built,) = kept
+    assert built.files["parquet"] != before.files["parquet"] and built.kept_at is not None
+    assert _version(store, version_id) == built
+
+
+def test_a_version_named_since_it_was_listed_is_done(store, tmp_path: Path, monkeypatch):
+    rig = _rig(store, tmp_path)
+    version = _version(store, _built(rig)["id"])
+    files = {key: file for key, file in version.files.items() if key != "data"}
+    listed = iter([[replace(version, files=files)], []])
+    monkeypatch.setattr(named_files.v2_versions, "unnamed_versions", lambda *_, **__: next(listed))
+    state = _state(rig)
+
+    run = write_names(_writer(rig))
+
+    assert (run.written, dict(run.left)) == (1, {})
+    assert _state(rig) == state
+
+
+def test_a_bundle_attempt_running_when_the_files_are_replaced_records_nothing(
+    store, tmp_path: Path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    version_id = _built(rig)["id"]
+    _without_names(version_id)
+    job_id, _ = _newest_file_job(version_id, "bundle")
+    claimed = rig.runtime.job_store.claim(job_id, submission_count=0)
+    assert claimed is not None
+    write = v2_jobs.write_later_file
+
+    def replaced_meanwhile(*args, **kwargs):
+        written = write(*args, **kwargs)
+        assert write_names(_writer(rig)).written == 1
+        return written
+
+    monkeypatch.setattr(v2_jobs, "write_later_file", replaced_meanwhile)
+
+    v2_jobs.run_file_job(
+        job=claimed,
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+
+    assert set(_version(store, version_id).files) == _NAMED
+    ended = rig.runtime.job_store.get(job_id)
+    assert ended is not None
+    assert (ended.status, ended.problem) == ("failed", FILES_REPLACED)
+
+
+def test_a_keep_of_the_files_read_before_the_run_places_no_hold(store, tmp_path: Path):
+    """The canonical Parquet, and so the build token, is the same before and after."""
+    rig = _rig(store, tmp_path)
+    version_id = _built(rig)["id"]
+    _without_names(version_id)
+    read = _version(store, version_id)
+    write_names(_writer(rig))
+    copies = DirectoryCopies(rig.files.objects, rig.files.pinned.root)
+
+    with pytest.raises(keeping.VersionRebuilt):
+        keeping.keep(store, copies, version_id=version_id, holder=Holder("pin", "p"), built=read)
+
+    assert _sql("SELECT count(*) FROM datasets.hold") == [(0,)]
+
+
 def test_files_another_writer_recorded_during_the_run_stay(store, tmp_path: Path, monkeypatch):
     rig = _rig(store, tmp_path)
     version_id = _built(rig)["id"]
@@ -324,7 +416,7 @@ def test_files_another_writer_recorded_during_the_run_stay(store, tmp_path: Path
 
     monkeypatch.setattr(named_files, "write_version_files", changed_meanwhile)
 
-    assert dict(write_names(_writer(rig)).left) == {"failed": 1}
+    assert dict(write_names(_writer(rig)).left) == {"changed": 1}
     assert set(_version(store, version_id).files) == {"parquet", "csv"}
 
 

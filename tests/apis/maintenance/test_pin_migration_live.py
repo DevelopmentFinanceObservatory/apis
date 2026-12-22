@@ -307,7 +307,7 @@ def test_the_old_id_answers_308_on_route_10_to_the_kept_version(store, tmp_path:
         "StoredVersionFacts", stored
     )
     assert "release" not in facts
-    # No codebook, so no bundle until a build completes the row.
+    # No codebook, so no bundle until `admin write-names` writes one.
     assert set(facts["files"]) == {"parquet", "frame", "csv", "xlsx"}
     assert facts["files"]["parquet"]["state"] == "pending"
     assert facts["series_total"] == len(facts["series"]) > 0
@@ -471,15 +471,24 @@ def test_a_build_of_the_same_rows_completes_the_migrated_version_and_leaves_its_
     assert served.json()["release"] == built["release"]
 
 
-def test_a_rebuild_replaces_the_files_of_a_migrated_version_that_lost_one(store, tmp_path: Path):
+@pytest.mark.parametrize("released", [False, True], ids=["migrated", "completed"])
+@pytest.mark.parametrize("latest", [False, True], ids=["rebuild", "latest"])
+def test_a_build_replaces_the_files_of_a_migrated_version_that_lost_one(
+    store, tmp_path: Path, latest, released
+):
+    """A build of either kind replaces them, whether or not a build completed the row before."""
     rig = _rig(store, tmp_path)
     _with_copies(rig)
     migrated = _migrated_before_any_build(store, rig)
+    if released:
+        assert rig.post().json()["id"] == migrated.version_id
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
     (rig.files.pinned.root / migrated.files["parquet"].object_name).unlink()
 
-    rebuilt = rig.post(body=json.dumps({"rebuild": migrated.version_id}))
+    rebuilt = rig.post(body=json.dumps({} if latest else {"rebuild": migrated.version_id}))
 
     assert rebuilt.status_code in (200, 201), rebuilt.text
+    assert rebuilt.json()["id"] == migrated.version_id
     with store.transaction() as tx:
         version = v2.get_version(tx, migrated.version_id)
     assert version is not None and version.release

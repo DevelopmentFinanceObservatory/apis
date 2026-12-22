@@ -521,7 +521,7 @@ def test_a_growth_to_a_year_records_the_start_it_chose_and_rebuilds_from_it(rig)
     assert rebuilt.json()["id"] == facts["id"]
 
 
-def test_a_rebuild_of_a_derived_version_rebuilds_its_expired_recorded_input(rig):
+def test_a_rebuild_of_a_derived_version_replaces_its_lost_file_and_rebuilds_its_expired_input(rig):
     base = _base(rig)
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
     facts = _build(rig, derived).json()
@@ -532,6 +532,9 @@ def test_a_rebuild_of_a_derived_version_rebuilds_its_expired_recorded_input(rig)
         input_cv,
     )
     (rig.files.objects.root / parquet).unlink()
+    own_csv = "SELECT files #>> '{csv,object}' FROM datasets.v2_version WHERE id = %s"
+    [(lost,)] = _sql(own_csv, facts["id"])
+    (rig.files.objects.root / lost).unlink()
 
     rebuilt = _build(rig, derived, facts["id"])
 
@@ -543,6 +546,8 @@ def test_a_rebuild_of_a_derived_version_rebuilds_its_expired_recorded_input(rig)
         input_cv,
     )
     assert refreshed != parquet
+    [(replaced,)] = _sql(own_csv, facts["id"])
+    assert replaced != lost and (rig.files.objects.root / replaced).is_file()
 
 
 @pytest.mark.parametrize("nested", [False, True], ids=["direct", "nested"])
