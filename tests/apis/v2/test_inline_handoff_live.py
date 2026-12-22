@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 from dfo_apis.datasets.admission import admission
-from dfo_apis.datasets.admission.ledger import ByteLedger
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUED_MAX, LiveJobStore
@@ -311,15 +311,20 @@ def test_an_inline_build_that_raises_after_its_wait_fails_only_for_a_final_probl
     assert (_build_threads(), rig.runtime.slots.busy) == ([], 0)
 
 
-def test_an_inline_build_refused_by_a_release_swap_is_handed_to_the_worker(
-    store, tmp_path, monkeypatch
+@pytest.mark.parametrize("cause", ["release-swap", "full-ledger"])
+def test_an_inline_build_the_ledger_refuses_is_handed_to_the_worker(
+    store, tmp_path, monkeypatch, cause
 ):
-    """The swap refuses the build at once, well inside the request's wait."""
+    """The refusal comes at once, well inside the request's wait."""
     rig = _rig(store, tmp_path)
     ledger = ByteLedger.single(rig.deps.settings.materialise_build_charge_bytes)
     monkeypatch.setattr(rig.deps, "materialise_ledger", ledger)
-    # The look a build makes before it waits, once a swap has replaced its bound release.
-    monkeypatch.setattr(admission, "bound_release_served", lambda: lambda: False)
+    if cause == "release-swap":
+        # The look a build makes before it waits, once a swap has replaced its bound release.
+        monkeypatch.setattr(admission, "bound_release_served", lambda: lambda: False)
+    else:
+        assert ledger.try_reserve(ledger.budget, caller=CallerClass.outside) is not None
+        monkeypatch.setattr(admission, "_no_wait", contextvars.ContextVar("no_wait", default=True))
 
     accepted = rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
 
@@ -328,7 +333,7 @@ def test_an_inline_build_refused_by_a_release_swap_is_handed_to_the_worker(
     assert job["status"] == "queued"
     assert _job_row(job["id"])[:4] == ("pending", 1, 1, True)
     assert rig.tasks.enqueued == [(job["id"], 1)]
-    assert _sql("SELECT deferrals FROM datasets.operation") == [(1,)]
+    assert _sql("SELECT deferrals, oom_attempts FROM datasets.operation") == [(1, 0)]
 
 
 def test_an_inline_build_of_a_caller_at_the_queue_cap_fails_at_hand_off(

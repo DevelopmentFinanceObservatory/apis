@@ -59,6 +59,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets.serving.builds._support import (
     LABELS,
     DirectoryCopies,
@@ -684,7 +685,7 @@ def test_recover_restarts_a_failed_file_job_only_for_action_retry_under_the_cap(
     assert after.attempt_count == attempts
 
 
-def test_a_file_job_renders_under_the_ledger_charge(store, jobs, objects, services):
+def test_a_file_job_renders_under_the_ledger_charge(store, jobs, objects, services, caplog):
     dataset, version_id = _published(store, jobs, services)
     deps = build_deps(store)
     charge = deps.settings.materialise_build_charge_bytes
@@ -712,6 +713,10 @@ def test_a_file_job_renders_under_the_ledger_charge(store, jobs, objects, servic
         run_file_job(job=claimed, job_store=jobs, deps=deps, services=services)
 
     assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
+    events = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+    assert [event for event in events if event.get("event") == v2_jobs.LEDGER_REFUSED] == [
+        {"event": v2_jobs.LEDGER_REFUSED, "job_kind": "xlsx", "ask_bytes": charge}
+    ]
 
 
 def test_a_file_job_refused_by_a_release_swap_goes_back_to_the_queue_and_spends_no_attempt(

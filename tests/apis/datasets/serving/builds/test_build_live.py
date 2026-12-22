@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.admission import pricing
-from dfo_apis.datasets.admission.ledger import ByteLedger
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis.builds.build import derived_facts
 from dfo_apis.datasets.doors.worker import app as worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
@@ -72,6 +72,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, bound_served_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.serving.builds._support import (
@@ -1527,3 +1528,34 @@ def test_a_job_that_meets_a_release_swap_past_the_refresh_cap_waits_in_the_queue
     ]
     assert refused.submission_count == job.submission_count + 1
     assert deliver(refused.submission_count).status == "succeeded"
+
+
+def test_a_worker_build_refused_for_a_full_ledger_fails_for_a_retry_and_logs_what_it_asked(
+    store, jobs, objects, caplog
+):
+    deps = build_deps(store)
+    charge = deps.settings.materialise_build_charge_bytes
+    ledger = ByteLedger.single(charge)
+    assert ledger.try_reserve(charge, caller=CallerClass.outside) is not None
+    deps = replace(
+        deps,
+        materialise_ledger=ledger,
+        settings=deps.settings.model_copy(update={"materialise_wait_seconds": 0.05}),
+    )
+    job = _claimed(jobs, register_definition(deps))
+
+    run_build_job(
+        job=job, job_store=jobs, deps=deps, services=BuildServices(store=store, objects=objects)
+    )
+
+    final = jobs.get(job.id)
+    assert final is not None and final.problem is not None
+    assert (final.status, final.problem["code"], final.problem["action"]) == (
+        "failed",
+        "service_unavailable",
+        "retry",
+    )
+    events = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+    assert [event for event in events if event.get("event") == "datasets_job_ledger_refused"] == [
+        {"event": "datasets_job_ledger_refused", "job_kind": "build", "ask_bytes": charge}
+    ]

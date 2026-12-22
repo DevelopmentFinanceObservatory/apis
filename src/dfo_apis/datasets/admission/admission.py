@@ -286,13 +286,13 @@ def bounded_materialise_slot(
             )
     count("permit_wait_ms", round((time.perf_counter() - started) * 1000))
     if reservation is None:
-        raise refusal()
+        raise refusal(ask_bytes=ask)
     reservation.kind = kind
     with reservation:
         with phase("materialise_wait"):
             still_served = served()
         if not still_served:
-            raise refusal()
+            raise refusal(ask_bytes=ask)
         label_grant(ledger, reservation)
         leading = (
             flight.leading(reservation)
