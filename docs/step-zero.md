@@ -74,7 +74,7 @@ events and missing previews before comparing p95s.
 
 Run `python scripts/step_zero_journeys.py --origin "$DEV_ORIGIN" --scenario idle --workload "$PRIVATE_INPUT"`
 with a mode-0600 JSON file containing `questions` (strings) and `datasets`
-(mint request bodies). The label describes externally prepared conditions.
+(the `input` object of each mint request). The label describes externally prepared conditions.
 Repeat with `warm-worker`, `inline`, `cold-build`, and `release-swap`. Match
 the run times to server logs to verify overlap. The client times the first
 usable preview points. Measure chart paint in the website separately.
@@ -109,6 +109,10 @@ part's `dataset.id`. The two sides must serve the same rows. A v2 definition
 leaves party totals out by default, and a v1 definition keeps them: post
 `{"base": "spec_...", "set": {"party_totals": "kept"}}` to `/v2/datasets` and use
 the id it returns. Match the window, source and unit as well.
+
+A service that issues identity version 2 ids answers `409 spec_not_exportable` when the
+v1 mint is given one. There, take the `datasets` entries from a service that still issues
+version 1 definitions, such as dev.
 
 The v2 leg is anonymous. Each v2 dataset must have at most 100,000 rows and 40
 source requests. A larger build is reported as `BuildOverAnonymousLimit`, with its
