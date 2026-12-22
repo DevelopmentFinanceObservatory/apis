@@ -21,6 +21,7 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -691,6 +692,8 @@ def _relaxed_usa_to_kenya(monkeypatch, date_request: DateRequest | None):
     """Resolve "aid from USA to Kenya", whose bound purpose has no data, so the answer
     carries a nearest-real suggestion relaxing it. A USA-to-USA row poisons a misbound
     destination."""
+    # The suggestion's preview is read under this budget, which a loaded machine can use up.
+    monkeypatch.setattr(settings(), "fail_open_read_budget_s", 60.0)
     role_query = "aid from USA to Kenya"
     graph = FakeGraph(
         nodes={

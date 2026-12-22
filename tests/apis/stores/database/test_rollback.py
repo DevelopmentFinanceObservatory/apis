@@ -379,12 +379,12 @@ def test_component_rollback_requires_drained_work(tmp_path, name, schema, live, 
 
 _PRESENTATION = """
 CREATE TABLE presentation.v2_component (id TEXT, withdrawn_at TEXT);
-CREATE TABLE presentation.v2_component_map (comp_id TEXT, authority TEXT);
+CREATE TABLE presentation.v2_component_map (comp_id TEXT, kind TEXT, authority TEXT);
 CREATE TABLE presentation.component_write (state TEXT);
 CREATE TABLE presentation.component_subject (state TEXT);
 CREATE TABLE presentation.component_withdrawal (component_id TEXT, released_at TEXT, withdrawn_by TEXT, cause TEXT);
 INSERT INTO presentation.v2_component VALUES ('mapped', NULL);
-INSERT INTO presentation.v2_component_map VALUES ('mapped', 'v1');
+INSERT INTO presentation.v2_component_map VALUES ('mapped', 'component', 'v1');
 """
 
 

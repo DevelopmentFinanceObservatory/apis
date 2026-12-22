@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
@@ -71,3 +73,52 @@ def test_an_open_donor_the_answer_binds_warns_unless_a_group_reads_each_member(
     region = with_dropped_open_roles(_donor_region(donors, group), {"origin"})
 
     assert [w.code for w in region.warnings] == ([QUERY_QUALIFIER_DROPPED] if warns else [])
+
+
+def _country_region(places: dict[str, list[str]]) -> RegionResult:
+    """A definite answer over `places`, or every place, on a series that declares no role."""
+    region = _donor_region(["country/USA"], None)
+    (spec,) = region.specs
+    identity = spec.definition.identity.model_copy(update={"entities": places})
+    spec = spec.model_copy(
+        update={"definition": spec.definition.model_copy(update={"identity": identity})}
+    )
+    return dataclasses.replace(region, specs=(spec,), answered_roles=("observationAbout",))
+
+
+@pytest.mark.parametrize(
+    ("places", "count", "binding_ref"),
+    [
+        ({}, "none", "where:"),
+        ({"observationAbout": ["country/KEN"]}, "one", None),
+        ({"observationAbout": ["country/KEN", "country/UGA"]}, "many", None),
+    ],
+)
+def test_a_giving_role_a_series_does_not_record_warns_and_departs_once(places, count, binding_ref):
+    """The note clears the place slot only where the answer names no place, so no edit drops a
+    place the request named."""
+    region = with_dropped_open_roles(_country_region(places), {"origin"}, giving_role="creditor")
+
+    assert [w.code for w in region.warnings] == [QUERY_QUALIFIER_DROPPED]
+    (fact,) = region.departure_facts.values()
+    assert (fact.code, fact.asked, fact.places, fact.binding_ref) == (
+        "breakdown_not_applied",
+        "creditors",
+        count,
+        binding_ref,
+    )
+
+
+@pytest.mark.parametrize(
+    ("candidates", "axis", "giving_role"),
+    [
+        # "Which countries receive the most remittances" asks for the places the series covers.
+        (None, "destination", None),
+        # One candidate records the role, so the note would be false of it.
+        ((("observationAbout",), ("financingProvider",)), "origin", "donor"),
+    ],
+)
+def test_a_role_no_note_is_true_of_raises_nothing(candidates, axis, giving_role):
+    region = dataclasses.replace(_country_region({}), candidate_answered_roles=candidates)
+    dropped = with_dropped_open_roles(region, {axis}, giving_role=giving_role)
+    assert (dropped.warnings, dropped.departure_facts) == ((), {})

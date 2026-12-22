@@ -755,7 +755,8 @@ def _held_instead_options(region: RegionResult, part: ParsedPart) -> list[NoData
     ratio = f"{text} per person" if held.per == "person" and not names_ratio(text) else text
     options: list[NoDataOption | None] = []
     if held.ratio_held:
-        by_base = list(dict.fromkeys([*(part.open_roles or ()), held.base_axis]))
+        others = [w for w in part.open_roles or () if role_axis_for_text(w) != held.base_axis]
+        by_base = [*others, held.base_axis]
         parties = _directed_parties(region, directed, unstated=named)
         options.append(
             _option(

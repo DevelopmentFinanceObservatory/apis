@@ -8,6 +8,14 @@ Record the incident, operator, environment, dataset, exact version and reason. C
 
 For component coverage, check `DFO_TAKEDOWN_COMPONENTS=true`, `DFO_EDGE_PURGE_DATASET_FILES=true` and the [website purge credentials](purge.md) before starting. Keep the token out of the command and logs.
 
+Confirm that the image that serves withholds withdrawn data from shares. An image an operator rolled back to may predate that. `x-dfo-commit` on any reply of the apis service names its commit, and this prints `protected` when it does, or when it has the code and predates the line:
+
+```sh
+git grep -q '^HONOURS = "withdrawn_versions_in_shares"$' "$SERVING" -- src || git merge-base --is-ancestor 9a682acbe "$SERVING" && echo protected
+```
+
+Without `protected`, dispatch the deploy of the branch tip first, then take the version down. If that deploy cannot run, take the version down anyway, from a job on the branch tip's image, and remove each share the preview names with `datasets-maintenance take-down-share SHARE_ID`, since the older image goes on serving their stored numbers.
+
 ## Preview the shares
 
 ```sh
@@ -18,7 +26,7 @@ The dry run writes nothing. Its `datasets_takedown_planned` line lists the versi
 
 Two lists are served as before and need a person. Each `unnamed` share has a card the takedown cannot judge: a stored card that names no version, or an `ocv_` frame whose recipe is not stored. Each `computed` share shows an `ocv_` frame an analysis computed from the version. The two lists differ from the rest because the run cannot tell what the share shows. An analysis that filters or renames the data repeats the withdrawn numbers, while a total may show none of them, so somebody has to look at each. Until then the share is still public, and anyone with its link reads the rows. Each `computed` share has a `datasets_takedown_share_still_public` line of its own, with its id, the frames it shows and the command that removes it. Read each share, and remove it with `datasets-maintenance take-down-share SHARE_ID` if it shows the withdrawn data. The run exits 4 while any is left. To leave some as they are, add `--accept-unnamed N` or `--accept-computed N` with the exact count the line gives. The flag accepts a count and not a list, and the `unnamed` shares are the same for every takedown until someone settles them, so read the ids on the `datasets_takedown_shares` lines of this run before you give it. The log names each accepted share.
 
-A share read withholds the withdrawn data from the moment of the withdrawal, and the rows stay in the Presentation database. When a share loses a card, or once showed a replaced card on the version, a notice replaces each reply, activity summary and note the assistant wrote in it, each suggestion the person clicked, and the names of the steps that made cards. An answer that never made a card has no tie to a version, so its text stays and no list names it. What the person typed is served as written, their questions, notes and text cards and the titles they gave included. Read those in the named shares, and remove a share whose words must go.
+On an image with this protection, a share read withholds the withdrawn data from the moment of the withdrawal, and the rows stay in the Presentation database. When a share loses a card, or once showed a replaced card on the version, a notice replaces each reply, activity summary and note the assistant wrote in it, each suggestion the person clicked, and the names of the steps that made cards. An answer that never made a card has no tie to a version, so its text stays and no list names it. What the person typed is served as written, their questions, notes and text cards and the titles they gave included. Read those in the named shares, and remove a share whose words must go.
 
 The `datasets_takedown_old_cards` lines name the old cards (`cmp_`) that draw on the versions and are not withdrawn, and `old_cards` counts them. A card with a v2 component goes when that component is withdrawn. One with none goes when `datasets-maintenance admin map-components --drain` runs after the takedown. The count does not change the exit code. When the cards cannot be read, `old_cards_unread` names the error and the run exits 1.
 
