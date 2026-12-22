@@ -44,18 +44,19 @@ of a queued job stays the fallback.
 A worker job counts against v1's backlog cap (`DATASETS_OPERATION_BACKLOG_MAX`): its insert takes
 the v1 backlog lock and counts every live row, v1 and v2, and every v2 row, inline ones
 included, is a live row in the counts v1 takes. An inline insert is not refused on the worker
-backlog, since it runs in the API. A worker insert for a caller is also refused
-(`CallerQueueFull`) once the caller has `CALLER_QUEUED_MAX` queued jobs, counted under the same
-lock, less the jobs its own build needs. Only an insert counts against either cap: a request
-that joins a live job is never refused by them, and a worker request reads its key again once it has the lock, so one that lost the
-race to a same-key insert joins that job. The hand-off of an inline job to the worker
-(`hand_off`) meets both caps as a worker insert does, and fails the job at its attempt when it
-is over one. The caller cap is the starting caller's, so a job failed at it reads as that
+backlog, since it runs in the API. A worker insert for a caller also meets two limits on the
+caller's queued jobs (`CallerQueueFull`), counted under the same lock (`_caller_queue_full`):
+`CALLER_QUEUED_MAX` on those the new build does not wait on, and `CALLER_QUEUED_TOTAL_MAX` on
+all of them. The first leaves out the live jobs of the build's own inputs (`needs`), and any
+those wait on in turn (`_queued_jobs`), since the build cannot run without them. The backlog
+count leaves out none. Only an insert meets the caps: a request that joins a live job is never
+refused by them, and a worker request reads its key again once it has the lock, so one that
+lost the race to a same-key insert joins that job. The hand-off of an inline job to the worker
+(`hand_off`) meets the same caps by the same counts, and fails the job at its attempt when it
+is over one. The caller's limits are the starting caller's, so a job failed at it reads as that
 caller's `429` to that caller alone, and as a retryable `503` to any caller that joined it
-(`problem_for`). Neither count takes in the live jobs of the build's own inputs (`needs`, or the
-job a hand-off waits on), nor any that those wait on in turn (`_queued_jobs`), since the build
-cannot run without them. A queued job makes v1's move facts sweep yield (`foreground_waiting`)
-only at `foreground` priority.
+(`problem_for`). A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
+`foreground` priority.
 
 A build asked at `background` priority goes to the background queue, which dispatches one task
 at a time (`dispatch.job_queue`). A `foreground` request that joins such a build while it is
@@ -189,13 +190,23 @@ QUEUED_REDISPATCH_AFTER = timedelta(minutes=10)
 # finishes the keep (`dfo_apis.datasets.serving.builds.keeping.recover_keeps`).
 KEEP_RETRY_AFTER = timedelta(minutes=10)
 
-# Queued jobs one caller may have.
+# Queued jobs one caller may have, besides those a new build of the caller's waits on.
 CALLER_QUEUED_MAX = 4
+
+# The most inputs a derived definition may name, the contract's `derive_inputs` bound
+# (`x-input-bounds`), which route 6 checks.
+DERIVE_INPUTS_MAX = 8
+
+# Queued jobs one caller may have in all, those a new build waits on included: a derived build
+# and the most inputs it may name. A deeper tree whose builds are all asked for can need more,
+# and its last build is then refused until some have started.
+CALLER_QUEUED_TOTAL_MAX = DERIVE_INPUTS_MAX + 1
 
 
 class CallerQueueFull(Exception):
-    """Raised when a worker job would be inserted for a caller who already has
-    `CALLER_QUEUED_MAX` queued jobs. A request that joins a live job never raises it."""
+    """Raised when a worker job would be inserted for a caller at `CALLER_QUEUED_MAX` or
+    `CALLER_QUEUED_TOTAL_MAX`, `limit` being the one met by `queued` jobs. A request that joins
+    a live job never raises it."""
 
     def __init__(self, *, queued: int, limit: int) -> None:
         super().__init__(f"the caller has {queued} queued jobs, at the limit of {limit}")
@@ -240,7 +251,8 @@ CALLER_QUEUE_FULL: Mapping[str, object] = {
     "code": "rate_limited",
     "cause": "caller_queue_full",
     "action": "retry",
-    "detail": f"A caller may have {CALLER_QUEUED_MAX} queued builds.",
+    "detail": f"A caller may have {CALLER_QUEUED_MAX} queued builds besides those a new build "
+    f"waits on, and {CALLER_QUEUED_TOTAL_MAX} in all. Ask again once one has started.",
     "retry_after": 60,
 }
 # The problem of a job failed with `CALLER_QUEUE_FULL` as any caller other than the job's own
@@ -1059,11 +1071,9 @@ class LiveJobStore:
         `background` priority raises it to `foreground` (`_raise_to_foreground`) and counts as
         a write. A worker job starts `pending` with no dispatch, and its insert raises
         `OperationBacklogFull` when the live rows reach the backlog cap and `CallerQueueFull`
-        when `caller` already has `CALLER_QUEUED_MAX` queued jobs besides those the build waits
-        on: the live jobs of `needs`, the dataset and mode of each input build it may ask for,
-        and the jobs those wait on. A key whose last job
-        failed out of memory within `OOM_REPEAT_WINDOW` returns that job. A new row stores
-        `options`. A joined row keeps the `options` it has."""
+        when `caller` is at a limit of `_caller_queue_full`. `needs` is the dataset and mode of
+        each input build the new one may wait on. A key whose last job failed out of memory
+        within `OOM_REPEAT_WINDOW` returns that job. A new row stores `options`. A joined row keeps the `options` it has."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
 
         # `_guarded` wraps every exception but `OperationBacklogFull`, so the caller cap's
@@ -1370,6 +1380,7 @@ class LiveJobStore:
         attempt: int,
         priority: JobPriority | None = None,
         waiting_on: str | None = None,
+        needs: Collection[tuple[str, str]] = (),
     ) -> Job | None:
         """Returns a running job of this attempt to `pending` on a new submission with no
         recorded dispatch, live lease or lapsed, for the worker to run: the hand-off of an
@@ -1381,9 +1392,9 @@ class LiveJobStore:
 
         The job meets the caps a worker insert meets (`create_or_join`), under the same backlog
         lock: with the live rows other than itself at the backlog cap it fails at this attempt
-        with `BACKLOG_FULL`, and with its caller at `CALLER_QUEUED_MAX` queued jobs with
-        `CALLER_QUEUE_FULL`, the problems route 8 answers for those caps. The caller's count leaves
-        out the job `waiting_on` and those it waits on. Returns the job as
+        with `BACKLOG_FULL`, and with its caller at a limit of `_caller_queue_full` with
+        `CALLER_QUEUE_FULL`, the problems route 8 answers for those caps. `needs` is as
+        `create_or_join` takes it, and `waiting_on` counts as one of its jobs. Returns the job as
         the statement left it, or `None` when the attempt is stale or the job left `running`."""
 
         def _run(tx: Transaction, clock: datetime | None) -> Job | None:
@@ -1402,9 +1413,10 @@ class LiveJobStore:
                 self._check_backlog(tx, clock, already_counted=1)
             except OperationBacklogFull:
                 return fail_job(tx, job_id=id, attempt=attempt, problem=BACKLOG_FULL, at=clock)
-            if current.caller is not None and _caller_queue_full(
-                tx, current.caller, needed=() if waiting_on is None else (waiting_on,)
-            ):
+            needed = _live_job_ids(tx, needs, kind=current.kind, build_rule=current.build_rule)
+            if waiting_on is not None:
+                needed.append(waiting_on)
+            if current.caller is not None and _caller_queue_full(tx, current.caller, needed=needed):
                 return fail_job(tx, job_id=id, attempt=attempt, problem=CALLER_QUEUE_FULL, at=clock)
             return self._settle(
                 tx,
@@ -1665,7 +1677,7 @@ class LiveJobStore:
         return _guarded("inserting the missing v2 file jobs", _run)
 
     def queued_jobs(self, caller: str) -> int:
-        """How many queued jobs `caller` has, the count `CALLER_QUEUED_MAX` caps."""
+        """How many queued jobs `caller` has, the count `CALLER_QUEUED_TOTAL_MAX` caps."""
 
         def _run() -> int:
             with phase("pg_job"), self._store.transaction() as tx:
@@ -1788,12 +1800,15 @@ def problem_for(job: Job, caller: str | None) -> Mapping[str, object] | None:
 def _caller_queue_full(
     tx: Transaction, caller: str, *, needed: Collection[str]
 ) -> CallerQueueFull | None:
-    """The refusal of a new worker job for `caller` at the cap, for a job that waits on
-    the jobs `needed` (`_queued_jobs`). Runs under the backlog lock
-    `_check_backlog` takes, so concurrent inserts for one caller cannot pass the cap together."""
-    queued = _queued_jobs(tx, caller, needed=needed)
-    if queued >= CALLER_QUEUED_MAX:
-        return CallerQueueFull(queued=queued, limit=CALLER_QUEUED_MAX)
+    """The refusal of a new worker job for `caller` that waits on the jobs `needed`: at
+    `CALLER_QUEUED_MAX` queued jobs besides `needed` and the jobs those wait on, or at
+    `CALLER_QUEUED_TOTAL_MAX` with them. A job being handed off is `running`, so neither count
+    takes it in. Runs under the backlog lock (`_lock_backlog`), so
+    concurrent inserts for one caller cannot pass a limit together."""
+    for limit, left_out in ((CALLER_QUEUED_MAX, needed), (CALLER_QUEUED_TOTAL_MAX, ())):
+        queued = _queued_jobs(tx, caller, needed=left_out)
+        if queued >= limit:
+            return CallerQueueFull(queued=queued, limit=limit)
     return None
 
 
@@ -1801,7 +1816,9 @@ __all__ = [
     "BACKLOG_FULL",
     "BUILD_INTERRUPTED",
     "CALLER_QUEUED_MAX",
+    "CALLER_QUEUED_TOTAL_MAX",
     "CALLER_QUEUE_FULL",
+    "DERIVE_INPUTS_MAX",
     "FILE_KINDS",
     "FILE_MODE_PREFIX",
     "FILE_RESTART_BACKOFF",

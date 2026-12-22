@@ -1167,17 +1167,21 @@ def tree_estimate(
 
 
 def input_builds(
-    dataset_id: str,
-    *,
-    deps: DefinitionDeps,
-    store: DatasetStore,
-    recorded: v2_versions.Version | None = None,
+    dataset_id: str, *, mode: str, deps: DefinitionDeps, store: DatasetStore
 ) -> set[tuple[str, str]]:
-    """The dataset and mode of each build that a build of `dataset_id`, or a rebuild of
-    `recorded`, may wait on, through nested derived inputs: the `latest` of a followed input
-    with no fresh version (`_fresh_latest`), and the rebuild of a fixed input that has expired.
-    An input read as it stands adds nothing. Empty for a base dataset."""
+    """The dataset and mode of each build that the job of `dataset_id` in `mode` may wait on,
+    through nested derived inputs: the `latest` of a followed input with no fresh version
+    (`_fresh_latest`), and the rebuild of a fixed input that has expired. An input read as it
+    stands adds nothing. Empty for a base dataset, and for the rebuild of a version with no
+    row."""
+    recorded: v2_versions.Version | None = None
+    if mode.startswith(REBUILD_MODE_PREFIX):
+        with store.transaction() as tx:
+            recorded = v2_versions.get_version(tx, mode.removeprefix(REBUILD_MODE_PREFIX))
+        if recorded is None:
+            return set()
     found: set[tuple[str, str]] = set()
+    followed: set[str] = set()
 
     def walk(dataset_id: str, recorded: v2_versions.Version | None) -> None:
         derived = _build_definition(dataset_id, deps=deps, store=store)
@@ -1185,6 +1189,9 @@ def input_builds(
             return
         for value in _estimated_inputs(derived, recorded).values():
             if isinstance(value, str):
+                if value in followed:
+                    continue
+                followed.add(value)
                 if _fresh_latest(value, store=store) is not None:
                     continue
                 build, row = (value, "latest"), None

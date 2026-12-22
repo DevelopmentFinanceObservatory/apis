@@ -51,18 +51,18 @@
    worker: one past the budget, one with no slot, and one whose request does not wait
    (`Prefer: wait=0`, `"priority": "background"`, or no open-wait room). An anonymous caller never
    inserts a worker job: its inline build reaches the worker only through a hand-off, which
-   meets the backlog and `CALLER_QUEUED_MAX` caps a worker insert meets. With no slot, past the budget, or not waiting, it joins the key's live
-   job (`LiveJobStore.join_live`), raising a queued background build to the foreground as any
-   join does. With none to join, a build past the budget answers `401 unauthenticated` naming
+   meets the caps a worker insert meets. With no slot, past the budget, or not waiting, it
+   joins the key's live job (`LiveJobStore.join_live`), raising a queued background build to
+   the foreground as any join does. With none to join, a build past the budget answers `401 unauthenticated` naming
    the definition post, one asked with `Prefer: wait=0` answers the `401 unauthenticated` of a
    build that runs after its request (`runs_after_request`), and any other, with no slot or no
    open-wait room, answers `503 capacity_exhausted`.
 5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs besides
-   those the build waits on (`v2_jobs.input_builds`), and one that joins a live job is never
-   refused by that cap. A job stores no tier: callers of every
-   tier share it, and the worker's recheck checks it against the limits of every caller alone. A new
+   those the build waits on (`v2_jobs.input_builds`), or `CALLER_QUEUED_TOTAL_MAX` in all, and
+   one that joins a live job is never refused by those limits. A job stores no tier: callers of
+   every tier share it, and the worker's recheck checks it against the limits of every caller alone. A new
    inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
@@ -89,7 +89,7 @@ worker (`dispatch.dispatch_job_if_due`). It goes to the background queue when th
 that started it was anonymous, and to the queue `dispatch.job_queue` gives otherwise; the row
 records no later joiner, so a signed-in caller who joined an anonymous caller's build waits on
 the background queue until a foreground request raises it. The hand-off meets the caps a
-worker insert meets, the backlog and `CALLER_QUEUED_MAX`, and fails the job with the problem
+worker insert meets, the backlog and the caller's two limits, and fails the job with the problem
 route 8 answers for that cap when it is over one, so an anonymous caller still never queues
 more work than those caps allow. A build that ends the race with its own completion keeps it:
 the hand-off of a job that left `running` does nothing. An attempt that has already lost the
@@ -149,7 +149,12 @@ from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
 )
-from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebuild_mode
+from dfo_apis.datasets.serving.operations.jobs import (
+    CALLER_QUEUE_FULL,
+    CallerQueueFull,
+    Job,
+    rebuild_mode,
+)
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
@@ -389,7 +394,6 @@ def _job_for(
     dataset_id: str,
     mode: str,
     cost: TreeEstimate,
-    input_needs: Callable[[], Collection[tuple[str, str]]],
     caller: V2Caller,
     priority: Priority,
     wait_deadline: float | None,
@@ -398,7 +402,6 @@ def _job_for(
     """Create or join the job of the key, start or dispatch a new one, and recover a joined
     one. A build runs inline only for a request that waits until the `time.monotonic`
     `wait_deadline`. `wait_declined` says the request asked for no wait (`Prefer: wait=0`).
-    `input_needs` reads the input builds a worker job may wait on.
     Runs under the request scope, in a worker thread."""
     budget = not cost.uncounted and within_sync_budget(
         cost.estimate,
@@ -429,8 +432,24 @@ def _job_for(
                 runtime, dataset_id=dataset_id, mode=mode, budget=budget, declined=wait_declined
             )
             return joined, None
-        # Only a worker insert meets the caller's queue cap.
-        needs = () if inline else input_needs()
+        needs: Collection[tuple[str, str]] = ()
+        if not inline:
+            # Only a worker insert meets the caller's limits, so a request that joins a live
+            # job does not read the inputs they leave out.
+            live = runtime.job_store.join_live(
+                kind="build",
+                dataset=dataset_id,
+                mode=mode,
+                build_rule=runtime.build_rule,
+                priority=priority,
+            )
+            if live is not None:
+                job, raised = live
+                return _dispatched(runtime, job, written=raised), None
+            try:
+                needs = _input_needs(runtime, dataset_id, mode)
+            except Exception as exc:
+                raise refusal_problem(exc) from exc
         try:
             job, inserted = runtime.job_store.create_or_join(
                 kind="build",
@@ -447,11 +466,9 @@ def _job_for(
             raise ProblemError(
                 "capacity_exhausted", detail="The build queue is full.", retry_after=30
             ) from None
-        except CallerQueueFull as exc:
+        except CallerQueueFull:
             raise ProblemError(
-                "rate_limited",
-                detail=f"A caller may have {exc.limit} queued builds.",
-                retry_after=60,
+                "rate_limited", detail=str(CALLER_QUEUE_FULL["detail"]), retry_after=60
             ) from None
         # A build this call raised from `background` (`create_or_join`) is still queued, and
         # goes to the worker on the default queue.
@@ -479,6 +496,10 @@ def _job_for(
             slot.release()
         elif slot is not None:
             slot()
+
+
+def _input_needs(runtime: DatasetsRuntime, dataset_id: str, mode: str) -> set[tuple[str, str]]:
+    return input_builds(dataset_id, mode=mode, deps=runtime.definition_deps(), store=runtime.store)
 
 
 def _joined_only(
@@ -523,12 +544,28 @@ def _hand_off(
     """Hand `job`, the inline run's job or an input job its derived build runs, to the worker
     from the build's own thread (`LiveJobStore.hand_off`, at the run's `priority`), and
     dispatch it when the hand-off left it queued (`dispatch_job_if_due`). A job `waiting_on`
-    another is left for that job's finish to dispatch, unless it has finished already. A refused hand-off means another writer settled the job,
-    and a job the hand-off failed at a cap is not dispatched. A store that does not answer is
-    logged, and the job's lease lapses into its recovery."""
+    another is left for that job's finish to dispatch, unless it has finished already. A refused
+    hand-off means another writer settled the job, and a job the hand-off failed at a cap is not
+    dispatched. When the job's input builds cannot be read, the caller's count leaves out only
+    the job `waiting_on` and those it waits on. A store that does not answer is logged, and the
+    job's lease lapses into its recovery."""
+    needs: Collection[tuple[str, str]] = ()
+    try:
+        needs = _input_needs(runtime, job.dataset, job.mode)
+    except Exception:
+        logger.warning(
+            "v2 inline build of job %r: reading its input builds failed; its hand-off counts "
+            "their queued jobs",
+            job.id,
+            exc_info=True,
+        )
     try:
         handed = runtime.job_store.hand_off(
-            job.id, attempt=job.attempt_count, priority=priority, waiting_on=waiting_on
+            job.id,
+            attempt=job.attempt_count,
+            priority=priority,
+            waiting_on=waiting_on,
+            needs=needs,
         )
         due = waiting_on is None or wait_over(waiting_on, job_store=runtime.job_store)
     except DatasetsStoreUnavailable:
@@ -598,13 +635,6 @@ def _admitted_job(
             dataset_id=dataset_id,
             mode=mode,
             cost=cost,
-            input_needs=partial(
-                input_builds,
-                dataset_id,
-                deps=runtime.definition_deps(),
-                store=runtime.store,
-                recorded=recorded,
-            ),
             caller=caller,
             priority=priority,
             wait_deadline=wait_deadline,

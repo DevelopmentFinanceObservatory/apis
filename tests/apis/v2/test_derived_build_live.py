@@ -34,6 +34,7 @@ from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_MAX,
+    CALLER_QUEUED_TOTAL_MAX,
     JOB_MAX_ATTEMPTS,
     rebuild_mode,
 )
@@ -42,6 +43,7 @@ from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs.definition import public_definition
+from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -1710,6 +1712,85 @@ def test_derived_builds_that_share_one_queued_input_still_count_against_each_oth
     answers = [_asked_of_the_worker(rig, dataset).status_code for dataset in derived]
 
     assert answers == [202] * CALLER_QUEUED_MAX + [429]
+
+
+def _queued_past_the_limits(rig, dataset_id: str) -> None:
+    """A queued worker build of the signed-in caller's, however many the caller has."""
+    job = _queued(rig, dataset_id, "user:" + "d" * 32)
+    caller = _SIGNED_IN["x-dfo-caller"]
+    _sql("UPDATE datasets.operation SET caller = %s WHERE id = %s", caller, job.id)
+
+
+def _derive_with_queued_inputs(rig, inputs: int) -> str:
+    """A derived dataset that follows `inputs` derived datasets, each with a queued build of
+    the signed-in caller's."""
+    base = _base(rig)
+    follows = {
+        f"in{n}": _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid", f"top{n}")]})
+        for n in range(inputs)
+    }
+    for dataset in follows.values():
+        _queued_past_the_limits(rig, dataset)
+    return _derived(rig, {"inputs": follows, "steps": [_rank("in0")]})
+
+
+def test_a_callers_queued_builds_are_limited_in_all_with_those_a_build_waits_on(rig):
+    """Four builds, four that follow them, and one that follows all eight. The next build
+    follows the same eight, so `CALLER_QUEUED_MAX` alone would accept it."""
+    base = _base(rig)
+
+    def follow(names: list[str], step: str) -> str:
+        inputs = {f"in{n}": name for n, name in enumerate(names)}
+        return _derived(rig, {"inputs": inputs, "steps": [_rank("in0", step)]})
+
+    lower = [follow([base], f"low{n}") for n in range(CALLER_QUEUED_MAX)]
+    upper = [follow(lower, f"up{n}") for n in range(CALLER_QUEUED_MAX)]
+    last, refused = (follow([*lower, *upper], step) for step in ("last", "refused"))
+
+    accepted = [_asked_of_the_worker(rig, name).status_code for name in [*lower, *upper, last]]
+    answer = _asked_of_the_worker(rig, refused)
+
+    assert accepted == [202] * CALLER_QUEUED_TOTAL_MAX
+    assert (answer.status_code, answer.json()["code"]) == (429, "rate_limited")
+
+
+def test_a_hand_off_leaves_out_every_queued_input_of_the_build(rig):
+    """The build waits on its first input alone, and the second is queued as well."""
+    derived = _derive_with_queued_inputs(rig, 2)
+    for n in range(CALLER_QUEUED_MAX - 1):
+        _queued_past_the_limits(rig, f"spec_{n:032d}")
+
+    accepted = rig.client.post(
+        f"/v2/datasets/{derived}/versions",
+        content="{}",
+        headers={**_JSON, **_SIGNED_IN, "Prefer": "wait=4"},
+    )
+
+    assert accepted.status_code == 202, accepted.text
+    job = rig.runtime.job_store.get(accepted.json()["id"])
+    assert (job.status, job.deferrals) == ("queued", 1)
+    assert job.waiting_on is not None
+
+
+@pytest.mark.parametrize(("live", "status"), [(False, 503), (True, 202)])
+def test_only_a_worker_insert_reads_the_inputs_and_a_failed_read_asks_for_a_retry(
+    rig, monkeypatch, live, status
+):
+    base = _base(rig)
+    if live:
+        _queued(rig, base, "user:" + "c" * 32)
+
+    def no_connection(*_args, **_kwargs):
+        raise SpecRegistryUnavailable("no free connection")
+
+    monkeypatch.setattr(builds, "input_builds", no_connection)
+
+    answer = _asked_of_the_worker(rig, base)
+
+    assert answer.status_code == status, answer.text
+    if not live:
+        problem = answer.json()
+        assert (problem["code"], problem["action"]) == ("service_unavailable", "retry")
 
 
 @pytest.mark.parametrize(
