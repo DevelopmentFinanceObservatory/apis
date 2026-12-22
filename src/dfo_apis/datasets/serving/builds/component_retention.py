@@ -511,20 +511,26 @@ def moving_components(
         return SlotMoves()
     scheduled = component_live.scheduling_enabled()
     rows = tx.fetch_all(
-        "SELECT s.component_id, s.pass_id, s.dataset_id, d.latest_version AS head, w.withdrawn_at "
+        "SELECT s.component_id, s.pass_id, s.dataset_id, s.drawn_on, "
+        "d.latest_version AS head "
         "FROM datasets.component_live_subscription s "
         "JOIN datasets.v2_dataset d ON d.dataset_id = s.dataset_id "
-        "LEFT JOIN datasets.withdrawal w ON w.version_id = s.drawn_on "
         "WHERE s.component_id = ANY(%s) AND s.drawn_on = ANY(%s) "
         "AND d.latest_version <> ALL(%s) AND s.checked_on IS DISTINCT FROM d.latest_version "
-        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal h WHERE h.version_id = d.latest_version) "
         "ORDER BY s.dataset_id, s.pass_id",
         (list(component_ids), list(versions), list(versions)),
     )
+    heads = [cast(str, row["head"]) for row in rows]
+    withdrawn_at = {
+        withdrawal.version_id: withdrawal.withdrawn_at
+        for withdrawal in v2_versions.withdrawals_of(tx, [*heads, *versions])
+    }
     movable: set[str] = set()
     added: set[tuple[str, str]] = set()
     for row in rows:
         dataset, head = cast(str, row["dataset_id"]), cast(str, row["head"])
+        if head in withdrawn_at:
+            continue
         if (dataset, head) not in added:
             # With no withdrawal yet, no job has ended since it.
             found = tx.fetch_one(
@@ -532,7 +538,11 @@ def moving_components(
                 "coalesce(max(updated_at) FILTER (WHERE state NOT IN ('pending', 'running')) "
                 "> %s::timestamptz, false) AS tried "
                 "FROM datasets.operation WHERE dataset = %s AND fingerprint = %s",
-                (row["withdrawn_at"], dataset, pass_fingerprint(head, kind="component_pass")),
+                (
+                    withdrawn_at.get(cast(str, row["drawn_on"])),
+                    dataset,
+                    pass_fingerprint(head, kind="component_pass"),
+                ),
             )
             assert found is not None
             if not found["live"] and (found["tried"] or (scheduled and job == "live")):

@@ -749,13 +749,13 @@ ignore_imports =
     dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.matches.exclusion_admission
 
 [importlinter:contract:search-reading-words-layers]
-name = Search reading.words: posted_unit on top, dates, negation, time_bind, unit_text below it, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, word_runs, written_phrase at the bottom
+name = Search reading.words: posted_unit on top, dates, negation, role_sets, time_bind, unit_text below it, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, word_runs, written_phrase at the bottom
 type = layers
 containers = dfo_apis.search.reading.words
 exhaustive = True
 layers =
     posted_unit
-    dates | negation | time_bind | unit_text
+    dates | negation | role_sets | time_bind | unit_text
     entity_text | extracted_date | function_words | normalise | role_text | unit_lexicon | word_runs | written_phrase
 
 [importlinter:contract:search-render-layers]

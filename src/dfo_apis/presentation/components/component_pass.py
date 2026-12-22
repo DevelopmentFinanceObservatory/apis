@@ -783,7 +783,7 @@ class LiveComponentPass:
             shown = component_shown_rows(
                 component_id=cast(str, state["legacy_component_id"]),
                 revision=cast(int, state["legacy_revision"]),
-                revision_store=MappedRevisionStore(store=store, check=SeesWithdrawn.MAPPED_REDRAW),
+                revision_store=MappedRevisionStore(store=store, check=SeesWithdrawn.MAPPED),
                 frame_store=frames,
                 target_frame=FrameRef(spec_id=target.dataset_id, content_version=target.version_id),
                 release_registry=BakedReleaseRegistry(),

@@ -7,7 +7,7 @@ import io
 import json
 import os
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -26,10 +26,14 @@ from dfo_apis.presentation.components import component_pass, mapping, write
 from dfo_apis.presentation.components.selection import SelectionRejected
 from dfo_apis.presentation.components.withdraw import withdraw_component, withdraw_drawn_on
 from dfo_apis.presentation.components.write import Edit, PageItem, recover_component_writes
+from dfo_apis.presentation.doors import components as components_door
+from dfo_apis.presentation.reads import retention
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
+from dfo_apis.presentation.shares import door as shares_door
 from dfo_apis.presentation.shares import slot_pass, withdrawn_cards
+from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
 from dfo_apis.presentation.store.revisions import LivePresentationStore
-from dfo_apis.presentation.store.shares import LiveShareStore
+from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, SlotCheck
 from dfo_apis.presentation.store.v2_components import Owner, fence_subject
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import same_data, v2_versions
@@ -37,7 +41,7 @@ from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReade
 from dfo_apis.v2.component_render import LegacyFrames
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
-from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.core.write_token import write_token_digest
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.materialise.output.formats import (
@@ -1264,10 +1268,14 @@ def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_versi
                 },
             ),
         }
-        assert {door: reply.status_code for door, reply in refused.items()} == dict.fromkeys(
-            refused, 404
-        ), {door: reply.text for door, reply in refused.items()}
-        assert {reply.json()["code"] for reply in refused.values()} == {"not_found"}
+        assert {door: reply.status_code for door, reply in refused.items()} == {
+            **dict.fromkeys(refused, 404),
+            "render": 409,
+            "render data": 409,
+        }, {door: reply.text for door, reply in refused.items()}
+        assert {
+            (reply.json()["code"], reply.json()["cause"]["code"]) for reply in refused.values()
+        } == {("frame_unavailable", "revoked")}
 
         for route in ("/slots/1", "/slots/1/data"):
             served = v1.get(share_path + route)
@@ -1329,6 +1337,55 @@ class _CountedStore:
 
 _ANALYSIS = ("ops_" + "7" * 32, "ocv_" + "7" * 32)
 _LATER_ANALYSIS = ("ops_" + "8" * 32, "ocv_" + "8" * 32)
+_LISTED_ANALYSIS = ("ops_" + "9" * 32, "ocv_" + "9" * 32)
+
+
+def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copies, presentation):
+    """The versions come from the recipe, from the record's inputs, or from both, at any depth.
+    An analysis with neither is refused, for another cause than a withdrawal."""
+    old = (_OLD_DATASET, _OLD_VERSION)
+    frames = {
+        name: ("ops_" + c * 32, "ocv_" + c * 32)
+        for name, c in {
+            "listed": "a",
+            "listed old": "b",
+            "over listed": "c",
+            "standing": "d",
+            "untraced": "e",
+            "over untraced": "f",
+            "unnamed root": "0",
+        }.items()
+    }
+    with store.transaction() as tx:
+        _hold_v1_version(tx, *old)
+        _hold_v1_version(tx, *frames["listed"], inputs=[_OTHER, _DERIVED])
+        _hold_v1_version(tx, *frames["listed old"], inputs=[_OLD_VERSION])
+        _hold_v1_version(tx, *frames["over listed"], inputs=[frames["listed"][1]])
+        _hold_v1_version(tx, *frames["standing"], inputs=[_OTHER])
+        _hold_v1_version(tx, *frames["untraced"])
+        _hold_v1_version(tx, *frames["over untraced"], inputs=[frames["untraced"][1]])
+        _hold_v1_version(tx, *frames["unnamed root"], roots=[(_DATASET, _OTHER), (_DATASET, None)])
+    check = refusing_withdrawn(store)
+
+    def refusals():
+        found = {}
+        for name, frame in frames.items():
+            try:
+                check(FrameRef(*frame))
+            except FrameUnavailable as exc:
+                found[name] = exc.reason
+        return found
+
+    unknown = dict.fromkeys(("untraced", "over untraced", "unnamed root"), "unknown")
+    assert refusals() == unknown
+    _takedown(store, copies, presentation)
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+            "revoked_at) VALUES (%s, %s, 'withdrawn', now())",
+            old,
+        )
+    assert refusals() == unknown | dict.fromkeys(("listed", "listed old", "over listed"), "revoked")
 
 
 @pytest.mark.parametrize(
@@ -1337,18 +1394,24 @@ _LATER_ANALYSIS = ("ops_" + "8" * 32, "ocv_" + "8" * 32)
         ((_DATASET, _DERIVED), False),
         (_ANALYSIS, False),
         (_LATER_ANALYSIS, False),
+        (_LISTED_ANALYSIS, False),
         ((_DATASET, _OTHER), True),
     ],
-    ids=["version", "analysis", "analysis-of-an-analysis", "standing"],
+    ids=["version", "analysis", "analysis-of-an-analysis", "analysis-with-no-recipe", "standing"],
 )
 def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
-    presentation, store, copies, frame, shown
+    presentation, store, copies, monkeypatch, frame, shown
 ):
     """The frame store here serves every frame, so each refusal is of the stored revision."""
     with store.transaction() as tx:
         _hold_v1_version(tx, *_ANALYSIS, roots=[(_DATASET, _OTHER), (_DATASET, _DERIVED)])
         _hold_v1_version(tx, *_LATER_ANALYSIS, roots=[_ANALYSIS])
+        _hold_v1_version(tx, *_LISTED_ANALYSIS, inputs=[_OTHER, _DERIVED])
     ref = FrameRef(*frame)
+    if ref.content_version.startswith("ocv_"):
+        # The analysis has a stored frame as far as its retention goes, which a read naming the
+        # frame needs. Nothing withdraws an analysis itself.
+        monkeypatch.setattr(retention, "frame_retention", lambda *_, **__: {"pinned": True})
     frames = FakeFrameStore()
     frames.put(resolved_frame=exports._frame(ref))
     withdrawals = _CountedStore(store)
@@ -1378,6 +1441,8 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
                 (card_id, ref.spec_id),
             )
 
+        slot = "/api/presentation/shares/oldOneAb/slots/1"
+
         def ask():
             replies, reads = {}, {}
             for name, request in {
@@ -1394,7 +1459,17 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
                 "unchanged": lambda: client.patch(
                     path, json={"intent": {"title": "Later"}}, headers=headers
                 ),
-                "slot": lambda: client.get("/api/presentation/shares/oldOneAb/slots/1"),
+                "slot": lambda: client.get(slot),
+                "slot data": lambda: client.get(f"{slot}/data"),
+                **{
+                    f"slot {kind}": lambda kind=kind: client.get(
+                        f"{slot}/data", params={"format": kind}
+                    )
+                    for kind in ("csv", "xlsx", "parquet")
+                },
+                "slot bundle": lambda: client.get(
+                    f"{slot}/data", params={"format": "csv", "bundle": "true"}
+                ),
             }.items():
                 withdrawals.opened = 0
                 replies[name] = request()
@@ -1402,89 +1477,328 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
             assert set(reads.values()) == {1}, reads
             return replies
 
+        def ask_again(first):
+            """Each slot route as a reader that kept the first reply asks: with its ETag, and
+            naming the frame it served, with and without that."""
+            return [
+                [
+                    client.get(slot + route, params=params, headers=headers)
+                    for name, route in (("slot", ""), ("slot data", "/data"))
+                    for headers in ({}, {"if-none-match": first[name].headers["etag"]})
+                    if params or headers
+                ]
+                for params in ({}, body)
+            ]
+
         before = ask()
         assert {reply.status_code for reply in before.values()} == {200, 201}, {
             name: reply.text for name, reply in before.items()
         }
-        assert "cache-control" not in before["read"].headers
+        assert before["read"].headers["cache-control"] == "private, no-cache"
+        assert {before[name].headers["cache-control"] for name in ("slot", "slot data")} == {
+            "no-cache"
+        }
+        kept, named = ask_again(before)
+        assert [reply.status_code for reply in kept] == [304, 304]
+        assert {reply.headers["cache-control"] for reply in kept} == {"no-cache"}
+        assert [reply.status_code for reply in named] == [200, 304, 200, 304]
         _takedown(store, copies, presentation)
         after = ask()
+        kept, named = ask_again(before)
         withdrawals.down = True
         unread = ask()
+        kept_unread, named_unread = ask_again(before)
 
     if shown:
-        for name in ("read", "older", "replay", "unchanged", "slot"):
+        for name in ("read", "older", "replay", "unchanged", "slot", "slot data", "slot csv"):
             assert after[name].content == before[name].content
         assert {reply.status_code for reply in after.values()} == {200, 201}
+        assert [reply.status_code for reply in kept] == [304, 304]
+        assert [reply.status_code for reply in named] == [200, 304, 200, 304]
     else:
         assert {n: (reply.status_code, reply.json()["code"]) for n, reply in after.items()} == {
-            "read": (404, "not_found"),
-            "older": (404, "not_found"),
+            "read": (404, "frame_unavailable"),
+            "older": (404, "frame_unavailable"),
             "data": (404, "frame_unavailable"),
             "render": (409, "frame_unavailable"),
             "render data": (409, "frame_unavailable"),
             "replay": (404, "frame_unavailable"),
             "unchanged": (404, "frame_unavailable"),
-            "slot": (404, "frame_unavailable"),
+            **{name: (404, "frame_unavailable") for name in after if name.startswith("slot")},
         }
-    assert {(reply.status_code, reply.json()["code"]) for reply in unread.values()} == {
+        assert {(r.status_code, r.json()["code"]) for r in (*kept, *named)} == {
+            (404, "frame_unavailable")
+        }
+        refused = (*after.values(), *kept, *named)
+        assert {r.json()["cause"]["code"] for r in refused} == {"revoked"}
+    unread = (*unread.values(), *kept_unread, *named_unread)
+    assert {(reply.status_code, reply.json()["code"]) for reply in unread} == {
         (503, "service_unavailable")
     }
 
 
-@pytest.mark.parametrize("moved", [False, True], ids=["stored", "moved"])
-def test_a_slot_serves_no_rows_of_an_analysis_of_a_withdrawn_version(
-    presentation, store, copies, monkeypatch, moved
+_SLOT_STATES = {
+    # The share's mode, and the frame its card and its slot are on.
+    "clean": ("snapshot", "standing", "standing"),
+    "withdrawn": ("snapshot", "gone", "gone"),
+    "live clean": ("live", "standing", "standing"),
+    "live withdrawn": ("live", "gone", "gone"),
+    "moved to clean": ("live", "gone", "standing"),
+    "moved to withdrawn": ("live", "standing", "gone"),
+    # Snapshots made of slots that had moved.
+    "kept after a move": ("snapshot", "gone", "standing"),
+    "kept on withdrawn": ("snapshot", "standing", "gone"),
+}
+_MOVED = ("moved to clean", "kept after a move")
+_FIGURE = "Aid rose to 812"
+
+
+@pytest.mark.parametrize("kind", ["version", "slot pass", "recipe", "listed", "untraced"])
+def test_each_slot_route_answers_for_the_frame_it_shows(
+    presentation, store, copies, monkeypatch, kind
 ):
-    """A slot's card is stored on an analysis computed from `_DERIVED`, or on an earlier frame of
-    the same analysis that stands, from which its live slot moved. The frame store here serves
-    every frame, so the refusal is the route's own."""
-    dataset, gone = _LATER_ANALYSIS
-    standing = "ocv_" + "9" * 32
-    with store.transaction() as tx:
-        _hold_v1_version(tx, *_ANALYSIS, roots=[(_DATASET, _OTHER), (_DATASET, _DERIVED)])
-        _hold_v1_version(tx, dataset, gone, roots=[_ANALYSIS])
-        _hold_v1_version(tx, dataset, standing, roots=[(_DATASET, _OTHER)])
-    frames = FakeFrameStore()
-    stored = standing if moved else gone
-    monkeypatch.setattr(map_fixtures, "_DATASET", dataset)
-    card = exports._create(
-        member="bar_chart",
-        frame_store=frames,
-        revision_store=LivePresentationStore(store=presentation, check=refusing_withdrawn(store)),
-        release_registry=BakedReleaseRegistry(),
-        frame_ref=FrameRef(dataset, stored),
+    """Each route is asked plainly, with the ETag a reader kept from before any check, naming the
+    frame the slot showed then, and with both. Each kind of frame has one on standing data and one
+    on data the takedown withdraws. `untraced` analyses name no inputs, so none is shown. Under
+    `slot pass` the pass keeps the live slots, whose reads then run no check of their own.
+
+    Each card has a title stating a figure. A slot that shows another frame than the card's drops
+    it once the card's is withdrawn, from the reply, the file name and the bundle."""
+    monkeypatch.setitem(
+        exports._INTENTS, "bar_chart", {**exports._INTENTS["bar_chart"], "title": _FIGURE}
     )
-    monkeypatch.setattr(map_fixtures, "_CARD", card.component_id)
-    map_fixtures._share(
-        presentation, "liveOneA", version=stored, mode="live" if moved else "snapshot"
-    )
-    if moved:
-        frames.put(resolved_frame=exports._frame(FrameRef(dataset, gone)))
+    analysis = "ops_" + "7" * 32
+    frames = {
+        "standing": FrameRef(analysis, "ocv_" + "7" * 32),
+        "gone": FrameRef(analysis, "ocv_" + "8" * 32),
+    }
+    if kind in ("version", "slot pass"):
+        frames = {"standing": FrameRef(_DATASET, _OTHER), "gone": FrameRef(_DATASET, _DERIVED)}
+    else:
+        with store.transaction() as tx:
+            for name, version in (("standing", _OTHER), ("gone", _DERIVED)):
+                inputs = {
+                    "recipe": {"roots": [(_DATASET, version)]},
+                    "listed": {"inputs": [version]},
+                    "untraced": {},
+                }[kind]
+                _hold_v1_version(tx, analysis, frames[name].content_version, **inputs)
+        # The analysis has a stored frame as far as its retention goes.
+        monkeypatch.setattr(retention, "frame_retention", lambda *_, **__: {"pinned": True})
+
+    drawn = FakeFrameStore()
+    unchecked = LivePresentationStore(store=presentation, check=lambda *frames: None)
+    checked = LivePresentationStore(store=presentation, check=refusing_withdrawn(store))
+    cards = {
+        name: exports._create(
+            member="bar_chart",
+            frame_store=drawn,
+            revision_store=unchecked,
+            release_registry=BakedReleaseRegistry(),
+            frame_ref=ref,
+        ).component_id
+        for name, ref in frames.items()
+    }
+    shares, shown = {}, {}
+    for number, (state, (mode, card, slot)) in enumerate(_SLOT_STATES.items()):
+        share_id = shares[state] = f"slotOne{number}"
+        shown[state] = frames[slot]
+        monkeypatch.setattr(map_fixtures, "_CARD", cards[card])
+        held = frames[slot if mode == "snapshot" else card]
+        map_fixtures._share(presentation, share_id, mode=mode, version=held.content_version)
         with presentation.transaction() as tx:
             tx.execute(
-                "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
-                "component_revision, frame_spec_id, frame_content_version, freshness, "
-                "checked_at, next_check_at) VALUES ('liveOneA', 1, %s, 1, %s, %s, 'current', "
-                "now(), now() + interval '1 hour')",
-                (card.component_id, dataset, gone),
+                "UPDATE presentation.share_slot SET frame_spec_id = %s WHERE share_id = %s",
+                (held.spec_id, share_id),
+            )
+        if mode == "live":
+            now = datetime.now(UTC)
+            assert LiveShareStore(store=presentation).set_slot_check(
+                share_id=share_id,
+                slot=1,
+                card=ShareCard(component_id=cards[card], revision=1, frame=frames[card]),
+                check=SlotCheck(
+                    frame=frames[slot],
+                    freshness="current",
+                    checked_at=now,
+                    next_check_at=now + timedelta(days=1),
+                ),
+                read=None,
             )
 
-    with _shares_client(presentation, store, frames) as client:
+    def ask(client, kept=None):
+        """Each route of each slot, plain and naming its frame, with the ETags of `kept`."""
+        return {
+            (state, route, named): client.get(
+                f"/api/presentation/shares/{share_id}/slots/1{route}",
+                params=exports._frame_ref_body(shown[state]) if named else {},
+                headers={"if-none-match": kept[state, route, named].headers.get("etag", "")}
+                if kept
+                else {},
+            )
+            for state, share_id in shares.items()
+            for route in ("", "/data")
+            for named in (False, True)
+        }
 
-        def rows():
-            return client.get("/api/presentation/shares/liveOneA/slots/1/data")
+    def answers(replies):
+        """What each state answers, the same on both routes."""
+        found = {}
+        for (state, _, named), reply in replies.items():
+            answer = reply.status_code
+            if answer == 200:
+                answer = reply.json()["frame"]["content_version"]
+            elif answer != 304:
+                answer = (answer, reply.json()["code"], reply.json()["cause"]["code"])
+            found.setdefault((state, named), set()).add(answer)
+        assert {len(each) for each in found.values()} == {1}, found
+        return {key: each.pop() for key, each in found.items()}
 
-        before = rows()
-        assert before.status_code == 200, before.text
-        assert before.json()["frame"]["content_version"] == gone
+    def titled(client):
+        """The slots that give out the figure, where a slot gives it in every place or in none."""
+        found = set()
+        for state, share_id in shares.items():
+            slot = f"/api/presentation/shares/{share_id}/slots/1"
+            card = client.get(slot)
+            if card.status_code != 200:
+                continue
+            bundle = client.get(f"{slot}/data", params={"format": "csv", "bundle": "true"})
+            plain = client.get(f"{slot}/data", params={"format": "csv"})
+            assert (bundle.status_code, plain.status_code) == (200, 200)
+            members = b"".join(exports._unzip(bundle.content).values()).decode()
+            places = {
+                _FIGURE in card.text,
+                _FIGURE in members,
+                "812" in bundle.headers["content-disposition"],
+                "812" in plain.headers["content-disposition"],
+            }
+            assert len(places) == 1, state
+            assert card.json()["resolved_payload"]["component"]["title"]["text"]
+            if places.pop():
+                found.add(state)
+        return found
+
+    every = [(state, named) for state in _SLOT_STATES for named in (False, True)]
+    with _shares_client(presentation, store, drawn, cards=unchecked) as client:
+        kept = ask(client)
+    assert answers(kept) == {(state, named): shown[state].content_version for state, named in every}
+
+    with _shares_client(presentation, store, drawn, cards=checked) as client:
+        if kind == "slot pass":
+            deps = getattr(client.app.state, SHARES_DEPS_SLOT.name)
+            deps.slot_pass = SimpleNamespace(keeping=SimpleNamespace(store=store))
+            monkeypatch.setenv("DFO_V2_KEEPING", "1")
+            monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+        if kind != "untraced":
+            assert answers(ask(client, kept)) == dict.fromkeys(every, 304)
+            assert titled(client) == set(_SLOT_STATES)
         _takedown(store, copies, presentation)
-        after = rows()
-    if moved:
-        # The slot goes back to the frame its card is stored on.
-        assert (after.status_code, after.json()["frame"]["content_version"]) == (200, standing)
-    else:
-        assert (after.status_code, after.json()["code"]) == (404, "frame_unavailable")
+        first, second = ask(client), ask(client, kept)
+        fresh, again = answers(first), answers(second)
+        still_titled = titled(client)
+        settled = answers(ask(client, ask(client))) if kind != "untraced" else {}
+
+    if kind == "untraced":
+        refused = dict.fromkeys(every, (404, "frame_unavailable", "unknown"))
+        assert (fresh, again) == (refused, refused)
+        return
+    revoked = (404, "frame_unavailable", "revoked")
+    standing = frames["standing"].content_version
+    changed = {
+        **{
+            (state, named): revoked
+            for state in ("withdrawn", "live withdrawn", "kept on withdrawn")
+            for named in (False, True)
+        },
+        # The slot goes back to its card's own frame, which stands.
+        ("moved to withdrawn", False): standing,
+        ("moved to withdrawn", True): revoked,
+    }
+    assert fresh == dict.fromkeys(every, standing) | changed
+    # A reply kept from before has the title a moved slot no longer gives.
+    redrawn = {(state, named): standing for state in _MOVED for named in (False, True)}
+    assert again == dict.fromkeys(every, 304) | redrawn | changed
+    assert first["moved to withdrawn", "", False].json()["freshness"] == "stale"
+    assert {
+        reply.headers["cache-control"]
+        for (_, _, named), reply in second.items()
+        if reply.status_code == 304 and not named
+    } == {"no-cache"}
+    assert still_titled == {"clean", "live clean", "moved to withdrawn"}
+    assert {key for key, answer in settled.items() if answer == 304} == {
+        key for key, answer in fresh.items() if answer == standing
+    }
+
+
+def test_the_shares_door_a_deployment_builds_refuses_withdrawn_data(
+    presentation, store, copies, monkeypatch
+):
+    """No revision store is given, so the door builds its own over the shared pools."""
+    frames = FakeFrameStore()
+    _stored_card(presentation, store, frames, monkeypatch, _DERIVED)
+    map_fixtures._share(presentation, "oldOneAb", version=_DERIVED)
+    for module in (shares_door, components_door):
+        monkeypatch.setattr(module, "presentation_shared_pool", lambda: presentation.connections)
+        monkeypatch.setattr(module, "close_presentation_pool", lambda: None)
+        monkeypatch.setattr(module, "dataset_shared_pool", lambda: store.connections)
+        monkeypatch.setattr(module, "close_dataset_pool", lambda: None)
+    surface = presentation_surface(
+        frame_store=frames,
+        release_registry=BakedReleaseRegistry(),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        allowances=Allowances(limit=50),
+        caller_settings=CallerSettings(caller_hmac_key=SecretStr("takedown-test-key")),
+    )
+    slot = "/api/presentation/shares/oldOneAb/slots/1"
+    with TestClient(create_app([surface]), raise_server_exceptions=False) as client:
+        before = [client.get(slot + route) for route in ("", "/data")]
+        assert [reply.status_code for reply in before] == [200, 200]
+        _takedown(store, copies, presentation)
+        after = [client.get(slot + route) for route in ("", "/data")]
+    assert [(reply.status_code, reply.json()["cause"]["code"]) for reply in after] == [
+        (404, "revoked")
+    ] * 2
+
+
+def test_a_share_reads_the_standing_of_all_its_new_cards_at_once(presentation, store, copies):
+    withdrawals, drawn = _CountedStore(store), FakeFrameStore()
+    cards = LivePresentationStore(store=presentation, check=refusing_withdrawn(withdrawals))
+    named = [
+        {
+            "component_id": exports._create(
+                member="bar_chart",
+                frame_store=drawn,
+                revision_store=cards,
+                release_registry=BakedReleaseRegistry(),
+                frame_ref=FrameRef(_DATASET, version),
+            ).component_id,
+            "revision": 1,
+        }
+        for version in (_OTHER, _HEAD, _DERIVED)
+    ]
+    path = "/api/presentation/shares"
+
+    def send(client, method, path, cards, **headers):
+        withdrawals.opened = 0
+        body = {"cards": cards} | ({"latest": True} if method == "POST" else {})
+        reply = client.request(method, path, json=body, headers=headers)
+        return reply, withdrawals.opened
+
+    with _shares_client(presentation, store, drawn, cards=cards) as client:
+        made, reads = send(client, "POST", path, named)
+        assert (made.status_code, reads) == (201, 1), made.text
+        _takedown(store, copies, presentation)
+        refused, reads = send(client, "POST", path, named)
+        assert (refused.json()["cause"]["code"], reads) == ("revoked", 1)
+        own = f"{path}/{made.json()['id']}"
+        token = {"x-dfo-write-token": made.json()["write_token"]}
+        # A card the share shows already stays, and is not asked about. Its slot is.
+        kept, reads = send(client, "PUT", own, named[::-1], **token)
+        assert (kept.status_code, reads) == (200, 0), kept.text
+        withdrawn = [client.get(f"{own}/slots/1{route}") for route in ("", "/data")]
+    assert [(reply.status_code, reply.json()["cause"]["code"]) for reply in withdrawn] == [
+        (404, "revoked")
+    ] * 2
 
 
 _SECOND_CARD = "cmp_second"
@@ -2168,13 +2482,14 @@ def _takedown_lines(monkeypatch, capsys, store, copies, presentation):
     return run
 
 
-def _hold_v1_version(tx, dataset, version, *, base=None, roots=None):
-    """Record a v1 version, one that groups `base`, or an analysis frame computed from `roots`."""
+def _hold_v1_version(tx, dataset, version, *, base=None, roots=None, inputs=None):
+    """Record a v1 version, one that groups `base`, or an analysis frame: `roots` go in its recipe
+    and `inputs` are the versions its record lists."""
     tx.execute(
         "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
         "schema_version, immutable_body, recorded_at, base_content_version) "
-        "VALUES (%s, 'spec', %s, 1, '{}', now(), %s)",
-        (dataset, version, base),
+        "VALUES (%s, 'spec', %s, 1, %s, now(), %s)",
+        (dataset, version, {"input_content_versions": inputs}, base),
     )
     if roots is not None:
         recipe = {"roots": [{"dataset": {"spec_id": s, "content_version": v}} for s, v in roots]}

@@ -24,10 +24,10 @@ slot or share that shows one, and refuses a card withdrawn for any cause but a t
 revision drawn on an available version stays. `MappedRevisionStore` reads them for a v2
 component copied from a card, whose own withdrawal its callers check.
 
-Every store here checks a revision as it loads it. The check its builder passes
-(`presentation.reads.withdrawn.refusing_withdrawn`) refuses one drawn on a withdrawn version, so
-no caller can give out its numbers. A caller that reads such a revision to draw it on another
-version passes a `SeesWithdrawn` member, which names its reason.
+A store here runs the check its builder passes on each revision it loads
+(`presentation.reads.withdrawn.refusing_withdrawn`), which refuses one drawn on a withdrawn
+version, so no caller can give out its numbers. A caller that can draw the revision on another
+version passes a `SeesWithdrawn` member, which names its reason, and checks the version it draws.
 
 `count_drawing_cards` counts the cards drawing one frame, for `datasets-maintenance
 normalise-recipes`.
@@ -45,7 +45,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import cast, override
+from typing import Protocol, cast, override
 
 from dfo_apis.presentation.store.ids import mint_component_id, mint_composition_id
 from dfo_apis.presentation.store.store_errors import (
@@ -65,6 +65,8 @@ from dfo_data_tools.assembler.core.ports import (
     CompositionMembership,
     DraftNotFound,
     EditConflict,
+    FrameRef,
+    FrameUnavailable,
     PriorCreate,
     RevisionRecord,
     WriteSubjectKind,
@@ -74,6 +76,7 @@ from dfo_data_tools.assembler.core.ports import (
 __all__ = [
     "DescribedHead",
     "DrawnCards",
+    "FrameCheck",
     "FrameHead",
     "LivePresentationStore",
     "MappedRevisionStore",
@@ -139,31 +142,36 @@ def read_revision_under(
     return _row_to_record(component_id, row) if row is not None else None
 
 
-class SeesWithdrawn(Enum):
-    """Why a caller loads revisions whose version was withdrawn. Such a caller gives out nothing
-    the revision stores but its intent, and draws the values from a frame it loads."""
+class FrameCheck(Protocol):
+    """Refuses the first of `frames` that may not be shown."""
 
-    SLOT_REDRAW = "a share's slot or its pass draws the revision on the version the slot serves"
-    MAPPED_REDRAW = "a mapped v2 component draws the revision on the version it serves"
+    def __call__(self, *frames: FrameRef) -> None: ...
+
+
+class SeesWithdrawn(Enum):
+    """Why a caller loads revisions whose version was withdrawn. The version it draws them on can
+    be another one, and it answers for that version itself."""
+
+    SHARE = "a share's create runs the check on the versions of all its cards at once"
+    SLOT = "a share's slot runs the check on the version it serves, and its pass on none withdrawn"
+    MAPPED = "a mapped v2 component draws the revision on the version it serves"
 
 
 class LivePresentationStore:
     """`store` is the presentation database. `check` runs on every revision loaded and
     raises for one drawn on a withdrawn version, or is the reason this reader loads those."""
 
-    def __init__(
-        self, *, store: DatasetStore, check: Callable[[RevisionRecord], None] | SeesWithdrawn
-    ) -> None:
+    def __init__(self, *, store: DatasetStore, check: FrameCheck | SeesWithdrawn) -> None:
         self._store = store
-        self._check = check
+        self.check = check
+
+    def for_shares(self) -> LivePresentationStore:
+        """The reader of the cards a share takes in, over the same database."""
+        return LivePresentationStore(store=self._store, check=SeesWithdrawn.SHARE)
 
     def for_slots(self) -> SlotRevisionStore:
-        """The reader of the stored cards that slots show, over the same database."""
-        return SlotRevisionStore(store=self._store, check=self._check)
-
-    def for_slot_redraws(self) -> SlotRevisionStore:
-        """The reader of the revisions that slots draw on the version they serve."""
-        return SlotRevisionStore(store=self._store, check=SeesWithdrawn.SLOT_REDRAW)
+        """The reader of the revisions slots and shares show, over the same database."""
+        return SlotRevisionStore(store=self._store, check=SeesWithdrawn.SLOT)
 
     # -- RevisionStore ----------------------------------------------------
 
@@ -190,7 +198,7 @@ class LivePresentationStore:
                     result = read_revision_under(tx, component_id=component_id, revision=revision)
                 if result is None:
                     _require_component(tx, component_id=component_id)
-        except DraftNotFound:
+        except (DraftNotFound, FrameUnavailable):
             raise
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
@@ -198,12 +206,15 @@ class LivePresentationStore:
             )
         if failure is not None:
             raise failure
-        if result is not None and not isinstance(self._check, SeesWithdrawn):
-            self._check(result)
+        if result is not None and not isinstance(self.check, SeesWithdrawn):
+            frame = cast("Mapping[str, str] | None", result.stored_intent.get("frame_ref"))
+            if frame is not None:
+                self.check(FrameRef(**frame))
         return result
 
     def _admit_read(self, tx: Transaction, *, component_id: str) -> None:
-        """Refuse the card's own reads once its mapped component is withdrawn."""
+        """Refuse the card's own reads once its mapped component is withdrawn, as
+        `_refuse_withdrawn_legacy_card` does."""
         _refuse_withdrawn_legacy_card(tx, component_id=component_id)
 
     def composition_of(self, *, component_id: str) -> CompositionMembership | None:
@@ -368,7 +379,13 @@ class LivePresentationStore:
                 composition_write_token_sha256=composition_write_token_sha256,
                 create_request_sha256=create_request_sha256,
             )
-        except (DraftNotFound, EditConflict, GeneratedIdCollision, WriteTokenInUse):
+        except (
+            DraftNotFound,
+            EditConflict,
+            FrameUnavailable,
+            GeneratedIdCollision,
+            WriteTokenInUse,
+        ):
             raise
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
@@ -684,8 +701,20 @@ class MappedRevisionStore(LivePresentationStore):
 
 
 def _refuse_withdrawn_legacy_card(tx: Transaction, *, component_id: str) -> None:
-    if legacy_withdrawals(tx, [component_id]):
+    """Refuse a card whose mapped component is withdrawn.
+
+    Raises:
+        DraftNotFound: Its owner or an operator withdrew it.
+        FrameUnavailable: A takedown of a version it drew withdrew it (`revoked`).
+    """
+    causes = legacy_withdrawals(tx, [component_id])
+    if any(map(hides_v1_drawing, causes)):
         raise DraftNotFound(subject_kind="component", subject_id=component_id)
+    if causes:
+        raise FrameUnavailable(
+            reason="revoked",
+            detail=f"data that component {component_id!r} drew was withdrawn",
+        )
 
 
 def _require_component(tx: Transaction, *, component_id: str) -> None:

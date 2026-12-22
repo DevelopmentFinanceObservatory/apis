@@ -8,6 +8,14 @@ Record the incident, operator, environment, dataset, exact version and reason. C
 
 For component coverage, check `DFO_TAKEDOWN_COMPONENTS=true`, `DFO_EDGE_PURGE_DATASET_FILES=true` and the [website purge credentials](purge.md) before starting. Keep the token out of the command and logs.
 
+Confirm that the image that serves withholds withdrawn data from shares and from the v1 card routes. An image an operator rolled back to may predate either. `x-dfo-commit` on any reply of the apis service names its commit, and this prints `protected` when it has both:
+
+```sh
+git grep -q '^HONOURS = "withdrawn_versions_in_shares"$' "$SERVING" -- src && git grep -q '^HONOURS = "withdrawn_versions_in_components"$' "$SERVING" -- src && echo protected
+```
+
+Without `protected`, dispatch the deploy of the branch tip first, then take the version down. If that deploy cannot run, take the version down anyway, from a job on the branch tip's image, and remove each share the preview names with `datasets-maintenance take-down-share SHARE_ID`, since the older image goes on serving their stored numbers. An image without the card protection also serves the version's numbers at `/api/presentation/components/{component_id}` until a newer image is deployed.
+
 ## Preview the shares
 
 ```sh
@@ -22,7 +30,7 @@ The `datasets_takedown_planned` line lists the versions the run would withdraw a
 
 One list is served as before and needs a person. Each `unnamed` share has a card the takedown cannot withhold: a stored card that names no version, or an `ocv_` frame whose inputs are not recorded. A share with such a frame has a `datasets_takedown_share_still_public` line of its own, with its id, the frames and the command that removes it. Anyone with the link of an `unnamed` share reads its rows, so read each one, and remove it with `datasets-maintenance take-down-share SHARE_ID` if it shows the withdrawn data. The run exits 4 while any is left. To leave some as they are, add `--accept-unnamed N` with the exact count the line gives. The flag accepts a count and not a list, and most `unnamed` shares are the same for every takedown until someone settles them, so read the ids on the `datasets_takedown_shares` lines of this run before you give it. The log names each accepted share.
 
-A share read withholds the withdrawn data from the moment of the withdrawal, and the rows stay in the Presentation database. When a share loses a card, or once showed a card on the version that a change replaced or removed, in a slot or in the page, a notice replaces each reply, activity summary and note the assistant wrote in it, each suggestion the person clicked, and the names of the steps that made cards. An answer that never made a card has no tie to a version, so its text stays and no list names it. A title or note that a person gave a card goes with the card. It also goes when the card is in a slot that showed the version once and shows clean data now. The title of a share of one card (`kind` `card`) is a copy of the card's, so it goes with the card too, and the share then has no title. The page's own title, the person's questions and their text cards are served as typed. Read those in the named shares, and remove a share whose words must go.
+On an image with this protection, a share read withholds the withdrawn data from the moment of the withdrawal, and the rows stay in the Presentation database. When a share loses a card, or once showed a card on the version that a change replaced or removed, in a slot or in the page, a notice replaces each reply, activity summary and note the assistant wrote in it, each suggestion the person clicked, and the names of the steps that made cards. An answer that never made a card has no tie to a version, so its text stays and no list names it. A title or note that a person gave a card goes with the card. It also goes when the card is in a slot that showed the version once and shows clean data now. The title of a share of one card (`kind` `card`) is a copy of the card's, so it goes with the card too, and the share then has no title. The page's own title, the person's questions and their text cards are served as typed. Read those in the named shares, and remove a share whose words must go.
 
 A Library page with several cards keeps the editor's own title, description and text after one card's data is withdrawn, and that text can state the figure. A page with only that card shows none of its text. The run cannot tell a Library page from another share, because only the website's database records which is which. To find them, look up the share ids and page ids the run names in the `share_id` column of the website's `library_artifact` table, and read each page found.
 

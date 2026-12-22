@@ -771,7 +771,7 @@ class LiveSlotPass:
         self._draws = ThreadPoolExecutor(_DRAW_THREADS, thread_name_prefix="slot-draw")
         return PassDeps(
             slots=SlotDeps.over(keeping_deps, LiveShareStore(store=presentation)),
-            revision_store=SlotRevisionStore(store=presentation, check=SeesWithdrawn.SLOT_REDRAW),
+            revision_store=SlotRevisionStore(store=presentation, check=SeesWithdrawn.SLOT),
             frame_store=self._frames.frame_store,
             release_registry=BakedReleaseRegistry(),
             vocabulary_source=LiveVocabularySource(),

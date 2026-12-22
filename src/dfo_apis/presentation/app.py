@@ -43,6 +43,7 @@ from dfo_apis.presentation.doors.meta import build_meta_door
 from dfo_apis.presentation.doors.release import build_release_door
 from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.shares.door import build_shares_door
+from dfo_apis.presentation.store.revisions import FrameCheck
 from dfo_apis.presentation.store.shares import ShareStore
 from dfo_apis.presentation.version import compute_presentation_capability_version
 from dfo_apis.presentation.wire.codes import PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE
@@ -94,6 +95,7 @@ def presentation_surface(
     newest_frames: NewestFrames | None = None,
     dispatch_pass: Callable[[Job], object] | None = None,
     dataset_store: DatasetStore | None = None,
+    check_frame: FrameCheck | None = None,
 ) -> Surface:
     """Build the Presentation `Surface`. Unset stores use live dependencies. Injected stores
     are shared across doors. The pinned release supplies the surface capability version.
@@ -124,6 +126,8 @@ def presentation_surface(
     settle inserts. Without one the job waits for the `recover` task. `dataset_store` is where a
     v2 answer's share reads its datasets (`dfo_apis.presentation.shares.search_parts`), the
     built frame store's when left out with no `frame_store` given.
+    `check_frame` refuses the frames share slots may not show. A `revision_store` that brings no
+    such check of its own needs it when the shares door mounts.
 
     Each request binds the origin catalogue's loaded snapshot and the release service's served
     graph release, so an unset `GRAPH_RELEASE_URI` or an unreadable release fails startup.
@@ -183,6 +187,7 @@ def presentation_surface(
                     caller=caller_settings,
                     principals=principals,
                     dataset_store=dataset_store,
+                    check_frame=check_frame,
                 ),
             )
 

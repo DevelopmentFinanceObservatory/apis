@@ -560,6 +560,19 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "1003_component_withdrawal.sql",
             "SELECT count(*) FROM presentation.component_withdrawal",
         ),
+        # A withdrawal by an operator or owner takes down no version, and an image can have the
+        # table's migration and still serve the v1 slots that show the card. The causes left out
+        # hide no v1 slot (`v2_components.hides_v1_drawing`), or follow the deletion of a v1 share,
+        # which every image reads from the share.
+        StateCheck(
+            "slot_withdrawals_present",
+            "withdrawn_versions_in_shares",
+            "SELECT count(*) FROM presentation.component_withdrawal w WHERE EXISTS "
+            "(SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = w.component_id "
+            "AND m.kind IN ('component', 'slot')) AND substr(w.cause, 1, 9) <> 'takedown:' "
+            "AND substr(w.cause, 1, 7) <> 'legacy_'",
+            created_by="1003_component_withdrawal.sql",
+        ),
     ),
 }
 

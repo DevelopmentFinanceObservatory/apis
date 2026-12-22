@@ -201,7 +201,7 @@ class LegacyFrames:
 
         component_id = component.editing_state["legacy_component_id"]
         revision = component.editing_state["legacy_revision"]
-        revisions = MappedRevisionStore(store=self.presentation, check=SeesWithdrawn.MAPPED_REDRAW)
+        revisions = MappedRevisionStore(store=self.presentation, check=SeesWithdrawn.MAPPED)
         try:
             saved = revisions.read_revision(component_id=component_id, revision=revision)
             if saved is None:
