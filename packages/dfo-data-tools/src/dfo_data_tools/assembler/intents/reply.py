@@ -29,6 +29,7 @@ from dfo_data_tools.assembler.core.select import has_arrayed_dimension
 from dfo_data_tools.assembler.intents.order import order_period, units_differ
 from dfo_data_tools.assembler.intents.rolling import PeriodFields, period_fields
 from dfo_data_tools.materialise.output.unit_cells import units_by_identity
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
 
@@ -212,9 +213,9 @@ def _resolve_stored_series_coordinates(
     malformed_ids = [one_id for one_id in non_null_ids if not _is_valid_series_id(one_id)]
     if malformed_ids:
         logger.warning(
-            "%s component_id=%s revision=%s reason=malformed_non_null_id ids=%s",
+            "%s component_digest=%s revision=%s reason=malformed_non_null_id ids=%s",
             SERIES_COORDINATES_INCONSISTENT_MARKER,
-            component_id,
+            key_digest("component", component_id),
             revision,
             non_null_ids,
         )
@@ -222,9 +223,9 @@ def _resolve_stored_series_coordinates(
     valid_ids = cast("list[str]", non_null_ids)
     if len(valid_ids) != len(set(valid_ids)):
         logger.warning(
-            "%s component_id=%s revision=%s reason=duplicate_non_null_id ids=%s",
+            "%s component_digest=%s revision=%s reason=duplicate_non_null_id ids=%s",
             SERIES_COORDINATES_INCONSISTENT_MARKER,
-            component_id,
+            key_digest("component", component_id),
             revision,
             valid_ids,
         )
@@ -532,9 +533,9 @@ def _table_row_chunks_by_series_id(
         return None
     if len(present) != len(raw_ids) or any(not isinstance(one, str) or not one for one in present):
         logger.warning(
-            "%s component_id=%s revision=%s reason=mixed_or_malformed_series_id",
+            "%s component_digest=%s revision=%s reason=mixed_or_malformed_series_id",
             TABLE_ROW_SERIES_ID_INCONSISTENT_MARKER,
-            component_id,
+            key_digest("component", component_id),
             revision,
         )
         return None
@@ -555,9 +556,9 @@ def _table_row_chunks_by_series_id(
             _series_cells(row=row, series_keys=series_keys) != first_cells for row in chunk_rows
         ):
             logger.warning(
-                "%s component_id=%s revision=%s reason=heterogeneous_series_id_chunk series_id=%s",
+                "%s component_digest=%s revision=%s reason=heterogeneous_series_id_chunk series_id=%s",
                 TABLE_ROW_SERIES_ID_INCONSISTENT_MARKER,
-                component_id,
+                key_digest("component", component_id),
                 revision,
                 series_id,
             )

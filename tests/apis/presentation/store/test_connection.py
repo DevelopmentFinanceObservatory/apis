@@ -135,3 +135,4 @@ class TestConnectCallable:
         assert captured["user"] == "runtime@proj.iam"
         assert captured["enable_iam_auth"] is True
         assert captured["timeout"] == 12.5
+        assert captured["store"] == "the presentation store"

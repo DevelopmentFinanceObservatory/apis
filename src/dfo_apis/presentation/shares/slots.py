@@ -120,6 +120,7 @@ from dfo_data_tools.assembler.pipeline.render import render_component
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision, without_title
 from dfo_data_tools.materialise.output.formats import ExcelIllegalCharacterError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 
@@ -478,10 +479,10 @@ def _serve_on_slot_frame_once[T](
                     next_check_at=now + timedelta(seconds=wait),
                 )
             logger.warning(
-                "Share %s slot %s cannot draw %s on %s; serving %s%s",
-                share.id,
+                "Share digest %s slot %s cannot draw %s on %s; serving %s%s",
+                key_digest("share", share.id),
                 slot,
-                card.component_id,
+                key_digest("component", card.component_id),
                 failing,
                 check.frame,
                 "" if wait is None else f" for {wait:g} s",
@@ -498,10 +499,10 @@ def _serve_on_slot_frame_once[T](
                 # The last good frame cannot be drawn either; the card's frame, which its
                 # share pinned, serves in its place for the same wait.
                 logger.warning(
-                    "Share %s slot %s cannot draw %s on %s; serving its own frame",
-                    share.id,
+                    "Share digest %s slot %s cannot draw %s on %s; serving its own frame",
+                    key_digest("share", share.id),
                     slot,
-                    card.component_id,
+                    key_digest("component", card.component_id),
                     check.frame,
                     exc_info=True,
                 )
@@ -514,14 +515,14 @@ def _serve_on_slot_frame_once[T](
             share_id=share.id, slot=slot, card=card, check=check, read=last
         ):
             logger.info(
-                "Share %s slot %s kept a check written during its read; this read's check "
+                "Share digest %s slot %s kept a check written during its read; this read's check "
                 "on %s was not stored",
-                share.id,
+                key_digest("share", share.id),
                 slot,
                 check.frame,
                 extra={
                     JSON_FIELDS_ATTR: {
-                        "share_id": share.id,
+                        "share_digest": key_digest("share", share.id),
                         "slot": slot,
                         "slot_check": "declined",
                     }
@@ -588,10 +589,10 @@ def _serve_kept[T](
         if check.frame == card.frame:
             raise
         logger.warning(
-            "Share %s slot %s cannot draw %s on %s; serving its own frame",
-            share.id,
+            "Share digest %s slot %s cannot draw %s on %s; serving its own frame",
+            key_digest("share", share.id),
             slot,
-            card.component_id,
+            key_digest("component", card.component_id),
             check.frame,
             exc_info=True,
             extra={JSON_FIELDS_ATTR: _refusal_fields(_drawing_refusal(exc))},
@@ -1030,7 +1031,7 @@ def _live_check(
         last=last,
         now=now,
         deps=deps,
-        label=f"{share.id} slot {slot}",
+        label=f"{key_digest('share', share.id)} slot {slot}",
     )
     return check, True, last
 
@@ -1048,7 +1049,9 @@ def ask_newest_frame(
     check is due again after `FRESHNESS_WINDOW`, or after the retry time of a pending answer."""
     due = now + FRESHNESS_WINDOW
     if deps.newest is None:
-        logger.error("Share %s cannot check for newer data: no Datasets surface answers", label)
+        logger.error(
+            "Share digest %s cannot check for newer data: no Datasets surface answers", label
+        )
         return SlotCheck(frame=last, freshness="stale", checked_at=now, next_check_at=due)
     try:
         answer = deps.newest.newest(frame, rendering=rendering)
@@ -1056,7 +1059,7 @@ def ask_newest_frame(
         # Every refusal and failure of the refresh or the run leaves the slot on its last frame,
         # which the reply states as stale, until the next check.
         logger.warning(
-            "Share %s newer-data check of %s failed",
+            "Share digest %s newer-data check of %s failed",
             label,
             frame,
             exc_info=True,
@@ -1069,7 +1072,7 @@ def ask_newest_frame(
         # recipe, never cleared, and an unmigrated one, settled only by an operator's sweep,
         # both take.
         logger.info(
-            "Share %s keeps its last frame: the recipe of %s answers %s",
+            "Share digest %s keeps its last frame: the recipe of %s answers %s",
             label,
             frame,
             answer.code,

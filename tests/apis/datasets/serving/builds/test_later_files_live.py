@@ -750,8 +750,11 @@ def test_a_file_job_refused_by_a_release_swap_goes_back_to_the_queue_and_spends_
         (job_id, refused.submission_count)
     ]
 
+    # Two deferrals an hour apart do not end the job. The fourth refusal does.
     _sql(_FIRST_DEFERRED_AN_HOUR_AGO, job_id)
     with ledger.exclusive():
+        for _ in range(2):
+            assert _run_file(jobs, store, services, job_id, deps=deps).status == "queued"
         ended = _run_file(jobs, store, services, job_id, deps=deps)
     assert ended.problem is not None
     assert (ended.status, ended.problem["code"], ended.problem["action"]) == (

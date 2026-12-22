@@ -42,6 +42,7 @@ from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Trans
 from dfo_apis.stores.specs.alias_keys import held_alias_keys
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import failure_text, job_entry
 
 STALE_EXIT = 3
 """The exit status when a held record is stale, which the deploy reports and goes on."""
@@ -109,6 +110,7 @@ def report_stale_holds(store: DatasetStore) -> dict[str, int]:
     return stale
 
 
+@job_entry
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the check as the migrator. Exits `ALIAS_KEY_HELD_EXIT` when an alias key is a stored
     name, else 0 when no `held_id` record is stale, `STALE_EXIT` when one is and
@@ -121,7 +123,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             enable_iam_auth=False,
         )
     except DatasetStoreConfigError as exc:
-        return _error(f"{type(exc).__name__}: {exc}")
+        return _error(failure_text(exc))
     connector = connection.build_connector() if settings.instance_connection_name else None
     pool = ConnectionPool(connect=settings.connect_callable(connector=connector), size=1)
     try:
@@ -129,7 +131,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         held_keys = report_held_alias_keys(store)
         stale = report_stale_holds(store)
     except Exception as exc:  # the process boundary: any failure to read is unchecked
-        return _error(f"{type(exc).__name__}: {exc}")
+        return _error(failure_text(exc))
     finally:
         pool.close_all()
     emit(
