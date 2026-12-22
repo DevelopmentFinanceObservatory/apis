@@ -149,6 +149,15 @@ def bound_release_served() -> Callable[[], bool]:
     return lambda: release.served
 
 
+def refused_for_swap(exc: BaseException, ledger: ByteLedger | None) -> bool:
+    """Whether `exc`, just raised under the bound release, is a reservation a release swap
+    refused: a `MintBackpressure` while a swap waits for `ledger` or has it, or once one
+    replaced the bound release. A refusal for any other holder's bytes answers `False`."""
+    return isinstance(exc, MintBackpressure) and (
+        (ledger is not None and ledger.swapping()) or not bound_release_served()()
+    )
+
+
 _no_wait: ContextVar[bool] = ContextVar("datasets_materialise_no_wait", default=False)
 
 _keying: ContextVar[bool] = ContextVar("datasets_materialise_keying", default=False)
@@ -849,6 +858,7 @@ __all__ = [
     "refuse_async_over_ceiling",
     "refuse_excel_over_estimate",
     "refuse_inline_over_ceiling",
+    "refused_for_swap",
     "refusing_materialise_waits",
     "sync_estimate",
     "within_sync_budget",

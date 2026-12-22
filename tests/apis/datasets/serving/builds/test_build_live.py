@@ -22,11 +22,14 @@ from typing import Any, cast
 import jsonschema
 import pyarrow.parquet as pq
 import pytest
+from fastapi.testclient import TestClient
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.builds.build import derived_facts
+from dfo_apis.datasets.doors.worker import app as worker_app
+from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
@@ -50,7 +53,12 @@ from dfo_apis.datasets.serving.builds.publication import (
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
-from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore, rebuild_mode
+from dfo_apis.datasets.serving.operations.jobs import (
+    JOB_MAX_ATTEMPTS,
+    Job,
+    LiveJobStore,
+    rebuild_mode,
+)
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -74,6 +82,7 @@ from tests.apis.datasets.serving.builds._support import (
     register_definition,
 )
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_fixture
+from tests.apis.datasets.test_materialise_semaphore import _swapping_release
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -1424,3 +1433,97 @@ def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
     }
     with store.transaction() as tx:
         assert v2.version_sources(tx, _A) == list(sources)
+
+
+@pytest.mark.parametrize("flips", [False, True], ids=["swap-still-running", "swap-ends"])
+def test_a_job_that_meets_a_release_swap_past_the_refresh_cap_waits_in_the_queue(
+    store, jobs, objects, tmp_path, monkeypatch, flips
+):
+    """A swap outlasts the worker's refresh cap, so the delivery claims its job under the old
+    release and asks a ledger the swap holds. Its wait for bytes runs out, or the swap ends
+    inside it and replaces the bound release. Either way the job returns to the queue with its
+    last attempt unspent, and the next delivery builds it."""
+    monkeypatch.setattr(worker_app, "REFRESH_TIMEOUT_SECONDS", 0.05)
+    release, swap = _swapping_release(monkeypatch, tmp_path)
+    deps = build_deps(store)
+    ledger = ByteLedger.single(deps.settings.materialise_build_charge_bytes)
+    wait_seconds = 30 if flips else 0.05
+    deps = replace(
+        deps,
+        materialise_ledger=ledger,
+        settings=deps.settings.model_copy(update={"materialise_wait_seconds": wait_seconds}),
+    )
+    swapping, may_end = threading.Event(), threading.Event()
+
+    @contextlib.contextmanager
+    def held() -> Iterator[None]:
+        swapping.set()
+        assert may_end.wait(30)
+        yield
+
+    release.register_swap_guard(ledger.exclusive)
+    release.register_swap_guard(held)
+    dispatched: list[Job] = []
+    client = TestClient(
+        worker_app.build_worker_app(
+            operation_store=cast(Any, object()),
+            deps=deps,
+            oidc_verifier=FakeOidcVerifier(),
+            worker_url="https://worker.example.org",
+            worker_invoker_service_account="invoker@example.iam.gserviceaccount.com",
+            release=release,
+            job_store=jobs,
+            build_services=BuildServices(store=store, objects=objects, dispatch=dispatched.append),
+        )
+    )
+    job, _ = jobs.create_or_join(
+        kind="build",
+        dataset=register_definition(deps),
+        mode="latest",
+        build_rule="r1",
+        estimate=_ESTIMATE,
+        inline=False,
+    )
+    _sql(
+        "UPDATE datasets.operation SET attempt_count = %s WHERE id = %s",
+        JOB_MAX_ATTEMPTS - 1,
+        job.id,
+    )
+
+    def deliver(submission_count: int) -> Job:
+        response = client.post(
+            worker_app.RUN_ROUTE_PATH.format(operation_id=job.id),
+            json={"operation_id": job.id, "submission_count": submission_count},
+            headers={"Authorization": "Bearer t"},
+        )
+        assert response.status_code == 200, response.text
+        delivered = jobs.get(job.id)
+        assert delivered is not None
+        return delivered
+
+    def end_once_the_job_waits() -> None:
+        while not ledger.queued() and not may_end.wait(0.01):
+            pass
+        may_end.set()
+
+    swapper = threading.Thread(target=swap)
+    ender = threading.Thread(target=end_once_the_job_waits)
+    swapper.start()
+    try:
+        assert swapping.wait(30)
+        if flips:
+            ender.start()
+        refused = deliver(job.submission_count)
+    finally:
+        may_end.set()
+        swapper.join(30)
+        if flips:
+            ender.join(30)
+
+    assert (refused.status, refused.problem) == ("queued", None)
+    assert (refused.attempt_count, refused.deferrals) == (JOB_MAX_ATTEMPTS, 1)
+    assert [(left.id, left.submission_count) for left in dispatched] == [
+        (job.id, refused.submission_count)
+    ]
+    assert refused.submission_count == job.submission_count + 1
+    assert deliver(refused.submission_count).status == "succeeded"

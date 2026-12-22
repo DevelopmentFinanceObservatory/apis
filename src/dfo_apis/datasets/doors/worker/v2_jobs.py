@@ -28,6 +28,11 @@ chunk and writes nothing more. An inline attempt whose request stopped waiting f
 (`InlineStop`) stops at its next chunk too, and hands its job to the worker in place of
 failing it. Past that point an error hands the job off too, unless its problem is one a
 retry cannot clear (`_is_refusal`), which fails the job as it would at any time.
+An attempt that a graph release swap refused its ledger bytes (`admission.refused_for_swap`), as
+one the worker claims while a swap outlasts its refresh cap, goes back on the queue and is
+dispatched at once (`_defer_for_swap`), using no attempt: its next delivery waits for the swap
+before it claims. An inline attempt refused so hands its job to the worker. A file job goes back
+the same way.
 A publication that wrote the version row hands its file jobs to `BuildServices.dispatch`,
 and one that moved the head of a dataset that live share slots keep a version of hands it
 its pass job too.
@@ -102,6 +107,7 @@ from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
     bounded_materialise_slot,
+    refused_for_swap,
     sync_estimate,
     within_sync_budget,
 )
@@ -160,6 +166,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     problem_for,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
@@ -434,7 +441,9 @@ def run_build_job(
     """Builds and publishes the version a claimed `build` job asks for, as the module
     docstring describes, then hands the jobs that wait on it to `BuildServices.dispatch` once
     it has finished (`_dispatch_waiters`). `inline` says route 8 runs the attempt in its
-    process, where a derived build past the synchronous budget does not run. With `stop`, once
+    process, where a derived build past the synchronous budget does not run. An attempt a
+    release swap refused its bytes returns its job to the queue, through `stop.hand_off` when
+    it has a `stop`. With `stop`, once
     `stop.stopped()` answers true the build stops at its next chunk (`JobProgress`), and an
     attempt that then stops, or raises an error other than a problem a retry cannot clear
     (`_is_refusal`), calls `stop.hand_off` in place of failing the job."""
@@ -525,6 +534,9 @@ def _run_build(
                 exc_info=True,
             )
             stop.hand_off(job)
+            return
+        if refused_for_swap(exc, deps.materialise_ledger):
+            _defer_for_swap(job, job_store=job_store, services=services, stop=stop)
             return
         _fail(job, job_store=job_store, exc=exc)
         return
@@ -765,6 +777,27 @@ def _defer(job: Job, input_job: str, *, job_store: JobStore, services: BuildServ
     deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=input_job)
     waited = job_store.get(input_job)
     if deferred is not None and (waited is None or waited.status in ("succeeded", "failed")):
+        _dispatch(deferred, services=services)
+
+
+def _defer_for_swap(
+    job: Job, *, job_store: JobStore, services: BuildServices, stop: InlineStop | None = None
+) -> None:
+    """Put `job`, whose attempt a release swap refused its ledger bytes, back on the queue with
+    no attempt used and dispatch it: through `stop` for an inline attempt, else waiting on no
+    job (`LiveJobStore.defer`). The worker's delivery waits for a running swap before it claims,
+    so the job meets the release the swap serves."""
+    logger.info(
+        "Datasets job %r: a release swap refused attempt %d its bytes; the job goes back on "
+        "the queue",
+        job.id,
+        job.attempt_count,
+    )
+    if stop is not None:
+        stop.hand_off(job)
+        return
+    deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=None)
+    if deferred is not None:
         _dispatch(deferred, services=services)
 
 
@@ -1120,7 +1153,7 @@ def _dispatch(job: Job, *, services: BuildServices) -> None:
         services.dispatch(job)
     except Exception:
         logger.warning(
-            "Datasets job %r: dispatching the waiting job failed; the recover task dispatches it",
+            "Datasets job %r: dispatching the deferred job failed; the recover task dispatches it",
             job.id,
             exc_info=True,
         )
@@ -1170,7 +1203,18 @@ def run_file_job(
     *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
 ) -> None:
     """Prepares and records the file a claimed `xlsx` or `bundle` job asks for, as the
-    module docstring describes."""
+    module docstring describes. A job a release swap refused its bytes goes back on the queue."""
+    try:
+        _run_file(job=job, job_store=job_store, deps=deps, services=services)
+    except MintBackpressure as exc:
+        if not refused_for_swap(exc, deps.materialise_ledger):
+            raise
+        _defer_for_swap(job, job_store=job_store, services=services)
+
+
+def _run_file(
+    *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
+) -> None:
     kind: FileKind = "xlsx" if job.kind == "xlsx" else "bundle"
     version_id = job.file_version
     version: v2_versions.Version | None = None

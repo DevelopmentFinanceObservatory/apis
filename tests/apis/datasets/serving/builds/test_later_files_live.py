@@ -48,6 +48,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     insert_file_job,
     insert_file_jobs,
     insert_missing_file_jobs,
+    recover_retries,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -647,15 +648,16 @@ def test_an_xlsx_with_a_cell_past_excel_s_limit_fails_with_excel_limit(
 
 
 @pytest.mark.parametrize(
-    ("problem", "attempts", "restarted"),
+    ("problem", "attempts", "deferrals", "restarted"),
     [
-        pytest.param(INTERNAL_ERROR, 1, True, id="retry-under-the-cap"),
-        pytest.param(INTERNAL_ERROR, JOB_MAX_ATTEMPTS, False, id="retry-at-the-cap"),
-        pytest.param(TOO_MANY_ROWS, 1, False, id="fix"),
+        pytest.param(INTERNAL_ERROR, 1, 0, True, id="retry-under-the-cap"),
+        pytest.param(INTERNAL_ERROR, JOB_MAX_ATTEMPTS, 0, False, id="retry-at-the-cap"),
+        pytest.param(INTERNAL_ERROR, JOB_MAX_ATTEMPTS, 1, True, id="retry-with-a-deferral"),
+        pytest.param(TOO_MANY_ROWS, 1, 0, False, id="fix"),
     ],
 )
 def test_recover_restarts_a_failed_file_job_only_for_action_retry_under_the_cap(
-    store, jobs, services, problem, attempts, restarted
+    store, jobs, services, problem, attempts, deferrals, restarted
 ):
     dataset, version_id = _published(store, jobs, services)
     job_id = _file_jobs(dataset, version_id)["xlsx"][0]
@@ -667,6 +669,9 @@ def test_recover_restarts_a_failed_file_job_only_for_action_retry_under_the_cap(
         claimed = jobs.claim(job_id, submission_count=job.submission_count)
         assert claimed is not None and claimed.attempt_count == attempt
         jobs.fail(job_id, attempt=attempt, problem=problem)
+    _sql("UPDATE datasets.operation SET deferrals = %s WHERE id = %s", deferrals, job_id)
+    failed = jobs.get(job_id)
+    assert failed is not None and recover_retries(failed) is restarted
     tasks = FakeTaskClient()
 
     recovered = recover_jobs(job_store=jobs, task_client=tasks)
@@ -707,6 +712,31 @@ def test_a_file_job_renders_under_the_ledger_charge(store, jobs, objects, servic
         run_file_job(job=claimed, job_store=jobs, deps=deps, services=services)
 
     assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
+
+
+def test_a_file_job_refused_by_a_release_swap_goes_back_to_the_queue_and_spends_no_attempt(
+    store, jobs, services
+):
+    dataset, version_id = _published(store, jobs, services)
+    dispatched: list[Job] = []
+    services = replace(services, dispatch=dispatched.append)
+    deps = build_deps(store)
+    ledger = ByteLedger.single(deps.settings.materialise_build_charge_bytes)
+    deps = replace(
+        deps,
+        materialise_ledger=ledger,
+        settings=deps.settings.model_copy(update={"materialise_wait_seconds": 0.05}),
+    )
+    job_id = _file_jobs(dataset, version_id)["bundle"][0]
+
+    with ledger.exclusive():
+        refused = _run_file(jobs, store, services, job_id, deps=deps)
+
+    assert (refused.status, refused.attempt_count, refused.deferrals) == ("queued", 1, 1)
+    assert [(job.id, job.submission_count) for job in dispatched] == [
+        (job_id, refused.submission_count)
+    ]
+    assert _run_file(jobs, store, services, job_id, deps=deps).status == "succeeded"
 
 
 def test_a_bundle_of_a_source_on_the_deny_list_fails_before_any_render(

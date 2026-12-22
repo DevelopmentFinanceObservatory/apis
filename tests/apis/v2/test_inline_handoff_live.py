@@ -15,6 +15,8 @@ from collections.abc import Iterator
 import httpx
 import pytest
 
+from dfo_apis.datasets.admission import admission
+from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUED_MAX, LiveJobStore
@@ -307,6 +309,26 @@ def test_an_inline_build_that_raises_after_its_wait_fails_only_for_a_final_probl
     )
     assert (stored_state, problem) == (state, code)
     assert (_build_threads(), rig.runtime.slots.busy) == ([], 0)
+
+
+def test_an_inline_build_refused_by_a_release_swap_is_handed_to_the_worker(
+    store, tmp_path, monkeypatch
+):
+    """The swap refuses the build at once, well inside the request's wait."""
+    rig = _rig(store, tmp_path)
+    ledger = ByteLedger.single(rig.deps.settings.materialise_build_charge_bytes)
+    monkeypatch.setattr(rig.deps, "materialise_ledger", ledger)
+    # The look a build makes before it waits, once a swap has replaced its bound release.
+    monkeypatch.setattr(admission, "bound_release_served", lambda: lambda: False)
+
+    accepted = rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
+
+    assert accepted.status_code == 202, accepted.text
+    job = accepted.json()
+    assert job["status"] == "queued"
+    assert _job_row(job["id"])[:4] == ("pending", 1, 1, True)
+    assert rig.tasks.enqueued == [(job["id"], 1)]
+    assert _sql("SELECT deferrals FROM datasets.operation") == [(1,)]
 
 
 def test_an_inline_build_of_a_caller_at_the_queue_cap_fails_at_hand_off(

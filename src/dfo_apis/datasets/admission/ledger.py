@@ -492,6 +492,11 @@ class ByteLedger:
         with self._section():
             return len(self._queue)
 
+    def swapping(self) -> bool:
+        """Whether a release swap waits for the ledger or has it (`exclusive`)."""
+        with self._section():
+            return self._swaps > 0
+
     @contextmanager
     def _section(self) -> Generator[None]:
         """A critical section that may wait for the lock: every operation but a give-back.

@@ -32,7 +32,8 @@ A lapsed lease is lost progress of unknown cause. `settle_lapsed` counts the lap
 A claim whose derived build finds an input's job live in another caller's hands returns the
 job to `pending` (`defer`) and runs no attempt. Its claim still increments `attempt_count`,
 the fencing token every write checks, so no two claims share a token. `deferrals` counts those
-returns and route 8's hand-offs of an inline build to the worker (`hand_off`), and the cap
+returns, those of a build or file job that a graph release swap refused its bytes, which waits
+on no job (`v2_jobs`), and route 8's hand-offs of an inline build to the worker (`hand_off`), and the cap
 reads `attempt_count - deferrals`, the attempts that ran. The deferred job records the input's
 job in `waiting_on`, which the next claim keeps and `record_inputs` clears.
 When that job publishes, fails or completes, its runner dispatches each `pending` job that
@@ -781,9 +782,9 @@ def fail_live_file_jobs(
 def recover_retries(job: Job) -> bool:
     """Whether the `recover` task starts `job` again (`retry_failed_file_jobs`) once it is the
     newest failed job of its file: its problem has action `retry` and it ran fewer than
-    `JOB_MAX_ATTEMPTS` attempts. A failed row with no problem counts as `INTERNAL_ERROR`, as
+    `JOB_MAX_ATTEMPTS` attempts, its deferrals left out. A failed row with no problem counts as `INTERNAL_ERROR`, as
     `Job.problem` reads it."""
-    return _failed_for_retry(job) and job.attempt_count < JOB_MAX_ATTEMPTS
+    return _failed_for_retry(job) and _attempts_run(job) < JOB_MAX_ATTEMPTS
 
 
 def file_restart_at(job: Job) -> datetime | None:
@@ -793,9 +794,14 @@ def file_restart_at(job: Job) -> datetime | None:
     `insert_missing_file_jobs` replaces, and `None` for one that failed for good."""
     if not _failed_for_retry(job):
         return None
-    if job.attempt_count < JOB_MAX_ATTEMPTS:
+    if _attempts_run(job) < JOB_MAX_ATTEMPTS:
         return job.updated_at
     return job.updated_at + FILE_RESTART_BACKOFF
+
+
+def _attempts_run(job: Job) -> int:
+    """`_ATTEMPTS_RUN` of a job already read."""
+    return job.attempt_count - job.deferrals
 
 
 def _failed_for_retry(job: Job) -> bool:
@@ -837,7 +843,7 @@ def retry_failed_file_jobs(
         f"SELECT f.id FROM datasets.operation AS f, {_CLOCK} "
         "WHERE f.kind = ANY(%s) AND f.state = 'failed' "
         "AND COALESCE(f.problem->>'action', 'retry') = 'retry' "
-        f"AND f.attempt_count < {JOB_MAX_ATTEMPTS} "
+        f"AND f.attempt_count - f.deferrals < {JOB_MAX_ATTEMPTS} "
         "AND NOT EXISTS (SELECT 1 FROM datasets.operation AS n WHERE n.dataset = f.dataset "
         "AND n.fingerprint = f.fingerprint AND (n.created_at, n.id) > (f.created_at, f.id)) "
         f"AND {wanted} "
@@ -884,14 +890,15 @@ def insert_missing_file_jobs(
     missing = tx.fetch_all(
         "SELECT v2_version.dataset_id, v2_version.id, k.kind "
         "FROM datasets.v2_version CROSS JOIN unnest(%s::text[]) AS k(kind) "
-        "LEFT JOIN LATERAL (SELECT o.state, o.problem, o.attempt_count, o.updated_at "
+        "LEFT JOIN LATERAL (SELECT o.state, o.problem, "
+        "o.attempt_count - o.deferrals AS attempts_run, o.updated_at "
         "FROM datasets.operation AS o WHERE o.dataset = v2_version.dataset_id "
         "AND o.fingerprint = v2_version.id || ':' || k.kind "
         "ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS newest ON TRUE, "
         f"{_CLOCK} WHERE {_file_wanted('v2_version.id', 'k.kind')} "
         "AND (newest.state IS NULL OR (newest.state = 'failed' "
         "AND COALESCE(newest.problem->>'action', 'retry') = 'retry' "
-        f"AND newest.attempt_count >= {JOB_MAX_ATTEMPTS} "
+        f"AND newest.attempts_run >= {JOB_MAX_ATTEMPTS} "
         f"AND newest.updated_at <= {now_minus(FILE_RESTART_BACKOFF.total_seconds())})) "
         "ORDER BY v2_version.built_at, v2_version.id, k.kind LIMIT %s",
         (file_kinds, at, limit),
@@ -945,7 +952,7 @@ class JobStore(Protocol):
         options: Mapping[str, object] | None = None,
     ) -> tuple[Job, bool]: ...
 
-    def defer(self, id: str, *, attempt: int, waiting_on: str) -> Job | None: ...
+    def defer(self, id: str, *, attempt: int, waiting_on: str | None) -> Job | None: ...
 
     def waiters(self, id: str) -> list[Job]: ...
 
@@ -1279,9 +1286,10 @@ class LiveJobStore:
             ),
         )
 
-    def defer(self, id: str, *, attempt: int, waiting_on: str) -> Job | None:
+    def defer(self, id: str, *, attempt: int, waiting_on: str | None) -> Job | None:
         """`defer_job` in a new transaction, for an attempt that found the job `waiting_on`
-        running elsewhere. The finish of `waiting_on` dispatches the job (`waiters`), and the
+        running elsewhere, or with `None` for one that a release swap refused, which its caller
+        dispatches. The finish of `waiting_on` dispatches the job (`waiters`), and the
         re-dispatch of a queued job whose create was lost (`dispatch.claim_and_dispatch_job`,
         the `recover` task) does once `ENQUEUE_RECOVERY_SECONDS` have passed."""
         return self._one(

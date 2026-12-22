@@ -79,7 +79,8 @@ already has `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_
 An inline build runs only while its request is in flight, since the service has CPU only then.
 The build hands its own job to the worker (`v2_jobs.InlineStop`, `_hand_off`) once its
 request's wait deadline has passed or the route has stopped it, when it next adds rows or when
-it raises, before it can fail the job: the job moves to `pending` on a new submission
+it raises, before it can fail the job, and at once when a release swap refuses it its bytes
+(`v2_jobs._defer_for_swap`): the job moves to `pending` on a new submission
 (`LiveJobStore.hand_off`, which spends none of the job's attempts) and is dispatched to the
 worker (`dispatch.dispatch_job_if_due`). It goes to the background queue when the request
 that started it was anonymous, and to the queue `dispatch.job_queue` gives otherwise; the row

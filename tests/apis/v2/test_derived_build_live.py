@@ -21,6 +21,7 @@ from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
@@ -958,7 +959,6 @@ def test_a_derived_build_over_its_memory_price_is_refused_before_it_reads_an_inp
 ):
     """The analysis price of the input reads and the evaluation passes the class cap of the
     process's ledger: the build is refused, and no input's Parquet is read."""
-    from dfo_apis.datasets.admission.ledger import ByteLedger
     from dfo_apis.datasets.analysis.builds import build as derived_build
 
     base = _base(rig)
@@ -1186,6 +1186,32 @@ def test_a_derived_job_deferred_past_the_attempt_cap_still_retries_a_lapse_and_b
 
     assert final.status == "succeeded", final.problem
     assert (final.attempt_count, final.deferrals) == (JOB_MAX_ATTEMPTS + 3, JOB_MAX_ATTEMPTS + 1)
+
+
+def test_a_derived_job_whose_input_build_meets_a_release_swap_waits_for_that_build(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The derived job runs its input's build itself. A swap refuses that build its bytes, so
+    the input's job goes back on the queue and the derived job waits on it."""
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    derived_job = _queued(rig, following, "user:" + "c" * 32)
+    ledger = ByteLedger.single(rig.deps.settings.materialise_build_charge_bytes)
+    monkeypatch.setattr(rig.deps, "materialise_ledger", ledger)
+    monkeypatch.setattr(
+        rig.deps,
+        "settings",
+        rig.deps.settings.model_copy(update={"materialise_wait_seconds": 0.05}),
+    )
+
+    with ledger.exclusive():
+        waiting = _deliver(rig, derived_job.id)
+
+    assert (waiting.status, waiting.deferrals) == ("queued", 1)
+    input_job = rig.runtime.job_store.get(waiting.waiting_on)
+    assert (input_job.dataset, input_job.status, input_job.deferrals) == (base, "queued", 1)
+    assert _deliver(rig, input_job.id).status == "succeeded"
+    assert _deliver(rig, derived_job.id).status == "succeeded"
 
 
 def test_the_input_jobs_finish_dispatches_the_derived_job_waiting_on_it(rig):
