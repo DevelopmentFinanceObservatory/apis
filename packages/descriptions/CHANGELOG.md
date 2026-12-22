@@ -194,3 +194,8 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The package version moves from `0.4.0` to `0.5.0`, a minor change: `steps.schema.json` gains the optional `unranked_members` and `undeclared_totals` and `check_steps` a structure reason, so a step list a `0.4.0` build refuses can pass a `0.5.0` one.
 
 [unreleased]: https://github.com/DevelopmentFinanceObservatory/spec-kit/commits/main/python
+
+### Changed
+
+- The `description-party-kinds` vector and its four rejected variants carry the
+  vocabulary id of composer version 10 in `built_from.vocabulary`.
