@@ -71,7 +71,11 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.indexes.binding.release import bound_release_or_none, bound_served_release
+from dfo_data_tools.indexes.binding.release import (
+    bound_release_or_none,
+    bound_served_release,
+    current_release,
+)
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -1138,21 +1142,21 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
     ]
 
 
-# The SHA-256 of each build's facts, as canonical JSON, and of its CSV, for the plain fixture
+# The SHA-256 of each build's facts without its release's id, as canonical JSON, and of its CSV, for the plain fixture
 # and both party-totals definitions, with each role's v1 default enrichment columns. Moving the
 # build's frame work under its reservation and slicing the CSV's enrichment leave every byte as
 # it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "253ab4268243a6945e81a3abc7ca494865f38f6a7dc094864ba36e20756165a8",
+        "a571ca78e5591306540e2f9bbdccc16ceb757e7082fc649e8d84e2cd8fe22fb7",
         "9972cde764e98c8885ee92c1672c135227b2495b204931e6453a338666031640",
     ),
     "kept": (
-        "d10145be890b8fc9fcf448620d5481e7724a2457505b0297136fd8bfb7d4cd63",
+        "59226be5d8b2674908308737f168e77f52807cc8301543e1957e4ed933b55709",
         "fbdcb8640fd73b02f7253e6eb3bf80b83ecb19b01189c56775efafc13dc95bf9",
     ),
     "left_out": (
-        "da0a6ffa0ff58d84d521c460e059816a620d9639c24d80e48ca81ff925a03c53",
+        "3d6544b42bcd00de921d987dfcecbf515b6a4b316c80a76f9594e210ae280c01",
         "71d3cc2b3fb91c24551ce97168bf38e455d28af41ebf5323aa43b828722f59bb",
     ),
 }
@@ -1161,8 +1165,11 @@ _FACTS_AND_CSV_SHA256 = {
 def _facts_and_csv_sha256(store, objects, final: Job) -> tuple[str, str]:
     assert final.result_version is not None
     version = _version(store, final.result_version)
-    facts = json.dumps(version.facts, sort_keys=True, separators=(",", ":")).encode()
-    return hashlib.sha256(facts).hexdigest(), objects.sha256(version.files["csv"].object_name)
+    # The release's id is a digest of the fixtures it is made from, so any change of theirs moves it.
+    facts = dict(version.facts)
+    assert facts.pop("release") == current_release().release_id
+    digest = json.dumps(facts, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(digest).hexdigest(), objects.sha256(version.files["csv"].object_name)
 
 
 def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(store, jobs, objects):
