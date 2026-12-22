@@ -123,8 +123,8 @@ _MESSAGES: Final[Mapping[ObservationsOmissionReason, str]] = {
         "The published figures of this dataset are withdrawn, so the answer shows none of them."
     ),
     WITHDRAWAL_CHECK_FAILED: (
-        "The answer could not check whether the figures of this dataset are withdrawn, so it "
-        "shows none of them. Ask again in a moment."
+        "We could not check whether this data has been withdrawn, so its figures are left out. "
+        "Try again in a minute."
     ),
 }
 
@@ -330,6 +330,16 @@ def _no_data(
     }
 
 
+def _omission_warning(reason: ObservationsOmissionReason, spec_id: str) -> Warning:
+    """The warning of a part whose figures are left out for `reason`."""
+    message = _MESSAGES[reason]
+    if reason == OBSERVATIONS_WITHDRAWN:
+        return Warning(
+            code=OBSERVATIONS_WITHDRAWN, severity="warn", message=message, spec_id=spec_id
+        )
+    return Warning(code=WITHDRAWAL_CHECK_FAILED, severity="warn", message=message, spec_id=spec_id)
+
+
 def withhold_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
     """`part` as it may be shown while the datasets `withdrawn` are withdrawn, or every
     dataset when it is None. A part that names none of them passes unchanged."""
@@ -347,10 +357,7 @@ def withhold_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part
         "departures": departures,
         "warnings": [
             *warnings,
-            *(
-                Warning(code=reason, severity="warn", message=_MESSAGES[reason], spec_id=spec_id)
-                for spec_id, reason in reasons.items()
-            ),
+            *(_omission_warning(reason, spec_id) for spec_id, reason in reasons.items()),
         ],
     }
     if isinstance(part, DefinitePart):
