@@ -7,6 +7,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 
 import pg8000.exceptions
 import pytest
@@ -436,26 +437,39 @@ def test_the_withdrawn_datasets_are_those_whose_latest_version_is_withdrawn(stor
     assert (before, after) == (frozenset(), frozenset({_DATASET, old_id, posted_id}))
 
 
-# The columns of `1027_v2_dataset_block.sql` the read and the insert name.
-_BLOCK_TABLE = """
-CREATE TABLE IF NOT EXISTS datasets.dataset_block (
-    dataset_id text NOT NULL, version_id text NOT NULL, reason_code text NOT NULL,
-    set_by text NOT NULL, lifted_at timestamptz, lifted_by text, lift_reason text
-)
-"""
+def _blocked(store: LiveDatasetStore, *blocks: tuple[int, str, bool]) -> frozenset[str]:
+    """The withdrawn datasets once each block of `blocks`, a version's number, the dataset it is
+    set on and whether it is lifted, is written, where there were none before."""
+    with store.transaction() as tx:
+        assert v2.withdrawn_dataset_ids(tx) == frozenset()
+        for n, dataset_id, lifted in blocks:
+            tx.execute(
+                "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+                "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+                (dataset_id, _cv(n)),
+            )
+            if lifted:
+                tx.execute(
+                    "UPDATE datasets.dataset_block "
+                    "SET lifted_at = now(), lifted_by = 'ops', lift_reason = 'corrected' "
+                    "WHERE dataset_id = %s AND version_id = %s",
+                    (dataset_id, _cv(n)),
+                )
+        return v2.withdrawn_dataset_ids(tx)
+
+
+def _alias(tx: Transaction, posted_id: str, served_id: str) -> None:
+    tx.execute(
+        "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+        (posted_id, served_id),
+    )
 
 
 def test_a_standing_block_keeps_a_dataset_whose_rows_are_deleted_in_the_withdrawn_ones(store):
     """The daily delete removes the version and the dataset's row and leaves the block. A lifted
-    block names nothing, and neither does one on a dataset with a clean latest version."""
-    gone, posted_id, lifted = ("spec_" + digit * 32 for digit in "1c2")
-    admin = connect_live()
-    cursor = admin.cursor()
-    cursor.execute(_BLOCK_TABLE)
-    if _RUNTIME:
-        cursor.execute(f'GRANT SELECT, INSERT ON datasets.dataset_block TO "{_RUNTIME}"')
-    admin.commit()
-    admin.close()
+    block names nothing, and neither does one on a dataset with a clean latest version. A
+    dataset with one block lifted and another standing stays in."""
+    gone, posted_id, lifted, twice = ("spec_" + digit * 32 for digit in "1c23")
     with store.transaction() as tx:
         _dataset(tx)
         v2.insert_version(tx, _version(1, read_at=_T0))
@@ -467,22 +481,49 @@ def test_a_standing_block_keeps_a_dataset_whose_rows_are_deleted_in_the_withdraw
         # The registry keeps the deleted dataset's row.
         _dataset(tx, gone)
         tx.execute("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", (gone,))
-        tx.execute(
-            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
-            (posted_id, gone),
-        )
-        before = v2.withdrawn_dataset_ids(tx)
-        for n, dataset_id in enumerate((gone, lifted, _DATASET), start=1):
-            by, at = ("ops", _T0 + timedelta(days=36500)) if dataset_id == lifted else (None, None)
-            tx.execute(
-                "INSERT INTO datasets.dataset_block "
-                "(dataset_id, version_id, reason_code, set_by, lifted_at, lifted_by, lift_reason) "
-                "VALUES (%s, %s, 'version_withdrawn', 'ops', %s::timestamptz, %s, %s)",
-                (dataset_id, _cv(n), at, by, by),
-            )
-        after = v2.withdrawn_dataset_ids(tx)
+        _alias(tx, posted_id, gone)
 
-    assert (before, after) == (frozenset(), frozenset({gone, posted_id}))
+    found = _blocked(
+        store,
+        (1, gone, False),
+        (2, lifted, True),
+        (3, _DATASET, False),
+        (4, twice, True),
+        (5, twice, False),
+    )
+
+    assert found == frozenset({gone, posted_id, twice})
+
+
+@pytest.mark.parametrize("pair", ["id_map", "spec_alias"])
+@pytest.mark.parametrize("on", [0, 1], ids=["first-id", "second-id"])
+def test_a_block_on_either_id_of_a_dataset_names_both(store, pair: str, on: int):
+    """The old and the new id of a dataset, or its posted and its served one."""
+    ids = ("spec_" + "1" * 32, _DATASET)
+    with store.transaction() as tx:
+        for dataset_id in ids:
+            _dataset(tx, dataset_id)
+        if pair == "id_map":
+            mapping = v2.IdMapping(old_id=ids[0], new_id=ids[1], kind="spec_v1", support="single")
+            assert v2.insert_id_mapping(tx, mapping)
+        else:
+            _alias(tx, *ids)
+
+    assert _blocked(store, (1, ids[on], False)) == frozenset(ids)
+
+
+@pytest.mark.parametrize("looped", [False, True], ids=["chain", "loop"])
+def test_a_block_reaches_every_id_of_a_chain_of_aliases_and_ends_on_a_loop(store, looped: bool):
+    ids = ["spec_" + digit * 32 for digit in "1234"]
+    with store.transaction() as tx:
+        for dataset_id in ids:
+            _dataset(tx, dataset_id)
+        for posted_id, served_id in pairwise(ids):
+            _alias(tx, posted_id, served_id)
+        if looped:
+            _alias(tx, ids[-1], ids[0])
+
+    assert _blocked(store, (1, ids[1], False)) == frozenset(ids)
 
 
 def test_a_lock_waiting_on_a_withdrawal_returns_it(store):

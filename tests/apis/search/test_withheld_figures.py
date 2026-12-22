@@ -387,11 +387,9 @@ def test_a_recorded_answer_goes_out_without_figures_when_nothing_could_be_checke
     projected.named.rows_of(projected.answer)
     for part in projected.answer["parts"]:
         for candidate in part.get("candidates", []):
-            dataset = candidate["dataset"]
-            assert dataset in _withheld_datasets(candidate)
-            assert dataset in _withheld_datasets(part)
-        if "candidates" not in part and "dataset" in part:
-            assert _withheld_datasets(part) == [part["dataset"]]
+            assert candidate["dataset"] in _withheld_datasets(candidate)
+        # A candidate's warning stands on the candidate alone.
+        assert _withheld_datasets(part) == ([part["dataset"]] if "dataset" in part else [])
     assert withhold(response, frozenset({"spec_" + "0" * 32})).shown is response
 
 
@@ -411,8 +409,8 @@ def _recorded(case: str) -> Resolution:
 
 
 def test_a_part_with_one_withdrawn_candidate_warns_of_that_one() -> None:
-    """The part and the candidate both warn, on `/v2` too, and the other candidate stays as it
-    was."""
+    """On `/api` the part warns and names the candidate. On `/v2` the candidate alone warns. The
+    other candidate stays as it was."""
     response = _recorded("weo-005")
     (part,) = response.parts
     assert isinstance(part, CandidatesPart)
@@ -430,13 +428,12 @@ def test_a_part_with_one_withdrawn_candidate_warns_of_that_one() -> None:
     with edit_checks.unchecked():
         (projected,) = project(shown, context=CONTEXT)["parts"]
     named = {candidate["dataset"]["id"]: candidate for candidate in projected["candidates"]}
-    of_it = [named[withdrawn.spec_id]["dataset"]]
-    assert _withheld_datasets(projected) == of_it
-    assert _withheld_datasets(named[withdrawn.spec_id]) == of_it
+    assert _withheld_datasets(projected) == []
+    assert _withheld_datasets(named[withdrawn.spec_id]) == [named[withdrawn.spec_id]["dataset"]]
     assert _withheld_datasets(named[clean.spec_id]) == []
 
 
-def test_a_withdrawn_reading_of_an_ambiguous_name_warns_on_its_candidate_and_part() -> None:
+def test_a_withdrawn_reading_of_an_ambiguous_name_warns_on_its_candidate() -> None:
     """`/v2` reads each reading of an ambiguous name as an answer of its own."""
     asked = next(
         response
@@ -455,7 +452,7 @@ def test_a_withdrawn_reading_of_an_ambiguous_name_warns_on_its_candidate_and_par
     named = {c["dataset"]["id"]: _withheld_datasets(c) for c in part["candidates"]}
     assert {key: len(found) for key, found in named.items()}[withdrawn] == 1
     assert sum(len(found) for found in named.values()) == 1
-    assert _withheld_datasets(part) == named[withdrawn]
+    assert _withheld_datasets(part) == []
     assert schema_errors(answer) == []
 
 

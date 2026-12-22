@@ -58,7 +58,7 @@ from dfo_apis.v2.answer.candidates import (
 )
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
 from dfo_apis.v2.codes import DEFINITION_POST
-from dfo_apis.v2.naming import Named, named_ids
+from dfo_apis.v2.naming import Named
 
 MAX_CANDIDATES = 6
 """Candidates of a part in an answer of several parts."""
@@ -441,9 +441,7 @@ def _part(
         warnings += _loose_match(res)
     elif flagged:
         warnings += _component_warnings(res)
-    if readings:
-        warnings += _withheld_readings(readings)
-    _put(out, "warnings", _of_shown_datasets(warnings, out))
+    _put(out, "warnings", _of_own_dataset(warnings, out))
     if partial:
         out["partial"] = True
     return out
@@ -1363,28 +1361,12 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
 _WITHHELD = (OBSERVATIONS_WITHDRAWN, WITHDRAWAL_CHECK_FAILED)
 
 
-def _of_shown_datasets(warnings: list[dict], part: Mapping[str, Any]) -> list[dict]:
-    """`warnings` without a withheld dataset's that `part` does not name, such as the nearest
-    match of a refusal: the answer has no definition row for its link."""
-    if not any(w["code"] in _WITHHELD for w in warnings):
-        return warnings
-    named = named_ids(part)
-    return [
-        w
-        for w in warnings
-        if w["code"] not in _WITHHELD or "dataset" not in w or w["dataset"]["id"] in named
-    ]
-
-
-def _withheld_readings(readings: PartReadings) -> list[dict]:
-    """The warning of each reading shown without its figures, for the part that lists it. A
-    client that reads a part's warnings alone learns which candidate is withheld."""
-    return [
-        _warning(w.model_dump(mode="json", exclude_none=True))
-        for part in readings.definite
-        for w in part.warnings
-        if w.code in _WITHHELD and w.spec_id == part.spec.spec_id
-    ]
+def _of_own_dataset(warnings: list[dict], part: Mapping[str, Any]) -> list[dict]:
+    """`warnings` without a withheld dataset's that is not the one `part` names as its own. A
+    withheld candidate has the warning itself, and the nearest match of a refusal has no
+    definition row for the warning's link."""
+    own = part.get("dataset")
+    return [w for w in warnings if w["code"] not in _WITHHELD or w.get("dataset") in (None, own)]
 
 
 def _put_candidates(
