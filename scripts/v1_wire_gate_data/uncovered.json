@@ -28,18 +28,6 @@
    "reached_by": "misses",
    "why": "The route refuses a malformed Datasets subject id: every method answers a 404 problem, so no request gets a 2xx. A malformed-* row compares that refusal."
   },
-  "GET /api/graph/schema/node/{dcid:dcid}": {
-   "reached_by": "nothing",
-   "why": "The operation reads a node's schema in-arcs and its `->subClassOf+` closure from the graph at SEARCH_GRAPH_BASE, and no recording holds them. A recording of the Graph leg with a row for it covers it."
-  },
-  "GET /api/graph/schema/search": {
-   "reached_by": "misses",
-   "why": "The operation reads the query's own node, its `<-description{typeOf:Country}` match and its indicator matches from the graph at SEARCH_GRAPH_BASE, and no recording holds them. A recording of the Graph leg with a row for it covers it."
-  },
-  "GET /api/graph/schema/usage": {
-   "reached_by": "nothing",
-   "why": "The operation reads the names and descriptions of seven Provenance nodes from the graph at SEARCH_GRAPH_BASE, and no recording holds them. A recording of the Graph leg with a row for it covers it."
-  },
   "GET /openapi.json": {
    "reached_by": "nothing",
    "why": "The gate compares this document pointer by pointer under /static/deployed/openapi. A row reading it would repeat every allowed OpenAPI difference under a second pointer, and a probe reading it would build the document before the legs run."

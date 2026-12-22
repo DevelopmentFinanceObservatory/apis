@@ -113,6 +113,36 @@ def test_a_value_only_mask_without_a_shape_is_refused() -> None:
     assert gate.mask_failures(masks) == ["value-only mask /a has no valid shape"]
 
 
+def test_the_masked_times_of_the_pinned_clock_name_the_recorded_day() -> None:
+    import datetime as dt
+    import re
+
+    day = dt.date.fromisoformat((gate.DATA / "recordings" / "DAY").read_text().strip())
+    masks = json.loads((gate.DATA / "masks.json").read_text(encoding="utf-8"))["value_only"]
+    app_clock = ("confirmed_at", "pinned_at", "generated_at", "x-dfo-checked-at", "held_until")
+    timed = {name: [m for m in masks if m["pattern"].endswith("/" + name)] for name in app_clock}
+    assert all(timed.values())
+    for name, entries in timed.items():
+        first = day + dt.timedelta(days=30 if name == "held_until" else 0)
+        near = [first + dt.timedelta(days=n) for n in range(-1, 3)]
+        for entry in entries:
+            taken = [bool(re.fullmatch(entry["shape"], f"{d}T09:30:00.5Z")) for d in near]
+            assert taken == [False, True, True, False], entry["pattern"]
+    any_date = [m for m in masks if re.fullmatch(m["shape"], "1999-01-01T00:00:00Z")]
+    assert [m["pattern"] for m in any_date if "database clock" not in m["why"]] == []
+
+
+def test_an_answer_naming_another_card_shows() -> None:
+    made, other = "cmp_" + "0" * 25 + "A", "cmp_" + "0" * 25 + "B"
+
+    def row(created: str, named: str) -> list[dict]:
+        return [{"body": {"component_id": created}}, {"body": {"detail": f"{named} is held"}}]
+
+    named = gate.with_created_id_named
+    assert named(row(made, made)) == named(row(other, other))
+    assert named(row(made, made)) != named(row(made, other))
+
+
 def test_a_share_url_moving_under_v2_fails_through_its_masks_shape() -> None:
     masks = json.loads((gate.DATA / "masks.json").read_text(encoding="utf-8"))
     row = "/replay/presentation/share-create-search"
@@ -810,6 +840,68 @@ def test_a_connection_the_app_absorbs_fails_the_leg(
         probe.replay_leg(tmp_path, tmp_path, "leg", recording=False)
 
 
+@pytest.mark.parametrize(
+    ("step", "named"),
+    [
+        ("/x/{/body/items}", "holds list"),
+        ("/x/{/body/none}", "holds NoneType"),
+        ("/x/{body/id}", "is no JSON pointer"),
+    ],
+    ids=["container", "null", "no-first-slash"],
+)
+def test_a_step_that_names_no_text_is_an_error_answer(step: str, named: str) -> None:
+    from scripts import v1_wire_gate_probe as probe
+
+    class Client:
+        def request(self, method: str, path: str, **_: object) -> httpx.Response:
+            return httpx.Response(200, json={"id": "s1", "items": [1], "none": None})
+
+    row = {"id": "r", "method": "POST", "path": "/m", "then": [{"method": "GET", "path": step}]}
+    error = probe.answer_all(Client(), [row])[0]["answers"][1]["error"]
+    assert named in error
+
+
+def test_a_fetch_step_shows_each_change_to_the_routes_own_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+    import urllib.request
+
+    from scripts import v1_wire_gate_probe as probe
+
+    class Stored(io.BytesIO):
+        status, headers = 200, {"content-type": "text/csv"}
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, **_: Stored(b"a,b\n"))
+
+    def fetched(*, status: int = 302, cache: str = "private", query: str = "") -> dict:
+        class Client:
+            def get(self, path: str, *, follow_redirects: bool) -> httpx.Response:
+                signed = f"http://127.0.0.1:4443/bucket/z?X-Goog-Signature={status}{cache}{query}"
+                return httpx.Response(status, headers={"location": signed, "cache-control": cache})
+
+        return probe.fetched(Client(), "/files/z")
+
+    named = "&response-content-disposition=attachment%3B+filename%3Dz.csv"
+    kept = fetched(query=named)
+    assert kept["signed"] == {"response-content-disposition": "attachment; filename=z.csv"}
+    shown = [
+        [pointer for pointer, _, _ in gate.differences(kept, changed)]
+        for changed in (
+            fetched(query=named),
+            fetched(query=named, cache="no-store"),
+            fetched(),
+            fetched(query=named, status=307),
+        )
+    ]
+    assert shown == [
+        [],
+        ["/headers/cache-control"],
+        ["/signed/response-content-disposition"],
+        ["/answered"],
+    ]
+
+
 def test_a_fetch_step_answers_the_digest_of_each_zip_member(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1007,6 +1099,8 @@ def test_input_changes_report_env_uncovered_rows_tests_and_edited_reasons(tmp_pa
     (base / "tests" / "ci" / "test_v1_wire_gate.py").write_text("# older\n", encoding="utf-8")
     data = base / "scripts" / "v1_wire_gate_data"
     (data / "env").write_text("TZ=UTC\n", encoding="utf-8")
+    shutil.copytree(head / gate.SAMPLE_CATALOGUE, base / gate.SAMPLE_CATALOGUE)
+    (base / gate.SAMPLE_CATALOGUE / "gone.json").write_text("{}", encoding="utf-8")
     uncovered = json.loads((data / "uncovered.json").read_text(encoding="utf-8"))
     dropped = sorted(uncovered["operations"])[0]
     del uncovered["operations"][dropped]
@@ -1021,6 +1115,9 @@ def test_input_changes_report_env_uncovered_rows_tests_and_edited_reasons(tmp_pa
     (data / "differences.json").write_text(json.dumps(differences), encoding="utf-8")
     lines = gate.input_changes(base, head)
     assert "environment file changed" in lines
+    assert [line for line in lines if line.startswith("sample catalogue changed")] == [
+        f"sample catalogue changed: {gate.SAMPLE_CATALOGUE / 'gone.json'}"
+    ]
     assert any(line.startswith(f"allowance added: uncovered {dropped} = ") for line in lines)
     assert f"corpus row changed: datasets/{corpus[0]['id']}" in lines
     assert "gate tests changed: tests/ci/test_v1_wire_gate.py" in lines

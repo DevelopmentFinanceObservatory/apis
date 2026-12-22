@@ -1,7 +1,8 @@
 """Catalogue leg: the Graph requests that read a loaded origin catalogue, which the gate's
 fake catalogue is not. It binds the tree's own sample build, `tests/fixtures/origin_catalogue`,
-whose format is the one the tree's code reads. Its DCP reads come from the Graph
-leg's recording, `v1_wire_gate_data/recordings/graph.json.gz`; record a missing read there."""
+whose format is the one the tree's code reads. Its DCP reads come from
+`v1_wire_gate_data/recordings/graph.json.gz`, which it shares with the Graph leg
+(`transport.SHARED_RECORDINGS`). Recording this leg adds the reads that file lacks."""
 
 from __future__ import annotations
 
@@ -16,8 +17,6 @@ SURFACES = frozenset({"GRAPH"})
 
 @contextlib.contextmanager
 def inputs(data: Path, work: Path, *, recording: bool) -> Iterator[None]:
-    if recording:
-        raise ValueError("the catalogue leg has no recording of its own; record the graph leg")
     from dfo_data_tools.indexes.origin_catalogue.serving import service
     from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT
     from tests.data_tools.indexes.origin_catalogue import fake_catalogue
@@ -29,6 +28,6 @@ def inputs(data: Path, work: Path, *, recording: bool) -> Iterator[None]:
     catalogue = service.CatalogueService(artifact_uri=root.as_uri(), recheck_seconds=0)
     with (
         service.singleton.poisoned_for_test(catalogue),
-        recorded_inputs(data, "graph", recording=False),
+        recorded_inputs(data, "catalogue", recording=recording),
     ):
         yield

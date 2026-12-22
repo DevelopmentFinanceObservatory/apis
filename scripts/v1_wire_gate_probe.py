@@ -226,6 +226,10 @@ def worker_app() -> Any:
         del os.environ["DFO_WORKER_SURFACE"]
 
 
+def kept_headers(headers: Any, *, dropped: frozenset[str] = DROPPED_HEADERS) -> dict[str, str]:
+    return {name: value for name, value in sorted(headers.items()) if name not in dropped}
+
+
 def answer(client: Any, request: dict[str, Any]) -> dict[str, Any]:
     ROUTED.clear()
     try:
@@ -246,11 +250,7 @@ def answer(client: Any, request: dict[str, Any]) -> dict[str, Any]:
     return {
         "status": response.status_code,
         "route": routed(request["method"]),
-        "headers": {
-            name: value
-            for name, value in sorted(response.headers.items())
-            if name not in DROPPED_HEADERS
-        },
+        "headers": kept_headers(response.headers),
         "body": body,
     }
 
@@ -259,7 +259,11 @@ def fetched(client: Any, path: str) -> dict[str, Any]:
     """The bytes `path` answers with, as digests: the whole body's sha256, and for a zip
     each member's, so a change inside an artefact names the member. A redirect, as a file
     read answers with a signed storage URL, is recorded as its target without the query,
-    whose signature differs per request, and the bytes come from that target on loopback."""
+    whose signature differs per request, and the bytes come from that target on loopback.
+
+    `status` and `content-type` are those of the bytes, so the storage's after a redirect.
+    `answered` and `headers` are the route's own status and headers. `signed` holds the
+    `response-*` fields of a signed URL, which set the headers the storage answers with."""
     import hashlib
     import io
     import urllib.parse
@@ -270,13 +274,19 @@ def fetched(client: Any, path: str) -> dict[str, Any]:
     try:
         response = client.get(path, follow_redirects=False)
         route = routed("GET")
-        redirect = None
+        redirect, signed = None, {}
         if response.is_redirect:
             location = response.headers["location"]
-            redirect = urllib.parse.urlsplit(location)._replace(query="").geturl()
+            target = urllib.parse.urlsplit(location)
+            redirect = target._replace(query="").geturl()
+            signed = {
+                name: value
+                for name, value in urllib.parse.parse_qsl(target.query)
+                if name.startswith("response-")
+            }
             # urllib, which the replay transport leaves alone: the storage emulator
             # is live on loopback, and no recording holds its answers.
-            if urllib.parse.urlsplit(location).hostname not in ("127.0.0.1", "localhost"):
+            if target.hostname not in ("127.0.0.1", "localhost"):
                 raise ValueError(f"a redirect off loopback: {redirect}")
             with urllib.request.urlopen(location, timeout=30) as stored:
                 status, headers, body = stored.status, stored.headers, stored.read()
@@ -287,11 +297,13 @@ def fetched(client: Any, path: str) -> dict[str, Any]:
     result: dict[str, Any] = {
         "status": status,
         "route": route,
+        "answered": response.status_code,
+        "headers": kept_headers(response.headers, dropped=DROPPED_HEADERS | {"location"}),
         "content-type": headers.get("content-type"),
         "sha256": hashlib.sha256(body).hexdigest(),
     }
     if redirect is not None:
-        result["redirect"] = redirect
+        result |= {"redirect": redirect, "signed": signed}
     if zipfile.is_zipfile(io.BytesIO(body)):
         with zipfile.ZipFile(io.BytesIO(body)) as bundle:
             result["members"] = {
@@ -302,6 +314,8 @@ def fetched(client: Any, path: str) -> dict[str, Any]:
 
 
 POINTER_FIELD = re.compile(r"\{(/[^{}]*)\}")
+# A placeholder whose pointer lacks its first slash, as in `{body/id}`.
+MISTYPED_FIELD = re.compile(r"\{[^{}/\s\"':]+/[^{}\s]*\}")
 
 
 def pointed(document: Any, pointer: str) -> Any:
@@ -313,10 +327,22 @@ def pointed(document: Any, pointer: str) -> Any:
 
 def filled(read: dict[str, Any], first: dict[str, Any]) -> dict[str, Any]:
     """`read` with each `{<json pointer>}` in its path, header values, seed fields and body
-    strings taken from the first answer."""
+    strings taken from the first answer.
+
+    Raises:
+        ValueError: A pointer lands on something other than a string or a number, or a
+            placeholder lacks the first slash of its pointer."""
+
+    def value_at(match: re.Match[str]) -> str:
+        value = pointed(first, match.group(1))
+        if isinstance(value, bool) or not isinstance(value, str | int | float):
+            raise ValueError(f"{match.group(1)} holds {type(value).__name__}, not text")
+        return str(value)
 
     def fill(text: str) -> str:
-        return POINTER_FIELD.sub(lambda match: str(pointed(first, match.group(1))), text)
+        if mistyped := MISTYPED_FIELD.search(text):
+            raise ValueError(f"{mistyped.group()} is no JSON pointer")
+        return POINTER_FIELD.sub(value_at, text)
 
     def fill_body(value: Any) -> Any:
         if isinstance(value, str):

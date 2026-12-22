@@ -112,8 +112,13 @@ def key(method: str, url: str, body: bytes) -> str:
     return f"{method} {url} {hashlib.sha256(body).hexdigest()}"
 
 
+# The Catalogue leg sends the Graph leg's startup reads, so it shares that recording and
+# adds its own reads to it.
+SHARED_RECORDINGS = {"catalogue": "graph"}
+
+
 def recording_path(data: Path, leg: str) -> Path:
-    return data / "recordings" / f"{leg}.json.gz"
+    return data / "recordings" / f"{SHARED_RECORDINGS.get(leg, leg)}.json.gz"
 
 
 def node_read(method: str, url: str, body: bytes) -> tuple[str, list[str]] | None:

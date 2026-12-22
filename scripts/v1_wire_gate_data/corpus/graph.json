@@ -182,6 +182,30 @@
   }
  },
  {
+  "id": "schema-node-dac2a-aid-type",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/schema/node/dac2aAidType"
+ },
+ {
+  "id": "schema-usage",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/schema/usage"
+ },
+ {
+  "id": "schema-search-disbursement",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/schema/search?q=disbursement"
+ },
+ {
   "id": "schema-search-empty",
   "expect": [
    400
@@ -196,6 +220,20 @@
   ],
   "method": "GET",
   "path": "/api/graph/sources"
+ },
+ {
+  "id": "resolve-country-and-group",
+  "expect": [
+   200
+  ],
+  "method": "POST",
+  "path": "/api/graph/resolve",
+  "body": {
+   "texts": [
+    "Kenya",
+    "G7"
+   ]
+  }
  },
  {
   "id": "resolve-code-not-found",
