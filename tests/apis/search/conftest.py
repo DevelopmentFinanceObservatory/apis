@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import copy
 import functools
 import sys
@@ -18,8 +17,9 @@ from dfo_apis.search.families.values import walked_members
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.platform.telemetry import trace as _trace_mod
-from search.engine.region import grounding, related_read
+from search.engine.region import grounding
 from tests import fixtures
+from tests.apis._inline_reads import settled
 from tests.apis.search.support._reading import COMMON_READINGS, script_readings
 from tests.apis.search.support._request_log import checked_requests
 from tests.fixtures import PINNED_DATE, PinnedDatetime
@@ -116,30 +116,11 @@ def request_log(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch)
     yield from checked_requests(request, monkeypatch)
 
 
-class _InlineReads:
-    """Runs each related read on the thread that starts it, under a copy of its context, and
-    returns it settled."""
-
-    def start(self, read: Callable[[], Any]) -> asyncio.Future[Any]:
-        return _settled(asyncio.get_running_loop().create_future(), read)
-
-    def submit(self, read: Callable[[], Any]) -> Future[Any]:
-        return _settled(Future(), read)
-
-
-def _settled[F: Future | asyncio.Future](future: F, read: Callable[[], Any]) -> F:
-    try:
-        future.set_result(contextvars.copy_context().run(read))
-    except Exception as exc:
-        future.set_exception(exc)
-    return future
-
-
 class _InlinePool:
     """Runs each job on the thread that submits it and returns it settled."""
 
     def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
-        return _settled(Future(), functools.partial(fn, *args, **kwargs))
+        return settled(Future(), functools.partial(fn, *args, **kwargs))
 
 
 @pytest.fixture
@@ -147,14 +128,3 @@ def _label_reads_inline(monkeypatch: pytest.MonkeyPatch):
     """Run an answer's label read (`grounding._LABEL_POOL`) as it is submitted, before the
     types read beside it, so the doubles see the two in one order on every run."""
     monkeypatch.setattr(grounding, "_LABEL_POOL", _InlinePool())
-
-
-@pytest.fixture
-def _related_reads_inline(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
-    """Run each related-measures read on the thread that starts it, so it has ended when the
-    answer takes it and the answer states it however long the machine stalls. On its own
-    thread a read the doubles serve in milliseconds can miss its 1 s wall-clock deadline when
-    a garbage collection pauses the worker. A test marked `related_read_threads` keeps the
-    threads, as one of the deadline or of the wait for the read does."""
-    if request.node.get_closest_marker("related_read_threads") is None:
-        monkeypatch.setattr(related_read, "read_runner", _InlineReads())
