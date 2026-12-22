@@ -391,13 +391,13 @@
   {
    "pointer": "/replay/search/json-schema/0/headers/etag",
    "base": "\"686da019e505086c\"",
-   "head": "\"34954cdc37ed5df8\"",
+   "head": "\"83e811da8a8d95ba\"",
    "why": "The ETag is the hash of the schema document's gzip bytes, and the document's descriptions differ, as the other entries under `/replay/search/json-schema` state. The value is the one the CI runner's zlib gives."
   },
   {
    "pointer": "/replay/search/json-schema/1/headers/etag",
    "base": "\"686da019e505086c\"",
-   "head": "\"34954cdc37ed5df8\"",
+   "head": "\"83e811da8a8d95ba\"",
    "why": "The ETag is the hash of the schema document's gzip bytes, and the document's descriptions differ, as the other entries under `/replay/search/json-schema` state. The value is the one the CI runner's zlib gives."
   },
   {
