@@ -772,7 +772,7 @@ def run_remint_card_descriptions(
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.frames.frame_store import input_versions
     from dfo_apis.presentation.store.revisions import described_heads
-    from dfo_data_tools.assembler.core.ports import DraftNotFound
+    from dfo_data_tools.assembler.core.ports import DraftNotFound, EditConflict
     from dfo_data_tools.assembler.pipeline.write import changed_members, remint_component
 
     filled: dict[tuple[str, str], bool] = {}
@@ -812,6 +812,17 @@ def run_remint_card_descriptions(
                 component_digest=key_digest(head.component_id),
                 revision=head.revision,
                 reason="withdrawn",
+            )
+            continue
+        except EditConflict:
+            # The components door answers this error's message, which names the card by its id.
+            failed += 1
+            emit(
+                "presentation_card_remint_failed",
+                severity="ERROR",
+                component_digest=key_digest(head.component_id),
+                revision=head.revision,
+                error="EditConflict",
             )
             continue
         except Exception as exc:

@@ -111,7 +111,7 @@ def withdraw_component(
             v2_components.lock_legacy(tx, [share_id])
             stamp = v2_components.legacy_stamp(tx, share_id, kind="share")
             if stamp is None or stamp[0] != revision or stamp[2] is not None:
-                raise v2_components.LegacyOutOfDate(share_id)
+                raise v2_components.LegacyOutOfDate
             mapped = tx.fetch_one(
                 "SELECT 1 FROM presentation.v2_component_map WHERE old_id = %s "
                 "AND comp_id = %s AND kind = 'slot' AND authority = 'v1' "
@@ -120,7 +120,7 @@ def withdraw_component(
                 (old_slot, component_id, share_id),
             )
             if mapped is None:
-                raise v2_components.LegacyOutOfDate(old_slot)
+                raise v2_components.LegacyOutOfDate
         component = v2_components.lock_components(tx, [component_id]).get(component_id)
         if component is None or (
             expected_state_seq is not None and component["state_seq"] != expected_state_seq

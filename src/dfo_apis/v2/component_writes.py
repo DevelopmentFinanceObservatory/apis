@@ -1038,7 +1038,7 @@ def _edit_batch(
                 and isinstance(legacy_share, str)
                 and current_alias(tx, legacy_share) != component.id
             ):
-                raise LegacyOutOfDate(legacy_share)
+                raise LegacyOutOfDate
             refs = saved_refs = _saved_items(tx, component)
             if "items" in patch:
                 refs = _edited_items(tx, caller, component.id, refs, patch["items"])

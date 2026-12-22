@@ -26,9 +26,10 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.maintenance.descriptions import run_remint_card_descriptions
+from dfo_apis.presentation.store import revisions
 from dfo_apis.presentation.store.revisions import LivePresentationStore
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
+from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef, ResolvedFrame
 from dfo_data_tools.assembler.pipeline.write import changed_members
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.description.records.facts import DescriptionRecord, LateField
@@ -127,7 +128,12 @@ class _World:
         return {"revision": record.revision, **description}
 
     def run(
-        self, capsys: pytest.CaptureFixture[str], *, apply: bool, every: bool = False
+        self,
+        capsys: pytest.CaptureFixture[str],
+        *,
+        apply: bool,
+        every: bool = False,
+        failing: int = 0,
     ) -> list[dict[str, Any]]:
         capsys.readouterr()
         failed = run_remint_card_descriptions(
@@ -140,7 +146,7 @@ class _World:
             apply=apply,
             every=every,
         )
-        assert failed == 0
+        assert failed == failing
         return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
 
 
@@ -283,6 +289,24 @@ def test_an_apply_revises_the_stale_cards_to_todays_records_and_a_second_run_rev
     n = len(selected)
     assert {key: again[-1][key] for key in counts} == {"selected": n, "revised": 0, "unchanged": n}
     assert {name: world.head(name) for name in world.cards} == after
+
+
+def test_a_card_moved_during_the_run_fails_without_its_id(
+    world: _World, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def moved(_tx: object, component_id: str) -> None:
+        raise EditConflict(f"{component_id!r} is edited at /v2/components/mapped")
+
+    monkeypatch.setattr(revisions, "guard_legacy_write", moved)
+
+    lines = world.run(capsys, apply=True, failing=4)
+
+    failed = [line for line in lines if line["event"] == "presentation_card_remint_failed"]
+    assert {line["component_digest"] for line in failed} == {
+        key_digest(card) for name, card in world.cards.items() if name != "setless"
+    }
+    assert {line["error"] for line in failed} == {"EditConflict"}
+    assert not [card for card in world.cards.values() if card in json.dumps(lines)]
 
 
 _HEAD = {

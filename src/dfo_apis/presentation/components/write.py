@@ -47,7 +47,7 @@ class EditConflict(Exception):
 
     def __init__(self, component_id: str) -> None:
         self.component_id = component_id
-        super().__init__(f"component {component_id} changed since it was read")
+        super().__init__("the component changed since it was read")
 
 
 class KeyReused(Exception):
@@ -420,7 +420,7 @@ def replay_component_write(
     )
     with presentation.transaction(deadline=deadline) as tx:
         if owner is not None and not v2_components.subject_active(tx, owner):
-            raise SubjectInactive(owner.subject)
+            raise SubjectInactive
         prior = _prior_batch(tx, actor=actor_key, key=key)
         if not prior or any(row.state in {"lost", "abandoned", "refunded"} for row in prior):
             return None
@@ -716,7 +716,7 @@ def _check_subjects(edit: Edit, subjects: dict[tuple[v2_components.OwnerKind, st
             and subject["moved_to"] == edit.owner.subject
         ):
             continue
-        raise SubjectInactive(owner.subject)
+        raise SubjectInactive
 
 
 def _check_commit(
@@ -766,10 +766,10 @@ def _check_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyPro
             or prior_revision > legacy.revision
             or (mapped["comp_id"] != intent.component_id and not refilled_slot)
         ):
-            raise v2_components.LegacyOutOfDate(legacy.old_id)
+            raise v2_components.LegacyOutOfDate
     latest = v2_components.legacy_stamp(tx, legacy.old_id, kind=legacy.kind)
     if latest != (legacy.head_revision, legacy.legacy_owner, legacy.deleted_at):
-        raise v2_components.LegacyOutOfDate(legacy.old_id)
+        raise v2_components.LegacyOutOfDate
 
 
 def _record_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyProjection) -> None:
