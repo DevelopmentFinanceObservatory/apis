@@ -236,6 +236,7 @@ def test_topic_admission_follows_its_leaves() -> None:
 
 
 _DROPPED = "Amount_FinancialFlow_CRSPurposeCode11120_Nominal"
+_UNHELD_TOPIC = "dc/topic/MaternalHealth"
 _POTENTIAL_GDP = (
     "ValueAdded_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption_"
     "CyclicallyAdjusted_RealValue"
@@ -243,18 +244,21 @@ _POTENTIAL_GDP = (
 
 
 def test_a_variable_the_build_recorded_absent_is_refused_until_a_release_holds_it() -> None:
-    """An empty `dfo` row alone refuses: `_POTENTIAL_GDP` is in no variable table and has arcs,
-    and `GDP` is a listed base variable our mixer has no node for."""
+    """An empty row refuses an id no variable table lists. `_POTENTIAL_GDP` is in none and has
+    arcs, and `GDP` is a listed base variable our mixer has no node for."""
     held = _family_variable(None, name="Potential gross domestic product (GDP)")
     snapshot = replace(
         _snapshot(),
         arcs=build_arc_tables(
-            dfo={_DROPPED: None}, base={_POTENTIAL_GDP: held, GDP: None}, schema={}
+            dfo={_DROPPED: None},
+            base={_POTENTIAL_GDP: held, GDP: None, _UNHELD_TOPIC: None},
+            schema={},
         ),
     )
 
-    assert snapshot.admit_candidate(_DROPPED) is None
-    assert snapshot.data_commons(_DROPPED) == ()
+    for absent in (_DROPPED, _UNHELD_TOPIC):
+        assert snapshot.admit_candidate(absent) is None
+        assert snapshot.data_commons(absent) == ()
     for variable in (_POTENTIAL_GDP, GDP):
         assert snapshot.admit_candidate(variable) == BASE
         assert snapshot.data_commons(variable) == (BASE,)

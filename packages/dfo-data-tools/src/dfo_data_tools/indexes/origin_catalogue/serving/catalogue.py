@@ -1030,11 +1030,11 @@ class CatalogueSnapshot:
         )
 
     def _is_recorded_absent(self, dcid: str) -> bool:
-        """Whether the `dfo` arc table holds `dcid` with no arcs, as the build records a subject
-        of our resolver index that the graph has no node for, and the bound graph release does
-        not hold it (`release_held_arcs`). An empty `base` row is no such record: the base table
-        lists variables our mixer has no node for."""
-        return self.arcs.dfo.get(dcid) == () and not release_held_arcs(self.arcs, dcid)
+        """Whether the arc tables hold `dcid` with no arcs, as the build records a subject of a
+        resolver index that the graph has no node for, and the bound graph release does not hold
+        it (`release_held_arcs`). A listed base variable can have such a row too, since our mixer
+        has no node for some, and `_is_admitted_base` admits it first."""
+        return self.arcs.arcs(dcid) == () and not release_held_arcs(self.arcs, dcid)
 
     def _is_admitted_un_candidate(self, dcid: str) -> bool:
         """A variable or topic the UN tables have. They have no variable of
