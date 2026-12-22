@@ -38,6 +38,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     year_of,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.series_coverage.reads.held_cut import CutBasis, cut_basis
 from dfo_data_tools.materialise.facets.candidates import MemberProbe, NationalCurrency
 from dfo_data_tools.materialise.vocabulary.window import latest_period
 
@@ -106,6 +107,12 @@ class PairPlan:
     excluded years represented by the plan's sources, read once by the answer that states the plan
     (`facets.plan_answer`); a plan whose dispatch changes (`narrowed`, `windowed`,
     `omitting`, `read_in_years`) has none until it is stated again.
+    `_held` and `_served` have the groups `held` and `served` found, by the catalogue their
+    points were cut under (`held_cut.cut_basis`). One plan is read under several source
+    scopes: a part elects and previews under its own, and a preview launched once the part has
+    returned reads the same plan under the request's (`enrichment._launch_trailing_tasks`). A
+    plan the part memo stores answers later requests too, all of the catalogue build and code
+    index its key fixes (`response_cache_keys.part_memo_key`).
     """
 
     members: tuple[str, ...]
@@ -127,6 +134,12 @@ class PairPlan:
     request_filtered: bool = field(default=False, compare=False)
     held_runs: tuple[HeldRun, ...] | None = field(default=None, compare=False, repr=False)
     national_currency: NationalCurrency | None = None
+    _held: dict[CutBasis, tuple[PlanSeries, ...]] = field(
+        default_factory=dict, init=False, compare=False, repr=False
+    )
+    _served: dict[CutBasis, tuple[PlanSeries, ...]] = field(
+        default_factory=dict, init=False, compare=False, repr=False
+    )
 
     @property
     def declared_defaults(self) -> DeclaredDefaults:
@@ -142,8 +155,12 @@ class PairPlan:
     @property
     def held(self) -> tuple[PlanSeries, ...]:
         """The groups whose elected facets have a point under `years`, before a `latest`
-        window reduces them."""
-        return tuple(s for s in self.series if has_points(s.group, self.years))
+        window reduces them, walked once per catalogue."""
+        basis = cut_basis()
+        if (held := self._held.get(basis)) is None:
+            held = tuple(s for s in self.series if has_points(s.group, self.years))
+            self._held[basis] = held
+        return held
 
     @cached_property
     def elected_years(self) -> Mapping[str, int] | None:
@@ -167,10 +184,18 @@ class PairPlan:
         group with a point in its member's elected year (`elected_years`, `holds_year`).
         Among groups without an elected year, keep those that reach the newest period
         (`PlanSeries.latest_period`), or all of them if no newest date is known. Other
-        windows dispatch all groups with data in the requested years (`held`)."""
+        windows dispatch all groups with data in the requested years (`held`). Reduced once
+        per catalogue."""
         held = self.held
         if self.years != "latest":
             return held
+        basis = cut_basis()
+        if (served := self._served.get(basis)) is None:
+            served = self._served[basis] = self._reduced(held)
+        return served
+
+    def _reduced(self, held: tuple[PlanSeries, ...]) -> tuple[PlanSeries, ...]:
+        """The groups of `held` a `latest` read dispatches (`served`)."""
         elected = self.elected_years or {}
         latest = latest_period(s.latest_period for s in held if s.stat_var not in elected)
         return tuple(
