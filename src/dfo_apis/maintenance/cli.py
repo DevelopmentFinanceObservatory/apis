@@ -96,8 +96,9 @@ limit, and writes a
 follow, the `live_shares` and `live_components` whose datasets become stale, the `live_rebuilds`
 the daily passes queue for them, and `backlog_max`, the count of live jobs at which a pass stops
 queueing. A `datasets_empty_heads_counted` line then counts every current head stored with no
-rows, whatever the options: the `total`, the `growth` ones, and the `unknown` heads that record no
-row count. Both lines hold counts and no ids. `--apply` takes that `heads` count, marks in batches and writes the same
+rows, whatever the options: the `total`, of which `growth_operation` have a growth step and
+`growth_rate_base` are base datasets of `growthRate` variables, and the `unknown` heads that
+record no row count. Both lines hold counts and no ids. `--apply` takes that `heads` count, marks in batches and writes the same
 line as `datasets_marked_stale` with `marked`. It refuses, with exit 1, one
 `datasets_maintenance_failed` line and no mark, when more heads than `COUNT` are to be marked,
 `INSTANT` is in the future or no option selects heads. A run cut short keeps its committed

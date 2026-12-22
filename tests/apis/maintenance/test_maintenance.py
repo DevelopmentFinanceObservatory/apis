@@ -2137,3 +2137,33 @@ def test_mark_stale_selects_a_shape_in_either_identity_version():
         False,
         False,
     ]
+
+
+@pytest.mark.parametrize(
+    ("definition", "traced", "counted"),
+    [
+        ({"shape": {"measure": "gdp", "stat_type": "growthRate"}}, False, True),
+        ({"shape": {"kind": "statvar_schema", "stat_type": "growthRate"}}, False, True),
+        ({"shape": {"variable": "SomeVariable"}}, True, True),
+        ({"shape": {"measure": "gdp", "stat_type": "measuredValue"}}, False, False),
+        ({"inputs": {"a": "spec_a"}, "steps": [{"op": "growth"}]}, True, False),
+    ],
+    ids=["public", "legacy", "traced", "level", "derived"],
+)
+def test_a_growth_rate_base_is_named_by_its_definition_or_its_trace(
+    definition: dict[str, object], traced: bool, counted: bool
+):
+    from dfo_apis.maintenance.mark_stale import _growth_rate_base
+    from dfo_apis.stores.database.v2_versions import BuiltHead
+
+    head = BuiltHead(
+        dataset_id="spec_a",
+        head_read_at=None,
+        stale_at=None,
+        sources=(),
+        identity_bytes=b"{}",
+        empty=True,
+        traced_growth_rate=traced,
+    )
+
+    assert _growth_rate_base(head, definition) is counted

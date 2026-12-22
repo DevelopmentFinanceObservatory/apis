@@ -103,17 +103,28 @@ def _public_shape(definition: Mapping[str, Any]) -> dict[str, Any]:
     return {name: shape[key] for key, name in SHAPE_FIELDS.items() if key in shape}
 
 
-_GROWTH = Selection(operations=("growth",))
+_GROWTH_OPERATION = Selection(operations=("growth",))
+_GROWTH_RATE = Selection(shape={"stat_type": "growthRate"})
+
+
+def _growth_rate_base(head: v2_versions.BuiltHead, definition: Mapping[str, Any]) -> bool:
+    """Whether `head` is a base dataset of growth rates, by its definition or by a statistical
+    variable its build resolved. A definition that names one variable states no `stat_type`."""
+    return "inputs" not in definition and (
+        _GROWTH_RATE.matches((), definition) or head.traced_growth_rate
+    )
 
 
 class EmptyHeads(NamedTuple):
     """How many current heads are stored with no rows."""
 
     total: int
-    growth: int
-    """Those of them whose definition has a `growth` step."""
+    growth_operation: int
+    """Those of them whose definition has a `growth` step, as `--operation growth` selects."""
+    growth_rate_base: int
+    """Those of them that are base datasets of `growthRate` variables (`_growth_rate_base`)."""
     unknown: int
-    """The heads whose version records no row count, left out of the other two."""
+    """The heads whose version records no row count, left out of the other three."""
 
 
 @dataclass(frozen=True)
@@ -169,7 +180,7 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
     due: set[str] = set()
     follows: dict[str, set[str]] = {}
     empty: set[str] = set()
-    empty_growth = unknown = 0
+    growth_operation = growth_rate_base = unknown = 0
     with _reading(store) as tx:
         if before > v2_versions.database_now(tx):
             raise MarkRefused("--before is in the future: it would mark heads the fix built")
@@ -188,7 +199,8 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
                 due.add(head.dataset_id)
             if head.empty:
                 empty.add(head.dataset_id)
-                empty_growth += _GROWTH.matches((), definition)
+                growth_operation += _GROWTH_OPERATION.matches((), definition)
+                growth_rate_base += _growth_rate_base(head, definition)
             unknown += head.empty is None
             for value in definition.get("inputs", {}).values():
                 if isinstance(value, str):
@@ -216,7 +228,12 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
         live_shares=len(set().union(*shares.values())),
         live_components=sum(components.values()),
         live_rebuilds=len(live),
-        empty=EmptyHeads(total=len(empty), growth=empty_growth, unknown=unknown),
+        empty=EmptyHeads(
+            total=len(empty),
+            growth_operation=growth_operation,
+            growth_rate_base=growth_rate_base,
+            unknown=unknown,
+        ),
     )
 
 

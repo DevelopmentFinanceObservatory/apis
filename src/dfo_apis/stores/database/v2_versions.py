@@ -429,8 +429,8 @@ def mark_stale(tx: Transaction, dataset_id: str) -> bool:
 @dataclass(frozen=True, slots=True)
 class BuiltHead:
     """A dataset with a latest version, the sources its head's build read, its stored
-    definition's canonical bytes, and whether the version has no rows, `None` when its facts
-    record no count."""
+    definition's canonical bytes, whether the version has no rows, `None` when its facts
+    record no count, and whether its trace resolved a `growthRate` statistical variable."""
 
     dataset_id: str
     head_read_at: datetime | None
@@ -438,13 +438,17 @@ class BuiltHead:
     sources: tuple[str, ...]
     identity_bytes: bytes
     empty: bool | None
+    traced_growth_rate: bool
 
 
 def built_heads(tx: Transaction, *, after: str, limit: int) -> list[BuiltHead]:
     """Up to `limit` datasets with a latest version, in id order after `after`."""
     rows = tx.fetch_all(
         "SELECT d.dataset_id, d.head_read_at, d.stale_at, r.identity_bytes, "
-        "(v.facts #> '{coverage,rows}') = '0'::jsonb AS empty, "
+        "CASE jsonb_typeof(v.facts #> '{coverage,rows}') WHEN 'number' "
+        "THEN (v.facts #> '{coverage,rows}') = '0'::jsonb END AS empty, "
+        "coalesce(v.manifest @? '$.trace.resolved_stat_vars[*] ? (@.stat_type == \"growthRate\")', "
+        "false) AS traced_growth_rate, "
         "ARRAY(SELECT s.source FROM datasets.head_source s "
         "WHERE s.dataset_id = d.dataset_id) AS sources "
         "FROM datasets.v2_dataset d JOIN datasets.spec_registry r ON r.spec_id = d.dataset_id "
@@ -460,6 +464,7 @@ def built_heads(tx: Transaction, *, after: str, limit: int) -> list[BuiltHead]:
             sources=tuple(cast("list[str]", row["sources"])),
             identity_bytes=cast(bytes, row["identity_bytes"]),
             empty=cast("bool | None", row["empty"]),
+            traced_growth_rate=cast(bool, row["traced_growth_rate"]),
         )
         for row in rows
     ]

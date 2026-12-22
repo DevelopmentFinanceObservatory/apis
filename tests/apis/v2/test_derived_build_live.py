@@ -1933,6 +1933,13 @@ def test_a_dry_run_counts_empty_heads_without_writing_or_locking_and_empty_marks
         assert _build(rig, dataset).status_code in (200, 201)
     _stored_rows(_latest(rig, ranked), 0)
     _stored_rows(_latest(rig, uncounted), None)
+    assert _build(rig, base).status_code in (200, 201)
+    _stored_rows(_latest(rig, base), 0)
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = jsonb_set(manifest, "
+        "'{trace,resolved_stat_vars,0,stat_type}', '\"growthRate\"') WHERE id = %s",
+        _latest(rig, base),
+    )
     before = _clock()
     settings: list[tuple] = []
     read = v2_versions.built_heads
@@ -1953,13 +1960,14 @@ def test_a_dry_run_counts_empty_heads_without_writing_or_locking_and_empty_marks
     out = capsys.readouterr().out
     planned, counted = [json.loads(text) for text in out.splitlines()]
     marked = _mark_stale(rig, before, apply=1, operations=["growth"], empty=True)
-    rest = _mark_stale(rig, before, apply=1, empty=True)
+    rest = _mark_stale(rig, before, apply=2, empty=True)
 
     assert planned["heads"] == 0
     assert counted["event"] == "datasets_empty_heads_counted"
-    assert (counted["total"], counted["growth"], counted["unknown"]) == (2, 1, 1)
+    counts = ("total", "growth_operation", "growth_rate_base", "unknown")
+    assert [counted[name] for name in counts] == [3, 1, 1, 1]
     assert "spec_" not in out
     assert set(settings) == {("on", "10s", "1s")}
-    assert (marked, rest) == (1, 1)
-    assert None not in (_stale_at(growth), _stale_at(ranked))
-    assert (_stale_at(base), _stale_at(uncounted)) == (None, None)
+    assert (marked, rest) == (1, 2)
+    assert None not in (_stale_at(growth), _stale_at(ranked), _stale_at(base))
+    assert _stale_at(uncounted) is None
