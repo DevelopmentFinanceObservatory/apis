@@ -58,6 +58,13 @@ def draws_withdrawn(tx: Transaction, frame: FrameRef) -> bool:
     return _refusal_of(tx, [frame]) is not None
 
 
+def withheld_frames(tx: Transaction, frames: Set[FrameRef]) -> set[FrameRef]:
+    """The `frames` for which `draws_withdrawn` is true. When none is, they are read together."""
+    if not frames or _refusal_of(tx, list(frames)) is None:
+        return set()
+    return {frame for frame in frames if draws_withdrawn(tx, frame)}
+
+
 def _refusal_of(
     tx: Transaction, frames: Sequence[FrameRef]
 ) -> tuple[FrameRef, Literal["revoked", "unknown"]] | None:
@@ -123,4 +130,4 @@ def refusing_withdrawn(datasets: DatasetStore) -> FrameCheck:
     return check
 
 
-__all__ = ["HONOURS", "draws_withdrawn", "refusing_withdrawn", "withdrawn_among"]
+__all__ = ["HONOURS", "draws_withdrawn", "refusing_withdrawn", "withdrawn_among", "withheld_frames"]

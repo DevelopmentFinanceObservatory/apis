@@ -131,6 +131,8 @@ STATE_CODES = {
         "share_revocations_present": "withdrawn_versions_in_shares",
         "component_card_withdrawals_present": "withdrawn_versions_in_components",
         "component_card_revocations_present": "withdrawn_versions_in_components",
+        "share_input_withdrawals_present": "withdrawn_components_and_inputs_in_shares",
+        "share_input_revocations_present": "withdrawn_components_and_inputs_in_shares",
     },
     PRESENTATION: {
         "answer_shares_present": "1000_v2_component.sql",
@@ -139,6 +141,7 @@ STATE_CODES = {
         "component_subjects_present": "1001_component_write.sql",
         "component_withdrawals_present": WITHDRAWAL_MIGRATION,
         "slot_withdrawals_present": "withdrawn_versions_in_shares",
+        "operator_withdrawals_present": "withdrawn_components_and_inputs_in_shares",
     },
 }
 """Per store, each v2 state code the head's check must refuse with and its trigger, a

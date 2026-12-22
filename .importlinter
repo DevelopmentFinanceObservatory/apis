@@ -542,7 +542,7 @@ containers = dfo_apis.presentation.shares
 exhaustive = True
 layers =
     door
-    search_parts
+    search_parts | mapped_titles
     access | models | responses | slot_pass | withdrawn_cards
     slots
 ignore_imports =

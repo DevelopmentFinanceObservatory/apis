@@ -45,6 +45,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     TOO_MANY_ROWS,
     Job,
     LiveJobStore,
+    complete_job,
     insert_file_job,
     insert_pass_job,
     rebuild_mode,
@@ -75,6 +76,7 @@ from tests.apis.stores.database.live_database import (
     connect_live,
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
+    wait_for_a_lock,
 )
 
 pytestmark = [
@@ -646,8 +648,8 @@ def test_a_third_lapse_fails_the_job_as_interrupted(jobs, clock):
     assert len(tasks.enqueued) == 2
 
 
-def test_a_job_succeeds_with_its_v2_version(jobs, store):
-    version_id = "cv_" + "f" * 32
+def _version(store: LiveDatasetStore, version_id: str) -> None:
+    """Record `version_id` as a version of `_DATASET`, with no file."""
     with store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.spec_registry "
@@ -669,6 +671,11 @@ def test_a_job_succeeds_with_its_v2_version(jobs, store):
                 files={},
             ),
         )
+
+
+def test_a_job_succeeds_with_its_v2_version(jobs, store):
+    version_id = "cv_" + "f" * 32
+    _version(store, version_id)
     job, _ = _create(jobs, inline=True)
     done = jobs.complete(job.id, attempt=1, version_id=version_id)
     assert done is not None
@@ -940,6 +947,48 @@ def test_a_pass_job_takes_the_default_queue_and_no_place_in_the_backlog(store, c
 
     assert dispatched.dispatched_at is not None
     assert cloud_tasks.queues == [_DEFAULT_QUEUE]
+
+
+def test_a_takedowns_insert_that_meets_a_completing_pass_job_adds_a_new_one(store, jobs, clock):
+    """The runner has completed the job and not committed when a takedown asks for the same head.
+    The insert waits, finds the job over, and adds one that visits the slot."""
+    head = "cv_" + "d" * 32
+    _version(store, head)
+
+    def insert() -> Job:
+        with store.transaction() as tx:
+            return insert_pass_job(
+                tx,
+                dataset=_DATASET,
+                version_id=head,
+                kind="component_pass",
+                rewind_to=3,
+                at=clock(),
+            )
+
+    first = insert()
+    running = jobs.claim(first.id, submission_count=first.submission_count)
+    assert running is not None
+    joined: list[Job] = []
+    asking = threading.Thread(target=lambda: joined.append(insert()))
+    with store.transaction() as tx:
+        assert complete_job(
+            tx, job_id=running.id, attempt=running.attempt_count, version_id=head, at=clock()
+        )
+        asking.start()
+        wait_for_a_lock(asking)
+        assert not joined
+    asking.join(timeout=10)
+
+    [added] = joined
+    assert added.id != first.id
+    assert jobs.get(first.id).status == "succeeded"
+    with store.transaction() as tx:
+        rows = tx.fetch_all("SELECT id, state, pass_cursor FROM datasets.operation ORDER BY state")
+    assert [(row["id"], row["state"], row["pass_cursor"]) for row in rows] == [
+        (first.id, "done", 3),
+        (added.id, "pending", 3),
+    ]
 
 
 def test_a_store_leaves_every_job_of_a_kind_it_does_not_name(store, jobs, clock):

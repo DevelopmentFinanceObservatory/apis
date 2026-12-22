@@ -1155,6 +1155,26 @@ def _planned_unscheduled(store: DatasetStore, versions: Sequence[str]) -> dict[s
     return _unscheduled_fields(len(moves.unscheduled))
 
 
+# What an operator does about slots that waited for a version this takedown withdraws.
+_WAITING_NEXT = (
+    "an earlier takedown left these live share slots to move to a version this one withdraws: "
+    "let the dataset build again, which moves them, before you repeat the earlier takedown that "
+    "`recover` names, since that repeat can withdraw them for good"
+)
+
+
+def _waiting_fields(store: DatasetStore, versions: Sequence[str]) -> dict[str, object]:
+    """The ids of the live slots an earlier takedown left to move to one of `versions`
+    (`component_retention.waiting_components`), with what to do about them when there are any."""
+    try:
+        with store.transaction() as tx:
+            waiting = component_retention.waiting_components(tx, versions)
+    except Exception as exc:
+        return {"live_slots_waiting": None, "live_slots_waiting_unread": _unread(exc)}
+    fields: dict[str, object] = {"live_slots_waiting": waiting}
+    return fields | ({"live_slots_waiting_next": _WAITING_NEXT} if waiting else {})
+
+
 def _refuses_live_slots(
     store: DatasetStore, *, version: str, reason: str, by: str, **options: str | int | None
 ) -> bool:
@@ -1802,6 +1822,7 @@ def _plan_takedown(*, version: str, replaced_by: str | None, accept_unnamed: int
             slots = _planned_unscheduled(store, reached)
         except Exception as exc:
             slots = {"live_slots_unscheduled": None, "live_slots_unread": _unread(exc)}
+        waiting = _waiting_fields(store, reached)
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accept_unnamed)
         others = _report_other_versions(store, version, reached, artifacts, withdrawn, shares)
@@ -1823,7 +1844,11 @@ def _plan_takedown(*, version: str, replaced_by: str | None, accept_unnamed: int
         severity="ERROR"
         if not read
         else "WARNING"
-        if shares.owed or others.check or cards.left or unscheduled
+        if shares.owed
+        or others.check
+        or cards.left
+        or unscheduled
+        or waiting["live_slots_waiting"] != []
         else "INFO",
         version=version,
         replaced_by=replaced_by,
@@ -1831,6 +1856,7 @@ def _plan_takedown(*, version: str, replaced_by: str | None, accept_unnamed: int
         versions=closure,
         undo=_NO_UNDO,
         **slots,
+        **waiting,
         **cards.fields,
         **shares.fields,
         **others.fields,
@@ -1916,7 +1942,8 @@ def takedown_command(
     read withholds a withdrawn version by itself, so the run writes nothing to a share. Every
     run also names the other versions that may hold the same data and what draws on them
     (`_report_other_versions`), withdraws none of them, and exits 1 when they could not be read.
-    What it finds there does not change the exit code otherwise. With
+    What it finds there does not change the exit code otherwise. Nor do the live slots that waited
+    to move to a version it withdraws, which it names (`_waiting_fields`). With
     `dry_run` it writes nothing at all (`_plan_takedown`). A run the takedown refuses, or one
     that waited past `takedown.TAKEDOWN_LOCK_TIMEOUT` for a lock, writes one
     `datasets_maintenance_failed` line, the latter naming the lock in `waited_on`, and exits
@@ -2002,6 +2029,7 @@ def takedown_command(
                 "dataset_tags_purged": edge_count,
             }
         # Last, so a run cut short while it reads them has withdrawn everything it withdraws.
+        waiting = _waiting_fields(store, reached)
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accept_unnamed)
         others = _report_other_versions(store, version, reached, artifacts, withdrawn, shares)
@@ -2034,7 +2062,11 @@ def takedown_command(
         severity="ERROR"
         if failed
         else "WARNING"
-        if aftermath_owed or shares.owed or others.check or cards.left
+        if aftermath_owed
+        or shares.owed
+        or others.check
+        or cards.left
+        or waiting["live_slots_waiting"] != []
         else "INFO",
         version=outcome.version_id,
         replaced_by=replaced_by,
@@ -2048,6 +2080,7 @@ def takedown_command(
         failed_writes=outcome.failed,
         soft_deleted_pinned=outcome.soft_deleted,
         undo=_NO_UNDO,
+        **waiting,
         **cards.fields,
         **shares.fields,
         **others.fields,

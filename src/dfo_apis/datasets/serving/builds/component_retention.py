@@ -502,7 +502,8 @@ def moving_components(
     """Which of the live `component_ids`, drawn on one of the `versions` a takedown withdraws, the
     component pass can move to their dataset's head. The head must stand and be none of
     `versions`, and the pass must not have tried it: neither fallen back on it (`checked_on`) nor
-    ended a job for it since the withdrawal.
+    completed a job for it since the withdrawal. A job that failed did not try every slot, so it
+    is queued again.
 
     `add` adds the pass job of each head, or joins the live one. `plan` answers as `add` would and
     writes nothing, before the withdrawal too. With `live` only a component whose job is live is
@@ -532,10 +533,10 @@ def moving_components(
         if head in withdrawn_at:
             continue
         if (dataset, head) not in added:
-            # With no withdrawal yet, no job has ended since it.
+            # With no withdrawal yet, no job has completed since it.
             found = tx.fetch_one(
                 "SELECT count(*) FILTER (WHERE state IN ('pending', 'running')) > 0 AS live, "
-                "coalesce(max(updated_at) FILTER (WHERE state NOT IN ('pending', 'running')) "
+                "coalesce(max(updated_at) FILTER (WHERE state = 'done') "
                 "> %s::timestamptz, false) AS tried "
                 "FROM datasets.operation WHERE dataset = %s AND fingerprint = %s",
                 (
@@ -560,6 +561,23 @@ def moving_components(
         movable.add(cast(str, row["component_id"]))
     found_slots = frozenset(movable)
     return SlotMoves(moving=found_slots) if scheduled else SlotMoves(unscheduled=found_slots)
+
+
+def waiting_components(tx: Transaction, versions: Collection[str]) -> list[str]:
+    """The live components drawn on a version withdrawn before, in a dataset whose head is one of
+    the `versions` a takedown withdraws. The component pass cannot move them there any more, so
+    they wait for the dataset's next build."""
+    if not versions or not component_live.present(tx):
+        return []
+    rows = tx.fetch_all(
+        "SELECT s.component_id, s.drawn_on FROM datasets.component_live_subscription s "
+        "JOIN datasets.v2_dataset d ON d.dataset_id = s.dataset_id "
+        "WHERE d.latest_version = ANY(%s) AND s.drawn_on <> ALL(%s) ORDER BY s.component_id",
+        (list(versions), list(versions)),
+    )
+    drawn_on = {cast(str, row["drawn_on"]) for row in rows}
+    withdrawn = {each.version_id for each in v2_versions.withdrawals_of(tx, sorted(drawn_on))}
+    return [cast(str, row["component_id"]) for row in rows if row["drawn_on"] in withdrawn]
 
 
 def _finish_reservation(

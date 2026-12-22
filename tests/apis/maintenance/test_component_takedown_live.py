@@ -1068,6 +1068,9 @@ def _slot_pass_deps(monkeypatch, presentation, store, copies, frames):
     return replace(slot_pass.LiveSlotPass()._open(), vocabulary_source=None, draws=None)
 
 
+_FIGURE = "Aid rose to 812"
+
+
 @pytest.mark.parametrize("draws", [True, False, None], ids=["moved", "fell-back", "unscheduled"])
 def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     presentation, store, copies, tmp_path, monkeypatch, capsys, draws
@@ -1076,10 +1079,17 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     `_DERIVED` is taken down. The takedown queues that pass and leaves the slot up, closed at its
     own address and absent from the public list. The repeat finds it moved, or withdraws it when
     the pass could not draw `_HEAD`. With no pass scheduled the takedown refuses with the
-    dry run's count and writes nothing, until the flag accepts the slot's withdrawal."""
+    dry run's count and writes nothing, until the flag accepts the slot's withdrawal.
+
+    A pass job that failed did not try the slot, so the repeat queues it again. The share and its
+    card have a title stating a figure, which the share's page and the slot's two addresses give
+    until the takedown."""
     from dfo_apis.maintenance import upkeep
 
     share_id = "liveOneA"
+    monkeypatch.setitem(
+        exports._INTENTS, "bar_chart", {**exports._INTENTS["bar_chart"], "title": _FIGURE}
+    )
     frames = FakeFrameStore()
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     card = exports._create(
@@ -1092,8 +1102,11 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     frames.put(resolved_frame=exports._frame(FrameRef(_DATASET, _HEAD)))
     monkeypatch.setattr(map_fixtures, "_CARD", card.component_id)
     map_fixtures._share(presentation, share_id, version=_DERIVED, mode="live")
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET title = %s WHERE id = %s", (_FIGURE, share_id))
     assert map_fixtures._map(presentation, store, copies).deferred == 0
     slot = mapping.mapped_component_id(presentation, f"{share_id}:1")
+    page = mapping.mapped_component_id(presentation, share_id)
     _publish_head(store, copies)
     slot_deps = _slot_pass_deps(monkeypatch, presentation, store, copies, frames)
     assert slot_pass.switch_slot(share_id, 1, _HEAD, slot_deps) is slot_pass.Switch.SWITCHED
@@ -1137,13 +1150,16 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
         return
 
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    client = _component_client(store, presentation, tmp_path)
+    for component in (page, slot):
+        assert client.get(f"/v2/components/{component}").json()["title"] == _FIGURE
     line = taken_down()
     assert (line["live_slots_unscheduled"], line["components_moving"]) == (0, [slot])
     assert slot not in line["components_withdrawn"]
     assert line["failed_component_withdrawals"] == []
     assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None
     assert upkeep.unfinished_takedowns(store) == []
-    client = _component_client(store, presentation, tmp_path)
+    assert "title" not in client.get(f"/v2/components/{page}").json()
     closed = client.get(f"/v2/components/{slot}")
     assert (closed.status_code, closed.json()["code"]) == (410, "version_withdrawn")
     listing = client.get("/v2/components", params={"listed": "true"})
@@ -1151,12 +1167,25 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     assert slot not in {item["id"] for item in listing.json()["items"]}
 
     jobs = LiveJobStore(store=store, backlog_max=20)
-    with store.transaction() as tx:
-        [queued] = tx.fetch_all(
-            "SELECT id FROM datasets.operation WHERE kind = 'component_pass' AND state = 'pending'"
-        )
-    job = jobs.claim(queued["id"], submission_count=jobs.get(queued["id"]).submission_count)
-    assert job is not None and job.pass_version == _HEAD
+
+    def claimed():
+        with store.transaction() as tx:
+            [queued] = tx.fetch_all(
+                "SELECT id FROM datasets.operation "
+                "WHERE kind = 'component_pass' AND state = 'pending'"
+            )
+        job = jobs.claim(queued["id"], submission_count=jobs.get(queued["id"]).submission_count)
+        assert job is not None and job.pass_version == _HEAD
+        return job
+
+    failing = claimed()
+    problem = {"code": "internal_error", "action": "retry"}
+    assert jobs.fail(failing.id, attempt=failing.attempt_count, problem=problem)
+    assert [each.components for each in upkeep.unfinished_takedowns(store)] == [1]
+    line = taken_down()
+    assert (line["components_moving"], slot in line["components_withdrawn"]) == ([slot], False)
+    job = claimed()
+    assert job.id != failing.id
 
     def refuses(state, target):
         raise SelectionRejected("version_incompatible", "The frame cannot be drawn.")
@@ -1173,6 +1202,53 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     after = writer_fixtures._component(presentation, slot)
     assert (after["withdrawn_at"] is None) is draws
     assert after["drawn_on"] == (_HEAD if draws else _DERIVED)
+    if draws:
+        moved = client.get(f"/v2/components/{slot}")
+        assert (moved.status_code, moved.json()["drawn_on"]["version"]) == (200, _HEAD)
+        with _shares_client(presentation, store, frames) as v1:
+            old = v1.get(f"/api/presentation/shares/{share_id}/slots/1")
+        assert (old.status_code, old.json()["frame"]["content_version"]) == (200, _HEAD)
+        shown = [moved.text, old.text, client.get(f"/v2/components/{page}?expand=items").text]
+        assert not [body for body in shown if _FIGURE in body]
+
+
+def test_a_second_takedown_names_the_slot_that_waited_for_the_version_it_withdraws(
+    presentation, store, copies, tmp_path, monkeypatch, capsys
+):
+    """`_INPUT` is taken down and its slot has a job to move to `_HEAD`, which is then taken down
+    too. The slot answers 410 throughout, both the dry run and the run name it, and `recover`
+    names the first takedown."""
+    from dfo_apis.maintenance import upkeep
+
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    share_id = "liveOneA"
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    map_fixtures._share(presentation, share_id, version=_DERIVED, mode="live")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    slot = mapping.mapped_component_id(presentation, f"{share_id}:1")
+    _publish_head(store, copies)
+    client = _component_client(store, presentation, tmp_path)
+
+    def waiting(event, **options):
+        _, lines = run(**options)
+        [line] = [line for line in lines if line["event"] == event]
+        assert ("live_slots_waiting_next" in line) is bool(line["live_slots_waiting"])
+        return line["live_slots_waiting"]
+
+    def closed():
+        reply = client.get(f"/v2/components/{slot}")
+        assert (reply.status_code, reply.json()["code"]) == (410, "version_withdrawn")
+
+    assert waiting("datasets_version_taken_down") == []
+    closed()
+    assert upkeep.unfinished_takedowns(store) == []
+
+    assert waiting("datasets_takedown_planned", version=_HEAD, dry_run=True) == [slot]
+    assert waiting("datasets_version_taken_down", version=_HEAD) == [slot]
+    closed()
+    assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None
+    assert [each.version for each in upkeep.unfinished_takedowns(store)] == [_INPUT]
 
 
 def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_version(
@@ -1550,7 +1626,6 @@ _SLOT_STATES = {
     "kept on withdrawn": ("snapshot", "standing", "gone"),
 }
 _MOVED = ("moved to clean", "kept after a move")
-_FIGURE = "Aid rose to 812"
 
 
 @pytest.mark.parametrize("kind", ["version", "slot pass", "recipe", "listed", "untraced"])

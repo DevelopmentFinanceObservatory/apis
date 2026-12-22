@@ -116,9 +116,17 @@ _BY_STATEMENT = {
     "withdrawn_versions_in_components": {
         "presentation/reads/withdrawn.py": {"withdrawn_references"},
     },
+    "withdrawn_components_and_inputs_in_shares": {
+        "presentation/shares/door.py": {"removed_components", "slot_cards"},
+        "presentation/shares/mapped_titles.py": {
+            "removed_by_operator",
+            "slot_cards",
+            "withdrawn_among",
+        },
+    },
     "withdrawn_versions_in_shares": {
         "presentation/components/mapping.py": {"withdrawn_references"},
-        "presentation/shares/door.py": {"removed_components", "slot_cards", "withdrawn_among"},
+        "presentation/shares/door.py": {"withdrawn_among"},
         "presentation/shares/slots.py": {"slot_withdrawals"},
     },
 }

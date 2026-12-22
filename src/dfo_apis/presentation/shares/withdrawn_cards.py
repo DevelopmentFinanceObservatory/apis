@@ -79,7 +79,17 @@ from dfo_apis.presentation.store.v2_components import STILL_DRAWS
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 
+# The protection this module gives since it reads an operator's withdrawal of a component
+# (`removed`), and since `withdrawn` counts an `ocv_` frame computed from a withdrawn version. The
+# titles that `mapped_titles` leaves out in v2 are part of it. An image can state
+# `withdrawn_versions_in_shares` and have none of the three. The rollback check
+# (`stores/database/migrate.py`) refuses an image without this line once an operator withdrew a
+# component or a version was taken down. The line does not cover a computed frame at its own
+# address in the Datasets API, which no share serves.
+HONOURS = "withdrawn_components_and_inputs_in_shares"
+
 __all__ = [
+    "HONOURS",
     "AffectedShares",
     "Drawings",
     "PayloadReading",
