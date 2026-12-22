@@ -27,7 +27,6 @@ from dfo_apis.search.models.doors.options_door import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.options import (
     SlotOption,
@@ -127,6 +126,7 @@ from search.engine.region.observations.party_totals import (
     coverage_cut,
     plan_party_totals,
 )
+from search.engine.region.probe_results import lost_probe
 from search.engine.region.resubmit_request import (
     _source_dcids_from_facets_provenance,
     options_definition_plan,
@@ -454,8 +454,8 @@ def _fetch_facets_batch(
     instead of degrading to a presence-only answer (GraphInfraError reaches
     app.py's classify_search_exception as a retryable 503). With no facet
     binding in play, the same fetch runs only to satisfy include_coverage's
-    optional enrichment and fails open on a GraphInfraError, returning an
-    OPTION_COVERAGE_PROBE_FAILED warning instead of raising -- present/labels
+    optional enrichment and fails open on a GraphInfraError, returning its
+    warning (`_lost_coverage`) instead of raising -- present/labels
     are already computed by this point, so a transport failure must not
     cost the caller the candidates it already has.
     """
@@ -483,25 +483,21 @@ def _fetch_facets_batch(
                 needs_dates=needs_dates,
                 deadline=deadline,
             )
-        except GraphInfraError:
+        except GraphInfraError as exc:
             logger.warning(
                 "observation_facets_via_materialise coverage probe failed for the "
                 "options door's observationAbout role; returning uncovered options",
                 exc_info=True,
             )
-            return None, _coverage_probe_failed()
+            return None, _lost_coverage(exc)
         return facets_batch, None
 
     return None, None
 
 
-def _coverage_probe_failed() -> Warning:
-    """The warning on options returned without requested coverage."""
-    return Warning(
-        code=OPTION_COVERAGE_PROBE_FAILED,
-        severity="warn",
-        message="observation coverage probe failed; options returned without coverage.",
-    )
+def _lost_coverage(exc: GraphInfraError) -> Warning:
+    """The warning on options returned without the coverage read lost to `exc`."""
+    return lost_probe(exc, "observation coverage probe", "; options returned without coverage.")
 
 
 def _in_national_currency(facets_batch: dict, unit: IdentityFacetBinding | None) -> dict:
@@ -741,7 +737,7 @@ def _observation_about_options_set(
         # whose declarations are unread have no coverage rather than the ranking's count.
         try:
             declared = read_declared_policies(graph, sv_dcids, deadline=deadline)
-        except GraphInfraError:
+        except GraphInfraError as exc:
             logger.warning(
                 "declared default facets unread for the options door's %d StatVars; "
                 "returning uncovered options",
@@ -749,7 +745,7 @@ def _observation_about_options_set(
                 exc_info=True,
             )
             facets_batch = None
-            warning = _coverage_probe_failed()
+            warning = _lost_coverage(exc)
 
     items = _build_observation_about_options(
         graph,

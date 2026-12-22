@@ -18,6 +18,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import (
     ENTITY_LABEL_UNRESOLVED,
     OPTION_COVERAGE_PROBE_FAILED,
+    OPTION_COVERAGE_TIMED_OUT,
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.entity import EntityGroup
@@ -29,7 +30,7 @@ from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.plans.coverage import citable_source_ids
 from dfo_apis.search.retrieval.plans.read_plan import facets_served
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
-from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
@@ -484,15 +485,22 @@ def test_suggestion_carries_confidence():
 # ---------------------------------------------------------------------------
 
 
-def _raise_option_coverage_probe_failure(**_kwargs):
-    raise RuntimeError("simulated option_coverage failure")
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (RuntimeError("simulated option_coverage failure"), OPTION_COVERAGE_PROBE_FAILED),
+        (GraphDeadlineFailure("late"), OPTION_COVERAGE_TIMED_OUT),
+    ],
+    ids=["failed", "late"],
+)
+def test_option_coverage_probe_failure_is_fail_open(monkeypatch, error, code):
+    """A coverage-probe error leaves the suggestion and reports a warning that tells a read
+    past its deadline from a failed one."""
 
+    def lost(**_kwargs):
+        raise error
 
-def test_option_coverage_probe_failure_is_fail_open(monkeypatch):
-    """A coverage-probe error leaves the suggestion and reports a warning."""
-    monkeypatch.setattr(
-        grounding_module, "standard_option_coverage", _raise_option_coverage_probe_failure
-    )
+    monkeypatch.setattr(grounding_module, "standard_option_coverage", lost)
     graph = _obs_graph(a_has_data=True, b_has_data=False)
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
@@ -516,7 +524,7 @@ def test_option_coverage_probe_failure_is_fail_open(monkeypatch):
         coverage=empty_coverage_snapshot(),
     )
     assert len(suggestions) == 1
-    assert any(w.code == OPTION_COVERAGE_PROBE_FAILED for w in warnings)
+    assert any(w.code == code for w in warnings)
 
 
 def test_real_materialise_transport_failure_is_fail_open():
@@ -562,9 +570,11 @@ def test_real_materialise_transport_failure_is_fail_open():
 
 def test_option_coverage_off_by_default_is_a_no_op(monkeypatch):
     """The default skips `standard_option_coverage`."""
-    monkeypatch.setattr(
-        grounding_module, "standard_option_coverage", _raise_option_coverage_probe_failure
-    )
+
+    def unwanted(**_kwargs):
+        raise AssertionError("coverage was not asked for")
+
+    monkeypatch.setattr(grounding_module, "standard_option_coverage", unwanted)
     graph = _obs_graph(a_has_data=True, b_has_data=False)
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),

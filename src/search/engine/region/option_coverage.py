@@ -50,9 +50,6 @@ from dfo_apis.search.families.values.walked_members import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
-from dfo_apis.search.models.parts.warning_codes import (
-    OPTION_COVERAGE_PROBE_FAILED,
-)
 from dfo_apis.search.models.spec.options import (
     EntityOptions,
     FacetOptions,
@@ -116,7 +113,11 @@ from dfo_apis.search.retrieval.units.conversion import (
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.errors import EngineInfraError, GraphInfraError
+from dfo_apis.search.runtime.errors import (
+    READ_DEADLINE_ERRORS,
+    EngineInfraError,
+    GraphInfraError,
+)
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places, unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -166,6 +167,7 @@ from search.engine.region.observations.party_totals import (
 from search.engine.region.probe_results import (
     _OptionEvent,
     _OptionProbeResult,
+    lost_probe,
 )
 from search.engine.region.refs import provenance_labels
 from search.engine.region.un_system import un_unavailable_warning
@@ -1176,6 +1178,11 @@ def _counted_from_probe(so: SlotOptions, kept: frozenset[str]) -> SlotOptions:
     )
 
 
+_LOST_PROBE_ERRORS = (*READ_DEADLINE_ERRORS, GraphInfraError)
+"""What a probe read is lost to, which leaves the options it would have counted or named as
+they stand."""
+
+
 def _maybe_enrich_slot_options(
     shape_draft: ShapeDraft,
     bindings: list[SlotBindingDraft],
@@ -1200,8 +1207,8 @@ def _maybe_enrich_slot_options(
     from the observation groups that pick serves, and an option with zero count dropped unless it is
     the slot's current value (`_counted_from_probe`). A menu left empty is dropped.
     Disabled coverage, a missing `materialise_graph`, or nothing to probe returns inputs
-    unchanged. A `GraphInfraError` also returns the original options with an
-    `OPTION_COVERAGE_PROBE_FAILED` warning, distinguishing failure from an empty result.
+    unchanged. A lost read (`_LOST_PROBE_ERRORS`) also returns the original options with its
+    warning (`probe_results.lost_probe`), distinguishing failure from an empty result.
     A member counts only the facets of the dataset elected once its option is bound to the
     family query `bindings`, the role keys of `entities` and `open_axes` state, else of the
     family they elect (`standard_option_coverage`). `facets_pinned`, whether the answer's identity binds
@@ -1228,19 +1235,16 @@ def _maybe_enrich_slot_options(
             facets_pinned=facets_pinned,
             query=query,
         )
-    except GraphInfraError:
+    except _LOST_PROBE_ERRORS as exc:
         logger.warning(
             "option_coverage probe failed for shape_id=%r; returning uncovered slot_options",
             shape_draft.shape_id,
             exc_info=True,
         )
-        return slot_options, Warning(
-            code=OPTION_COVERAGE_PROBE_FAILED,
-            severity="warn",
-            message=(
-                f"option coverage probe failed for shape {shape_draft.shape_id!r}; "
-                "slot options returned without coverage."
-            ),
+        return slot_options, lost_probe(
+            exc,
+            "option coverage probe",
+            f" for shape {shape_draft.shape_id!r}; slot options returned without coverage.",
         )
     current = {
         b.property_dcid: frozenset(b.value_dcids)
@@ -1271,8 +1275,8 @@ def _build_and_enrich_entity_options(
 
     Raw options retain known dcids with dcid labels for streamed probes. Coverage enables real
     labels in response options. Disabled coverage returns empty response lists, while role facts
-    and counts are available on `ResolvedSpec`. A label lookup failure returns raw options with
-    `OPTION_COVERAGE_PROBE_FAILED`. Empty facts return two empty lists and no warning.
+    and counts are available on `ResolvedSpec`. A lost label read returns raw options with its
+    warning (`probe_results.lost_probe`). Empty facts return two empty lists and no warning.
     The shared call signature includes `role_entities` and `entities`. Confirmed populations
     come from `role_axis_facts`, and their party kinds from the datasets of `sv_dcids`.
     """
@@ -1283,7 +1287,7 @@ def _build_and_enrich_entity_options(
         return raw, _entity_options_count_only(role_axis_facts), None
     try:
         return raw, _enrich_entity_options(raw, graph=graph, sv_dcids=sv_dcids), None
-    except GraphInfraError:
+    except _LOST_PROBE_ERRORS as exc:
         logger.warning(
             "entity_options label probe failed for shape_id=%r; returning unlabelled entity_options",
             shape_draft.shape_id,
@@ -1292,13 +1296,11 @@ def _build_and_enrich_entity_options(
         return (
             raw,
             raw,
-            Warning(
-                code=OPTION_COVERAGE_PROBE_FAILED,
-                severity="warn",
-                message=(
-                    f"entity options label probe failed for shape {shape_draft.shape_id!r}; "
-                    "entity options returned with dcid-only labels."
-                ),
+            lost_probe(
+                exc,
+                "entity options label probe",
+                f" for shape {shape_draft.shape_id!r}; entity options returned with dcid-only "
+                "labels.",
             ),
         )
 
@@ -1325,8 +1327,8 @@ def _stream_slot_options_events(
 ) -> _OptionProbeResult:
     """Probe options and return trailing events and warnings after the response event.
 
-    A `GraphInfraError` preserves slot/entity options and adds a warning. Facet failures return
-    an empty list with a warning. Other errors propagate. Empty slot entries and facet axes are
+    A lost read (`_LOST_PROBE_ERRORS`) preserves slot/entity options and adds a warning. Facet
+    failures return an empty list with a warning. Other errors propagate. Empty slot entries and facet axes are
     omitted, while a nonempty slot whose candidates all have `coverage=None` emits an event. Every
     supplied entity entry emits, including one with unknown membership. Facets follow slot
     probes to reuse graph caches. Places the UN front door refused during the probes include an
@@ -1356,7 +1358,7 @@ def _stream_slot_options_events(
                 enriched_entities = _enrich_entity_options(
                     entity_options, graph=graph, sv_dcids=variable_labels
                 )
-            except GraphInfraError:
+            except _LOST_PROBE_ERRORS as exc:
                 logger.warning(
                     "entity_options label probe failed for spec_id=%r; returning unlabelled "
                     "entity_options",
@@ -1364,13 +1366,10 @@ def _stream_slot_options_events(
                     exc_info=True,
                 )
                 enriched_entities = entity_options
-                entity_warn = Warning(
-                    code=OPTION_COVERAGE_PROBE_FAILED,
-                    severity="warn",
-                    message=(
-                        f"entity options label probe failed for spec {spec_id!r}; entity "
-                        "options returned with dcid-only labels."
-                    ),
+                entity_warn = lost_probe(
+                    exc,
+                    "entity options label probe",
+                    f" for spec {spec_id!r}; entity options returned with dcid-only labels.",
                 )
 
         facet_options: list[FacetOptions] = []
@@ -1704,7 +1703,7 @@ def _maybe_build_facet_options(
     coverage: CoverageIndex,
     deadline: float | None,
 ) -> tuple[list[FacetOptions], Warning | None]:
-    """Build facet options over `probe`. A graph failure returns `[]` with a warning.
+    """Build facet options over `probe`. A lost read returns `[]` with a warning.
 
     Facet options come only from observed values, so a successful empty probe returns `[]`.
     """
@@ -1722,18 +1721,14 @@ def _maybe_build_facet_options(
             ),
             None,
         )
-    except GraphInfraError:
+    except _LOST_PROBE_ERRORS as exc:
         logger.warning(
             "facet_options build failed for sv_dcids=%r entities=%r; returning no facet_options",
             probe.sv_dcids,
             probe.probe_entities,
             exc_info=True,
         )
-        return [], Warning(
-            code=OPTION_COVERAGE_PROBE_FAILED,
-            severity="warn",
-            message="facet options build failed; facet_options was not populated.",
-        )
+        return [], lost_probe(exc, "facet options build", "; facet_options was not populated.")
 
 
 # Probe inputs follow _stream_slot_options_events' positional fields, then its
