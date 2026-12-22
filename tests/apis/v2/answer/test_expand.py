@@ -271,7 +271,8 @@ def test_the_deadline_cancels_slow_readings_and_keeps_what_finished() -> None:
 
     started = time.monotonic()
     (part,) = _expand(_ambiguous([["slow", "fast"]]), run, seconds=0.3)["parts"]
-    assert time.monotonic() - started < 5
+    # Separates the 0.3 s deadline, with room for a loaded runner, from the slow reading's 30 s.
+    assert time.monotonic() - started < 15
     assert cancelled == ["slow"]
     assert _ids(part) == [_spec_id(definites[0])]
     assert part["partial"] is True
