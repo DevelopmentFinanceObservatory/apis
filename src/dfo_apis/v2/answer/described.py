@@ -122,7 +122,9 @@ class NotDescribed(Exception):
 type _Key = tuple[str, str, str, str, bool, bool]
 
 _SERVING_FLAGS = ((True, True), (True, False), (False, True), (False, False))
-"""The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first."""
+"""The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first.
+An entry read for an answer without coverage lacks the option menus (`describe_resolution`), so
+it serves only the same ask."""
 
 
 class DescribedParts:
@@ -145,13 +147,15 @@ class DescribedParts:
         answer: bool = False,
     ) -> DescribedPart | None:
         """The kept part for the ask under `stamp` and the release content key `release`, an
-        entry with coverage or answer reads serving an ask without them."""
+        entry with coverage serving an ask without it, and one with coverage and answer reads
+        any ask."""
         key = (stamp, release, stored.spec_id, stored.identity_digest)
         with self._lock:
             for flags in _SERVING_FLAGS:
                 if (
                     flags[0] >= coverage
                     and flags[1] >= answer
+                    and (flags != (False, True) or answer)
                     and (found := self._entries.get((*key, *flags)))
                 ):
                     return found

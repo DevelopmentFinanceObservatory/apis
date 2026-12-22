@@ -43,6 +43,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from search.engine import same_shape
 from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
 from search.engine.region import composite_answer
+from search.engine.region.unshown_reads import leaving_unshown_out
 from tests.apis.search import test_dataset_election_grid as grid
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage
@@ -661,3 +662,28 @@ def test_a_standard_merged_answer_previews_its_plan_as_a_resubmit_of_its_identit
     _refuse_resubmits(monkeypatch)
 
     assert _merged_preview(identities, mode=mode, **clients) == resubmitted
+
+
+def test_a_merged_answer_of_many_series_leaves_its_preview_out(monkeypatch):
+    """Each part shows the preview of its one series. The merged answer of both shows none,
+    and reads none by its plan or by a resubmit."""
+    _refuse_resubmits(monkeypatch)
+    monkeypatch.setattr(composite_answer, "PreviewReader", None)
+    entries = [
+        resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None),
+        resubmit.gender_entry("Male", resubmit.MALE_SV, window=None),
+    ]
+    with leaving_unshown_out():
+        response = offline_resolve(
+            ResolveRequest(
+                input=DatasetResubmitInput(entries=entries),
+                response_options=ResolveOptions(include_observations=True),
+            ),
+            graph=resubmit.gender_fold_graph(),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        )
+
+    assert isinstance(response, Resolution)
+    (spec,) = {part.spec.spec_id: part.spec for part in response.parts}.values()
+    assert spec.resolved.download is not None and spec.resolved.download.series == 2
+    assert spec.resolved.observations is None
