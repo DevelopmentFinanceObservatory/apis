@@ -785,6 +785,30 @@ def withdrawn_version_ids(tx: Transaction) -> list[str]:
     return [cast(str, row["version_id"]) for row in rows]
 
 
+def withdrawn_dataset_ids(tx: Transaction) -> frozenset[str]:
+    """The id of every dataset whose current stored version (`latest_version`) is withdrawn, with
+    each earlier id `id_map` maps to one. It is the one statement of which datasets Search shows
+    no figure of. A dataset leaves the set when a clean version becomes its latest.
+
+    The join starts from the withdrawals and follows primary keys, so its cost grows with the
+    withdrawals and stays clear of the number of datasets."""
+    rows = tx.fetch_all(
+        """
+        WITH withdrawn AS (
+            SELECT d.dataset_id
+              FROM datasets.withdrawal w
+              JOIN datasets.v2_version v ON v.id = w.version_id
+              JOIN datasets.v2_dataset d
+                ON d.dataset_id = v.dataset_id AND d.latest_version = v.id
+        )
+        SELECT dataset_id AS id FROM withdrawn
+        UNION
+        SELECT m.old_id FROM datasets.id_map m JOIN withdrawn ON withdrawn.dataset_id = m.new_id
+        """
+    )
+    return frozenset(cast(str, row["id"]) for row in rows)
+
+
 def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdrawal]:
     """The withdrawal (`get_withdrawal`) of each of `version_ids` that has one, by `cv_`."""
     if not version_ids:

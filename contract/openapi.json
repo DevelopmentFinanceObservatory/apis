@@ -19588,7 +19588,9 @@
               "observations_preview_too_large",
               "observations_nothing_to_probe",
               "observations_clients_unavailable",
-              "observations_no_points"
+              "observations_no_points",
+              "observations_withdrawn",
+              "withdrawal_check_failed"
             ],
             "title": "Reason",
             "description": "machine-readable cause, equal to the accompanying Warning's code when one fires"

@@ -21,7 +21,8 @@ import logging
 import math
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import cast
 
 from dfo_apis.search.models.doors.outcomes import NoDataOption
 from dfo_apis.search.models.doors.request import ParsedInput
@@ -33,6 +34,7 @@ from dfo_apis.search.models.doors.response import (
 )
 from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.projection import MAX_CANDIDATES, MAX_CANDIDATES_ALONE
+from search.engine.withheld_figures import withhold, withhold_part
 
 logger = logging.getLogger(__name__)
 
@@ -148,3 +150,21 @@ async def _read_one(
         return
     if rest and (later := _ambiguous_groups(part)):
         await _read(later, position, budget, run, sink)
+
+
+def withheld(expanded: Expanded, withdrawn: frozenset[str] | None) -> Expanded:
+    """`expanded` without the figures of the datasets `withdrawn`, or of every dataset when it
+    is None (`search.engine.withheld_figures.withhold`), its readings included."""
+    return Expanded(
+        withhold(expanded.response, withdrawn).shown,
+        {
+            index: replace(
+                readings,
+                definite=tuple(
+                    cast("DefinitePart", withhold_part(part, withdrawn).shown)
+                    for part in readings.definite
+                ),
+            )
+            for index, readings in expanded.readings.items()
+        },
+    )

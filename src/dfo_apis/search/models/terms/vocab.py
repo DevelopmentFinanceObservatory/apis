@@ -236,6 +236,8 @@ ObservationsOmissionReason = Literal[
     "observations_nothing_to_probe",
     "observations_clients_unavailable",
     "observations_no_points",
+    "observations_withdrawn",
+    "withdrawal_check_failed",
 ]
 """Every reason `SpecObservations.omitted.reason` (models/spec/observations.py's
 `ObservationsOmission`) can carry -- one closed vocabulary, kept in lock-step
@@ -246,6 +248,12 @@ warning code: every one of these is also registered in
 `search.engine.codes.WARNING_CODES`, so a consumer reads one vocabulary
 regardless of whether it is looking at `omitted.reason` or a `Warning.code`
 that rides the same cause."""
+WITHHELD_REASONS: frozenset[ObservationsOmissionReason] = frozenset(
+    {"observations_withdrawn", "withdrawal_check_failed"}
+)
+"""The omission reasons of an answer that shows no figure of its dataset at all: the dataset's
+current stored version is withdrawn, or the answer could not learn whether it is. Every other
+reason leaves out the preview alone."""
 NoDataGate = Literal[
     "no_member_has_data_at_place",
     "no_member_asserts_bound_properties",

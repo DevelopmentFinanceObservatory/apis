@@ -5447,6 +5447,41 @@
       "lifecycle": "active"
     },
     {
+      "code": "observations_withdrawn",
+      "classification": "warning",
+      "definition": "The current stored version of the dataset is withdrawn, so the answer states what was asked and shows none of its figures: no value, no count of rows, series or members, and no year of the data. It holds until a version that is not withdrawn becomes the latest.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "search.resolve",
+          "operations": [
+            "POST /api/search/resolve"
+          ],
+          "doors": [
+            "raw_text",
+            "parsed",
+            "dataset_resubmit"
+          ],
+          "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "search.resolve",
+          "operations": [
+            "POST /api/search/resolve"
+          ],
+          "doors": [
+            "raw_text",
+            "parsed",
+            "dataset_resubmit"
+          ],
+          "channel": "observations_omission_reason"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "official_donors_read",
       "classification": "warning",
       "definition": "The frame reads the donor side of an official-finance measure, such as ODA, as its official donors. Private donors that report to the same table are left out of it, named or not. They report private development finance.",
@@ -11778,6 +11813,41 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "withdrawal_check_failed",
+      "classification": "warning",
+      "definition": "The answer could not check whether the current stored version of the dataset is withdrawn, so it states what was asked and leaves out the dataset's figures as it does for a withdrawn one. The same request succeeds once the check does.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "search.resolve",
+          "operations": [
+            "POST /api/search/resolve"
+          ],
+          "doors": [
+            "raw_text",
+            "parsed",
+            "dataset_resubmit"
+          ],
+          "channel": "diagnostics_warning"
+        },
+        {
+          "endpoint": "search.resolve",
+          "operations": [
+            "POST /api/search/resolve"
+          ],
+          "doors": [
+            "raw_text",
+            "parsed",
+            "dataset_resubmit"
+          ],
+          "channel": "observations_omission_reason"
         }
       ],
       "lifecycle": "active"

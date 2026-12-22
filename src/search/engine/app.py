@@ -27,6 +27,7 @@ import dataclasses
 import functools
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -241,6 +242,7 @@ from search.engine.region.resubmit_request import options_definition_plan, plan_
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
+from search.engine.withheld_figures import WithdrawnReader, withholding
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.admission.class_executor import Seat
@@ -704,6 +706,8 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
         )
         if deps.definition_rows is not None:
             stream = definitions_first(stream, deps.definition_rows)
+        if deps.withdrawn_datasets is not None:
+            stream = withholding(stream, deps.withdrawn_datasets)
 
         async def after_accepted() -> AsyncGenerator[Event]:
             async with aclosing(stream):
@@ -738,6 +742,7 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
                     budget=budget,
                     record=record,
                     definition_rows=deps.definition_rows,
+                    withdrawn_datasets=deps.withdrawn_datasets,
                     **bound,
                 )
             # The degraded-leg flag rides in a header so the body contract stays unchanged.
@@ -1122,6 +1127,20 @@ def _definition_rows(owned: AsyncExitStack) -> DefinitionWriter | None:
     return writer
 
 
+def _withdrawn_datasets(owned: AsyncExitStack) -> WithdrawnReader | None:
+    """The reader of the withdrawn datasets, closed with `owned`, its first read started. None
+    where the process has no Datasets store (`stores.database.provider.shared_pool`), which
+    then serves no stored version."""
+    if not os.environ.get("DATASET_STORE_RUNTIME_DB_USER"):
+        return None
+    from dfo_apis.stores.database.withdrawn_datasets import WithdrawnDatasets
+
+    reader = WithdrawnDatasets()
+    owned.push_async_callback(reader.aclose)
+    reader.prime()
+    return reader
+
+
 async def _open_search_deps(
     owned: AsyncExitStack,
     registrations: ExitStack,
@@ -1285,6 +1304,7 @@ async def _open_search_deps(
         response_cache.reduced_layers = reduced_layers
 
     definition_rows = _definition_rows(owned)
+    withdrawn_datasets = _withdrawn_datasets(owned)
 
     if part_memo is None and not reduced_layers:
         part_memo = _build_part_memo(registrations, generation)
@@ -1448,6 +1468,7 @@ async def _open_search_deps(
         search_catalogue=search_catalogue,
         variable_breadth=variable_breadth,
         definition_rows=definition_rows,
+        withdrawn_datasets=withdrawn_datasets,
     )
 
 

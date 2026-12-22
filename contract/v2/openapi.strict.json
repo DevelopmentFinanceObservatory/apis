@@ -288,6 +288,9 @@
   "observations_no_matching_source": {
    "severity": "warn"
   },
+  "observations_withdrawn": {
+   "severity": "warn"
+  },
   "origin_catalogue_stale": {
    "severity": "warn"
   },
@@ -364,6 +367,9 @@
     "total_label",
     "whole_of"
    ]
+  },
+  "withdrawal_check_failed": {
+   "severity": "warn"
   },
   "withheld_by_registry": {
    "severity": "warn"

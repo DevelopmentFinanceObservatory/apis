@@ -16,9 +16,11 @@ stored definition (`datasets.spec_registry`) and:
   (`keeping.keep`), which refuses `expired` when one has gone. A newer version published since
   changes nothing.
 - for a live share, the version a part names, checked as a snapshot's is. Otherwise it is every dataset's
-  latest version, through its head, as route 6 reads it, or none when the dataset has no
-  servable one. A named version that is withdrawn, expired or without a CSV gives way to the
-  latest.
+  latest version, through its head, as route 6 reads it, or none when that version has expired
+  or has no CSV, or the dataset has no version. A latest version that is withdrawn refuses
+  `frame_unavailable` with cause `revoked`, since the share would open on the answer whose
+  figures were taken down. A named version that is withdrawn, expired or without a CSV gives
+  way to the latest.
 
 A dataset the registry does not record refuses `frame_unavailable` with cause `unknown`, and a
 quarantined one with cause `quarantined`. It reads the database alone: it builds nothing and
@@ -177,12 +179,19 @@ def _named(
 
 
 def _latest(tx: Transaction, dataset_id: str) -> PartVersion | None:
+    """The dataset's latest version as a live part opens at it, or None when none is servable.
+
+    Raises:
+        FrameUnavailable: the latest version is withdrawn.
+    """
     head = v2_versions.get_head(tx, dataset_id)
     latest_id = None if head is None else head.dataset.latest_version
     version = None if latest_id is None else v2_versions.get_version(tx, latest_id)
     if version is None:
         return None
-    part, _ = _servable(tx, version)
+    part, refusal = _servable(tx, version)
+    if refusal is not None and refusal.reason == "revoked":
+        raise refusal
     return part
 
 
@@ -193,8 +202,9 @@ def read_answer(store: DatasetStore, answer: SearchAnswerBody, *, live: bool) ->
         VersionRequired: A snapshot part names no version, checked before any read.
         CreateRequestInvalid: A snapshot part names a version of another dataset, or one no
             dataset has.
-        FrameUnavailable: A dataset is quarantined or not registered, or a snapshot part's
-            version is withdrawn, expired or has no CSV.
+        FrameUnavailable: A dataset is quarantined or not registered, a snapshot part's
+            version is withdrawn, expired or has no CSV, or a live part's dataset opens at a
+            withdrawn latest version.
     """
     if not live:
         for index, part in enumerate(answer.parts):

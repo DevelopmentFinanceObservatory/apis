@@ -403,6 +403,32 @@ def test_a_withdrawal_is_recorded_once_and_kept(store):
                 tx.execute(statement)
 
 
+def test_the_withdrawn_datasets_are_those_whose_latest_version_is_withdrawn(store):
+    """An earlier withdrawn version leaves its dataset out, and an old id the map gives a
+    withdrawn dataset is in."""
+    old_id = "spec_" + "f" * 32
+    with store.transaction() as tx:
+        for dataset_id, versions in ((_DATASET, (1,)), (_OTHER, (2, 3))):
+            _dataset(tx, dataset_id)
+            for n in versions:
+                v2.insert_version(tx, _version(n, read_at=_T0, dataset_id=dataset_id))
+            tx.execute(
+                "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+                (_cv(versions[-1]), dataset_id),
+            )
+        tx.execute(
+            "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+            "VALUES (%s, %s, 'spec_v1', 'single')",
+            (old_id, _DATASET),
+        )
+        before = v2.withdrawn_dataset_ids(tx)
+        for n in (1, 2):
+            v2.insert_withdrawal(tx, version_id=_cv(n), withdrawn_by="ops", reason="takedown")
+        after = v2.withdrawn_dataset_ids(tx)
+
+    assert (before, after) == (frozenset(), frozenset({_DATASET, old_id}))
+
+
 def test_a_lock_waiting_on_a_withdrawal_returns_it(store):
     """A writer locks a version while a takedown holds the row lock and writes the withdrawal.
     The lock returns once the takedown commits, with the withdrawal it committed."""

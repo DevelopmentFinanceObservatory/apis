@@ -1,0 +1,126 @@
+"""The datasets whose current stored version is withdrawn, as one set per process.
+
+Every Search answer looks its dataset ids up in the set, which `WithdrawnDatasets` reads whole
+(`v2_versions.withdrawn_dataset_ids`) and keeps for `KEPT_S`, so an answer follows a takedown
+within that time. One read runs at a time and every answer waiting for it shares it. An answer
+waits at most `READ_BUDGET_S`, the bound of the read with its pool borrow.
+
+A failed read leaves the last set in use until it is `USABLE_S` old, and the next read waits
+`RETRY_S`. With no set, or an older one, `current` returns `None`: the caller cannot tell which
+datasets are withdrawn, and each call reads again.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import logging
+import threading
+import time
+from collections.abc import Callable
+
+from dfo_apis.stores.database.definition_rows import bound_statement
+from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.v2_versions import withdrawn_dataset_ids
+
+logger = logging.getLogger(__name__)
+
+KEPT_S = 30.0
+"""How long a set serves without a new read, from the start of the read that gave it."""
+
+USABLE_S = 600.0
+"""How long the last set serves while reads fail, from the start of the read that gave it."""
+
+RETRY_S = 5.0
+"""The least time from a failed read to the next while the last set still serves."""
+
+READ_BUDGET_S = 0.5
+"""The bound on a read, its pool borrow included, and on how long an answer waits for it."""
+
+_FIRST_READ_BUDGET_S = 10.0
+"""The bound on the read `prime` starts, which dials the first connection of the pool."""
+
+
+class WithdrawnDatasets:
+    """The set, one per app and used on its event loop. It borrows the shared Datasets pool on
+    its first read and returns it on `aclose`."""
+
+    def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._store: LiveDatasetStore | None = None
+        self._borrowing = threading.Lock()
+        self._ids: frozenset[str] = frozenset()
+        self._read_at: float | None = None
+        self._retry_at = 0.0
+        self._reading: asyncio.Task[None] | None = None
+        self._reading_since = 0.0
+
+    def prime(self) -> None:
+        """Start the first read, bounded for a cold dial, at the app's start."""
+        self._start(_FIRST_READ_BUDGET_S)
+
+    def begin(self) -> None:
+        """Start a read when the set is due for one and none runs, without waiting for it."""
+        now = self._clock()
+        if self._usable(now, KEPT_S) or (self._usable(now, USABLE_S) and now < self._retry_at):
+            return
+        self._start(READ_BUDGET_S)
+
+    async def current(self) -> frozenset[str] | None:
+        """The ids of the datasets whose current stored version is withdrawn, or `None` when
+        no set young enough to use was read. A cancelled caller leaves the read running."""
+        if not self._usable(self._clock(), KEPT_S):
+            self.begin()
+            if self._reading is not None and not self._reading.done():
+                await asyncio.wait({self._reading}, timeout=self._wait_s())
+        return self._ids if self._usable(self._clock(), USABLE_S) else None
+
+    async def aclose(self) -> None:
+        """Wait for a running read, then return the pool."""
+        if self._reading is not None and not self._reading.done():
+            await asyncio.wait({self._reading})
+        with self._borrowing:
+            borrowed, self._store = self._store, None
+        if borrowed is not None:
+            await asyncio.to_thread(close_shared_pool)
+
+    def _usable(self, now: float, limit: float) -> bool:
+        return self._read_at is not None and now - self._read_at < limit
+
+    def _wait_s(self) -> float:
+        """How long a caller waits for the running read: its budget, less the time the read has
+        run already when the last set can serve in its place."""
+        now = self._clock()
+        if self._usable(now, USABLE_S):
+            return max(0.0, self._reading_since + READ_BUDGET_S - now)
+        return READ_BUDGET_S
+
+    def _start(self, budget_s: float) -> None:
+        if self._reading is not None and not self._reading.done():
+            return
+        self._reading_since = self._clock()
+        # An empty context: the read belongs to every waiting request, so it runs under no
+        # request's deadline, trace or phase clock.
+        self._reading = asyncio.get_running_loop().create_task(
+            self._refresh(self._reading_since, budget_s), context=contextvars.Context()
+        )
+
+    async def _refresh(self, started: float, budget_s: float) -> None:
+        try:
+            ids = await asyncio.to_thread(self._read, time.monotonic() + budget_s)
+        except Exception as exc:
+            self._retry_at = self._clock() + RETRY_S
+            # The class name alone: a driver error's message can quote the statement.
+            logger.warning("withdrawn_datasets_read_failed error=%s", type(exc).__name__)
+            return
+        self._ids, self._read_at = ids, started
+
+    def _read(self, deadline: float) -> frozenset[str]:
+        with self._borrowing:
+            if self._store is None:
+                self._store = LiveDatasetStore(connections=shared_pool())
+            store = self._store
+        with store.transaction(deadline=deadline) as tx:
+            bound_statement(tx, deadline)
+            return withdrawn_dataset_ids(tx)

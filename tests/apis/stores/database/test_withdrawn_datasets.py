@@ -1,0 +1,130 @@
+"""The process's set of withdrawn datasets (`stores.database.withdrawn_datasets`)."""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from types import SimpleNamespace
+
+import pytest
+
+from dfo_apis.stores.database import withdrawn_datasets
+from dfo_apis.stores.database.withdrawn_datasets import (
+    KEPT_S,
+    RETRY_S,
+    USABLE_S,
+    WithdrawnDatasets,
+)
+
+_A, _B = frozenset({"spec_a"}), frozenset({"spec_b"})
+
+
+class _Database:
+    """What each read finds: `ids`, or a refusal while it is None. `held` keeps a read open."""
+
+    def __init__(self) -> None:
+        self.ids: frozenset[str] | None = _A
+        self.reads = 0
+        self.held: threading.Event | None = None
+
+    @contextmanager
+    def transaction(self, *, deadline: float) -> Iterator[None]:
+        self.reads += 1
+        if self.held is not None:
+            assert self.held.wait(5)
+        if self.ids is None:
+            raise ConnectionError("secret-host refused")
+        yield None
+
+
+@pytest.fixture
+def database(monkeypatch: pytest.MonkeyPatch) -> _Database:
+    database = _Database()
+    monkeypatch.setattr(withdrawn_datasets, "shared_pool", lambda: None)
+    monkeypatch.setattr(withdrawn_datasets, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(withdrawn_datasets, "LiveDatasetStore", lambda connections: database)
+    monkeypatch.setattr(withdrawn_datasets, "bound_statement", lambda tx, deadline: None)
+    monkeypatch.setattr(withdrawn_datasets, "withdrawn_dataset_ids", lambda tx: database.ids)
+    return database
+
+
+def test_a_set_serves_for_30_seconds_and_the_next_answer_reads_again(database: _Database) -> None:
+    clock = SimpleNamespace(now=100.0)
+
+    async def run() -> None:
+        reader = WithdrawnDatasets(clock=lambda: clock.now)
+        assert await reader.current() == _A
+        database.ids = _B
+        clock.now += KEPT_S - 0.1
+        assert await reader.current() == _A
+        assert database.reads == 1
+        clock.now += 0.1
+        assert await reader.current() == _B
+        assert database.reads == 2
+        await reader.aclose()
+
+    asyncio.run(run())
+
+
+def test_the_last_set_serves_for_ten_minutes_of_failed_reads(
+    database: _Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = SimpleNamespace(now=100.0)
+
+    async def run() -> None:
+        reader = WithdrawnDatasets(clock=lambda: clock.now)
+        assert await reader.current() == _A
+        database.ids = None
+        clock.now += KEPT_S
+        assert [await reader.current() for _ in range(3)] == [_A] * 3
+        # One failed read, and none again before the retry is due.
+        assert database.reads == 2
+        clock.now += RETRY_S
+        assert await reader.current() == _A
+        assert database.reads == 3
+        clock.now = 100.0 + USABLE_S
+        assert await reader.current() is None
+        database.ids = _B
+        assert await reader.current() == _B
+        await reader.aclose()
+
+    asyncio.run(run())
+
+    failures = [r.getMessage() for r in caplog.records]
+    assert failures == ["withdrawn_datasets_read_failed error=ConnectionError"] * 3
+
+
+def test_with_no_set_the_datasets_are_unknown(database: _Database) -> None:
+    database.ids = None
+
+    async def run() -> frozenset[str] | None:
+        reader = WithdrawnDatasets()
+        known = await reader.current()
+        await reader.aclose()
+        return known
+
+    assert asyncio.run(run()) is None
+
+
+def test_concurrent_answers_share_one_read_and_a_slow_one_leaves_the_last_set(
+    database: _Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(withdrawn_datasets, "READ_BUDGET_S", 0.05)
+    clock = SimpleNamespace(now=100.0)
+
+    async def run() -> None:
+        reader = WithdrawnDatasets(clock=lambda: clock.now)
+        assert await asyncio.gather(*(reader.current() for _ in range(5))) == [_A] * 5
+        assert database.reads == 1
+        clock.now += KEPT_S
+        database.ids, database.held = _B, threading.Event()
+        assert await asyncio.gather(*(reader.current() for _ in range(5))) == [_A] * 5
+        assert database.reads == 2
+        database.held.set()
+        await reader.aclose()
+        assert await reader.current() == _B
+        assert database.reads == 2
+
+    asyncio.run(run())

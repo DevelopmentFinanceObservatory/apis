@@ -28,7 +28,7 @@ from pydantic import ValidationError
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
-from dfo_apis.search.models.doors.response import Resolution, ResolveResponse
+from dfo_apis.search.models.doors.response import DefinitePart, Resolution, ResolveResponse
 from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -55,6 +55,7 @@ from search.engine.core import RequestBudget
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region.observations.party_totals import leaves_party_totals_out
 from search.engine.region.unread_base import warns_unread_bases
+from search.engine.withheld_figures import WithdrawnReader
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader
@@ -137,7 +138,12 @@ _SKILLS = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_publishe
 and stays storable."""
 
 
-def _cell(*, llm: object | None = None, durable: Rows | None = None) -> SearchDepsCell:
+def _cell(
+    *,
+    llm: object | None = None,
+    durable: Rows | None = None,
+    withdrawn: WithdrawnReader | None = None,
+) -> SearchDepsCell:
     graph = FakeGraph()
     cache = None
     if durable is not None:
@@ -155,6 +161,7 @@ def _cell(*, llm: object | None = None, durable: Rows | None = None) -> SearchDe
         generation=FakeGeneration(token="gen-a"),
         skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
         response_cache=cache,
+        withdrawn_datasets=withdrawn,
     )
     cell = SearchDepsCell()
     cell.set(deps, request_scope=nullcontext)
@@ -368,6 +375,43 @@ def test_the_stream_equals_the_buffered_body_on_recorded_answers(case):
     assert "X-RateLimit-Remaining" in buffered.headers["access-control-expose-headers"]
 
 
+class Withdrawn:
+    """The datasets whose current stored version is withdrawn, None when it cannot be read."""
+
+    def __init__(self, *ids: str, known: bool = True) -> None:
+        self.ids = frozenset(ids) if known else None
+
+    def begin(self) -> None: ...
+
+    async def current(self) -> frozenset[str] | None:
+        return self.ids
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["withdrawn", "unchecked"])
+def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its_own(known):
+    """The withheld part keeps its status and dataset and warns once. With no set of
+    withdrawn datasets every part is withheld."""
+    response, first, second = _two_definite_parts()
+    services = lambda: _services(Definitions(), Ledger())  # noqa: E731
+    with _recorded({"main": response}):
+        plain = _both(_app(services()), {"question": "q"})[0].json()
+        cell = _cell(withdrawn=Withdrawn(second, known=known))
+        buffered, streamed = _both(_app(services(), cell), {"question": "q"})
+
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    code = "observations_withdrawn" if known else "withdrawal_check_failed"
+    parts = buffered.json()["parts"]
+    withheld = [part for part in parts if code in {w["code"] for w in part.get("warnings", [])}]
+    assert [p["dataset"]["id"] for p in withheld] == ([second] if known else [first, second])
+    if known:
+        assert parts[0] == plain["parts"][0]
+    for part in withheld:
+        before = plain["parts"][part["index"]]
+        assert (part["status"], part["dataset"]) == ("definite", before["dataset"])
+        assert part["sentence"] != before["sentence"] or not re.search(r"\d", before["sentence"])
+
+
 @pytest.mark.parametrize("case", ["crs-001", "crs-040", "weo-044", "ids-006", "weo-008"])
 def test_every_id_the_answer_names_has_its_row_written_before_its_part(case):
     definitions = Definitions()
@@ -517,6 +561,15 @@ def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
         if second - first:
             return response, first, second - first
     raise AssertionError("no recorded answer has a second part with ids of its own")
+
+
+def _two_definite_parts() -> tuple[Resolution, str, str]:
+    """A recorded answer whose first two parts are definite over two datasets, and their ids."""
+    for _, response in PANEL:
+        ids = [part.spec.spec_id for part in response.parts if isinstance(part, DefinitePart)]
+        if len(ids) == len(response.parts) == 2 and ids[0] != ids[1]:
+            return response, ids[0], ids[1]
+    raise AssertionError("no recorded answer has two definite parts")
 
 
 def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():

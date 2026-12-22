@@ -38,6 +38,7 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.models.terms.statvar import ResolvedStatVars, SentenceFacts, StatVar
 from dfo_apis.search.models.terms.vocab import (
+    WITHHELD_REASONS,
     Axis,
     CandidateBasis,
     Confidence,
@@ -619,6 +620,13 @@ class ResolvedSpec(StrictModel):
         if self._sentence_facts is None:
             raise MembersNotStated("sentence_facts")
         return self._sentence_facts
+
+    @property
+    def figures_withheld(self) -> bool:
+        """Whether this Spec shows no figure of its dataset (`WITHHELD_REASONS`), so its
+        heading states no count and no year the data gives (`render.heading.heading_for`)."""
+        omitted = self.observations.omitted if self.observations is not None else None
+        return omitted is not None and omitted.reason in WITHHELD_REASONS
 
     @property
     def measure_label_named_values(self) -> tuple[tuple[str, str], ...]:

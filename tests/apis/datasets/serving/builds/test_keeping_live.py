@@ -1849,6 +1849,9 @@ def _get(clients: dict[str, TestClient], door: str, version: v2.Version) -> Resp
         path += "/observations"
     elif door == "files":
         path += f"/files/{_digest(version, 'csv')}"
+    elif door in ("file-csv", "file-parquet"):
+        path += f"/file?format={door.removeprefix('file-')}"
+        door = "files"
     return clients[door].get(path, follow_redirects=False)
 
 
@@ -1954,7 +1957,7 @@ def test_a_kept_v2_version_is_read_from_the_pinned_bucket_once_its_working_objec
     assert observations.json()["total_obs"] == 2
 
 
-@pytest.mark.parametrize("door", ["version", "observations", "files"])
+@pytest.mark.parametrize("door", ["version", "observations", "files", "file-csv", "file-parquet"])
 @pytest.mark.parametrize(
     ("state", "refusal"),
     [("withdrawn", (410, "snapshot_revoked")), ("expired", (410, "artifact_expired"))],

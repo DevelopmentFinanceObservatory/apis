@@ -48,6 +48,11 @@ OBSERVATIONS_CLIENTS_UNAVAILABLE = "observations_clients_unavailable"
 # the omission. Coverage may report observations for the same selection, so
 # an empty preview can coexist with a non-empty data slice.
 OBSERVATIONS_NO_POINTS = "observations_no_points"
+# The dataset's current stored version is withdrawn, so the answer shows no figure from it
+# (`engine.withheld_figures`).
+OBSERVATIONS_WITHDRAWN = "observations_withdrawn"
+# The answer could not learn which datasets are withdrawn, so it shows no figure from any.
+WITHDRAWAL_CHECK_FAILED = "withdrawal_check_failed"
 # The availability read over the menu at the places a part names failed, so whether each
 # reading has data there stays unknown (`availability.read_menu_availability`).
 AVAILABILITY_PROBE_FAILED = "availability_probe_failed"
