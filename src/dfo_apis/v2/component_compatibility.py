@@ -85,6 +85,8 @@ def legacy_card_projection(
         or envelope.get("catalog_version") != record.catalog_version
         or state.get("title") != stored.get("title")
         or state.get("text") != stored.get("text")
+        # The card is drawn as its kind, so any other view is a change to it.
+        or state.get("view", selected.kind) != selected.kind
         or not _same_frame(datasets, selected, frame)
         or not _envelope_validator().is_valid(envelope)
     ):

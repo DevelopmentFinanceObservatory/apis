@@ -11,8 +11,9 @@ object and every reader sees the replacement.
 A caller selects a mode with `preview_mode`, then builds the preview from its reads
 (`SeriesRead`, keyed by `SeriesKey`) with the matching assembly: `assemble_per_series`,
 `assemble_role_bulk` or `assemble_scope_bulk`, or `observations_too_large` for an omitted
-preview. Every assembly reads its labels in one `LabelSource.node_labels_batch` call and lets
-the label source's errors propagate. Its flow entities' party kinds come from the code index
+preview. Every assembly reads its labels in one `LabelSource.node_labels_batch` call. A lost
+label read calls `on_names_unread`, and a caller that returns from it gets the figures with
+each unnamed node under its dcid alone. The flow entities' party kinds come from the code index
 alone (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), with no read.
 """
 
@@ -47,6 +48,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.render.phrases.labels import humanize_ref, join_labels
 from dfo_apis.search.runtime.observation_settings import observation_settings
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.text.blocks import documentation_link
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
@@ -526,10 +528,11 @@ def _read_labels(
 ) -> dict[str, str]:
     """Every label `reads` show: role entities, statistical variables, method and unit refs, member
     constraint values and the target currency in one batch, no batch when nothing needs a
-    label, and each provenance's name (`dfo_data_tools.materialise.reads.provenance_doc.provenance_names`). A
-    failed provenance name read, which that function logs, leaves the provenances the
-    catalogue does not list unnamed and calls `on_names_unread`: Search notes a degraded read,
-    and the Datasets observations door refuses."""
+    label, and each provenance's name (`dfo_data_tools.materialise.reads.provenance_doc.provenance_names`).
+    The figures are read already, so a lost read costs names alone. A failed batch leaves its
+    nodes unlabelled, and a failed provenance name read, which that function logs, leaves the
+    provenances the catalogue does not list unnamed. Either calls `on_names_unread`: Search
+    notes a degraded read, and the Datasets observations door refuses."""
     provenance_dcids = [
         *(ref for read in reads.values() if (ref := read.facets.get("provenance")) is not None),
         *(
@@ -563,13 +566,24 @@ def _read_labels(
             ]
         )
     )
-    labels = label_source.node_labels_batch(label_dcids) if label_dcids else {}
-    names, read_ok = provenance_names(
+    labels: Mapping[str, str] = {}
+    labels_ok = True
+    try:
+        if label_dcids:
+            labels = label_source.node_labels_batch(label_dcids)
+    except (TimeoutError, GraphReadError):
+        logger.warning(
+            "Label read failed for %d nodes of an observation preview; showing their dcids",
+            len(label_dcids),
+            exc_info=True,
+        )
+        labels_ok = False
+    names, names_ok = provenance_names(
         label_source, provenance_dcids, catalogue=current_catalogue(), deadline=None
     )
-    if not read_ok:
+    if not (labels_ok and names_ok):
         on_names_unread()
-    return labels | names
+    return {**labels, **names}
 
 
 def _series(
@@ -686,7 +700,7 @@ def assemble_per_series(
     `obs_preview_points` points from each read. Set `truncated` if that cap applies or any
     read has fewer points than its `total_rows`.
 
-    Raises whatever `label_source.node_labels_batch` raises.
+    A lost label read leaves its nodes unlabelled (`_read_labels`).
     """
     labels = _read_labels(
         reads,
@@ -788,7 +802,7 @@ def assemble_role_bulk(
     observations the caller counted without reading. If the displayed point count exceeds
     `obs_inline_max`, keep the last `obs_preview_points` points per group and set `truncated`.
 
-    Raises whatever `label_source.node_labels_batch` raises.
+    A lost label read leaves its nodes unlabelled (`_read_labels`).
     """
     settings = observation_settings()
     reads = _with_stated_units(reads, stated_units=stated_units)
@@ -839,7 +853,7 @@ def assemble_scope_bulk(
     for a role currency. `total_obs` sums all `total_rows`. Set `truncated` when that
     count exceeds the number of groups shown.
 
-    Raises whatever `label_source.node_labels_batch` raises.
+    A lost label read leaves its nodes unlabelled (`_read_labels`).
     """
     reads = _with_stated_units(reads, stated_units=stated_units)
     labels = _read_labels(

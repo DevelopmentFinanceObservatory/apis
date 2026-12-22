@@ -2313,7 +2313,8 @@ _EXACT_COVERAGE = {"kind": "exact", "observation_count": 12}
 
 def _projected(resolved: dict[str, Any]) -> dict[str, Any]:
     part = {"status": "definite", "spec": {"resolved": resolved}}
-    return projection._part(0, part, None, alone=True, partial=False)
+    base = projection._part_base(part, None)
+    return projection._part(0, part, base, None, alone=True, partial=False)
 
 
 @pytest.mark.parametrize(
