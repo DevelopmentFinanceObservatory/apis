@@ -16,7 +16,13 @@ create and on replace (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 
 `payload` is website-owned JSON of at most `dfo_apis.presentation.store.shares.MAX_SHARE_PAYLOAD_BYTES` (10 MiB)
 as compact UTF-8, stored as given and read back on GET. A larger one refuses 413
 `payload_too_large`, and one containing NaN or Infinity, which JSON lacks, 400 `request_invalid`
-at `/payload`. The create spends one unit of the caller's `share` limit
+at `/payload`. A payload that shows withdrawn data, by the reading `GET` makes of it, refuses 404
+`frame_unavailable` with cause `revoked`, before the create stores, pins or spends anything
+(`withdrawn_cards.require_unwithdrawn`). The refusal has an issue for each stored card at fault,
+its `pointer` the card's place in `/payload/widgets` and its `member` the card's string `id`, then
+one with the pointer `/payload` when something outside those cards is at fault. An expired version
+refuses nothing. When the withdrawals cannot be read, the create answers retryable 503
+`service_unavailable`. The create spends one unit of the caller's `share` limit
 (`dfo_apis.datasets.admission.allowance`, caller named by `dfo_data_tools.platform.wire.caller.resolve_caller`), refusing 429
 `allowance_exhausted` once it is spent. It then pins the frame each card revision draws
 (`dfo_apis.presentation.store.card_pins.pin_card_frames`), live or snapshot, since a share first including a card
@@ -49,7 +55,8 @@ nothing. The payload is `search_parts.answer_payload`'s. `title` defaults to the
 A create may include its `shw_` token in `write_token`, in the form the server mints
 (`dfo_data_tools.assembler.core.write_token.require_client_write_token`). The token keys the create. A retry with
 the same token and the same body, defaults filled, answers the share the first create made,
-201 with its current URLs and revision, spending no limit and pinning nothing. The
+201 with its current URLs and revision, spending no limit, pinning nothing and reading no
+withdrawal. The
 same token with another body refuses 400 `request_invalid` at `/write_token`, and a token whose
 share was taken down answers 404 `not_found`. A server-minted token appears only in the
 create's reply.
@@ -117,7 +124,8 @@ is read; another caller, and every caller while the principal is unset, refuses 
 `share_import_not_permitted`. The body is the share's export line less its `id`, plus
 `write_token_sha256`, the hex digest of the website's write token, or null for a
 guest's share. It pins the frames the share shows as an operator's import does, spending no
-limit or budget. It answers 201 `{id, imported: true}` when it stores the share and 200 with
+limit or budget, and stores a payload that shows withdrawn data as given, which every read
+withholds. It answers 201 `{id, imported: true}` when it stores the share and 200 with
 `imported` false when an earlier import stored it, with the same kind, `created_at` and digest,
 taken down since or not; the first import wins, so other content answers 200 too. An id already used by another share or by this share under another digest, or a
 digest already used by another share, returns 409
@@ -129,8 +137,7 @@ revision absent from this service 404 `not_found`, and a frame that cannot be pi
 mode, title, revision, slots, the website's payload and created_at, and omits the token. It serves
 the payload without what it shows of a version withdrawn by then (`withdrawn_cards.withhold`): a
 stored card on that version is a text card saying it was withdrawn, and a payload naming the version
-outside its cards answers 404 `frame_unavailable` with cause `revoked`. A payload that names no
-version reads no withdrawal. A share that loses a card, stored or in a slot, shows a notice in
+outside its cards answers 404 `frame_unavailable` with cause `revoked`. A share that loses a card, stored or in a slot, shows a notice in
 place of each text the assistant wrote. When the withdrawals cannot be read, the route answers 503
 `service_unavailable`.
 
@@ -256,6 +263,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Annotated, Protocol, cast
 
 from fastapi import APIRouter, Body, Depends, FastAPI, Header, Path, Query, Request
@@ -385,7 +393,12 @@ from dfo_apis.presentation.shares.slots import (
     serving_frame,
     shown_card,
 )
-from dfo_apis.presentation.shares.withdrawn_cards import ShareWithheld, withhold
+from dfo_apis.presentation.shares.withdrawn_cards import (
+    PayloadWithdrawn,
+    ShareWithheld,
+    require_unwithdrawn,
+    withhold,
+)
 from dfo_apis.presentation.store.card_pins import (
     pin_card_frames,
 )
@@ -407,6 +420,7 @@ from dfo_apis.presentation.store.shares import (
     Renderings,
     ShareCard,
     ShareIdTaken,
+    ShareKind,
     ShareNotFound,
     ShareNotReplaceable,
     ShareRecord,
@@ -447,7 +461,10 @@ from dfo_apis.presentation.wire.path_params import (
     require_component_id,
     require_share_id,
 )
-from dfo_apis.presentation.wire.refusals import FRAME_UNAVAILABLE_EXEMPLARS
+from dfo_apis.presentation.wire.refusals import (
+    FRAME_UNAVAILABLE_EXEMPLARS,
+    frame_unavailable_spec,
+)
 from dfo_apis.presentation.wire.routes import (
     SHARE_HISTORY_PATH,
     SHARE_IMPORT_PATH,
@@ -511,7 +528,7 @@ from dfo_data_tools.platform.wire.caller import (
     CallerUnresolved,
     resolve_caller,
 )
-from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
+from dfo_data_tools.platform.wire.problem import PROBLEM_JSON, ProblemIssue, ProblemSpec, refused
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 __all__ = [
@@ -538,6 +555,21 @@ _EXEMPLAR_FRAME = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "
 
 class SharePayloadTooLarge(Exception):
     """A create's payload is over `MAX_SHARE_PAYLOAD_BYTES`. Maps to 413 `payload_too_large`."""
+
+
+class ShareDataWithdrawn(FrameUnavailable):
+    """A create's payload shows withdrawn data (`withdrawn_cards.require_unwithdrawn`). `issues`
+    has one entry for each stored card at fault, then one for the payload when something outside
+    those cards is."""
+
+    def __init__(self, cards: Mapping[int, str | None], *, elsewhere: bool) -> None:
+        self.issues = [
+            ProblemIssue(pointer=f"/payload/widgets/{index}", member=card_id)
+            for index, card_id in cards.items()
+        ]
+        if elsewhere:
+            self.issues.append(ProblemIssue(pointer="/payload"))
+        super().__init__(reason="revoked", detail="the payload shows data that was withdrawn")
 
 
 class ShareNotConvertible(Exception):
@@ -613,9 +645,9 @@ class SharesDeps:
     # commits, and a snapshot of a v2 answer keeps its versions through. `None` pins every card
     # for its component, and refuses a snapshot of a v2 answer.
     slot_pins: SlotPins | None = None
-    # Where a v2 answer's share reads its datasets' definitions and versions, and a share read
-    # the withdrawals of the versions its payload names. `None` refuses such a create, and such
-    # a read, with retryable 503 `service_unavailable`.
+    # Where a v2 answer's share reads its datasets' definitions and versions, and a share create
+    # or read the withdrawals of the versions its payload names. `None` refuses such a create, and
+    # such a read, with retryable 503 `service_unavailable`.
     dataset_store: DatasetStore | None = None
     # Whether the door stores shares of a v2 answer (`answer_shares_enabled`), so a snapshot
     # conversion of a live one refuses `share_not_convertible`.
@@ -958,9 +990,50 @@ def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
 # image without this line once a version is withdrawn, so it goes when the protection does.
 HONOURS = "withdrawn_versions_in_shares"
 
-# How long a share read waits for a datasets connection to read the withdrawals on, so a stalled
-# database holds few of the door's threads.
+# How long a share read or create waits for a datasets connection to read the withdrawals on, so
+# a stalled database keeps few of the door's threads waiting.
 _WITHDRAWALS_WAIT_SECONDS = 2.0
+
+
+def _withdrawn(references: Set[VersionReference], *, deps: SharesDeps) -> Set[VersionReference]:
+    """The `references` that name a withdrawn version (`withdrawn_references`).
+
+    Raises:
+        SharesUnavailable: The door has no dataset store to read withdrawals from.
+        DatasetsStoreUnavailable: The withdrawals could not be read.
+    """
+    if deps.dataset_store is None:
+        raise SharesUnavailable
+    try:
+        deadline = time.monotonic() + _WITHDRAWALS_WAIT_SECONDS
+        with deps.dataset_store.transaction(deadline=deadline) as tx:
+            return withdrawn_references(tx, references)
+    except Exception as exc:
+        sqlstate = extract_sqlstate(exc)
+    raise DatasetsStoreUnavailable("reading the withdrawals failed", sqlstate=sqlstate)
+
+
+def _require_unwithdrawn(
+    payload: object, *, kind: ShareKind, cards: Sequence[ShareCard], deps: SharesDeps
+) -> None:
+    """Refuse a payload that shows withdrawn data (`withdrawn_cards.require_unwithdrawn`), for a
+    share with `cards` in its slots.
+
+    Raises:
+        ShareDataWithdrawn: The payload shows withdrawn data.
+        SharesUnavailable, DatasetsStoreUnavailable: As `_withdrawn`.
+        PresentationStoreUnavailable: The versions its components drew could not be read.
+    """
+    try:
+        require_unwithdrawn(
+            payload,
+            kind=kind,
+            slots=cards,
+            drawn=deps.share_store.card_versions,
+            withdrawn=partial(_withdrawn, deps=deps),
+        )
+    except PayloadWithdrawn as exc:
+        raise ShareDataWithdrawn(exc.cards, elsewhere=exc.elsewhere) from None
 
 
 def _shown(share: ShareRecord, *, deps: SharesDeps) -> ShareRecord:
@@ -968,28 +1041,15 @@ def _shown(share: ShareRecord, *, deps: SharesDeps) -> ShareRecord:
 
     Raises:
         FrameUnavailable: The payload names a withdrawn version outside its cards (`revoked`).
-        SharesUnavailable: The door has no dataset store to read withdrawals from.
-        DatasetsStoreUnavailable: The withdrawals could not be read.
+        SharesUnavailable, DatasetsStoreUnavailable: As `_withdrawn`.
     """
-
-    def withdrawn(references: Set[VersionReference]) -> Set[VersionReference]:
-        if deps.dataset_store is None:
-            raise SharesUnavailable
-        try:
-            deadline = time.monotonic() + _WITHDRAWALS_WAIT_SECONDS
-            with deps.dataset_store.transaction(deadline=deadline) as tx:
-                return withdrawn_references(tx, references)
-        except Exception as exc:
-            sqlstate = extract_sqlstate(exc)
-        raise DatasetsStoreUnavailable("reading the withdrawals failed", sqlstate=sqlstate)
-
     try:
         payload = withhold(
             share.payload,
             kind=share.kind,
             slots=[slot.card for slot in share.slots if slot.card is not None],
             drawn=deps.share_store.card_versions,
-            withdrawn=withdrawn,
+            withdrawn=partial(_withdrawn, deps=deps),
         )
     except ShareWithheld:
         raise FrameUnavailable(
@@ -1156,6 +1216,7 @@ async def _create_share(
         )
         if body.latest:
             _require_live_data_cards(cards)
+        _require_unwithdrawn(body.payload, kind=body.share_kind, cards=cards, deps=deps)
 
         def create(share_id: str | None, payload: object, title: str | None) -> ShareRecord:
             return deps.share_store.create_share(
@@ -1812,6 +1873,8 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
             retryable=True,
             headers=exc.headers,
         )
+    if isinstance(exc, ShareDataWithdrawn):
+        return frame_unavailable_spec(exc)._replace(issues=exc.issues)
     if isinstance(exc, SharePayloadTooLarge):
         return refused(
             "payload_too_large",
@@ -1868,9 +1931,9 @@ def build_shares_door(
     caller. A door that builds its frame store keeps live slots' versions through that store's
     keeping deps (`SharesDeps.slot_pass`) and pins them through that store
     (`SharesDeps.slot_pins`), and a door given a frame store keeps none. A v2 answer's share
-    and a share read's withdrawals read `dataset_store`, or a store over the datasets pool; a door
-    given a frame store and no `dataset_store` refuses such a create, and the read of a share
-    whose payload names a version.
+    and the withdrawals a share create or read checks read `dataset_store`, or a store over the
+    datasets pool; a door given a frame store and no `dataset_store` refuses such a create, and
+    the create or read of a share whose payload names a version.
     """
     _budget = budget if budget is not None else ShutdownBudget()
     answer_shares = answer_shares_enabled()
@@ -2009,11 +2072,26 @@ def build_shares_door(
         methods=["POST"],
         status_code=201,
         response_model=SharedResponse,
+        responses={
+            404: {
+                "description": "not_found: a card or revision that does not exist or was "
+                "withdrawn, or a write_token whose share was taken down. frame_unavailable: with "
+                "cause revoked and issues, a payload that shows withdrawn data; otherwise a "
+                "card's frame, or an answer's dataset or version, that cannot be served or kept, "
+                "with the reason as its cause.",
+                "content": {
+                    PROBLEM_JSON: {"schema": {"$ref": "#/components/schemas/ProblemDetails"}}
+                },
+            }
+        },
         description="Publish cards as a share: one slot per card, a live link (latest=true) "
         "that follows new data or a snapshot (latest=false) that keeps the versions its cards "
         "draw now. Every card's frame is pinned. Spends one unit of the caller's daily share "
         "allowance, and one unit of its daily pin allowance and of the shared pin budgets for "
-        "each new pinned copy. The reply's write_token grants replacing and deleting the share.",
+        "each new pinned copy. The reply's write_token grants replacing and deleting the share. A "
+        "payload that shows withdrawn data refuses frame_unavailable with cause revoked, and "
+        "stores, pins and spends nothing. Its issues point at each stored card at fault, with the "
+        "card's id as member, and at /payload when something outside those cards is at fault.",
     )
     router.add_api_route(
         SHARE_PATH,
@@ -2229,6 +2307,7 @@ def build_shares_door(
                 SlotDrawsNoFrame(index=0, component_id="cmp_a", revision=1),
                 ShareNotFound("Ab3dEf7h"),
                 ShareSlotEmpty(share_id="Ab3dEf7h", slot=2),
+                ShareDataWithdrawn({0: "w1"}, elsewhere=True),
                 FrameNotServed(share_id="Ab3dEf7h", slot=1, frame=_EXEMPLAR_FRAME),
                 FrameExpired(share_id="Ab3dEf7h", slot=1, frame=_EXEMPLAR_FRAME, reason="exemplar"),
                 RetentionUnavailable(),

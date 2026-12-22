@@ -39,7 +39,11 @@ from dfo_apis.datasets.serving.operations.store import (
     OperationState,
     OperationStore,
 )
-from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, RetryTaskClient
+from dfo_apis.datasets.serving.operations.task_client import (
+    DISPATCH_DEADLINE_SECONDS,
+    FakeTaskClient,
+    RetryTaskClient,
+)
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.models.publish import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter
@@ -56,7 +60,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
-from dfo_data_tools.release.serving.service import Release
+from dfo_data_tools.release.serving.service import Release, ReleaseService
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets._version_record_store import TEST_BASIS
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
@@ -294,6 +298,36 @@ class TestOriginCatalogue:
         stored = operation_store.get(operation_id)
         assert stored is not None
         assert (stored.state, stored.attempt_count, stored.retryable) == (state, 1, retryable)
+
+
+class TestRefreshBeforeTheClaim:
+    def test_the_catalogue_refresh_waits_for_what_the_release_refresh_left_of_the_cap(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        now = {"t": 1_000.0}
+        monkeypatch.setattr(worker_app, "monotonic", lambda: now["t"])
+        waits: list[tuple[str, float]] = []
+
+        def refresh_release(_service: ReleaseService, *, timeout: float) -> bool:
+            waits.append(("release", timeout))
+            now["t"] += 50
+            return True
+
+        def refresh_catalogue(_service: CatalogueService, *, timeout: float) -> bool:
+            waits.append(("catalogue", timeout))
+            return True
+
+        monkeypatch.setattr(ReleaseService, "refresh", refresh_release)
+        monkeypatch.setattr(CatalogueService, "refresh", refresh_catalogue)
+        operation_store = _operation_store()
+        operation_id = _submit(operation_store)
+
+        resp = _deliver(_client(operation_store=operation_store), operation_id)
+
+        assert resp.status_code == 200
+        cap = worker_app.REFRESH_TIMEOUT_SECONDS
+        assert waits == [("release", cap), ("catalogue", cap - 50)]
+        assert cap + LEASE_SECONDS < DISPATCH_DEADLINE_SECONDS
 
 
 class TestLeaseSemantics:
@@ -1493,6 +1527,25 @@ class TestV2Jobs:
 
         assert (resp.status_code, resp.json()) == (200, {"status": "failed"})
         assert _SERVICES.dispatched == [waiter.id]
+
+    def test_a_job_is_claimed_after_the_release_and_catalogue_refresh(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The worker's services recheck only on `refresh`, so without it a worker that runs
+        v2 jobs alone would build on its startup release for good."""
+        job_store = _FakeJobStore(_job())
+        seen: list[tuple[str, str]] = []
+
+        def refresh(service: ReleaseService | CatalogueService, *, timeout: float) -> bool:
+            seen.append((type(service).__name__, job_store.job.state))
+            return True
+
+        monkeypatch.setattr(ReleaseService, "refresh", refresh)
+        monkeypatch.setattr(CatalogueService, "refresh", refresh)
+
+        assert self._post(job_store).status_code == 200
+        assert seen == [("ReleaseService", "pending"), ("CatalogueService", "pending")]
+        assert len(_BUILD_CALLS) == 1
 
     def test_a_job_inside_a_live_lease_is_409(self):
         job_store = _FakeJobStore(_job(state="running"))

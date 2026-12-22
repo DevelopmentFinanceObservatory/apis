@@ -653,6 +653,7 @@ def test_the_resolve_line_records_each_stage_after_the_engine_in_order(caplog):
     parts = stages.count("stored_rows")
     assert parts >= 2
     assert stages == [
+        "engine",
         "project_checked",
         "withhold_quarantined",
         "stored_rows",
@@ -1389,18 +1390,31 @@ def test_an_answer_no_family_holds_is_a_typed_problem():
     assert (kind, problem["code"]) == ("error", "facet_not_available")
 
 
-def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
-    """The run sleeps 30 s, so an answer that waits it out takes at least 30 s; the 15 s bound
-    tells the two apart however loaded the runner is."""
+@pytest.mark.parametrize("phase", ["engine", "projection"])
+def test_a_phase_past_the_hard_deadline_ends_the_answer_there(monkeypatch, caplog, phase):
+    """The phase sleeps 30 s, so an answer that waits it out takes at least 30 s; the 15 s bound
+    tells the two apart however loaded the runner is. The log names the phase the deadline
+    ended and holds no word of the question."""
     short_budget(monkeypatch, soft=0.2, hard=0.5)
 
     async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        if phase == "engine":
+            await asyncio.sleep(30)
+        return _PANEL["crs-001"]
+
+    async def expand(response: ResolveResponse, **_: object) -> ResolveResponse:
+        return response
+
+    async def project(*_: object, **__: object):
         await asyncio.sleep(30)
-        raise AssertionError("the run outlived its deadline")
+        raise AssertionError("the projection outlived its deadline")
+
+    monkeypatch.setattr(route, "expand_candidates", expand)
+    monkeypatch.setattr(route, "project_checked", project)
 
     async def run() -> tuple[Reply, float]:
         started = time.monotonic()
-        reply = await call(_app(_services(Definitions(), Ledger())), {"question": "q"})
+        reply = await call(_app(_services(Definitions(), Ledger())), {"question": "zebra finance"})
         await _drained()
         return reply, time.monotonic() - started
 
@@ -1408,6 +1422,10 @@ def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch)
         reply, took = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
     assert took < 15
+    [line] = [r.getMessage() for r in caplog.records if "ran out of time" in r.getMessage()]
+    assert f"in its {phase} phase" in line
+    assert ("engine at" in line) is (phase == "projection")
+    assert "zebra" not in line
 
 
 def test_an_answer_whose_engine_run_ends_past_the_hard_deadline_is_not_projected(monkeypatch):

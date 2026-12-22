@@ -10,14 +10,13 @@ import functools
 import logging
 import threading
 import time
-from collections.abc import AsyncGenerator, Callable, Generator, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Executor
 from contextlib import (
     AbstractAsyncContextManager,
     AbstractContextManager,
     AsyncExitStack,
     asynccontextmanager,
-    contextmanager,
 )
 from dataclasses import dataclass, field
 from typing import Annotated, Any
@@ -27,7 +26,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.routing import BaseRoute, Match
@@ -432,39 +430,6 @@ def _problem_details_response(description: str) -> dict[str, Any]:
     }
 
 
-def _model_classes(base: type[BaseModel]) -> Iterator[type[BaseModel]]:
-    for model in base.__subclasses__():
-        yield model
-        yield from _model_classes(model)
-
-
-@contextmanager
-def _model_schemas_kept() -> Generator[None]:
-    """Leave the core schemas pydantic caches on the model classes as they were.
-
-    FastAPI's `get_openapi` builds a `TypeAdapter` for each field of each model it documents.
-    For a field whose type is a recursive model, pydantic writes the field's description onto
-    the reference that model caches, which every other model naming it shares, so their JSON
-    schemas would state that description too."""
-    references: dict[int, tuple[dict[str, Any], dict[str, Any] | None]] = {}
-    for model in _model_classes(BaseModel):
-        cached = model.__dict__.get("__pydantic_core_schema__")
-        if not isinstance(cached, dict) or cached.get("type") != "definitions":
-            continue
-        reference = cached["schema"]
-        if reference["type"] == "definition-ref":
-            metadata = reference.get("metadata")
-            references[id(reference)] = (reference, None if metadata is None else dict(metadata))
-    try:
-        yield
-    finally:
-        for reference, metadata in references.values():
-            if metadata is None:
-                reference.pop("metadata", None)
-            else:
-                reference["metadata"] = metadata
-
-
 def install_problem_details_openapi(app: FastAPI) -> None:
     """Document the responses this app emits in its OpenAPI schema.
 
@@ -479,23 +444,22 @@ def install_problem_details_openapi(app: FastAPI) -> None:
         routes_version = app.router._get_routes_version()
         if app.openapi_schema and app._openapi_routes_version == routes_version:
             return app.openapi_schema
-        with _model_schemas_kept():
-            schema = get_openapi(
-                title=app.title,
-                version=app.version,
-                openapi_version=app.openapi_version,
-                summary=app.summary,
-                description=app.description,
-                terms_of_service=app.terms_of_service,
-                contact=app.contact,
-                license_info=app.license_info,
-                routes=app.routes,
-                webhooks=app.webhooks.routes,
-                tags=app.openapi_tags,
-                servers=app.servers,
-                separate_input_output_schemas=app.separate_input_output_schemas,
-                external_docs=app.openapi_external_docs,
-            )
+        schema = get_openapi(
+            title=app.title,
+            version=app.version,
+            openapi_version=app.openapi_version,
+            summary=app.summary,
+            description=app.description,
+            terms_of_service=app.terms_of_service,
+            contact=app.contact,
+            license_info=app.license_info,
+            routes=app.routes,
+            webhooks=app.webhooks.routes,
+            tags=app.openapi_tags,
+            servers=app.servers,
+            separate_input_output_schemas=app.separate_input_output_schemas,
+            external_docs=app.openapi_external_docs,
+        )
 
         _strip_stock_validation_error_schema(schema)
         injected_schemas = problem_details_component_schemas()

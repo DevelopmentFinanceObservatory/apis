@@ -1,6 +1,6 @@
 # Take down a version and its derivatives
 
-Use this when the data must stop being served, including in citations. To remove a single drawing, use [component withdrawal](withdraw.md). A takedown survives a rebuild of the same version. A different definition can produce another version of the same rows. Identify and assess those versions separately.
+Use this when the data must stop being served, including in citations. To remove a single drawing, use [component withdrawal](withdraw.md). A takedown survives a rebuild of the same version. No command reverses it: a withdrawal is kept for good, and deleting its rows brings back only part of what it hid. Other versions can hold the same values and stay served. The run [names them](#check-the-other-versions) and withdraws none of them.
 
 ## Check the target
 
@@ -16,9 +16,45 @@ datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASO
 
 The dry run writes nothing. Its `datasets_takedown_planned` line lists the versions the run would withdraw and counts the shares that show them, and the `datasets_takedown_shares` lines name the shares. `cards` lose stored cards, `whole` answer as withdrawn, `slots` show the version in a slot, and `text` show a notice in place of the assistant's words.
 
-Two lists are served as before and need a person. Each `unnamed` share has a card the takedown cannot judge: a stored card that names no version, or an `ocv_` frame whose recipe is not stored. Each `computed` share shows an `ocv_` frame an analysis computed from the version. Read each one, and remove it with `datasets-maintenance take-down-share SHARE_ID` if it shows the withdrawn data. The run exits 4 while any is left. To leave some as they are, add `--accept-unnamed N` or `--accept-computed N` with the exact count the line gives. The flag accepts a count and not a list, and the `unnamed` shares are the same for every takedown until someone settles them, so read the ids on the `datasets_takedown_shares` lines of this run before you give it. The log names each accepted share.
+Two lists are served as before and need a person. Each `unnamed` share has a card the takedown cannot judge: a stored card that names no version, or an `ocv_` frame whose recipe is not stored. Each `computed` share shows an `ocv_` frame an analysis computed from the version. The two lists differ from the rest because the run cannot tell what the share shows. An analysis that filters or renames the data repeats the withdrawn numbers, while a total may show none of them, so somebody has to look at each. Until then the share is still public, and anyone with its link reads the rows. Each `computed` share has a `datasets_takedown_share_still_public` line of its own, with its id, the frames it shows and the command that removes it. Read each share, and remove it with `datasets-maintenance take-down-share SHARE_ID` if it shows the withdrawn data. The run exits 4 while any is left. To leave some as they are, add `--accept-unnamed N` or `--accept-computed N` with the exact count the line gives. The flag accepts a count and not a list, and the `unnamed` shares are the same for every takedown until someone settles them, so read the ids on the `datasets_takedown_shares` lines of this run before you give it. The log names each accepted share.
 
 A share read withholds the withdrawn data from the moment of the withdrawal, and the rows stay in the Presentation database. When a share loses a card, or once showed a replaced card on the version, a notice replaces each reply, activity summary and note the assistant wrote in it, each suggestion the person clicked, and the names of the steps that made cards. An answer that never made a card has no tie to a version, so its text stays and no list names it. What the person typed is served as written, their questions, notes and text cards and the titles they gave included. Read those in the named shares, and remove a share whose words must go.
+
+The `datasets_takedown_old_cards` lines name the old cards (`cmp_`) that draw on the versions and are not withdrawn, and `old_cards` counts them. A card with a v2 component goes when that component is withdrawn. One with none goes when `datasets-maintenance admin map-components --drain` runs after the takedown. The count does not change the exit code. When the cards cannot be read, `old_cards_unread` names the error and the run exits 1.
+
+## Check the other versions
+
+The dry run and the run both search for other stored versions that may hold the same data. Each one gets a `datasets_takedown_other_version` line with its id (`other_version`), its dataset, the reason in `why`, and counts of the `shares`, `live_slots` and `components` that draw on it. The `datasets_takedown_other_version_draws` lines give their ids. A live slot reads `SHARE_ID:SLOT`.
+
+| `why` | The version |
+| --- | --- |
+| `input` | is one the version taken down was built from. The run leaves it in place, and `still_served` is true until it expires |
+| `same_dataset` | belongs to the same dataset, under its v2 id or a v1 id |
+| `equal_rows` | belongs to another dataset and has equal rows |
+| `derived` | is derived from, groups or cuts a version of the same dataset or with equal rows |
+| `named_by_share` | has no stored row, but a share names it beside the dataset and may still hold its values |
+
+`same_rows` is true when the rows equal those of a version being taken down, false when they differ, and null when a digest is missing. Versions whose rows differ can still share some of the withdrawn values, so check those too.
+
+Read the counts on the run's own line before you rely on the list:
+
+- `other_versions` is 0 only when every search ran to its end and found none. It is null when any part is missing, and the fields below say which. `other_versions_found` counts what was found either way.
+- `other_versions_unread` names the error when the whole search failed.
+- `other_version_draws_unread` means the versions are listed but what draws on them could not be read. This and `other_versions_unread` exit 1. Correct the cause and rerun.
+- `other_versions_incomplete` names each search that did not finish, with `timed_out` after 20 seconds or the error. `equal_rows` looks for v2 versions with equal rows, `equal_frames` for v1 records and analysis frames with an equal frame digest, and `derived` for v2 versions derived from those listed. The takedown itself is done and the exit code does not change. Rerun when the database is quieter, and keep the incident open until the field is gone or the missing part is checked by hand.
+- `other_versions_cut` is true when more were found than listed (`other_versions_listed`). Versions still drawn on come first. A version you take down leaves the list, so rerun to see the next ones.
+- `other_versions_unsearched` names versions with no record of their dataset, so nothing was searched for them. Take the dataset from the incident record and check it by hand.
+- `other_versions_no_rows_digest` names versions with no recorded digest, so equal rows under another dataset could not be found.
+
+For each version listed, compare its values with the withdrawn ones and choose:
+
+- If it must go, dry-run `admin takedown` on it, then take it down. Its own dry run names what that would reach.
+- If the version is sound but a share still shows the withdrawn values, remove the share with `datasets-maintenance take-down-share SHARE_ID`.
+- `admin takedown` refuses a version with no v2 row: one `named_by_share`, or a v1 version with no v2 version. Remove the shares it lists, and [withdraw](withdraw.md) its `comp_` components. A `cmp_` id has no v2 component yet, so run `datasets-maintenance admin map-components --drain` first and rerun the dry run for its `comp_` id.
+- A line with `other_version` null and `drawn_by` `computed` names shares that show an analysis frame computed from a listed version. Read each one.
+- If it can stay, record the reason with the incident. The exit code does not change for a version left in place.
+
+A live slot on the withdrawn version can move to another version after the run. Rerun the same command once live cards have refreshed, and check the list again.
 
 ## Run and verify
 
@@ -28,8 +64,27 @@ datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASO
 
 For a correction add `--replaced-by "$REPLACEMENT"`. Retain the job execution id, arguments and `datasets_version_taken_down` record. Check descendants, revoked pairs, failed writes, affected components and pages, purge tags and the dataset tag count. Review any soft-deleted pinned objects under the incident's retention requirements.
 
-Require exit 0 and `state=purged`. Confirm that the origin refuses reads of the original and derived versions, including downloads, with 410. Check the replacement link when present. A takedown withdraws the whole card, including a later clean revision, because earlier drawings remain addressable. To republish a clean drawing, verify its sources and create a new card. Expect 410 for public cards and for the owner of a private card. Other readers see 404 for private cards. Check the [withdrawal record](withdraw.md) for each affected ID. An expanded page must still open with the removed item represented by its id. Verify the [cached paths](purge.md) separately.
+Require exit 0 and `state=purged`. Confirm that the origin refuses reads of the original and derived versions, including downloads, with 410. Check the replacement link when present. A takedown withdraws the whole card, including a later clean revision, because earlier drawings remain addressable. A live share slot is the exception: one that showed the version before and shows a clean version now stays up, and its earlier revision gives no rows: the JSON read has no `payload` and the CSV read answers 410. To republish a clean drawing, verify its sources and create a new card. Expect 410 for public cards and for the owner of a private card. Other readers see 404 for private cards. Check the [withdrawal record](withdraw.md) for each affected ID. An expanded page must still open with the removed item represented by its id. Verify the [cached paths](purge.md) separately.
+
+Check the website by hand for each share the run names. It keeps a card of an older share for 300 seconds, and serves the old copy once more to the first visitor after that. Wait 300 seconds after the run, open the share page and its embed twice each, and confirm that the second load shows no withdrawn number. A page nobody opens keeps its old copy until its next visit.
+
+## Finish a takedown run with components off
+
+A run that leaves anything undone ends with a `datasets_takedown_unfinished` line. `done` counts what the run did, and `not_done` counts what it left, the shares still public and the old cards included. `next` gives the steps, and `command` is the exact command to repeat. The line says nothing about what it did not count. While `DFO_TAKEDOWN_COMPONENTS` is off, every takedown is unfinished, even when no page shows the data. The components that draw on the version are not withdrawn, and copies cached at the edge are not purged. The run exits 4 while such a component is left. With none left it can exit 0, and the edge copies still need the repeat.
+
+`admin withdraw` does nothing under that setting. It exits 1, and its `datasets_maintenance_failed` line has `hidden`, `not_done`, `next` and `command`. Nothing records the refusal, so keep the command with the incident.
+
+`recover` names each takedown with components left on a `datasets_takedowns_unfinished` line, with the command that finishes it. The line is an `ERROR` once the withdrawal is more than 24 hours old, and the exit code of `recover` does not change. The command has no `--accept-unnamed` or `--accept-computed`, because no store keeps those counts: the run asks for them again and exits 4 until they are given. `recover` does not name a takedown with nothing left but one of these, so check the last line of the run for them:
+
+- a skipped edge purge
+- a page that draws on the version, since a takedown withdraws no page
+- an old card with no v2 component
+- a share that is still public
+
+`unfinished_takedowns` on the `datasets_recovered` line reads `not checked` when the job has no Presentation database user or the search failed.
+
+Turn components on, repeat each command, and require exit 0. Close the incident after that.
 
 ## Recover an interrupted run
 
-Exit 4 means every version is purged and something is left for a person: components with component takedown off, or `unnamed` or `computed` shares. Exit 3 means the final check still found a live object. Exit 1 can mean a refusal, a timeout or partial work, or shares that could not be read, which `shares_unread` names. Check `waited_on`, failed object writes and component or purge errors. Correct the cause and rerun with the original arguments. Recheck all affected ids, including those already withdrawn. A `not_covered` field or a skipped purge leaves the incident open.
+Exit 4 means every version is purged and something is left for a person: components with component takedown off, or `unnamed` or `computed` shares. Exit 3 means the final check still found a live object. Exit 1 can mean a refusal, a timeout or partial work, shares or old cards that could not be read (`shares_unread`, `old_cards_unread`), or other versions or what draws on them that could not be read (`other_versions_unread`, `other_version_draws_unread`). Exit 1 comes before exits 3 and 4, so read `state` and `withdrawing` to learn whether the takedown itself finished: `state` is `purged` and `withdrawing` is empty when it did. Check `waited_on`, failed object writes and component or purge errors. Correct the cause and rerun with the original arguments. Recheck all affected ids, including those already withdrawn. A `not_covered` field, an `other_versions_incomplete` field or a skipped purge leaves the incident open.
