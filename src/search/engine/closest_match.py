@@ -65,6 +65,7 @@ from dfo_apis.search.reading.matches.measure_verdict import (
 from dfo_apis.search.reading.matches.qualifier_match import declared_measures_named, holds_words
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.facts.words import FUNCTION_WORDS, content_words
+from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 
@@ -294,6 +295,25 @@ def spec_closest_match_fact(
         bound_codes=bound_codes,
         series_codes=series_codes,
     )
+
+
+def shows_measure_asked(spec: Spec, *, variable_text: str, measure_noun: str) -> bool:
+    """Whether the reading `spec` answers with is the measure `variable_text` asks for, so an
+    answer the binder was not sure of needs no note: every declared measure the words name
+    yields `holds` or `base`, or the words have a name of a bound code whole (`bound_code_names`,
+    `CodeRow.also_called`: "aid" and "ODA" for the ODA code), or they are the words of
+    `measure_noun`. `spec_closest_match_fact` asks less of
+    words that name no declared measure: "exports" shares one with exports of electricity."""
+    evidence, bound_codes, _series = reading_inputs(spec, measure_noun=measure_noun)
+    named = declared_measures_named(variable_text)
+    if named and all(verdict in _SHOWN for verdict in measure_verdicts(named, evidence)):
+        return True
+    if _names_bound_code(variable_text, bound_codes) or any(
+        holds_words(variable_text, name) for name in bound_code_names(bound_codes)
+    ):
+        return True
+    asked = {fold_word(word) for word in content_words(variable_text)}
+    return asked == {fold_word(word) for word in content_words(measure_noun)}
 
 
 def _ref(ref: GraphRef | None) -> str | None:

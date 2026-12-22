@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
+from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.reading.words.role_text import parsed_role_query, role_contradicted
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
@@ -358,22 +359,55 @@ def _asked_of_the_binder(part: InterpretedPart) -> tuple:
     return part.open_axes, part.bind_phrases, part.coded_qualifiers, part.measure_qualifiers
 
 
-def test_a_phrase_for_every_donor_is_reported_where_the_data_has_sides() -> None:
-    """A client's phrase opens no side, so an answer by side lists no donor, and says so."""
-    part = ParsedPart(variable_text="aid", qualifiers=["of every donor"])
+_WHOLE = EntityGroup(ref="DACOfficialDonors", label="Official Donors, Total", whole_of=["official"])
+
+
+@pytest.mark.parametrize(
+    ("phrase", "giver", "whole", "reported"),
+    [
+        ("from all donors", "DACOfficialDonors", True, False),
+        ("from all donors", None, False, False),
+        ("from all donors", "country/FRA", False, True),
+        ("of every donor", "DACOfficialDonors", True, True),
+        ("of every donor", None, False, True),
+    ],
+)
+def test_a_phrase_for_donors_is_reported_where_the_answer_does_not_meet_it(
+    phrase, giver, whole, reported
+) -> None:
+    """A client's phrase opens no side, so an answer by side lists no donor. The total over
+    the donors meets a phrase for all of them, whether the answer binds it or leaves the side
+    out."""
+    part = ParsedPart(variable_text="aid", qualifiers=[phrase])
     read = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
     (asked,) = read.parts
     assert (asked.open_axes, asked.bind_phrases) == (frozenset(), ())
-    sided = _answered(read, asked, role="donor")
-    assert "query_qualifier_dropped" in [w.code for w in sided.warnings]
+    entities = {"recipient": ["country/KEN"], **({"financingProvider": [giver]} if giver else {})}
+    groups = {"financingProvider": _WHOLE} if whole else None
+    answer = _answered(read, asked, role="financingProvider", entities=entities, groups=groups)
+    assert ("query_qualifier_dropped" in [w.code for w in answer.warnings]) is reported
 
 
-def _answered(request: InterpretedRequest, part: InterpretedPart, *, role: str) -> RegionResult:
-    """The finished leg of `part`, answered by a series that declares `role` alone."""
+def _answered(
+    request: InterpretedRequest,
+    part: InterpretedPart,
+    *,
+    role: str,
+    entities: dict[str, list[str]] | None = None,
+    groups: dict[str, EntityGroup] | None = None,
+) -> RegionResult:
+    """The finished leg of `part`, answered by a series that declares `role` alone, at
+    `entities`, read as `groups`."""
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="p", place_dcid="country/KEN")
+    if entities is not None:
+        identity = spec.definition.identity.model_copy(update={"entities": entities})
+        definition = spec.definition.model_copy(update={"identity": identity})
+        resolved = spec.resolved.model_copy(update={"entity_groups": groups})
+        spec = spec.model_copy(update={"definition": definition, "resolved": resolved})
     region = RegionResult(
         variable_text=part.variable_text,
         status="definite",
-        specs=(make_spec(sv_dcid="Count_Person", purpose_dcid="p", place_dcid="country/KEN"),),
+        specs=(spec,),
         no_data_reason=None,
         warnings=(),
         timing_by_step={},
