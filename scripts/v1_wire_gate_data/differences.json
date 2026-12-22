@@ -307,86 +307,86 @@
   {
    "pointer": "/probe/presentation-capabilities-delete/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/probe/presentation-capabilities/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/probe/presentation-capabilities/0/headers/etag",
    "base": "\"6cda93f318f7e975\"",
-   "head": "\"3c9f0899ee66193d\"",
+   "head": "\"52f1bfaadb61874d\"",
    "why": "GET /api/presentation/capabilities derives its ETag from the capability_version above."
   },
   {
    "pointer": "/replay/presentation/capabilities/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/capabilities/0/headers/etag",
    "base": "\"6cda93f318f7e975\"",
-   "head": "\"3c9f0899ee66193d\"",
+   "head": "\"52f1bfaadb61874d\"",
    "why": "GET /api/presentation/capabilities derives its ETag from the capability_version above."
   },
   {
    "pointer": "/replay/presentation/capabilities/1/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/capabilities/1/headers/etag",
    "base": "\"6cda93f318f7e975\"",
-   "head": "\"3c9f0899ee66193d\"",
+   "head": "\"52f1bfaadb61874d\"",
    "why": "GET /api/presentation/capabilities derives its ETag from the capability_version above."
   },
   {
    "pointer": "/replay/presentation/component-miss/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/frame-miss/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/frame-taken-down/3/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/frame-taken-down/4/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/healthz/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/share-create-answer/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/presentation/share-miss/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
-   "head": "pres_dc8b19fe76ee9a5a",
-   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+   "head": "pres_15343df96f2c1df6",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
    "pointer": "/replay/search/json-schema/0/headers/etag",
@@ -762,6 +762,93 @@
     }
    },
    "why": "The create documents the 404s it answers, under the shared `ProblemDetails` schema."
+  },
+  {
+   "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1components~1{component_id}/get/responses/404",
+   "base": "<absent>",
+   "head": {
+    "content": {
+     "application/problem+json": {
+      "schema": {
+       "$ref": "#/components/schemas/ProblemDetails"
+      }
+     }
+    },
+    "description": "not_found: no such component or revision, or the component was withdrawn by its owner or an operator. frame_unavailable: with cause revoked, the data the card shows was withdrawn; with cause unknown, there is no record of what its analysis was computed from."
+   },
+   "why": "GET /components/{component_id} documents the 404s it answers, under the shared `ProblemDetails` schema. `frame_unavailable` is new there: a card on withdrawn data is refused by it."
+  },
+  {
+   "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1shares~1{share_id}~1slots~1{slot}/get/description",
+   "base": "Read the card a share's slot shows, drawn on the frame the slot serves. That is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes, as the slot's data route chooses it. With spec_id and content_version, the card is drawn on that frame, current while it is the slot's newest in the history and stale after, cached for five minutes. With component_id and revision too, the frame is served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention.",
+   "head": "Read the card a share's slot shows, drawn on the frame the slot serves. That is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes, as the slot's data route chooses it. With spec_id and content_version, the card is drawn on that frame, current while it is the slot's newest in the history and stale after. With component_id and revision too, the frame is served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention, and 404 frame_unavailable with cause revoked once the frame was withdrawn.",
+   "why": "The description says that a withdrawn frame answers `frame_unavailable`, and no longer that a named frame is cached for five minutes: every slot reply is `no-cache`, so a takedown reaches a cache at once."
+  },
+  {
+   "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1shares~1{share_id}~1slots~1{slot}/get/responses/404",
+   "base": "<absent>",
+   "head": {
+    "content": {
+     "application/problem+json": {
+      "schema": {
+       "$ref": "#/components/schemas/ProblemDetails"
+      }
+     }
+    },
+    "description": "not_found: no such share or slot, or a slot that shows no card. frame_not_served: the slot never served its card on the frame named, or holds another card than the one named. frame_unavailable: with cause revoked, the data of the frame named or shown was withdrawn; otherwise the frame cannot be loaded, with the reason as its cause."
+   },
+   "why": "The slot routes document the 404s they answer, under the shared `ProblemDetails` schema."
+  },
+  {
+   "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1shares~1{share_id}~1slots~1{slot}/get/responses/410",
+   "base": "<absent>",
+   "head": {
+    "content": {
+     "application/problem+json": {
+      "schema": {
+       "$ref": "#/components/schemas/ProblemDetails"
+      }
+     }
+    },
+    "description": "frame_expired: the frame named is past the share route's retention."
+   },
+   "why": "The slot routes document the 410 they already answer, under the shared `ProblemDetails` schema."
+  },
+  {
+   "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1shares~1{share_id}~1slots~1{slot}~1data/get/description",
+   "base": "Read the rows a share's slot serves. The frame is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes. With spec_id and content_version, the rows are that frame's, current while it is the slot's newest in the history and stale after, cached for five minutes. With component_id and revision too, the rows are served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention.",
+   "head": "Read the rows a share's slot serves. The frame is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes. With spec_id and content_version, the rows are that frame's, current while it is the slot's newest in the history and stale after. With component_id and revision too, the rows are served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention, and 404 frame_unavailable with cause revoked once the frame was withdrawn.",
+   "why": "The description says that a withdrawn frame answers `frame_unavailable`, and no longer that a named frame is cached for five minutes: every slot reply is `no-cache`, so a takedown reaches a cache at once."
+  },
+  {
+   "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1shares~1{share_id}~1slots~1{slot}~1data/get/responses/404",
+   "base": "<absent>",
+   "head": {
+    "content": {
+     "application/problem+json": {
+      "schema": {
+       "$ref": "#/components/schemas/ProblemDetails"
+      }
+     }
+    },
+    "description": "not_found: no such share or slot, or a slot that shows no card. frame_not_served: the slot never served its card on the frame named, or holds another card than the one named. frame_unavailable: with cause revoked, the data of the frame named or shown was withdrawn; otherwise the frame cannot be loaded, with the reason as its cause."
+   },
+   "why": "The slot routes document the 404s they answer, under the shared `ProblemDetails` schema."
+  },
+  {
+   "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1shares~1{share_id}~1slots~1{slot}~1data/get/responses/410",
+   "base": "<absent>",
+   "head": {
+    "content": {
+     "application/problem+json": {
+      "schema": {
+       "$ref": "#/components/schemas/ProblemDetails"
+      }
+     }
+    },
+    "description": "frame_expired: the frame named is past the share route's retention."
+   },
+   "why": "The slot routes document the 410 they already answer, under the shared `ProblemDetails` schema."
   }
  ],
  "pending": []

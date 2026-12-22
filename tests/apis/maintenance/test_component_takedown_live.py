@@ -861,7 +861,7 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
     monkeypatch.setattr(provider, "close_shared_pool", lambda: None)
     _record_rows(store, {_INPUT: "a", _DERIVED: "b", _OTHER: "c"})
     frames = FakeFrameStore()
-    old = _stored_card(presentation, frames, monkeypatch, _INPUT).component_id
+    old = _stored_card(presentation, store, frames, monkeypatch, _INPUT).component_id
     drawn = _write(
         presentation, store, copies, _SOURCE.model_copy(update={"cite": None, "counts": ()})
     ).component_id

@@ -1661,7 +1661,9 @@ def test_a_read_naming_a_frame_refuses_one_the_slot_never_served_or_whose_retent
         code,
         "do_not_retry",
     )
-    assert resp.json().get("cause") == ({"code": "revoked"} if case == "taken-down" else None)
+    assert (resp.json().get("cause") or {}).get("code") == (
+        "revoked" if case == "taken-down" else None
+    )
     assert resp.headers["access-control-allow-origin"] == "*"
 
 

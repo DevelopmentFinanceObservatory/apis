@@ -142,6 +142,6 @@ def test_a_named_read_of_a_withdrawn_v2_frame_says_it_was_withdrawn(door, route)
     history = served.client.get(f"/api/presentation/shares/{share['id']}/history").json()
 
     assert (named.status_code, named.json()["code"]) == (404, "frame_unavailable")
-    assert named.json()["cause"] == {"code": "revoked"}
+    assert named.json()["cause"]["code"] == "revoked"
     (entry,) = history["served"]
     assert (entry["retention"], entry["fetchable"]) == (None, False)
