@@ -401,42 +401,6 @@
    "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
   },
   {
-   "pointer": "/replay/search/json-schema/0/body/response/$defs/CandidateSet/properties/specs/items/description",
-   "base": "the resolved Spec answering this part. Parts whose specs share a spec_id are one reading of the data, the same series, entities and years. A later part that folds into an earlier part's spec carries binding_folded. A part posted with separate: true never folds and keeps its own part, so two separate parts can carry one spec_id by request. Parts sharing a spec_id can differ in assumptions, so a client never dedupes parts by spec_id",
-   "head": "<absent>",
-   "why": "The description is the `spec` field's, stated here for the items of `specs`. The gate builds the OpenAPI document before it builds this leg's app, and in the base that build writes a field's description onto the reference every model naming that class shares, so the schema the app then freezes states it. The head leaves the reference as it was. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's form in both trees."
-  },
-  {
-   "pointer": "/replay/search/json-schema/0/body/response/$defs/ObservationSeries/properties/facet/additionalProperties/description",
-   "base": "the Provenance node both the exchange-rate and (when present) deflator tables loaded under",
-   "head": "<absent>",
-   "why": "The description is the conversion's `table_provenance` field's, stated here for a series' `facet`. The gate builds the OpenAPI document before it builds this leg's app, and in the base that build writes a field's description onto the reference every model naming that class shares, so the schema the app then freezes states it. The head leaves the reference as it was. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's form in both trees."
-  },
-  {
-   "pointer": "/replay/search/json-schema/0/headers/etag",
-   "base": "\"699053bfa7b7ffab\"",
-   "head": "\"686da019e505086c\"",
-   "why": "The ETag is the hash of the schema document's gzip bytes. The base's document states two misplaced descriptions, because the gate builds the OpenAPI document before it builds this leg's app, and the head's does not. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's document in both trees. The value holds for the zlib of the CI runner; another zlib compresses the same document to other bytes."
-  },
-  {
-   "pointer": "/replay/search/json-schema/1/body/response/$defs/CandidateSet/properties/specs/items/description",
-   "base": "the resolved Spec answering this part. Parts whose specs share a spec_id are one reading of the data, the same series, entities and years. A later part that folds into an earlier part's spec carries binding_folded. A part posted with separate: true never folds and keeps its own part, so two separate parts can carry one spec_id by request. Parts sharing a spec_id can differ in assumptions, so a client never dedupes parts by spec_id",
-   "head": "<absent>",
-   "why": "The description is the `spec` field's, stated here for the items of `specs`. The gate builds the OpenAPI document before it builds this leg's app, and in the base that build writes a field's description onto the reference every model naming that class shares, so the schema the app then freezes states it. The head leaves the reference as it was. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's form in both trees."
-  },
-  {
-   "pointer": "/replay/search/json-schema/1/body/response/$defs/ObservationSeries/properties/facet/additionalProperties/description",
-   "base": "the Provenance node both the exchange-rate and (when present) deflator tables loaded under",
-   "head": "<absent>",
-   "why": "The description is the conversion's `table_provenance` field's, stated here for a series' `facet`. The gate builds the OpenAPI document before it builds this leg's app, and in the base that build writes a field's description onto the reference every model naming that class shares, so the schema the app then freezes states it. The head leaves the reference as it was. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's form in both trees."
-  },
-  {
-   "pointer": "/replay/search/json-schema/1/headers/etag",
-   "base": "\"699053bfa7b7ffab\"",
-   "head": "\"686da019e505086c\"",
-   "why": "The ETag is the hash of the schema document's gzip bytes. The base's document states two misplaced descriptions, because the gate builds the OpenAPI document before it builds this leg's app, and the head's does not. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's document in both trees. The value holds for the zlib of the CI runner; another zlib compresses the same document to other bytes."
-  },
-  {
    "pointer": "/static/codes/presentation/share_not_convertible",
    "base": "<absent>",
    "head": [
