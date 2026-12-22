@@ -256,11 +256,12 @@ def _render_warning_code_exemplar(catalogue: CodeCatalogue) -> dict[str, object]
 def _render_no_data_reason_refusal_code_exemplar(catalogue: CodeCatalogue) -> dict[str, object]:
     """Render a refusal code used as a no-data reason, with no problem-details mapping."""
     code = _sorted_first(
-        "refusal with no problem_details channel",
+        "no-data reason refusal with no problem_details channel",
         [
             entry.code
             for entry in V1_REGISTRY
             if entry.classification == "refusal"
+            and any(mapping.channel == "no_data_reason" for mapping in entry.mappings)
             and not any(mapping.channel == "problem_details" for mapping in entry.mappings)
         ],
     )
