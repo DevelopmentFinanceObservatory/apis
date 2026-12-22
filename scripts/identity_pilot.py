@@ -10,7 +10,8 @@ files of the services' stores, and the inventory must count every source of
 graph_walk=false only for a verified index placement, or supply rows_sha256
 from rows built on that same release.
 A groupby also needs a publishable base and the candidate derived_id and
-derived_rows_sha256 on that release. Unverified renderings stay held.
+derived_rows_sha256 on that release. Unverified renderings stay held. A
+reference with options_unknown is held as options_unknown.
 
 The rehearsal uses the same canonicaliser as the published vectors. An `ops_`
 reference has no definition and stays held, unless `--ops-outcomes` names the
@@ -105,6 +106,8 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
     frozen, aliases = snapshot.taxonomy, snapshot.aliases
     if ref.source in {"identity_quarantine", "collection_registry"}:
         raise Held("placement_error")
+    if ref.options_unknown:
+        raise Held("options_unknown")
     expected = import_publishable(ref, frozen, aliases)
     stored = json.loads(expected)
     family = next(f for f in frozen.families if f.id == stored["family"])
@@ -238,10 +241,14 @@ def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> di
             results[key] = {"status": "held", "reason": "merge_unverified"}
     if set(results) != {ref.key for ref in snapshot.references}:
         raise ValueError("Rehearsal left references unaccounted for")
-    ops_keys = {ref.key for ref in snapshot.references if ref.spec_id.startswith("ops_")}
+    ops_keys = {
+        ref.key
+        for ref in snapshot.references
+        if ref.spec_id.startswith("ops_") and not ref.options_unknown
+    }
     for key, outcome in (ops_outcomes or {}).items():
         if key not in ops_keys:
-            raise ValueError(f"A proof outcome names {key!r}, which is no ops_ reference")
+            raise ValueError(f"A proof outcome names {key!r}, which is no ops_ reference it proves")
         results[key] = outcome
     held = Counter(item["reason"] for item in results.values() if item["status"] == "held")
     return {

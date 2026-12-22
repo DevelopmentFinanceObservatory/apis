@@ -11,7 +11,8 @@ its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "hel
 - An old id with any other reference whose status is not `publishable`, or none, maps to
   nothing and is not set aside: it has no reason a `held_id` record can state, and the
   reduction lists it as `unpublishable`. So does an `ops_` id to which `admin prove-ops` gives
-  one of its proof reasons (`ops_proof.ProofReason`, `ops_decompile.HeldReason`).
+  one of its proof reasons (`ops_proof.ProofReason`, `ops_decompile.HeldReason`), and an old id
+  with a reference whose rendering options are unknown (`Reference.options_unknown`).
 - An old id whose publishable references name more than one target maps to nothing.
 
 Every kept mapping has its target's `support`, and every set-aside old id its reason.
@@ -81,6 +82,9 @@ def reduce_outcomes(
     dropped: set[str] = set()
     for reference in references:
         if _rendered(reference):
+            continue
+        if reference.options_unknown:
+            dropped.add(reference.spec_id)
             continue
         outcome = outcomes[reference.key]
         status = outcome.get("status")

@@ -22,14 +22,21 @@ Each reference is one line (`ReferenceLine`), with absent members left out:
 - `source`: one of the service's names in `SOURCES`.
 - `spec_id`: a `spec_` or `ops_` id in the grammar of `VERSION_ID_PATTERN`.
 - `content_version`: the version named beside it, in the grammar of `CONTENT_VERSION_PATTERN`.
-  The assembler looks the pair up among the `rendering_name` references for its options and
-  then drops it.
+- `version_dropped`: true when the row names a version outside that grammar. The line has no
+  `content_version` then.
 - `definition`: the identity document, when the row holds one.
-- `options`: the rendering options, when the row holds them, with only the members of
-  `OPTION_NAMES`.
+- `options`: the rendering options the row states, with only the members of `OPTION_NAMES`. An
+  empty object says the row shows the pair is plain, with no option. A row that does not say has
+  no `options`, and the assembler looks the pair up in the apis part. It holds the reference
+  when apis does not know the pair either.
 
-A line `{"identity_v2":"spec_..."}` (`IdentityV2Line`) names an id registered at identity
-version 2. The apis part alone has them. The assembler leaves out every reference to one.
+Two kinds of line are the apis part's alone, and a part of another store with one is refused:
+
+- `{"identity_v2":"spec_..."}` (`IdentityV2Line`) names an id recorded at identity version 2. The
+  assembler leaves out every reference to one.
+- `{"rendered":{"spec_id","content_version","options"}}` (`RenderedLine`) states the options of a
+  frame pair that no stored row names, computed from the file it was read from. It is no
+  reference.
 
 The last line is the trailer (`Trailer`), so a part cut short has none and is refused:
 
@@ -38,15 +45,34 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
 - `other_ids`: how many of those rows name something that is neither a `spec_` nor an `ops_` id,
   such as a quarantined collection. The collector writes no line and no value for them.
 - `absent`: each source whose table is gone, with the evidence. Its count is 0.
-- `identity_v2`: the number of `identity_v2` lines.
-- `text_ids`: for each JSON column, how many distinct ids its text holds (`found`) and those no
-  line of the part names (`unextracted`), such as an id under a key the extraction does not read.
+- `identity_v2` and `rendered`: the number of those lines.
+- `columns`: every column of the service's schemas, as `schema.table.column`, and how the
+  collector treated it (`Column`). The collector lists them from the database's own catalogue
+  (`pg_catalog`), and compares the list with the columns it declares. A column it does not
+  declare stops the run, which names the column. The treatments are:
+  - `read`: the `sources` its references are listed under.
+  - `unread`: no reference is taken from it, for the `reason` stated. Its text is still searched.
+  - `secret`: it holds a secret, for the `reason` stated, and is not searched.
+  - `ungranted`: the collector's role cannot read its table, whose rows the `reason` describes.
+    It is not searched.
+  - `type`: its type cannot hold an id (`cannot_hold_id`), and is stated as the `reason`.
+- `text_ids`: for each `read` and each `unread` column, the ids `ID_IN_TEXT` finds in the text of
+  the whole value: object keys, list items, nested strings and longer names such as
+  `source_spec_<hex>` included. `found` counts the distinct ids, `occurrences` every match, and
+  `unextracted` lists the ids no line of the part names.
+- `objects`: for each bucket prefix, the objects `listed` and those `gone` before their read.
 - `read_at`: when the reads of each store began and ended. A database is read in one read-only
   repeatable-read transaction. No transaction covers a bucket, so its objects are read after the
   databases and its interval says how far from them.
 
+The text search finds an id, not a reference. A pair stored under a key the extraction does not
+read shows only when no other line names its id. The id is rehearsed either way, and the version
+beside it is not.
+
 A part has no conversation text, title, account id, email, address, session, token or key hash.
-Every model forbids members it does not name, so a part that has one is refused.
+A line with a member its model does not name is refused. The members inside `definition` are not
+checked, so a collector takes a definition only from an identity document. A refusal and a log
+line name an id, a column and a count, and quote no other stored value.
 """
 
 from __future__ import annotations
@@ -57,7 +83,15 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from dfo_data_tools.description.records.stored import CONTENT_VERSION_PATTERN, VERSION_ID_PATTERN
 
@@ -84,9 +118,21 @@ SOURCES: Mapping[str, tuple[str, ...]] = MappingProxyType(
         ),
         "ai": (
             "conversation_card_lineage",
+            "conversation_components.entry",
+            "conversation_turns.record",
+            "conversations.turn_state",
+            "runs.record",
+            "runs.submission",
+            "runs.retrievals",
+            "run_plans.plan",
+            "agent_records.body",
             "turn_specs",
             "turn_frame_lineage",
+            "turn_cursors.node_input",
+            "turn_cursors.pause_payload",
+            "turn_cursors.inputs",
             "turn_cursors.state",
+            "turn_cursors.error",
         ),
         "website": ("share_ref", "conversation.data", "share.data"),
     }
@@ -100,6 +146,36 @@ OPTION_NAMES = ("columns", "groupby", "party_totals", "without_party_totals")
 """The rendering options a reference keeps: those that change what a frame's rows or columns are.
 A file's format and layout do not, so a reference made with them alone has no options."""
 
+ID_IN_TEXT = r"(spec_[0-9a-f]{32}|ops_[0-9a-f]{6,64})(?![0-9a-f])"
+"""An id anywhere in a text, in the syntax Python and Postgres share. It has no condition on what
+comes before, so `source_spec_<hex>` and an id after an escaped newline match. A word that ends
+in `ops_` and six hex digits matches too, and an operator accepts it by name."""
+
+_IDLESS_TYPES = frozenset(
+    {
+        "bigint",
+        "boolean",
+        "date",
+        "double precision",
+        "integer",
+        "interval",
+        "numeric",
+        "real",
+        "smallint",
+        "time without time zone",
+        "timestamp with time zone",
+        "timestamp without time zone",
+        "uuid",
+    }
+)
+
+
+def cannot_hold_id(type_name: str) -> bool:
+    """Whether no value of the Postgres type `type_name`, as `format_type(type, NULL)` names it,
+    can hold an id. An array is as its element, and a type not known here can hold one."""
+    return type_name.removesuffix("[]") in _IDLESS_TYPES
+
+
 EXAMPLE = """\
 {"part_version":1,"store":"website","release":"rel-1","started_at":"2026-01-05T09:00:00Z"}
 {"key":"5f0c5f0c5f0c5f0c5f0c5f0c5f0c5f0c","source":"share_ref",\
@@ -112,17 +188,36 @@ EXAMPLE = """\
 "spec_id":"ops_4444444444","content_version":"ocv_5555555555",\
 "options":{"groupby":{"by":["time_period"]}}}
 {"counts":{"share_ref":1,"conversation.data":2,"share.data":1},\
-"other_ids":{"conversation.data":1},"absent":{},"identity_v2":0,\
-"text_ids":{"conversation.data":{"found":2,\
+"other_ids":{"conversation.data":1},"absent":{},"identity_v2":0,"rendered":0,\
+"columns":{\
+"public.share_ref.spec_id":{"treatment":"read","sources":["share_ref"]},\
+"public.conversation.data":{"treatment":"read","sources":["conversation.data"]},\
+"public.conversation.title":{"treatment":"unread","reason":"a title typed by a person"},\
+"public.conversation.created_at":{"treatment":"type","reason":"timestamp with time zone"},\
+"public.share.data":{"treatment":"read","sources":["share.data"]},\
+"public.share.write_token_sha256":{"treatment":"secret","reason":"a token's digest"}},\
+"text_ids":{\
+"public.share_ref.spec_id":{"found":1,"occurrences":1},\
+"public.conversation.data":{"found":2,"occurrences":5,\
 "unextracted":["spec_66666666666666666666666666666666"]},\
-"share.data":{"found":1,"unextracted":[]}},\
-"read_at":{"website":["2026-01-05T09:00:00Z","2026-01-05T09:00:04Z"]}}
+"public.conversation.title":{"found":0,"occurrences":0},\
+"public.share.data":{"found":1,"occurrences":1}},\
+"objects":{},"read_at":{"website":["2026-01-05T09:00:00Z","2026-01-05T09:00:04Z"]}}
 """
-"""A part of the website's store: three references, one row of `conversation.data` whose id is
-no `spec_` or `ops_` id, and one id its text holds under a key the extraction does not read. The
-collectors of `ai` and the website write this form."""
+"""A part of the website's store, with a few of its columns: three references, one row of
+`conversation.data` whose id is no `spec_` or `ops_` id, and one id its text holds under a key the
+extraction does not read. The collectors of `ai` and the website write this form."""
 
 type SpecId = Annotated[str, Field(pattern=VERSION_ID_PATTERN)]
+
+
+def _known_options(options: dict[str, Any]) -> dict[str, Any]:
+    if unknown := options.keys() - set(OPTION_NAMES):
+        raise ValueError(f"{len(unknown)} options outside {OPTION_NAMES}")
+    return options
+
+
+type Options = Annotated[dict[str, Any], AfterValidator(_known_options)]
 
 
 class _Line(BaseModel):
@@ -145,27 +240,72 @@ class ReferenceLine(_Line):
     source: str
     spec_id: SpecId
     content_version: str | None = Field(default=None, pattern=CONTENT_VERSION_PATTERN)
+    version_dropped: Literal[True] | None = None
     definition: dict[str, Any] | None = None
-    options: dict[str, Any] | None = None
+    options: Options | None = None
 
     @model_validator(mode="after")
-    def _known_options(self) -> Self:
-        if unknown := (self.options or {}).keys() - set(OPTION_NAMES):
-            raise ValueError(f"options outside {OPTION_NAMES}: {len(unknown)}")
+    def _coherent(self) -> Self:
+        if self.version_dropped and self.content_version is not None:
+            raise ValueError("a dropped version is stated beside a version")
         return self
 
 
 class IdentityV2Line(_Line):
-    """An id registered at identity version 2."""
+    """An id recorded at identity version 2."""
 
     identity_v2: SpecId
 
 
+class Rendered(_Line):
+    """A frame pair and the options it was rendered with."""
+
+    spec_id: SpecId
+    content_version: str = Field(pattern=CONTENT_VERSION_PATTERN)
+    options: Options
+
+
+class RenderedLine(_Line):
+    """The options of a pair no stored row names."""
+
+    rendered: Rendered
+
+
+class Column(_Line):
+    """How a collector treated one column."""
+
+    treatment: Literal["read", "unread", "secret", "ungranted", "type"]
+    sources: tuple[str, ...] = ()
+    reason: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _accounted(self) -> Self:
+        if (self.treatment == "read") != bool(self.sources):
+            raise ValueError("a read column names its sources, and no other column does")
+        if (self.treatment == "read") == (self.reason is not None):
+            raise ValueError("a column that is not read states why, and a read one does not")
+        if self.treatment == "type" and not cannot_hold_id(self.reason or ""):
+            raise ValueError("the type stated can hold an id")
+        return self
+
+    @property
+    def searched(self) -> bool:
+        return self.treatment in {"read", "unread"}
+
+
 class TextIds(_Line):
-    """The ids found in one JSON column's text, and those no line names."""
+    """The ids found in one column's text, and those no line names."""
 
     found: int = Field(ge=0)
+    occurrences: int = Field(ge=0)
     unextracted: tuple[SpecId, ...] = ()
+
+
+class Objects(_Line):
+    """The objects under one bucket prefix."""
+
+    listed: int = Field(ge=0)
+    gone: int = Field(ge=0)
 
 
 class Trailer(_Line):
@@ -175,7 +315,10 @@ class Trailer(_Line):
     other_ids: dict[str, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
     absent: dict[str, Annotated[str, Field(min_length=1)]] = Field(default_factory=dict)
     identity_v2: int = Field(default=0, ge=0)
-    text_ids: dict[str, TextIds] = Field(default_factory=dict)
+    rendered: int = Field(default=0, ge=0)
+    columns: dict[str, Column]
+    text_ids: dict[str, TextIds]
+    objects: dict[str, Objects] = Field(default_factory=dict)
     read_at: dict[str, tuple[AwareDatetime, AwareDatetime]]
 
 
@@ -186,6 +329,7 @@ class Part:
     header: Header
     references: tuple[ReferenceLine, ...]
     identity_v2: frozenset[str]
+    rendered: tuple[Rendered, ...]
     trailer: Trailer
 
 
@@ -193,16 +337,17 @@ class PartRefused(Exception):
     """A part, or the parts together, cannot make a snapshot."""
 
 
-def options_of(rendering: Mapping[str, object] | None) -> dict[str, Any] | None:
-    """The members of `rendering` a reference keeps (`OPTION_NAMES`), or `None` when it sets
-    none. An unset member is null, and `without_party_totals` is also unset when false."""
-    kept = {
+def options_of(rendering: Mapping[str, object]) -> dict[str, Any]:
+    """The members of `rendering` a reference keeps (`OPTION_NAMES`), empty when it sets none. An
+    unset member is null, `columns` is also unset when empty, and `without_party_totals` when
+    false."""
+    return {
         name: value
         for name in OPTION_NAMES
-        if (value := (rendering or {}).get(name)) is not None
+        if (value := rendering.get(name)) is not None
         and not (name == "without_party_totals" and value is False)
+        and not (name == "columns" and value == [])
     }
-    return kept or None
 
 
 def encode(line: BaseModel) -> str:
@@ -221,6 +366,7 @@ def read_part(lines: Iterable[str], *, name: str) -> Part:
     trailer: Trailer | None = None
     references: list[ReferenceLine] = []
     identity_v2: list[str] = []
+    rendered: list[Rendered] = []
     for number, text in enumerate(lines, start=1):
         try:
             value = json.loads(text)
@@ -232,24 +378,31 @@ def read_part(lines: Iterable[str], *, name: str) -> Part:
                 trailer = Trailer.model_validate(value)
             elif "identity_v2" in value:
                 identity_v2.append(IdentityV2Line.model_validate(value).identity_v2)
+            elif "rendered" in value:
+                rendered.append(RenderedLine.model_validate(value).rendered)
             else:
                 references.append(ReferenceLine.model_validate(value))
         except (ValidationError, ValueError, TypeError) as exc:
-            # A validation error quotes its input, which a refused part must not print.
-            detail = (
-                "; ".join(
-                    f"{'.'.join(map(str, error['loc']))}: {error['type']}"
-                    for error in exc.errors(include_input=False)
-                )
-                if isinstance(exc, ValidationError)
-                else type(exc).__name__
-            )
+            detail = _reasons(exc) if isinstance(exc, ValidationError) else type(exc).__name__
             raise PartRefused(f"{name} line {number}: {detail}") from None
     if header is None or trailer is None:
         raise PartRefused(f"{name} has no trailer, so it was cut short")
-    part = Part(header, tuple(references), frozenset(identity_v2), trailer)
+    part = Part(header, tuple(references), frozenset(identity_v2), tuple(rendered), trailer)
     _check_counts(part, name=name)
+    _check_columns(part, name=name)
     return part
+
+
+def _reasons(exc: ValidationError) -> str:
+    """Why a line failed. A validation error quotes its input, and names a member the model does
+    not have, so neither is printed."""
+    return "; ".join(
+        ".".join(
+            map(str, error["loc"][:-1] if error["type"] == "extra_forbidden" else error["loc"])
+        )
+        + f": {error['type']}"
+        for error in exc.errors(include_input=False, include_url=False)
+    )
 
 
 def _check_counts(part: Part, *, name: str) -> None:
@@ -273,26 +426,53 @@ def _check_counts(part: Part, *, name: str) -> None:
     }
     if differing:
         raise PartRefused(f"{name} differs from its counts: {differing}")
-    if len(part.identity_v2) != trailer.identity_v2:
+    for kind, lines, counted in (
+        ("identity version 2 ids", len(part.identity_v2), trailer.identity_v2),
+        ("rendered pairs", len(part.rendered), trailer.rendered),
+    ):
+        if lines != counted:
+            raise PartRefused(f"{name} lists {lines} {kind} and counts {counted}")
+        if lines and part.header.store != "apis":
+            raise PartRefused(f"{name} lists {kind}, which the apis part alone has")
+
+
+def _check_columns(part: Part, *, name: str) -> None:
+    """Check that each source is read from a stated column, and each column that can hold an id
+    was searched."""
+    trailer = part.trailer
+    read = {source for column in trailer.columns.values() for source in column.sources}
+    sources = set(SOURCES[part.header.store])
+    if missing := sources - trailer.absent.keys() - read:
+        raise PartRefused(f"{name} states no column that {sorted(missing)} is read from")
+    if read - sources:
+        raise PartRefused(f"{name} states a column of a source its store does not own")
+    searched = {column for column, stated in trailer.columns.items() if stated.searched}
+    if differing := searched ^ trailer.text_ids.keys():
         raise PartRefused(
-            f"{name} lists {len(part.identity_v2)} identity version 2 ids and counts "
-            f"{trailer.identity_v2}"
+            f"{name} must state the ids in the text of exactly its searched columns: "
+            f"{sorted(differing)}"
         )
 
 
 __all__ = [
     "EXAMPLE",
+    "ID_IN_TEXT",
     "OPTION_NAMES",
     "PART_VERSION",
     "REQUIRED_SOURCES",
     "SOURCES",
+    "Column",
     "Header",
     "IdentityV2Line",
+    "Objects",
     "Part",
     "PartRefused",
     "ReferenceLine",
+    "Rendered",
+    "RenderedLine",
     "TextIds",
     "Trailer",
+    "cannot_hold_id",
     "encode",
     "options_of",
     "read_part",

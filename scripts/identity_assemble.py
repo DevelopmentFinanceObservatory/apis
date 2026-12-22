@@ -7,12 +7,19 @@ workspace. It opens no store. `dfo_apis.maintenance.identity_parts` defines the 
 The snapshot names the release and holds the cutover taxonomy, the working taxonomy and the
 aliases packaged with this checkout, so `admin load-id-map` accepts it on an image with the same
 cutover files. Each reference takes its definition from the registry, else from a definition row,
-else from its own line, and its options from its own line, else from the rendering its pair names.
-The version is then dropped. A reference with no definition stays in the snapshot, where the
+else from its own line. A reference with no definition stays in the snapshot, where the
 rehearsal holds it.
 
-A reference to an id registered at identity version 2 is left out, since it needs no import, and
-the inventory counts what is left. The summary printed at the end counts what was left out.
+A reference takes the options its own line states. One that states none takes those apis knows its
+pair by: the rendering's name, the dataset version, the file the frame was read from, or a mint
+record. One that names no version names the dataset, which is plain. A reference whose pair apis
+does not know, or whose version was dropped, is marked `options_unknown`, and the rehearsal holds
+it under that reason. The version is then dropped.
+
+A reference to an id recorded at identity version 2 is left out, since it needs no import, and
+the inventory counts what is left. The summary printed at the end counts what was left out, the
+references held for unknown options, the bucket objects gone before their read, the columns not
+searched, and each accepted id with the columns it was found in.
 
 The run refuses, writes nothing and exits 1 when:
 
@@ -22,7 +29,8 @@ The run refuses, writes nothing and exits 1 when:
 - two references have one key,
 - a column's text holds an id that no reference of any part names. Find the key it is stored
   under, and extend that collector. `--accept-unextracted ID` passes one id that is no
-  reference, such as an example in a text.
+  reference, such as an example in a text,
+- an accepted id is in no column's text, or a reference names it.
 """
 
 from __future__ import annotations
@@ -51,6 +59,10 @@ from scripts.identity_pilot import Snapshot
 
 TAXONOMY_DIRECTORY = Path(identity_runtime.__file__).with_name("taxonomy")
 _DEFINITION_SOURCES = ("spec_definition", "definition_row")
+_RENDERING_SOURCES = ("rendering_name", "version_records", "mint_records")
+"""The sources that say what a pair is rendered as, in the order they are asked. A later one is
+asked when the earlier ones do not name the pair or do not know its options. The computed names of
+files (`Part.rendered`) come after the versions."""
 
 
 def assemble(
@@ -73,7 +85,7 @@ def assemble(
     if len({line.key for line in lines}) != len(lines):
         raise PartRefused("two references have one key")
     identity_v2 = frozenset().union(*(part.identity_v2 for part in parts))
-    _check_unextracted(
+    accepted = _check_unextracted(
         parts, named={line.spec_id for line in lines} | identity_v2, accepted=accept_unextracted
     )
 
@@ -82,11 +94,20 @@ def assemble(
         for line in lines:
             if line.source == source and line.definition is not None:
                 definitions.setdefault(line.spec_id, line.definition)
-    renderings = {
-        (line.spec_id, line.content_version): line.options or {}
-        for line in lines
-        if line.source == "rendering_name"
-    }
+    renderings: dict[tuple[str, str | None], dict[str, Any] | None] = {}
+    for source in _RENDERING_SOURCES:
+        for line in lines:
+            if line.source == source and line.content_version is not None:
+                pair = (line.spec_id, line.content_version)
+                # A mint record without options says nothing of its pair.
+                first = pair not in renderings and source != "mint_records"
+                if first or (line.options and renderings.get(pair) is None):
+                    renderings[pair] = line.options
+        if source == "version_records":
+            for rendered in (rendered for part in parts for rendered in part.rendered):
+                pair = (rendered.spec_id, rendered.content_version)
+                if renderings.get(pair) is None:
+                    renderings[pair] = rendered.options
     kept = [line for line in lines if line.spec_id not in identity_v2]
     references = [_reference(line, definitions, renderings) for line in kept]
     counted = Counter(line.source for line in kept)
@@ -114,6 +135,22 @@ def assemble(
             reference["definition"] is None and reference["spec_id"].startswith("spec_")
             for reference in references
         ),
+        "options_unknown": dict(
+            Counter(ref["source"] for ref in references if ref["options_unknown"])
+        ),
+        "versions_dropped": sum(line.version_dropped is True for line in kept),
+        "accepted_unextracted": accepted,
+        "objects": {
+            f"{part.header.store}.{prefix}": stated.model_dump()
+            for part in parts
+            for prefix, stated in part.trailer.objects.items()
+        },
+        "columns_not_searched": sorted(
+            column
+            for part in parts
+            for column, stated in part.trailer.columns.items()
+            if stated.treatment in {"secret", "ungranted"}
+        ),
         "groupbys": sum("groupby" in reference["options"] for reference in references),
         "read_at": {
             f"{part.header.store}.{store}": [moment.isoformat() for moment in interval]
@@ -127,14 +164,21 @@ def assemble(
 def _reference(
     line: ReferenceLine,
     definitions: dict[str, dict[str, Any]],
-    renderings: dict[tuple[str, str | None], dict[str, Any]],
+    renderings: dict[tuple[str, str | None], dict[str, Any] | None],
 ) -> dict[str, Any]:
+    options = line.options
+    if not options and line.content_version is not None:
+        # A line that states a plain pair yields to what apis knows the pair by.
+        options = renderings.get((line.spec_id, line.content_version), options)
+    elif options is None and not line.version_dropped:
+        options = {}
     return {
         "key": line.key,
         "source": line.source,
         "spec_id": line.spec_id,
         "definition": definitions.get(line.spec_id, line.definition),
-        "options": line.options or renderings.get((line.spec_id, line.content_version), {}),
+        "options": options or {},
+        "options_unknown": options is None,
     }
 
 
@@ -155,15 +199,18 @@ def _check_sources(parts: Sequence[Part]) -> None:
 
 def _check_unextracted(
     parts: Sequence[Part], *, named: Collection[str], accepted: Collection[str]
-) -> None:
-    unnamed = {
-        f"{part.header.store}: {column}": left
-        for part in parts
-        for column, ids in part.trailer.text_ids.items()
-        if (left := sorted(set(ids.unextracted) - set(named) - set(accepted)))
-    }
-    if unnamed:
-        raise PartRefused(f"text holds ids no reference names: {unnamed}")
+) -> dict[str, list[str]]:
+    """The columns each accepted id was found in, by id."""
+    unnamed: dict[str, list[str]] = {}
+    for part in parts:
+        for column, ids in part.trailer.text_ids.items():
+            for spec_id in set(ids.unextracted) - set(named):
+                unnamed.setdefault(spec_id, []).append(f"{part.header.store}: {column}")
+    if left := {spec_id: unnamed[spec_id] for spec_id in sorted(unnamed.keys() - set(accepted))}:
+        raise PartRefused(f"text holds ids no reference names: {left}")
+    if unused := sorted(set(accepted) - unnamed.keys()):
+        raise PartRefused(f"accepted ids that are named, or in no column's text: {unused}")
+    return {spec_id: sorted(unnamed[spec_id]) for spec_id in sorted(unnamed)}
 
 
 def _packaged(name: str) -> Any:

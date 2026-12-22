@@ -112,11 +112,15 @@ rehearsal `admin load-id-map` loads. It writes the apis part of the rehearsal's 
 defines, to a new local file or a new `gs://bucket/object`. The part lists each version 1 dataset
 id and each `ops_` id the Datasets and Presentation databases and the mint and anchor records of
 `ai`'s frame bucket `BUCKET` hold, under a random key, with no owner, title, token or text. It
-reads each database in one read-only repeatable-read transaction and writes to neither. It writes
+reads each database in one read-only repeatable-read transaction and writes to neither. It accounts
+for every column of both schemas and searches each for ids, but for those that hold a secret,
+those of the two migration tables, which its role cannot read, and those whose type cannot hold
+an id. It writes
 one `datasets_identity_references_collected` line with the count of each source, a `WARNING` when
-a JSON column's text holds an id the part does not list. It exits 1, leaving nothing at `PATH`,
-when the rows read of a source differ from its count, a bucket object is no record, a dropped
-table exists, or a read or the write fails. It reads the runtime database settings of both
+a column's text holds an id the part does not list. It exits 1, leaving nothing at `PATH`,
+when the rows read of a source differ from its count, a bucket object is no record, a
+column is not declared in `dfo_apis.maintenance.identity_snapshot`, or a read or the write fails.
+A failure during the reads prints no database message, which can quote a stored value. It reads the runtime database settings of both
 stores, and its identity needs object read and list on `BUCKET`.
 
 `admin prove-ops --bucket BUCKET --snapshot OBJECT --snapshot-sha256 HEX [--dry-run | --map]`

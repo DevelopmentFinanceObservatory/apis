@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from datetime import UTC, datetime
 
@@ -11,12 +12,14 @@ from dfo_spec_kit import identity
 
 from dfo_apis.maintenance.identity_parts import (
     EXAMPLE,
+    ID_IN_TEXT,
     SOURCES,
     Header,
     IdentityV2Line,
     PartRefused,
     ReferenceLine,
-    TextIds,
+    Rendered,
+    RenderedLine,
     Trailer,
     encode,
     read_part,
@@ -36,6 +39,7 @@ _OLD = identity.spec_id_from_value(_DOCUMENT)
 _UNKNOWN = "spec_" + "0" * 32
 _V2 = "spec_" + "2" * 32
 _FRAME = "cv_" + "a" * 32
+_CARD = "cv_" + "b" * 32
 _TAXONOMY = {
     "release": "rel-1",
     "content_hash": "a" * 64,
@@ -56,16 +60,36 @@ def part(
     *lines: ReferenceLine,
     release: str = "rel-1",
     v2: tuple[str, ...] = (),
-    **trailer: object,
+    rendered: tuple[Rendered, ...] = (),
+    unextracted: dict[str, tuple[str, ...]] | None = None,
 ) -> str:
+    """A part whose columns are named after its sources, one each."""
     counts = dict.fromkeys(SOURCES[store], 0) | Counter(item.source for item in lines)
     end = Trailer.model_validate(
-        {"counts": counts, "identity_v2": len(v2), "read_at": {store: (_AT, _AT)}, **trailer}
+        {
+            "counts": counts,
+            "identity_v2": len(v2),
+            "rendered": len(rendered),
+            "columns": {
+                source: {"treatment": "read", "sources": (source,)} for source in SOURCES[store]
+            },
+            "text_ids": {
+                source: {
+                    "found": len(ids := (unextracted or {}).get(source, ())),
+                    "occurrences": len(ids),
+                    "unextracted": ids,
+                }
+                for source in SOURCES[store]
+            },
+            "read_at": {store: (_AT, _AT)},
+        }
     )
     header = Header.model_validate({"store": store, "release": release, "started_at": _AT})
-    return "".join(
-        encode(item) for item in (header, *lines, *(IdentityV2Line(identity_v2=i) for i in v2), end)
-    )
+    extra = [
+        *(IdentityV2Line(identity_v2=i) for i in v2),
+        *(RenderedLine(rendered=pair) for pair in rendered),
+    ]
+    return "".join(encode(item) for item in (header, *lines, *extra, end))
 
 
 APIS = (
@@ -133,7 +157,7 @@ def test_the_join_makes_a_snapshot_the_rehearsal_accepts():
             (
                 part("apis", *APIS),
                 part("ai"),
-                part("website", text_ids={"share.data": TextIds(found=1, unextracted=(_UNKNOWN,))}),
+                part("website", unextracted={"share.data": (_UNKNOWN,)}),
             ),
             "no reference names",
             id="id-only-in-text",
@@ -146,17 +170,88 @@ def test_parts_that_do_not_make_one_snapshot_are_refused(texts, reason):
 
 
 def test_an_id_found_in_text_passes_when_a_part_names_it_or_the_operator_accepts_it():
-    found = {"share.data": TextIds(found=2, unextracted=(_UNKNOWN, _OLD))}
-    document, _ = joined(
+    parts = (
         part("apis", *APIS),
         part("ai"),
-        part("website", text_ids=found),
-        accept_unextracted=[_UNKNOWN],
+        part("website", unextracted={"share.data": (_UNKNOWN, _OLD)}),
     )
+    document, summary = joined(*parts, accept_unextracted=[_UNKNOWN])
     assert len(document["references"]) == len(APIS)
+    assert summary["accepted_unextracted"] == {_UNKNOWN: ["website: share.data"]}
+    with pytest.raises(PartRefused, match="accepted ids"):
+        joined(*parts, accept_unextracted=[_UNKNOWN, _OLD])
+
+
+_GROUPBY = {"groupby": {"by": ["time_period"]}}
+
+
+@pytest.mark.parametrize(
+    ("known", "rendered", "options"),
+    [
+        pytest.param((), (), None, id="unknown-pair"),
+        pytest.param(
+            (line(9, "version_records", _OLD, content_version=_CARD, options={}),),
+            (),
+            {},
+            id="raw-version",
+        ),
+        pytest.param(
+            (line(9, "version_records", _OLD, content_version=_CARD),),
+            (),
+            None,
+            id="derived-version-with-no-record",
+        ),
+        pytest.param(
+            (line(9, "version_records", _OLD, content_version=_CARD, options=_GROUPBY),),
+            (),
+            _GROUPBY,
+            id="derived-version",
+        ),
+        pytest.param(
+            (
+                line(8, "version_records", _OLD, content_version=_CARD),
+                line(9, "mint_records", _OLD, content_version=_CARD, options=_GROUPBY),
+            ),
+            (),
+            _GROUPBY,
+            id="mint-record-of-a-version-with-no-record",
+        ),
+        pytest.param(
+            (),
+            (Rendered(spec_id=_OLD, content_version=_CARD, options=_GROUPBY),),
+            _GROUPBY,
+            id="file-with-no-rendering-name",
+        ),
+    ],
+)
+def test_a_card_pair_takes_the_options_apis_knows_or_is_held_as_unknown(known, rendered, options):
+    card = line(5, "turn_frame_lineage", _OLD, content_version=_CARD)
+    document, summary = joined(
+        part("apis", *APIS, *known, rendered=rendered), part("ai", card), part("website")
+    )
+    reference = next(ref for ref in document["references"] if ref["key"] == card.key)
+    assert reference["options_unknown"] is (options is None)
+    assert reference["options"] == (options or {})
+    assert ("turn_frame_lineage" in summary["options_unknown"]) is (options is None)
+    outcome = pilot(Snapshot.model_validate(document))["references"][card.key]
+    if options is None:
+        assert outcome == {"status": "held", "reason": "options_unknown"}
+
+
+def test_a_reference_whose_version_was_dropped_is_held():
+    dropped = line(5, "turn_specs", _OLD, version_dropped=True)
+    document, summary = joined(part("apis", *APIS), part("ai", dropped), part("website"))
+    assert document["references"][-1]["options_unknown"] is True
+    assert summary["versions_dropped"] == 1
 
 
 _WHOLE = part("website", *WEBSITE).splitlines()
+
+
+def _trailer(edit) -> list[str]:
+    end = json.loads(_WHOLE[2])
+    edit(end)
+    return [*_WHOLE[:2], json.dumps(end)]
 
 
 @pytest.mark.parametrize(
@@ -175,6 +270,26 @@ _WHOLE = part("website", *WEBSITE).splitlines()
             [_WHOLE[0], _WHOLE[1].replace(_UNKNOWN, "Private"), _WHOLE[2]], id="text-as-id"
         ),
         pytest.param([*_WHOLE, _WHOLE[1]], id="line-after-trailer"),
+        pytest.param(_trailer(lambda end: end.pop("text_ids")), id="no-text-search"),
+        pytest.param(
+            _trailer(lambda end: end["text_ids"].pop("share.data")), id="column-not-searched"
+        ),
+        pytest.param(_trailer(lambda end: end.pop("columns")), id="no-columns"),
+        pytest.param(
+            _trailer(
+                lambda end: (end["columns"].pop("share.data"), end["text_ids"].pop("share.data"))
+            ),
+            id="source-with-no-column",
+        ),
+        pytest.param(
+            _trailer(
+                lambda end: end["columns"].update(title={"treatment": "type", "reason": "text"})
+            ),
+            id="text-column-excused-by-type",
+        ),
+        pytest.param(
+            part("website", *WEBSITE, v2=(_OLD,)).splitlines(), id="identity-v2-outside-apis"
+        ),
     ],
 )
 def test_a_part_that_differs_from_its_format_or_counts_is_refused(lines):
@@ -187,3 +302,17 @@ def test_the_documented_example_is_a_part():
     example = read_part(EXAMPLE.splitlines(), name="example")
     assert example.header.store == "website"
     assert len(example.references) == 3
+
+
+@pytest.mark.parametrize(
+    ("text", "ids"),
+    [
+        (f"source_{_OLD}", [_OLD]),
+        (f'{{"{_OLD}": 1}}', [_OLD]),
+        (f"scope_sector_{_OLD}_2024", [_OLD]),
+        (f"line\\n{_OLD}", [_OLD]),
+        (f"{_OLD}0", []),
+    ],
+)
+def test_the_text_pattern_finds_an_id_inside_a_longer_name(text, ids):
+    assert re.findall(ID_IN_TEXT, text) == ids

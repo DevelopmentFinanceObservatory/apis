@@ -56,6 +56,20 @@ def test_a_reference_not_stated_publishable_drops_its_old_id_and_leaves_the_othe
     assert reduction.ambiguous == frozenset()
 
 
+def test_a_reference_with_unknown_options_leaves_its_id_unmapped():
+    unknown = Reference(key="b", spec_id=_OLD, definition=None, options_unknown=True)
+    outcomes = {
+        "a": _publishable(),
+        "b": {"status": "held", "reason": "options_unknown"},
+        "c": _publishable(_OTHER_NEW),
+    }
+
+    reduction = reduce_outcomes([_ref("a"), unknown, _ref("c", _OTHER_OLD)], outcomes)
+
+    assert reduction.mapped.keys() == {_OTHER_OLD}
+    assert (reduction.held, reduction.unpublishable) == ({}, frozenset({_OLD}))
+
+
 def test_an_ops_id_held_with_a_proof_reason_is_unpublishable():
     ops = "ops_" + "1" * 32
     reduction = reduce_outcomes(

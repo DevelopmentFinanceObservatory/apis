@@ -6,20 +6,21 @@ databases and `ai`'s frame bucket store. The run writes to no database, and to a
 `--out` names a `gs://` object.
 
 Each database is read in one read-only repeatable-read transaction whose statements time out
-before the connection's socket does (`_snapshot`). A list is read through a cursor
-`FETCH_ROWS` rows at a time, so memory does not grow with it. Presentation is read first and
-Datasets second, so a definition registered while Presentation is read is still found. The
-bucket is read last, since no transaction covers it.
+before the connection's socket does (`_snapshot`). A list is read through a cursor, `FETCH_ROWS`
+or `SEARCH_ROWS` rows a statement, so neither memory nor a statement's time grows with it. Presentation is read
+first and Datasets second, so a definition registered while Presentation is read is still found.
+The bucket is read last, since no transaction covers it.
 
 The database replaces every id and version outside its grammar with null before a row leaves it
-(`_listed_sql`), so text under a `spec_id` key that is no id is never read. Three kinds of
-statement run for a source: its rows, its count, and for a JSON column the ids in its text
-(`TextColumn`). The count of a JSON column counts the `"spec_id": "` members of its text, where
-the rows come from a path query, so a reference one of them misses shows as a difference.
+(`_listed_sql`), so text under a `spec_id` key that is no id is never read. A second statement
+counts each source. The count of a JSON column counts the `"spec_id": "` members of its text,
+where the rows come from a path query, so a reference one of them misses shows as a difference.
 
-`UNREAD` states why every other table of the two databases adds no reference.
-`datasets.memo` is read for its definition rows alone. Its other kinds are cached answers and
-model replies, which expire after 168 hours.
+The run accounts for every column of both schemas (`_treatments`). It lists them from the
+database's catalogue, and each one is read by a source (`TableSource.columns`), named in `UNREAD`,
+`SECRET` or `UNGRANTED` with a reason, or of a type that cannot hold an id. Any other column stops the run.
+Every read and unread column is then searched whole for ids, inside the database, which returns
+the ids alone (`search_sql`).
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ import sys
 import tempfile
 import traceback
 from collections import Counter
-from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
@@ -41,56 +42,111 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol, TextIO, cast
 
+from dfo_apis.datasets.frames.frame_name import complete_rendering, frame_version_for
+from dfo_apis.datasets.render.recorded_rendering import ordered_mintings, recorded_mintings
 from dfo_apis.maintenance.identity_parts import (
+    ID_IN_TEXT,
+    Column,
     Header,
     IdentityV2Line,
+    Objects,
     ReferenceLine,
+    Rendered,
+    RenderedLine,
     TextIds,
     Trailer,
+    cannot_hold_id,
     encode,
     options_of,
 )
 from dfo_apis.maintenance.references import references_out, storage_client, upload_references
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_data_tools.description.records.stored import CONTENT_VERSION_PATTERN, VERSION_ID_PATTERN
 from dfo_data_tools.platform.publication.jobs import emit
 
-FETCH_ROWS = 2_000
+FETCH_ROWS = 200
 """The rows one `FETCH` of a cursor reads."""
+
+SEARCH_ROWS = 50
+"""The rows one `FETCH` searches as text. Postgres takes about 20 microseconds for each id it
+finds, so 50 rows with 8,000 ids each take some 10 seconds."""
 
 BUCKET_READS = 16
 """The bucket objects read at a time."""
 
-_ID_IN_TEXT = r"\y(spec_[0-9a-f]{32}|ops_[0-9a-f]{6,64})\y"
+type Options = dict[str, Any] | None
+"""The options a row states, empty for a plain rendering, or `None` when it does not say."""
 
 _NAMED = """'"spec_id": "'"""
 """The text of a `spec_id` member with a string value, as Postgres prints a `jsonb`. A quoted
 copy inside a string value is printed with its quotes escaped, so it does not match."""
 
 
+class CollectionRefused(Exception):
+    """The run stopped on a check. The message holds names, ids and counts alone."""
+
+
+def _stated(rendering: Mapping[str, object]) -> Options:
+    """The options a request states. One with none does not show that its pair is plain, since the
+    pair can be a derived version."""
+    return options_of(rendering) or None
+
+
+def _recorded(record: Mapping[str, object]) -> Options:
+    """The options of the record `recorded_rendering.StoredRendering.to_record` writes. One
+    recorded as plain names the plain frame, whatever else shares its version."""
+    if "minting" not in record:
+        return None
+    minting = record["minting"]
+    if record.get("plain", record.get("ambiguous")) or minting is None:
+        return {}
+    return options_of(cast("Mapping[str, object]", minting)) or None
+
+
+def _version(row: Mapping[str, object]) -> Options:
+    """The options of a dataset version. A raw one is plain. A derived one is the first minting
+    its files record, as the frame refresh reads it, or unknown when they record none."""
+    if row["derived"] is not True:
+        return {} if row["derived"] is False else None
+    links = cast("list[Mapping[str, object]] | None", row["links"]) or []
+    mintings = ordered_mintings(recorded_mintings(links))
+    if not mintings:
+        return None
+    groupby = mintings[0].groupby
+    return options_of(
+        {
+            "groupby": groupby and groupby.model_dump(mode="json"),
+            "without_party_totals": mintings[0].without_party_totals,
+        }
+    )
+
+
+def _name(row: Mapping[str, object]) -> Options:
+    """The options of a named rendering: its own over those of the version it was read from. A
+    file that records no option can be linked under a derived version, whose own pair it names."""
+    own = options_of(cast("Mapping[str, object]", row["name"]))
+    if own.keys() & {"groupby", "without_party_totals"}:
+        return own
+    version = _version(row)
+    return None if version is None else {**version, **own}
+
+
 @dataclass(frozen=True)
 class TableSource:
     """A source read from tables. `rows` selects `spec_id`, `content_version`, `rendering` and
-    `definition`, one row per reference, and `count` counts them as `n` by another route."""
+    `definition`, one row per reference. The rows of `count` have an `n` each, whose sum counts
+    the references by another route. `columns` are the columns either reads, as `table.column`
+    in the schema. `options` reads a row's `rendering` when it has one."""
 
     name: str
     rows: str
     count: str
-
-
-@dataclass(frozen=True)
-class TextColumn:
-    """A column whose text is searched for ids, to find one no reference of the part names."""
-
-    table: str
-    column: str
-
-    @property
-    def name(self) -> str:
-        return f"{self.table}.{self.column}"
+    columns: tuple[str, ...]
+    options: Callable[[Mapping[str, object]], Options] = _stated
 
 
 def _row(spec_id: str, version: str = "NULL::text", rendering: str = "NULL::jsonb") -> str:
@@ -116,7 +172,15 @@ def _named(document: str) -> str:
 
 def _json_count(origin: str, *documents: str) -> str:
     total = " + ".join(f"coalesce({_named(document)}, 0)" for document in documents)
-    return f"SELECT coalesce(sum({total}), 0) AS n FROM {origin}"
+    return f"SELECT {total} AS n FROM {origin}"
+
+
+_DERIVED = """'derived', v.base_content_version IS NOT NULL, 'links',
+CASE WHEN v.base_content_version IS NOT NULL THEN (SELECT jsonb_agg(a.rendering)
+FROM datasets.version_artifact a
+WHERE a.subject_id = v.subject_id AND a.content_version = v.content_version) END"""
+"""Members of a JSON object for `_version`: whether the version `v` is derived, and what the files
+of a derived one record."""
 
 
 _ROOTS = (
@@ -129,15 +193,17 @@ DATASETS_SOURCES = (
         "spec_registry",
         _row("spec_id") + "FROM datasets.spec_registry WHERE identity_version <> '2'",
         "SELECT count(*) AS n FROM datasets.spec_registry WHERE identity_version <> '2'",
+        columns=("spec_registry.spec_id", "spec_registry.identity_version"),
     ),
     TableSource(
         "spec_definition",
-        "SELECT DISTINCT ON (d.spec_id) d.spec_id, NULL::text AS content_version, "
-        "NULL::jsonb AS rendering, d.definition -> 'identity' AS definition "
-        "FROM datasets.spec_definition d JOIN datasets.spec_registry r USING (spec_id) "
-        "WHERE r.identity_version <> '2' ORDER BY d.spec_id, d.schema_version DESC",
+        "SELECT r.spec_id, NULL::text AS content_version, NULL::jsonb AS rendering, "
+        "d.definition -> 'identity' AS definition FROM datasets.spec_registry r, "
+        "LATERAL (SELECT definition FROM datasets.spec_definition WHERE spec_id = r.spec_id "
+        "ORDER BY schema_version DESC LIMIT 1) d WHERE r.identity_version <> '2'",
         "SELECT count(*) AS n FROM datasets.spec_registry r WHERE identity_version <> '2' "
         "AND EXISTS (SELECT 1 FROM datasets.spec_definition d WHERE d.spec_id = r.spec_id)",
+        columns=("spec_definition.spec_id", "spec_definition.definition"),
     ),
     # An answer names a dataset before anything registers it, so this row can hold the only
     # definition of an id a conversation stores.
@@ -150,17 +216,44 @@ DATASETS_SOURCES = (
         "SELECT (SELECT count(*) FROM datasets.memo WHERE kind = 'definition') - (SELECT count(*) "
         "FROM (SELECT CASE WHEN kind = 'definition' THEN convert_from(payload, 'UTF8')::jsonb END "
         "AS body FROM datasets.memo) m WHERE m.body ->> 'identity_version' = '2') AS n",
+        columns=("memo.key_hash", "memo.kind", "memo.payload"),
     ),
     TableSource(
         "version_records",
-        _row("subject_id", "content_version") + "FROM datasets.version_record",
+        _row("v.subject_id", "v.content_version", f"jsonb_build_object({_DERIVED})")
+        + "FROM datasets.version_record v",
         "SELECT count(*) AS n FROM datasets.version_record",
+        columns=(
+            "version_record.subject_id",
+            "version_record.content_version",
+            "version_record.base_content_version",
+            "version_artifact.subject_id",
+            "version_artifact.content_version",
+            "version_artifact.artifact_digest",
+            "version_artifact.rendering",
+        ),
+        options=_version,
     ),
     # A reference to a rendering names it by `frame_version`, so that is the pair's version.
     TableSource(
         "rendering_name",
-        _row("spec_id", "frame_version", "rendering") + "FROM datasets.rendering_name",
+        _row(
+            "n.spec_id",
+            "n.frame_version",
+            "jsonb_build_object('name', n.rendering) || CASE WHEN v.subject_id IS NULL "
+            f"THEN '{{\"derived\": null}}' ELSE jsonb_build_object({_DERIVED}) END",
+        )
+        + "FROM datasets.rendering_name n LEFT JOIN datasets.version_record v "
+        + "ON v.subject_id = n.spec_id AND v.content_version = n.content_version",
         "SELECT count(*) AS n FROM datasets.rendering_name",
+        columns=(
+            "rendering_name.spec_id",
+            "rendering_name.frame_version",
+            "rendering_name.content_version",
+            "rendering_name.rendering",
+            "rendering_name.artifact_digest",
+        ),
+        options=_name,
     ),
     TableSource(
         "spec_alias",
@@ -169,6 +262,7 @@ DATASETS_SOURCES = (
         + _row("served_spec_id")
         + "FROM datasets.spec_alias",
         "SELECT 2 * count(*) AS n FROM datasets.spec_alias",
+        columns=("spec_alias.posted_spec_id", "spec_alias.served_spec_id"),
     ),
     # A recipe's root names its dataset beside the rendering options it was read with.
     TableSource(
@@ -184,11 +278,13 @@ DATASETS_SOURCES = (
         + " UNION ALL "
         + _objects("r.recipe - 'roots'", "datasets.frame_recipe r"),
         _json_count("datasets.frame_recipe r", "r.recipe"),
+        columns=("frame_recipe.recipe",),
     ),
     TableSource(
         "identity_quarantine",
         _row("subject_id") + "FROM datasets.identity_quarantine",
         "SELECT count(*) AS n FROM datasets.identity_quarantine",
+        columns=("identity_quarantine.subject_id",),
     ),
 )
 
@@ -198,8 +294,8 @@ ABSENT = MappingProxyType(
         "collection_registry": "0021_drop_collections.sql drops datasets.collection_registry",
     }
 )
-"""The Datasets sources whose table a migration dropped, by the evidence. A table found in the
-database after all fails the run (`_check_absent`)."""
+"""The Datasets sources whose table a migration dropped, by the evidence. No column of either is
+declared, so a database that has the table after all stops the run."""
 
 _FRAME_TABLES = (
     ("share_slot", "NULL::jsonb"),
@@ -222,6 +318,15 @@ PRESENTATION_SOURCES = (
             f"(SELECT count(frame_spec_id) FROM presentation.{table})" for table, _ in _FRAME_TABLES
         )
         + " AS n",
+        columns=(
+            *(
+                f"{table}.{column}"
+                for table, _ in _FRAME_TABLES
+                for column in ("frame_spec_id", "frame_content_version")
+            ),
+            "served_frame.rendering",
+        ),
+        options=_recorded,
     ),
     TableSource(
         "component_revision",
@@ -236,98 +341,263 @@ PRESENTATION_SOURCES = (
         + " UNION ALL "
         + _objects("c.resolved_payload", "presentation.component_revision c"),
         _json_count("presentation.component_revision", "stored_intent", "resolved_payload"),
+        columns=(
+            "component_revision.stored_intent",
+            "component_revision.resolved_payload",
+            "component_revision.frame_rendering",
+        ),
+        options=_recorded,
     ),
     TableSource(
         "presentation_share.payload",
         _objects("s.payload", "presentation.share s"),
         _json_count("presentation.share", "payload"),
+        columns=("share.payload",),
     ),
 )
 
-DATASETS_TEXT = (
-    TextColumn("datasets.version_record", "immutable_body"),
-    TextColumn("datasets.frame_recipe", "recipe"),
-    TextColumn("datasets.frame_recipe_preimage", "recipe"),
-    TextColumn("datasets.description_record", "record"),
-    TextColumn("datasets.analysis_answer", "body"),
-    TextColumn("datasets.export", "body"),
-)
-PRESENTATION_TEXT = (
-    TextColumn("presentation.component_revision", "stored_intent"),
-    TextColumn("presentation.component_revision", "resolved_payload"),
-    TextColumn("presentation.share", "payload"),
-    TextColumn("presentation.v2_component", "source_dataset"),
-    TextColumn("presentation.v2_component", "fallback"),
-    TextColumn("presentation.v2_component", "history"),
-    TextColumn("presentation.v2_component_revision", "editing_state"),
+_KEY = "the key of a version_record row, which is read"
+_COPY = "it repeats facts of the version its row is keyed by"
+_OWN = "a name, state, stamp or digest of the service's own"
+_V2 = "it states identity version 2 datasets and versions"
+_LOAD = "an identity load wrote it"
+_PIN = "admin migrate-pins and the cited-frame backfill write it from pins and citations"
+_COMPONENT = "it names components, shares or people, whose own rows are read"
+_REQUEST = "what a request asked for, whose finished version is a version_record row"
+_WRITE = (
+    "a card write's request. Its component_revision row is read once it commits, and a lost or "
+    "abandoned one stays here"
 )
 
-_VERSION_KEY = "its subject is a foreign key to datasets.version_record, which is read"
-_V2 = "it names identity version 2 datasets and versions alone"
-_NO_ID = "it holds no dataset id"
-_REDIRECT = "an earlier load wrote it from a snapshot's references"
-_VERSION_CACHE = "it caches facts under the pair of a datasets.version_record row"
-_COMPONENT = "it names components and shares, whose own rows are read"
-UNREAD: Mapping[str, str] = MappingProxyType(
+
+def _declared(*groups: tuple[str, str, str]) -> Mapping[str, str]:
+    """The reason of each `schema.table.column`, from groups of a table, its columns and one
+    reason."""
+    return MappingProxyType(
+        {
+            f"{table}.{column}": reason
+            for table, columns, reason in groups
+            for column in columns.split()
+        }
+    )
+
+
+UNREAD = _declared(
+    ("datasets.analysis_answer", "request_key", _OWN),
+    ("datasets.analysis_answer", "subject_id content_version", _KEY),
+    ("datasets.analysis_answer", "body facts_basis", _COPY),
+    ("datasets.artifact_inventory", "artifact_digest", _OWN),
+    ("datasets.artifact_location", "artifact_digest tier bucket object_name", _OWN),
+    ("datasets.artifact_reference", "subject_id content_version", _KEY),
+    ("datasets.artifact_reference", "principal artifact_digest reference_kind", _OWN),
+    ("datasets.caller_allowance", "kind", _OWN),
+    ("datasets.component_hold", "component_id drawn", _V2),
+    ("datasets.component_live_subscription", "component_id dataset_id drawn_on checked_on", _V2),
+    (
+        "datasets.component_settlement",
+        "intent_key component_id state versions kept_versions cited_versions counts withdrawn_version live_dataset_id live_drawn_on live_checked_on",
+        _V2,
+    ),
+    ("datasets.copy_claim", "claim_key generation state spends artifact_digest", _OWN),
+    ("datasets.daily_count", "class", _OWN),
+    ("datasets.description_record", "subject_id content_version", _KEY),
+    ("datasets.description_record", "basis record", _COPY),
+    ("datasets.export", "subject_id content_version", _KEY),
+    ("datasets.export", "export_id artifact_digest bucket object_name", _OWN),
+    ("datasets.export", "body", _COPY),
+    ("datasets.file_read", "subject_id content_version", _KEY),
+    ("datasets.file_read", "artifact_digest", _OWN),
+    ("datasets.frame_recipe", "subject_id content_version", _KEY),
+    ("datasets.frame_recipe", "normal_form_hash replay_key", _OWN),
+    ("datasets.frame_recipe_preimage", "subject_id content_version", _KEY),
+    (
+        "datasets.frame_recipe_preimage",
+        "run_id normal_form_hash replay_key swept_normal_form_hash swept_replay_key",
+        _OWN,
+    ),
+    (
+        "datasets.frame_recipe_preimage",
+        "recipe swept_recipe",
+        "a copy of a frame_recipe row's recipe, before and after a sweep",
+    ),
+    ("datasets.frame_run_warning", "subject_id content_version", _KEY),
+    (
+        "datasets.frame_run_warning",
+        "policy_key overlapping_reporters summed_reporters warnings reporting_organisation_count_of",
+        _COPY,
+    ),
+    ("datasets.head_source", "dataset_id source revision known_by", _V2),
+    ("datasets.held_id", "old_id reason taxonomy_digest", _LOAD),
+    ("datasets.hold", "version_id holder_kind holder_id charge", _V2),
+    ("datasets.id_map", "old_id new_id kind support", _LOAD),
+    ("datasets.identity_quarantine", "id_kind trace_id", _OWN),
+    (
+        "datasets.identity_quarantine",
+        "held_bytes incoming_bytes",
+        "the two documents that share the quarantined id, which is read",
+    ),
+    ("datasets.materialisation", "subject_id content_version", _KEY),
+    (
+        "datasets.materialisation",
+        "trigger materialiser_build frame_grammar_version code_index_stamp origin_catalogue_build_id coverage_stamp graph_generation trace_id",
+        _OWN,
+    ),
+    ("datasets.materialisation", "dependencies selection conversion", _COPY),
+    (
+        "datasets.memo",
+        "versions_hash question_hash datasets",
+        "a cached answer or model reply, which expires after 168 hours",
+    ),
+    ("datasets.move_facts", "subject_id content_version", _KEY),
+    ("datasets.move_facts", "artifact_digest stamp judged", _OWN),
+    ("datasets.move_facts", "move_facts", _COPY),
+    ("datasets.operation", "subject_id content_version", _KEY),
+    ("datasets.operation", "request_identity options inputs", _REQUEST),
+    (
+        "datasets.operation",
+        "id coverage_stamp state refusal_code execution_coverage_stamp origin_catalogue_build_id refusal family resume_state kind fingerprint priority problem waiting_on",
+        _OWN,
+    ),
+    ("datasets.operation", "dataset result_version", _V2),
+    ("datasets.ops_proof", "normal_form_hash release out_digest input_versions dataset_id", _V2),
+    ("datasets.pinned_version_map", "old_dataset old_version dataset_id new_version support", _PIN),
+    ("datasets.rendering_name", "enrichment_stamp", _OWN),
+    (
+        "datasets.spec_registry",
+        "identity_bytes",
+        "the canonical bytes of the id beside it, which is read",
+    ),
+    ("datasets.spec_registry", "identity_digest trace_id", _OWN),
+    ("datasets.subject_head", "subject_id content_version", _KEY),
+    ("datasets.subject_head", "signal dependencies family", _COPY),
+    ("datasets.v2_dataset", "dataset_id identity_version latest_version", _V2),
+    (
+        "datasets.v2_version",
+        "id dataset_id release facts files window_end resolved_periods inputs manifest",
+        _V2,
+    ),
+    ("datasets.version_artifact", "rendering_key media_type", _OWN),
+    ("datasets.version_artifact", "move_facts", _COPY),
+    ("datasets.version_artifact_head", "subject_id content_version head_content_version", _KEY),
+    ("datasets.version_artifact_head", "rendering_key code_index_stamp", _OWN),
+    (
+        "datasets.version_record",
+        "subject_kind trace_id frame_grammar_version series_coverage_stamp frame_sha256 labels_incomplete reporter_policy_key",
+        _OWN,
+    ),
+    (
+        "datasets.version_record",
+        "immutable_body definition coverage citation trace warnings output_profile series_conversions input_content_versions composed_stat_vars continuations incomplete_after missing_year",
+        _COPY,
+    ),
+    ("datasets.version_revocation", "subject_id content_version", _KEY),
+    ("datasets.version_revocation", "reason trace_id", _OWN),
+    ("datasets.version_source", "version_id source revision known_by", _V2),
+    ("datasets.version_stat_vars", "subject_id content_version", _KEY),
+    ("datasets.version_stat_vars", "stat_vars", _COPY),
+    ("datasets.version_sum_refusal", "subject_id content_version", _KEY),
+    (
+        "datasets.version_sum_refusal",
+        "options_sha256 rendered_under method_status axis precondition",
+        _OWN,
+    ),
+    ("datasets.version_write", "version_id tier object_name inputs", _V2),
+    ("datasets.withdrawal", "version_id withdrawn_by reason replaced_by", _V2),
+    ("datasets.withdrawal_purge", "version_id verified_by", _V2),
+    ("presentation.component", "component_id composition_id", _COMPONENT),
+    ("presentation.component_mapping_cursor", "resume_after", _COMPONENT),
+    ("presentation.component_revision", "component_id", _COMPONENT),
+    ("presentation.component_revision", "catalog_version formatter_profile", _OWN),
+    (
+        "presentation.component_revision",
+        "series_coordinates",
+        "the coordinates of a card's series, which name no dataset",
+    ),
+    ("presentation.component_subject", "owner_kind owner state moved_to", _COMPONENT),
+    ("presentation.component_withdrawal", "component_id cause withdrawn_by purge_tags", _COMPONENT),
+    (
+        "presentation.component_write",
+        "intent_key actor_key dedup_key component_id state failure",
+        _COMPONENT,
+    ),
+    ("presentation.component_write", "request", _WRITE),
+    ("presentation.composition", "composition_id", _COMPONENT),
+    ("presentation.composition_revision", "composition_id blocks actor", _COMPONENT),
+    ("presentation.served_frame", "share_id component_id", _COMPONENT),
+    ("presentation.share", "id kind mode title owner", _COMPONENT),
+    ("presentation.share_revision", "share_id", _COMPONENT),
+    ("presentation.share_slot", "share_id component_id", _COMPONENT),
+    ("presentation.share_slot_check", "share_id component_id freshness", _COMPONENT),
+    ("presentation.v2_component", "id kind owner_kind owner address_key", _COMPONENT),
+    ("presentation.v2_component", "source_dataset source_version drawn_on fallback history", _V2),
+    ("presentation.v2_component_map", "old_id comp_id kind authority legacy_owner", _COMPONENT),
+    ("presentation.v2_component_revision", "component_id intent_key", _COMPONENT),
+    ("presentation.v2_component_revision", "editing_state drawn_version", _V2),
+    ("presentation.v2_component_version", "version_id comp_id role", _V2),
+    ("presentation.v2_page_item", "page_id item_id", _COMPONENT),
+)
+"""Why no reference is taken from each of these columns. The reason excuses none of them from the
+search for ids. The live test compares the declared columns with a migrated database's, so a
+migration that adds a column fails it until the column is declared."""
+
+SECRET = _declared(
+    ("datasets.caller_allowance", "caller_key", "a keyed digest of a caller's address or key"),
+    ("datasets.daily_count", "caller_key", "a keyed digest of a caller's address or key"),
+    ("datasets.operation", "caller", "a keyed digest of a caller's address or key"),
+    (
+        "presentation.component",
+        "write_token_sha256 create_request_sha256",
+        "a write token's digest and its request's",
+    ),
+    ("presentation.composition", "write_token_sha256", "a write token's digest"),
+    (
+        "presentation.share",
+        "write_token_sha256 create_request_sha256",
+        "a write token's digest and its request's",
+    ),
+)
+"""The columns the run does not search, since they hold a secret or a digest of one."""
+
+_MIGRATIONS = "the names and checksums of applied migration files, which the migrator role reads"
+UNGRANTED = _declared(
+    ("datasets.dataset_store_schema_migrations", "version content_sha256", _MIGRATIONS),
+    ("presentation.presentation_store_schema_migrations", "version content_sha256", _MIGRATIONS),
+)
+"""The columns the run does not search, since the runtime role has no grant on their tables."""
+
+_MINTS, _ANCHORS, _FRAMES = "mints/", "anchors/", "frames/"
+BUCKET_COLUMNS = MappingProxyType(
     {
-        "datasets.artifact_inventory": _NO_ID,
-        "datasets.artifact_location": _NO_ID,
-        "datasets.artifact_reference": _VERSION_KEY,
-        "datasets.caller_allowance": _NO_ID,
-        "datasets.component_hold": _V2,
-        "datasets.component_live_subscription": _V2,
-        "datasets.component_settlement": _V2,
-        "datasets.copy_claim": _NO_ID,
-        "datasets.daily_count": _NO_ID,
-        "datasets.dataset_store_schema_migrations": _NO_ID,
-        "datasets.file_read": _VERSION_CACHE,
-        "datasets.frame_run_warning": _VERSION_KEY,
-        "datasets.head_source": _V2,
-        "datasets.held_id": _REDIRECT,
-        "datasets.hold": _V2,
-        "datasets.id_map": _REDIRECT,
-        "datasets.materialisation": _VERSION_KEY,
-        "datasets.move_facts": _VERSION_CACHE,
-        "datasets.operation": "a finished build's row is deleted after its retention, and its version row is read",
-        "datasets.ops_proof": _V2,
-        "datasets.permanent_bytes": _NO_ID,
-        "datasets.pinned_version_map": _REDIRECT,
-        "datasets.subject_head": _VERSION_KEY,
-        "datasets.v2_dataset": _V2,
-        "datasets.v2_version": _V2,
-        "datasets.version_artifact": _VERSION_KEY,
-        "datasets.version_artifact_head": _VERSION_KEY,
-        "datasets.version_revocation": _VERSION_KEY,
-        "datasets.version_source": _V2,
-        "datasets.version_stat_vars": _VERSION_KEY,
-        "datasets.version_sum_refusal": _VERSION_KEY,
-        "datasets.version_write": _V2,
-        "datasets.withdrawal": _V2,
-        "datasets.withdrawal_purge": _V2,
-        "presentation.component": _COMPONENT,
-        "presentation.component_mapping_cursor": _NO_ID,
-        "presentation.component_subject": _NO_ID,
-        "presentation.component_withdrawal": _COMPONENT,
-        "presentation.component_write": "a settled write is deleted after its retention, and its revision is read",
-        "presentation.composition": _COMPONENT,
-        "presentation.composition_revision": _COMPONENT,
-        "presentation.presentation_store_schema_migrations": _NO_ID,
-        "presentation.share_revision": _COMPONENT,
-        "presentation.v2_component_map": _COMPONENT,
-        "presentation.v2_component_version": _V2,
+        f"ai_bucket.{_MINTS}": Column(treatment="read", sources=("mint_records",)),
+        f"ai_bucket.{_ANCHORS}": Column(treatment="read", sources=("anchors",)),
+        f"ai_bucket.{_FRAMES}": Column(
+            treatment="unread",
+            reason="the names of frame objects, each the pair a stored reference gives. The "
+            "names are searched, and no frame is read",
+        ),
     }
 )
-"""Why each table that no source and no text column reads adds no reference. The live test
-compares the three lists with the tables of a migrated database, so a migration that adds a
-table fails it until the table is placed."""
+"""The prefixes of `ai`'s frame bucket, accounted for as columns."""
 
 
 class RecordObjects(Protocol):
-    """The bucket reads the mint and anchor records need (`GcsNamedObjects`)."""
+    """The bucket reads the run needs (`GcsNamedObjects`)."""
 
     def names(self, prefix: str) -> list[str]: ...
 
     def read(self, object_name: str) -> bytes: ...
+
+
+@dataclass
+class _Found:
+    """The ids one column's text holds."""
+
+    ids: set[str] = field(default_factory=set)
+    occurrences: int = 0
+
+    def add(self, ids: Sequence[str]) -> None:
+        self.ids.update(ids)
+        self.occurrences += len(ids)
 
 
 @dataclass
@@ -340,16 +610,20 @@ class _Collected:
     written: Counter[str] = field(default_factory=Counter)
     named: set[str] = field(default_factory=set)
     identity_v2: set[str] = field(default_factory=set)
-    found: dict[str, set[str]] = field(default_factory=dict)
+    rendered: int = 0
+    columns: dict[str, Column] = field(default_factory=dict)
+    found: dict[str, _Found] = field(default_factory=dict)
+    objects: dict[str, Objects] = field(default_factory=dict)
     read_at: dict[str, tuple[datetime, datetime]] = field(default_factory=dict)
 
     def note(
         self,
         source: str,
-        spec_id: object,
-        content_version: object,
+        spec_id: str | None,
+        content_version: str | None,
         *,
-        rendering: Mapping[str, object] | None = None,
+        version_dropped: bool = False,
+        options: Options = None,
         definition: dict[str, Any] | None = None,
     ) -> None:
         """Write one reference, or count a row whose id is outside the grammar."""
@@ -359,18 +633,24 @@ class _Collected:
         line = ReferenceLine(
             key=secrets.token_hex(16),
             source=source,
-            spec_id=cast(str, spec_id),
-            content_version=cast("str | None", content_version),
+            spec_id=spec_id,
+            content_version=content_version,
+            version_dropped=version_dropped or None,
             definition=definition,
-            options=options_of(rendering),
+            options=options,
         )
         self.out.write(encode(line))
         self.written[source] += 1
-        self.named.add(line.spec_id)
+        self.named.add(spec_id)
 
     def note_v2(self, spec_id: str) -> None:
-        self.out.write(encode(IdentityV2Line(identity_v2=spec_id)))
-        self.identity_v2.add(spec_id)
+        if spec_id not in self.identity_v2:
+            self.out.write(encode(IdentityV2Line(identity_v2=spec_id)))
+            self.identity_v2.add(spec_id)
+
+    def note_rendered(self, rendered: Rendered) -> None:
+        self.out.write(encode(RenderedLine(rendered=rendered)))
+        self.rendered += 1
 
     @contextmanager
     def timed(self, store: str) -> Generator[None]:
@@ -385,10 +665,17 @@ class _Collected:
             other_ids=dict(self.other_ids),
             absent=dict(ABSENT),
             identity_v2=len(self.identity_v2),
+            rendered=self.rendered,
+            columns=self.columns,
             text_ids={
-                column: TextIds(found=len(ids), unextracted=tuple(sorted(ids - accounted)))
-                for column, ids in self.found.items()
+                column: TextIds(
+                    found=len(found.ids),
+                    occurrences=found.occurrences,
+                    unextracted=tuple(sorted(found.ids - accounted)),
+                )
+                for column, found in self.found.items()
             },
+            objects=self.objects,
             read_at=self.read_at,
         )
 
@@ -398,20 +685,51 @@ def _listed_sql(rows: str) -> str:
     return (
         f"SELECT CASE WHEN q.spec_id ~ '{VERSION_ID_PATTERN}' THEN q.spec_id END AS spec_id, "
         f"CASE WHEN q.content_version ~ '{CONTENT_VERSION_PATTERN}' THEN q.content_version END "
-        f"AS content_version, q.rendering, q.definition FROM ({rows}) q"
+        f"AS content_version, q.content_version !~ '{CONTENT_VERSION_PATTERN}' AS version_dropped, "
+        f"q.rendering, q.definition FROM ({rows}) q"
     )
 
 
-def _text_sql(column: TextColumn) -> str:
+def search_sql(table: str, columns: Sequence[tuple[str, str]]) -> str:
+    """One row per row of `table`: for each of `columns`, a name and its type, the ids in the text
+    of the whole value, repeats included, as `c0`, `c1` and so on. No other text is returned.
+    Bytes are searched in Postgres's escape form, which leaves printable text as it is."""
+    texts = (
+        f"encode(t.\"{name}\", 'escape')" if type_name == "bytea" else f't."{name}"::text'
+        for name, type_name in columns
+    )
     return (
-        f"SELECT m[1] AS id FROM {column.table} t, "
-        f"LATERAL regexp_matches(t.{column.column}::text, '{_ID_IN_TEXT}', 'g') AS m"
+        "SELECT "
+        + ", ".join(
+            f"ARRAY(SELECT m[1] FROM regexp_matches({text}, '{ID_IN_TEXT}', 'g') AS m) AS c{i}"
+            for i, text in enumerate(texts)
+        )
+        + f" FROM {table} t"
     )
 
+
+_COLUMNS_SQL = (
+    "SELECT c.relname::text AS table_name, a.attname::text AS column_name, "
+    "format_type(a.atttypid, NULL) AS type_name FROM pg_catalog.pg_attribute a "
+    "JOIN pg_catalog.pg_class c ON c.oid = a.attrelid "
+    "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+    "WHERE n.nspname = '{schema}' AND c.relkind IN ('r', 'p', 'f', 'm', 'v') "
+    "AND a.attnum > 0 AND NOT a.attisdropped ORDER BY c.relname, a.attnum"
+)
+"""Every column of a schema. `information_schema` would leave out those the role cannot read."""
+
+_FILES_SQL = (
+    "SELECT a.subject_id AS spec_id, a.content_version, a.artifact_digest, CASE WHEN EXISTS ("
+    "SELECT 1 FROM datasets.rendering_name n WHERE n.spec_id = a.subject_id AND "
+    "n.content_version = a.content_version AND n.artifact_digest = a.artifact_digest) "
+    "THEN NULL ELSE a.rendering END AS rendering FROM datasets.version_artifact a"
+)
+"""Each linked file, with its rendering unless a `rendering_name` row names the frame read from
+it. A file linked before that table existed has no row until a mint lists it again."""
 
 _IDENTITY_V2_SQL = (
     "SELECT spec_id AS id FROM datasets.spec_registry WHERE identity_version = '2' "
-    "UNION SELECT m.key_hash FROM (SELECT key_hash, CASE WHEN kind = 'definition' "
+    "UNION ALL SELECT m.key_hash FROM (SELECT key_hash, CASE WHEN kind = 'definition' "
     "THEN convert_from(payload, 'UTF8')::jsonb END AS body FROM datasets.memo) m "
     "WHERE m.body ->> 'identity_version' = '2'"
 )
@@ -429,56 +747,117 @@ def _snapshot(store: DatasetStore) -> Generator[Transaction]:
         yield tx
 
 
-def _stream(tx: Transaction, sql: str) -> Iterator[Mapping[str, object]]:
-    """The rows of `sql`, `FETCH_ROWS` at a time."""
+def _stream(tx: Transaction, sql: str, *, rows: int) -> Iterator[Mapping[str, object]]:
+    """The rows of `sql`, `rows` at a time."""
     tx.execute(f"DECLARE identity_rows NO SCROLL CURSOR FOR {sql}")
-    while rows := tx.fetch_all(f"FETCH {FETCH_ROWS} FROM identity_rows"):
-        yield from rows
+    while fetched := tx.fetch_all(f"FETCH {rows} FROM identity_rows"):
+        yield from fetched
     tx.execute("CLOSE identity_rows")
 
 
-def _collect_tables(
-    tx: Transaction,
-    collected: _Collected,
-    *,
-    sources: Sequence[TableSource],
-    texts: Sequence[TextColumn],
-) -> None:
+def _treatments(
+    tx: Transaction, schema: str, sources: Sequence[TableSource]
+) -> dict[str, dict[str, tuple[str, Column]]]:
+    """The type and the treatment of each column of `schema`, by table.
+
+    Raises:
+        CollectionRefused: A column is neither read nor declared, and its type can hold an id.
+    """
+    readers: dict[str, list[str]] = {}
     for source in sources:
-        for row in _stream(tx, _listed_sql(source.rows)):
+        for column in source.columns:
+            readers.setdefault(f"{schema}.{column}", []).append(source.name)
+    tables: dict[str, dict[str, tuple[str, Column]]] = {}
+    unknown: list[str] = []
+    for row in tx.fetch_all(_COLUMNS_SQL.format(schema=schema)):
+        table, column, type_name = (
+            cast(str, row[name]) for name in ("table_name", "column_name", "type_name")
+        )
+        name = f"{schema}.{table}.{column}"
+        if name in readers:
+            treated = Column(treatment="read", sources=tuple(readers[name]))
+        elif name in SECRET:
+            treated = Column(treatment="secret", reason=SECRET[name])
+        elif name in UNGRANTED:
+            treated = Column(treatment="ungranted", reason=UNGRANTED[name])
+        elif name in UNREAD:
+            treated = Column(treatment="unread", reason=UNREAD[name])
+        elif cannot_hold_id(type_name):
+            treated = Column(treatment="type", reason=type_name)
+        else:
+            unknown.append(name)
+            continue
+        tables.setdefault(f"{schema}.{table}", {})[column] = (type_name, treated)
+    if unknown:
+        raise CollectionRefused(f"columns no source reads and no reason excuses: {unknown}")
+    return tables
+
+
+def _collect_schema(
+    tx: Transaction, collected: _Collected, schema: str, sources: Sequence[TableSource]
+) -> None:
+    tables = _treatments(tx, schema, sources)
+    for source in sources:
+        for row in _stream(tx, _listed_sql(source.rows), rows=FETCH_ROWS):
+            rendering = cast("Mapping[str, object] | None", row["rendering"])
             collected.note(
                 source.name,
-                row["spec_id"],
-                row["content_version"],
-                rendering=_rendering_options(row["rendering"]),
+                cast("str | None", row["spec_id"]),
+                cast("str | None", row["content_version"]),
+                version_dropped=row["version_dropped"] is True,
+                options=None if rendering is None else source.options(rendering),
                 definition=cast("dict[str, Any] | None", row["definition"]),
             )
-        counted = tx.fetch_one(source.count)
-        assert counted is not None, "a count returns one row"
-        collected.counts[source.name] = int(cast(int, counted["n"]))
-    for column in texts:
-        collected.found[column.name] = {
-            cast(str, row["id"]) for row in _stream(tx, _text_sql(column))
-        }
+        collected.counts[source.name] = sum(
+            int(cast(int, row["n"])) for row in _stream(tx, source.count, rows=SEARCH_ROWS)
+        )
+    for table, columns in tables.items():
+        collected.columns |= {f"{table}.{name}": column for name, (_, column) in columns.items()}
+        searched = [
+            (name, type_name) for name, (type_name, column) in columns.items() if column.searched
+        ]
+        if not searched:
+            continue
+        found = [collected.found.setdefault(f"{table}.{name}", _Found()) for name, _ in searched]
+        for row in _stream(tx, search_sql(table, searched), rows=SEARCH_ROWS):
+            for i, column in enumerate(found):
+                column.add(cast("list[str]", row[f"c{i}"]))
 
 
-def _rendering_options(rendering: object) -> Mapping[str, object] | None:
-    """The mint options of a stored `rendering`. A card revision and a served frame store the
-    record `recorded_rendering.StoredRendering.to_record` writes, whose `minting` holds them. One
-    recorded as plain names the plain frame, whatever else shares its version."""
-    if not isinstance(rendering, Mapping):
-        return None
-    if "minting" not in rendering:
-        return cast("Mapping[str, object]", rendering)
-    if rendering.get("plain", rendering.get("ambiguous")):
-        return None
-    return cast("Mapping[str, object] | None", rendering["minting"])
-
-
-def _check_absent(tx: Transaction) -> None:
-    for source in ABSENT:
-        if tx.fetch_one(f"SELECT 1 AS n WHERE to_regclass('datasets.{source}') IS NOT NULL"):
-            raise ValueError(f"datasets.{source} exists, so its references must be read")
+def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
+    """Write the options of each frame whose file has options and no `rendering_name` row, under
+    the names `ai` can have given it: `groupby.by` sorted or as given, and the file's digest in the
+    name or not. A name that took an enrichment stamp cannot be computed, since a file does not
+    record the stamp, so a reference to it is held."""
+    for row in _stream(tx, _FILES_SQL, rows=FETCH_ROWS):
+        if row["rendering"] is None:
+            continue
+        rendering = complete_rendering(cast("Mapping[str, object]", row["rendering"]))
+        options = options_of(rendering)
+        spec_id, version = cast(str, row["spec_id"]), cast(str, row["content_version"])
+        if not options or not _VERSION_ID.fullmatch(spec_id):
+            continue
+        try:
+            names = {
+                frame_version_for(
+                    content_version=version,
+                    columns=options.get("columns", []),
+                    groupby=options.get("groupby"),
+                    without_party_totals=options.get("without_party_totals") is True,
+                    enrichment_stamp=None,
+                    artifact_digest=digest,
+                    keep_by_order=as_given,
+                )
+                for digest in (None, cast(str, row["artifact_digest"]))
+                for as_given in (False, True)
+            }
+        except (KeyError, TypeError):
+            # `frame_name.link_name` gives such a rendering no name.
+            continue
+        for name in sorted(names):
+            collected.note_rendered(
+                Rendered(spec_id=spec_id, content_version=name, options=options)
+            )
 
 
 def collect_databases(
@@ -486,22 +865,34 @@ def collect_databases(
 ) -> None:
     """Read both databases, each in one snapshot, Presentation first."""
     with collected.timed("presentation"), _snapshot(presentation) as tx:
-        _collect_tables(tx, collected, sources=PRESENTATION_SOURCES, texts=PRESENTATION_TEXT)
+        _collect_schema(tx, collected, "presentation", PRESENTATION_SOURCES)
     with collected.timed("datasets"), _snapshot(datasets) as tx:
-        _check_absent(tx)
-        for row in _stream(tx, _IDENTITY_V2_SQL):
+        for row in _stream(tx, _IDENTITY_V2_SQL, rows=FETCH_ROWS):
             collected.note_v2(cast(str, row["id"]))
-        _collect_tables(tx, collected, sources=DATASETS_SOURCES, texts=DATASETS_TEXT)
+        _collect_schema(tx, collected, "datasets", DATASETS_SOURCES)
+        _collect_rendered(tx, collected)
         collected.counts.update(dict.fromkeys(ABSENT, 0))
 
 
 _VERSION_ID = re.compile(VERSION_ID_PATTERN)
 _CONTENT_VERSION = re.compile(CONTENT_VERSION_PATTERN)
+_ID_IN_TEXT = re.compile(ID_IN_TEXT)
 _NAMED_IN_RECORD = re.compile(rb'"spec_id"\s*:\s*"')
 
 
-def _in_grammar(value: object, pattern: re.Pattern[str]) -> str | None:
-    return value if isinstance(value, str) and pattern.fullmatch(value) else None
+def _note_pair(
+    collected: _Collected, source: str, pair: Mapping[str, object], options: Options
+) -> None:
+    """Write the reference `pair` makes, an id or version outside its grammar left out."""
+    spec_id, version = pair.get("spec_id"), pair.get("content_version")
+    named = isinstance(version, str) and _CONTENT_VERSION.fullmatch(version) is not None
+    collected.note(
+        source,
+        spec_id if isinstance(spec_id, str) and _VERSION_ID.fullmatch(spec_id) else None,
+        version if named else None,
+        version_dropped=version is not None and not named,
+        options=options,
+    )
 
 
 def _pairs(value: object) -> Iterator[Mapping[str, object]]:
@@ -518,45 +909,56 @@ def _pairs(value: object) -> Iterator[Mapping[str, object]]:
 
 def collect_records(collected: _Collected, objects: RecordObjects) -> None:
     """Read `ai`'s mint records (`mints/<layout>/<spec_id>/<content_version>.json`) and anchor
-    records (`anchors/<layout>/<key>.json`), of every layout version the bucket has.
+    records (`anchors/<layout>/<key>.json`), of every layout version the bucket has, and the names
+    of its frame objects.
 
-    A mint record is one reference: the dataset pair it was minted from, with its options. An
-    anchor record is one reference per root and per population. The count of mint records is of
-    the objects listed, and that of anchors is of the `spec_id` members in the bytes read. An
-    object the bucket's lifecycle rule deletes between the listing and its read is in neither.
+    A mint record is two references, each with the record's options: the dataset pair it was
+    minted from, and the frame pair it names. An anchor record is one per root and per population.
+    The count of mint references is two for each object listed and not gone, and that of anchors is
+    of the `spec_id` members in the bytes read. An object the bucket's lifecycle rule deletes
+    between the listing and its read is counted as gone (`Objects`).
 
     Raises:
-        ValueError: An object is not a record of its kind. The message names the object.
+        CollectionRefused: An object is not a record of its kind. The message names the object.
     """
+    collected.columns |= BUCKET_COLUMNS
     with collected.timed("ai_bucket"), ThreadPoolExecutor(BUCKET_READS) as reads:
-        for source, prefix in (("mint_records", "mints/"), ("anchors", "anchors/")):
-            count = 0
+        for source, prefix in (("mint_records", _MINTS), ("anchors", _ANCHORS)):
             names = objects.names(prefix)
+            found = collected.found.setdefault(f"ai_bucket.{prefix}", _Found())
+            gone = members = 0
             for name, data in zip(
                 names, reads.map(lambda name: _read(objects, name), names), strict=True
             ):
                 if data is None:
+                    gone += 1
                     continue
                 record = _record(name, data)
+                found.add(_ID_IN_TEXT.findall(data.decode(errors="replace")))
+                members += len(_NAMED_IN_RECORD.findall(data))
+                options: Options = None
+                pairs: Iterable[Mapping[str, object]] = _pairs(record)
                 if source == "mint_records":
-                    count += 1
-                    dataset = record.get("dataset")
-                    options = record.get("options")
-                    if not isinstance(dataset, Mapping) or not isinstance(options, Mapping):
-                        raise ValueError(f"{name} is no mint record")
-                    found: Iterable[Mapping[str, object]] = (dataset,)
-                else:
-                    count += len(_NAMED_IN_RECORD.findall(data))
-                    options = None
-                    found = _pairs(record)
-                for pair in found:
-                    collected.note(
-                        source,
-                        _in_grammar(pair.get("spec_id"), _VERSION_ID),
-                        _in_grammar(pair.get("content_version"), _CONTENT_VERSION),
-                        rendering=options,
-                    )
-            collected.counts[source] = count
+                    stated = record.get("options")
+                    pairs = [
+                        pair
+                        for member in ("dataset", "frame")
+                        if isinstance(pair := record.get(member), Mapping)
+                    ]
+                    if len(pairs) != 2 or not isinstance(stated, Mapping):
+                        raise CollectionRefused(f"{name} is no mint record")
+                    options = _stated(stated)
+                for pair in pairs:
+                    _note_pair(collected, source, pair, options)
+            collected.objects[prefix] = Objects(listed=len(names), gone=gone)
+            collected.counts[source] = (
+                2 * (len(names) - gone) if source == "mint_records" else members
+            )
+        frames = objects.names(_FRAMES)
+        collected.objects[_FRAMES] = Objects(listed=len(frames), gone=0)
+        found = collected.found.setdefault(f"ai_bucket.{_FRAMES}", _Found())
+        for name in frames:
+            found.add(_ID_IN_TEXT.findall(name))
 
 
 def _read(objects: RecordObjects, name: str) -> bytes | None:
@@ -570,9 +972,9 @@ def _record(name: str, data: bytes) -> dict[str, Any]:
     try:
         record = json.loads(data)
     except ValueError:
-        raise ValueError(f"{name} is not JSON") from None
+        raise CollectionRefused(f"{name} is not JSON") from None
     if not isinstance(record, dict):
-        raise ValueError(f"{name} is not a JSON object")
+        raise CollectionRefused(f"{name} is not a JSON object")
     return record
 
 
@@ -588,8 +990,8 @@ def collect_part(
     cutover taxonomy.
 
     Raises:
-        ValueError: A source's count differs from its rows, a dropped table exists, or a bucket
-            object is no record. The part has no trailer then.
+        CollectionRefused: A source's count differs from its rows, a column is not declared, or a
+            bucket object is no record. The part has no trailer then.
     """
     out.write(encode(Header(store="apis", release=release, started_at=datetime.now(UTC))))
     collected = _Collected(out)
@@ -601,10 +1003,16 @@ def collect_part(
         if (read := collected.written[source] + collected.other_ids[source]) != count
     }
     if differing:
-        raise ValueError(f"rows read differ from the counts: {differing}")
+        raise CollectionRefused(f"rows read differ from the counts: {differing}")
     trailer = collected.trailer()
     out.write(encode(trailer))
     return trailer
+
+
+def _sqlstate(exc: Exception) -> str | None:
+    """The SQLSTATE of a pg8000 error, whose first argument is the server's fields by letter."""
+    fields = exc.args[0] if exc.args else None
+    return fields.get("C") if isinstance(fields, dict) else None
 
 
 def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
@@ -612,10 +1020,13 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
     scratch file first, so a failed run leaves nothing at `out`. It writes one
     `datasets_identity_references_collected` line with the counts, a `WARNING` when a column's
     text holds an id no line names, and exits 0. Any failure exits 1 with one
-    `datasets_maintenance_failed` line."""
+    `datasets_maintenance_failed` line. Once the run reads, an error of the database or a parser
+    can quote a stored value, so the line has the message of a
+    `CollectionRefused` or a failed connection alone, and the SQLSTATE."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store import provider as presentation_provider
 
+    reading = False
     try:
         target = references_out(out)
         if isinstance(target, Path) and target.exists():
@@ -631,6 +1042,7 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
             stack.callback(presentation_provider.close_shared_pool)
             client = storage_client()
             stack.callback(client.close)
+            reading = True
             with scratch.open("x", encoding="utf-8") as lines:
                 trailer = collect_part(
                     lines,
@@ -654,9 +1066,14 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
             sys.stderr,
             severity="ERROR",
             task="collect-identity-references",
-            error=str(exc),
+            error=(
+                str(exc)
+                if not reading or isinstance(exc, (CollectionRefused, DatasetStoreConnectionError))
+                else "a read or the write failed; error_type and traceback say where"
+            ),
             error_type=type(exc).__name__,
-            traceback=traceback.format_exc(),
+            sqlstate=_sqlstate(exc),
+            traceback="".join(traceback.format_tb(exc.__traceback__)),
         )
         return 1
     unextracted = {
@@ -669,6 +1086,7 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
         release=release,
         counts=trailer.counts,
         other_ids=trailer.other_ids,
+        objects={prefix: stated.model_dump() for prefix, stated in trailer.objects.items()},
         identity_v2=trailer.identity_v2,
         unextracted=unextracted,
     )
@@ -678,15 +1096,16 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
 __all__ = [
     "ABSENT",
     "DATASETS_SOURCES",
-    "DATASETS_TEXT",
     "PRESENTATION_SOURCES",
-    "PRESENTATION_TEXT",
+    "SECRET",
+    "UNGRANTED",
     "UNREAD",
+    "CollectionRefused",
     "RecordObjects",
     "TableSource",
-    "TextColumn",
     "collect_databases",
     "collect_identity_references_command",
     "collect_part",
     "collect_records",
+    "search_sql",
 ]
