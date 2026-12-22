@@ -1102,15 +1102,17 @@ def _clear(base_id: str | None, base: dict | None, ref: str | None) -> dict | No
 
 def _members(res: Mapping[str, Any]) -> dict | None:
     """The part's members: how many have observations at its places (`count`, a floor
-    unless `exact`), how many variables a build of its dataset serves (`served`, absent
+    unless `exact`, which is false where its place check did not settle (`_unsettled`), since a
+    variable with data at the other places alone is then not counted), how many variables a build of its dataset serves (`served`, absent
     where Search could not settle the membership) and the members' digest. None on a part
     shown without figures (`WITHHELD_REASONS`), as `count` is read from the data."""
     stat_vars = res.get("stat_vars") or {}
     omitted = (res.get("observations") or {}).get("omitted") or {}
     if stat_vars.get("member_count") is None or omitted.get("reason") in WITHHELD_REASONS:
         return None
+    exact = False if _unsettled(res) else stat_vars.get("member_count_exact")
     return _compact(
-        {"count": stat_vars["member_count"], "exact": stat_vars.get("member_count_exact")}
+        {"count": stat_vars["member_count"], "exact": exact}
         | {"served": stat_vars.get("served_count")}
         | {"digest": (res.get("shape") or {}).get("member_digest")}
     )

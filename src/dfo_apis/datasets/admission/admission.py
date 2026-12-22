@@ -66,6 +66,8 @@ from collections.abc import Callable, Collection, Generator, Hashable, Mapping, 
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
 
 from dfo_apis.datasets.admission.background_admission import admission_headroom
 from dfo_apis.datasets.admission.ledger import (
@@ -424,6 +426,14 @@ class _Flight:
 _leading: ContextVar[_Flight | None] = ContextVar("datasets_leading_rebuild", default=None)
 
 
+@dataclass(frozen=True)
+class _Kept:
+    """What a piece of work answered and when that answer lapses (`RebuildFlights.kept`)."""
+
+    value: Any
+    until: datetime
+
+
 class RebuildRunning(Exception):
     """A rebuild of the subject runs, and the caller has an answer without it
     (`RebuildFlights.turn` with `joins` false)."""
@@ -447,6 +457,7 @@ class RebuildFlights:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._running: dict[Hashable, _Flight] = {}
+        self._kept: dict[Hashable, _Kept] = {}
         self._ended = 0
 
     @property
@@ -465,6 +476,39 @@ class RebuildFlights:
             if running is None:
                 self._running[key] = flight
             return running
+
+    def kept[T](
+        self,
+        key: Hashable,
+        work: Callable[[], T],
+        *,
+        now: Callable[[], datetime],
+        lasts: timedelta,
+        deadline: float | None,
+        wait_seconds: float,
+    ) -> T:
+        """What `work` answered for `key`, kept in this process until `lasts` after it ended.
+
+        Callers that find no answer kept share one run in a turn (`turn`, whose refusals of a
+        waiter this raises). Work that raises keeps nothing, and each waiter then runs its own.
+        Lapsed answers are dropped as another is stored."""
+        if (kept := self._answer_kept(key, now=now())) is not None:
+            return kept.value
+        with self.turn(key, deadline=deadline, wait_seconds=wait_seconds):
+            if (kept := self._answer_kept(key, now=now())) is not None:
+                return kept.value
+            value = work()
+            ended = now()
+            with self._lock:
+                self._kept = {k: kept for k, kept in self._kept.items() if ended < kept.until}
+                self._kept[key] = _Kept(value=value, until=ended + lasts)
+            return value
+
+    def _answer_kept(self, key: Hashable, *, now: datetime) -> _Kept | None:
+        """The answer kept for `key` that has not lapsed at `now`."""
+        with self._lock:
+            kept = self._kept.get(key)
+        return kept if kept is not None and now < kept.until else None
 
     @contextmanager
     def turn(

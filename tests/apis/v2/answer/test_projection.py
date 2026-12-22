@@ -576,6 +576,21 @@ def test_a_part_whose_place_check_did_not_settle_counts_no_places_and_no_rows_of
     assert counts(fell_back) == (None, None, None)
 
 
+def test_a_member_count_is_a_floor_where_the_place_check_did_not_settle() -> None:
+    _, response = _definite_wire()
+    part = response.parts[0]
+    assert isinstance(part, DefinitePart)
+    whole, cut = (
+        project(
+            response.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]}),
+            context=CONTEXT,
+        )["parts"][0]["members"]
+        for spec in (part.spec, _fell_back(part.spec))
+    )
+    assert whole["exact"] is True
+    assert cut == whole | {"exact": False}
+
+
 def test_a_slot_lists_no_rows_beside_its_edits_where_the_place_check_did_not_settle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

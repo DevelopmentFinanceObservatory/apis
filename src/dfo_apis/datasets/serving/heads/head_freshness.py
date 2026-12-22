@@ -28,6 +28,7 @@ from dfo_apis.datasets.serving.reads.snapshots import read_stored_version
 from dfo_apis.datasets.wire.models.manifest import Manifest, year_coverage_counted
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import SubjectHead, Trigger
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import BuildBlocked
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -46,6 +47,7 @@ from dfo_data_tools.materialise.run.dependencies import (
     unstamped_donor_membership,
 )
 from dfo_data_tools.materialise.run.request import MaterialisationRequest, definition_family
+from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 
 __all__ = [
     "HeadRead",
@@ -337,6 +339,51 @@ def source_change(
     return ",".join(changes) or None, resolved
 
 
+def blocked_source_changed(
+    head: SubjectHead,
+    *,
+    stored: StoredDefinition,
+    requests: Callable[[], Sequence[MaterialisationRequest]],
+    deps: DefinitionDeps,
+    coverage: CoverageIndex,
+) -> bool:
+    """Whether the sources of `head`, whose dataset a takedown blocks, changed since its run
+    (`source_change`). A blocked head is not confirmed, so the answer is kept for a recheck
+    window in its place, and simultaneous callers share one comparison
+    (`RebuildFlights.kept`). A comparison that fails says nothing of the sources: it is logged
+    and kept as unchanged. So is a caller's wait for another's comparison that is refused,
+    which keeps nothing."""
+
+    def compare() -> bool:
+        try:
+            changed, _ = source_change(
+                head, stored=stored, requests=requests, deps=deps, coverage=coverage
+            )
+        except MaterialisationCancelled:
+            raise
+        except Exception:
+            logger.warning(
+                "Datasets: comparing the blocked head %s of %r with its sources failed",
+                head.content_version,
+                head.subject_id,
+                exc_info=True,
+            )
+            return False
+        return changed is not None
+
+    try:
+        return deps.rebuilds.kept(
+            ("source_change", head.subject_id, head.content_version, head.confirmed_at),
+            compare,
+            now=deps.now,
+            lasts=deps.head_recheck_interval,
+            deadline=deps.deadline,
+            wait_seconds=deps.settings.materialise_wait_seconds,
+        )
+    except MintBackpressure:
+        return False
+
+
 def judge_head(
     head: SubjectHead | None,
     *,
@@ -568,8 +615,9 @@ def serve_stored_head(
     whose `materialised_at` is younger than `head_serve_stale_max_age_seconds` answers too, past
     `head_max_age` included, and its check runs on the worker as an operation
     (`submit_head_check`): `pending` while it runs or its task is created or its submission is
-    younger than the time the create is given, `stale` when it could not be recorded or its task
-    is still not created after that time (`head_check_state`). The read records the check's
+    younger than the time the create is given, `stale` when it could not be recorded, its task
+    is still not created after that time, or its last run failed and may be tried again a
+    recheck window after it was queued (`head_check_state`). The read records the check's
     row, and the door joins the create before its response leaves. No head, a replaced import, a
     head past that ceiling, a missing rendering, an uncounted year coverage (`serve_head`), or
     a check that failed for good hand the call to the work executor, as `serve_fresh_head` does,
@@ -626,6 +674,7 @@ def serve_stored_head(
             task_client=deps.task_client,
             backlog_max=deps.settings.operation_backlog_max,
             task_creates=deps.task_creates,
+            reset_spacing=deps.head_recheck_interval,
         )
         if check == "failed":
             return HeadRead(stored=stored, head=head, rebuilds_ended=rebuilds_ended)
@@ -727,6 +776,7 @@ def stored_head_version(
             task_client=deps.task_client,
             backlog_max=deps.settings.operation_backlog_max,
             task_creates=deps.task_creates,
+            reset_spacing=deps.head_recheck_interval,
         )
     except (OperationBacklogFull, DatasetsStoreUnavailable):
         logger.warning(

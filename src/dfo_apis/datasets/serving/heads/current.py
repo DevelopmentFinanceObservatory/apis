@@ -21,6 +21,7 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
     SCOPE_UNSETTLED,
     Freshness,
     HeadRead,
+    blocked_source_changed,
     build_blocked,
     confirm_kept_head,
     head_serves_fresh,
@@ -30,7 +31,6 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
     rebuild_mark,
     serve_head,
     serve_judged_head,
-    source_change,
     year_coverage_uncounted,
 )
 from dfo_apis.datasets.serving.operations.render_ahead_queue import queue_render_ahead
@@ -60,7 +60,7 @@ from dfo_apis.datasets.serving.reads.stored_reads import load_stored
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import HeadFenceLost, SubjectHead, Trigger
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, store_answering
 from dfo_apis.stores.dataset_records.snapshot import select_servable_locations
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -292,11 +292,13 @@ def serve_current(
     answer: whatever refuses or fails it (the member read, admission, the ledger, the build),
     the head answers, and it is confirmed, so the next repair is tried a window later. The head
     is read again after such a failure, so one withdrawn during the repair refuses with
-    `SnapshotRevoked` and is not confirmed. While a takedown blocks the subject
+    `SnapshotRevoked` and is not confirmed, and a store that cannot answer that read refuses with
+    `DatasetsStoreUnavailable`. While a takedown blocks the subject
     (`head_freshness.build_blocked`) there is no repair and no confirmation, so a repair is due
-    as soon as the block is lifted. The head's sources are then compared (`source_change`): one
-    that changed refuses with `BuildBlocked`, as under a head with the full list, and otherwise,
-    or when the comparison fails, the head answers. A repair submitted as an operation leaves
+    as soon as the block is lifted. The head's sources are then compared, once a recheck window
+    for all callers of this process (`blocked_source_changed`): one that changed refuses with
+    `BuildBlocked`, as under a head with the full list, and otherwise, or when the comparison
+    fails, the head answers. A repair submitted as an operation leaves
     the head unconfirmed until the worker runs it, and a row that failed restarts no sooner
     than a recheck window after its last start. One caller at a time waits for its repair, and the others answer from the head at once. When the head
     cannot answer, the rebuild is an ordinary one, and its version is recorded and served even
@@ -439,9 +441,6 @@ def _check_currency(
         blocked = build_blocked(subject_id, deps=deps)
         if blocked is None:
             return rebuild(joins=False)
-        changed, _ = source_change(
-            head, stored=stored, requests=requests, deps=deps, coverage=snapshot.index
-        )
     except (MaterialisationCancelled, HeadFenceLost):
         raise
     except (RebuildRunning, OperationSubmitted):
@@ -449,10 +448,13 @@ def _check_currency(
         return held
     except Exception:
         # A takedown may have withdrawn the version since `held` was read.
-        answer = answer_from_head(Freshness(head=head))
+        with store_answering("the read of a stored version"):
+            answer = answer_from_head(Freshness(head=head))
         confirm_kept_head(head, reason=rebuild_reason, deps=deps)
         return held if isinstance(answer, str) else answer
-    if changed is not None:
+    if blocked_source_changed(
+        head, stored=stored, requests=requests, deps=deps, coverage=snapshot.index
+    ):
         raise blocked
     return held
 

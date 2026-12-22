@@ -22,9 +22,12 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
+import threading
 import time
 from collections.abc import Callable, Generator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, nullcontext
+from contextvars import copy_context
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -34,7 +37,7 @@ import httpx
 import pytest
 
 from dfo_apis.datasets.doors.minting.definition import resolve_spec_requests
-from dfo_apis.datasets.serving.heads import current
+from dfo_apis.datasets.serving.heads import current, head_freshness
 from dfo_apis.datasets.serving.heads.current import (
     serve_current,
 )
@@ -499,7 +502,7 @@ def test_a_blocked_short_head_is_served_with_no_repair_until_the_block_is_lifted
 
 
 def test_a_blocked_short_head_whose_source_changed_refuses_as_a_full_one_does(version_store):
-    """A comparison that fails says nothing of the source, so the head then answers."""
+    """A comparison that fails says nothing of the source, so the head answers for a window."""
     rig = _Rig(version_store, dated=True)
     rig.serve()
     rig.shorten_head()
@@ -511,9 +514,68 @@ def test_a_blocked_short_head_whose_source_changed_refuses_as_a_full_one_does(ve
 
     rig.resolve = resolve
     _source_token_moved(rig)
+    assert rig.serve()[0].trace["served_from"] == "head"
+    rig.clock.at += _RECHECK
     with pytest.raises(BuildBlocked):
         rig.serve()
     assert rig.materialisation_runs() == 1
+
+
+@pytest.mark.parametrize("changed", [False, True], ids=["same-source", "changed-source"])
+def test_callers_of_a_blocked_short_head_share_one_comparison_a_recheck_window(
+    version_store, monkeypatch, changed
+):
+    """The first caller's read is held until every other caller has asked, and lifting the block
+    ends the wait for the next window."""
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.shorten_head()
+    _block(monkeypatch, rig)
+    rig.clock.at += _RECHECK
+    if changed:
+        _source_token_moved(rig)
+    callers = 20
+    asked = threading.Barrier(callers)
+    compared: list[int] = []
+    build_blocked, source_change = current.build_blocked, head_freshness.source_change
+
+    def ask_together(subject_id, *, deps):
+        blocked = build_blocked(subject_id, deps=deps)
+        asked.wait(timeout=10)
+        return blocked
+
+    def compare(*args, **kwargs):
+        compared.append(1)
+        time.sleep(0.05)
+        return source_change(*args, **kwargs)
+
+    monkeypatch.setattr(current, "build_blocked", ask_together)
+    monkeypatch.setattr(head_freshness, "source_change", compare)
+
+    def answer() -> str:
+        try:
+            return str(rig.serve()[0].trace["served_from"])
+        except BuildBlocked:
+            return "blocked"
+
+    def answers() -> set[str]:
+        with ThreadPoolExecutor(callers) as pool:
+            calls = [pool.submit(copy_context().run, answer) for _ in range(callers)]
+            return {call.result(timeout=20) for call in calls}
+
+    rig.reset_counts()
+    rounds, reads = [], []
+    for elapsed in (timedelta(0), _RECHECK - timedelta(seconds=1), timedelta(seconds=1)):
+        rig.clock.at += elapsed
+        rounds.append(answers())
+        reads.append((len(compared), rig.graph_reads()))
+
+    assert rounds == [{"blocked" if changed else "head"}] * 3
+    assert reads == [(1, 1), (1, 1), (2, 2)]
+
+    monkeypatch.setattr(current, "build_blocked", build_blocked)
+    lift_blocks(version_store)
+    assert rig.serve()[0].trace["served_from"] == "materialise"
 
 
 @pytest.mark.parametrize("fails", [False, True], ids=["finished-repair", "failed-repair"])
