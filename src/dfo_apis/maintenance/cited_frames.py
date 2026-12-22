@@ -919,6 +919,7 @@ def backfill_cited_frames_command(
     raised, an accept entry passed no pair, or a refusal stands (`inventory_empty`,
     `id_map_empty`, `nothing_proven`)."""
     # Presentation is another surface's store, so its modules load for this task alone.
+    from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.shares.slot_pass import SlotDeps
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -965,7 +966,9 @@ def backfill_cited_frames_command(
         stores.callback(task_client.close)
         jobs = LiveJobStore(store=store)
         presentation_rows = LiveDatasetStore(connections=presentation_provider.shared_pool())
-        presentation = LivePresentationStore(store=presentation_rows)
+        presentation = LivePresentationStore(
+            store=presentation_rows, check=refusing_withdrawn(store)
+        )
         stores.callback(presentation_provider.close_shared_pool)
         artifacts = LiveArtifactStore(
             buckets={

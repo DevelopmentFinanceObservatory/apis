@@ -429,8 +429,8 @@ def _revocation(tx: Transaction) -> None:
     ("seed", "code"),
     [
         (None, None),
-        (_withdrawal, "share_withdrawals_present"),
-        (_revocation, "share_revocations_present"),
+        (_withdrawal, "withdrawals_present"),
+        (_revocation, "revocations_present"),
     ],
     ids=["no-takedown", "withdrawal", "revocation"],
 )
@@ -441,7 +441,10 @@ def test_a_takedown_refuses_an_image_that_does_not_state_it_hides_withdrawn_card
     if seed is not None:
         with store.transaction() as tx:
             seed(tx)
-    protection = "withdrawn_versions_in_shares"
+    protections = {
+        "withdrawn_versions_in_shares": "share",
+        "withdrawn_versions_in_components": "component_card",
+    }
     silent = {
         "bookkeeping_table": _BOOKKEEPING_TABLE,
         "migrations": migrate.migration_manifest(),
@@ -461,14 +464,26 @@ def test_a_takedown_refuses_an_image_that_does_not_state_it_hides_withdrawn_card
 
     ran, lines = run(silent)
     if code is None:
-        assert (ran, lines[0]["unstated"]) == (0, [protection])
+        assert (ran, lines[0]["unstated"]) == (0, sorted(protections))
         return
-    reason = f"the other image does not state that it honours {protection}"
-    row = {"store": _BOOKKEEPING_TABLE, "subject": protection, "count": 1, "reason": reason}
-    assert (ran, lines) == (REFUSED_EXIT, [{"refused": code, **row}])
-    assert run(silent | {"honours": [protection]})[0] == 0
+    rows = {
+        f"{prefix}_{code}": {
+            "store": _BOOKKEEPING_TABLE,
+            "subject": protection,
+            "count": 1,
+            "reason": f"the other image does not state that it honours {protection}",
+        }
+        for protection, prefix in protections.items()
+    }
+    assert ran == REFUSED_EXIT
+    assert {line.pop("refused"): line for line in lines} == rows
+    assert run(silent | {"honours": sorted(protections)})[0] == 0
+    for stated in protections:
+        ran, lines = run(silent | {"honours": [stated]})
+        assert ran == REFUSED_EXIT
+        assert [line["subject"] for line in lines] == [p for p in protections if p != stated]
     ran, lines = run(silent, "forward")
-    assert (ran, lines[0]) == (0, {"warning": code, **row})
+    assert (ran, {line.pop("warning"): line for line in lines if "warning" in line}) == (0, rows)
 
 
 def _head_without(directory: Path, *names: str) -> dict[str, str]:

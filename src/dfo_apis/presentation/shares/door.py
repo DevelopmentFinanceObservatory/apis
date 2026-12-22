@@ -327,6 +327,7 @@ from dfo_apis.presentation.reads.live import build_live_frame_store
 from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.reads.retention import FrameStanding, frame_standing
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.shares.access import (
     ShareImportNotPermitted,
     WriteTokenHeader,
@@ -585,6 +586,8 @@ class SharesDeps:
     revision_store: RevisionStore
     # Reads the card revisions a share already shows (`SlotRevisionStore`).
     slot_revisions: RevisionStore
+    # Reads the stored card a slot shows, and refuses one on a withdrawn version.
+    slot_cards: RevisionStore
     frame_store: FrameStore
     release_registry: ReleaseRegistry
     allowances: AllowanceLedger
@@ -1917,19 +1920,22 @@ def build_shares_door(
                 if effective_dataset_store is None:
                     effective_dataset_store = LiveDatasetStore(connections=dataset_shared_pool())
                     dataset_borrows += 1
-            card_revisions = (
-                revision_store
-                if revision_store is not None
-                else LivePresentationStore(store=cast(LiveDatasetStore, presentation_db))
-            )
+            card_revisions = revision_store
+            if card_revisions is None:
+                withdrawals = effective_dataset_store
+                if withdrawals is None:
+                    withdrawals = LiveDatasetStore(connections=dataset_shared_pool())
+                    dataset_borrows += 1
+                card_revisions = LivePresentationStore(
+                    store=cast(LiveDatasetStore, presentation_db),
+                    check=refusing_withdrawn(withdrawals),
+                )
+            live_cards = isinstance(card_revisions, LivePresentationStore)
             deps = SharesDeps(
                 share_store=effective_share_store,
                 revision_store=card_revisions,
-                slot_revisions=(
-                    card_revisions.for_slots()
-                    if isinstance(card_revisions, LivePresentationStore)
-                    else card_revisions
-                ),
+                slot_revisions=card_revisions.for_slot_redraws() if live_cards else card_revisions,
+                slot_cards=card_revisions.for_slots() if live_cards else card_revisions,
                 frame_store=effective_frame_store,
                 release_registry=(
                     release_registry if release_registry is not None else BakedReleaseRegistry()

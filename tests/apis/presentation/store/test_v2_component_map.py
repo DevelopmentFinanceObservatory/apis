@@ -21,6 +21,7 @@ from dfo_apis.presentation.components import mapping, withdraw
 from dfo_apis.presentation.components.component_pass import PassDeps, switch_component
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
+from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.store import v2_component_reads, v2_components
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
 from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -594,7 +595,7 @@ def test_withdrawing_a_mapped_card_closes_its_legacy_revision_reads(presentation
     assert _map(presentation, store, copies).deferred == 0
     card = mapping.mapped_component_id(presentation, _CARD)
     assert card is not None
-    legacy = LivePresentationStore(store=presentation)
+    legacy = LivePresentationStore(store=presentation, check=refusing_withdrawn(store))
     assert legacy.read_current(component_id=_CARD).revision == 1
     assert legacy.read_revision(component_id=_CARD, revision=1).revision == 1
 

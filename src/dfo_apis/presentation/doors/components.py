@@ -99,6 +99,7 @@ from dfo_apis.presentation.reads.newest_frames import (
 )
 from dfo_apis.presentation.reads.retention import stated_retention
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
 from dfo_apis.presentation.store.revisions import (
@@ -521,7 +522,8 @@ def build_components_door(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        # The live frame store and the limit ledger each borrow the datasets pool once.
+        # The revision store, the live frame store and the limit ledger each borrow the
+        # datasets pool once.
         dataset_borrows = 0
         opened_presentation_pool = False
         owned_graph = None
@@ -543,8 +545,11 @@ def build_components_door(
             if revision_store is None:
                 connections = presentation_shared_pool()
                 opened_presentation_pool = True
+                datasets = LiveDatasetStore(connections=dataset_shared_pool())
+                dataset_borrows += 1
                 deps.revision_store = LivePresentationStore(
-                    store=LiveDatasetStore(connections=connections)
+                    store=LiveDatasetStore(connections=connections),
+                    check=refusing_withdrawn(datasets),
                 )
             if frame_store is None:
                 settings = PresentationSettings.from_env()
@@ -716,11 +721,15 @@ def build_components_door(
         require_component_id(component_id)
 
         def job() -> JSONResponse:
-            document = get_component(
-                component_id=component_id,
-                revision=revision,
-                revision_store=deps.revision_store,
-            )
+            try:
+                document = get_component(
+                    component_id=component_id,
+                    revision=revision,
+                    revision_store=deps.revision_store,
+                )
+            except FrameUnavailable:
+                # This route answers a card on withdrawn data as it answers a withdrawn card.
+                raise DraftNotFound(subject_kind="component", subject_id=component_id) from None
             stored_intent = cast("Mapping[str, object]", document["stored_intent"])
             retention = _frame_ref_retention(stored_intent.get("frame_ref"))
             return JSONResponse({**document, "retention": retention}, status_code=200)

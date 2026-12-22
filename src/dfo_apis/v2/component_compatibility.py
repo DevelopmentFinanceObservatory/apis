@@ -9,6 +9,7 @@ from typing import Any, cast
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
+from dfo_apis.presentation.reads.withdrawn import draws_withdrawn
 from dfo_apis.presentation.store.revisions import read_revision_under
 from dfo_apis.presentation.store.v2_component_reads import ComponentRevision
 from dfo_apis.stores.database.pinned_map import pinned_version_under
@@ -28,8 +29,11 @@ def _envelope_validator() -> Validator:
     return Draft202012Validator(release.envelope_schema, registry=component_registry(release))
 
 
-def _same_frame(datasets: DatasetStore, selected: ComponentRevision, stored_frame: object) -> bool:
-    state = selected.editing_state
+def _same_frame(
+    datasets: DatasetStore, selected: ComponentRevision, record: RevisionRecord
+) -> bool:
+    """Whether `selected` draws the frame `record` stores, and that frame is not withdrawn."""
+    state, stored_frame = selected.editing_state, record.stored_intent.get("frame_ref")
     spec_id, version_id = (
         state.get("legacy_frame_spec_id"),
         state.get("legacy_frame_content_version"),
@@ -55,7 +59,7 @@ def _same_frame(datasets: DatasetStore, selected: ComponentRevision, stored_fram
         ):
             return False
         available_version(tx, dataset_id=dataset, version_id=version)
-    return True
+        return not draws_withdrawn(tx, record)
 
 
 def read_legacy_card_record(tx: Transaction, selected: ComponentRevision) -> RevisionRecord | None:
@@ -83,7 +87,7 @@ def legacy_card_projection(
         or envelope.get("catalog_version") != record.catalog_version
         or state.get("title") != stored.get("title")
         or state.get("text") != stored.get("text")
-        or not _same_frame(datasets, selected, frame)
+        or not _same_frame(datasets, selected, record)
         or not _envelope_validator().is_valid(envelope)
     ):
         return None

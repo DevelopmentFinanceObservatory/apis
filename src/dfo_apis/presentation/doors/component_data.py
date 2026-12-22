@@ -51,7 +51,8 @@ COMPONENT_DATA_MEDIA_TYPES = (
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/vnd.apache.parquet",
 )
-_CACHE_CONTROL = "private, max-age=3600"
+# A takedown closes the export, so a browser asks again before it shows a stored copy.
+_CACHE_CONTROL = "private, no-cache"
 
 
 def classify_component_data_exception(exc: BaseException) -> ProblemSpec | None:
