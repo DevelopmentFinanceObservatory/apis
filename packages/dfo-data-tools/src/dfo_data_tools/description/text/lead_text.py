@@ -106,7 +106,7 @@ _FACET_COLUMNS: Final = tuple(
     column for column in FACET_IDENTITY_COLUMNS if column != PROVENANCE_COLUMN
 )
 """The coordinate columns that split a series without naming an entity, other than its
-source, which `DrawnSeries.source` holds."""
+source, which `DrawnSeries.sources` holds."""
 
 type _Names = Callable[[DrawnSeries], str | None]
 """A series' name: `""` when no coordinate names it apart from the subject, `None` when a
@@ -288,8 +288,9 @@ def _names(at_period: Sequence[DrawnSeries], selection: SelectionFacts, words: W
             return None
         return _NAME_JOINER.join(label for label in named if label is not None)
 
-    def facets(series: DrawnSeries) -> list[str | None]:
-        return [series.source, *(_coordinate(series, column) for column in _FACET_COLUMNS)]
+    def facets(series: DrawnSeries) -> list[tuple[str, ...]]:
+        cells = [_coordinate(series, column) for column in _FACET_COLUMNS]
+        return [tuple(series.sources), *(() if cell is None else (cell,) for cell in cells)]
 
     def name(series: DrawnSeries) -> str | None:
         named = base(series)
@@ -300,8 +301,9 @@ def _names(at_period: Sequence[DrawnSeries], selection: SelectionFacts, words: W
             return named
         refs = [
             ref
-            for n, ref in enumerate(facets(series))
-            if ref is not None and len({facets(other)[n] for other in shared}) > 1
+            for n, refs_held in enumerate(facets(series))
+            if len({facets(other)[n] for other in shared}) > 1
+            for ref in refs_held
         ]
         labels = [words.name(ref) for ref in refs]
         if any(label is None for label in labels):

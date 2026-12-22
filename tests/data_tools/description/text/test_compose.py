@@ -1027,7 +1027,7 @@ def test_a_computed_version_credits_the_sources_of_its_inputs(
         served = checked(describe_version(record, _words_with_wdi(), inputs=inputs))
     else:
         drawn = [
-            drawn_series(name, {"recipient": name}).model_copy(update={"source": None})
+            drawn_series(name, {"recipient": name}).model_copy(update={"sources": []})
             for name in ("country/NGA", "country/SSD")
         ]
         served = checked(
@@ -1143,7 +1143,7 @@ def test_a_card_credits_only_the_inputs_its_drawn_variable_was_computed_from() -
         _input_record(_POP, "provenance/UNPopulation"),
     ]
     drawn = drawn_series("s_nga", {"stat_var": "OdaPerGni", "recipient": "country/NGA"}).model_copy(
-        update={"source": None}
+        update={"sources": []}
     )
 
     served = checked(
@@ -1291,7 +1291,7 @@ def _reporting(
         coordinates,
         latest=ReportedValue(period=period, value=value, partial=partial),
     )
-    return drawn.model_copy(update={"source": source} | ({"unit": unit} if unit else {}))
+    return drawn.model_copy(update={"sources": [source]} | ({"unit": unit} if unit else {}))
 
 
 def _unreported(recipient: str):

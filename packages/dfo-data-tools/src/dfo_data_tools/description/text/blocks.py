@@ -44,6 +44,7 @@ from dfo_data_tools.description.records.steps import (
 from dfo_data_tools.description.text.caveats_text import caveat_text
 from dfo_data_tools.description.words.vocabulary import MeasureWords, Vocabulary
 from dfo_data_tools.description.words.world_bank import world_bank_definition
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
@@ -72,6 +73,10 @@ the values reach about 6.5 million definition characters, while a CRS card drawi
 series across five dimensions, each value defined by the code index's longest definition
 (940 characters), takes about 130 KB. The budget doubles that and leaves 1.75 MiB for the
 component, whose largest table takes about 1.24 MB, and the rest of the description."""
+
+UNNAMED_SOURCE = "Unnamed source"
+"""What a source's label and a citation line say where neither the vocabulary nor the version
+names the source. A served label is text, so the description also names it in `gaps`."""
 
 _DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _PARTIAL_DATE = re.compile(r"^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$")
@@ -125,6 +130,14 @@ class Words:
             return {"label": kept, "at_mint": True}
         self.gap(f"{path}.label")
         return {"label": dcid}
+
+    def source_label(self, source: str, path: str, stored: str | None = None) -> Wire:
+        """The `label` member of the source object at `path`: as `label` words it, with
+        `UNNAMED_SOURCE` for a source nothing names."""
+        if self.name(source, stored) is not None:
+            return self.label(source, path, stored)
+        self.gap(f"{path}.label")
+        return {"label": UNNAMED_SOURCE}
 
     def input_label(self, version: InputVersion, path: str) -> Wire:
         """The `label` member of the object at `path` that names a computed version's input.
@@ -582,7 +595,11 @@ def source_codes(
     }
     index = vocabulary.index
     return served_codes(
-        [(_variable_codes(_drawn_variable(one), index, composed), one.source) for one in series],
+        [
+            (_variable_codes(_drawn_variable(one), index, composed), source)
+            for one in series
+            for source in one.sources or [None]
+        ],
         index,
         computed=record.computed is not None,
         unit=_served_unit([one.unit for one in series]),
@@ -740,7 +757,8 @@ def drawn_sources(
     its citation line names its version's."""
     counts: dict[str | None, int] = {}
     for series in selection.series:
-        counts[series.source] = counts.get(series.source, 0) + 1
+        for source in series.sources or [None]:
+            counts[source] = counts.get(source, 0) + 1
     credits: list[Credit] = []
     drawn: list[InputVersion] = []
     if record.computed is not None and None in counts:
@@ -775,8 +793,9 @@ def drawn_credits(
     named: dict[str, int] = {}
     drawing: dict[str, int] = {}
     for series in selection.series:
-        if series.source is not None:
-            named[series.source] = named.get(series.source, 0) + 1
+        if series.sources:
+            for source in series.sources:
+                named[source] = named.get(source, 0) + 1
             continue
         versions = _read_inputs(record, _drawn_variable(series))
         refs = {
@@ -804,7 +823,7 @@ def drawn_inputs(record: DescriptionRecord, selection: SelectionFacts) -> list[I
     assert computed is not None, "a computed version's record holds what it was computed from"
     read: set[str] = set()
     for series in selection.series:
-        if series.source is None:
+        if not series.sources:
             read |= _read_inputs(record, _drawn_variable(series))
     return [version for version in computed.inputs if version.content_version in read]
 
@@ -970,7 +989,7 @@ def source_entry(source: SourceEvidence, *, series: int | None, words: Words, pa
     stored = source.name if source.name != source.ref else None
     return {
         "ref": source.ref,
-        **words.label(source.ref, path, stored),
+        **words.source_label(source.ref, path, stored),
         "publisher": words.known(_publisher(source.ref, words.vocabulary), f"{path}.publisher"),
         "licence": words.known(source.licence, f"{path}.licence"),
         "series": words.known(series, f"{path}.series"),
@@ -984,9 +1003,9 @@ def documentation_link(ref: str) -> str:
 
 
 def source_name(source: SourceEvidence, words: Words) -> str:
-    """A source's name for a sentence: as `source_entry` labels it, else its ref."""
+    """A source's name for a sentence, as `source_entry` labels it."""
     stored = source.name if source.name != source.ref else None
-    return words.name(source.ref, stored) or source.ref
+    return words.name(source.ref, stored) or UNNAMED_SOURCE
 
 
 def _publisher(source: str, vocabulary: Vocabulary) -> str | None:
@@ -999,9 +1018,20 @@ def _publisher(source: str, vocabulary: Vocabulary) -> str | None:
 
 
 def _series_of(series: SeriesFacts, source: str) -> int | None:
+    """How many of a version's observation groups `source` serves. A composite's groups count
+    towards its one component table. Those of a composite over several tables are recorded
+    together, so the count of each table is unknown."""
     if series.by_source_unit is None:
         return None
-    return sum(count.series for count in series.by_source_unit if count.source == source)
+    total = 0
+    for count in series.by_source_unit:
+        tables = () if count.source is None else provenance_datasets(count.source)
+        if source not in tables:
+            continue
+        if len(tables) > 1:
+            return None
+        total += count.series
+    return total
 
 
 # freshness
@@ -1101,11 +1131,14 @@ def partial_periods(
     return {
         "partial_periods": [
             {
-                "source": words.ref(
-                    source,
-                    f"freshness.partial_periods.{n}.source",
-                    stored.get(source) if stored.get(source) != source else None,
-                ),
+                "source": {
+                    "ref": source,
+                    **words.source_label(
+                        source,
+                        f"freshness.partial_periods.{n}.source",
+                        stored.get(source) if stored.get(source) != source else None,
+                    ),
+                },
                 "period": period,
             }
             for n, (source, period) in enumerate(pairs[:MAX_SOURCES])

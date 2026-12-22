@@ -964,13 +964,18 @@ def _kept_label(ref: StepRef, words: _Words) -> str | None:
     return words.evidence.get(ref.ref)
 
 
+def _source_words(ref: StepRef, words: _Words) -> str:
+    """A source's label, or words saying it has none."""
+    return ref_label(ref, words.vocabulary) or _kept_label(ref, words) or "an unnamed source"
+
+
 def _choose_source(words: _Words) -> str:
     choice = words.step.choice
     if choice is MISSING:
         return _sentence("Chose one source of several", words)
-    head = f"Chose {_ref_words(choice.chosen, words)}"
+    head = f"Chose {_source_words(choice.chosen, words)}"
     if choice.others:
-        others = [_ref_words(ref, words) for ref in choice.others]
+        others = list(dict.fromkeys(_source_words(ref, words) for ref in choice.others))
         head += f" over {series_text(others)}"
     ranking = ", then ".join(name.replace("_", " ") for name in choice.ranking)
     return _sentence(f"{head}, ranking by {ranking}", words)

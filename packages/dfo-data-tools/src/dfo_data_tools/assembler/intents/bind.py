@@ -31,6 +31,7 @@ from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
 from pydantic import MISSING
 
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, joined_label
+from dfo_data_tools.assembler.core.cited_sources import cited_sources
 from dfo_data_tools.assembler.core.ports import ResolvedFrame
 from dfo_data_tools.assembler.intents.resolve import ResolvedSeries
 from dfo_data_tools.description.records.steps import Step
@@ -71,9 +72,10 @@ _ENRICHMENT_SUFFIXES = ("_type", "_party_kind", "_party_class", "_party_whole")
 class BoundSeries:
     """Bound observation group before catalogue-specific minting.
 
-    `source_ref` is the raw graph ref or `None`. Minting resolves it to an
-    envelope source id. `unit` is `None`, a unit dcid's label (the dcid when
-    unlabelled) cut to 200 characters, the resolved `{currency, prices,
+    `source_refs` lists the graph refs its version cites its rows by
+    (`dfo_data_tools.assembler.core.cited_sources`), empty where the rows name no source.
+    Minting resolves each to an envelope source id. `unit` is `None`, a unit dcid's
+    label (the dcid when unlabelled) cut to 200 characters, the resolved `{currency, prices,
     base_year, deflation_basis}` object (`base_year` and `deflation_basis` at
     constant prices only), or the catalogue's composed unit `{numerator,
     denominator}`. No unit conversion occurs here.
@@ -82,8 +84,13 @@ class BoundSeries:
     id: str
     label: str
     unit: object | None
-    source_ref: str | None
+    source_refs: tuple[str, ...]
     points: tuple[Mapping[str, object], ...]
+
+    @property
+    def source_ref(self) -> str | None:
+        """The one source a component's `source_ref` can name: the first of `source_refs`."""
+        return self.source_refs[0] if self.source_refs else None
 
 
 def bind_series(
@@ -109,7 +116,11 @@ def bind_series(
         id=series.id,
         label=label(resolved_frame=resolved_frame, coordinates=coordinates),
         unit=_unit(resolved_frame=resolved_frame, rows=series.rows),
-        source_ref=coordinates.get(PROVENANCE_COLUMN),
+        source_refs=cited_sources(
+            resolved_frame.manifest,
+            provenance=coordinates.get(PROVENANCE_COLUMN),
+            stat_var=coordinates.get(STAT_VAR_COLUMN),
+        ),
         points=tuple(points),
     )
 

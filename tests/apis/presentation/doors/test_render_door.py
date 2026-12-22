@@ -499,7 +499,7 @@ def test_a_source_card_renders_with_the_target_frame_s_sources(
     sources = payload["provenance"]["sources"]
     assert payload["provenance"]["inputs"] == [_body(_TARGET)]
     assert payload["provenance"]["refreshed_from"] == 1
-    assert [source["name"] for source in sources] == ["src_refreshed"]
+    assert [source["ref"] for source in sources] == ["src_refreshed"]
     assert payload["component"] == {
         "type": "source_card",
         "source_refs": [source["id"] for source in sources],
