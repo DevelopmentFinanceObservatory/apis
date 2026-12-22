@@ -13,11 +13,15 @@ that an edit changed is the editor's own, and stays.
 
 from __future__ import annotations
 
-from collections.abc import Sequence, Set
+from collections.abc import Mapping, Sequence, Set
 from typing import cast
 
 from dfo_apis.presentation.reads.withdrawn import withdrawn_among, withheld_frames
-from dfo_apis.presentation.shares.withdrawn_cards import ShareWithheld, withhold
+from dfo_apis.presentation.shares.withdrawn_cards import (
+    StoreReads,
+    read_payload,
+    shares_without_title,
+)
 from dfo_apis.presentation.store.shares import (
     CardRevision,
     ShareKind,
@@ -81,12 +85,12 @@ def without_withdrawn_titles(
     if copied:
         with datasets.transaction(deadline=bounded_deadline(None)) as tx:
             withheld = withheld_frames(tx, set(copied.values()))
-    lost = {
-        page
-        for page, share in shares.items()
-        if any(each.id == page and _title(each) == share["title"] for each in components)
-        and _loses_title(share, presentation=presentation, datasets=datasets)
-    }
+    titles = {(each.id, _title(each)) for each in components}
+    lost = _without_title(
+        {page: share for page, share in shares.items() if (page, share["title"]) in titles},
+        presentation=presentation,
+        datasets=datasets,
+    )
     return [
         _untitled(each)
         if copied.get(id(each)) in withheld
@@ -154,21 +158,25 @@ def _written_on(
     return written
 
 
-def _loses_title(share: Row, *, presentation: DatasetStore, datasets: DatasetStore) -> bool:
-    """Whether a read of `share` leaves out its title or withholds it whole."""
-    share_id = cast(str, share["id"])
+def _without_title(
+    shares: Mapping[str, Row], *, presentation: DatasetStore, datasets: DatasetStore
+) -> set[str]:
+    """The keys of the `shares` whose own read leaves out the title or withholds the share whole.
+    Each store read opens one transaction, however many shares there are."""
 
-    def slots() -> SlotCards:
+    def slots(share_ids: Set[str]) -> dict[str, SlotCards]:
         with presentation.transaction(deadline=bounded_deadline(None)) as tx:
-            return slot_cards(tx, share_id=share_id)
+            return slot_cards(tx, share_ids)
 
     def drawn(cards: Sequence[CardRevision]) -> dict[CardRevision, set[VersionReference]]:
         with presentation.transaction(deadline=bounded_deadline(None)) as tx:
             return card_versions(tx, cards)
 
-    def served(numbers: Set[int]) -> dict[int, set[VersionReference]]:
+    def served(
+        numbers: Mapping[str, Set[int]],
+    ) -> dict[str, dict[int, set[VersionReference]]]:
         with presentation.transaction(deadline=bounded_deadline(None)) as tx:
-            return slot_versions(tx, numbers, share_id=share_id)
+            return slot_versions(tx, numbers)
 
     def removed(components: Set[str]) -> set[str]:
         with presentation.transaction(deadline=bounded_deadline(None)) as tx:
@@ -178,17 +186,16 @@ def _loses_title(share: Row, *, presentation: DatasetStore, datasets: DatasetSto
         with datasets.transaction(deadline=bounded_deadline(None)) as tx:
             return withdrawn_among(tx, references)
 
-    try:
-        _, title = withhold(
+    readings = {
+        cast(str, share["id"]): read_payload(
             share["payload"],
             kind=cast("ShareKind", share["kind"]),
             title=cast(str, share["title"]),
-            slots=slots,
-            drawn=drawn,
-            withdrawn=withdrawn,
-            removed=removed,
-            served=served,
         )
-    except ShareWithheld:
-        return True
-    return title is None
+        for share in shares.values()
+    }
+    lost = shares_without_title(
+        readings,
+        StoreReads(slots=slots, drawn=drawn, served=served, withdrawn=withdrawn, removed=removed),
+    )
+    return {page for page, share in shares.items() if share["id"] in lost}

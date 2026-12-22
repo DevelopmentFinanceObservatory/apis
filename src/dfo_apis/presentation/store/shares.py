@@ -939,13 +939,13 @@ class LiveShareStore:
     def slot_cards(self, *, share_id: str) -> SlotCards:
         return self._in_transaction(
             f"reading the cards the slots of share {share_id!r} were given",
-            lambda tx: slot_cards(tx, share_id=share_id),
+            lambda tx: slot_cards(tx, {share_id})[share_id],
         )
 
     def slot_versions(self, slots: Set[int], *, share_id: str) -> dict[int, set[VersionReference]]:
         return self._in_transaction(
             f"reading the versions the slots of share {share_id!r} have shown",
-            lambda tx: slot_versions(tx, slots, share_id=share_id),
+            lambda tx: slot_versions(tx, {share_id: slots})[share_id],
         )
 
     def slot_withdrawals(self, *, share_id: str, slot: int, card: ShareCard) -> tuple[str, ...]:
@@ -1336,43 +1336,50 @@ def frame_references(dataset: object, version: object) -> set[VersionReference]:
     return {version, (dataset, version)}
 
 
-def slot_cards(tx: Transaction, *, share_id: str) -> SlotCards:
-    """Every card the slots of the share were given at any revision, and the slots an operator
+def slot_cards(tx: Transaction, share_ids: Set[str]) -> dict[str, SlotCards]:
+    """Every card the slots of each share were given at any revision, and the slots an operator
     withdrew."""
     rows = tx.fetch_all(
-        "SELECT DISTINCT slot, component_id, component_revision, frame_spec_id AS dataset, "
+        "SELECT DISTINCT share_id, slot, component_id, component_revision, "
+        "frame_spec_id AS dataset, "
         "frame_content_version AS version, (SELECT r.stored_intent ->> 'title' "
         "FROM presentation.component_revision r WHERE r.component_id = share_slot.component_id "
         "AND r.revision = share_slot.component_revision) AS title FROM presentation.share_slot "
-        "WHERE share_id = %s AND component_id IS NOT NULL",
-        (share_id,),
+        "WHERE share_id = ANY(%s) AND component_id IS NOT NULL",
+        (sorted(share_ids),),
     )
-    held = [
-        HeldCard(
-            slot=cast(int, row["slot"]),
-            card=(cast(str, row["component_id"]), cast(int, row["component_revision"])),
-            recorded=frame_references(row["dataset"], row["version"]),
-            title=cast("str | None", row["title"]),
+    held: dict[str, list[HeldCard]] = {share_id: [] for share_id in share_ids}
+    for row in rows:
+        held[cast(str, row["share_id"])].append(
+            HeldCard(
+                slot=cast(int, row["slot"]),
+                card=(cast(str, row["component_id"]), cast(int, row["component_revision"])),
+                recorded=frame_references(row["dataset"], row["version"]),
+                title=cast("str | None", row["title"]),
+            )
         )
-        for row in rows
-    ]
-    return SlotCards(held=held, removed=slots_removed_by_operator(tx, share_id))
+    removed: dict[str, set[int]] = {share_id: set() for share_id in share_ids}
+    for share_id, slot in slots_removed_by_operator(tx, share_ids):
+        removed[share_id].add(slot)
+    return {each: SlotCards(held=held[each], removed=removed[each]) for each in share_ids}
 
 
 def slot_versions(
-    tx: Transaction, slots: Set[int], *, share_id: str
-) -> dict[int, set[VersionReference]]:
-    """The versions each of `slots` of the share has recorded or served, at any revision."""
+    tx: Transaction, slots: Mapping[str, Set[int]]
+) -> dict[str, dict[int, set[VersionReference]]]:
+    """The versions each of the `slots` of each share has recorded or served, at any revision."""
+    places = sorted((share_id, slot) for share_id, numbers in slots.items() for slot in numbers)
     rows = tx.fetch_all(
-        "SELECT slot, frame_spec_id AS dataset, frame_content_version AS version "
-        "FROM presentation.served_frame WHERE share_id = %s AND slot = ANY(%s) "
-        "UNION SELECT slot, frame_spec_id, frame_content_version "
-        "FROM presentation.share_slot WHERE share_id = %s AND slot = ANY(%s)",
-        (share_id, sorted(slots), share_id, sorted(slots)),
+        "WITH place AS (SELECT * FROM unnest(%s::text[], %s::int[]) AS place(share_id, slot)) "
+        "SELECT share_id, slot, frame_spec_id AS dataset, frame_content_version AS version "
+        "FROM presentation.served_frame JOIN place USING (share_id, slot) "
+        "UNION SELECT share_id, slot, frame_spec_id, frame_content_version "
+        "FROM presentation.share_slot JOIN place USING (share_id, slot)",
+        ([share_id for share_id, _ in places], [slot for _, slot in places]),
     )
-    shown: dict[int, set[VersionReference]] = {}
+    shown: dict[str, dict[int, set[VersionReference]]] = {share_id: {} for share_id in slots}
     for row in rows:
-        shown.setdefault(cast(int, row["slot"]), set()).update(
+        shown[cast(str, row["share_id"])].setdefault(cast(int, row["slot"]), set()).update(
             frame_references(row["dataset"], row["version"])
         )
     return shown

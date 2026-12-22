@@ -66,9 +66,9 @@ what draws on versions a takedown leaves, such as another version of the same da
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
-from typing import cast
+from typing import Any, cast
 
 from dfo_apis.presentation.store.shares import (
     CardRevision,
@@ -100,12 +100,14 @@ __all__ = [
     "PayloadWithdrawn",
     "PublicVersions",
     "ShareWithheld",
+    "StoreReads",
     "affected_shares",
     "find_drawings",
     "public_versions",
     "read_payload",
     "require_unwithdrawn",
     "shares_with_component",
+    "shares_without_title",
     "withhold",
 ]
 
@@ -415,6 +417,48 @@ type SlotVersions = Callable[[Set[int]], Mapping[int, Set[VersionReference]]]
 
 
 @dataclass(frozen=True)
+class StoreReads:
+    """What `_judged` asks the stores about shares it knows by key: `slots` the cards their slots
+    were given at every revision, `drawn` the versions component revisions drew, `served` the
+    versions slots have shown, `withdrawn` which of the versions given are withdrawn, and `removed`
+    which components an operator withdrew."""
+
+    slots: Callable[[Set[str]], Mapping[str, SlotCards]]
+    drawn: DrawnVersions
+    served: Callable[[Mapping[str, Set[int]]], Mapping[str, Mapping[int, Set[VersionReference]]]]
+    withdrawn: WithdrawnVersions
+    removed: RemovedComponents
+
+
+@dataclass(frozen=True)
+class _AskSlots:
+    pass
+
+
+@dataclass(frozen=True)
+class _AskDrawn:
+    cards: Sequence[CardRevision]
+
+
+@dataclass(frozen=True)
+class _AskServed:
+    slots: Set[int]
+
+
+@dataclass(frozen=True)
+class _AskWithdrawn:
+    references: Set[VersionReference]
+
+
+@dataclass(frozen=True)
+class _AskRemoved:
+    components: Set[str]
+
+
+type _Ask = _AskSlots | _AskDrawn | _AskServed | _AskWithdrawn | _AskRemoved
+
+
+@dataclass(frozen=True)
 class _Withdrawals:
     """What a payload shows that was withdrawn: `cards` has the indexes in `widgets` of the stored
     cards it reaches, `renamed` those of the cards in a slot whose title and note go, `loose` is
@@ -429,7 +473,50 @@ class _Withdrawals:
     untitled: bool = False
 
 
-def _withdrawals(
+def _judged(readings: Mapping[str, PayloadReading], reads: StoreReads) -> dict[str, _Withdrawals]:
+    """What `_withdrawals` finds for each of `readings`, by key. The shares are judged side by
+    side, so each of `reads` is called at most once however many there are, and only when one of
+    them needs it."""
+    judges = {key: _withdrawals(reading) for key, reading in readings.items()}
+    asked: dict[str, _Ask] = {}
+    found: dict[str, _Withdrawals] = {}
+
+    def answer(key: str, value: object) -> None:
+        asked.pop(key, None)
+        try:
+            asked[key] = judges[key].send(value)
+        except StopIteration as done:
+            found[key] = done.value
+
+    for key in judges:
+        answer(key, None)
+    # In the order `_withdrawals` asks, so every share is past a question when it is put.
+    if wanting := {key for key, ask in asked.items() if isinstance(ask, _AskSlots)}:
+        given = reads.slots(wanting)
+        for key in wanting:
+            answer(key, given[key])
+    if cards := {key: ask.cards for key, ask in asked.items() if isinstance(ask, _AskDrawn)}:
+        drawn = reads.drawn(list(dict.fromkeys(card for each in cards.values() for card in each)))
+        for key in cards:
+            answer(key, drawn)
+    if slots := {key: ask.slots for key, ask in asked.items() if isinstance(ask, _AskServed)}:
+        served = reads.served(slots)
+        for key in slots:
+            answer(key, served[key])
+    if named := {k: ask.references for k, ask in asked.items() if isinstance(ask, _AskWithdrawn)}:
+        gone = reads.withdrawn(set().union(*named.values()))
+        for key in named:
+            answer(key, gone)
+    if shown := {key: ask.components for key, ask in asked.items() if isinstance(ask, _AskRemoved)}:
+        out = reads.removed(set().union(*shown.values()))
+        for key in shown:
+            answer(key, out)
+    # A question left over would leave its share out of the result, and its title up.
+    assert not asked, "a judge asked out of order"
+    return found
+
+
+def _judged_alone(
     reading: PayloadReading,
     *,
     slots: GivenCards,
@@ -438,15 +525,26 @@ def _withdrawals(
     removed: RemovedComponents,
     served: SlotVersions,
 ) -> _Withdrawals:
-    """What the payload of `reading` shows that was withdrawn. `slots` reads the cards the share's
-    slots were given at every revision, `drawn` the versions component revisions drew, `withdrawn`
-    which of the versions given are withdrawn, `removed` which components an operator withdrew, and
-    `served` the versions slots have shown. Each is called at most once, and only when the payload
-    needs it."""
+    """`_judged` for one share, whose own slots `slots` and `served` read."""
+    reads = StoreReads(
+        slots=lambda _: {"": slots()},
+        drawn=drawn,
+        served=lambda numbers: {"": served(numbers[""])},
+        withdrawn=withdrawn,
+        removed=removed,
+    )
+    return _judged({"": reading}, reads)[""]
+
+
+def _withdrawals(reading: PayloadReading) -> Generator[_Ask, Any, _Withdrawals]:
+    """What the payload of `reading` shows that was withdrawn. It yields each question for the
+    stores and is sent the answer (`StoreReads`): slots, drawn, served, withdrawn and removed, in
+    that order, each at most once and only when the payload needs it. An answer can cover other
+    shares too."""
     # A slot refuses its own data. The cards it was given matter here for what the page says about
     # them alone, as do the cards the page has shown.
     asks = reading.worded or reading.titled or reading.canvas_title or reading.named_slots
-    given = slots() if asks else SlotCards()
+    given: SlotCards = (yield _AskSlots()) if asks else SlotCards()
     numbers = {held.slot for held in given.held}
     named_slots = {i: number for i, number in reading.named_slots.items() if number in numbers}
     named = numbers if reading.titled else set(named_slots.values())
@@ -457,7 +555,9 @@ def _withdrawals(
         *(held.card for held in [*placed, *titling] if not held.recorded),
         *reading.shown,
     ]
-    found = drawn(components) if components else {}
+    found: Mapping[CardRevision, Set[VersionReference]] = (
+        (yield _AskDrawn(components)) if components else {}
+    )
     reading = reading.tied(found)
     recorded: dict[int, set[VersionReference]] = {}
     in_slots: dict[int, set[str]] = {}
@@ -470,16 +570,16 @@ def _withdrawals(
         quoted = quoted.union(
             *recorded.values(), *(found.get(card, frozenset()) for card in reading.shown)
         )
-    history = served(named) if named else {}
+    history: Mapping[int, Set[VersionReference]] = (yield _AskServed(named)) if named else {}
     about = {number: recorded[number] | history.get(number, set()) for number in named}
     copied = [(held, held.recorded or found.get(held.card, frozenset())) for held in titling]
     references = reading.references.union(
         quoted, *about.values(), *(versions for _, versions in copied)
     )
-    gone = withdrawn(references) if references else frozenset()
+    gone: Set[VersionReference] = (yield _AskWithdrawn(references)) if references else frozenset()
     shown = {component for component, _ in reading.shown}
     ids = shown.union(reading.refs.values(), *in_slots.values(), (each.card[0] for each in titling))
-    out = removed(ids) if ids else frozenset()
+    out: Set[str] = (yield _AskRemoved(ids)) if ids else frozenset()
     cards = {index for index, versions in reading.cards.items() if versions & gone}
     cards |= {index for index, component in reading.refs.items() if component in out}
     dropped = {n for n, shows in in_slots.items() if n in given.removed or shows & out}
@@ -519,7 +619,7 @@ def require_unwithdrawn(
     Raises:
         PayloadWithdrawn: The payload shows withdrawn data.
     """
-    found = _withdrawals(
+    found = _judged_alone(
         read_payload(payload, kind=kind),
         slots=slots,
         drawn=drawn,
@@ -555,7 +655,7 @@ def withhold(
     Raises:
         ShareWithheld: A withdrawn version is named outside the cards.
     """
-    found = _withdrawals(
+    found = _judged_alone(
         read_payload(payload, kind=kind, title=title),
         slots=slots,
         drawn=drawn,
@@ -583,6 +683,13 @@ def withhold(
         if isinstance(texts := page.get(name), Mapping):
             page[name] = {key: text for key, text in texts.items() if key not in ids}
     return page, title
+
+
+def shares_without_title(readings: Mapping[str, PayloadReading], reads: StoreReads) -> set[str]:
+    """The keys of the shares of `readings` (`read_payload` with the title) that `withhold` shows
+    without their title or withholds whole."""
+    judged = _judged(readings, reads)
+    return {key for key, found in judged.items() if found.loose or found.untitled}
 
 
 def _withdrawn_card(widget: Mapping[str, object]) -> dict[str, object]:
@@ -763,7 +870,7 @@ def _titling_cards(
     if reading.canvas_title is None:
         return []
     with presentation.transaction() as tx:
-        return _titling(reading, slot_cards(tx, share_id=share_id))
+        return _titling(reading, slot_cards(tx, {share_id})[share_id])
 
 
 def _by_share(

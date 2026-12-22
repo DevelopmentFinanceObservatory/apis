@@ -2642,30 +2642,49 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     assert writer_fixtures._component(presentation, slot)["current_revision"] == revision
 
 
-def test_the_public_list_reads_as_often_for_many_canvas_pages_as_for_one(
-    presentation, store, copies, tmp_path, monkeypatch
-):
-    """The pages have titles no card gave them, so none of their shares is judged."""
-    map_fixtures._card_revision(presentation, 1, _DERIVED)
-    with monkeypatch.context() as patch:
-        patch.setattr(map_fixtures, "_CARD", _SECOND_CARD)
-        map_fixtures._card_revision(presentation, 1, _OTHER)
-    shares = ["liveOneA", "liveTwoA", "liveSixA"]
-    for share_id in shares:
-        _two_card_share(presentation, share_id, mode="live", owner="account")
-    with presentation.transaction() as tx:
-        tx.execute("UPDATE presentation.share SET title = 'Mine'")
-    assert map_fixtures._map(presentation, store, copies).deferred == 0
-    pages = [mapping.mapped_component_id(presentation, share_id) for share_id in shares]
-    client = _component_client(store, presentation, tmp_path)
+def _count_transactions(monkeypatch, store):
+    """Every transaction opened on a store of this type from now on, as a list that grows."""
     opened = []
-    transaction = type(presentation).transaction
+    transaction = type(store).transaction
 
     def counted(self, *args, **kwargs):
         opened.append(self)
         return transaction(self, *args, **kwargs)
 
-    monkeypatch.setattr(type(presentation), "transaction", counted)
+    monkeypatch.setattr(type(store), "transaction", counted)
+    return opened
+
+
+def _listed_titles(client):
+    listing = client.get("/v2/components", params={"listed": "true"})
+    assert listing.status_code == 200, listing.text
+    return {item["id"]: item.get("title") for item in listing.json()["items"]}
+
+
+@pytest.mark.parametrize(
+    ("kind", "title"), [("card", _FIGURE), ("canvas", _FIGURE), ("canvas", "Mine")]
+)
+def test_the_public_list_reads_as_often_for_many_pages_as_for_one(
+    presentation, store, copies, tmp_path, monkeypatch, kind, title
+):
+    """The title of a `canvas` share can be its card's or the editor's own."""
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    _title_card(presentation, _FIGURE)
+    with monkeypatch.context() as patch:
+        patch.setattr(map_fixtures, "_CARD", _SECOND_CARD)
+        map_fixtures._card_revision(presentation, 1, _OTHER)
+    shares = [f"liveOne{n}" for n in range(5)]
+    for share_id in shares:
+        if kind == "card":
+            map_fixtures._share(presentation, share_id, version=_DERIVED, mode="live")
+        else:
+            _two_card_share(presentation, share_id, mode="live", owner="account")
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET title = %s", (title,))
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    pages = [mapping.mapped_component_id(presentation, share_id) for share_id in shares]
+    client = _component_client(store, presentation, tmp_path)
+    opened = _count_transactions(monkeypatch, presentation)
 
     def reads(listed):
         with presentation.transaction() as tx:
@@ -2673,13 +2692,66 @@ def test_the_public_list_reads_as_often_for_many_canvas_pages_as_for_one(
                 "UPDATE presentation.v2_component SET listed = true WHERE id = ANY(%s)", (listed,)
             )
         opened.clear()
-        listing = client.get("/v2/components", params={"listed": "true"})
-        assert listing.status_code == 200, listing.text
-        shown = {item["id"]: item["title"] for item in listing.json()["items"]}
-        assert shown == dict.fromkeys(listed, "Mine")
+        assert _listed_titles(client) == dict.fromkeys(listed, title)
         return len(opened)
 
     assert reads(pages[:1]) == reads(pages) > 0
+
+
+@pytest.mark.parametrize("by", ["takedown", "operator"])
+def test_a_list_leaves_out_the_titles_that_the_shares_routes_leave_out(
+    presentation, store, copies, tmp_path, monkeypatch, capsys, by
+):
+    """The shares show a clean card and a withdrawn one, each alone or in a `canvas` share with its
+    title, and one share names the withdrawn version outside its cards. Each page is judged beside
+    the others as it is alone, and as its share is."""
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    _title_card(presentation, _FIGURE)
+    clean, gone, first, second, own, whole = shares = [f"liveOne{n}" for n in range(6)]
+    for share_id in (gone, whole):
+        map_fixtures._share(presentation, share_id, version=_DERIVED, mode="live")
+    for share_id in (first, second, own):
+        _two_card_share(presentation, share_id, mode="live", owner="account")
+    with monkeypatch.context() as patch:
+        patch.setattr(map_fixtures, "_CARD", _SECOND_CARD)
+        map_fixtures._card_revision(presentation, 1, _OTHER)
+        _title_card(presentation, "Clean")
+        map_fixtures._share(presentation, clean, version=_OTHER, mode="live")
+    titles = {gone: _FIGURE, whole: _FIGURE, first: _FIGURE, own: "Mine"}
+    with presentation.transaction() as tx:
+        for share_id in shares:
+            tx.execute(
+                "UPDATE presentation.share SET title = %s WHERE id = %s",
+                (titles.get(share_id, "Clean"), share_id),
+            )
+    _set_payload(presentation, whole, {"about": f"{_DATASET}@{_DERIVED}", "version": _DERIVED})
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    pages = {share: mapping.mapped_component_id(presentation, share) for share in shares}
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.v2_component SET listed = true WHERE id = ANY(%s)",
+            (list(pages.values()),),
+        )
+    client = _component_client(store, presentation, tmp_path)
+    given = {share: titles.get(share, "Clean") for share in shares}
+    assert _listed_titles(client) == {pages[share]: given[share] for share in shares}
+
+    if by == "takedown":
+        run(withdraw_live_slots=True)
+    else:
+        _withdraw_lines(capsys, mapping.mapped_component_id(presentation, map_fixtures._CARD))
+    listed = _listed_titles(client)
+    kept = {clean: "Clean", second: "Clean", own: "Mine"}
+    assert listed == {page: kept.get(share) for share, page in pages.items()}
+    with _shares_client(presentation, store, FakeFrameStore()) as v1:
+        for share, page in pages.items():
+            assert client.get(f"/v2/components/{page}").json().get("title") == listed[page]
+            reply = v1.get(f"/api/presentation/shares/{share}")
+            if share == whole and by == "takedown":
+                assert reply.status_code == 404, reply.text
+            else:
+                assert (reply.status_code, reply.json()["title"]) == (200, listed[page])
 
 
 def test_a_slot_whose_selection_was_edited_loses_the_title_of_a_withdrawn_card(
