@@ -402,6 +402,45 @@ def test_a_column_the_role_cannot_read_stops_the_run_unless_it_is_known(
             )
 
 
+def test_a_schema_the_role_cannot_use_stops_the_run_by_name(
+    datasets,
+    presentation,  # noqa: F811
+):
+    # The role keeps its grants on the tables.
+    with presentation.transaction() as tx:
+        row = tx.fetch_one("SELECT current_user::text AS role")
+        assert row is not None
+        tx.execute("RESET ROLE")
+        tx.execute(f'REVOKE USAGE ON SCHEMA presentation FROM PUBLIC, "{row["role"]}"')
+        tx.execute(f'SET ROLE "{row["role"]}"')
+    with pytest.raises(CollectionRefused, match=r"no grant on: \['presentation\."):
+        collect_part(
+            io.StringIO(),
+            release="rel-1",
+            objects=_NoObjects(),
+            datasets=datasets,
+            presentation=presentation,
+        )
+
+
+def test_a_row_policy_fails_the_read_and_hides_no_row(
+    datasets,
+    presentation,  # noqa: F811
+):
+    if not os.environ.get("DATASET_STORE_RUNTIME_DB_USER"):
+        pytest.skip("a row policy does not bind the owner of its table")
+    _alter("ALTER TABLE datasets.spec_alias ENABLE ROW LEVEL SECURITY")
+    with pytest.raises(Exception) as failed:
+        collect_part(
+            io.StringIO(),
+            release="rel-1",
+            objects=_NoObjects(),
+            datasets=datasets,
+            presentation=presentation,
+        )
+    assert identity_snapshot._sqlstate(failed.value) == "42501"
+
+
 def test_bytes_are_searched_in_an_array_and_in_a_domain(
     datasets,
     presentation,  # noqa: F811

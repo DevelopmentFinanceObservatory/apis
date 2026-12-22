@@ -432,7 +432,11 @@ def _trailer(edit) -> list[str]:
         ),
         pytest.param(
             part("website", *WEBSITE, cached={"datasets.memo.payload": ()}).splitlines(),
-            id="cached-ids-outside-apis",
+            id="cached-ids-in-the-website-part",
+        ),
+        pytest.param(
+            part("ai", cached={"datasets.memo.payload": ()}).splitlines(),
+            id="cached-ids-in-the-ai-part",
         ),
         pytest.param(
             part("website", *WEBSITE, v2=(_OLD,)).splitlines(), id="identity-v2-outside-apis"

@@ -15,13 +15,19 @@ The first line is the header (`Header`):
   taxonomy packaged with apis (`stores/specs/taxonomy/cutover.json.gz`). The operator passes it
   to a collector that does not have that file.
 
-Each reference is one line (`ReferenceLine`), with absent members left out:
+One stored pair of an id and its version is one reference. Each reference is one line
+(`ReferenceLine`), repeats included, and one row can hold several: `conversation_card_lineage`
+has them in `spec_id`, `requested_spec_id` and `members`. An id under any other key, or used as
+an object key, is a reference too, and a null id is none. An id recorded at identity version 2 is
+written like any other, since the apis part says which to leave out. The members of a line, with
+absent ones left out:
 
 - `key`: 32 random hex digits (`secrets.token_hex(16)`), so nothing joins it to a row. A key
   derived from a row, an account, a conversation or a share is not allowed.
 - `source`: one of the service's names in `SOURCES`.
 - `spec_id`: a `spec_` or `ops_` id in the grammar of `VERSION_ID_PATTERN`.
-- `content_version`: the version named beside it, in the grammar of `CONTENT_VERSION_PATTERN`.
+- `content_version`: the version named beside it, in the grammar of `CONTENT_VERSION_PATTERN`. It
+  is the frame version when the row has both a frame version and a dataset version.
 - `dataset_version`: on a `rendering_name` line, the dataset version the named file is linked
   under. A grouped or cut version is also cited by that one.
 - `version_dropped`: true when the row names a version outside that grammar. The line has no
@@ -48,13 +54,14 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
 
 - `counts`: the references of every source of the store, each counted by a query of its own that
   does not share the extraction's query. A source with no row has 0.
-- `collections`: how many of those rows name a retired collection, by the form of its id
+- `collections`: how many of those references name a retired collection, by the form of its id
   (`COLLECTION_ID_PATTERN`). A collection has no identity version 2 dataset.
 - `other_ids`: how many name anything else that is no `spec_` or `ops_` id, such as a damaged id.
   The collector writes no line and no value for either, since the value can be any text. The
   assembler refuses the snapshot until the operator accepts each source's count.
 - `absent`: each source whose table is gone, with the evidence. Its count is 0.
-- `identity_v2` and `rendered`: the number of those lines.
+- `identity_v2` and `rendered`: the number of those lines. The part of another store leaves both
+  out.
 - `schemas`: every schema of the service's databases that has a table or a view, except
   `information_schema` and those that start with `pg_`. The collector lists them from
   `pg_catalog.pg_namespace`. A table or view in a schema it does not declare stops the run, which
@@ -63,13 +70,14 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   treated it (`Column`). The collector lists them from `pg_catalog.pg_attribute`, since
   `information_schema` leaves out those its role cannot read, and compares the list with the
   columns it declares. A column it does not declare stops the run, which names the column. The
-  apis part also states each bucket prefix here, by a name that ends in a slash. The treatments
+  tables that record applied migrations are declared like any other. The apis part also states each bucket prefix here, by a name that ends in a slash. The treatments
   are:
   - `read`: the `sources` its references are listed under.
   - `unread`: no reference is taken from it, for the `reason` stated. Its text is still searched.
     A column with a token or a digest is one of these, since the search returns ids alone.
-  - `ungranted`: `has_column_privilege` says the collector's role cannot read it, and the `reason`
-    says what it holds. It is not searched. A column the role can read is never one of these. The
+  - `ungranted`: the collector's role cannot read it, and the `reason` says what it holds. Either
+    `has_column_privilege` is false for its `SELECT` or `has_schema_privilege` is false for its
+    schema's `USAGE`. It is not searched. A column the role can read is never one of these. The
     assembler knows the four of `UNGRANTED`, and refuses any other until the operator accepts it
     by name.
   - `type`: its type cannot hold an id (`cannot_hold_id`), and is stated as the `reason`.
@@ -80,11 +88,13 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   hold, in an array or a domain too. `SET LOCAL bytea_output = 'escape'` makes `::text` print any
   of them so. Compressed or encoded bytes are decoded first.
 - `cached_ids`: the same for the rows of a cache that expires (`CachedIds`), which `text_ids` then
-  leaves out. The apis part alone has it, for `CACHED_COLUMNS`. An id found there and nowhere else
+  leaves out. The apis part alone has it, for `CACHED_COLUMNS`, and a part of another store with
+  it is refused. An id found there and nowhere else
   does not stop the assembler, which counts it.
 - `objects`: for each bucket prefix, the objects `listed` and those `gone` before their read.
 - `read_at`: when the reads of each store began and ended. A database is read in one read-only
-  repeatable-read transaction. No transaction covers a bucket, so its objects are read after the
+  repeatable-read transaction, after `SET LOCAL row_security = off`, so that a row policy makes a
+  read fail and hides no row. No transaction covers a bucket, so its objects are read after the
   databases and its interval says how far from them.
 
 The text search finds an id, not a reference. A pair stored under a key the extraction does not

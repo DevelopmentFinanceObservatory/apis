@@ -765,12 +765,14 @@ def _snapshot(store: DatasetStore) -> Generator[Transaction]:
     """A read-only repeatable-read transaction of `store`. Each statement times out after five
     sixths of the socket's bound, so the database ends a slow one before the client gives up on
     the connection. `DATASET_STORE_CONNECT_TIMEOUT` raises the bound of the Datasets store. Bytes
-    cast to text keep their printable characters, so the search finds an id in them."""
+    cast to text keep their printable characters, so the search finds an id in them. A row
+    policy that would hide a row makes the read fail."""
     timeout_ms = int(store.bounds.connect * 1000 * 5 / 6)
     with store.transaction() as tx:
         tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         tx.execute(f"SET LOCAL statement_timeout = '{timeout_ms}ms'")
         tx.execute("SET LOCAL bytea_output = 'escape'")
+        tx.execute("SET LOCAL row_security = off")
         yield tx
 
 
