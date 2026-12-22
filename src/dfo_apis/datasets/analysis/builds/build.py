@@ -95,7 +95,7 @@ from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto
+from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
 from dfo_analysis_engine.run.evaluate import EvaluatedStep
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -138,7 +138,13 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     SpecRoot,
 )
-from dfo_apis.datasets.frames.groupby import recorded_fold_groups
+from dfo_apis.datasets.frames.decode import build_decode_plan
+from dfo_apis.datasets.frames.groupby import (
+    levels_in_frame,
+    recorded_fold_groups,
+    roll_up_levels,
+)
+from dfo_apis.datasets.render.collapse import KEPT_AXIS_PREFIX
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
@@ -377,11 +383,34 @@ class StoredVersions:
     ops: frozenset[str] = frozenset()
     # What the rows of each derived input add up, `None` where a row names its one amount.
     computed_again: dict[str, _ComputedAgain | None] = field(default_factory=dict)
+    # Whether a run may add up rows of two inputs, which a dataset's own label for its summed
+    # rows cannot tell apart.
+    compares: bool = False
     temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
+    # What the rows of each summed root read add up, by its content version.
+    summed: dict[str, Amounts] = field(default_factory=dict, init=False)
 
     def reading(self, definition: Mapping[str, Any]) -> StoredVersions:
         """This source for a run of the derived `definition`'s steps."""
-        return replace(self, ops=frozenset(step["op"] for step in definition["steps"]))
+        return replace(
+            self,
+            ops=frozenset(step["op"] for step in definition["steps"]),
+            compares=len(definition["inputs"]) > 1 and any(map(_adds, definition["steps"])),
+        )
+
+    @property
+    def held_bytes(self) -> int:
+        """The bytes of what `read_inputs_again` keeps, which a run's price counts."""
+        return sum(
+            again.frame.table.nbytes
+            + (
+                0
+                if again.amounts is None or again.amounts.cells is None
+                else again.amounts.cells.nbytes
+            )
+            for again in self.computed_again.values()
+            if again is not None
+        )
 
     @functools.cached_property
     def memberships(self) -> Memberships:
@@ -411,7 +440,9 @@ class StoredVersions:
     def _stored_amounts(self, version_id: str, frame: Frame) -> Amounts | None:
         """What the rows of the root `version_id` add up, not known for a derived version
         `read_inputs_again` did not compute. A summed root is named by a pair of its own, and
-        only a base version is read summed."""
+        only a base version is read summed (`summed`)."""
+        if version_id in self.summed:
+            return self.summed[version_id]
         version = self.versions.get(version_id)
         if version is None or not version.inputs:
             return None
@@ -485,11 +516,16 @@ class StoredVersions:
         recorded = Recorded.of(version.resolved_periods)
         if any(name not in recorded.growth_from for name, _ in growth_inputs(definition)):
             raise InputUnreadable(f"version {version.version_id} records no growth start")
-        source = self.reading(definition)
+        source = replace(self.reading(definition), compares=True)
         source._read_again(versions, permit=permit, ledger=ledger)
         derived = [each for each in version.inputs.values() if self.version(each).inputs]
-        if all(step["op"] in _ROW_KEEPING_OPS for step in definition["steps"]) and all(
-            each in self.computed_again and self.computed_again[each] is None for each in derived
+        if (
+            all(step["op"] in _ROW_KEEPING_OPS for step in definition["steps"])
+            and all(
+                each in self.computed_again and self.computed_again[each] is None
+                for each in derived
+            )
+            and not any(each.slots for each in lines.values())
         ):
             return None
         return compute_analysis(
@@ -504,6 +540,7 @@ class StoredVersions:
             permit=permit,
             ledger=ledger,
             memberships=replace(source.memberships, with_result=True),
+            beside=self.held_bytes,
             then=lambda computed: _ComputedAgain(
                 frame=computed.evaluation.frame, amounts=computed.evaluation.amounts
             ),
@@ -582,15 +619,26 @@ class StoredVersions:
         records bound (`fold_groups`), one a row where they bound none."""
         version = self.version(str(root.source))
         rows = self.rows(version)
-        located = replace(LocatedRoot.of(root), rows=rows)
+        located = replace(LocatedRoot.of(root), rows=rows, amount_rows=self._amount_rows(version))
         groupby = root.rendering.get("groupby")
         if groupby is None:
             return located
+        if self.compares:
+            located = replace(located, amount_rows=rows)
         groups = self.fold_groups(version, groupby, rows=rows)
         return replace(
             located,
             read_bytes=pricing.grouped_read_bytes(rows, groups=groups),
         )
+
+    def _amount_rows(self, version: Version) -> int | None:
+        """The rows that state what the rows of `version` add up (`read_inputs_again`)."""
+        again = self.computed_again.get(version.version_id)
+        if again is None:
+            return None
+        if again.amounts is None or again.amounts.cells is None:
+            return again.frame.num_rows
+        return again.amounts.cells.num_rows
 
     def fold_groups(self, version: Version, groupby: Mapping[str, Any], *, rows: int) -> int | None:
         """The most groups `groupby` keeps of `version`'s frame of `rows` rows, from the stored
@@ -627,8 +675,9 @@ class StoredVersions:
         """The canonical frame `version` stored, summed by `groupby` when it states one
         (`grouped_frame`)."""
         frame = self.stored_frame(version)
-        if groupby is None:
-            return frame
+        return frame if groupby is None else self._summed(frame, version, groupby=groupby)
+
+    def _summed(self, frame: Frame, version: Version, *, groupby: Mapping[str, Any]) -> Frame:
         if self.groupby_index is None:
             raise InputUnreadable("a summed root needs the code index")
         return grouped_frame(
@@ -637,7 +686,15 @@ class StoredVersions:
 
     def read(self, root: LocatedRoot) -> Frame:
         version = self.version(str(root.source))
-        frame = self.root_frame(version, groupby=root.rendering.get("groupby"))
+        groupby = root.rendering.get("groupby")
+        if groupby is None or not self.compares:
+            frame = self.root_frame(version, groupby=groupby)
+        else:
+            stored = self.stored_frame(version)
+            frame = self._summed(stored, version, groupby=groupby)
+            self.summed[root.frame.content_version] = summed_amounts(
+                frame, stored, groupby=groupby, code_index=self.groupby_index
+            )
         columns = {name for name, _ in _PARTY_COLUMNS} if self.ops & _PARTY_OPS else set()
         if _RANK in self.ops:
             columns.add(type_column(PLACE_ROLE))
@@ -811,6 +868,31 @@ def grouped_frame(
     if result.collapse is None:
         raise DefinitionNotBuildable(f"The sum {dict(groupby)} of {subject_id} sums nothing.")
     return result.collapse.frame
+
+
+def summed_amounts(
+    summed: Frame, stored: Frame, *, groupby: Mapping[str, Any], code_index: CodeIndex | None
+) -> Amounts:
+    """What each row of `summed`, the `grouped_frame` of `stored`, adds up: the rows of `stored`
+    with its codes, each under its own statistical variable. The summed rows are under a variable
+    named for the dataset, so the same data in two datasets compares equal by these alone."""
+    if code_index is None:
+        return Amounts(cells=None, own=True)
+    table = stored.table
+    plan = build_decode_plan(stored, index=code_index)
+    if plan is not None:
+        systems = [system for _, system in plan.requests]
+        levels = levels_in_frame(levels=groupby.get("levels"), decoded_code_systems=systems)
+        lookup = (
+            roll_up_levels(plan.lookup, index=code_index, levels=levels) if levels else plan.lookup
+        )
+        refs = table.column(STAT_VAR_WORD).cast(pa.string()).combine_chunks().dictionary_encode()
+        for system in systems:
+            codes = [lookup.get(ref, {}).get(system) for ref in refs.dictionary.to_pylist()]
+            table = table.append_column(
+                f"{KEPT_AXIS_PREFIX}{system}", pa.array(codes, pa.string()).take(refs.indices)
+            )
+    return summed_from(summed, stored, coded=table)
 
 
 def _distinct(table: Any, column: str) -> tuple[str, ...]:
@@ -1006,6 +1088,7 @@ def build_derived(
         permit=derived_permit(deps),
         ledger=deps.materialise_ledger,
         memberships=source.memberships,
+        beside=source.held_bytes,
         then=written,
     )
     if isinstance(built, _Withdrawn):
@@ -1110,6 +1193,7 @@ def _start(
             steps=[],
             max_join_rows=DEFAULT_BOUNDS.max_join_rows,
             cap=pricing.class_cap(deps.materialise_ledger),
+            beside=source.held_bytes,
         )
         with permit(price):
             start = start_of(source.root_frame(version, groupby=groupby))
@@ -1120,6 +1204,7 @@ def _start(
             permit=permit,
             ledger=deps.materialise_ledger,
             memberships=source.memberships,
+            beside=source.held_bytes,
             then=lambda computed: start_of(computed.evaluation.frame),
         )
     if start is None:

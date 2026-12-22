@@ -28,7 +28,7 @@ from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 @dataclass(frozen=True, slots=True)
 class PlaceOverlap:
     """Two `places` that may not be added up. `shared` is a place inside both, which is one of
-    the two where the other includes it, and `None` where the members of the first are not
+    the two where the other includes it, and `None` where the members of the first are not all
     known."""
 
     places: tuple[str, str]
@@ -45,9 +45,12 @@ class Amounts:
     """What the values of a frame add up. `cells` has a row for each amount a value counts: the
     value's row number in the frame and the cells that identify the amount
     (`dfo_analysis_engine.run.amounts`). A value with no row counts none, as a difference does.
-    `cells` is `None` where what the values add up is not known."""
+    `cells` is `None` where what the values add up is not known. `own` says that each row of the
+    frame still names what it counts, so a sum within the frame is checked by its columns and
+    `cells` tells its values from another frame's."""
 
     cells: pa.Table | None
+    own: bool = False
 
 
 type StoredAmounts = Callable[[str, Frame], Amounts | None]
@@ -69,13 +72,16 @@ class Memberships:
     """What lies inside the groups of a frame: the `parties` of each group total
     (`dfo_analysis_engine.kernel.party_totals`), which `places` overlap, what is known of one
     `party`, and what the values of a `stored` frame add up. `with_result` asks an evaluation to
-    state what its result adds up (`dfo_analysis_engine.run.evaluate.Evaluation.amounts`)."""
+    state what its result adds up (`dfo_analysis_engine.run.evaluate.Evaluation.amounts`).
+    `most_amounts` is the most rows an `Amounts` may have, which a caller that holds memory for
+    them sets."""
 
     parties: PartyMembers
     places: PlacesOverlapping
     party: PartyDescribed = lambda role, ref, period, provenance: PartyCells()
     stored: StoredAmounts = _own_amounts
     with_result: bool = False
+    most_amounts: int | None = None
 
 
 def parties_of(memberships: Memberships | None) -> PartyMembers | None:

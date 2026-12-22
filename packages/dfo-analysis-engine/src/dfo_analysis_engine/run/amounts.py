@@ -13,24 +13,27 @@ roles and other dimensions (`amount_columns`).
 - A `sum_of` gives a value the amounts of both sides.
 - A `compare` gives a difference, which counts no amount: World less Kenya, plus Kenya, is World.
 
-A frame whose rows still name their own cells states none, since each row is one amount.
+A frame whose rows still name their own cells states none, since each row is one amount. A root
+whose rows are sums of its own, under a variable no other root has, states the rows they were
+summed from (`Amounts.own`).
 
 Two values share an amount when some amount of the one and some amount of the other have one
 variable, periods that meet, roles whose places or parties overlap (`Memberships`), and equal
-cells on every other dimension. `refuse_shared` refuses to add them, unless both count exactly the
-same amounts: a definition that adds a figure to itself asks for twice the figure.
+cells on every other dimension. `refuse_shared` refuses to add them, except a `sum_of` of one
+frame and itself (`Input.content_version`): a definition that adds a figure to itself asks for
+twice the figure, and one that adds two inputs with the same amounts does not.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations, product
 from math import prod
 from typing import cast
 
 import pyarrow as pa
-from dfo_frame_grammar import Frame, array_kernel
+from dfo_frame_grammar import Frame, array_kernel, scalar_kernel
 from dfo_frame_grammar.grammar import (
     REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
@@ -90,17 +93,25 @@ def amount_columns(frame: Frame) -> list[str]:
 
 
 def names_its_amounts(frame: Frame, read: Sequence[tuple[Frame, Amounts | None]]) -> bool:
-    """Whether each row of a result `frame` still names the one amount it counts: every frame
-    `read` does, and the result has all their columns."""
+    """Whether each row of a result `frame` still names what it counts: every frame `read` does,
+    and the result has all their columns."""
     held = set(frame.columns)
-    return all(amounts is None and held.issuperset(amount_columns(each)) for each, amounts in read)
+    return all(
+        (amounts is None or amounts.own) and held.issuperset(amount_columns(each))
+        for each, amounts in read
+    )
 
 
-def fed(result: pa.Table, feeds: Sequence[Feed]) -> Amounts:
-    """The amounts each row of `result` counts, from the rows of `feeds` it matches."""
+def fed(result: pa.Table, feeds: Sequence[Feed], *, most: int | None = None) -> Amounts:
+    """The amounts each row of `result` counts, from the rows of `feeds` it matches.
+
+    Raises:
+        AnalysisRefused: `frame_too_large`, before more than `most` rows are written.
+    """
     parts: list[pa.Table] = []
     for feed in feeds:
-        matched = _matches(result, feed.rows, feed.on)
+        left = None if most is None else most - sum(part.num_rows for part in parts)
+        matched = _matches(result, feed.rows, feed.on, most=left)
         if feed.amounts is None:
             parts.append(
                 feed.rows.select(amount_columns(feed.frame))
@@ -112,6 +123,7 @@ def fed(result: pa.Table, feeds: Sequence[Feed]) -> Amounts:
             return NOT_KNOWN
         sources = _source_rows(feed.rows, feed.frame)
         read = pa.table({_ROW: matched.column(_ROW), _CODE: sources.take(matched.column(_SIDE))})
+        _refuse_past(left, read, _CODE, feed.amounts.cells, _ROW)
         parts.append(
             read.join(feed.amounts.cells, keys=_CODE, right_keys=_ROW, join_type="inner").drop(
                 [_CODE]
@@ -120,32 +132,60 @@ def fed(result: pa.Table, feeds: Sequence[Feed]) -> Amounts:
     return Amounts(cells=_distinct_rows(parts))
 
 
-def onto(frame: Frame, computed: Frame, amounts: Amounts | None) -> Amounts:
+def onto(
+    frame: Frame, computed: Frame, amounts: Amounts | None, *, most: int | None = None
+) -> Amounts:
     """The amounts of the stored `frame`, read from `amounts`, those of the same rows as
     `computed` again. Not known where the two frames differ."""
     shared = {column: column for column in amount_columns(frame) if column in computed.columns}
     rows = _matches(frame.table, computed.table, shared)
     if not frame.num_rows == computed.num_rows == rows.num_rows:
         return NOT_KNOWN
-    return fed(frame.table, [Feed(frame=computed, amounts=amounts, rows=computed.table, on=shared)])
+    feed = Feed(frame=computed, amounts=amounts, rows=computed.table, on=shared)
+    return replace(
+        fed(frame.table, [feed], most=most), own=False if amounts is None else amounts.own
+    )
 
 
-def refuse_sum_of(result: pa.Table, left: Feed, right: Feed, *, memberships: Memberships) -> None:
+def summed_from(frame: Frame, source: Frame, *, coded: pa.Table) -> Amounts:
+    """The amounts of a root `frame` whose rows are sums of the rows of `source`. `coded` is those
+    rows with the columns `frame` adds to them. Not known where a row of either has no match."""
+    shared = {
+        column: column
+        for column in amount_columns(frame)
+        if column != STAT_VAR_COLUMN and column in coded.column_names
+    }
+    if not set(entity_roles(frame)) <= set(shared):
+        return replace(NOT_KNOWN, own=True)
+    matched = _matches(frame.table, coded, shared)
+    if (
+        count_distinct(matched, _ROW) < frame.num_rows
+        or count_distinct(matched, _SIDE) < source.num_rows
+    ):
+        return replace(NOT_KNOWN, own=True)
+    amounts = fed(frame.table, [Feed(frame=source, amounts=None, rows=coded, on=shared)])
+    return replace(amounts, own=True)
+
+
+def refuse_sum_of(
+    result: pa.Table, left: Feed, right: Feed, *, one_frame: bool, memberships: Memberships
+) -> None:
     """Refuse a `sum_of` that adds two values of `left` and `right` that share an amount.
+    `one_frame` says that both sides are one frame, so a value may be added to itself.
 
     Raises:
         AnalysisRefused: `place_levels_mixed`.
     """
     sides: list[pa.Table] = []
     for number, feed in enumerate((left, right)):
-        amounts = fed(result, [feed])
+        amounts = fed(result, [feed], most=memberships.most_amounts)
         if amounts.cells is None:
             raise AnalysisRefused(Refusal.amounts_not_known())
         cells = amounts.cells.rename_columns(
             [_CELL if name == _ROW else name for name in amounts.cells.column_names]
         )
         sides.append(cells.append_column(_SIDE, _repeated(number, cells.num_rows)))
-    refuse_shared(_together(sides), memberships=memberships)
+    refuse_shared(_together(sides), memberships=memberships, may_repeat=one_frame)
 
 
 def refuse_cells(
@@ -163,7 +203,7 @@ def refuse_cells(
     Raises:
         AnalysisRefused: `place_levels_mixed`.
     """
-    if amounts is None:
+    if amounts is None or amounts.own:
         return
     groups = group_codes(rows, list(keys))
     if groups.count == rows.num_rows:
@@ -178,8 +218,9 @@ def refuse_cells(
     )
 
 
-def refuse_shared(cells: pa.Table, *, memberships: Memberships) -> None:
-    """Refuse where two values of one cell of `cells` share an amount.
+def refuse_shared(cells: pa.Table, *, memberships: Memberships, may_repeat: bool = False) -> None:
+    """Refuse where two values of one cell of `cells` share an amount. With `may_repeat`, two
+    that count exactly the same amounts share none.
 
     Raises:
         AnalysisRefused: `place_levels_mixed`, naming the two and what they share.
@@ -223,7 +264,7 @@ def refuse_shared(cells: pa.Table, *, memberships: Memberships) -> None:
     ):
         held.setdefault(cast("int", code), {}).setdefault(cast("int", side), set()).add(tuple(key))
     for code in sorted(held):
-        unlike = {side for side in held[code] if (code, side) in alone}
+        unlike = {side for side in held[code] if not may_repeat or (code, side) in alone}
         if (found := _first_shared(held[code], names, partners, unlike=unlike)) is not None:
             raise AnalysisRefused(
                 Refusal.amounts_shared(refs=found.refs, member=found.member, period=found.period)
@@ -252,7 +293,7 @@ def _first_shared(
     unlike: Collection[int],
 ) -> _Shared | None:
     """The first two amounts that different `sides` share. Sides with the same amounts share
-    none, and each of `unlike` has amounts of its own beside those given. A role or dimension
+    none, but for those in `unlike`, which are each compared with every other. A role or dimension
     that only some of the amounts state is not compared."""
     every = set().union(*sides.values())
     stated = [
@@ -381,7 +422,9 @@ def _not_after(start: str, end: str) -> bool:
     return start[:width] <= end[:width]
 
 
-def _matches(result: pa.Table, rows: pa.Table, on: Mapping[str, str]) -> pa.Table:
+def _matches(
+    result: pa.Table, rows: pa.Table, on: Mapping[str, str], *, most: int | None = None
+) -> pa.Table:
     """Each row number of `result` (`_ROW`) with each row number of `rows` (`_SIDE`) whose cells
     equal its own in the columns `on` pairs, a null equal to a null."""
     names = [f"key.{index}" for index in range(len(on))]
@@ -395,7 +438,32 @@ def _matches(result: pa.Table, rows: pa.Table, on: Mapping[str, str]) -> pa.Tabl
     count = result.num_rows
     mine = pa.table({_CODE: codes.slice(0, count), _ROW: _numbers(count)})
     theirs = pa.table({_CODE: codes.slice(count), _SIDE: _numbers(rows.num_rows)})
+    _refuse_past(most, mine, _CODE, theirs, _CODE)
     return mine.join(theirs, keys=_CODE, join_type="inner").select([_ROW, _SIDE])
+
+
+def _refuse_past(
+    most: int | None, one: pa.Table, column: str, other: pa.Table, other_column: str
+) -> None:
+    """Refuse a join of `one` and `other` on a column of each that would write more than `most`
+    rows.
+
+    Raises:
+        AnalysisRefused: `frame_too_large`.
+    """
+    if most is None or one.num_rows * other.num_rows <= most:
+        return
+    counts = other.group_by(other_column).aggregate([([], "count_all")])
+    matched = one.select([column]).join(
+        counts, keys=column, right_keys=other_column, join_type="inner"
+    )
+    written = scalar_kernel("sum", matched.column("count_all")).as_py() or 0
+    if written > most:
+        raise AnalysisRefused(
+            Refusal.frame_too_large_on_write(
+                reason=f"its values add up {written} rows of its inputs, over the ceiling of {most}"
+            )
+        )
 
 
 def _source_rows(rows: pa.Table, frame: Frame) -> pa.Array:

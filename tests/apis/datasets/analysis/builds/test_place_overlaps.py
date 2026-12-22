@@ -61,6 +61,9 @@ _TYPES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "country/BTN": (_COUNTRY, ("SouthernAsia", "LeastDevelopedCountries", _LEAST_DEVELOPED)),
     "LeastDevelopedCountries": (("UNGeoRegion",), ()),
     _LEAST_DEVELOPED: (("UNGeoRegion",), ()),
+    f"{_LEAST_DEVELOPED[:-3]}100": (("UNGeoRegion",), ()),
+    f"{_LEAST_DEVELOPED[:-3]}300": (("UNGeoRegion",), ()),
+    "country/MDV": (_COUNTRY, ("asia",)),
     "undata-geo/G00121000": (("UNGeoRegion",), ()),
     "groups/OPEC": (("Organization",), ()),
     "country/AGO": (_COUNTRY, ("africa",)),
@@ -128,6 +131,14 @@ def _enrichment() -> EnrichmentLookup:
             ("LeastDevelopedCountries", "country/BTN"),
             ("LeastDevelopedCountries", "country/BTN", "country/BTN"),
         ),
+        # The Maldives left in 2011, which no source read states.
+        ((_LEAST_DEVELOPED, "country/MDV"), (_LEAST_DEVELOPED, "country/MDV", None)),
+        ((f"{_LEAST_DEVELOPED[:-3]}100", f"{_LEAST_DEVELOPED[:-3]}300"), None),
+        (
+            (f"{_LEAST_DEVELOPED[:-3]}100", "country/NGA"),
+            (f"{_LEAST_DEVELOPED[:-3]}100", "country/NGA", None),
+        ),
+        ((f"{_LEAST_DEVELOPED[:-3]}100", "country/USA"), None),
         ((_LEAST_DEVELOPED, "country/BTN"), (_LEAST_DEVELOPED, "country/BTN", "country/BTN")),
         (
             ("undata-geo/G00121000", "country/SDN736"),
@@ -341,7 +352,7 @@ def test_a_step_adds_up_places_that_share_nothing(rows, steps, values):
         (
             _in("2020", (_NO_LIST, 5.0), _KENYA),
             [_sum()],
-            (f"the members of {_NO_LIST} are not known",),
+            (f"the members of {_NO_LIST} are not all known",),
         ),
         (
             _in("2020", _KENYA, _WORLD),

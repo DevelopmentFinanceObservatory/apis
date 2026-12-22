@@ -793,5 +793,31 @@
       "name": "Antarctica",
       "sources": ["m49"]
     }
+  },
+  "past_members_not_known": {
+    "groups/OPEC": {
+      "name": "OPEC",
+      "within": null
+    },
+    "groups/UN.LDC": {
+      "name": "Least developed countries",
+      "within": null
+    },
+    "undata-geo/G00404000": {
+      "name": "Least developed countries (LDCs)",
+      "within": null
+    },
+    "undata-geo/G00404100": {
+      "name": "Least developed countries (LDCs): Africa",
+      "within": "africa"
+    },
+    "undata-geo/G00404300": {
+      "name": "Least developed countries (LDCs): Asia",
+      "within": "asia"
+    },
+    "undata-geo/G00500470": {
+      "name": "Organization of the Petroleum Exporting Countries (OPEC)",
+      "within": null
+    }
   }
 }

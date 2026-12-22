@@ -1156,9 +1156,12 @@ class LocatedRoot(ResolvedRoot):
     """A root `RootSource.locate` returned, the only root `RootSource.read` takes, so a read
     that skips `locate_roots` fails the type check. `read_bytes` is what its read has, priced
     from the location the source found (`pricing.root_read_bytes`), `None` where the source
-    located no stored frame and the root is priced by its rows."""
+    located no stored frame and the root is priced by its rows. `amount_rows` is how many rows
+    state what its own rows add up (`dfo_analysis_engine.kernel.memberships.Amounts`), `None`
+    where each row is an amount of its own."""
 
     read_bytes: int | None = field(default=None, compare=False)
+    amount_rows: int | None = field(default=None, compare=False)
 
     @classmethod
     def of(cls, root: ResolvedRoot, *, read_bytes: int | None = None) -> LocatedRoot:

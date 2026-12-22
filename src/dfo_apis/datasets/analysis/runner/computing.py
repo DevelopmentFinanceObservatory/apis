@@ -358,15 +358,58 @@ def root_reads(located: Sequence[LocatedRoot]) -> list[pricing.RootRead]:
     return reads
 
 
+# The fewest rows of what its values add up a run that states them may hold, so a small tree is
+# not refused for a step that repeats a few rows.
+_FEWEST_AMOUNT_ROWS = 10_000
+
+
+def amount_rows(
+    working: Mapping[str, Any], located: Sequence[LocatedRoot], *, memberships: Memberships | None
+) -> int:
+    """The most rows a run of `working` holds to state what its values add up
+    (`dfo_analysis_engine.run.amounts`), 0 for a tree that states none: every step sums rows
+    that name their own amounts, and none adds two frames. Each root counts once for each place
+    the tree reads it at, and twice under a join, which gives a value the amounts of two rows."""
+    if memberships is None:
+        return 0
+    states = False
+
+    def under(node: Mapping[str, Any], *, wanted: bool) -> tuple[int, bool]:
+        """The rows the values of `node` add up, and whether its rows name them."""
+        nonlocal states
+        if "root" in node:
+            root = located[node["root"]]
+            held = root.rows or 0
+            return max(held, root.amount_rows or 0), root.amount_rows is None
+        verb = Verb(node["step"].verb if "step" in node else node["op_spec"]["verb"])
+        adds = verb in _ADDING
+        inputs = [under(child, wanted=wanted or adds) for child in node["inputs"].values()]
+        named = all(names for _, names in inputs)
+        states = states or verb is Verb.SUM_OF or (adds and not named)
+        # A filter keeps every column, and any other step may drop one.
+        named = named and verb is Verb.FILTER
+        states = states or (wanted and not named)
+        return sum(rows for rows, _ in inputs) * (2 if verb is Verb.JOIN else 1), named
+
+    rows, _ = under(working, wanted=memberships.with_result)
+    return max(rows, _FEWEST_AMOUNT_ROWS) if states else 0
+
+
+_ADDING = frozenset({Verb.AGGREGATE, Verb.SUM_OF, Verb.SHARE_OF, Verb.QUOTIENT_OF})
+
+
 def run_price(
     working: Mapping[str, Any],
     located: Sequence[LocatedRoot],
     *,
     bounds: AnalysisBounds,
     ledger: ByteLedger | None,
+    amount_rows: int = 0,
+    beside: int = 0,
 ) -> Price:
     """The price of a run of the working tree `working` over `located` (`pricing.analysis`),
-    computed from records before any root is read.
+    computed from records before any root is read, with the `amount_rows` the run holds
+    (`amount_rows`) and the bytes its caller holds `beside` it.
 
     Raises:
         CapacityOverCeiling: `bytes`, past the cap of the caller's class
@@ -377,6 +420,8 @@ def run_price(
         steps=tree_steps(working, [root.rows for root in located]),
         max_join_rows=bounds.max_join_rows,
         cap=pricing.class_cap(ledger),
+        amount_rows=amount_rows,
+        beside=beside,
     )
 
 
@@ -779,6 +824,7 @@ def compute_analysis(
     ledger: ByteLedger | None = ...,
     trace_id: str | None = ...,
     memberships: Memberships | None = ...,
+    beside: int = ...,
 ) -> Computed: ...
 
 
@@ -792,6 +838,7 @@ def compute_analysis[T](
     ledger: ByteLedger | None = ...,
     trace_id: str | None = ...,
     memberships: Memberships | None = ...,
+    beside: int = ...,
     then: Callable[[Computed], T],
 ) -> T: ...
 
@@ -805,6 +852,7 @@ def compute_analysis(
     ledger: ByteLedger | None = None,
     trace_id: str | None = None,
     memberships: Memberships | None = None,
+    beside: int = 0,
     then: Callable[[Computed], object] | None = None,
 ) -> object:
     """Compute `request`'s tree as `run_analysis` does, storing nothing, under `permit` of its
@@ -814,7 +862,9 @@ def compute_analysis(
     record names (`plan_roots`, `pinned_records`).
 
     `memberships` gives the parties inside each group total, by which a sum over a flow role
-    treats its totals (`dfo_analysis_engine.kernel.party_totals`). `None` sums as version 1 does.
+    treats its totals (`dfo_analysis_engine.kernel.party_totals`). `None` sums as version 1 does. The price counts
+    what the run holds to state what its values add up (`amount_rows`), and the `beside` bytes
+    its caller holds.
 
     `then`, when given, runs on the `Computed` inside `permit` and its value is returned, so a
     caller that keeps only facts of the frame does not return any frame past its reservation. Without
@@ -827,7 +877,13 @@ def compute_analysis(
     resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
     working, resolved = merged_roots(working, resolved)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
-    with permit(run_price(working, located, bounds=bounds, ledger=ledger)):
+    held = amount_rows(working, located, memberships=memberships)
+    if memberships is not None:
+        memberships = replace(memberships, most_amounts=max(held, _FEWEST_AMOUNT_ROWS))
+    price = run_price(
+        working, located, bounds=bounds, ledger=ledger, amount_rows=held, beside=beside
+    )
+    with permit(price):
         computed = evaluated(
             working,
             located,

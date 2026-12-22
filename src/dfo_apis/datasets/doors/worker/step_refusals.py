@@ -320,8 +320,8 @@ def _overlapping_places(fix: Mapping[str, Any], *, step: str, verb: str | None) 
     shared = fix["shared_member"]
     if shared is None:
         found = (
-            f"{step} would add up {first} and {second}, and the members of {first} are not known, "
-            "so it could count amounts twice."
+            f"{step} would add up {first} and {second}, and the members of {first} are not all "
+            "known, so it could count amounts twice."
         )
     elif shared in fix["places"]:
         whole = first if shared == second else second

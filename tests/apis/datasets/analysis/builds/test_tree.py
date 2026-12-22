@@ -11,10 +11,16 @@ from types import SimpleNamespace
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.run.amounts import Feed, fed
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.pricing import Price
-from dfo_apis.datasets.analysis.builds.build import StoredVersions, grouped_frame
+from dfo_apis.datasets.analysis.builds.build import (
+    StoredVersions,
+    grouped_frame,
+    summed_amounts,
+)
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -341,7 +347,7 @@ class _Stored(StoredVersions):
         # groups a sum of it keeps.
         rows = self.recorded.get(version_id, self.frames[version_id].num_rows)
         return SimpleNamespace(
-            dataset_id=_A.dataset_id,
+            dataset_id=(_B if version_id == _B.version_id else _A).dataset_id,
             version_id=version_id,
             facts={"coverage": {"rows": rows}},
             inputs=self.inputs,
@@ -385,6 +391,135 @@ def test_an_aggregate_by_level_gives_the_rows_of_v1s_groupby_with_that_level(lev
     v1_rows = _cells(v1.table.to_pylist(), *wanted)
     assert len(v1_rows) > 1
     assert _cells(derived.evaluation.frame.table.to_pylist(), *wanted) == v1_rows
+
+
+_FINANCES = 5
+
+
+def _sectors(*codes: str) -> Frame:
+    """The rows of the purposes `codes`, one for each type of finance, provider France, recipient
+    Kenya and year."""
+    from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
+
+    held = {f"dcid:{row.dcid}" for row in fixture._STAT_VARS if row.dcid.split("_")[1] in codes}
+    rows = [
+        row
+        for row in fixture._base().rows.values()
+        if row["stat_var"] in held
+        and (row["financingProvider"], row["financingRecipient"]) == ("country/FRA", "country/KEN")
+    ]
+    return Frame.build(role_keys=fixture._ROLES, rows=rows)
+
+
+def _total(name: str) -> dict:
+    return {
+        "as": f"total_{name}",
+        "op": "aggregate",
+        "input": name,
+        "by": ["period"],
+        "operation": "sum",
+    }
+
+
+_ADDED = {"as": "t", "op": "compare", "input": "total_a", "of": "total_b", "operation": "sum"}
+
+
+def _summed(
+    frames: Mapping[str, Frame], *steps: dict, compares: bool = True, checked: bool = True
+) -> tuple[list[float], int]:
+    """The values of `steps` over `frames`, a dataset each with the sector as a slot, and the
+    price of the run."""
+    from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
+
+    named = {"a": _A, "b": _B}
+    versions = {name: named[name] for name in frames}
+    definition = {
+        "identity_version": 2,
+        "inputs": {name: version.dataset_id for name, version in versions.items()},
+        "steps": list(steps),
+    }
+    request = derived_request(
+        definition, versions=versions, lines=dict.fromkeys(versions, _SLOTTED)
+    )
+    source = _Stored(
+        {named[name].version_id: frame for name, frame in frames.items()},
+        fixture._index(extra=(), bare=False, absent_zero=False),
+    )
+    source.compares = compares
+    prices: list[int] = []
+
+    def permit(price: Price):
+        prices.append(price.bytes)
+        return nullcontext()
+
+    computed = compute_analysis(
+        request,
+        source=source,
+        memberships=source.memberships if checked else None,
+        permit=permit,
+    )
+    return [row["value"] for row in computed.evaluation.frame.table.to_pylist()], prices[0]
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [(("201", "202"), ("202", "203")), (("201", "202"), ("201", "202"))],
+    ids=["one-sector-in-both", "the-same-sectors"],
+)
+def test_two_datasets_with_the_same_data_are_not_added(a, b):
+    with pytest.raises(AnalysisRefused) as refused:
+        _summed({"a": _sectors(*a), "b": _sectors(*b)}, _total("a"), _total("b"), _ADDED)
+
+    assert refused.value.code is RefusalCode.PLACE_LEVELS_MIXED
+    assert refused.value.refusal.fix["amounts_of"] == ["country/FRA", "country/FRA"]
+
+
+def test_two_datasets_of_unlike_sectors_are_added():
+    frames = {"a": _sectors("201", "202"), "b": _sectors("203")}
+
+    summed, _ = _summed(frames, _total("a"), _total("b"), _ADDED)
+
+    figures = [row["value"] for frame in frames.values() for row in frame.table.to_pylist()]
+    assert sum(summed) == pytest.approx(sum(figures))
+
+
+def test_a_sum_whose_stored_rows_do_not_match_adds_up_what_is_not_known():
+    from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
+
+    index = fixture._index(extra=(), bare=False, absent_zero=False)
+    groupby = {"by": ["crsPurpose", "time_period"], "op": "sum"}
+    stored = _sectors("201", "202")
+    summed = grouped_frame(stored, groupby=groupby, code_index=index, subject_id=_A.dataset_id)
+
+    known = summed_amounts(summed, stored, groupby=groupby, code_index=index)
+    unknown = summed_amounts(summed, _sectors("201"), groupby=groupby, code_index=index)
+
+    assert known.cells is not None
+    assert known.cells.num_rows == stored.num_rows == _FINANCES * summed.num_rows
+    assert unknown.cells is None
+
+
+def test_a_price_counts_what_the_values_add_up_only_where_a_step_compares_them():
+    frames = {"a": _sectors("201", "202"), "b": _sectors("203")}
+    both = (_total("a"), _total("b"), _ADDED)
+
+    _, compared = _summed(frames, *both)
+    _, plain = _summed(frames, *both, checked=False)
+    _, one = _summed({"a": frames["a"]}, _total("a"), compares=False)
+    _, one_plain = _summed({"a": frames["a"]}, _total("a"), compares=False, checked=False)
+
+    assert compared - plain == 10_000 * pricing.AMOUNT_BYTES_PER_ROW
+    assert one == one_plain
+
+
+def test_a_run_refuses_to_hold_more_amounts_than_its_price_counts():
+    table = _sectors("201").table
+    feed = Feed(frame=_sectors("201"), amounts=None, rows=table, on={"time_period": "time_period"})
+
+    assert fed(table, [feed], most=50).cells is not None
+    with pytest.raises(AnalysisRefused) as refused:
+        fed(table, [feed], most=49)
+    assert refused.value.code is RefusalCode.FRAME_TOO_LARGE
 
 
 def _summed_by_level_and_slot() -> tuple[dict, Frame, object]:

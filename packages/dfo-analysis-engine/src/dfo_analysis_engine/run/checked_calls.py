@@ -3,7 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import monotonic
 from typing import Any, assert_never, overload
 
@@ -230,6 +230,7 @@ def call_verb(
         overlapping=overlapping_reporters,
         total_members=total_members,
         with_amounts=with_amounts,
+        most_amounts=None if memberships is None else memberships.most_amounts,
     )
 
 
@@ -243,6 +244,7 @@ def _finished(
     overlapping: frozenset[str] = frozenset(),
     total_members: TotalMembers | None = None,
     with_amounts: bool = False,
+    most_amounts: int | None = None,
 ) -> VerbCall:
     """The `VerbCall` of `outcome`, with the shape's `move_facts` read under the coverage
     floor `facts_floor`, or left out when it is None, and the members of `overlapping` its
@@ -319,18 +321,20 @@ def _finished(
             inputs=inputs,
             total_members=total_members,
         ),
-        amounts=_amounts(outcome, inputs) if with_amounts else None,
+        amounts=_amounts(outcome, inputs, most=most_amounts) if with_amounts else None,
     )
 
 
-def _amounts(outcome: Outcome, inputs: Sequence[Input]) -> Amounts | None:
-    """What each row of the call's result adds up, `None` where the row still names it."""
+def _amounts(outcome: Outcome, inputs: Sequence[Input], *, most: int | None) -> Amounts | None:
+    """What each row of the call's result adds up, in `most` rows, `None` where the row still
+    names it."""
     frame = with_reporter_cells(outcome.result.frame, outcome.result.reporter_cells)
-    if outcome.names_rows and names_its_amounts(
+    own = outcome.names_rows and names_its_amounts(
         frame, [(read.frame, read.amounts) for read in inputs]
-    ):
+    )
+    if own and all(read.amounts is None for read in inputs):
         return None
-    return fed(frame.table, outcome.feeds)
+    return replace(fed(frame.table, outcome.feeds, most=most), own=own)
 
 
 def result_facts(
@@ -1073,7 +1077,12 @@ def _slice_pair(
             _feed(left, left.frame.table, on={**{key: key for key in on}, **_PERIOD}),
             _feed(right, right.frame.table, on={**on, **_PERIOD}),
         )
-        refuse_sum_of(result.frame.table, *feeds, memberships=memberships)
+        refuse_sum_of(
+            result.frame.table,
+            *feeds,
+            one_frame=left.content_version == right.content_version,
+            memberships=memberships,
+        )
     return Outcome(
         result=result,
         feeds=feeds,

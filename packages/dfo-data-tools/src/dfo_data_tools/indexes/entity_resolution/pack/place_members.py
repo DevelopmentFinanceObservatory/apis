@@ -12,6 +12,9 @@ country in any year, whatever their lists have in common. `parts` names the plac
 country, such as England, or the country a former state merged into. `countries` are the ones no
 continent includes. Any other group takes the membership policy's members.
 
+`past_members_not_known` are the groups whose list may lack countries that have left, since no
+source read states them all. The countries it lacks are all inside `within`, where that is given.
+
 The lists are for this comparison alone. They make no region known to the resolver, the graph's
 members route or Search, which read the policy."""
 
@@ -37,12 +40,14 @@ _CONTINENTS = ("africa", "asia", "europe", "northamerica", "oceania", "southamer
 class PlaceMembers:
     """`regions` maps a region or a former state to its countries, `parts` a part to the place
     it is in, `countries` are those a continent lists and those in none, and `income_levels` maps
-    an income group to the levels it covers."""
+    an income group to the levels it covers. `may_lack` maps a group that may have had members its
+    list lacks to the countries those can be among, `None` for any country."""
 
     regions: Mapping[str, frozenset[str]]
     parts: Mapping[str, str]
     countries: frozenset[str]
     income_levels: Mapping[str, frozenset[str]]
+    may_lack: Mapping[str, frozenset[str] | None]
 
     def apart_by_income(self, one: str, other: str) -> bool:
         """Whether both are income groups and no country is in both in any one year."""
@@ -68,6 +73,10 @@ def place_members() -> PlaceMembers:
             ref: frozenset(row["income_levels"])
             for ref, row in raw["regions"].items()
             if "income_levels" in row
+        },
+        may_lack={
+            ref: None if row["within"] is None else regions[row["within"]]
+            for ref, row in raw["past_members_not_known"].items()
         },
     )
 

@@ -1406,7 +1406,9 @@ class Refusal:
         where the members of the first are not known."""
         first, second = places
         if shared is None:
-            found = f"the members of {first} are not known, so it may include amounts of {second}"
+            found = (
+                f"the members of {first} are not all known, so it may include amounts of {second}"
+            )
         elif shared in places:
             found = f"{first if shared == second else second} includes {shared}"
         else:
