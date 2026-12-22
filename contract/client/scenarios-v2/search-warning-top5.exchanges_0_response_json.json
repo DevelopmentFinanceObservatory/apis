@@ -426,6 +426,14 @@
      "severity": "warn"
     },
     {
+     "code": "role_scope_defaulted",
+     "detail": "No provider was named, so the answer covers all 96 providers with data to Ethiopia.",
+     "params": {
+      "axis": "origin"
+     },
+     "severity": "warn"
+    },
+    {
      "code": "whole_total_available",
      "dataset": {
       "href": "/v2/datasets/spec_7073b80d69e5be87d1266cc2884d2620",

@@ -23,6 +23,11 @@
        "code": "slot_defaulted",
        "detail": "The answer covers official development assistance of every aid type.",
        "severity": "warn"
+      },
+      {
+       "code": "time_window_defaulted",
+       "detail": "No years were given, so the answer covers every year with data.",
+       "severity": "warn"
       }
      ]
     },
@@ -45,6 +50,11 @@
       {
        "code": "slot_defaulted",
        "detail": "The answer covers official development assistance of every aid type.",
+       "severity": "warn"
+      },
+      {
+       "code": "time_window_defaulted",
+       "detail": "No years were given, so the answer covers every year with data.",
        "severity": "warn"
       }
      ]

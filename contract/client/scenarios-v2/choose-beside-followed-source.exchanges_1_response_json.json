@@ -546,6 +546,16 @@
      "segment": "assumption",
      "text": " Assumed: every provider."
     }
+   ],
+   "warnings": [
+    {
+     "code": "role_scope_defaulted",
+     "detail": "No provider was named, so the answer covers every provider with data.",
+     "params": {
+      "axis": "origin"
+     },
+     "severity": "warn"
+    }
    ]
   }
  ],

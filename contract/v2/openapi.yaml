@@ -95,13 +95,17 @@ x-warning-codes:
   membership_unverified: { severity: warn }
   observations_no_matching_source: { severity: warn }
   origin_catalogue_stale: { severity: warn }
+  place_scope_defaulted: { severity: warn }
   query_qualifier_dropped: { severity: degraded, optional-params: [exclusion, organisations, roles, evidence] }
   retrieval_score_weak: { severity: info }
   role_declaration_unverified: { severity: warn }
+  role_scope_defaulted: { severity: warn, optional-params: [axis] }
   role_text_not_recognised: { severity: warn }
   slot_default_not_applied: { severity: info }
   slot_defaulted: { severity: warn }
+  stated_choice_not_applied: { severity: info, optional-params: [axis, stated, served, cause, why] }
   time_text_not_parsed: { severity: warn }
+  time_window_defaulted: { severity: warn }
   un_system_unavailable: { severity: warn, optional-params: [places, variables, variable_labels] }
   unit_conversion_unavailable: { severity: degraded }
   variable_text_entity_like: { severity: warn }
@@ -3193,7 +3197,7 @@ components:
 
     PartPreview:
       type: object
-      description: The latest reading of the one series a definite part serves. It is absent when the part serves more than one series, or a number that is not known. It is also absent when the answer read no observations, read a cut list of the part's series, or found no point in the one it read, so a part whose coverage.series is 1 can have no preview.
+      description: The latest reading of the one series a definite part serves. It is absent when the part serves more than one series, or when that number is not known. It is also absent when the answer read no observations, read a cut list of the part's series, or found no point in the one it read, so a part whose coverage.series is 1 can have no preview.
       required: [period, value]
       properties:
         label: { type: string }

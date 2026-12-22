@@ -569,13 +569,13 @@ def _warned(v1: list[str], v2: list[str]) -> tuple[dict, dict]:
         (
             "dropped_warnings",
             "Warning.code",
-            _warned(["role_scope_defaulted", "variables_clamped"], ["variables_clamped"]),
+            _warned(["observations_omitted", "variables_clamped"], ["variables_clamped"]),
             True,
         ),
         (
             "dropped_warnings",
             "Warning.code",
-            _warned(["role_scope_defaulted", "variables_clamped"], []),
+            _warned(["observations_omitted", "variables_clamped"], []),
             False,
         ),
         ("no_home", "ResolvedSpec.concept_label", _definite({}, {}), True),
@@ -958,8 +958,8 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
         ),
         (
             "dropped_warnings",
-            _warned(["role_scope_defaulted", "variables_clamped"], []),
-            (["warning:role_scope_defaulted"], []),
+            _warned(["observations_omitted", "variables_clamped"], []),
+            (["warning:observations_omitted"], []),
         ),
         ("component_warnings", _components("sums_components", None), ([], [])),
         ("component_warnings", _components(None, "sums_components"), ([], [])),

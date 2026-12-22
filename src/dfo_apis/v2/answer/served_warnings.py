@@ -23,10 +23,6 @@ from dfo_apis.v2 import contract
 logger = logging.getLogger(__name__)
 
 NOT_EMITTED = "The engine registers the code and no engine path emits a warning with it."
-_SCOPE_STATED = (
-    "The part's sentence, scope tokens and assumptions state the places, entities and years it "
-    "covers, and which of them the request left unnamed."
-)
 _PREVIEW = (
     "It describes the observations the engine reads ahead of a build. A part's preview is the "
     "latest reading of its one series and is absent without one, and the dataset's rows come "
@@ -69,14 +65,10 @@ DROPPED: Mapping[str, str] = {
     "organisation_read_as_source": NOT_EMITTED,
     "part_restated": NOT_EMITTED,
     "place_constraint_seam_off": "The part's names state the role each entity is read on.",
-    "place_scope_defaulted": _SCOPE_STATED,
     "redundant_binding_dropped": NOT_EMITTED,
-    "role_scope_defaulted": _SCOPE_STATED,
     "skills_index_incomplete": _GUIDES,
     "skills_index_unavailable": _GUIDES,
     "skills_not_matchable": "The part is refused and has no dataset, so no guide applies to it.",
-    "stated_choice_not_applied": "The part's departure of the same code states it.",
-    "time_window_defaulted": _SCOPE_STATED,
 }
 """Each engine warning code an answer leaves out on purpose, with the reason."""
 

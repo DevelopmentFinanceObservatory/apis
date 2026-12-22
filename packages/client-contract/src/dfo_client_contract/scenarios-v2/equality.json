@@ -1,7 +1,7 @@
 {
  "approved_list_sha256": "3eba8a8b18fc5917bf40a1deb14684cd6286a9615f667ba913e2e62adcaedc70",
  "consumer": "contract",
- "contract_sha256": "4d878478efb54074838cfccb467b40269b92fbe3f38e2f60ae30006e133b3945",
+ "contract_sha256": "94fba51996ac1c851b5f9b16827d2022287f35a357c853cb0af6801488127141",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -279,26 +279,6 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.params",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.severity",
-    "part": 1
    }
   ],
   "choose-beside-followed-source.exchanges_2_response_json.json": [
@@ -356,26 +336,6 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.params",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.severity",
-    "part": 1
    }
   ],
   "choose-candidate-echoes-assumptions.exchanges_0_response_json.json": [
@@ -790,21 +750,6 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 1
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.severity",
-    "part": 1
    }
   ],
   "ent-congo-ambiguous.v1.json": [
@@ -918,26 +863,6 @@
    {
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.params",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.severity",
     "part": 0
    }
   ],
@@ -1064,21 +989,6 @@
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
     "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.severity",
-    "part": 0
    }
   ],
   "fetch-spec-party-totals-left-out.exchanges_1_response_json.json": [
@@ -1105,21 +1015,6 @@
    {
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.severity",
     "part": 0
    }
   ],
@@ -1334,26 +1229,6 @@
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
     "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.params",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.severity",
-    "part": 0
    }
   ],
   "search-sources-offered.exchanges_2_response_json.json": [
@@ -1436,26 +1311,6 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.params",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.severity",
-    "part": 0
    }
   ],
   "search-sources-offered.exchanges_3_response_json.json": [
@@ -1518,21 +1373,6 @@
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.severity",
-    "part": 0
    }
   ],
   "search-two-parts-place-ambiguous.exchanges_0_response_json.json": [
@@ -1582,16 +1422,6 @@
     "entry": "scope_active_on_digest",
     "name": "ScopeChoice.active",
     "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 0
    }
   ],
   "urban-population-count.v1.json": [
@@ -1623,21 +1453,6 @@
    {
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.code",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.message",
-    "part": 0
-   },
-   {
-    "entry": "undeclared_warnings_left_out",
-    "name": "Warning.severity",
     "part": 0
    }
   ]
@@ -1758,28 +1573,6 @@
     }
    }
   ],
-  "choose-beside-followed-source.exchanges_1_response_json.json": [
-   {},
-   {
-    "digest": {
-     "v1_only": {
-      "warning:role_scope_defaulted": "undeclared_warnings_on_surfaces"
-     },
-     "v2_only": {}
-    }
-   }
-  ],
-  "choose-beside-followed-source.exchanges_2_response_json.json": [
-   {},
-   {
-    "digest": {
-     "v1_only": {
-      "warning:role_scope_defaulted": "undeclared_warnings_on_surfaces"
-     },
-     "v2_only": {}
-    }
-   }
-  ],
   "choose-candidate-echoes-assumptions.exchanges_0_response_json.json": [
    {},
    {
@@ -1837,9 +1630,7 @@
    {},
    {
     "digest": {
-     "v1_only": {
-      "warning:time_window_defaulted": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -1872,9 +1663,7 @@
   "fetch-spec-entity-dropped.exchanges_1_response_json.json": [
    {
     "digest": {
-     "v1_only": {
-      "warning:role_scope_defaulted": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "served:1995-2024": "served_years_without_window"
      }
@@ -1914,9 +1703,7 @@
   "fetch-spec-party-totals-kept.exchanges_1_response_json.json": [
    {
     "digest": {
-     "v1_only": {
-      "warning:role_scope_defaulted": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -1926,9 +1713,7 @@
   "fetch-spec-party-totals-left-out.exchanges_1_response_json.json": [
    {
     "digest": {
-     "v1_only": {
-      "warning:role_scope_defaulted": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -1955,22 +1740,10 @@
     }
    }
   ],
-  "search-sources-offered.exchanges_1_response_json.json": [
-   {
-    "digest": {
-     "v1_only": {
-      "warning:role_scope_defaulted": "undeclared_warnings_on_surfaces"
-     },
-     "v2_only": {}
-    }
-   }
-  ],
   "search-sources-offered.exchanges_2_response_json.json": [
    {
     "digest": {
-     "v1_only": {
-      "warning:role_scope_defaulted": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "served:1973-2024": "served_years_without_window"
      }
@@ -1994,9 +1767,7 @@
   "search-sources-offered.exchanges_3_response_json.json": [
    {
     "digest": {
-     "v1_only": {
-      "warning:role_scope_defaulted": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -2014,9 +1785,7 @@
   "search-warning-top5.exchanges_0_response_json.json": [
    {
     "digest": {
-     "v1_only": {
-      "warning:role_scope_defaulted": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
@@ -2026,9 +1795,7 @@
   "urban-population-count.v1.json": [
    {
     "digest": {
-     "v1_only": {
-      "warning:place_scope_defaulted": "undeclared_warnings_on_surfaces"
-     },
+     "v1_only": {},
      "v2_only": {
       "served:1960-2025": "served_years_without_window"
      }
