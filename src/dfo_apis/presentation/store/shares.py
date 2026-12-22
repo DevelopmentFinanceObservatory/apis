@@ -103,6 +103,7 @@ from dfo_apis.presentation.store.v2_components import (
     record_legacy_share_withdrawal,
     record_legacy_snapshot_slots,
 )
+from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
 
@@ -110,6 +111,7 @@ __all__ = [
     "MAX_SHARE_CARDS",
     "MAX_SHARE_PAYLOAD_BYTES",
     "MINT_ATTEMPTS",
+    "CardRevision",
     "Freshness",
     "ImportedShare",
     "LiveShareFrame",
@@ -132,6 +134,7 @@ __all__ = [
     "ShareWriteTokenInUse",
     "SlotCheck",
     "SlotStanding",
+    "card_versions",
     "live_share_frames",
     "payload_refusal",
 ]
@@ -141,6 +144,8 @@ type ShareMode = Literal["live", "snapshot"]
 type Freshness = Literal["current", "stale", "pending"]
 type SlotStanding = Literal["newest", "earlier"]
 """Where a slot's entry stands in its timeline (`ShareStore.slot_served`)."""
+type CardRevision = tuple[str, int | None]
+"""A component id and one of its revisions, or `None` for every revision."""
 type Renderings = Mapping[tuple[str, int], Mapping[str, object] | None]
 """The rendering each card revision recorded, by component id and revision. A write records
 what its slots show with these; a card revision absent from it records no rendering."""
@@ -601,6 +606,16 @@ class ShareStore(Protocol):
         """
         ...
 
+    def card_versions(
+        self, cards: Sequence[CardRevision]
+    ) -> dict[CardRevision, set[VersionReference]]:
+        """The versions each component revision in `cards` drew (`card_versions`).
+
+        Raises:
+            PresentationStoreUnavailable: The store failed.
+        """
+        ...
+
     def served_frames(
         self, *, share_id: str, limit: int, before: ServedPosition | None = None
     ) -> ServedPage:
@@ -853,6 +868,13 @@ class LiveShareStore:
             return True
 
         return self._in_transaction(f"importing share {share.id!r}", write)
+
+    def card_versions(
+        self, cards: Sequence[CardRevision]
+    ) -> dict[CardRevision, set[VersionReference]]:
+        return self._in_transaction(
+            "reading the versions of a share's cards", lambda tx: card_versions(tx, cards)
+        )
 
     def slot_withdrawals(self, *, share_id: str, slot: int, card: ShareCard) -> tuple[str, ...]:
         return self._in_transaction(
@@ -1184,6 +1206,44 @@ class LiveShareStore:
         if failure is not None:
             raise failure
         return cast("T", result)
+
+
+def card_versions(
+    tx: Transaction, cards: Sequence[CardRevision]
+) -> dict[CardRevision, set[VersionReference]]:
+    """The versions each component revision in `cards` drew: the frame a v1 revision records,
+    and every version indexed for a v2 revision. A revision with none is left out."""
+    if not cards:
+        return {}
+    ids, revisions = [card[0] for card in cards], [card[1] for card in cards]
+    rows = tx.fetch_all(
+        "SELECT card.id, card.revision, "
+        "r.stored_intent -> 'frame_ref' ->> 'spec_id' AS dataset, "
+        "r.stored_intent -> 'frame_ref' ->> 'content_version' AS version "
+        "FROM unnest(%s::text[], %s::int[]) AS card(id, revision) "
+        "JOIN presentation.component_revision r ON r.component_id = card.id "
+        "AND (card.revision IS NULL OR r.revision = card.revision)",
+        (ids, revisions),
+    )
+    if tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_version') IS NOT NULL"):
+        rows += tx.fetch_all(
+            "SELECT card.id, card.revision, NULL AS dataset, v.version_id AS version "
+            "FROM unnest(%s::text[], %s::int[]) AS card(id, revision) "
+            "JOIN presentation.v2_component_version v ON v.comp_id = card.id "
+            "AND (card.revision IS NULL OR v.revision = card.revision)",
+            (ids, revisions),
+        )
+    drawn: dict[CardRevision, set[VersionReference]] = {}
+    for row in rows:
+        version, dataset = cast("str | None", row["version"]), cast("str | None", row["dataset"])
+        if version is None:
+            continue
+        named = drawn.setdefault((cast(str, row["id"]), cast("int | None", row["revision"])), set())
+        # A v2 version is its own reference. A v1 version is one only beside its dataset.
+        named.add(version)
+        if dataset is not None:
+            named.add((dataset, version))
+    return drawn
 
 
 @dataclass(frozen=True)

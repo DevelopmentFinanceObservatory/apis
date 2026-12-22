@@ -26,6 +26,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance import upkeep
+from dfo_apis.presentation.shares.withdrawn_cards import AffectedShares
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
@@ -231,11 +232,17 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
     monkeypatch.setattr(upkeep, "LiveArtifactInventory", lambda store: None)
-    # These takedowns have no Presentation store, so nothing is drawn on their versions.
+    # These takedowns have no Presentation store, so nothing is drawn on their versions and no
+    # share shows them.
     monkeypatch.setattr(upkeep, "drawn_components", lambda versions: 0)
+    monkeypatch.setattr(upkeep, "shares_showing", lambda store, versions: AffectedShares())
 
     def run(
-        buckets: Mapping[Tier, object], version: str = _BASE, replaced_by: str | None = None
+        buckets: Mapping[Tier, object],
+        version: str = _BASE,
+        replaced_by: str | None = None,
+        *,
+        dry_run: bool = False,
     ) -> tuple[int, list[dict[str, object]]]:
         current.clear()
         current.update(buckets)
@@ -250,7 +257,11 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
             upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})
         )
         status = upkeep.takedown_command(
-            version=version, reason="licence withdrawn", replaced_by=replaced_by, by="ops"
+            version=version,
+            reason="licence withdrawn",
+            replaced_by=replaced_by,
+            by="ops",
+            dry_run=dry_run,
         )
         return status, list(lines)
 
@@ -269,8 +280,9 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
         ),
     ],
 )
+@pytest.mark.parametrize("dry_run", [False, True])
 def test_a_takedown_the_checks_refuse_writes_nothing_and_exits_1(
-    store, jobs, buckets, command, version, replaced_by, setup, error
+    store, jobs, buckets, command, version, replaced_by, setup, error, dry_run
 ):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
@@ -290,7 +302,7 @@ def test_a_takedown_the_checks_refuse_writes_nothing_and_exits_1(
     withdrawals = _withdrawals()
     names = {tier: bucket.names() for tier, bucket in buckets.items()}
 
-    status, lines = command(buckets, version=version, replaced_by=replaced_by)
+    status, lines = command(buckets, version=version, replaced_by=replaced_by, dry_run=dry_run)
 
     assert status == 1
     assert [(line["event"], line["severity"]) for line in lines] == [
