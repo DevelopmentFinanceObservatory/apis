@@ -916,10 +916,11 @@ def provenance_names(
     catalogue: Catalogue,
     deadline: float | None,
     unlisted: Sequence[str] | None = None,
-) -> tuple[dict[str, str], bool]:
-    """The name of each distinct provenance of `dcids`, by dcid, and whether the graph read
-    succeeded. This is the name a source citation gives it (`read_source_citations`), since a
-    base provenance's graph `name` is its import's, such as `WHO_GHO`.
+) -> tuple[dict[str, str], GraphReadError | None]:
+    """The name of each distinct provenance of `dcids`, by dcid, and the error the graph read
+    was lost to, `None` where it was not. This is the name a source citation gives it
+    (`read_source_citations`), since a base provenance's graph `name` is its import's, such as
+    `WHO_GHO`.
 
     A declared composite, which neither the catalogue nor the graph has, takes its declared
     label, and a provenance `catalogue` lists takes its row's name, each with no read. Every
@@ -934,7 +935,7 @@ def provenance_names(
 
     A call does not make any request when every dcid is named without a read, or one otherwise, which
     the graph client may answer from its cache. A failed read, `GraphReadError` with the
-    deadline included, is logged and returns the names found without a read, with `False`.
+    deadline included, is logged and returned with the names found without a read.
     """
     if unlisted is None:
         unlisted = unnamed_provenances(dcids, catalogue=catalogue)
@@ -945,19 +946,19 @@ def provenance_names(
         elif (row := catalogue.provenance(dcid)) is not None:
             names[dcid] = row.name
     if not unlisted:
-        return names, True
+        return names, None
     try:
         targets = graph.node_arc_targets_many(
             unlisted, properties=PROVENANCE_NAME_PROPERTIES, deadline=deadline
         )
-    except GraphReadError:
+    except GraphReadError as exc:
         logger.warning(
             "Provenance name read failed for %d provenances the catalogue does not list; "
             "naming the others alone",
             len(unlisted),
             exc_info=True,
         )
-        return names, False
+        return names, exc
     for dcid in unlisted:
         node = targets.get(dcid)
         if node is None:
@@ -978,7 +979,7 @@ def provenance_names(
         )
         if name is not None:
             names[dcid] = name
-    return names, True
+    return names, None
 
 
 def read_source_citations(

@@ -30,6 +30,7 @@ from dfo_apis.search.models.spec.resolved_facts import (
     UnitConversion,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition
@@ -517,6 +518,27 @@ def test_a_read_past_the_request_deadline_answers_503(rig: Rig, monkeypatch: pyt
     with rig.v2() as v2:
         refused = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
     assert (refused.status_code, refused.json()["code"]) == (503, "service_unavailable")
+
+
+@pytest.mark.parametrize(
+    "error", [GraphInfraError("graph down"), GraphDeadlineFailure("late")], ids=["failed", "late"]
+)
+def test_a_lost_graph_read_answers_503_and_a_fault_of_our_own_does_not(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, error: Exception
+):
+    raised: list[Exception] = [error, ValueError("a fault of our own")]
+
+    async def lost(*_args, **_kwargs):
+        raise raised.pop(0)
+
+    monkeypatch.setattr(options_module, "role_options", lost)
+    with rig.v2() as v2:
+        refused = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
+        # The client raises what the app answers as an unhandled 500.
+        with pytest.raises(ValueError, match="a fault of our own"):
+            _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
+    problem = refused.json()
+    assert (refused.status_code, problem["code"]) == (503, "service_unavailable")
 
 
 # Life expectancy in Sololá, a department, whose type the options door's peers scope has no
