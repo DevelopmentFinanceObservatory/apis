@@ -13,7 +13,7 @@ import logging
 import os
 import threading
 import weakref
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,11 +22,14 @@ from typing import Any, cast
 import jsonschema
 import pyarrow.parquet as pq
 import pytest
+from fastapi.testclient import TestClient
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.admission import pricing
-from dfo_apis.datasets.admission.ledger import ByteLedger
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis.builds.build import derived_facts
+from dfo_apis.datasets.doors.worker import app as worker_app
+from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
@@ -50,7 +53,14 @@ from dfo_apis.datasets.serving.builds.publication import (
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
-from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore, rebuild_mode
+from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
+from dfo_apis.datasets.serving.operations.jobs import (
+    JOB_MAX_ATTEMPTS,
+    Job,
+    LiveJobStore,
+    rebuild_mode,
+)
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -64,6 +74,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, bound_served_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.serving.builds._support import (
@@ -74,6 +85,7 @@ from tests.apis.datasets.serving.builds._support import (
     register_definition,
 )
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_fixture
+from tests.apis.datasets.test_materialise_semaphore import _swapping_release
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -120,6 +132,13 @@ def jobs(store) -> LiveJobStore:
 @pytest.fixture
 def objects(tmp_path: Path) -> DirectoryObjects:
     return DirectoryObjects(tmp_path / "bucket")
+
+
+# The first deferral of the job for a release swap, moved an hour back.
+_FIRST_DEFERRED_AN_HOUR_AGO = (
+    "UPDATE datasets.operation SET resume_state = jsonb_set(resume_state, "
+    "'{swap_deferred_since}', to_jsonb(now() - interval '1 hour')) WHERE id = %s"
+)
 
 
 def _claimed(
@@ -1424,3 +1443,203 @@ def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
     }
     with store.transaction() as tx:
         assert v2.version_sources(tx, _A) == list(sources)
+
+
+@pytest.mark.parametrize("flips", [False, True], ids=["swap-still-running", "swap-ends"])
+def test_a_job_that_meets_a_release_swap_past_the_refresh_cap_waits_in_the_queue(
+    store, jobs, objects, tmp_path, monkeypatch, flips
+):
+    """A swap outlasts the worker's refresh cap, so the delivery claims its job under the old
+    release and asks a ledger the swap holds. Its wait for bytes runs out, or the swap ends
+    inside it and replaces the bound release. Either way the job returns to the queue with its
+    last attempt unspent, and the next delivery builds it."""
+    monkeypatch.setattr(worker_app, "REFRESH_TIMEOUT_SECONDS", 0.05)
+    release, swap = _swapping_release(monkeypatch, tmp_path)
+    deps = build_deps(store)
+    ledger = ByteLedger.single(deps.settings.materialise_build_charge_bytes)
+    wait_seconds = 30 if flips else 0.05
+    deps = replace(
+        deps,
+        materialise_ledger=ledger,
+        settings=deps.settings.model_copy(update={"materialise_wait_seconds": wait_seconds}),
+    )
+    swapping, may_end = threading.Event(), threading.Event()
+
+    @contextlib.contextmanager
+    def held() -> Iterator[None]:
+        swapping.set()
+        assert may_end.wait(30)
+        yield
+
+    release.register_swap_guard(ledger.exclusive)
+    release.register_swap_guard(held)
+    dispatched: list[Job] = []
+    client = TestClient(
+        worker_app.build_worker_app(
+            operation_store=cast(Any, object()),
+            deps=deps,
+            oidc_verifier=FakeOidcVerifier(),
+            worker_url="https://worker.example.org",
+            worker_invoker_service_account="invoker@example.iam.gserviceaccount.com",
+            release=release,
+            job_store=jobs,
+            build_services=BuildServices(store=store, objects=objects, dispatch=dispatched.append),
+        )
+    )
+    job, _ = jobs.create_or_join(
+        kind="build",
+        dataset=register_definition(deps),
+        mode="latest",
+        build_rule="r1",
+        estimate=_ESTIMATE,
+        inline=False,
+    )
+    _sql(
+        "UPDATE datasets.operation SET attempt_count = %s WHERE id = %s",
+        JOB_MAX_ATTEMPTS - 1,
+        job.id,
+    )
+
+    def deliver(submission_count: int) -> Job:
+        response = client.post(
+            worker_app.RUN_ROUTE_PATH.format(operation_id=job.id),
+            json={"operation_id": job.id, "submission_count": submission_count},
+            headers={"Authorization": "Bearer t"},
+        )
+        assert response.status_code == 200, response.text
+        delivered = jobs.get(job.id)
+        assert delivered is not None
+        return delivered
+
+    def end_once_the_job_waits() -> None:
+        while not ledger.queued() and not may_end.wait(0.01):
+            pass
+        may_end.set()
+
+    swapper = threading.Thread(target=swap)
+    ender = threading.Thread(target=end_once_the_job_waits)
+    swapper.start()
+    try:
+        assert swapping.wait(30)
+        if flips:
+            ender.start()
+        refused = deliver(job.submission_count)
+    finally:
+        may_end.set()
+        swapper.join(30)
+        if flips:
+            ender.join(30)
+
+    assert (refused.status, refused.problem) == ("queued", None)
+    assert (refused.attempt_count, refused.deferrals) == (JOB_MAX_ATTEMPTS, 1)
+    assert [(left.id, left.submission_count) for left in dispatched] == [
+        (job.id, refused.submission_count)
+    ]
+    assert refused.submission_count == job.submission_count + 1
+    assert deliver(refused.submission_count).status == "succeeded"
+
+
+def test_a_worker_build_refused_for_a_full_ledger_fails_for_a_retry_and_logs_what_it_asked(
+    store, jobs, objects, caplog
+):
+    deps = build_deps(store)
+    charge = deps.settings.materialise_build_charge_bytes
+    ledger = ByteLedger.single(charge)
+    assert ledger.try_reserve(charge, caller=CallerClass.outside) is not None
+    deps = replace(
+        deps,
+        materialise_ledger=ledger,
+        settings=deps.settings.model_copy(update={"materialise_wait_seconds": 0.05}),
+    )
+    job = _claimed(jobs, register_definition(deps))
+
+    run_build_job(
+        job=job, job_store=jobs, deps=deps, services=BuildServices(store=store, objects=objects)
+    )
+
+    final = jobs.get(job.id)
+    assert final is not None and final.problem is not None
+    assert (final.status, final.problem["code"], final.problem["action"]) == (
+        "failed",
+        "service_unavailable",
+        "retry",
+    )
+    events = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+    assert [event for event in events if event.get("event") == "datasets_job_ledger_refused"] == [
+        {
+            "event": "datasets_job_ledger_refused",
+            "job_id": job.id,
+            "job_kind": "build",
+            "ask_bytes": charge,
+        }
+    ]
+
+
+def test_a_job_a_swap_keeps_refusing_is_flagged_and_ends_an_hour_after_its_first_deferral(
+    store, jobs, objects, caplog
+):
+    """Each deferral restarts the operation deadline and is dispatched, and the first dispatch
+    fails, which leaves the job for the `recover` task."""
+    caplog.set_level(logging.INFO)
+    deps = build_deps(store)
+    ledger = ByteLedger.single(deps.settings.materialise_build_charge_bytes)
+    deps = replace(
+        deps,
+        materialise_ledger=ledger,
+        settings=deps.settings.model_copy(update={"materialise_wait_seconds": 0.05}),
+    )
+    tasks = FakeTaskClient()
+
+    def lost(job: Job) -> None:
+        raise RuntimeError("the queue did not answer")
+
+    def deliver(job: Job, dispatch: Callable[[Job], object] = lambda job: None) -> Job:
+        run_build_job(
+            job=job,
+            job_store=jobs,
+            deps=deps,
+            services=BuildServices(store=store, objects=objects, dispatch=dispatch),
+        )
+        delivered = jobs.get(job.id)
+        assert delivered is not None
+        return delivered
+
+    def claim(job: Job) -> Job:
+        claimed = jobs.claim(job.id, submission_count=job.submission_count)
+        assert claimed is not None
+        return claimed
+
+    with ledger.exclusive():
+        first = deliver(_claimed(jobs, register_definition(deps)), lost)
+        assert (first.status, first.dispatched_at) == ("queued", None)
+        _sql(
+            "UPDATE datasets.operation SET updated_at = now() - interval '1 hour' WHERE id = %s",
+            first.id,
+        )
+        recover_jobs(job_store=jobs, task_client=tasks)
+        assert tasks.enqueued == [(first.id, first.submission_count)]
+        second = deliver(claim(first))
+        third = deliver(claim(second))
+        _sql(_FIRST_DEFERRED_AN_HOUR_AGO, first.id)
+        ended = deliver(claim(third))
+
+    assert [job.status for job in (first, second, third)] == ["queued"] * 3
+    assert first.swap_deferred_since == third.swap_deferred_since is not None
+    assert ended.problem is not None
+    assert (ended.status, ended.problem["code"], ended.problem["action"]) == (
+        "failed",
+        "service_unavailable",
+        "retry",
+    )
+    flagged = [
+        (record.levelno, fields["job_id"], fields["deferrals"], fields["ended"])
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, {})).get("event")
+        == "datasets_job_swap_deferred"
+    ]
+    assert flagged == [
+        (logging.INFO, first.id, 1, False),
+        (logging.INFO, first.id, 2, False),
+        (logging.WARNING, first.id, 3, False),
+        (logging.WARNING, first.id, 3, True),
+    ]

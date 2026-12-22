@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import logging
 import threading
 import time
 from collections.abc import Iterator
@@ -15,6 +16,7 @@ from collections.abc import Iterator
 import httpx
 import pytest
 
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUED_MAX, LiveJobStore
@@ -29,6 +31,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
     UpstreamVersionChangedError,
 )
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -307,6 +310,73 @@ def test_an_inline_build_that_raises_after_its_wait_fails_only_for_a_final_probl
     )
     assert (stored_state, problem) == (state, code)
     assert (_build_threads(), rig.runtime.slots.busy) == ([], 0)
+
+
+@pytest.mark.parametrize("cause", ["release-swap", "full-ledger"])
+def test_an_inline_build_the_ledger_refuses_goes_to_the_worker_while_its_request_waits(
+    store, tmp_path, monkeypatch, caplog, cause
+):
+    """Another holder has the ledger throughout. The refusal ends a short wait of the build's
+    own, long before the request's, so the worker, played on the enqueue with room in its
+    ledger, finishes in time for the request to answer `201`."""
+    caplog.set_level(logging.INFO)
+    rig = _rig(store, tmp_path)
+    ledger = ByteLedger.single(rig.deps.settings.materialise_build_charge_bytes)
+    monkeypatch.setattr(rig.deps, "materialise_ledger", ledger)
+    holding, done = threading.Event(), threading.Event()
+    handed_off_at: list[float] = []
+
+    def hold() -> None:
+        if cause == "release-swap":
+            held = ledger.exclusive()
+        else:
+            held = ledger.try_reserve(ledger.budget, caller=CallerClass.outside)
+            assert held is not None
+        with held:
+            holding.set()
+            done.wait(60)
+
+    def work(job_id: str, submission_count: int) -> None:
+        handed_off_at.append(time.monotonic())
+        done.set()
+        holder.join()
+        claimed = rig.runtime.job_store.claim(job_id, submission_count=submission_count)
+        assert claimed is not None
+        v2_jobs.run_build_job(
+            job=claimed,
+            job_store=rig.runtime.job_store,
+            deps=rig.deps,
+            services=rig.runtime.build_services,
+        )
+
+    rig.tasks._on_enqueue = work
+    holder = threading.Thread(target=hold)
+    holder.start()
+    try:
+        assert holding.wait(30)
+        started = time.monotonic()
+        created = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=25"})
+    finally:
+        done.set()
+        holder.join()
+
+    assert created.status_code == 201, created.text
+    [(job_id, deferrals, attempts, oom_attempts)] = _sql(
+        "SELECT id, deferrals, attempt_count, oom_attempts FROM datasets.operation "
+        "WHERE kind = 'build'"
+    )
+    assert (deferrals, attempts, oom_attempts) == (1, 2, 0)
+    # The bound is 2 s. The stop at the request's own wait would come 27 s in.
+    assert handed_off_at[0] - started < 15
+    events = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+    assert [event for event in events if event.get("event") == v2_jobs.LEDGER_HANDED_OFF] == [
+        {
+            "event": v2_jobs.LEDGER_HANDED_OFF,
+            "job_id": job_id,
+            "job_kind": "build",
+            "ask_bytes": ledger.budget,
+        }
+    ]
 
 
 def test_an_inline_build_of_a_caller_at_the_queue_cap_fails_at_hand_off(
