@@ -1020,6 +1020,7 @@ Do these steps in this order in every environment that keeps its data:
    ```
 
 1. Run the same command without `--dry-run`. A second run maps only what changed in v1 since, and tries the deferred ids again.
+1. Before old links move to their component pages, look in the output for `slot_not_shown` with `result` `unchanged`. Each is a page that an earlier image mapped, with rows its share never showed. Withdraw it with `admin withdraw`, or its link moves to those rows once its cards have their intents.
 
 The map draws each line, bar, table and key number on `/v2` before it writes, and compares the values, periods, labels, units and order with v1's drawing: the stored one on the card's own frame, and v1's render on any other frame a share shows. A label or unit that v1 stored as a bare graph id may read as the graph's name of that id. Series ids and source keys are internal and are not compared, and neither is a setting that only the `/v2` drawing records. A unit or a point that gains a member is a difference.
 
