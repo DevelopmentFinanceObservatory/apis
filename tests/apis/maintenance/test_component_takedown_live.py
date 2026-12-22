@@ -35,7 +35,7 @@ from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReade
 from dfo_apis.v2.component_render import LegacyFrames
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
-from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.core.write_token import write_token_digest
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.platform.runtime.config import CallerSettings
@@ -1084,10 +1084,14 @@ def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_versi
                 },
             ),
         }
-        assert {door: reply.status_code for door, reply in refused.items()} == dict.fromkeys(
-            refused, 404
-        ), {door: reply.text for door, reply in refused.items()}
-        assert {reply.json()["code"] for reply in refused.values()} == {"not_found"}
+        assert {door: reply.status_code for door, reply in refused.items()} == {
+            **dict.fromkeys(refused, 404),
+            "render": 409,
+            "render data": 409,
+        }, {door: reply.text for door, reply in refused.items()}
+        assert {
+            (reply.json()["code"], reply.json()["cause"]["code"]) for reply in refused.values()
+        } == {("frame_unavailable", "revoked")}
 
         for route in ("/slots/1", "/slots/1/data"):
             served = v1.get(share_path + route)
@@ -1169,6 +1173,55 @@ class _CountedStore:
 
 _ANALYSIS = ("ops_" + "7" * 32, "ocv_" + "7" * 32)
 _LATER_ANALYSIS = ("ops_" + "8" * 32, "ocv_" + "8" * 32)
+_LISTED_ANALYSIS = ("ops_" + "9" * 32, "ocv_" + "9" * 32)
+
+
+def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copies, presentation):
+    """The versions come from the recipe, from the record's inputs, or from both, at any depth.
+    An analysis with neither is refused, for another cause than a withdrawal."""
+    old = (_OLD_DATASET, _OLD_VERSION)
+    frames = {
+        name: ("ops_" + c * 32, "ocv_" + c * 32)
+        for name, c in {
+            "listed": "a",
+            "listed old": "b",
+            "over listed": "c",
+            "standing": "d",
+            "untraced": "e",
+            "over untraced": "f",
+            "unnamed root": "0",
+        }.items()
+    }
+    with store.transaction() as tx:
+        _hold_v1_version(tx, *old)
+        _hold_v1_version(tx, *frames["listed"], inputs=[_OTHER, _DERIVED])
+        _hold_v1_version(tx, *frames["listed old"], inputs=[_OLD_VERSION])
+        _hold_v1_version(tx, *frames["over listed"], inputs=[frames["listed"][1]])
+        _hold_v1_version(tx, *frames["standing"], inputs=[_OTHER])
+        _hold_v1_version(tx, *frames["untraced"])
+        _hold_v1_version(tx, *frames["over untraced"], inputs=[frames["untraced"][1]])
+        _hold_v1_version(tx, *frames["unnamed root"], roots=[(_DATASET, _OTHER), (_DATASET, None)])
+    check = refusing_withdrawn(store)
+
+    def refusals():
+        found = {}
+        for name, frame in frames.items():
+            try:
+                check(FrameRef(*frame))
+            except FrameUnavailable as exc:
+                found[name] = exc.reason
+        return found
+
+    unknown = dict.fromkeys(("untraced", "over untraced", "unnamed root"), "unknown")
+    assert refusals() == unknown
+    _takedown(store, copies, presentation)
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+            "revoked_at) VALUES (%s, %s, 'withdrawn', now())",
+            old,
+        )
+    assert refusals() == unknown | dict.fromkeys(("listed", "listed old", "over listed"), "revoked")
 
 
 @pytest.mark.parametrize(
@@ -1177,9 +1230,10 @@ _LATER_ANALYSIS = ("ops_" + "8" * 32, "ocv_" + "8" * 32)
         ((_DATASET, _DERIVED), False),
         (_ANALYSIS, False),
         (_LATER_ANALYSIS, False),
+        (_LISTED_ANALYSIS, False),
         ((_DATASET, _OTHER), True),
     ],
-    ids=["version", "analysis", "analysis-of-an-analysis", "standing"],
+    ids=["version", "analysis", "analysis-of-an-analysis", "analysis-with-no-recipe", "standing"],
 )
 def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
     presentation, store, copies, monkeypatch, frame, shown
@@ -1188,6 +1242,7 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
     with store.transaction() as tx:
         _hold_v1_version(tx, *_ANALYSIS, roots=[(_DATASET, _OTHER), (_DATASET, _DERIVED)])
         _hold_v1_version(tx, *_LATER_ANALYSIS, roots=[_ANALYSIS])
+        _hold_v1_version(tx, *_LISTED_ANALYSIS, inputs=[_OTHER, _DERIVED])
     ref = FrameRef(*frame)
     if ref.content_version.startswith("ocv_"):
         # The analysis has a stored frame as far as its retention goes, which a read naming the
@@ -1275,7 +1330,10 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
         assert {reply.status_code for reply in before.values()} == {200, 201}, {
             name: reply.text for name, reply in before.items()
         }
-        assert "cache-control" not in before["read"].headers
+        assert before["read"].headers["cache-control"] == "private, no-cache"
+        assert {before[name].headers["cache-control"] for name in ("slot", "slot data")} == {
+            "no-cache"
+        }
         kept, named = ask_again(before)
         assert [reply.status_code for reply in kept] == [304, 304]
         assert [reply.status_code for reply in named] == [200, 304, 200, 304]
@@ -1291,8 +1349,8 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
         assert {reply.status_code for reply in after.values()} == {200, 201}
     else:
         assert {n: (reply.status_code, reply.json()["code"]) for n, reply in after.items()} == {
-            "read": (404, "not_found"),
-            "older": (404, "not_found"),
+            "read": (404, "frame_unavailable"),
+            "older": (404, "frame_unavailable"),
             "data": (404, "frame_unavailable"),
             "render": (409, "frame_unavailable"),
             "render data": (409, "frame_unavailable"),
@@ -1300,10 +1358,11 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
             "unchanged": (404, "frame_unavailable"),
             **{name: (404, "frame_unavailable") for name in after if name.startswith("slot")},
         }
-        assert {(r.status_code, r.json()["code"]) for r in kept} == {(404, "frame_unavailable")}
-        # A frame with its own withdrawal has expired; an analysis of one is unavailable.
-        [(status, code)] = {(r.status_code, r.json()["code"]) for r in named}
-        assert (status, code) in {(410, "frame_expired"), (404, "frame_unavailable")}
+        assert {(r.status_code, r.json()["code"]) for r in (*kept, *named)} == {
+            (404, "frame_unavailable")
+        }
+        refused = (*after.values(), *kept, *named)
+        assert {r.json()["cause"]["code"] for r in refused} == {"revoked"}
     assert {(reply.status_code, reply.json()["code"]) for reply in unread.values()} == {
         (503, "service_unavailable")
     }
@@ -1768,13 +1827,14 @@ def _takedown_lines(monkeypatch, capsys, store, copies, presentation):
     return run
 
 
-def _hold_v1_version(tx, dataset, version, *, base=None, roots=None):
-    """Record a v1 version, one that groups `base`, or an analysis frame computed from `roots`."""
+def _hold_v1_version(tx, dataset, version, *, base=None, roots=None, inputs=None):
+    """Record a v1 version, one that groups `base`, or an analysis frame: `roots` go in its recipe
+    and `inputs` are the versions its record lists."""
     tx.execute(
         "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
         "schema_version, immutable_body, recorded_at, base_content_version) "
-        "VALUES (%s, 'spec', %s, 1, '{}', now(), %s)",
-        (dataset, version, base),
+        "VALUES (%s, 'spec', %s, 1, %s, now(), %s)",
+        (dataset, version, {"input_content_versions": inputs}, base),
     )
     if roots is not None:
         recipe = {"roots": [{"dataset": {"spec_id": s, "content_version": v}} for s, v in roots]}

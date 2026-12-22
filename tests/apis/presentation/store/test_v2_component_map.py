@@ -33,7 +33,12 @@ from dfo_apis.stores.database.migrate import migration_manifest, verify_compatib
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.stores.database.v2_versions import get_version, insert_version, insert_withdrawal
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
-from dfo_data_tools.assembler.core.ports import DraftNotFound, EditConflict, FrameRef
+from dfo_data_tools.assembler.core.ports import (
+    DraftNotFound,
+    EditConflict,
+    FrameRef,
+    FrameUnavailable,
+)
 from dfo_data_tools.assembler.core.write_token import (
     SHARE_WRITE_TOKEN_PREFIX,
     mint_write_token,
@@ -590,7 +595,15 @@ def test_owner_export_advances_the_current_mapping_without_replacing_its_revisio
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-def test_withdrawing_a_mapped_card_closes_its_legacy_revision_reads(presentation, store, copies):
+@pytest.mark.parametrize(
+    ("cause", "refusal"),
+    [(f"takedown:{_DERIVED}", FrameUnavailable), ("admin:wrong title", DraftNotFound)],
+    ids=["takedown", "operator"],
+)
+def test_withdrawing_a_mapped_card_closes_its_legacy_revision_reads(
+    presentation, store, copies, cause, refusal
+):
+    """The version still stands, so the refusal is of the component's own withdrawal."""
     _card_revision(presentation, 1, _DERIVED)
     assert _map(presentation, store, copies).deferred == 0
     card = mapping.mapped_component_id(presentation, _CARD)
@@ -603,16 +616,16 @@ def test_withdrawing_a_mapped_card_closes_its_legacy_revision_reads(presentation
         presentation=presentation,
         datasets=store,
         component_id=card,
-        cause=f"takedown:{_DERIVED}",
+        cause=cause,
         by="operator",
     )
 
-    with pytest.raises(DraftNotFound):
+    with pytest.raises(refusal):
         legacy.read_current(component_id=_CARD)
-    with pytest.raises(DraftNotFound):
+    with pytest.raises(refusal):
         legacy.read_revision(component_id=_CARD, revision=1)
     with (
-        pytest.raises(DraftNotFound),
+        pytest.raises(refusal),
         legacy.begin_write(component_id=_CARD, is_create=False, composition_id=None),
     ):
         pytest.fail("the withdrawn legacy card accepted a write")

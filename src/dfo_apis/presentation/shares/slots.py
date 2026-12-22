@@ -224,9 +224,10 @@ class FrameNotServed(Exception):
 
 class FrameExpired(Exception):
     """The slot served its card on the frame a read names, and that frame is past the share
-    route's retention: its version record is gone or revoked, it links no stored frame, or its
-    `held_until` has passed. When only its `held_until` has passed, a dataset file read can
-    renew the frame's rows while their stored bytes exist. Maps to 410 `frame_expired`."""
+    route's retention: its version record is gone, it links no stored frame, or its
+    `held_until` has passed. A withdrawn frame is refused as `FrameUnavailable`. When only its
+    `held_until` has passed, a dataset file read can renew the frame's rows while their stored
+    bytes exist. Maps to 410 `frame_expired`."""
 
     def __init__(self, *, share_id: str, slot: int, frame: FrameRef, reason: str) -> None:
         self.share_id = share_id
@@ -570,6 +571,8 @@ def named_frame(
     Raises:
         FrameNotServed: The slot's history has no entry of `card` on `frame`, which includes
             every frame for a note's card, or `named_card` is not `card`.
+        FrameUnavailable: `frame` is withdrawn (`revoked`), or `deps.check_frame` refuses it for
+            another reason.
         FrameExpired: `frame` is past the share route's retention: `frame_retention` does not find any servable
             version or stored frame (`RetentionUnreadable`), or its `held_until` has passed.
         RetentionUnavailable: The door has no snapshot reader, or the keyed v2 read after a v1
@@ -587,9 +590,12 @@ def named_frame(
     )
     if standing is None:
         raise FrameNotServed(share_id=share.id, slot=slot, frame=frame)
+    deps.check_frame(frame)
     try:
         retention = frame_retentions.frame_retention(frame, snapshot_reader=deps.snapshot_reader)
     except RetentionUnreadable as exc:
+        if exc.taken_down:
+            raise FrameUnavailable(reason="revoked", detail=str(exc)) from exc
         raise FrameExpired(share_id=share.id, slot=slot, frame=frame, reason=str(exc)) from exc
     except V2RecordUnreadable:
         raise RetentionUnavailable from None

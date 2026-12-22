@@ -339,7 +339,7 @@ def test_a_snapshot_slots_card_is_the_cards_read_with_a_strong_etag(door: Door):
 
     assert resp.status_code == 200
     assert resp.json() == {**read, "frame": _wire(STORED), "freshness": "current"}
-    assert resp.headers["cache-control"] == "public, max-age=300"
+    assert resp.headers["cache-control"] == "no-cache"
     assert etag.startswith('"') and etag.endswith('"')
     assert (again.status_code, again.content) == (304, b"")
     assert (frameless.status_code, frameless.headers["etag"]) == (200, etag)
@@ -358,7 +358,7 @@ def test_a_snapshot_slot_serves_its_cards_frame_as_json_rows_any_origin_may_read
     assert resp.headers["content-type"] == "application/json"
     assert resp.headers["access-control-allow-origin"] == "*"
     assert "x-dfo-freshness" in resp.headers["access-control-expose-headers"]
-    assert resp.headers["cache-control"] == "public, max-age=300"
+    assert resp.headers["cache-control"] == "no-cache"
     assert "x-dfo-checked-at" not in resp.headers
     body = resp.json()
     assert stated(resp) == ("current", STORED.content_version, "snapshot")
@@ -438,12 +438,12 @@ def test_csv_and_parquet_serve_the_same_rows_as_files(door: Door):
 
 
 @pytest.mark.parametrize(
-    ("latest", "served", "cache_control"),
-    [(True, MOVED, "no-cache"), (False, STORED, "public, max-age=300")],
+    ("latest", "served"),
+    [(True, MOVED), (False, STORED)],
     ids=["live-moved", "snapshot"],
 )
 def test_bundles_and_xlsx_serve_the_rows_of_the_frame_the_slot_serves(
-    door: Door, latest: bool, served: FrameRef, cache_control: str
+    door: Door, latest: bool, served: FrameRef
 ):
     share = door.share(door.card(), latest=latest)
     door.newest.answer = MOVED
@@ -471,7 +471,7 @@ def test_bundles_and_xlsx_serve_the_rows_of_the_frame_the_slot_serves(
     for resp in (bundled, xlsx_bundle, xlsx):
         assert resp.status_code == 200
         assert resp.headers["x-dfo-freshness"] == "current"
-        assert resp.headers["cache-control"] == cache_control
+        assert resp.headers["cache-control"] == "no-cache"
         assert resp.headers["access-control-allow-origin"] == "*"
         assert "attachment" in resp.headers["content-disposition"]
     assert bundled.headers["content-type"] == xlsx_bundle.headers["content-type"]
@@ -1519,11 +1519,11 @@ def test_a_read_naming_a_frame_the_slot_served_serves_it_with_no_check(
         assert body["retention"] == {"pinned": True}
     # One retention read serves the checks, the body and the ETag.
     assert reads == [frame]
-    assert named.headers["cache-control"] == "public, max-age=300"
+    assert named.headers["cache-control"] == "no-cache"
     assert named.headers["x-dfo-freshness"] == freshness
     assert "x-dfo-checked-at" not in named.headers
     assert (again.status_code, again.headers["etag"]) == (304, named.headers["etag"])
-    assert again.headers["cache-control"] == "public, max-age=300"
+    assert again.headers["cache-control"] == "no-cache"
     # The named reads ran no check and recorded nothing, so the slot still serves its check.
     assert door.newest.asked == [STORED]
     assert door.client.get(f"/api/presentation/shares/{share['id']}/history").json() == history
@@ -1605,7 +1605,13 @@ def test_a_read_naming_a_card_refuses_once_a_replacement_is_served_on_the_same_f
 
 
 _GONE = RetentionUnreadable(
-    subject_id=STORED.spec_id, content_version=STORED.content_version, reason="revoked"
+    subject_id=STORED.spec_id, content_version=STORED.content_version, reason="no record"
+)
+_TAKEN_DOWN = RetentionUnreadable(
+    subject_id=STORED.spec_id,
+    content_version=STORED.content_version,
+    reason="revoked",
+    taken_down=True,
 )
 
 
@@ -1618,6 +1624,7 @@ _GONE = RetentionUnreadable(
         ("other-card", 404, "frame_not_served"),
         ("held-until-passed", 410, "frame_expired"),
         ("no-servable-version", 410, "frame_expired"),
+        ("taken-down", 404, "frame_unavailable"),
     ],
 )
 def test_a_read_naming_a_frame_refuses_one_the_slot_never_served_or_whose_retention_ended(
@@ -1630,7 +1637,9 @@ def test_a_read_naming_a_frame_refuses_one_the_slot_never_served_or_whose_retent
     code: str,
 ):
     held = (_START - timedelta(days=1)).isoformat()
-    stored = _GONE if case == "no-servable-version" else {"pinned": False, "held_until": held}
+    stored = {"no-servable-version": _GONE, "taken-down": _TAKEN_DOWN}.get(
+        case, {"pinned": False, "held_until": held}
+    )
     _hold(monkeypatch, {STORED: stored, MOVED: {"pinned": True}})
     share = door.share(door.card(), latest=True)
     if case == "other-card":
@@ -1652,6 +1661,7 @@ def test_a_read_naming_a_frame_refuses_one_the_slot_never_served_or_whose_retent
         code,
         "do_not_retry",
     )
+    assert resp.json().get("cause") == ({"code": "revoked"} if case == "taken-down" else None)
     assert resp.headers["access-control-allow-origin"] == "*"
 
 

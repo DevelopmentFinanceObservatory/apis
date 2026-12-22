@@ -66,6 +66,7 @@ from dfo_data_tools.assembler.core.ports import (
     DraftNotFound,
     EditConflict,
     FrameRef,
+    FrameUnavailable,
     PriorCreate,
     RevisionRecord,
     WriteSubjectKind,
@@ -187,7 +188,7 @@ class LivePresentationStore:
                     result = read_revision_under(tx, component_id=component_id, revision=revision)
                 if result is None:
                     _require_component(tx, component_id=component_id)
-        except DraftNotFound:
+        except (DraftNotFound, FrameUnavailable):
             raise
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
@@ -202,7 +203,8 @@ class LivePresentationStore:
         return result
 
     def _admit_read(self, tx: Transaction, *, component_id: str) -> None:
-        """Refuse the card's own reads once its mapped component is withdrawn."""
+        """Refuse the card's own reads once its mapped component is withdrawn, as
+        `_refuse_withdrawn_legacy_card` does."""
         _refuse_withdrawn_legacy_card(tx, component_id=component_id)
 
     def composition_of(self, *, component_id: str) -> CompositionMembership | None:
@@ -367,7 +369,13 @@ class LivePresentationStore:
                 composition_write_token_sha256=composition_write_token_sha256,
                 create_request_sha256=create_request_sha256,
             )
-        except (DraftNotFound, EditConflict, GeneratedIdCollision, WriteTokenInUse):
+        except (
+            DraftNotFound,
+            EditConflict,
+            FrameUnavailable,
+            GeneratedIdCollision,
+            WriteTokenInUse,
+        ):
             raise
         except Exception as exc:
             failure = PresentationStoreUnavailable.from_driver_failure(
@@ -683,8 +691,20 @@ class MappedRevisionStore(LivePresentationStore):
 
 
 def _refuse_withdrawn_legacy_card(tx: Transaction, *, component_id: str) -> None:
-    if legacy_withdrawals(tx, [component_id]):
+    """Refuse a card whose mapped component is withdrawn.
+
+    Raises:
+        DraftNotFound: Its owner or an operator withdrew it.
+        FrameUnavailable: A takedown of a version it drew withdrew it (`revoked`).
+    """
+    causes = legacy_withdrawals(tx, [component_id])
+    if any(map(hides_v1_drawing, causes)):
         raise DraftNotFound(subject_kind="component", subject_id=component_id)
+    if causes:
+        raise FrameUnavailable(
+            reason="revoked",
+            detail=f"data that component {component_id!r} drew was withdrawn",
+        )
 
 
 def _require_component(tx: Transaction, *, component_id: str) -> None:

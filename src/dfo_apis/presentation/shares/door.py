@@ -164,7 +164,8 @@ on a newer frame the catalogue release. An `If-None-Match` naming it answers 304
 drawing the body while the slot does not need any check: a snapshot, or a live slot whose last check is
 not yet due. A live slot over a v2 frame, while `DFO_V2_LIVE_SLOT_PASS` is on, serves the
 check the slot pass stored and runs none (`slots.kept_slot_check`). A live slot's reply is
-`no-cache`, so a cache revalidates it, and a snapshot's is `public, max-age=300`. A slot number the share has not had, or a slot a
+`no-cache`, and so is a snapshot's, so a cache revalidates it before each use and a takedown
+reaches it at once. A slot number the share has not had, or a slot a
 replacement left empty, answers 404 `not_found`, and so does a note's slot. While
 `DFO_V2_LIVE_SLOT_PASS` is on, a read during which another writer moves the slot's check off the
 frame it drew twice answers retryable 503 `service_unavailable` with `Retry-After: 1`, so no
@@ -197,14 +198,15 @@ history entry. A frame the history never recorded for the card the slot has now,
 and revision, refuses 404 `frame_not_served`, and so does a named card the slot does not contain,
 even when a replace put a card in the slot that was served on the same frame, and a note's card on
 the card route. A note's data route answers 404 `not_found`, as it does without a frame. A frame
-whose version record is gone or revoked, that links no stored frame, or whose `held_until` has
+that was withdrawn, or an analysis computed at any depth from a withdrawn version, refuses 404
+`frame_unavailable` with cause `revoked`. A frame whose version record is gone, that links no stored frame, or whose `held_until` has
 passed is past the share route's retention and refuses 410 `frame_expired`. When only its
 `held_until` has passed, a dataset file read can renew its rows while their stored bytes exist. A
 share client reads the slot without a frame for its newest version. A door with no snapshot reader
 cannot read retention and refuses retryable 503 `service_unavailable`. A retention read that fails
 answers its refusal, so a Datasets store that cannot answer gives 503 `service_unavailable`.
 Each is checked before a 304, and the read takes the retention once for its checks, its body and its
-`ETag`. The reply is `public, max-age=300`, a snapshot's, under a strong `ETag` hashed as a default
+`ETag`. The reply is `no-cache`, under a strong `ETag` hashed as a default
 read's is. Its rows are always the named frame's. The share's mode, the frame's retention, the
 freshness and, on a frame other than the card's frame, the catalogue release and vocabulary it is
 drawn under follow the share's current state and each moves the `ETag`, so a cache revalidating
@@ -1571,8 +1573,9 @@ async def read_share_sample(
 
 
 def _withheld(frame: FrameRef | None, *, deps: SharesDeps) -> bool:
-    """Whether `frame` is withdrawn. No cached answer is confirmed for such a frame: the read goes
-    on, and is refused or served on another frame."""
+    """Whether `frame` may not be shown, for a read that names none (`named_frame` checks one a
+    read names). No cached answer is confirmed for such a frame: the read goes on, and is refused
+    or served on another frame."""
     try:
         if frame is not None:
             deps.check_frame(frame)
@@ -1714,17 +1717,15 @@ async def read_share_slot_data(
             if (
                 state is not None
                 and matches(if_none_match, tag := etag(share, card, state))
-                and not _withheld(state.frame, deps=deps)
+                and (resolved is not None or not _withheld(state.frame, deps=deps))
             ):
-                headers = slot_headers(share, state=state, etag=tag, named=resolved is not None)
+                headers = slot_headers(state=state, etag=tag)
                 return Response(status_code=304, headers=headers)
         data = serve_slot(
             share=share, slot=slot, format=format_, bundle=bundle, deps=deps, named=resolved
         )
         tag = etag(share, card, SlotState.of(data))
-        return slot_response(
-            data, share=share, etag=tag, if_none_match=if_none_match, named=resolved is not None
-        )
+        return slot_response(data, etag=tag, if_none_match=if_none_match)
 
     return await _run(deps, job)
 
@@ -1765,10 +1766,8 @@ async def read_share_slot_card(
         )
         if if_none_match is not None and resolved is not None:
             state = named_state(resolved)
-            if matches(
-                if_none_match, tag := etag(share, card, state, resolved.retention)
-            ) and not _withheld(state.frame, deps=deps):
-                headers = slot_headers(share, state=state, etag=tag, named=True)
+            if matches(if_none_match, tag := etag(share, card, state, resolved.retention)):
+                headers = slot_headers(state=state, etag=tag)
                 return Response(status_code=304, headers=headers)
         elif if_none_match is not None:
             state = _settled_state(share, slot=slot, card=card, deps=deps)
@@ -1785,15 +1784,13 @@ async def read_share_slot_card(
                     and matches(if_none_match, tag := etag(share, card, state, standing.retention))
                     and not _withheld(state.frame, deps=deps)
                 ):
-                    headers = slot_headers(share, state=state, etag=tag)
+                    headers = slot_headers(state=state, etag=tag)
                     return Response(status_code=304, headers=headers)
         data = serve_slot_card(share=share, slot=slot, deps=deps, named=resolved)
         # The read states its frame's retention as it read it, so the ETag hashes that.
         retention = json.loads(data.body)["retention"] if resolved is None else resolved.retention
         tag = etag(share, card, SlotState.of(data), retention)
-        return slot_response(
-            data, share=share, etag=tag, if_none_match=if_none_match, named=resolved is not None
-        )
+        return slot_response(data, etag=tag, if_none_match=if_none_match)
 
     return await _run(deps, job)
 
@@ -1888,6 +1885,22 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
             retryable=True,
         )
     return classify_components_exception(exc) or classify_component_data_exception(exc)
+
+
+# The refusals of a slot read that depend on what it names or shows.
+_SLOT_REFUSALS: dict[int | str, dict[str, object]] = {
+    status: {
+        "description": description,
+        "content": {PROBLEM_JSON: {"schema": {"$ref": "#/components/schemas/ProblemDetails"}}},
+    }
+    for status, description in {
+        404: "not_found: no such share or slot, or a slot that shows no card. frame_not_served: "
+        "the slot never served its card on the frame named, or holds another card than the one "
+        "named. frame_unavailable: with cause revoked, the data of the frame named or shown was "
+        "withdrawn; otherwise the frame cannot be loaded, with the reason as its cause.",
+        410: "frame_expired: the frame named is past the share route's retention.",
+    }.items()
+}
 
 
 def _no_check(frame: FrameRef) -> None:
@@ -2189,16 +2202,18 @@ def build_shares_door(
                 "model": ShareSlotCardResponse,
             },
             304: {"description": "The If-None-Match ETag still names this card."},
+            **_SLOT_REFUSALS,
         },
         description="Read the card a share's slot shows, drawn on the frame the slot serves. "
         "That is a snapshot's recorded frame, or a live slot's newest data, checked at most "
         "every 15 minutes, as the slot's data route chooses it. With spec_id and "
         "content_version, the card is drawn on that frame, current while it is the slot's "
-        "newest in the history and stale after, cached for five minutes. With component_id and "
+        "newest in the history and stale after. With component_id and "
         "revision too, the frame is served only while the slot holds that card. 404 "
         "frame_not_served when the share's history never recorded the slot's current card on "
         "it or the slot no longer holds the named card, 410 "
-        "frame_expired once the frame is past the share route's retention.",
+        "frame_expired once the frame is past the share route's retention, and 404 "
+        "frame_unavailable with cause revoked once the frame was withdrawn.",
     )
     router.add_api_route(
         SHARE_SLOT_DATA_PATH,
@@ -2217,15 +2232,17 @@ def build_shares_door(
                 "content": {media_type: {} for media_type in COMPONENT_DATA_MEDIA_TYPES},
             },
             304: {"description": "The If-None-Match ETag still names these rows."},
+            **_SLOT_REFUSALS,
         },
         description="Read the rows a share's slot serves. The frame is a snapshot's recorded "
         "frame, or a live slot's newest data, checked at most every 15 minutes. With spec_id "
         "and content_version, the rows are that frame's, current while it is the slot's newest "
-        "in the history and stale after, cached for five minutes. With component_id and "
+        "in the history and stale after. With component_id and "
         "revision too, the rows are served only while the slot holds that card. 404 "
         "frame_not_served when the share's history never recorded the slot's current card on "
         "it or the slot no longer holds the named card, 410 frame_expired "
-        "once the frame is past the share route's retention.",
+        "once the frame is past the share route's retention, and 404 frame_unavailable with "
+        "cause revoked once the frame was withdrawn.",
     )
 
     return DoorContribution(
