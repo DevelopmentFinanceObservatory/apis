@@ -2728,6 +2728,28 @@
       "lifecycle": "active"
     },
     {
+      "code": "exchange_rate_direction",
+      "classification": "warning",
+      "definition": "The question names both currencies of an exchange rate, in either order, and the answer gives the rate in the one direction the source publishes. The params name the currency the rate converts from (from_currency, from_label) and the currencies it converts to (to_currencies, to_labels). No inverse is computed.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "search.resolve",
+          "operations": [
+            "POST /api/search/resolve"
+          ],
+          "doors": [
+            "raw_text",
+            "parsed"
+          ],
+          "channel": "diagnostics_warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "excluded_by_registry",
       "classification": "refusal",
       "definition": "The requested variable has data at the requested places only under provenances the origin registry does not admit; the refusal names those provenances.",

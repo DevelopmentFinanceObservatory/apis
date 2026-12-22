@@ -182,6 +182,9 @@ UNIT_CONVERSION_UNAVAILABLE = "unit_conversion_unavailable"
 # answer shows the longest run they cover (`convertibility.unit_request_period`). It
 # discloses a `year_unavailable` departure.
 DATE_COVERAGE_PARTIAL = "date_coverage_partial"
+# An answer to a question naming an exchange rate's fixed currency and another states which
+# way the source publishes the rate, since the question may name the two in either order.
+EXCHANGE_RATE_DIRECTION = "exchange_rate_direction"
 
 
 # A grounded near-match Spec disproves entity- or variable-level failure for

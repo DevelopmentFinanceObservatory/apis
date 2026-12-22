@@ -248,6 +248,15 @@
     "elected"
    ]
   },
+  "exchange_rate_direction": {
+   "severity": "info",
+   "optional-params": [
+    "from_currency",
+    "from_label",
+    "to_currencies",
+    "to_labels"
+   ]
+  },
   "family_total_absent": {
    "severity": "warn"
   },

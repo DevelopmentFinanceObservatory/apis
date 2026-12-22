@@ -144,6 +144,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 from dfo_data_tools.indexes.statvar_members.reverse import (
     MemberQueryUnanchored,
 )
+from dfo_data_tools.indexes.statvar_members.role_elections import is_unasked_identity_rate
 from dfo_data_tools.platform.vocabulary.roles import (
     declared_role_for,
 )
@@ -1218,14 +1219,16 @@ def bound_value_filter_facts(
     the same match. Silence on a bound property passes, and only an explicit mismatch
     excludes. The result is empty when every member contradicts some bound value.
     ``standard.standard_resolve`` then refuses (`retrieve.BoundValuesUnrealisable`), and
-    ``bound_value_filter`` falls back to the unfiltered group.
+    ``bound_value_filter`` falls back to the unfiltered group. The rate of a currency to
+    itself leaves while `toCurrency` is open (`is_unasked_identity_rate`), as the mint leaves
+    it out.
     """
-    if not bound_values:
-        return dict(member_facts)
+    target_bound = "toCurrency" in bound_values
     return {
         sv: member
         for sv, member in member_facts.items()
         if not bound_value_conflicts(member, bound_values)
+        and not is_unasked_identity_rate(member.read_constraints(), target_bound=target_bound)
     }
 
 
@@ -1271,11 +1274,10 @@ def bound_value_filter(
     property counts as a partial record (see derive_shapes). Only an EXPLICIT
     contradiction excludes a member here. Fails OPEN to the original, unfiltered
     sv_arc_facts when the filter would empty the set, and reports that fallback in the
-    second return value. Returns (sv_arc_facts unchanged, False) when
-    bound_values is empty. engine.bind_repair's realizability check reads it, so
-    a repair keeps a binding the filter empties on. standard_resolve refuses such
-    a binding (`retrieve.BoundValuesUnrealisable`) and the region unbinds it and
-    resolves again (`region.unrealisable`).
+    second return value, False when bound_values is empty. engine.bind_repair's
+    realizability check reads it, so a repair keeps a binding the filter empties on.
+    standard_resolve refuses such a binding (`retrieve.BoundValuesUnrealisable`) and the
+    region unbinds it and resolves again (`region.unrealisable`).
 
     The role-bearing path (retrieval.role_resolve.graph_confirm_resolve) does
     NOT call this. Its inline filter differs on purpose in three ways: it
@@ -1297,8 +1299,8 @@ def bound_value_filter(
     """
     member_facts = {sv: ArcsMemberFacts(arcs=arcs) for sv, arcs in sv_arc_facts.items()}
     filtered = bound_value_filter_facts(member_facts, bound_values)
-    if bound_values and not filtered:
-        return sv_arc_facts, True
+    if not filtered:
+        return sv_arc_facts, bool(bound_values)
     return {sv: sv_arc_facts[sv] for sv in filtered}, False
 
 

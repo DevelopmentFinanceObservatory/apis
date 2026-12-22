@@ -90,6 +90,7 @@ x-warning-codes:
   denominator_unverified: { severity: warn }
   direction_discarded: { severity: warn }
   elected_shape_no_data: { severity: warn, optional-params: [no_data, elected] }
+  exchange_rate_direction: { severity: info, optional-params: [from_currency, from_label, to_currencies, to_labels] }
   family_total_absent: { severity: warn }
   members_absent_from_graph: { severity: warn }
   membership_unverified: { severity: warn }

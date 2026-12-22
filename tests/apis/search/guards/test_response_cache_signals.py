@@ -22,7 +22,7 @@ _RAW_TEXT_ATTRIBUTES = ("query_text", "role_query")
 #   `raw_query` it is built from.
 # - "jev": a request field only Jev reads, and a binder that reads the query's text looks
 #   up nothing on layer 2 (`Binder.reads_query_text`).
-# - "words read": the house move's questions, which note the text they read
+# - "words read": the house move's and the currency questions, which note the text they read
 #   (`degraded_reads.note_words_read`), so layer 2 stores none of the answer where its key
 #   lacks that text (`CacheScope._unkeyed_words`).
 # - "request": building a binder request (`BindRequest.query_text`), each of whose readers
@@ -34,6 +34,7 @@ _COVERED = {
     ("phase_election.py", "_query_rule_facts", "state.query_text"): (1, "whole text"),
     ("phase_election.py", "_settle_role_bindings", "state.query_text"): (1, "whole text"),
     ("phase_election.py", "query_rule_bindings", "facts.query_text"): (1, "whole text"),
+    ("phase_intake.py", "_phase_read_currencies", "state.query_text"): (2, "words read"),
     ("phase_rank_bind.py", "_completed_frame", "state.query_text"): (1, "whole text"),
     ("phase_rank_bind.py", "_house_dataset_step", "request.query_text"): (1, "words read"),
     ("phase_rank_bind.py", "_phase_bind", "state.query_text"): (2, "whole text"),

@@ -183,6 +183,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.events import EventSink
 from search.engine.region.convertibility import UnitCoverage
+from search.engine.region.currency_pair import CurrencyReading
 from search.engine.region.materialise_step import Departed, family_total_absent_departures
 from search.engine.region.observations.entities import open_role_axis
 from search.engine.region.place_context import (
@@ -1239,6 +1240,10 @@ class ResolveState:
     # The per-variable recall() result: candidate stat-vars and the
     # Country-level entity names recall() alone resolved. None before recall runs.
     rcl: Recall | None = None
+    # The currencies the part names, on a part recall reads as an exchange rate
+    # (`phase_intake._phase_read_currencies`). They decide the currency slots of every shape
+    # the part settles on. None on any other part.
+    currency_reading: CurrencyReading | None = None
     # Pre-expansion Country dcids from recall. Derive_shapes uses this original set.
     recall_only_place_dcids: list[str] | None = None
     # Each place the request identifies that resolved, by the request's text for it, with groups
@@ -1809,6 +1814,10 @@ class ResolveState:
             if self.share_spans_variable
             else quantity_requirement([self.variable, *qualifier_phrases])
         )
+        self.state_frame()
+
+    def state_frame(self) -> None:
+        """State the part's door-time frame (`frame.door_frame`) from its request fields."""
         self.frame = door_frame(
             door=self.door,
             variable=self.variable,
