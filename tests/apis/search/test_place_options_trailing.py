@@ -441,11 +441,13 @@ class TestPlaceOptionsBudget:
                 truncated=False,
             )
 
+        first_read = asyncio.Event()
+
         async def _first() -> list[PlaceOptionsEvent]:
             return [_event("peers")]
 
         async def _second() -> list[PlaceOptionsEvent]:
-            await asyncio.sleep(0)
+            await first_read.wait()
             return [_event("children")]
 
         async def _body():
@@ -475,6 +477,7 @@ class TestPlaceOptionsBudget:
                     answered=(),
                 )
             sent = [(await anext(events)).scope]
+            first_read.set()
             await asyncio.wait(tasks)
             now[0] = 3600.0
             sent += [event.scope async for event in events]
