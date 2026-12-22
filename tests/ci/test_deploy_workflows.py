@@ -205,7 +205,7 @@ def test_every_name_comes_from_the_environment_variables():
     ]
     # Only one of the two maintenance updates runs per deployment. The compatibility check's
     # updates and executions run in deploy_compatibility.sh.
-    # Ten job update sites, twelve job executions, two service updates, two reads of the apis
+    # Eleven job update sites, twelve job executions, two service updates, two reads of the apis
     # service, four traffic updates, and three reads each of the verify and held id check
     # executions: two of its status and one of its task.
     assert Counter(targets) == {
@@ -217,6 +217,7 @@ def test_every_name_comes_from_the_environment_variables():
                 "JOB_DATASETS_MIGRATE": 3,
                 "JOB_PRESENTATION_MIGRATE": 2,
                 "JOB_DATASETS_MAINTENANCE": 6,
+                "JOB_DATASETS_REFERENCE_GATE": 1,
                 "JOB_ORIGIN_CATALOGUE": 1,
                 "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
                 "JOB_GRAPH_RELEASE": 4,
@@ -972,8 +973,9 @@ def test_the_scheduled_jobs_follow_the_serving_image_before_anything_moves():
     """A run that stopped or failed after the traffic move leaves the origin catalogue job
     behind, and a run whose runner was lost before it leaves the graph release and search
     catalogue jobs on the new image, so the step after the decide step points each at the
-    serving image before the build, and the decide step reads the same jobs to tell a finished
-    deploy from one that left a job behind."""
+    serving image before the build, and the decide step reads the same jobs, and the reference
+    gate job, which moves only after traffic, to tell a finished deploy from one that left a job
+    behind."""
     steps = _steps()
     decide = _step("decide")
     reconcile = _step("reconcile")
@@ -987,7 +989,7 @@ def test_the_scheduled_jobs_follow_the_serving_image_before_anything_moves():
         "PROJECT_ID": "${{ vars.PROJECT_ID }}",
     }
     assert "continue-on-error" not in reconcile
-    assert decide["env"]["JOBS"] == _SCHEDULED_JOBS
+    assert decide["env"]["JOBS"] == _SCHEDULED_JOBS + " ${{ vars.JOB_DATASETS_REFERENCE_GATE }}"
 
 
 _RETURN_JOBS = "Return every job and the worker to the serving image"
@@ -1019,18 +1021,21 @@ def test_the_graph_release_and_search_catalogue_jobs_move_before_their_runs_and_
     assert names.index(update) < names.index(execute) < names.index(_MOVE)
 
 
+@pytest.mark.parametrize("gate", [True, False], ids=["gate-named", "gate-unset"])
 @pytest.mark.parametrize(
     "recorded",
     [_PUSHED, "host/repo/dfo-apis@sha256:index"],
     ids=["manifest-digest", "index-digest"],
 )
 def test_a_finished_deploy_leaves_every_scheduled_job_on_the_revisions_own_image(
-    tmp_path: Path, recorded: str
+    tmp_path: Path, recorded: str, gate: bool
 ):
     """The decide step compares each scheduled job's image with the string the serving
     revision records. The step after the traffic move points all three scheduled jobs at
     the staged revision's image, so whichever digest Cloud Run recorded, the graph release
-    and search catalogue jobs, which took the manifest digest earlier, end on that string."""
+    and search catalogue jobs, which took the manifest digest earlier, end on that string.
+    The reference gate job, from the placeholder image a fresh project starts with, ends on
+    it too, and an environment that names no gate job updates none and says so."""
     step = _named("Point the scheduled jobs at the staged revision's image")
     names = [s.get("name") for s in _steps()]
     assert names.index(step["name"]) == names.index(_MOVE) + 1
@@ -1040,11 +1045,16 @@ def test_a_finished_deploy_leaves_every_scheduled_job_on_the_revisions_own_image
         "graph-release": _PUSHED,
         "search-catalogue": _PUSHED,
     }
+    if gate:
+        jobs["datasets-reference-gate"] = "gcr.io/cloudrun/hello"
     state = cloud_run_fake.install(tmp_path / "bin", service={}, revisions={}, jobs=jobs)
+    run = step["run"]
+    if not gate:
+        run = run.replace("${{ vars.JOB_DATASETS_REFERENCE_GATE }}", "")
     run = re.sub(
         r"\$\{\{ vars\.JOB_(\w+) \}\}",
         lambda m: m.group(1).lower().replace("_", "-"),
-        step["run"],
+        run,
     ).replace("${{ steps.stage.outputs.image }}", recorded)
     run = re.sub(r"\$\{\{ vars\.\w+ \}\}", "x", run)
     ran = subprocess.run(
@@ -1057,6 +1067,8 @@ def test_a_finished_deploy_leaves_every_scheduled_job_on_the_revisions_own_image
 
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert cloud_run_fake.read(state)["jobs"] == dict.fromkeys(jobs, recorded)
+    skipped = "::notice::vars.JOB_DATASETS_REFERENCE_GATE is unset"
+    assert (skipped in ran.stdout) is not gate
 
 
 def _repointed_before_the_move(rollback: bool) -> set[str]:

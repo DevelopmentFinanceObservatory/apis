@@ -16,16 +16,17 @@
 #
 # In the known state, a target equal to the serving commit, or one whose diff
 # from it touches none of the watched paths, needs no deploy, provided every
-# scheduled job in JOBS runs the serving image. A deploy points all three
-# scheduled jobs at the serving revision's image after traffic moves, and the
-# update continues on error, so a run that failed or stopped there leaves the
+# job in JOBS runs the serving image. A deploy points the three scheduled
+# jobs, and the reference gate job where JOBS names it, at the serving
+# revision's image after traffic moves, and the update continues on error, so a run that failed or stopped there leaves the
 # service released and a job behind. It points the graph release and search
 # catalogue jobs at the new image before traffic moves and back at the serving
 # image when it stops before the move, so a run whose runner was lost in
 # between leaves them ahead. Each job's image is compared
 # with the image of the revision serving (serving_image.sh), and a job on any
 # other image makes the target deploy, so a rerun of the same commit reaches
-# deploy.yml's reconcile step. A serving tag that isn't a commit this checkout knows (a
+# deploy.yml's reconcile step, which moves the scheduled jobs, and its step
+# after traffic, which moves the reference gate job. A serving tag that isn't a commit this checkout knows (a
 # placeholder image, or a since-deleted branch) can't be compared, so the
 # target deploys.
 #
@@ -35,9 +36,11 @@
 #   PROJECT_ID   GCP project id (vars.PROJECT_ID) -- required
 #   TARGET       the commit deploy.yml resolved as the deploy target --
 #                required
-#   JOBS         the scheduled job names, separated by spaces
+#   JOBS         the job names, separated by spaces: the scheduled jobs
 #                (vars.JOB_ORIGIN_CATALOGUE, vars.JOB_GRAPH_RELEASE,
-#                vars.JOB_SEARCH_CATALOGUE) -- required
+#                vars.JOB_SEARCH_CATALOGUE) and, when the environment names
+#                it, the reference gate job (vars.JOB_DATASETS_REFERENCE_GATE),
+#                which the same step moves after traffic -- required
 #   FORCE        "true" on workflow_dispatch: deploys whatever the service
 #                state, since dispatch exists to force a redeploy of exactly
 #                the dispatched commit. Optional, defaults to false.
@@ -140,7 +143,7 @@ if [ "$deploy" = false ]; then
       exit 1
     }
     if [ "$job_image" != "$serving" ]; then
-      echo "::notice::the scheduled job '$job' runs ${job_image:-no image}, not the serving image $serving, so the last deploy did not finish. Deploying $TARGET."
+      echo "::notice::the job '$job' runs ${job_image:-no image}, not the serving image $serving, so no finished deploy has moved it. Deploying $TARGET."
       deploy=true
       break
     fi
