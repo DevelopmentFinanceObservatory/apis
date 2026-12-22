@@ -28,6 +28,7 @@ from dfo_apis.datasets.runtime.config import (
     DEFAULT_OPERATION_DEADLINE_SECONDS,
     DatasetsConfigError,
 )
+from dfo_apis.datasets.serving.builds import component_retention
 from dfo_apis.datasets.serving.builds.expiry import (
     delete_marked,
     delete_orphaned_registrations,
@@ -117,7 +118,7 @@ from dfo_apis.presentation.shares.withdrawn_cards import (
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
 from dfo_apis.presentation.store.shares import LiveShareStore
-from dfo_apis.presentation.store.v2_components import OPERATOR_CAUSE, STILL_DRAWS
+from dfo_apis.presentation.store.v2_components import LEGACY_LIVE_SLOT, OPERATOR_CAUSE, STILL_DRAWS
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedCopies
@@ -540,7 +541,7 @@ def unfinished_takedowns(store: DatasetStore) -> list[UnfinishedTakedown] | None
     if not withdrawn:
         return []
     drawn: dict[str, set[str]] = {}
-    for row in _drawn_on(list(withdrawn)):
+    for row in _drawn_on(store, list(withdrawn)):
         if row["kind"] != "page":
             version = cast(str, row["version_id"])
             by = cast(str, withdrawn[version]["withdrawn_by"])
@@ -1091,10 +1092,10 @@ def _require_presentation_user() -> None:
         )
 
 
-def drawn_components(versions: Sequence[str]) -> int:
+def drawn_components(store: DatasetStore, versions: Sequence[str]) -> int:
     """How many components and pages not yet withdrawn draw on `versions`, read from
-    Presentation's database. With no v2 component table in it, none can exist and the count
-    is 0.
+    Presentation's database, without the live slots a queued pass will move (`_drawn_on`). With no
+    v2 component table in it, none can exist and the count is 0.
 
     Raises:
         ValueError: `PRESENTATION_STORE_RUNTIME_DB_USER` is unset. Every environment that takes
@@ -1104,12 +1105,13 @@ def drawn_components(versions: Sequence[str]) -> int:
     if not versions:
         return 0
     _require_presentation_user()
-    return len({row["id"] for row in _drawn_on(versions)})
+    return len({row["id"] for row in _drawn_on(store, versions)})
 
 
-def _drawn_on(versions: Sequence[str]) -> list[Mapping[str, object]]:
+def _drawn_on(store: DatasetStore, versions: Sequence[str]) -> list[Mapping[str, object]]:
     """The `id`, `kind` and `version_id` of each component and page not yet withdrawn that draws
-    on one of `versions`, as `withdraw_drawn_on` finds them."""
+    on one of `versions`, as `withdraw_drawn_on` finds them, without the live slots a queued
+    component pass will move (`component_retention.moving_components`)."""
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
     try:
         with presentation.transaction() as tx:
@@ -1118,14 +1120,21 @@ def _drawn_on(versions: Sequence[str]) -> list[Mapping[str, object]]:
             )
             if present is None:
                 return []
-            return tx.fetch_all(
-                "SELECT DISTINCT c.id, c.kind, v.version_id FROM presentation.v2_component_version v "
+            rows = tx.fetch_all(
+                f"SELECT DISTINCT c.id, c.kind, v.version_id, {LEGACY_LIVE_SLOT} AS live_slot "
+                "FROM presentation.v2_component_version v "
                 "JOIN presentation.v2_component c ON c.id = v.comp_id "
                 f"WHERE v.version_id = ANY(%s) AND c.withdrawn_at IS NULL AND {STILL_DRAWS}",
                 (list(versions),),
             )
     finally:
         close_presentation_pool()
+    slots = {cast(str, row["id"]) for row in rows if row["live_slot"]}
+    if not slots:
+        return rows
+    with store.transaction() as tx:
+        moving = component_retention.moving_components(tx, slots, versions=versions, queue=False)
+    return [row for row in rows if row["id"] not in moving]
 
 
 def old_cards_on(store: DatasetStore, versions: Sequence[str]) -> list[str]:
@@ -1857,7 +1866,7 @@ def takedown_command(
         aftermath_owed = False
         if not components_on:
             try:
-                drawn = drawn_components(reached)
+                drawn = drawn_components(store, reached)
             except Exception as exc:
                 aftermath_owed = True
                 aftermath["drawn_components"] = None
@@ -1871,6 +1880,7 @@ def takedown_command(
             )
             aftermath = {
                 "components_withdrawn": impact.components,
+                "components_moving": impact.moving,
                 "pages_affected": impact.pages,
                 "failed_component_withdrawals": impact.failed,
                 "purge_tags": impact.tags,
@@ -1937,6 +1947,11 @@ def takedown_command(
     if components_on:
         withdrawn = len(set(impact.components) - set(impact.failed))
         done.append(f"{withdrawn} components that draw on these versions are withdrawn")
+        if impact.moving:
+            done.append(
+                f"{len(impact.moving)} live share slots have a job that moves them to newer data, "
+                "and answer 410 until it runs"
+            )
         if impact.failed:
             not_done.append(f"{len(impact.failed)} components or pages could not be settled")
         elif aftermath_failed:

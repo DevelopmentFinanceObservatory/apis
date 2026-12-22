@@ -338,6 +338,16 @@ STILL_DRAWS = """(
 `c`. A live share slot counts by the version it shows now: one that showed `v` before and shows
 another version stays up. Every other component counts by every version it ever drew."""
 
+LEGACY_LIVE_SLOT = """(
+    c.source_version IS NULL AND c.drawn_on = v.version_id AND EXISTS (
+        SELECT 1 FROM presentation.v2_component_map m
+        WHERE m.comp_id = c.id AND m.kind = 'slot' AND m.authority = 'v1'
+    )
+)"""
+"""Whether the component `c` of the `v2_component_version` row `v` is a live slot of a v1 share
+that shows `v` now. The component pass moves it when its dataset has a newer version, so a
+takedown can leave it to that pass (`component_retention.moving_components`)."""
+
 
 OPERATOR_CAUSE = "admin:"
 """What the cause of a withdrawal by an operator (`admin withdraw`) starts with."""

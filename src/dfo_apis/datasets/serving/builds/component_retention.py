@@ -9,14 +9,14 @@ fence and checks the reserved attempt and active component in that transaction.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date
 from functools import partial
 from typing import Literal, cast
 
 from dfo_apis.datasets.serving.builds import keeping, permanent_bytes
-from dfo_apis.datasets.serving.operations.jobs import insert_pass_job
+from dfo_apis.datasets.serving.operations.jobs import insert_pass_job, pass_fingerprint
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import component_counts, component_live, v2_versions
 from dfo_apis.stores.database.component_counts import Count
@@ -480,6 +480,60 @@ def _update_live_subscription(
         insert_pass_job(
             tx, dataset=dataset_id, version_id=latest, kind="component_pass", rewind_to=cursor - 1
         )
+
+
+def moving_components(
+    tx: Transaction, component_ids: Collection[str], *, versions: Collection[str], queue: bool
+) -> set[str]:
+    """Which of the live `component_ids`, drawn on one of the withdrawn `versions`, the component
+    pass will move to their dataset's head, so a takedown need not withdraw them. The head must
+    stand, and the pass must not have tried it: neither fallen back on it (`checked_on`) nor ended
+    a job for it since the withdrawal. With `queue` the call adds the pass job of each head, or
+    joins the live one. Without it, only a component whose job is live counts. None moves while
+    passes are not scheduled (`component_live.scheduling_enabled`)."""
+    if (
+        not component_ids
+        or not component_live.scheduling_enabled()
+        or not component_live.present(tx)
+    ):
+        return set()
+    rows = tx.fetch_all(
+        "SELECT s.component_id, s.pass_id, s.dataset_id, d.latest_version AS head, w.withdrawn_at "
+        "FROM datasets.component_live_subscription s "
+        "JOIN datasets.v2_dataset d ON d.dataset_id = s.dataset_id "
+        "JOIN datasets.withdrawal w ON w.version_id = s.drawn_on "
+        "WHERE s.component_id = ANY(%s) AND s.drawn_on = ANY(%s) "
+        "AND d.latest_version IS NOT NULL AND s.checked_on IS DISTINCT FROM d.latest_version "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal h WHERE h.version_id = d.latest_version) "
+        "ORDER BY s.dataset_id, s.pass_id",
+        (list(component_ids), list(versions)),
+    )
+    moving: set[str] = set()
+    queued: set[tuple[str, str]] = set()
+    for row in rows:
+        dataset, head = cast(str, row["dataset_id"]), cast(str, row["head"])
+        job = tx.fetch_one(
+            "SELECT count(*) FILTER (WHERE state IN ('pending', 'running')) > 0 AS live, "
+            "coalesce(max(updated_at) FILTER (WHERE state NOT IN ('pending', 'running')) > %s, "
+            "false) AS tried FROM datasets.operation WHERE dataset = %s AND fingerprint = %s",
+            (row["withdrawn_at"], dataset, pass_fingerprint(head, kind="component_pass")),
+        )
+        assert job is not None
+        if (dataset, head) not in queued:
+            if (job["tried"] and not job["live"]) or not (queue or job["live"]):
+                continue
+            if queue:
+                # The first row of a dataset has its lowest cursor, so the job visits them all.
+                insert_pass_job(
+                    tx,
+                    dataset=dataset,
+                    version_id=head,
+                    kind="component_pass",
+                    rewind_to=cast(int, row["pass_id"]) - 1,
+                )
+                queued.add((dataset, head))
+        moving.add(cast(str, row["component_id"]))
+    return moving
 
 
 def _finish_reservation(

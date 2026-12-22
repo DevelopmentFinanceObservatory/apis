@@ -19,9 +19,11 @@ from pydantic import SecretStr
 from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
 from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.datasets.serving.builds.takedown import take_down
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.maintenance.descriptions import run_remint_card_descriptions
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.components import component_pass, mapping, write
+from dfo_apis.presentation.components.selection import SelectionRejected
 from dfo_apis.presentation.components.withdraw import withdraw_component, withdraw_drawn_on
 from dfo_apis.presentation.components.write import Edit, PageItem, recover_component_writes
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
@@ -1038,6 +1040,103 @@ def _publish_head(store, copies):
         )
 
 
+def _component_pass_deps(presentation, store, copies, frames):
+    worker = component_pass.LiveComponentPass()
+    worker._presentation = presentation
+    worker._legacy_frames = SimpleNamespace(frame_store=frames)
+    return component_pass.PassDeps(
+        presentation, store, copies, {}, legacy_draw=worker._draw_legacy, definition=PASS_LABELS
+    )
+
+
+def _slot_pass_deps(monkeypatch, presentation, store, copies, frames):
+    monkeypatch.setattr(slot_pass, "PresentationSettings", MagicMock())
+    monkeypatch.setattr(slot_pass, "presentation_shared_pool", lambda: presentation.connections)
+    monkeypatch.setattr(
+        slot_pass,
+        "build_live_frame_store",
+        lambda **_: SimpleNamespace(
+            keeping=keeping.KeepingDeps(store=store, copies=copies, objects={}),
+            frame_store=frames,
+        ),
+    )
+    return replace(slot_pass.LiveSlotPass()._open(), vocabulary_source=None, draws=None)
+
+
+@pytest.mark.parametrize("draws", [True, False], ids=["moved", "fell-back"])
+def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
+    presentation, store, copies, tmp_path, monkeypatch, capsys, draws
+):
+    """The slot pass has moved the share to `_HEAD` and the component pass has not run when
+    `_DERIVED` is taken down. The takedown queues that pass and leaves the slot up, closed at its
+    own address and absent from the public list. The repeat finds it moved, or withdraws it when
+    the pass could not draw `_HEAD`."""
+    from dfo_apis.maintenance import upkeep
+
+    share_id = "liveOneA"
+    frames = FakeFrameStore()
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    card = exports._create(
+        member="bar_chart",
+        frame_store=frames,
+        revision_store=LivePresentationStore(store=presentation, check=refusing_withdrawn(store)),
+        release_registry=BakedReleaseRegistry(),
+        frame_ref=FrameRef(_DATASET, _DERIVED),
+    )
+    frames.put(resolved_frame=exports._frame(FrameRef(_DATASET, _HEAD)))
+    monkeypatch.setattr(map_fixtures, "_CARD", card.component_id)
+    map_fixtures._share(presentation, share_id, version=_DERIVED, mode="live")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    slot = mapping.mapped_component_id(presentation, f"{share_id}:1")
+    _publish_head(store, copies)
+    slot_deps = _slot_pass_deps(monkeypatch, presentation, store, copies, frames)
+    assert slot_pass.switch_slot(share_id, 1, _HEAD, slot_deps) is slot_pass.Switch.SWITCHED
+    assert writer_fixtures._component(presentation, slot)["drawn_on"] == _DERIVED
+
+    def taken_down():
+        _, lines = run()
+        [line] = [line for line in lines if line["event"] == "datasets_version_taken_down"]
+        return line
+
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    line = taken_down()
+    assert line["components_moving"] == [slot]
+    assert slot not in line["components_withdrawn"]
+    assert line["failed_component_withdrawals"] == []
+    assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None
+    assert upkeep.unfinished_takedowns(store) == []
+    client = _component_client(store, presentation, tmp_path)
+    closed = client.get(f"/v2/components/{slot}")
+    assert (closed.status_code, closed.json()["code"]) == (410, "version_withdrawn")
+    listing = client.get("/v2/components", params={"listed": "true"})
+    assert listing.status_code == 200, listing.text
+    assert slot not in {item["id"] for item in listing.json()["items"]}
+
+    jobs = LiveJobStore(store=store, backlog_max=20)
+    with store.transaction() as tx:
+        [queued] = tx.fetch_all(
+            "SELECT id FROM datasets.operation WHERE kind = 'component_pass' AND state = 'pending'"
+        )
+    job = jobs.claim(queued["id"], submission_count=jobs.get(queued["id"]).submission_count)
+    assert job is not None and job.pass_version == _HEAD
+
+    def refuses(state, target):
+        raise SelectionRejected("version_incompatible", "The frame cannot be drawn.")
+
+    deps = _component_pass_deps(presentation, store, copies, frames)
+    if not draws:
+        deps = replace(deps, legacy_draw=refuses)
+    assert component_pass.run_component_pass(job=job, deps=deps)
+    assert [each.components for each in upkeep.unfinished_takedowns(store)] == [1] * (not draws)
+
+    line = taken_down()
+    assert line["components_moving"] == []
+    assert (slot in line["components_withdrawn"]) is not draws
+    after = writer_fixtures._component(presentation, slot)
+    assert (after["withdrawn_at"] is None) is draws
+    assert after["drawn_on"] == (_HEAD if draws else _DERIVED)
+
+
 def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_version(
     presentation, store, copies, tmp_path, monkeypatch
 ):
@@ -1159,18 +1258,8 @@ def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_versi
         assert drawn.json()["payload"]["rows"]
 
         _publish_head(store, copies)
-        worker = component_pass.LiveComponentPass()
-        worker._presentation = presentation
-        worker._legacy_frames = SimpleNamespace(frame_store=frames)
         outcome = component_pass.switch_component(
-            deps=component_pass.PassDeps(
-                presentation,
-                store,
-                copies,
-                {},
-                legacy_draw=worker._draw_legacy,
-                definition=PASS_LABELS,
-            ),
+            deps=_component_pass_deps(presentation, store, copies, frames),
             component_id=slot,
             dataset_id=_DATASET,
             target=_HEAD,
@@ -1178,17 +1267,7 @@ def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_versi
         assert outcome == "switched"
         assert writer_fixtures._component(presentation, slot)["drawn_on"] == _HEAD
 
-        monkeypatch.setattr(slot_pass, "PresentationSettings", MagicMock())
-        monkeypatch.setattr(slot_pass, "presentation_shared_pool", lambda: presentation.connections)
-        monkeypatch.setattr(
-            slot_pass,
-            "build_live_frame_store",
-            lambda **_: SimpleNamespace(
-                keeping=keeping.KeepingDeps(store=store, copies=copies, objects={}),
-                frame_store=frames,
-            ),
-        )
-        pass_deps = replace(slot_pass.LiveSlotPass()._open(), vocabulary_source=None, draws=None)
+        pass_deps = _slot_pass_deps(monkeypatch, presentation, store, copies, frames)
         assert slot_pass.switch_slot(old_id, 1, _HEAD, pass_deps) is slot_pass.Switch.SWITCHED
 
         converted = v1.post(f"{share_path}/snapshot")
