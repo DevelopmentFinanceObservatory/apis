@@ -8,17 +8,20 @@ search starts from what is public (`withdrawn_cards.PublicVersions`) and keeps a
 - something that shows a version already named shows it too, or
 - its record names a statistical variable of the versions taken down, or names none at all.
 
-`compare` then counts the withdrawn rows each candidate's stored frame holds. Two rows are the
-same when their variable, places, period, unit, measurement method, provenance and value are. A
-candidate whose rows were not compared keeps the reason, so none is left out unsaid.
+`compare` then counts the withdrawn rows each candidate's stored frame holds, and those that a
+version found by `same_data` holds. Two rows are the same when their variable, places, period,
+unit, measurement method, provenance and value are. A place counts with its column when both
+tables have the same place columns, and without it when they differ. A candidate whose rows were
+not compared keeps the reason, so none is left out unsaid.
 
-A takedown overwrites the files of what it withdraws, so `read_withdrawn` runs before it.
+A takedown overwrites the files of what it withdraws, so `read_withdrawn` runs before that, and
+after the withdrawal is committed.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Sequence, Set
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from itertools import batched
 from typing import Literal, Protocol, cast
@@ -61,7 +64,7 @@ COMPARED = 200
 COMPARE_SECONDS = 120.0
 """How long the comparison starts new reads for."""
 WITHDRAWN_SECONDS = 20.0
-"""How long `read_withdrawn` starts new reads for, since the takedown waits for it."""
+"""How long `read_withdrawn` starts new reads for, since the files stay until it ends."""
 
 _IDS_PER_QUERY = 500
 _DCID = "dcid:"
@@ -74,6 +77,8 @@ _ROW_COLUMNS = (
 )
 
 type Row = tuple[object, ...]
+type Places = tuple[str, ...]
+"""The place columns of a frame, sorted."""
 type Verdict = Literal["overlaps", "may_overlap", "none"]
 
 
@@ -95,15 +100,30 @@ class _Unread(Exception):
 
 @dataclass
 class WithdrawnRows:
-    """The distinct `rows` of the versions taken down, the `variables` in them as bare dcids and
-    the place `columns` of each frame. `read` has the versions read in full, and `unread` each version whose rows are missing here, with
-    the reason."""
+    """The distinct `rows` of the versions taken down, by the place columns of their frame, and
+    the `variables` in them as bare dcids. `read` has the versions read in full, and `unread`
+    each version whose rows are missing here, with the reason."""
 
-    rows: set[Row] = field(default_factory=set)
+    rows: dict[Places, set[Row]] = field(default_factory=dict)
     variables: set[str] = field(default_factory=set)
-    columns: set[frozenset[str]] = field(default_factory=set)
     read: set[str] = field(default_factory=set)
     unread: dict[str, str] = field(default_factory=dict)
+    _placed: dict[Places, set[Row]] = field(default_factory=dict)
+
+    @property
+    def count(self) -> int:
+        return sum(map(len, self.rows.values()))
+
+    def under_other_columns(self, places: Places) -> set[Row]:
+        """The rows of the frames whose place columns are not `places`, `_without_columns`."""
+        if places not in self._placed:
+            self._placed[places] = {
+                _without_columns(row)
+                for columns, rows in self.rows.items()
+                if columns != places
+                for row in rows
+            }
+        return self._placed[places]
 
 
 @dataclass(frozen=True)
@@ -117,8 +137,14 @@ class Candidate:
     dataset: str | None
     v2: bool
     common: bool | None
-    names: frozenset[str]
+    names: frozenset[str] = frozenset()
     held: bool = False
+
+    @property
+    def reference(self) -> VersionReference:
+        """How stored content names it. A v1 id is the digest of its rows, so two datasets can
+        have the same one, and only the pair tells them apart."""
+        return self.version if self.v2 or self.dataset is None else (self.dataset, self.version)
 
 
 @dataclass(frozen=True)
@@ -153,18 +179,18 @@ def read_withdrawn(
             if time.monotonic() > stop:
                 raise _Unread("time_limit")
             columns, rows = _rows(*_v2_frame(store, artifacts, version))
-            places = _places(columns)
-            key = _row_key(columns, places)
+            places, key = _row_key(columns)
+            room = FILE_ROWS - withdrawn.count + len(withdrawn.rows.get(places, ()))
             for row in rows:
-                withdrawn.rows.add(key(row))
-                if len(withdrawn.rows) > FILE_ROWS:
+                held = withdrawn.rows.setdefault(places, set())
+                held.add(key(row))
+                if len(held) > room:
                     raise _Unread("row_limit")
         except Exception as exc:
             withdrawn.unread[version] = _reason(exc)
             continue
         withdrawn.read.add(version)
-        withdrawn.columns.add(frozenset(places))
-    withdrawn.variables = {_bare(str(row[0])) for row in withdrawn.rows}
+    withdrawn.variables = {_bare(str(row[0])) for rows in withdrawn.rows.values() for row in rows}
     return withdrawn
 
 
@@ -175,11 +201,14 @@ def find_candidates(
     versions: Sequence[str],
     known: Set[VersionReference],
     also_listed: Iterable[str],
+    unrecorded: Mapping[str, Set[str]],
     withdrawn: WithdrawnRows,
 ) -> Candidates:
     """The public versions to compare with the v2 `versions` taken down. `known` names those and
     every version the report has already named. What shows one of them, or is in `also_listed`,
-    makes the other versions it shows candidates whatever their variables."""
+    makes the other versions it shows candidates whatever their variables. `unrecorded` has the
+    ids that show each version named with no stored record: such a version is left out only when
+    nothing else shows its id, since another dataset can have the same one."""
     named = {ref if isinstance(ref, str) else ref[1] for ref in known}
     listed = set(also_listed).union(*(public.holders(version) for version in named))
     with store.transaction() as tx:
@@ -189,7 +218,7 @@ def find_candidates(
         # The variables of a version with neither are unknown, so no record rules another out.
         variables = set()
     stored: dict[tuple[str | None, str], Candidate] = {}
-    for ids in batched(sorted(public.versions - named), _IDS_PER_QUERY):
+    for ids in batched(sorted(public.versions), _IDS_PER_QUERY):
         with store.transaction() as tx:
             for each in _stored(tx, ids, variables):
                 # Two batches can each have one of the ids that name a version.
@@ -198,7 +227,10 @@ def find_candidates(
     found: list[Candidate] = []
     left_out = 0
     for each in stored.values():
-        if each.version in named:
+        if each.reference in known:
+            continue
+        shown = unrecorded.get(each.version)
+        if each.dataset is None and shown and public.holders(each.version) <= shown:
             continue
         held = any(public.holders(name) & listed for name in each.names)
         candidate = replace(each, held=held, common=each.common if variables else None)
@@ -257,17 +289,19 @@ def compare(
 
 def _shared(withdrawn: WithdrawnRows, frame: tuple[bytes, str, str]) -> tuple[int, int, bool]:
     """How many withdrawn rows `frame` holds, how many rows it has, and whether its place columns
-    are those of a withdrawn frame."""
+    are those of every withdrawn frame, without which no equal row is no proof."""
     columns, rows = _rows(*frame)
-    places = _places(columns)
-    key = _row_key(columns, places)
+    places, key = _row_key(columns)
+    same_columns = withdrawn.rows.get(places, set())
+    others = withdrawn.under_other_columns(places)
     found: set[Row] = set()
     count = 0
     for row in rows:
         count += 1
-        if (row_key := key(row)) in withdrawn.rows:
+        row_key = key(row)
+        if row_key in same_columns or (others and _without_columns(row_key) in others):
             found.add(row_key)
-    return len(found), count, frozenset(places) in withdrawn.columns
+    return len(found), count, withdrawn.rows.keys() <= {places}
 
 
 def _rows(data: bytes, media_type: str, digest: str) -> tuple[tuple[str, ...], Iterable[Row]]:
@@ -277,22 +311,26 @@ def _rows(data: bytes, media_type: str, digest: str) -> tuple[tuple[str, ...], I
     return stored_frame_rows(data, media_type=media_type, digest=digest)
 
 
-def _places(columns: Sequence[str]) -> list[str]:
-    return [column for column in columns if column not in RESERVED_FRAME_COLUMNS]
-
-
-def _row_key(columns: Sequence[str], places: Sequence[str]) -> Callable[[Row], Row]:
-    """How two frames compare a row: `_ROW_COLUMNS`, the variable first, then the places in sorted
-    order, since two datasets can give one place under different column names."""
+def _row_key(columns: Sequence[str]) -> tuple[Places, Callable[[Row], Row]]:
+    """The place columns of a frame with `columns`, and how two frames with the same ones compare
+    a row: `_ROW_COLUMNS`, the variable first, then the place in each of those columns."""
     index = {column: at for at, column in enumerate(columns)}
+    places = tuple(sorted(column for column in columns if column not in RESERVED_FRAME_COLUMNS))
     fixed = [index.get(column) for column in _ROW_COLUMNS]
     placed = [index[column] for column in places]
 
     def key(row: Row) -> Row:
-        named = sorted(str(row[at]) for at in placed if row[at] is not None)
+        named = (None if row[at] is None else str(row[at]) for at in placed)
         return (*(None if at is None else row[at] for at in fixed), *named)
 
-    return key
+    return places, key
+
+
+def _without_columns(key: Row) -> Row:
+    """How two frames with different place columns compare the row `key`: its places in sorted
+    order, since two datasets can give one place under different column names."""
+    at = len(_ROW_COLUMNS)
+    return (*key[:at], *sorted(cast(str, place) for place in key[at:] if place is not None))
 
 
 def _v2_frame(store: DatasetStore, artifacts: Artifacts, version_id: str) -> tuple[bytes, str, str]:
@@ -393,6 +431,9 @@ def _stored(tx: Transaction, ids: Sequence[str], variables: Set[str]) -> list[Ca
         (wanted, list(names)),
     )
     held = {cast(str, row["id"]) for row in current}
+    withdrawn = pinned_map.withdrawn_references(
+        tx, {cast(str, row["new_version"]) for row in mapped}
+    )
     moved = {
         (row["old_dataset"], row["old_version"]) for row in mapped if row["new_version"] in held
     }
@@ -408,7 +449,11 @@ def _stored(tx: Transaction, ids: Sequence[str], variables: Set[str]) -> list[Ca
     accounted = (
         held
         | {cast(str, row["content_version"]) for row in records}
-        | {cast(str, row["old_version"]) for row in mapped if row["new_version"] in held}
+        | {
+            cast(str, row["old_version"])
+            for row in mapped
+            if row["new_version"] in held | withdrawn
+        }
     )
     found: dict[VersionReference, Candidate] = {}
     for row in current:

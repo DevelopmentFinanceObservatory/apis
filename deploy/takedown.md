@@ -14,7 +14,7 @@ For component coverage, check `DFO_TAKEDOWN_COMPONENTS=true`, `DFO_EDGE_PURGE_DA
 datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON" --dry-run
 ```
 
-The dry run writes nothing to a store. Keep its whole output with the incident before the run: it is the only comparison of the withdrawn rows with other versions that can be repeated at will. Once the run is done, the withdrawn version answers 410 and its files are gone, so its values can no longer be compared.
+The dry run writes nothing to a store. Keep its whole output with the incident before the run: it is the only comparison of the withdrawn rows with other versions that can be repeated at will. The run withdraws the versions first, then reads their rows, and then overwrites their files. Once it is done, the withdrawn version answers 410 and its files are gone, so its values can no longer be compared.
 
 The `datasets_takedown_planned` line lists the versions the run would withdraw and counts the shares that show them, and the `datasets_takedown_shares` lines name the shares. `cards` lose stored cards, `whole` answer as withdrawn, `slots` show the version in a slot, and `text` show a notice in place of the assistant's words or lose the title or note a person gave a card in a slot. `computed` names the shares that show an `ocv_` frame an analysis computed from the version. A card on such a frame is withheld as one on the version is.
 
@@ -28,9 +28,9 @@ The `datasets_takedown_old_cards` lines name the old cards (`cmp_`) that draw on
 
 ## Check the other versions
 
-The dry run and the run both make two searches. The first finds the versions tied to the withdrawn one by dataset, by equal rows or by derivation. The second finds [versions with some of its rows](#versions-with-some-of-the-withdrawn-rows). `other_versions_result` on the run's own line sums up both, and `other_versions_searched` says what they cover. It reads `nothing found` only when both ran to their end and named nothing. `other_versions` counts the first search alone, so 0 there does not mean that the values are gone.
+The dry run and the run both make two searches. The first finds the versions tied to the withdrawn one by dataset, by equal rows or by derivation. The second finds [versions with some of its rows](#versions-with-some-of-the-withdrawn-rows). `other_versions_result` on the run's own line sums up both, and `other_versions_searched` says what they cover. It reads `nothing found` only when both ran to their end and named nothing, the rows of every withdrawn version were read, and every share names the versions it shows. Otherwise it says what is missing: an `unnamed` share may show the withdrawn rows, and no search can tell. `other_versions` counts the first search alone, so 0 there does not mean that the values are gone.
 
-Each version of the first search gets a `datasets_takedown_other_version` line with its id (`other_version`), its dataset, the reason in `why`, and counts of the `shares`, `live_slots` and `components` that draw on it. The `datasets_takedown_other_version_draws` lines give their ids. A live slot reads `SHARE_ID:SLOT`.
+Each version of the first search gets a `datasets_takedown_other_version` line with its id (`other_version`), its dataset, the reason in `why`, and counts of the `shares`, `live_slots` and `components` that draw on it. `withdrawn_rows_in_it` says how many of the withdrawn rows are among its `rows`. A null or 0 there with a reason in `not_compared` settles nothing, and the [next section](#versions-with-some-of-the-withdrawn-rows) lists the reasons. The `datasets_takedown_other_version_draws` lines give their ids. A live slot reads `SHARE_ID:SLOT`.
 
 | `why` | The version |
 | --- | --- |
@@ -40,7 +40,7 @@ Each version of the first search gets a `datasets_takedown_other_version` line w
 | `derived` | is derived from, groups or cuts a version of the same dataset or with equal rows |
 | `named_by_share` | has no stored row, but a share names it beside the dataset and may still hold its values |
 
-`same_rows` is true when the rows equal those of a version being taken down, false when they differ, and null when a digest is missing. Versions whose rows differ can still share some of the withdrawn values, so check those too.
+`same_rows` is true when the rows equal those of a version being taken down, false when they differ, and null when a digest is missing. Versions whose rows differ can still hold some of the withdrawn rows, as `withdrawn_rows_in_it` says.
 
 Read the counts on the run's own line before you rely on the list:
 
@@ -62,7 +62,7 @@ For each version listed, compare its values with the withdrawn ones and choose:
 
 ### Versions with some of the withdrawn rows
 
-A version of another dataset can hold the withdrawn rows beside good ones: nine rows for Kenya can sit unchanged in a table of Kenya and Uganda. Nothing recorded ties the two, so the run compares rows. It looks at the versions that a share, a live slot, a component page or an old card shows, and takes those that share a variable with the withdrawn version, those whose record names no variable, and every other version held by a share or component already named. A row counts when its variable, places, period, unit, measurement method, provenance and value are all equal.
+A version of another dataset can hold the withdrawn rows beside good ones: nine rows for Kenya can sit unchanged in a table of Kenya and Uganda. Nothing recorded ties the two, so the run compares rows. It looks at the versions that a share, a live slot, a component page or an old card shows, and takes those that share a variable with the withdrawn version, those whose record names no variable, and every other version held by a share or component already named. A v1 version id is the digest of its rows, so two datasets can have the same one. The second then has a line here, and its `shares` count every share that shows the id. A row counts when its variable, places, period, unit, measurement method, provenance and value are all equal.
 
 Each version named has a `datasets_takedown_overlap` line, and `datasets_takedown_overlap_draws` lines give the ids that show it.
 
@@ -73,11 +73,11 @@ Each version named has a `datasets_takedown_overlap` line, and `datasets_takedow
 
 `not_compared` is one of these, or the type of an error:
 
-- `withdrawn_rows_unread`: rows of a withdrawn version could not be read. A rerun always says this, because the first run overwrote them. Use the kept dry run.
+- `withdrawn_rows_unread`: rows of a withdrawn version could not be read. A rerun after a finished run always says this, because that run overwrote them. Use the kept dry run.
 - `no_record`, `no_file`, `file_unreadable`: the version has no stored row, no stored table, or one that does not read. A share can still hold its values.
 - `size_limit`, `row_limit`: the table is over 16 MiB or 250,000 rows.
-- `version_limit`, `time_limit`: 200 versions were compared, or two minutes passed. Those held beside a version already named are compared first.
-- `different_columns`: no row is equal, but the two tables describe places by different columns.
+- `version_limit`, `time_limit`: 200 versions were compared, or two minutes passed. Those of the first search that something public shows are compared first, then those held beside a version already named. Those of the first search that nothing public shows come last.
+- `different_columns`: no row is equal, but its table describes places by other columns than one of the withdrawn tables.
 
 On the run's own line, `overlaps` and `may_overlap` give the full totals, `overlaps_listed` how many have a line, at most 1,000, and `overlaps_cut` whether some have none. `overlaps_compared` counts the versions whose rows were compared, and `overlaps_other_variables` the public ones left out because they record other variables only. `overlaps_unread` means the public versions could not be read, and exits 1. `withdrawn_rows_unread` names each withdrawn version whose rows are missing from the comparison. The search does not see a value that was converted to another unit, rounded or added into a total.
 
@@ -120,4 +120,4 @@ Turn components on, repeat each command, and require exit 0. Close the incident 
 
 ## Recover an interrupted run
 
-Exit 4 means every version is purged and something is left for a person: components with component takedown off, or `unnamed` shares. Exit 3 means the final check still found a live object. Exit 1 can mean a refusal, a timeout or partial work, shares or old cards that could not be read (`shares_unread`, `old_cards_unread`), or other versions, what draws on them or the public versions to compare that could not be read (`other_versions_unread`, `other_version_draws_unread`, `overlaps_unread`). Exit 1 comes before exits 3 and 4, so read `state` and `withdrawing` to learn whether the takedown itself finished: `state` is `purged` and `withdrawing` is empty when it did. Check `waited_on`, failed object writes and component or purge errors. Correct the cause and rerun with the original arguments. Recheck all affected ids, including those already withdrawn. A `not_covered` field, an `other_versions_incomplete` field or a skipped purge leaves the incident open.
+Exit 4 means every version is purged and something is left for a person: components with component takedown off, or `unnamed` shares. Exit 3 means the final check still found a live object. A run stopped after the withdrawal and before it overwrote the files leaves the versions answering 410 and their files in the buckets. `recover` names them on a `datasets_withdrawals_unpurged` line and overwrites nothing. Repeat the command: it compares the rows of the files that are left, then overwrites them. Exit 1 can mean a refusal, a timeout or partial work, shares or old cards that could not be read (`shares_unread`, `old_cards_unread`), or other versions, what draws on them or the public versions to compare that could not be read (`other_versions_unread`, `other_version_draws_unread`, `overlaps_unread`). Exit 1 comes before exits 3 and 4, so read `state` and `withdrawing` to learn whether the takedown itself finished: `state` is `purged` and `withdrawing` is empty when it did. Check `waited_on`, failed object writes and component or purge errors. Correct the cause and rerun with the original arguments. Recheck all affected ids, including those already withdrawn. A `not_covered` field, an `other_versions_incomplete` field or a skipped purge leaves the incident open.

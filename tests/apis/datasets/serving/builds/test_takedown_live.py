@@ -989,6 +989,33 @@ def test_a_takedown_killed_inside_its_transaction_writes_nothing_and_a_rerun_wit
     assert recover(buckets) == (0, [])
 
 
+def test_a_takedown_reads_the_files_between_the_withdrawal_and_the_tombstones(
+    store, jobs, buckets, recover
+):
+    """The files are read once the withdrawal is committed and before they are overwritten. A
+    run killed there leaves them for a rerun, and a read that fails keeps none of them."""
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    files = _live(buckets)
+    seen = []
+
+    def read(closure, raised):
+        seen.append((list(closure), [row[0] for row in _withdrawals()], _live(buckets) == files))
+        raise raised
+
+    with pytest.raises(KeyboardInterrupt):
+        _take_down(store, buckets, before_files=lambda closure: read(closure, KeyboardInterrupt()))
+    # `recover` names the version and overwrites nothing.
+    recover(buckets)
+    assert (_live(buckets), _purges()) == (files, [])
+
+    rerun = _take_down(store, buckets, before_files=lambda each: read(each, RuntimeError("row")))
+
+    assert seen == [([_BASE], [_BASE], True)] * 2
+    assert (rerun.withdrawn, rerun.already, rerun.withdrawing) == ([], [_BASE], [])
+    assert _live(buckets) == _EMPTY
+
+
 def test_a_takedown_waiting_past_its_lock_bound_writes_nothing_and_a_rerun_withdraws_the_tree(
     store, jobs, buckets, command, monkeypatch
 ):

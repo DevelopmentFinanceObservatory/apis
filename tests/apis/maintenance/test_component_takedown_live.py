@@ -2433,7 +2433,9 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
     status, lines = run()
     line, named, draws = _others(lines, "datasets_version_taken_down")
     assert (status, line["other_versions"], named, draws) == (0, 0, {}, {})
-    assert (line["other_versions_result"], line["overlaps"]) == ("nothing found", 0)
+    # The fixture's files hold no table, so an empty list is no answer here either.
+    assert line["overlaps"] == 0
+    assert "nothing found" not in line["other_versions_result"]
     unfinished = ("unread", "incomplete", "unsearched", "no_rows_digest")
     assert not {f"other_versions_{name}" for name in unfinished} & line.keys()
 
@@ -2499,17 +2501,19 @@ def _store_v2_frame(store, copies, dataset, version, data, *, variable=_POPULATI
         )
 
 
-def _store_v1_frame(store, copies, dataset, version, data):
+def _store_v1_frame(store, copies, version, data, *datasets):
+    """Give `version`, the same v1 id under each of `datasets`, the canonical frame `data`."""
     digest = f"sha256:{hashlib.sha256(data).hexdigest()}"
     with copies.source.create(
         digest, grant=grant_for(copies.source, digest), content_type=""
     ) as sink:
         sink.write(data)
     with store.transaction() as tx:
-        _hold_v1_version(tx, dataset, version)
+        for dataset in datasets:
+            _hold_v1_version(tx, dataset, version)
         tx.execute(
-            "UPDATE datasets.version_record SET trace = %s WHERE subject_id = %s",
-            (json.dumps(_traced(_POPULATION)), dataset),
+            "UPDATE datasets.version_record SET trace = %s WHERE content_version = %s",
+            (json.dumps(_traced(_POPULATION)), version),
         )
         tx.execute(
             "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes, created_at) "
@@ -2521,12 +2525,31 @@ def _store_v1_frame(store, copies, dataset, version, data):
             "VALUES (%s, 'working', 'working', %s)",
             (digest, digest),
         )
-        tx.execute(
-            "INSERT INTO datasets.version_artifact (subject_id, content_version, "
-            "artifact_digest, rendering_key, rendering, media_type) "
-            "VALUES (%s, %s, %s, 'frame', %s, %s)",
-            (dataset, version, digest, json.dumps({"format": "frame"}), CANONICAL_FRAME_MEDIA_TYPE),
-        )
+        rendering = json.dumps({"format": "frame"})
+        for dataset in datasets:
+            tx.execute(
+                "INSERT INTO datasets.version_artifact (subject_id, content_version, "
+                "artifact_digest, rendering_key, rendering, media_type) "
+                "VALUES (%s, %s, %s, 'frame', %s, %s)",
+                (dataset, version, digest, rendering, CANONICAL_FRAME_MEDIA_TYPE),
+            )
+
+
+def _contents(*stores):
+    """Every table of the two schemas in `stores`, as its row count and a digest of its rows."""
+    found = {}
+    for at, each in enumerate(stores):
+        with each.transaction() as tx:
+            tables = tx.fetch_all(
+                "SELECT schemaname || '.' || tablename AS name FROM pg_tables "
+                "WHERE schemaname IN ('datasets', 'presentation')"
+            )
+            for table in tables:
+                found[at, table["name"]] = tx.fetch_one(
+                    "SELECT count(*) AS rows, md5(string_agg(t::text, '|' ORDER BY t::text)) "
+                    f"AS digest FROM {table['name']} t"
+                )
+    return found
 
 
 def _overlaps(lines):
@@ -2569,7 +2592,7 @@ def test_a_takedown_names_a_wider_dataset_that_still_shows_the_withdrawn_rows(
         (unread, None, _POPULATION),
     ):
         _store_v2_frame(store, copies, twin_dataset, version, data, variable=variable)
-    _store_v1_frame(store, copies, v1_dataset, wide_v1, both)
+    _store_v1_frame(store, copies, wide_v1, both, v1_dataset)
     drawn = _write(
         presentation,
         store,
@@ -2613,11 +2636,15 @@ def test_a_takedown_names_a_wider_dataset_that_still_shows_the_withdrawn_rows(
         # The versions beside the withdrawn one come first, and no other is dropped unsaid.
         assert named.keys() == {wide, wide_v1, revised, unread}
         assert {row[3] for version, row in named.items() if version != wide} == {"version_limit"}
+    before = _contents(store, presentation)
+    assert {name for _, name in before} >= {"datasets.withdrawal", "presentation.share"}
     for dry_run, event in (
         (True, "datasets_takedown_planned"),
         (False, "datasets_version_taken_down"),
     ):
         status, lines = run(dry_run=dry_run)
+        # Only the run that is no dry run writes to a store.
+        assert (_contents(store, presentation) == before) is dry_run
         assert status == 0
         assert _overlaps(lines) == (expected, shown_by)
         line, *_ = _others(lines, event)
@@ -2626,9 +2653,64 @@ def test_a_takedown_names_a_wider_dataset_that_still_shows_the_withdrawn_rows(
         assert line["severity"] == "WARNING"
         assert "nothing found" not in line["other_versions_result"]
 
-    # The first run overwrote the withdrawn file, so a rerun can compare nothing and says so.
+    # The run overwrote the withdrawn file, so a rerun can compare nothing and says so.
     line, *_ = _others(lines := run()[1], "datasets_version_taken_down")
     named, _ = _overlaps(lines)
     assert {row[0] for row in named.values()} == {"may_overlap"}
     assert line["withdrawn_rows_unread"] == {_INPUT: "no_file"}
     assert named.keys() == {wide, wide_v1, revised, beside, unread}
+
+
+def test_a_takedown_counts_the_withdrawn_rows_in_a_sibling_and_in_its_twin(
+    presentation, store, copies, monkeypatch, capsys
+):
+    """The dataset taken down has a v2 and a v1 version with a wider table. Another dataset has
+    the same rows as the v1 one, and so the same id, and only a share on that dataset shows it."""
+    twin_dataset, sibling = "spec_" + "8" * 32, "cv_" + "b" * 32
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.v2_version WHERE id = %s", (_DERIVED,))
+    _store_v2_frame(store, copies, _DATASET, _INPUT, _frame_file(["KEN"]))
+    _store_v2_frame(store, copies, _DATASET, _OTHER, _frame_file(["KEN", "TZA"]))
+    wide = _frame_file(["KEN", "UGA"])
+    _store_v1_frame(store, copies, sibling, wide, _DATASET, twin_dataset)
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    with _shares_client(presentation, store, FakeFrameStore()) as client:
+        on_twin = _create_share(client, _conversation(_chat_card("a", (twin_dataset, sibling))))
+
+    lines = run(dry_run=True)[1]
+    tied = {
+        each["other_version"]: [
+            each[name] for name in ("withdrawn_rows_in_it", "rows", "not_compared", "shares")
+        ]
+        for each in lines
+        if each["event"] == "datasets_takedown_other_version"
+    }
+    assert tied == {_OTHER: [9, 18, None, 0], sibling: [9, 18, None, 0]}
+    assert _overlaps(lines) == (
+        {sibling: ("overlaps", 9, 18, None)},
+        {(sibling, "shares"): {on_twin}},
+    )
+    [line] = [each for each in lines if each["event"] == "datasets_takedown_overlap"]
+    assert line["dataset"] == twin_dataset
+
+    def result():
+        line, *_ = _others(run(dry_run=True)[1], "datasets_takedown_planned")
+        return line["shares_unnamed"], line["other_versions_result"] == "nothing found"
+
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'operator', 'before')",
+            (_OTHER,),
+        )
+        for dataset in (_DATASET, twin_dataset):
+            tx.execute(
+                "INSERT INTO datasets.version_revocation (subject_id, content_version, revoked_at) "
+                "VALUES (%s, %s, now())",
+                (dataset, sibling),
+            )
+    assert result() == (0, True)
+    # A card that names no version may show the rows, and no search can tell.
+    with _shares_client(presentation, store, FakeFrameStore()) as client:
+        _create_share(client, _conversation(_chat_card("unnamed")))
+    assert result() == (1, False)
