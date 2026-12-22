@@ -49,7 +49,7 @@ from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
 from dfo_analysis_engine.kernel.common import Exclusions
-from dfo_analysis_engine.kernel.party_totals import PartyMembers
+from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.run.artifact import Exclusion
@@ -133,15 +133,16 @@ class Policy:
     whose rows a call reads (`_data_roots`), gives the members of each party total those
     roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
     the totals it leaves out that it does not rank, and the totals with no declared group
-    (`steps.unranked_counts`). `None` counts none. `party_members` gives the parties inside each
-    total, by which every sum over a flow role treats its totals (`checked_calls.call_verb`)."""
+    (`steps.unranked_counts`). `None` counts none. `memberships` gives the parties inside each
+    total, by which every sum over a flow role treats its totals, and the places no sum adds up
+    (`checked_calls.call_verb`)."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
     overlapping_reporters: frozenset[str] = frozenset()
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
-    party_members: PartyMembers | None = None
+    memberships: Memberships | None = None
 
 
 _EXACT = Policy()
@@ -588,7 +589,7 @@ class _Walk:
                 total_members=None
                 if self.policy.total_members is None
                 else self.policy.total_members(_data_roots(node)),
-                party_members=self.policy.party_members,
+                memberships=self.policy.memberships,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:

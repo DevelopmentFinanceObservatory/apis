@@ -58,6 +58,10 @@ A sum also needs the members of each total, to tell whether the parties beside i
 membership policy. The facts name each party a step left out, with how many rows
 (`left_out_warnings`).
 
+No column says which places include one another either, so a sum or a mean over places asks
+`place_overlaps.PlaceOverlaps` and refuses two that share amounts, such as World beside Kenya
+(`dfo_analysis_engine.kernel.memberships`). It reads the graph only for the places it adds up.
+
 A root read summed over statistical variables, an input whose lines keep a slot or an
 `aggregate` by a role at a level, is its version's canonical frame summed as v1 renders the
 same `groupby` (`grouped_frame`), so each kept axis is a `stat_var_<axis>` column rolled up
@@ -80,6 +84,7 @@ import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, build_frame_from_arrow, stream_frame_sha256
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 
+from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.run.evaluate import EvaluatedStep
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -96,6 +101,7 @@ from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.place_overlaps import PlaceOverlaps
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     derived_request,
@@ -340,9 +346,14 @@ class StoredVersions:
         """This source for a run of the derived `definition`'s steps."""
         return replace(self, ops=frozenset(step["op"] for step in definition["steps"]))
 
-    def party_members(self, total: str) -> frozenset[str] | None:
-        """The members of `total` (`total_members`)."""
-        return None if self.groupby_index is None else total_members(self.groupby_index, total)
+    @functools.cached_property
+    def memberships(self) -> Memberships:
+        """The members of each party total (`total_members`), and which places overlap."""
+        index = self.groupby_index
+        return Memberships(
+            parties=lambda total: None if index is None else total_members(index, total),
+            places=PlaceOverlaps(enrichment=self.enrichment, deadline=self.deadline),
+        )
 
     @property
     def code_index(self) -> None:
@@ -506,21 +517,17 @@ def total_members(code_index: CodeIndex, total: str) -> frozenset[str] | None:
     """The parties and unallocated residuals the code index and the membership policy declare
     inside the party total `total`, `None` where they declare none. A regional total includes
     aid to states outside the United Nations, to territories and to former states, so the
-    members come from every country projection (`COUNTRY_PROJECTIONS`). The policy is imported
+    members come from every country projection (`countries_of`). The policy is imported
     here, as `requests.policy_members` imports it, since building it loads resolvekit."""
-    from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_PROJECTIONS
+    from dfo_data_tools.indexes.entity_resolution.pack.place_members import countries_of
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     row = code_index.parties.get(total)
     policy = shared_membership_policy()
-    if row is None or row.totals is None or row.totals not in policy:
+    if row is None or row.totals is None:
         return None
-    answers = (
-        policy.members(row.totals, projection=projection).members
-        for projection in COUNTRY_PROJECTIONS
-    )
-    members = frozenset().union(*(held for held in answers if isinstance(held, tuple)))
-    return members.union(row.residuals) if members else None
+    members = countries_of(policy, row.totals)
+    return None if members is None else members.union(row.residuals)
 
 
 def _step_frame(
@@ -838,7 +845,7 @@ def build_derived(
         source=source,
         permit=derived_permit(deps),
         ledger=deps.materialise_ledger,
-        party_members=source.party_members,
+        memberships=source.memberships,
         then=written,
     )
     if isinstance(built, _Withdrawn):
@@ -952,7 +959,7 @@ def _start(
             source=source,
             permit=permit,
             ledger=deps.materialise_ledger,
-            party_members=source.party_members,
+            memberships=source.memberships,
             then=lambda computed: start_of(computed.evaluation.frame),
         )
     if start is None:

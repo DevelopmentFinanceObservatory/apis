@@ -372,7 +372,7 @@ _EACH_SHARE = {"as": "part", "op": "share", "input": "aid", "of": "total", "by":
 )
 def test_a_step_that_adds_recipients_up_leaves_out_the_total_they_add_up_to(rig, steps, expected):
     values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000}
-    base, _ = _recipients(rig, {**values, "DACAllRecipients": 6000})
+    base, _ = _recipients(rig, {**values, "DACAfrica": 6000})
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
 
     created = _build(rig, derived)
@@ -387,7 +387,7 @@ def test_a_step_that_adds_recipients_up_leaves_out_the_total_they_add_up_to(rig,
         assert facts["warnings"]
         for warning in facts["warnings"]:
             assert (warning["code"], warning["severity"]) == ("members_left_out", "warn")
-            assert [member["id"] for member in warning["params"]["members"]] == ["DACAllRecipients"]
+            assert [member["id"] for member in warning["params"]["members"]] == ["DACAfrica"]
             assert (warning["params"]["kind"], warning["params"]["rows"]) == ("total", 1)
     with rig.store.transaction() as tx:
         record = v2_versions.get_version(tx, version_facts["id"])
@@ -404,7 +404,7 @@ def test_a_step_that_adds_recipients_up_leaves_out_the_total_they_add_up_to(rig,
 @pytest.mark.parametrize("ranked", [False, True], ids=["sum", "rank-of-a-sum"])
 @pytest.mark.parametrize(
     "extra, named",
-    [("country/ZZZ", "country/ZZZ"), ("DACAllRecipients", "9,000")],
+    [("country/ZZZ", "country/ZZZ"), ("DACAfrica", "is 9,000, and")],
     ids=["no-known-kind", "a-total-its-members-miss"],
 )
 def test_a_sum_that_could_count_twice_fails_with_the_steps_refusal(rig, extra, named, ranked):

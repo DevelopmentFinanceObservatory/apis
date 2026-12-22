@@ -152,9 +152,11 @@ def step_refusal_detail(
     that settles it. `lines` are the lines of the definition's inputs by name, which say the
     columns a step can filter on."""
     refusal = refused.refusal
+    step = _step_words(refused.verb, definition)
+    if "places" in refusal.fix:
+        return _sentence(_overlapping_places(refusal.fix, step=step, verb=refused.verb))
     if refusal.code is RefusalCode.PLACE_LEVELS_MIXED:
         return levels_mixed_detail(refusal, verb=refused.verb, lines=lines)
-    step = _step_words(refused.verb, definition)
     if refusal.code is RefusalCode.STAT_VAR_UNRESOLVED and not refusal.fix.get(
         "distinct_stat_vars"
     ):
@@ -226,6 +228,33 @@ def _inputs(names: Sequence[str]) -> str:
     return f"the {'input' if len(names) == 1 else 'inputs'} {_listed(names)}" if names else ""
 
 
+def _overlapping_places(fix: Mapping[str, Any], *, step: str, verb: str | None) -> str:
+    first, second = fix["places"]
+    shared = fix["shared_member"]
+    if shared is None:
+        found = (
+            f"{step} would add up {first} and {second}, and the members of {first} are not known, "
+            "so it could count amounts twice."
+        )
+    elif shared in fix["places"]:
+        whole = first if shared == second else second
+        found = (
+            f"{step} would add up {first} and {second}, and {whole} includes {shared}, so amounts "
+            "would count twice."
+        )
+    else:
+        found = (
+            f"{step} would add up {first} and {second}, which both include {shared}, so amounts "
+            "would count twice."
+        )
+    fixes = "Add a filter step on place that keeps places apart from one another"
+    return (
+        f"{found} {fixes}, or keep place in the step's by."
+        if verb == _AGGREGATE
+        else f"{found} {fixes}."
+    )
+
+
 def _unsettled_total(fix: Mapping[str, Any], *, word: str) -> str:
     total, value, period = fix["total"], fix["total_value"], fix["period"]
     others, count = _listed(fix["example_members"]), fix["member_count"]
@@ -235,11 +264,16 @@ def _unsettled_total(fix: Mapping[str, Any], *, word: str) -> str:
             f"In {period}, {total} may include the same amounts as {beside}, so a sum could "
             "count them twice."
         )
-    verb = "is" if count == 1 else "add up to"
+    added = f"{'is' if count == 1 else 'add up to'} {fix['parties_value']:,.10g}"
+    if not fix["members_known"]:
+        return (
+            f"In {period}, {total} is {value:,.10g}, and {beside} {added}. It is not known "
+            f"whether {total} includes {'that amount' if count == 1 else 'those amounts'}, so a "
+            "sum could count them twice."
+        )
     return (
-        f"In {period}, {total} is {value:,.10g}, and {beside} {verb} "
-        f"{fix['parties_value']:,.10g}. A sum of them all would count amounts twice, and a sum "
-        f"without {total} would not match it."
+        f"In {period}, {total} is {value:,.10g}, and {beside} {added}. A sum of them all "
+        f"would count amounts twice, and a sum without {total} would not match it."
     )
 
 

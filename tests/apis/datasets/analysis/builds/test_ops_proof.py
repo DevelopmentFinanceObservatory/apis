@@ -182,7 +182,7 @@ def test_check_2_reads_the_columns_the_recipe_asked_for_and_no_other(columns, ag
     # Official donors gave 30 and a private one 1. Version 1 leaves a total out beside a party
     # whose class it was not told, so the first recipe gave 1, and a derived build gives 31.
     flows = [("DACOfficialDonors", "2020", 30.0), ("ArcusFoundation", "2020", 1.0)]
-    source = flow_source(("financingProvider",), flows)
+    source = flow_source(("financingProvider",), flows, dataset_id=A2)
     by_provider = Lines(keys=frozenset({"provider"}), base=True)
     definition = _canonical(
         _definition(

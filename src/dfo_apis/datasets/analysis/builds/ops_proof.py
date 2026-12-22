@@ -126,7 +126,7 @@ from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "6"
+PROOF_CHECKS = "7"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -135,7 +135,8 @@ the recipes each `ops_` id was proven by; "4" reads the legacy recipe live (`liv
 checks every root record's version, anchor roots included, and keys each proof by its
 identity within one run; "5" computes both trees over the columns the derived build supplies
 (`StoredVersions.reading`); "6" computes the legacy tree over the columns its own roots asked
-for."""
+for; "7" refuses the definition's sum over places that share amounts
+(`place_overlaps.PlaceOverlaps`)."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -266,7 +267,8 @@ class _RecipeSource:
         """The frame of `root` with the columns its record asked for.
 
         Raises:
-            RootRenderingUnreadable: Two records read the dataset with different columns.
+            RootRenderingUnreadable: No record reads the dataset, or two read it with different
+                columns.
         """
         asked = {
             frozenset(record["options"].get("columns") or ())
@@ -277,7 +279,9 @@ class _RecipeSource:
             raise RootRenderingUnreadable(
                 spec_id=root.dataset.spec_id,
                 content_version=root.dataset.content_version,
-                reason="the recipe reads this dataset with two sets of columns",
+                reason="the recipe reads this dataset with two sets of columns"
+                if asked
+                else "no root of the recipe reads this dataset",
             )
         return self.source.asked_for(root, next(iter(asked)))
 
@@ -295,7 +299,7 @@ def _computed_digest(request: AnalysisRequest, source: RootSource) -> str:
     computed = compute_analysis(
         request,
         source=source,
-        party_members=source.party_members if isinstance(source, StoredVersions) else None,
+        memberships=source.memberships if isinstance(source, StoredVersions) else None,
     )
     frame = computed.evaluation.frame
     described = [

@@ -61,7 +61,7 @@ from dfo_analysis_engine.kernel.common import (
     validate_entity_columns,
     without_party_totals,
 )
-from dfo_analysis_engine.kernel.party_totals import PartyMembers
+from dfo_analysis_engine.kernel.memberships import Memberships, parties_of, require_places_apart
 from dfo_analysis_engine.verbs.aggregate import (
     ComposedUnitSumError,
     refuse_untyped_code_groups,
@@ -276,7 +276,7 @@ def sum_side(
     by: Sequence[str],
     pinned_unit: UnitCell | None,
     numerator_by: Sequence[str] = (),
-    party_members: PartyMembers | None = None,
+    memberships: Memberships | None = None,
 ) -> SideSums:
     """Narrow `frame` to `entity`'s rows, resolve unit/facets over
     exactly that slice, then sum (`sums.summed_total`) every remaining row sharing
@@ -291,6 +291,8 @@ def sum_side(
     frame has no grain for, and (`PlaceLevelsMixedError`) if `frame`'s
     places do not share any level, whether this side sums across them or keys by them,
     as the harness's `planner.shapes` refuses either side of a share over such a frame.
+    Given `memberships`, a side refuses two overlapping places it sums across
+    (`PlacesOverlapError`) in place of that rule.
     A flow party that totals other parties is left out of the side, whether
     the side sums across its role or keys by it, unless `entity` binds that
     role (`without_party_totals`). A whole total beside members of other
@@ -307,15 +309,16 @@ def sum_side(
     """
     stat_var = require_single_stat_var(frame)
     validate_entity_columns(frame, (*entity, *by))
-    require_one_place_level(frame, role_columns(frame))
+    if memberships is None:
+        require_one_place_level(frame, role_columns(frame))
     frame, party_exclusions = without_party_totals(
         frame,
         (column for column in role_columns(frame) if column not in entity),
-        # The rule `party_members` selects gives a role the same rows whether a side keys by it
+        # The rule `memberships` selects gives a role the same rows whether a side keys by it
         # or sums it, so a denominator's sum over a numerator's key is checked as a sum.
-        keyed=by if party_members is not None else (*by, *numerator_by),
+        keyed=by if memberships is not None else (*by, *numerator_by),
         side=side,
-        members=party_members,
+        members=parties_of(memberships),
     )
     # `exclude_unitless=True`: a row leaving `unit` unbound is excluded from
     # this side's sum, consistent with the policy `aggregate` applies.
@@ -323,6 +326,8 @@ def sum_side(
         frame, entity=entity, pinned_unit=pinned_unit, exclude_unitless=True, side=side
     )
     exclusions = combine_exclusions(party_exclusions, exclusions)
+    if memberships is not None:
+        require_places_apart(table, keys=(*by, TIME_PERIOD_COLUMN), overlapping=memberships.places)
 
     # Groups come in order of their first row, so keys are numbered in order
     # of their first row and each key's periods follow in order of theirs.

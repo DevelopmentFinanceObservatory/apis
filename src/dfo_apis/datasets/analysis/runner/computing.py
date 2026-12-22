@@ -11,7 +11,7 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_analysis_engine.kernel.columnar import distinct
-from dfo_analysis_engine.kernel.party_totals import PartyMembers
+from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RefusalCode as EngineRefusalCode
@@ -458,7 +458,7 @@ def evaluated(
     source: RootSource,
     bounds: AnalysisBounds,
     latest: bool,
-    party_members: PartyMembers | None = None,
+    memberships: Memberships | None = None,
 ) -> Computed:
     """Read the resolved roots and evaluate the working tree over them. The caller has the
     run's ledger reservation.
@@ -475,7 +475,7 @@ def evaluated(
         bounds=bounds,
         latest=latest,
         codes=source.code_index,
-        party_members=party_members,
+        memberships=memberships,
     )
     if source.code_index is None:
         return computed
@@ -516,7 +516,7 @@ def evaluated_frames(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
-    party_members: PartyMembers | None = None,
+    memberships: Memberships | None = None,
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
@@ -534,7 +534,7 @@ def evaluated_frames(
             bounds=bounds,
             latest=latest,
             codes=codes,
-            party_members=party_members,
+            memberships=memberships,
         )
 
 
@@ -546,7 +546,7 @@ def _evaluated_tree(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
-    party_members: PartyMembers | None,
+    memberships: Memberships | None,
 ) -> Computed:
     """`evaluated_frames` outside its phase."""
     engine = Engine(frames=frames, resolved=resolved, codes=codes)
@@ -591,7 +591,7 @@ def _evaluated_tree(
                 max_frame_rows=bounds.max_join_rows,
                 overlapping_reporters=overlapping,
                 total_members=party_total_members(codes, ordered),
-                party_members=party_members,
+                memberships=memberships,
             ),
         )
     except AnalysisRefused as refused:
@@ -778,7 +778,7 @@ def compute_analysis(
     permit: Permit = ...,
     ledger: ByteLedger | None = ...,
     trace_id: str | None = ...,
-    party_members: PartyMembers | None = ...,
+    memberships: Memberships | None = ...,
 ) -> Computed: ...
 
 
@@ -791,7 +791,7 @@ def compute_analysis[T](
     permit: Permit = ...,
     ledger: ByteLedger | None = ...,
     trace_id: str | None = ...,
-    party_members: PartyMembers | None = ...,
+    memberships: Memberships | None = ...,
     then: Callable[[Computed], T],
 ) -> T: ...
 
@@ -804,7 +804,7 @@ def compute_analysis(
     permit: Permit = nullcontext,
     ledger: ByteLedger | None = None,
     trace_id: str | None = None,
-    party_members: PartyMembers | None = None,
+    memberships: Memberships | None = None,
     then: Callable[[Computed], object] | None = None,
 ) -> object:
     """Compute `request`'s tree as `run_analysis` does, storing nothing, under `permit` of its
@@ -813,7 +813,7 @@ def compute_analysis(
     this computes with a stored frame, so an expanded recipe's roots each pin the file their
     record names (`plan_roots`, `pinned_records`).
 
-    `party_members` gives the parties inside each group total, by which a sum over a flow role
+    `memberships` gives the parties inside each group total, by which a sum over a flow role
     treats its totals (`dfo_analysis_engine.kernel.party_totals`). `None` sums as version 1 does.
 
     `then`, when given, runs on the `Computed` inside `permit` and its value is returned, so a
@@ -834,7 +834,7 @@ def compute_analysis(
             source=source,
             bounds=bounds,
             latest=request.latest is True,
-            party_members=party_members,
+            memberships=memberships,
         )
         if then is None:
             return computed

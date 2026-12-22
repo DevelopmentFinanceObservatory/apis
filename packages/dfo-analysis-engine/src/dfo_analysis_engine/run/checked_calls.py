@@ -17,7 +17,7 @@ from dfo_analysis_engine.identity.identity import (
 )
 from dfo_analysis_engine.kernel.columnar import distinct, no_sets
 from dfo_analysis_engine.kernel.common import Exclusions, FloorGrid, entity_roles
-from dfo_analysis_engine.kernel.party_totals import PartyMembers
+from dfo_analysis_engine.kernel.memberships import Memberships, refuse_overlap
 from dfo_analysis_engine.paired_verbs.paired import (
     DATA_SIDE,
     PairedResult,
@@ -111,6 +111,7 @@ from dfo_analysis_engine.verbs.rank import (
     reduce_rank,
 )
 from dfo_analysis_engine.verbs.sum_of import SumOfResult, run_sum_of
+from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 from dfo_analysis_engine.vocabulary.unit_refs import is_relative_change
 
 __all__ = [
@@ -131,7 +132,7 @@ def call_verb(
     with_move_facts: bool = True,
     overlapping_reporters: frozenset[str] = frozenset(),
     total_members: TotalMembers | None = None,
-    party_members: PartyMembers | None = None,
+    memberships: Memberships | None = None,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
     `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
@@ -140,9 +141,10 @@ def call_verb(
     whose accounts overlap, which `VerbCall.reporters_summed` counts.
     `total_members` gives each party total's members, which a rank's step counts where it
     leaves totals out of a role it ranks (`call_steps.call_step`).
-    `party_members` gives the parties inside each total, by which a sum over a flow role keeps,
-    leaves out or refuses its totals (`kernel.party_totals`). `None` reads the frame's party
-    columns alone (`kernel.common.without_party_totals`).
+    `memberships` gives the parties inside each total, by which a sum over a flow role keeps,
+    leaves out or refuses its totals (`kernel.party_totals`), and the places that overlap, which
+    no sum or mean adds up (`kernel.memberships`). `None` reads the frame's party and
+    place-type columns alone (`kernel.common`).
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -157,7 +159,7 @@ def call_verb(
                 first,
                 coverage_floor=coverage_floor,
                 overlapping=overlapping_reporters,
-                party_members=party_members,
+                memberships=memberships,
             )
         case GrowthOpSpec():
             outcome = growth(op_spec, first, overlapping=overlapping_reporters)
@@ -167,7 +169,7 @@ def call_verb(
                 first,
                 coverage_floor=coverage_floor,
                 overlapping=overlapping_reporters,
-                party_members=party_members,
+                memberships=memberships,
             )
         case FilterOpSpec():
             outcome = _filter(op_spec, first)
@@ -177,6 +179,7 @@ def call_verb(
                 first,
                 inputs.get("right_frame_ref", first),
                 overlapping=overlapping_reporters,
+                memberships=memberships,
             )
         case ShareOfOpSpec():
             outcome = _share_of(
@@ -184,7 +187,7 @@ def call_verb(
                 first,
                 inputs.get("denominator_frame_ref", first),
                 overlapping=overlapping_reporters,
-                party_members=party_members,
+                memberships=memberships,
             )
         case QuotientOfOpSpec():
             outcome = _quotient_of(
@@ -192,7 +195,7 @@ def call_verb(
                 first,
                 inputs.get("denominator_frame_ref", first),
                 overlapping=overlapping_reporters,
-                party_members=party_members,
+                memberships=memberships,
             )
         case JoinOpSpec():
             outcome = _join(op_spec, first, inputs["right_frame_ref"], max_rows=max_frame_rows)
@@ -551,7 +554,7 @@ def _rank_code(
             frame,
             coverage_floor=coverage_floor,
             overlapping=frozenset(),
-            party_members=None,
+            memberships=None,
         )
     except AnalysisRefused as refused:
         return refused.code
@@ -682,7 +685,7 @@ def checked_call(
     frame: Input,
     *,
     coverage_floor: float = ...,
-    party_members: PartyMembers | None = ...,
+    memberships: Memberships | None = ...,
 ) -> CheckedAggregateCall: ...
 
 
@@ -692,7 +695,7 @@ def checked_call(
     frame: Input,
     *,
     coverage_floor: float = ...,
-    party_members: PartyMembers | None = ...,
+    memberships: Memberships | None = ...,
 ) -> CheckedRankCall: ...
 
 
@@ -702,7 +705,7 @@ def checked_call(
     frame: Input,
     *,
     coverage_floor: float = ...,
-    party_members: PartyMembers | None = ...,
+    memberships: Memberships | None = ...,
 ) -> CheckedAggregateCall | CheckedRankCall: ...
 
 
@@ -711,7 +714,7 @@ def checked_call(
     frame: Input,
     *,
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
-    party_members: PartyMembers | None = None,
+    memberships: Memberships | None = None,
 ) -> CheckedAggregateCall | CheckedRankCall:
     """Every refusal `call_verb` gives an `aggregate` or `rank` call of `op_spec` over
     `frame` before it reduces, in the order it gives them, and what the call then reduces,
@@ -743,7 +746,7 @@ def checked_call(
                     group_by=group_by,
                     aggregation=op_spec.aggregation,
                     pinned_unit=op_spec.unit,
-                    party_members=party_members,
+                    memberships=memberships,
                 ),
                 [frame],
             )
@@ -779,7 +782,7 @@ def checked_call(
                     partition_by=partition_by,
                     aggregation=op_spec.aggregation,
                     pinned_unit=op_spec.unit,
-                    party_members=party_members,
+                    memberships=memberships,
                 ),
                 [frame],
             )
@@ -821,9 +824,9 @@ def _aggregate(
     *,
     coverage_floor: float,
     overlapping: frozenset[str],
-    party_members: PartyMembers | None,
+    memberships: Memberships | None,
 ) -> Outcome:
-    call = checked_call(op_spec, frame, coverage_floor=coverage_floor, party_members=party_members)
+    call = checked_call(op_spec, frame, coverage_floor=coverage_floor, memberships=memberships)
     result = run_with_refusals(
         "aggregate",
         lambda: reduce_aggregate(
@@ -890,9 +893,9 @@ def _rank(
     *,
     coverage_floor: float,
     overlapping: frozenset[str],
-    party_members: PartyMembers | None,
+    memberships: Memberships | None,
 ) -> Outcome:
-    call = checked_call(op_spec, frame, coverage_floor=coverage_floor, party_members=party_members)
+    call = checked_call(op_spec, frame, coverage_floor=coverage_floor, memberships=memberships)
     result = run_with_refusals(
         "rank",
         lambda: reduce_rank(
@@ -953,9 +956,11 @@ def _slice_pair(
     right: Input,
     *,
     overlapping: frozenset[str],
+    memberships: Memberships | None,
 ) -> Outcome:
     """`compare` or `sum_of`, one observation group a side or, with `on`, paired member by
-    member (`engine.paired`). `data` is compare's right side and sum_of's left."""
+    member (`engine.paired`). `data` is compare's right side and sum_of's left. A `sum_of`
+    refuses to add two places that overlap, where each side has one (`Memberships.places`)."""
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     compare = isinstance(op_spec, CompareOpSpec)
     data = DATA_SIDE[op_spec.verb]
@@ -981,6 +986,14 @@ def _slice_pair(
             str(op_spec.verb), lambda: engine(left.frame, right.frame, **arguments), [left, right]
         )
         dropped = (0, 0)
+    if memberships is not None and not compare:
+        sides = (result.left_entities, result.right_entities)
+        places = {held[PLACE_ROLE] for held in sides if PLACE_ROLE in held}
+        run_with_refusals(
+            str(op_spec.verb),
+            lambda: refuse_overlap(places, overlapping=memberships.places),
+            [left, right],
+        )
     return Outcome(
         result=result,
         input_content_versions=input_content_versions(
@@ -1025,7 +1038,7 @@ def _share_of(
     denominator: Input,
     *,
     overlapping: frozenset[str],
-    party_members: PartyMembers | None,
+    memberships: Memberships | None,
 ) -> Outcome:
     require_measured(
         [("the numerator frame_ref", numerator), ("the denominator frame_ref", denominator)]
@@ -1046,7 +1059,7 @@ def _share_of(
             numerator_pinned_unit=op_spec.numerator_unit,
             denominator_pinned_unit=op_spec.denominator_unit,
             overlapping_reporters=overlapping,
-            party_members=party_members,
+            memberships=memberships,
         ),
         [numerator, denominator],
     )
@@ -1073,7 +1086,7 @@ def _quotient_of(
     denominator: Input,
     *,
     overlapping: frozenset[str],
-    party_members: PartyMembers | None,
+    memberships: Memberships | None,
 ) -> Outcome:
     for side, frame in (("numerator", numerator), ("denominator", denominator)):
         require_measured([(f"the {side} frame_ref", frame)])
@@ -1093,7 +1106,7 @@ def _quotient_of(
             numerator_pinned_unit=op_spec.numerator_unit,
             denominator_pinned_unit=op_spec.denominator_unit,
             overlapping_reporters=overlapping,
-            party_members=party_members,
+            memberships=memberships,
         ),
         [numerator, denominator],
     )

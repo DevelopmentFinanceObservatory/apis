@@ -51,12 +51,14 @@ from dfo_frame_grammar.grammar import ComposedUnit, UnitCell, UnitRequest
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     PLACE_LEVELS,
+    PLACE_ROLE,
     WHOLE_CELL,
     WHOLE_SIDE_POPULATIONS,
     PartyKind,
     class_column,
     enrichment_role,
     kind_column,
+    type_column,
     whole_column,
 )
 from dfo_analysis_engine.vocabulary.unit_refs import is_relative_change
@@ -1359,13 +1361,15 @@ class Refusal:
         period: str,
         overlapping: Sequence[str],
         parties_value: float | None,
+        members_known: bool,
     ) -> Self:
         """`place_levels_mixed` for a sum that would add `total` to parties of its cell that may
         lie inside it (`dfo_analysis_engine.kernel.party_totals`). `parties_value` is what those
-        parties add up to, `None` where the total's members are not declared. `fix` keeps the
-        first few of `overlapping` and their count."""
+        parties add up to, `None` for a total beside a total on another role, and `members_known`
+        whether they are known to lie inside `total`. `fix` keeps the first few of `overlapping`
+        and their count."""
         found = (
-            "its members are not declared"
+            "a sum over both roles would add them"
             if parties_value is None
             else f"they add up to {parties_value:g}, and the total is {total_value:g}"
         )
@@ -1385,6 +1389,33 @@ class Refusal:
                 "member_count": len(overlapping),
                 "example_members": list(overlapping[:_EXAMPLE_MEMBERS]),
                 "parties_value": parties_value,
+                "members_known": members_known,
+            },
+        )
+
+    @classmethod
+    def places_overlap(cls, *, places: tuple[str, str], shared: str | None) -> Self:
+        """`place_levels_mixed` for a sum that would add up two `places` that may share amounts
+        (`dfo_analysis_engine.kernel.memberships`). `shared` is a place inside both, `None`
+        where the members of the first are not known."""
+        first, second = places
+        if shared is None:
+            found = f"the members of {first} are not known, so it may include amounts of {second}"
+        elif shared in places:
+            found = f"{first if shared == second else second} includes {shared}"
+        else:
+            found = f"both include {shared}"
+        return cls(
+            code=RefusalCode.PLACE_LEVELS_MIXED,
+            message=(
+                f"{first} and {second} cannot be added up: {found}. Filter the frame on "
+                f"{PLACE_ROLE!r} to keep one of them."
+            ),
+            fix={
+                "column": type_column(PLACE_ROLE),
+                "types": [],
+                "places": list(places),
+                "shared_member": shared,
             },
         )
 

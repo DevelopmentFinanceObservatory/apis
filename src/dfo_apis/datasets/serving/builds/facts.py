@@ -40,7 +40,7 @@ from __future__ import annotations
 import io
 import json
 import math
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from typing import Any, cast
@@ -173,6 +173,20 @@ def read_entity_fields(
         return enrichment.lookup(requested, deadline=deadline)
     except GraphCapExceededError as exc:
         raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
+
+
+def read_containers(
+    enrichment: EnrichmentLookup, refs: Collection[str], *, deadline: float | None
+) -> dict[str, tuple[str, ...]]:
+    """The places each of `refs` is directly inside (`EnrichmentLookup.containers`).
+
+    Raises:
+        GraphReadError: As `read_entity_fields`.
+    """
+    try:
+        return enrichment.containers(refs, deadline=deadline)
+    except GraphCapExceededError as exc:
+        raise GraphReadError(f"the containment read of {len(refs)} places: {exc}") from exc
 
 
 def preview_rows(

@@ -319,9 +319,10 @@ class _Flows(StoredVersions):
 
     roles: tuple[str, ...]
     flows: list[_Row]
+    dataset_id: str
 
     def version(self, version_id: str) -> Any:
-        return SimpleNamespace(dataset_id=_A.dataset_id, version_id=version_id)
+        return SimpleNamespace(dataset_id=self.dataset_id, version_id=version_id)
 
     def rows(self, version: Any) -> int:
         return len(self.flows)
@@ -333,15 +334,17 @@ class _Flows(StoredVersions):
         )
 
 
-def flow_source(roles: tuple[str, ...], flows: list[_Row]) -> _Flows:
+def flow_source(
+    roles: tuple[str, ...], flows: list[_Row], *, dataset_id: str = _A.dataset_id
+) -> _Flows:
     source = _Flows(
         store=cast(Any, None),
         reads={},
         enrichment=cast(Any, None),
         groupby_index=current_release().views.code_index,
     )
-    # `reading` copies the source by its dataclass fields, which these two are not.
-    _Flows.roles, _Flows.flows = roles, flows
+    # `reading` copies the source by its dataclass fields, which these are not.
+    _Flows.roles, _Flows.flows, _Flows.dataset_id = roles, flows, dataset_id
     return source
 
 
@@ -361,7 +364,7 @@ def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dic
         lines=_lines(roles),
     )
     source = flow_source(roles, flows).reading(definition)
-    computed = compute_analysis(request, source=source, party_members=source.party_members)
+    computed = compute_analysis(request, source=source, memberships=source.memberships)
     frame = computed.evaluation.frame
     keys = [name for name in (*_WORDS, "time_period") if name in frame.columns]
     figures = {
@@ -514,6 +517,7 @@ def _in_2020(**amounts: float) -> list[_Row]:
         "a-provider-whose-only-record-is-a-regional-total",
         "a-total-its-members-add-up-to",
         "every-total-inside-a-whole-one-the-members-add-up-to",
+        "a-territory-and-states-outside-the-united-nations",
         "a-share-of-the-members-total",
         "a-rank-keeps-the-members-rows",
         "a-rank-of-a-sum-that-keeps-the-total",
@@ -536,6 +540,8 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
     ("roles", "flows", "steps", "named"),
     [
         (_PROVIDER, _in_2020(DACOfficialDonors=30.0, country_DEU=3.0), [_sum()], "30"),
+        # The index declares no members of the EU total.
+        (_PROVIDER, _in_2020(DACEUMembers=30.0, country_DEU=3.0), [_sum()], "is 30, and"),
         (
             _PROVIDER,
             _in_2020(DACCountriesTotal=100.0, country_DEU=3.0, country_FRA=1.0),
@@ -565,6 +571,7 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
     ],
     ids=[
         "a-member-that-falls-short",
+        "a-total-of-no-declared-members",
         "a-mean",
         "a-party-of-no-known-kind",
         "totals-that-cross-on-two-roles",
