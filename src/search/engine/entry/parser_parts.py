@@ -50,7 +50,7 @@ from search.engine.region.whole_totals import named_whole
 logger = logging.getLogger(__name__)
 
 # The World as the parser contract names it (`parser_contract.TargetEntity.text`).
-_WORLD = "world"
+_WORLD_WORD = "world"
 
 
 async def read_parser_parts(
@@ -116,7 +116,7 @@ def _asks_every_place(entity: ParsedEntity, part: ParsedPart) -> bool:
     named = whole_set(entity.text)
     if named is not None:
         return named.role is None and not named.narrowed
-    if entity.text.casefold() != _WORLD:
+    if entity.text.casefold() != _WORLD_WORD:
         return False
     return bool(entity.members) or (entity.role_text is None and bool(part.open_roles))
 
