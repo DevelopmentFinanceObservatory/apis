@@ -75,7 +75,10 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import ComponentClient
-from tests.apis.v2.test_component_write_routes_live import SavedFrames
+from tests.apis.v2.test_component_write_routes_live import (
+    SavedFrames,
+    saved_card_reader,  # noqa: F401 (fixture)
+)
 from tests.apis.v2.test_versions_live import _rig
 from tests.apis.v2.token_support import install_signer
 from tests.data_tools.assembler.pipeline import test_export_component as exports
@@ -790,6 +793,7 @@ def _serve(presentation, version, minute):
 
 
 @pytest.mark.parametrize("mapped", ["before", "after", "edited"])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_no_takedown_withdraws_a_live_slot_that_shows_clean_data_now(
     presentation, store, copies, tmp_path, monkeypatch, capsys, mapped
 ):
@@ -1282,6 +1286,7 @@ def test_a_second_takedown_names_the_slot_that_waited_for_the_version_it_withdra
     assert [each.version for each in upkeep.unfinished_takedowns(store)] == [_INPUT]
 
 
+@pytest.mark.usefixtures("saved_card_reader")
 def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_version(
     presentation, store, copies, tmp_path, monkeypatch
 ):
@@ -2225,6 +2230,7 @@ def _component_client(store, presentation, tmp_path):
 @pytest.mark.parametrize("mode", ["snapshot", "live"])
 @pytest.mark.parametrize("gone", ["withdrawn", "expired", "input-expired"])
 @pytest.mark.parametrize("change", ["revision", "owner", "first-map"])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
     presentation, store, copies, tmp_path, monkeypatch, change, gone, mode
 ):
@@ -2328,6 +2334,7 @@ def test_an_owner_edits_a_component_whose_frame_outlives_an_input(
 
 
 @pytest.mark.parametrize("mapped_first", [True, False])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_a_page_maps_a_later_revision_of_a_withdrawn_card_as_its_id(
     presentation, store, copies, tmp_path, monkeypatch, mapped_first
 ):
