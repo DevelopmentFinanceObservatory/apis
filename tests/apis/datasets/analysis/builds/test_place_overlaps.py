@@ -3,20 +3,22 @@ with two that share amounts."""
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from dfo_analysis_engine.kernel.memberships import PlaceOverlap
-from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
+from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds.build import InputUnreadable, StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.place_overlaps import PlaceOverlaps
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
+from dfo_apis.datasets.doors.worker.v2_jobs import _labels
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
@@ -64,6 +66,10 @@ _TYPES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     f"{_LEAST_DEVELOPED[:-3]}100": (("UNGeoRegion",), ()),
     f"{_LEAST_DEVELOPED[:-3]}300": (("UNGeoRegion",), ()),
     "country/MDV": (_COUNTRY, ("asia",)),
+    "country/AFG": (_COUNTRY, ("asia",)),
+    "country/VNM": (_COUNTRY, ("asia",)),
+    "country/IDN": (_COUNTRY, ("asia",)),
+    "WorldBankIDATotal": (("WorldBankLendingGroup",), ()),
     "undata-geo/G00121000": (("UNGeoRegion",), ()),
     "groups/OPEC": (("Organization",), ()),
     "country/AGO": (_COUNTRY, ("africa",)),
@@ -103,8 +109,21 @@ def _enrichment() -> EnrichmentLookup:
         # Nigeria was a low income country until 2008, and lower middle income since.
         (
             ("WorldBankLowIncome", "country/NGA"),
-            ("WorldBankLowIncome", "country/NGA", "country/NGA"),
+            ("WorldBankLowIncome", "country/NGA", "country/NGA", "WorldBankLowIncome"),
         ),
+        (("WorldBankLowIncome", "country/AFG"), ("WorldBankLowIncome", "country/AFG", ...)),
+        # Estonia left upper middle income, and is in Northern Europe.
+        (
+            ("WorldBankUpperMiddleIncome", "NorthernEurope"),
+            ("WorldBankUpperMiddleIncome", "NorthernEurope", ..., "WorldBankUpperMiddleIncome"),
+        ),
+        # Viet Nam left the International Development Association, and no source read states
+        # every country that did.
+        (
+            ("WorldBankIDATotal", "country/VNM"),
+            ("WorldBankIDATotal", "country/VNM", ..., "WorldBankIDATotal"),
+        ),
+        (("WorldBankIDATotal", "country/USA"), ("WorldBankIDATotal", "country/USA", None)),
         (("WorldBankLowIncome", "WorldBankLowerMiddleIncome"), None),
         (("WorldBankLowAndMiddleIncome", "WorldBankHighIncome"), None),
         (
@@ -126,18 +145,25 @@ def _enrichment() -> EnrichmentLookup:
         ((_ENGLAND, "country/KEN"), None),
         ((_NO_LIST, "country/KEN"), (_NO_LIST, "country/KEN", None)),
         ((_NO_LIST, "Earth"), ("Earth", _NO_LIST, _NO_LIST)),
-        (("groups/OPEC", "country/AGO"), ("country/AGO", "groups/OPEC", "country/AGO")),
+        (
+            ("groups/OPEC", "country/AGO"),
+            ("groups/OPEC", "country/AGO", "country/AGO", "groups/OPEC"),
+        ),
+        (
+            ("groups/OPEC", "country/IDN"),
+            ("groups/OPEC", "country/IDN", "country/IDN", "groups/OPEC"),
+        ),
+        (("groups/OPEC", "country/USA"), None),
         (
             ("LeastDevelopedCountries", "country/BTN"),
             ("LeastDevelopedCountries", "country/BTN", "country/BTN"),
         ),
-        # The Maldives left in 2011, which no source read states.
-        ((_LEAST_DEVELOPED, "country/MDV"), (_LEAST_DEVELOPED, "country/MDV", None)),
-        ((f"{_LEAST_DEVELOPED[:-3]}100", f"{_LEAST_DEVELOPED[:-3]}300"), None),
         (
-            (f"{_LEAST_DEVELOPED[:-3]}100", "country/NGA"),
-            (f"{_LEAST_DEVELOPED[:-3]}100", "country/NGA", None),
+            (_LEAST_DEVELOPED, "country/MDV"),
+            (_LEAST_DEVELOPED, "country/MDV", "country/MDV", _LEAST_DEVELOPED),
         ),
+        ((f"{_LEAST_DEVELOPED[:-3]}100", f"{_LEAST_DEVELOPED[:-3]}300"), None),
+        ((f"{_LEAST_DEVELOPED[:-3]}100", "country/NGA"), None),
         ((f"{_LEAST_DEVELOPED[:-3]}100", "country/USA"), None),
         ((_LEAST_DEVELOPED, "country/BTN"), (_LEAST_DEVELOPED, "country/BTN", "country/BTN")),
         (
@@ -160,12 +186,94 @@ def test_two_places_overlap_when_one_is_inside_the_other_or_both_share_a_country
         assert found is None
         return
     assert found is not None
-    first, second, shared = overlap
+    first, second, shared, *in_some_years = overlap
+    assert found.in_some_years == (in_some_years[0] if in_some_years else None)
     assert found.places == (first, second)
     if shared is ...:
         assert found.shared is not None and found.shared.startswith("country/")
     else:
-        assert found == PlaceOverlap(places=(first, second), shared=shared)
+        assert found.shared == shared
+
+
+def test_a_refusal_names_a_place_by_its_id_when_its_name_cannot_be_read():
+    refused = AnalysisRefused(
+        Refusal.places_overlap(
+            places=("WorldBankLowIncome", "country/NGA"),
+            shared="country/NGA",
+            in_some_years="WorldBankLowIncome",
+        )
+    )
+
+    def detail(reader: FakeMintGraphReader) -> str:
+        deps = SimpleNamespace(enrichment=EnrichmentLookup(cast(Any, reader)), deadline=None)
+        return step_refusal_detail(
+            refused, {"steps": [_sum()]}, lines={}, labels=_labels(cast(Any, deps))
+        )
+
+    names = {"WorldBankLowIncome": "Low income", "country/NGA": "Nigeria"}
+    named = FakeMintGraphReader(arcs={ref: {"name": (name,)} for ref, name in names.items()})
+    assert "Low income may include Nigeria, which was in the group in some years" in detail(named)
+    assert "Low income (WorldBankLowIncome) and Nigeria (country/NGA)" in detail(named)
+    assert "WorldBankLowIncome may include country/NGA, which" in detail(_Unread())
+
+
+class _Unread(FakeMintGraphReader):
+    """A graph whose reads all fail."""
+
+    def node_arcs_many(self, *args: Any, **kwargs: Any) -> Any:
+        raise GraphReadError("the graph did not answer")
+
+
+def test_an_input_computed_again_is_priced_beside_those_already_held():
+    derived = {"c": ("a", _KENYA_SUM), "d": ("a", _NIGERIA_SUM)}
+
+    def computed(*names: str) -> tuple[list[int], _Places]:
+        source = _Places(
+            store=cast(Any, None),
+            reads={},
+            enrichment=_enrichment(),
+            groupby_index=current_release().views.code_index,
+            held={_dataset("a"): _THREE},
+            derived={
+                _dataset(name): (_dataset(origin), steps)
+                for name, (origin, steps) in derived.items()
+            },
+        )
+        prices: list[int] = []
+
+        def permit(price: Price) -> Any:
+            prices.append(price.bytes)
+            return nullcontext()
+
+        versions = {
+            name: InputVersion(dataset_id=_dataset(name), version_id="cv_" + name * 32)
+            for name in names
+        }
+        source.read_inputs_again({"steps": [_sum()]}, versions, permit=permit)
+        return prices, source
+
+    [alone], _ = computed("d")
+    [_, after], both = computed("c", "d")
+
+    kept = both.computed_again["cv_" + "c" * 32]
+    assert kept is not None and kept.amounts is not None and kept.amounts.cells is not None
+    assert after - alone == kept.frame.table.nbytes + kept.amounts.cells.nbytes > 0
+
+
+def test_two_totals_say_a_member_was_in_one_of_them_only_in_some_years():
+    steps = [
+        _only("l", "WorldBankLowIncome"),
+        _summed("ls", "l"),
+        *_NIGERIA_SUM,
+        _both("t", "ls", "ns"),
+    ]
+    rows = _in("2020", ("WorldBankLowIncome", 5.0), _NIGERIA)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(rows, steps=steps, lines=_BY_PLACE)
+
+    detail = step_refusal_detail(refused.value, {"steps": steps}, lines={"a": _BY_PLACE})
+    assert "WorldBankLowIncome may include country/NGA, which was in the group" in detail
 
 
 def test_a_containing_place_with_no_id_is_a_failed_read():
@@ -355,6 +463,19 @@ def test_a_step_adds_up_places_that_share_nothing(rows, steps, values):
             (f"the members of {_NO_LIST} are not all known",),
         ),
         (
+            _in("2020", ("WorldBankLowIncome", 5.0), _NIGERIA),
+            [_sum()],
+            (
+                "WorldBankLowIncome may include country/NGA, which was in the group in some years",
+                "keeps one of the two, or keep place in",
+            ),
+        ),
+        (
+            _in("2020", ("WorldBankLowIncome", 5.0), ("country/AFG", 4.0)),
+            [_sum()],
+            ("WorldBankLowIncome includes country/AFG, so amounts would count twice",),
+        ),
+        (
             _in("2020", _KENYA, _WORLD),
             [
                 _only("k", "country/KEN"),
@@ -370,7 +491,15 @@ def test_a_step_adds_up_places_that_share_nothing(rows, steps, values):
             ("Earth includes country/KEN",),
         ),
     ],
-    ids=["sum", "mean", "regions-that-share-a-country", "no-list", "the-side-a-share-divides-by"],
+    ids=[
+        "sum",
+        "mean",
+        "regions-that-share-a-country",
+        "no-list",
+        "a-past-member",
+        "a-member",
+        "the-side-a-share-divides-by",
+    ],
 )
 def test_a_step_refuses_to_add_up_places_that_share_amounts(rows, steps, named):
     with pytest.raises(AnalysisRefused) as refused:

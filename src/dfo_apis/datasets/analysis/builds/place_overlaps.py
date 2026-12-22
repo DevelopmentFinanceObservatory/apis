@@ -10,8 +10,10 @@ Two places overlap when a country is inside both, or when one is inside the othe
 - A place inside a country, such as a province, is inside every place its arcs lead to, up to the
   country.
 
-A list can lack countries that have left the group, such as those that were least developed until
-lately. Whether such a group overlaps a place its list does not reach is not known.
+A country that has left a group may still be counted in it, since a source can use the group of
+each year, so the two overlap and `PlaceOverlap.in_some_years` names the group. The past members of
+some groups are not all known (`PlaceMembers.may_lack`). Whether such a group overlaps a place its
+lists do not reach is not known.
 
 A place none of these describes has no known members, and nor does a `country/` code no continent
 lists, such as `country/SDN736`. Such a code overlaps every other place, and any other such place overlaps
@@ -84,14 +86,6 @@ class PlaceOverlaps:
                     if not lists.apart(holder, ref) and new(holder, ref):
                         yield PlaceOverlap(places=(holder, ref), shared=country)
                 holders[country].append(ref)
-        # A pair no list or arc settles, given last.
-        unsettled = [
-            (ref, other)
-            for ref in refs
-            if ref in lists.may_lack
-            for other in refs
-            if other != ref and lists.may_meet(ref, other)
-        ]
         rest = [ref for ref in refs if ref not in lists.regions and ref not in lists.countries]
         containers = self._containers(rest, lists.parts)
         named = set(refs)
@@ -112,6 +106,22 @@ class PlaceOverlaps:
             for container in sorted(above & named):
                 if new(container, ref):
                     yield PlaceOverlap(places=(container, ref), shared=ref)
+        left: dict[str, list[str]] = {}
+        for ref in refs:
+            for country in sorted(lists.past.get(ref, ())):
+                left.setdefault(country, []).append(ref)
+        for country, groups_left in sorted(left.items()):
+            for group in groups_left:
+                for other in (*holders.get(country, ()), *groups_left):
+                    if not lists.apart(group, other) and new(group, other):
+                        yield PlaceOverlap(
+                            places=(group, other), shared=country, in_some_years=group
+                        )
+        for ref in rest:
+            for container in sorted(containers[ref] & left.keys()):
+                for group in left[container]:
+                    if new(group, ref):
+                        yield PlaceOverlap(places=(group, ref), shared=ref, in_some_years=group)
         inside = {ref: set(filter(_is_country, containers[ref])) for ref in rest}
         levels = {ref: levels_of(types[ref]) & PLACE_LEVELS for ref in refs}
         for ref in rest:
@@ -123,9 +133,10 @@ class PlaceOverlaps:
                     continue
                 if new(ref, other):
                     yield PlaceOverlap(places=(ref, other), shared=None)
-        for ref, other in unsettled:
-            if new(ref, other):
-                yield PlaceOverlap(places=(ref, other), shared=None)
+        for ref in refs:
+            for other in refs if ref in lists.may_lack else ():
+                if new(ref, other):
+                    yield PlaceOverlap(places=(ref, other), shared=None)
 
     def _types(self, refs: list[str]) -> dict[str, str]:
         """The type cell of each of `refs`, as a `{role}_type` column has it."""
@@ -166,33 +177,23 @@ class _Lists:
     """What the declared lists say of some places: the countries of each region, the places that
     are countries themselves, the `country/` codes no list has, the place each part of a country
     is in, empty when the places have no part, and whether two regions are known to share none. A
-    former state is among its own countries, since a group can list it. `may_lack` is as
-    `PlaceMembers` has it."""
+    former state is among its own countries, since a group can list it. `past` are the countries
+    that have left each region, and `may_lack` is as `PlaceMembers` has it."""
 
     regions: Mapping[str, frozenset[str]]
     countries: frozenset[str]
     unlisted: frozenset[str]
     parts: Mapping[str, str]
     apart: Callable[[str, str], bool]
-    may_lack: Mapping[str, frozenset[str] | None]
-
-    def may_meet(self, ref: str, other: str) -> bool:
-        """Whether a member the list of `ref` lacks can be inside `other`."""
-        among = self.may_lack[ref]
-        if among is None:
-            return True
-        lacked = self.may_lack.get(other, frozenset())
-        return (
-            lacked is None
-            or other not in self.regions.keys() | self.countries
-            or not among.isdisjoint(self.regions.get(other, {other}) | lacked)
-        )
+    past: Mapping[str, frozenset[str]]
+    may_lack: frozenset[str]
 
 
 def _declared(refs: Collection[str]) -> _Lists:
     """The policy is imported here, since building it loads resolvekit."""
     from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
         declared_countries,
+        past_countries,
         place_members,
     )
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
@@ -214,6 +215,7 @@ def _declared(refs: Collection[str]) -> _Lists:
         unlisted=frozenset(codes - known.countries),
         parts=known.parts if any(ref in known.parts for ref in refs) else {},
         apart=known.apart_by_income,
+        past={ref: gone for ref in refs if (gone := past_countries(policy, ref))},
         may_lack=known.may_lack,
     )
 

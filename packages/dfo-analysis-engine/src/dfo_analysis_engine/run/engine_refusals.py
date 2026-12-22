@@ -356,7 +356,11 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
         case FacetHeterogeneousError():
             return Refusal.facet_heterogeneous(axis=exc.axis, values=list(exc.values))
         case PlacesOverlapError():
-            return Refusal.places_overlap(places=exc.overlap.places, shared=exc.overlap.shared)
+            return Refusal.places_overlap(
+                places=exc.overlap.places,
+                shared=exc.overlap.shared,
+                in_some_years=exc.overlap.in_some_years,
+            )
         case PlaceLevelsMixedError():
             return Refusal.place_levels_mixed(
                 column=exc.column,

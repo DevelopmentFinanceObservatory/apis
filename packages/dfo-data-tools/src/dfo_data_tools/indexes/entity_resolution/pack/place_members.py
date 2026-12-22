@@ -5,15 +5,15 @@ two places share one.
 policy would misplace a territory: UN M49 regions and continents, World Bank groups, UN data
 regions, and former states. Each list names its `sources`, and each source the day it was read. A
 region several agencies publish under has the union of the lists read, so a country any of them
-counts is inside it. A group whose members change keeps those a source says have left, since a
-frame can hold years when they were in it. `income_levels` are the levels a World Bank income
-group covers. A country has one level a year, so two such groups with no level in common share no
-country in any year, whatever their lists have in common. `parts` names the place that includes a part of a
-country, such as England, or the country a former state merged into. `countries` are the ones no
-continent includes. Any other group takes the membership policy's members.
+counts is inside it. `past_members` are the countries that have left a group, which a frame can
+still count in it, for years when they were members. `income_levels` are the levels a World Bank
+income group covers. A country has one level a year, so two such groups with no level in common
+share no country in any year, whatever their lists have in common. `parts` names the place that
+includes a part of a country, such as England, or the country a former state merged into.
+`countries` are the ones no continent includes. Any other group takes the membership policy's
+members.
 
-`past_members_not_known` are the groups whose list may lack countries that have left, since no
-source read states them all. The countries it lacks are all inside `within`, where that is given.
+`past_members_not_known` are the groups that countries have left which no source read states.
 
 The lists are for this comparison alone. They make no region known to the resolver, the graph's
 members route or Search, which read the policy."""
@@ -40,14 +40,16 @@ _CONTINENTS = ("africa", "asia", "europe", "northamerica", "oceania", "southamer
 class PlaceMembers:
     """`regions` maps a region or a former state to its countries, `parts` a part to the place
     it is in, `countries` are those a continent lists and those in none, and `income_levels` maps
-    an income group to the levels it covers. `may_lack` maps a group that may have had members its
-    list lacks to the countries those can be among, `None` for any country."""
+    an income group to the levels it covers. `past` maps a region or a group to the countries that
+    have left it, which `regions` leaves out, and `may_lack` are the groups that may have had
+    others."""
 
     regions: Mapping[str, frozenset[str]]
     parts: Mapping[str, str]
     countries: frozenset[str]
     income_levels: Mapping[str, frozenset[str]]
-    may_lack: Mapping[str, frozenset[str] | None]
+    past: Mapping[str, frozenset[str]]
+    may_lack: frozenset[str]
 
     def apart_by_income(self, one: str, other: str) -> bool:
         """Whether both are income groups and no country is in both in any one year."""
@@ -74,10 +76,8 @@ def place_members() -> PlaceMembers:
             for ref, row in raw["regions"].items()
             if "income_levels" in row
         },
-        may_lack={
-            ref: None if row["within"] is None else regions[row["within"]]
-            for ref, row in raw["past_members_not_known"].items()
-        },
+        past={ref: frozenset(row["members"]) for ref, row in raw["past_members"].items()},
+        may_lack=frozenset(raw["past_members_not_known"]),
     )
 
 
@@ -93,16 +93,23 @@ def countries_of(policy: MembershipPolicy, ref: str) -> frozenset[str] | None:
 
 
 def declared_countries(policy: MembershipPolicy, ref: str) -> frozenset[str] | None:
-    """The countries inside the region or group `ref`, with those the policy says have left it,
-    `None` where no list declares them."""
+    """The countries inside the region or group `ref`, without those that have left it
+    (`past_countries`), `None` where no list declares them."""
     declared = place_members().regions.get(ref)
-    if declared is not None:
-        return declared
-    present = countries_of(policy, ref)
-    if present is None:
-        return None
-    return present.union(
-        row.member
-        for row in policy.get(ref).rows
-        if row.valid_until is not None and row.member.startswith(_COUNTRY_PREFIX)
+    return countries_of(policy, ref) if declared is None else declared
+
+
+def past_countries(policy: MembershipPolicy, ref: str) -> frozenset[str]:
+    """The countries that have left the region or group `ref`, by the declared list and the
+    policy's end dates."""
+    ended = (
+        frozenset(
+            row.member
+            for row in policy.get(ref).rows
+            if row.valid_until is not None and row.member.startswith(_COUNTRY_PREFIX)
+        )
+        if ref in policy
+        else frozenset[str]()
     )
+    left = ended | place_members().past.get(ref, frozenset())
+    return left - (declared_countries(policy, ref) or frozenset())

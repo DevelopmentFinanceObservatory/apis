@@ -1400,14 +1400,23 @@ class Refusal:
         )
 
     @classmethod
-    def places_overlap(cls, *, places: tuple[str, str], shared: str | None) -> Self:
+    def places_overlap(
+        cls, *, places: tuple[str, str], shared: str | None, in_some_years: str | None = None
+    ) -> Self:
         """`place_levels_mixed` for a sum that would add up two `places` that may share amounts
         (`dfo_analysis_engine.kernel.memberships`). `shared` is a place inside both, `None`
-        where the members of the first are not known."""
+        where the members of the first are not known, and `in_some_years` the one of `places`
+        it has left."""
         first, second = places
         if shared is None:
             found = (
                 f"the members of {first} are not all known, so it may include amounts of {second}"
+            )
+        elif in_some_years is not None:
+            found = (
+                f"{in_some_years} may include {shared}, which was in it in some years"
+                if shared in places
+                else f"both may include {shared}, which was in {in_some_years} in some years"
             )
         elif shared in places:
             found = f"{first if shared == second else second} includes {shared}"
@@ -1424,20 +1433,33 @@ class Refusal:
                 "types": [],
                 "places": list(places),
                 "shared_member": shared,
+                "member_in_some_years_of": in_some_years,
             },
         )
 
     @classmethod
-    def amounts_shared(cls, *, refs: tuple[str, str], member: str | None, period: str) -> Self:
+    def amounts_shared(
+        cls,
+        *,
+        refs: tuple[str, str],
+        member: str | None,
+        period: str,
+        in_some_years: str | None = None,
+    ) -> Self:
         """`place_levels_mixed` for a sum of two values that count one amount twice, though
         neither names it (`dfo_analysis_engine.run.amounts`). `refs` are the place or party each
         amount is of, which may be one, and `member` is one inside both, `None` where that is
-        not known."""
+        not known. `in_some_years` is the one of `refs` that `member` has left."""
         first, second = refs
         if first == second:
             found = f"both include {first}"
         elif member is None:
             found = f"one includes {first} and the other {second}, which may share amounts"
+        elif in_some_years is not None:
+            found = (
+                f"one includes {first} and the other {second}, and {member} was in "
+                f"{in_some_years} in some years"
+            )
         else:
             found = f"one includes {first} and the other {second}, which share {member}"
         return cls(
@@ -1451,6 +1473,7 @@ class Refusal:
                 "types": [],
                 "amounts_of": list(refs),
                 "shared_member": member,
+                "member_in_some_years_of": in_some_years,
                 "period": period,
             },
         )

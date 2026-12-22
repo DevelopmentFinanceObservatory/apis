@@ -154,6 +154,7 @@ _REF_KEYS = (
     "amounts_of",
     "counted_beside",
     "example_members",
+    "member_in_some_years_of",
     "places",
     "shared_member",
     "total",
@@ -318,6 +319,17 @@ def _total_not_divided_by(totals: Sequence[str], *, step: str) -> str:
 def _overlapping_places(fix: Mapping[str, Any], *, step: str, verb: str | None) -> str:
     first, second = fix["places"]
     shared = fix["shared_member"]
+    if (group := fix["member_in_some_years_of"]) is not None:
+        found = (
+            f"{step} would add up {first} and {second}, and "
+            f"{_in_some_years(shared, group, (first, second))}, so it could count amounts twice."
+        )
+        fixes = "Add a filter step on place that keeps one of the two"
+        return (
+            f"{found} {fixes}, or keep place in the step's by."
+            if verb == _AGGREGATE
+            else f"{found} {fixes}."
+        )
     if shared is None:
         found = (
             f"{step} would add up {first} and {second}, and the members of {first} are not all "
@@ -342,6 +354,13 @@ def _overlapping_places(fix: Mapping[str, Any], *, step: str, verb: str | None) 
     )
 
 
+def _in_some_years(shared: str, group: str, refs: tuple[str, str]) -> str:
+    """That `shared`, which has left `group`, may be counted in both of `refs`."""
+    if shared in refs:
+        return f"{group} may include {shared}, which was in the group in some years"
+    return f"both may include {shared}, which was in {group} in some years"
+
+
 def _shared_amounts(fix: Mapping[str, Any], *, step: str) -> str:
     if not fix["amounts_of"]:
         return (
@@ -353,6 +372,11 @@ def _shared_amounts(fix: Mapping[str, Any], *, step: str) -> str:
     opening = f"{step} would add up two values for {fix['period']}"
     if first == second:
         found = f"{opening} that both include {first}, so amounts would count twice."
+    elif (group := fix["member_in_some_years_of"]) is not None:
+        found = (
+            f"{opening}, one with {first} and one with {second}, and "
+            f"{_in_some_years(shared, group, (first, second))}, so it could count amounts twice."
+        )
     elif shared is None:
         found = (
             f"{opening}, one with {first} and one with {second}, and it is not known whether those "

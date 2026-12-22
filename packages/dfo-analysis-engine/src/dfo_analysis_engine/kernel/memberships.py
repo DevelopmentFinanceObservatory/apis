@@ -29,10 +29,12 @@ from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 class PlaceOverlap:
     """Two `places` that may not be added up. `shared` is a place inside both, which is one of
     the two where the other includes it, and `None` where the members of the first are not all
-    known."""
+    known. `in_some_years` is the one of `places` that `shared` has left, `None` where it is in
+    both."""
 
     places: tuple[str, str]
     shared: str | None
+    in_some_years: str | None = None
 
 
 type PlacesOverlapping = Callable[[Collection[str]], Iterable[PlaceOverlap]]

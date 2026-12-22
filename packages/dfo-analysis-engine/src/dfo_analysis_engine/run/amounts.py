@@ -71,12 +71,25 @@ class Feed:
 
 
 @dataclass(frozen=True, kw_only=True)
+class _Member:
+    """A member of two refs that overlap, `None` where none is known, and the one of the two it
+    was in only in some years."""
+
+    ref: str | None
+    in_some_years: str | None = None
+
+
+type _Partners = Mapping[str, Mapping[str, _Member]]
+"""The values that overlap each value of a column, each with a member of both."""
+
+
+@dataclass(frozen=True, kw_only=True)
 class _Shared:
     """Two amounts a sum would count twice: the refs that overlap on one role, a member of both,
     and the period."""
 
     refs: tuple[str, str]
-    member: str | None
+    member: _Member
     period: str
 
 
@@ -267,7 +280,12 @@ def refuse_shared(cells: pa.Table, *, memberships: Memberships, may_repeat: bool
         unlike = {side for side in held[code] if not may_repeat or (code, side) in alone}
         if (found := _first_shared(held[code], names, partners, unlike=unlike)) is not None:
             raise AnalysisRefused(
-                Refusal.amounts_shared(refs=found.refs, member=found.member, period=found.period)
+                Refusal.amounts_shared(
+                    refs=found.refs,
+                    member=found.member.ref,
+                    period=found.period,
+                    in_some_years=found.member.in_some_years,
+                )
             )
 
 
@@ -288,7 +306,7 @@ def _on_several(codes: pa.Array, cells: pa.Table) -> pa.Array:
 def _first_shared(
     sides: Mapping[int, set[tuple[str | None, ...]]],
     names: Sequence[str],
-    partners: Mapping[str, Mapping[str, Mapping[str, str | None]]],
+    partners: Mapping[str, _Partners],
     *,
     unlike: Collection[int],
 ) -> _Shared | None:
@@ -336,7 +354,7 @@ def _described(
     key: tuple[str | None, ...],
     other: tuple[str | None, ...],
     names: Sequence[str],
-    partners: Sequence[Mapping[str, Mapping[str, str | None]]],
+    partners: Sequence[_Partners],
 ) -> _Shared:
     """The two amounts by the first role they differ on, or the first they have."""
     roles = [
@@ -347,31 +365,34 @@ def _described(
     period = str(key[names.index(TIME_PERIOD_COLUMN)])
     for index in sorted(roles, key=lambda index: (key[index] == other[index], index)):
         one, two = str(key[index]), str(other[index])
-        member = one if one == two else partners[index][one][two]
+        member = _Member(ref=one) if one == two else partners[index][one][two]
         return _Shared(refs=(one, two), member=member, period=period)
-    return _Shared(refs=("", ""), member=None, period=period)
+    return _Shared(refs=("", ""), member=_Member(ref=None), period=period)
 
 
-def _partners(
-    cells: pa.Table, name: str, *, memberships: Memberships
-) -> dict[str, dict[str, str | None]]:
+def _partners(cells: pa.Table, name: str, *, memberships: Memberships) -> _Partners:
     """The other values of the column `name` that overlap each of its values, each with a member
     of both."""
     if count_distinct(cells, name) < 2:
         return {}
     values = sorted(cast("list[str]", cells.column(name).unique().drop_null().to_pylist()))
-    pairs: Iterable[tuple[str, str, str | None]]
+    pairs: Iterable[tuple[str, str, _Member]]
     if name == PLACE_ROLE:
-        pairs = ((*found.places, found.shared) for found in memberships.places(values))
+        pairs = (
+            (*found.places, _Member(ref=found.shared, in_some_years=found.in_some_years))
+            for found in memberships.places(values)
+        )
     elif name in PARTY_ROLES:
-        pairs = party_overlaps(
-            _parties(cells, name, memberships=memberships), members=memberships.parties
+        parties = _parties(cells, name, memberships=memberships)
+        pairs = (
+            (one, other, _Member(ref=shared))
+            for one, other, shared in party_overlaps(parties, members=memberships.parties)
         )
     elif name == TIME_PERIOD_COLUMN:
-        pairs = _periods_that_meet(values)
+        pairs = ((one, other, _Member(ref=None)) for one, other in _periods_that_meet(values))
     else:
         return {}
-    found: dict[str, dict[str, str | None]] = {}
+    found: dict[str, dict[str, _Member]] = {}
     for one, other, shared in pairs:
         found.setdefault(one, {})[other] = shared
         found.setdefault(other, {})[one] = shared
@@ -405,7 +426,7 @@ def _parties(cells: pa.Table, role: str, *, memberships: Memberships) -> dict[st
     return found
 
 
-def _periods_that_meet(periods: Sequence[str]) -> Iterable[tuple[str, str, str | None]]:
+def _periods_that_meet(periods: Sequence[str]) -> Iterable[tuple[str, str]]:
     """Every two of `periods` with a day in common, none where all are points of one length."""
     if len({len(period) for period in periods}) == 1 and not any("/" in each for each in periods):
         return
@@ -414,7 +435,7 @@ def _periods_that_meet(periods: Sequence[str]) -> Iterable[tuple[str, str, str |
         first, second = parsed[one], parsed[other]
         # A month starts with its year, so points of two lengths compare by the shorter.
         if _not_after(first.start, second.end) and _not_after(second.start, first.end):
-            yield one, other, None
+            yield one, other
 
 
 def _not_after(start: str, end: str) -> bool:

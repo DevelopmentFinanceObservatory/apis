@@ -8,6 +8,7 @@ from itertools import combinations
 
 from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
     declared_countries,
+    past_countries,
     place_members,
 )
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
@@ -21,9 +22,13 @@ def test_each_list_has_countries_and_a_dated_source():
             / "place_members.json"
         ).read_text(encoding="utf-8")
     )
-    for ref, row in raw["regions"].items():
+    for ref, row in (*raw["regions"].items(), *raw["past_members"].items()):
         assert row["members"] and all(m.startswith("country/") for m in row["members"]), ref
         assert row["sources"] and set(row["sources"]) <= set(raw["sources"]), ref
+    for ref, row in raw["past_members"].items():
+        present = raw["regions"].get(ref, {}).get("members", ())
+        assert not set(row["members"]) & set(present), ref
+    assert set(raw["past_members_not_known"]) <= set(raw["regions"])
     assert all(source["read"] for source in raw["sources"].values())
 
 
@@ -59,8 +64,13 @@ def test_a_group_with_no_list_takes_the_policys_members():
     assert declared_countries(shared_membership_policy(), "undata-geo/G00152000") is None
 
 
-def test_a_group_keeps_a_member_that_left():
+def test_a_member_that_left_is_apart_from_those_a_group_has():
     policy = shared_membership_policy()
-    assert "country/GBR" in (declared_countries(policy, "EuropeanUnion") or frozenset())
-    for opec in ("groups/OPEC", "undata-geo/G00500470"):
-        assert "country/AGO" in (declared_countries(policy, opec) or frozenset())
+    for group, country in (
+        ("EuropeanUnion", "country/GBR"),
+        ("groups/OPEC", "country/AGO"),
+        ("undata-geo/G00500470", "country/IDN"),
+        ("groups/UN.LDC", "country/BWA"),
+    ):
+        assert country in past_countries(policy, group)
+        assert country not in (declared_countries(policy, group) or frozenset())
