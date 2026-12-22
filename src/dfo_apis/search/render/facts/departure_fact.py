@@ -104,9 +104,10 @@ class DepartureFact:
           `whole_total_read`): the flow axis the request broke the answer down by, named the
           place on, the axis the answer reads a place named without a direction on, or the side
           the answer reads as its whole population.
-        - `no_side` (`breakdown_not_applied`): the answer's series declares no role on `over`,
-          and whether its figures cover every place or the places the request named. `asked` is
-          then the role word of the request. None where the answer is the total over `over`.
+        - `parties`, `places` (`breakdown_not_applied`): the answer's series declares no role,
+          so it does not mark which places are the `parties` asked for, in the plural
+          ("donors"), and how many places the answer names. `asked` is then the parties the
+          request names by a word. Empty where the answer is the total over `over`.
         - `read_by` (`direction_inferred`): why the answer reads the place on `over`.
         - `listed_by` (`direction_inferred`): where `read_by` is `declaration`, the name of the
           dataset that lists the place among its providers, which the text names and which
@@ -231,7 +232,8 @@ class DepartureFact:
     verb: OperationVerb | None = None
     party_reason: PartyReason | None = None
     over: RoleAxis | None = None
-    no_side: Literal["every_place", "named_places"] | None = None
+    parties: tuple[str, ...] = ()
+    places: Literal["none", "one", "many"] = "none"
     entities: tuple[str, ...] = ()
     sets: tuple[UnservedMembers, ...] = ()
     members: tuple[str, ...] = ()

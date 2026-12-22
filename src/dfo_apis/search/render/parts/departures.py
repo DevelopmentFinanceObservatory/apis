@@ -45,14 +45,13 @@ from dfo_data_tools.indexes.code_index.model.types import PartyClass
 from dfo_data_tools.indexes.code_index.views.donor_classes import private_donors_left_out
 from dfo_data_tools.indexes.code_index.views.labels import HOW_PHRASE_LEADS_WITH_PREPOSITION
 from dfo_data_tools.platform.vocabulary.columns import UNKNOWN_ROLE_NOUN, plural_noun
-from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     GENERIC_ROLE_WORDING,
     FlowFamily,
     RoleAxis,
-    role_axis_for_text,
     role_wording,
 )
+from dfo_data_tools.platform.vocabulary.whole_sets import ENGLISH_PARTIES
 
 _OPERATION_NOUNS: Final[Mapping[OperationVerb, tuple[str, str]]] = MappingProxyType(
     {
@@ -67,7 +66,9 @@ _OPERATION_NOUNS: Final[Mapping[OperationVerb, tuple[str, str]]] = MappingProxyT
 )
 """Each operation verb as an article noun and its plural."""
 
-_DONOR_WORDS: Final[frozenset[str]] = frozenset({"donor", "provider"})
+_ENGLISH_NOUNS: Final[frozenset[str]] = frozenset(ENGLISH_PARTIES.values())
+"""The parties an English role word names, in the plural."""
+_DONOR_WORDS: Final[frozenset[str]] = frozenset({"donors", "providers"})
 """The role words whose places a group the reader can type stands for ("DAC countries")."""
 
 type _TextWriter = Callable[[DepartureFact, FlowFamily | None, bool], str]
@@ -219,30 +220,32 @@ def _operation_not_applied(
 def _breakdown_not_applied(fact: DepartureFact, family: FlowFamily | None, shows_data: bool) -> str:
     if fact.over is None:
         raise ValueError("breakdown_not_applied needs the flow axis it is over")
-    if fact.no_side is not None:
-        return _role_without_side(fact, fact.over, shows_data)
+    if fact.parties:
+        return _parties_not_marked(fact, shows_data)
     noun = role_wording(family).noun(fact.over).singular
     total = "This is the total" if shows_data else "This checked the total"
     return f"You asked for a breakdown by {noun}. {total}; name a {noun} to see one."
 
 
-def _role_without_side(fact: DepartureFact, over: RoleAxis, shows_data: bool) -> str:
-    """The places the request asked for by a role the answer's series does not record, in the
-    plural of its own word, and what the figures cover. A word outside the English role
-    vocabulary is quoted as the request wrote it. An asker who named donors or providers,
-    whose figures cover every place, is offered a group to name."""
-    figures = "the figures cover" if shows_data else "the check covers"
-    scope = "every place with data" if fact.no_side == "every_place" else "the places named"
-    if fact.asked is not None and role_axis_for_text(fact.asked) is None:
-        return (
-            f'You asked for "{fact.asked}". This data doesn\'t mark which places those are, '
-            f"so {figures} {scope}."
-        )
-    nouns = plural_noun(fact.asked or axis_noun(over))
-    lead = f"You asked for {nouns}. " if fact.asked is not None else ""
-    text = f"{lead}This data doesn't mark which places are {nouns}, so {figures} {scope}."
-    if fact.no_side == "every_place" and fact.asked in _DONOR_WORDS:
-        text += f' For {nouns} alone, name a group such as "DAC countries".'
+def unmarked_parties_text(fact: DepartureFact) -> str:
+    """What the answer's series does not record of the places `fact` was asked for: "You asked
+    for donors. This data doesn't mark which places are donors." A word outside the English
+    role vocabulary is quoted, since the rest of the sentence is English."""
+    english = [noun if noun in _ENGLISH_NOUNS else f'"{noun}"' for noun in fact.parties]
+    lead = f"You asked for {join_labels(english)}. " if fact.asked is not None else ""
+    return f"{lead}This data doesn't mark which places are {' or '.join(english)}."
+
+
+def _parties_not_marked(fact: DepartureFact, shows_data: bool) -> str:
+    """`unmarked_parties_text`, and what the figures cover. An answer that names no place
+    states its places in its assumptions ("Assumed: every country."), so here it says nothing
+    of them, and an asker who named donors or providers is offered a group to name."""
+    text = unmarked_parties_text(fact)
+    if fact.places != "none":
+        figures = "The figures cover" if shows_data else "The check covers"
+        return f"{text} {figures} the {'place' if fact.places == 'one' else 'places'} named."
+    if offered := [noun for noun in fact.parties if fact.asked and noun in _DONOR_WORDS]:
+        text += f' For {offered[0]} alone, name a group such as "DAC countries".'
     return text
 
 

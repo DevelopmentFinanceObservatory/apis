@@ -6,8 +6,11 @@ the refusal of one a caller posts, so both read it here.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
+from dfo_data_tools.platform.vocabulary.columns import plural_noun
 from dfo_data_tools.platform.vocabulary.roles import ROLE_PREPOSITIONS, role_axis_for_text
 
 _QUANTIFIERS: frozenset[str] = frozenset({"all", "every", "each", "any"})
@@ -16,9 +19,19 @@ _FILLERS: frozenset[str] = frozenset({"the", "of"})
 # Words that narrow a set to some of its members: "all countries in Africa".
 _NARROWING_PREPOSITIONS: frozenset[str] = ROLE_PREPOSITIONS | {"in", "within", "outside", "at"}
 # The nouns that name places as a class.
-_PLACE_NOUNS: frozenset[str] = frozenset(
+PLACE_NOUNS: frozenset[str] = frozenset(
     {"country", "countries", "nation", "nations", "economy", "economies", "place", "places"}
 )
+
+ENGLISH_PARTIES: Mapping[str, str] = MappingProxyType({
+    noun: plural_noun(noun)
+    for noun in (
+        "donor", "provider", "funder", "creditor", "lender", "exporter",
+        "recipient", "beneficiary", "debtor", "borrower", "importer",
+    )
+})  # fmt: skip
+"""The English role words that name a party, each with its plural. "origin", "destination",
+"source" and "target" name a side of a flow or something else ("emissions target")."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,14 +60,14 @@ def whole_set(text: str) -> WholeSet | None:
     if not words:
         return None
     if words[0] not in _QUANTIFIERS:
-        roles = [_role_word(word) for word in words if word not in _PLACE_NOUNS]
+        roles = [_role_word(word) for word in words if word not in PLACE_NOUNS]
         if None in roles or not _NARROWING_PREPOSITIONS.isdisjoint(words):
             return None
         return WholeSet(role=next(iter(roles), None), bare=True)
     nouns = [word for word in words[1:] if word not in _FILLERS]
     if len(words) < 2 or not _NARROWING_PREPOSITIONS.isdisjoint(nouns):
         return None
-    roles = [_role_word(word) for word in nouns if word not in _PLACE_NOUNS]
+    roles = [_role_word(word) for word in nouns if word not in PLACE_NOUNS]
     return WholeSet(role=next(filter(None, roles), None), narrowed=None in roles)
 
 

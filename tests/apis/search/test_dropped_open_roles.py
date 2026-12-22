@@ -9,7 +9,7 @@ import pytest
 
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.terms.entity import EntityGroup
-from dfo_apis.search.reading.words.role_text import RoleSet, named_sides
+from dfo_apis.search.reading.words.role_sets import RoleSet
 from search.engine.region.result import RegionResult, with_dropped_open_roles
 from tests.apis.search.support._assemble_fixtures import make_spec
 
@@ -76,52 +76,57 @@ def test_an_open_donor_the_answer_binds_warns_unless_a_group_reads_each_member(
     assert [w.code for w in region.warnings] == ([QUERY_QUALIFIER_DROPPED] if warns else [])
 
 
-@pytest.mark.parametrize("axis", ["origin", "destination"])
-@pytest.mark.parametrize(
-    ("places", "no_side"),
-    [({}, "every_place"), ({"observationAbout": ["country/KEN"]}, "named_places")],
-)
-@pytest.mark.parametrize("word", ["donor", None])
-def test_an_open_role_a_series_has_no_side_for_warns_and_departs(axis, places, no_side, word):
-    """A series that declares no role drops the open role whichever side it is on, whether or
-    not the answer names a place, and the departure states the request's word for it."""
+def _country_region(places: dict[str, list[str]]) -> RegionResult:
+    """A definite answer over `places`, or every place, on a series that declares no role."""
     region = _donor_region(["country/USA"], None)
     (spec,) = region.specs
     identity = spec.definition.identity.model_copy(update={"entities": places})
     spec = spec.model_copy(
         update={"definition": spec.definition.model_copy(update={"identity": identity})}
     )
-    region = dataclasses.replace(region, specs=(spec,), answered_roles=("observationAbout",))
-    named = () if word is None else (RoleSet(word=word, axis=axis),)
+    return dataclasses.replace(region, specs=(spec,), answered_roles=("observationAbout",))
 
-    dropped = with_dropped_open_roles(region, {axis}, named=named)
 
-    assert [w.code for w in dropped.warnings] == [QUERY_QUALIFIER_DROPPED]
-    (fact,) = dropped.departure_facts.values()
-    assert (fact.code, fact.over, fact.asked, fact.no_side) == (
+@pytest.mark.parametrize(
+    ("places", "count", "binding_ref"),
+    [
+        ({}, "none", "where:"),
+        ({"observationAbout": ["country/KEN"]}, "one", None),
+        ({"observationAbout": ["country/KEN", "country/UGA"]}, "many", None),
+    ],
+)
+@pytest.mark.parametrize(
+    ("named", "asked", "parties"),
+    [
+        (["origin"], "donors", ("donors",)),
+        (["origin", "destination"], "donors and recipients", ("donors", "recipients")),
+        ([], None, ("providers",)),
+    ],
+)
+def test_a_role_a_series_does_not_record_warns_and_departs_once(
+    places, count, binding_ref, named, asked, parties
+):
+    """The note names every set asked for. It clears the place slot only where the answer names
+    no place, so no edit drops a place the request named."""
+    nouns = {"origin": "donors", "destination": "recipients"}
+    region = with_dropped_open_roles(
+        _country_region(places),
+        {"origin"},
+        named=[RoleSet(noun=nouns[axis], axis=axis) for axis in named],
+    )
+
+    assert [w.code for w in region.warnings] == [QUERY_QUALIFIER_DROPPED]
+    (fact,) = region.departure_facts.values()
+    assert (fact.code, fact.asked, fact.parties, fact.places, fact.binding_ref) == (
         "breakdown_not_applied",
-        axis,
-        word,
-        no_side,
+        asked,
+        parties,
+        count,
+        binding_ref,
     )
 
 
-def test_a_side_the_question_names_by_its_own_word_raises_nothing():
-    """ "International migrants by destination" opens the destination side and names no set
-    of places by a party word, so a series over destination countries answers it whole."""
-    region = dataclasses.replace(
-        _donor_region(["country/USA"], None), answered_roles=("observationAbout",)
-    )
-    (spec,) = region.specs
-    identity = spec.definition.identity.model_copy(update={"entities": {}})
-    spec = spec.model_copy(
-        update={"definition": spec.definition.model_copy(update={"identity": identity})}
-    )
-    region = dataclasses.replace(region, specs=(spec,))
-
-    named = named_sides("international migrants by destination")
-    dropped = with_dropped_open_roles(region, {"destination"}, named=named)
-
-    assert [named_side.axis for named_side in named] == ["destination"]
-    assert dropped.warnings == ()
-    assert dropped.departure_facts == {}
+def test_a_role_a_reader_opened_with_no_word_for_it_raises_nothing():
+    """ "Which countries receive the most remittances" asks for the places the series covers."""
+    dropped = with_dropped_open_roles(_country_region({}), {"destination"}, posted=False)
+    assert (dropped.warnings, dropped.departure_facts) == ((), {})

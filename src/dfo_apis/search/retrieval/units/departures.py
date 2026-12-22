@@ -102,6 +102,8 @@ from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS, D
 from dfo_data_tools.indexes.code_index.model.scope_conventions import destination_side
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
+from dfo_data_tools.platform.vocabulary.columns import plural_noun
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
@@ -295,17 +297,20 @@ def breakdown_not_applied(over: RoleAxis, *, asked: str | None) -> DepartureFact
     )
 
 
-def role_without_side(axis: RoleAxis, *, asked: str | None, every_place: bool) -> DepartureFact:
-    """A role on the flow `axis` the request asked for, answered by a series that declares no
-    role. `asked` is its role word ("donor"), None where its words name none. `every_place`
-    is whether the answer covers every place, as one that names none does. Naming the places
-    clears it."""
+def parties_not_marked(
+    axes: Sequence[RoleAxis], *, asked: Sequence[str], places: Literal["none", "one", "many"]
+) -> DepartureFact:
+    """The sets of places on the flow `axes` that the request asked for, answered by a series
+    that declares no role. `asked` is each set's own plural noun ("donors"), empty where the
+    request has no word for them. `places` is how many places the answer names. The place slot
+    clears it where that is none; a named place is the request's own, which no edit drops."""
     return DepartureFact(
         code="breakdown_not_applied",
-        binding_ref=WHERE_REF,
-        asked=asked,
-        over=axis,
-        no_side="every_place" if every_place else "named_places",
+        binding_ref=WHERE_REF if places == "none" else None,
+        asked=join_labels(list(asked)) or None,
+        over=axes[0],
+        parties=tuple(asked) or tuple(plural_noun(axis_noun(axis)) for axis in axes),
+        places=places,
     )
 
 
