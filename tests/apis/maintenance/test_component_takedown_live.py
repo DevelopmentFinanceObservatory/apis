@@ -1100,6 +1100,7 @@ _FIGURE = "Aid rose to 812"
 
 
 @pytest.mark.parametrize("draws", [True, False, None], ids=["moved", "fell-back", "unscheduled"])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     presentation, store, copies, tmp_path, monkeypatch, capsys, draws
 ):
@@ -2753,6 +2754,7 @@ def _edit_selection(presentation, component_id, version):
 
 
 @pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     presentation, store, copies, tmp_path, monkeypatch, capsys, edited
 ):
@@ -3136,9 +3138,9 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         moved, steady = "liveOneA", "liveTwoA"
         # Its slot shows an analysis computed from a withdrawn version.
         analysed = "oldTwoAc"
-        with pytest.MonkeyPatch.context() as other:
-            other.setattr(map_fixtures, "_DATASET", computed[0])
-            map_fixtures._share(presentation, analysed, version=computed[1], kind="canvas")
+        map_fixtures._share(
+            presentation, analysed, dataset=computed[0], version=computed[1], kind="canvas"
+        )
         for share_id in (moved, steady):
             map_fixtures._share(presentation, share_id, version=_OTHER, mode="live", kind="canvas")
             _set_payload(presentation, share_id, _HELD)
