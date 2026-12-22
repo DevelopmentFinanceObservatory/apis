@@ -101,8 +101,10 @@ class InterpretedPart:
     the one part of a reader's query, in the query (`role_sets.giving_role`). `giver_phrases`
     are the posted phrases that ask for them and open no axis, which the part reports where
     its answer's data has sides. `every_place` is whether the query it was read from names every
-    place ("of all countries", `role_sets.names_every_place`), which leaves no entity. `pins` are
-    its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
+    place ("of all countries", `role_sets.names_every_place`), which leaves no entity, and
+    `givers_as_one` whether the part asks for the total over its givers ("owed to all
+    creditors", `role_sets.names_givers_as_one`). `pins` are its confirmed pinned entities by
+    identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
     and `date_request` the window they ask for. `unit_text` is its unit text, or its
@@ -160,6 +162,7 @@ class InterpretedPart:
     table_words: str | None
     giver_phrases: tuple[str, ...] = ()
     every_place: bool = False
+    givers_as_one: bool = False
 
     def __post_init__(self) -> None:
         """Refuse a part that breaks the reading's invariants: a flow axis both open and
@@ -207,6 +210,10 @@ class InterpretedRequest:
     timing: dict[str, int]
 
 
+_AS_ONE: dict[GivingRole, str] = {"donor": "from all donors", "creditor": "to all creditors"}
+"""The phrase a restatement asks for the total over the givers by."""
+
+
 def _restated_givers(
     restatement: ParsedPart, region: RegionResult, part: InterpretedPart
 ) -> dict[str, list[str] | None]:
@@ -214,7 +221,7 @@ def _restated_givers(
     it names (`InterpretedPart.every_place`) posts no word for its givers, only the side they
     open: a post cannot name every place, so the word would refuse it."""
     if not (part.every_place and marks_no_side(region)):
-        return {"qualifiers": _restated_qualifiers(restatement, region, part.giving_role)}
+        return {"qualifiers": _restated_qualifiers(restatement, region, part)}
     roles = restatement.open_roles and [
         "origin" if role.casefold() in GIVING_ROLES else role for role in restatement.open_roles
     ]
@@ -223,15 +230,16 @@ def _restated_givers(
 
 
 def _restated_qualifiers(
-    restatement: ParsedPart, region: RegionResult, giving_role: GivingRole | None
+    restatement: ParsedPart, region: RegionResult, part: InterpretedPart
 ) -> list[str]:
     """The qualifiers `restatement` posts back. Where `region` answers or refuses on data that does
-    not mark `giving_role` (`result.with_dropped_open_roles`), they include that word as the
-    phrase "of every donor", since a client's post has no query to read it from. A phrase opens no
-    side (`parsed_fields.QualifierReading.givers`), so the repost asks the binder what the
-    question asked, and both doors state it as posted, where `/v2` has one word for every giving
-    role. A part at the door's cap restates without it."""
-    posted = restatement.qualifiers
+    not mark the part's `giving_role` (`result.with_dropped_open_roles`), they include that word
+    as the phrase "of every donor", or "from all donors" where the part asks for them as one,
+    since a client's post has no query to read it from. A phrase opens no side
+    (`parsed_fields.QualifierReading.givers`), so the repost asks the binder what the question
+    asked, and both doors state it as posted, where `/v2` has one word for every giving role.
+    A part at the door's cap restates without it."""
+    posted, giving_role = restatement.qualifiers, part.giving_role
     if (
         giving_role is None
         or not (marks_no_side(region) or region.unmarked_givers is not None)
@@ -239,6 +247,8 @@ def _restated_qualifiers(
         or len(posted) >= PARSED_MAX_PART_QUALIFIERS
     ):
         return posted
+    if part.givers_as_one:
+        return [*posted, _AS_ONE[giving_role]]
     return [*posted, f"of every {giving_role}"]
 
 

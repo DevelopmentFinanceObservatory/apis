@@ -66,6 +66,7 @@ from dfo_apis.search.reading.words.role_sets import (
     GivingRole,
     giving_role,
     names_every_place,
+    names_givers_as_one,
 )
 from dfo_apis.search.reading.words.role_text import (
     ROLE_TEXT_NOT_RECOGNISED,
@@ -546,6 +547,10 @@ def interpret_parts(
         role_axis_for_text(e.role_text) == "origin" for e in parts[0].entities or ()
     )
     asked_givers = giving_role(exclusions.text) if one_read and not names_givers else None
+    givers = [
+        _giving_role(p, reading) or asked_givers
+        for p, reading in zip(parts, qualifier_readings, strict=True)
+    ]
     interpreted = tuple(
         InterpretedPart(
             pointer=pointer_prefixes[i],
@@ -563,9 +568,15 @@ def interpret_parts(
             whole_entities=entities[i].whole_entities,
             role_query=role_queries_and_warnings[i][0],
             open_axes=open_axes[i],
-            giving_role=_giving_role(p, qualifier_readings[i]) or asked_givers,
+            giving_role=givers[i],
             giver_phrases=qualifier_readings[i].givers,
             every_place=parser_query is not None and names_every_place(exclusions.text),
+            givers_as_one=givers[i] is not None
+            and (
+                names_givers_as_one(exclusions.text)
+                if parser_query is not None
+                else _givers_as_one(qualifier_readings[i])
+            ),
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),
@@ -605,6 +616,13 @@ def _giving_role(part: ParsedPart, reading: QualifierReading) -> GivingRole | No
         return role
     phrases = (*reading.givers, *reading.axis_phrases)
     return next((role for phrase in phrases if (role := giving_role(phrase))), None)
+
+
+def _givers_as_one(reading: QualifierReading) -> bool:
+    """Whether every posted phrase that asks for donors or creditors asks for the total over
+    them (`role_sets.names_givers_as_one`)."""
+    phrases = [phrase for phrase in (*reading.givers, *reading.axis_phrases) if giving_role(phrase)]
+    return bool(phrases) and all(map(names_givers_as_one, phrases))
 
 
 def _check_phrase_partition(

@@ -68,6 +68,8 @@ _GAPS = {
     # The word a lone part's query asks for its givers by where the reader opened no side. An
     # answer that notes it restates it (`interpreted.finished_region`).
     "giving_role": 2,
+    # Whether the query asks for the total over them, which that answer restates too.
+    "givers_as_one": 2,
 }
 
 # Readings in the banks, and those the parsed door reads as a resolution and answers.
@@ -236,7 +238,12 @@ def _role_note(
         timing_by_step={},
         answered_roles=("observationAbout",),
     )
-    noted = with_dropped_open_roles(region, part.open_axes, giving_role=part.giving_role)
+    noted = with_dropped_open_roles(
+        region,
+        part.open_axes,
+        giving_role=part.giving_role,
+        givers_as_one=part.givers_as_one,
+    )
     note = [
         departure_text(fact, family=None, shows_data=True)
         for fact in noted.departure_facts.values()

@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import copy
+import dataclasses
 import functools
 import sys
 from collections.abc import Callable
 from concurrent.futures import Future
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -17,6 +18,7 @@ import pytest
 from dfo_apis.search.families.values import walked_members
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
+from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.platform.telemetry import trace as _trace_mod
 from search.engine.region import grounding, related_read
 from tests import fixtures
@@ -93,6 +95,14 @@ def declare_regions(
 ) -> Callable[..., None]:
     """Declare regions to the membership policy for one test (`tests.fixtures.declare_regions`)."""
     return functools.partial(fixtures.declare_regions, monkeypatch)
+
+
+@pytest.fixture
+def subjects_declared(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Serve the fixture code index as an export with `DatasetDeclaration.subject_axis`."""
+    datasets = cast(dict, code_index_shared.get_index().datasets)
+    declared = dataclasses.replace(datasets[DAC1], subject_axis="origin")
+    monkeypatch.setitem(datasets, DAC1, declared)
 
 
 @pytest.fixture

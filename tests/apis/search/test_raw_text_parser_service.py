@@ -545,6 +545,7 @@ def test_a_typed_set_named_by_a_role_word_refuses_with_a_group_to_name(
         assert "open_roles" not in said
 
 
+@pytest.mark.usefixtures("subjects_declared")
 def test_every_donors_measure_refuses_and_streams_no_sentence(monkeypatch) -> None:
     """ "Every donor's fertility rate" matches a series that marks no donor. The part refuses,
     names a group to ask for, and sends no sentence of the answer it withdrew."""

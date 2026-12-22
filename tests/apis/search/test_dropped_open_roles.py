@@ -27,6 +27,7 @@ pytestmark = pytest.mark.usefixtures(
     "_pin_extract_date",
     "_related_reads_inline",
     "_reset_trace_id",
+    "subjects_declared",
 )
 
 
@@ -126,6 +127,18 @@ def test_a_part_that_asks_for_givers_alone_refuses_where_none_are_marked(word):
         f"{word}s",
         (),
     )
+
+
+def test_an_index_that_declares_no_subjects_refuses_no_givers(monkeypatch):
+    """An older export cannot say that DAC1's places give, so the answer stands with its note."""
+    datasets = get_index().datasets
+    for dataset, row in list(datasets.items()):
+        monkeypatch.setitem(
+            cast(dict, datasets), dataset, dataclasses.replace(row, subject_axis=None)
+        )
+    region = with_dropped_open_roles(_country_region({}), {"origin"}, giving_role="donor")
+    assert (region.status, region.unmarked_givers) == ("definite", None)
+    assert [w.code for w in region.warnings] == [QUERY_QUALIFIER_DROPPED]
 
 
 _UNFINISHED = Warning(

@@ -297,6 +297,7 @@ def test_an_axis_word_posted_as_an_entity_leaves_only_a_side_the_part_opens(
         assert part.open_roles == opened
 
 
+@pytest.mark.usefixtures("subjects_declared")
 @pytest.mark.parametrize(
     ("reply", "opened", "refusals"),
     [
@@ -354,6 +355,7 @@ def test_a_series_that_marks_no_givers_refuses_a_part_that_asks_for_them_alone(
     ]
 
 
+@pytest.mark.usefixtures("subjects_declared")
 @pytest.mark.parametrize(
     ("query", "part", "status", "noted"),
     [
@@ -362,24 +364,36 @@ def test_a_series_that_marks_no_givers_refuses_a_part_that_asks_for_them_alone(
         ("GDP of every donor country", {}, "no_data", False),
         # The total over them, which data with no side holds.
         ("government debt owed to all creditors", {}, "definite", False),
+        ("debt owed to all creditors", {"open_roles": ["creditor"]}, "definite", False),
+        # More than the donors' part of it.
+        ("health spending from all donors", {}, "definite", True),
+        ("health spending from all donors", {"open_roles": ["donor"]}, "definite", True),
+        ("GDP of all donors", {}, "no_data", False),
+        ("World GDP by donor", {"entities": [{"text": "World"}]}, "definite", True),
     ],
 )
 def test_a_question_that_names_every_place_or_every_giver_as_one_answers(
     query, part, status, noted
 ) -> None:
     """The parser drops "all countries" from the entities. The restatement cannot name them, so
-    it posts no word for the givers and answers the same places."""
+    it posts no word for the givers and answers the same places. The World is a place the
+    question names."""
     (posted,) = _request(query, {"variable_text": "GDP", **part}).parts
     read = interpret_parts(
         [posted], pointer_prefixes=["/input/parts/0"], query=query, reader=reader_of(query)
     )
-    answer = _answered(read, read.parts[0], role="observationAbout")
+    places = {"observationAbout": ["Earth"]} if posted.entities else None
+    answer = _answered(read, read.parts[0], role="observationAbout", entities=places)
     assert (answer.status, bool(answer.departure_facts)) == (status, noted)
 
     assert answer.restatement is not None
     repost = interpret_parts([answer.restatement], pointer_prefixes=["/input/parts/0"])
     assert repost.parts[0].open_axes == read.parts[0].open_axes
-    assert _answered(repost, repost.parts[0], role="observationAbout").status == status
+    again = _answered(repost, repost.parts[0], role="observationAbout", entities=places)
+    assert again.status == status
+    # The word for the givers of every place is left out, so its note is too.
+    if not read.parts[0].every_place:
+        assert bool(again.departure_facts) == noted
 
 
 def _asked_of_the_binder(part: InterpretedPart) -> tuple:
@@ -416,13 +430,21 @@ def test_a_phrase_for_donors_is_reported_where_the_answer_does_not_meet_it(
     assert ("query_qualifier_dropped" in [w.code for w in answer.warnings]) is reported
 
 
-@pytest.mark.parametrize("phrase", ["from all donors", "of every donor"])
-def test_a_phrase_for_donors_is_noted_where_the_data_has_no_side(phrase) -> None:
-    """Health spending holds more than the donors' part of it."""
+@pytest.mark.usefixtures("subjects_declared")
+@pytest.mark.parametrize(
+    ("phrase", "refused"), [("from all donors", None), ("of every donor", "donors")]
+)
+def test_a_phrase_for_donors_is_noted_or_refused_where_the_data_has_no_side(
+    phrase, refused
+) -> None:
+    """Health spending holds more than the donors' part of it, which the note on the total
+    says. It has no figure of each donor's."""
     part = ParsedPart(variable_text="health spending", qualifiers=[phrase])
     read = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
     answer = _answered(read, read.parts[0], role="observationAbout")
-    assert [fact.asked for fact in answer.departure_facts.values()] == ["donors"]
+    assert answer.unmarked_givers == refused
+    noted = [fact.asked for fact in answer.departure_facts.values()]
+    assert noted == ([] if refused else ["donors"])
 
 
 def _answered(
@@ -450,7 +472,11 @@ def _answered(
         answered_roles=(role,),
     )
     region = with_dropped_open_roles(
-        region, part.open_axes, giving_role=part.giving_role, every_place=part.every_place
+        region,
+        part.open_axes,
+        giving_role=part.giving_role,
+        every_place=part.every_place,
+        givers_as_one=part.givers_as_one,
     )
     return finished_region(region, part, request=request)
 

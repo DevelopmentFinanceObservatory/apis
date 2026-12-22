@@ -57,6 +57,7 @@ _BY = frozenset({"by", "nach"})
 _PER = frozenset({"per", "pro", "por", "par"})
 _OF = frozenset({"of", "for", "in", "de", "des", "dos", "pour", "para", "en", "dans", "em", "von"})
 _THE = frozenset({"the", "los", "les", "os"})
+_SIDE = frozenset({"to", "from", "by"})
 _ALL = frozenset({"all", "any", "todos", "todas", "tous", "toutes", "alle"})
 _AND = frozenset({"and", "or", "&", "/", ",", "y", "e", "et", "und"})
 _LEADING_PLACE_NOUNS = frozenset({"país", "países", "pays"})
@@ -100,6 +101,18 @@ def asks_for_all(phrase: str) -> bool:
     asks for the list alone."""
     words = _words(phrase)
     return any(_is_all(words, i, found) for i, found in _phrases(words))
+
+
+def names_givers_as_one(query: str) -> bool:
+    """Whether every closed form in `query` is `all <role>s` after the word for their side
+    ("from all donors", "owed to all creditors"), which the total over them answers. "GDP of
+    all donors" asks for a figure of each."""
+    words = _words(query)
+    asked = [(i, phrase) for i, phrase in _phrases(words) if _asks(words, i, phrase)]
+    return bool(asked) and all(
+        _is_all(words, i, phrase) and not phrase.possessive and i > 1 and words[i - 2] in _SIDE
+        for i, phrase in asked
+    )
 
 
 def names_every_place(query: str) -> bool:

@@ -8,6 +8,7 @@ from dfo_apis.search.reading.words.role_sets import (
     asks_for_all,
     giving_role,
     names_every_place,
+    names_givers_as_one,
 )
 
 
@@ -80,6 +81,25 @@ def test_a_role_word_outside_the_closed_forms_names_none(query):
 )
 def test_a_phrase_for_all_givers_is_met_by_their_total(phrase, for_all):
     assert asks_for_all(phrase) is for_all
+
+
+@pytest.mark.parametrize(
+    ("query", "as_one"),
+    [
+        ("health spending from all donors", True),
+        ("government debt owed to all creditors in 2020", True),
+        ("GDP by all donor countries", True),
+        ("GDP of all donors", False),
+        ("all donors' GDP", False),
+        ("GDP from all donors' reports", False),
+        ("GDP, all donors", False),
+        ("aid from every donor", False),
+        ("aid from all donors, by donor", False),
+        ("aid from all recipients", False),
+    ],
+)
+def test_givers_after_the_word_for_their_side_are_asked_for_as_one(query, as_one):
+    assert names_givers_as_one(query) is as_one
 
 
 @pytest.mark.parametrize(

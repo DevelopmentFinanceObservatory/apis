@@ -975,6 +975,7 @@ def with_dropped_open_roles(
     *,
     giving_role: GivingRole | None = None,
     every_place: bool = False,
+    givers_as_one: bool = False,
 ) -> RegionResult:
     """Return `region` warning `query_qualifier_dropped` for each of `open_axes`, the part's
     open roles and the sides opened by a whole population requested member by member
@@ -991,13 +992,17 @@ def with_dropped_open_roles(
     `InterpretedPart.giving_role`), an answer over the places it names warns and departs for
     that word: "government debt of Kenya by creditor" answers with Kenya's debt. So does one for
     a part that names `every_place` (`InterpretedPart.every_place`): "GDP of all countries by
-    donor". One that names no place refuses (`_givers_refusal`), since "GDP by donor" would
-    answer with every place, donor or not. An answer whose places are the givers
-    (`_places_give`) does neither. A side opened by no such word raises nothing there: the
-    places of "which countries receive the most remittances" are the ones asked for. A
-    candidate set departs or refuses only where every candidate declares no role. A result that answers nothing warns
-    only for a bound axis. An axis every Spec binding it reads as a group's members
-    (`_reads_members`) delivers the requested breakdown without a warning.
+    donor", or for the total over its givers (`InterpretedPart.givers_as_one`): "health spending
+    from all donors" answers with more than the donors' part. "Debt owed to all creditors" gets
+    no note, since a debt series is that total. Another part that names no place refuses
+    (`_givers_refusal`), since "GDP by donor" would answer with every place, donor or not. Over an
+    index that declares no table's subjects (`_declares_subjects`) that part warns too. An
+    answer whose places are the givers (`_places_give`) does neither. A side opened by no such
+    word raises nothing there: the places of "which countries receive the most remittances"
+    are the ones asked for. A candidate set departs or refuses only where every candidate
+    declares no role. A result that answers nothing warns only for a bound axis. An axis every
+    Spec binding it reads as a group's members (`_reads_members`) delivers the requested
+    breakdown without a warning.
     """
     bound = {key for spec in region.specs for key in spec.definition.identity.entities}
     bound_alone = {
@@ -1024,14 +1029,20 @@ def with_dropped_open_roles(
             warning = _undeclared_open_role_warning(axis)
             warnings.append(warning)
             departure_facts[warning_key(warning)] = breakdown_not_applied(axis, asked=None)
-    if giving_role is not None and marks_no_side(region) and not _places_give(region):
+    answers_as_one = givers_as_one and giving_role == "creditor"
+    if (
+        giving_role is not None
+        and not answers_as_one
+        and marks_no_side(region)
+        and not _places_give(region)
+    ):
         places = {
             dcid
             for spec in region.specs
             for dcids in spec.definition.identity.entities.values()
             for dcid in dcids
         }
-        if not (places or every_place):
+        if not (places or every_place or givers_as_one) and _declares_subjects():
             return _givers_refusal(region, giving_role)
         # Every place is several, though the Spec lists none.
         fact = givers_not_marked(giving_role, places=len(places) or 2)
@@ -1041,6 +1052,12 @@ def with_dropped_open_roles(
         warnings.append(warning)
         departure_facts[warning_key(warning)] = fact
     return dataclasses.replace(region, warnings=tuple(warnings), departure_facts=departure_facts)
+
+
+def _declares_subjects() -> bool:
+    """Whether the bound index was exported with `DatasetDeclaration.subject_axis`. Without it
+    no table says that its places give, so a refusal would withhold DAC1's GNI of the donors."""
+    return any(row.subject_axis is not None for row in get_index().datasets.values())
 
 
 def _places_give(region: RegionResult) -> bool:

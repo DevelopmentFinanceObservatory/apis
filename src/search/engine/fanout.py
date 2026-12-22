@@ -412,6 +412,7 @@ async def _stream_one_variable(
             open_axes | answered.listed_axes,
             giving_role=part.giving_role,
             every_place=part.every_place,
+            givers_as_one=part.givers_as_one,
         )
         if region.unmarked_givers is not None:
             await cancel_trailing_tasks([answered])
