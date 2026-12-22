@@ -117,7 +117,8 @@ retention window, in bounded batches, reading only the store and the clock. It n
 advertised `operation_retention_days`, after `fail_abandoned_operations`.
 
 `fail` stores the caller's retryability classification. Deterministic failures are not reset on
-resubmit and include their classified refusal in `refusal`. Transient failures and abandoned runs
+resubmit and include their classified refusal in `refusal`. A failure a takedown caused includes
+its refusal and is reset on resubmit. Transient failures and abandoned runs
 are retryable and record `refusal_code` alone. A stored refusal this image cannot parse reads as
 `None` with a logged warning, so the row still names its `refusal_code`. Every statement selects
 the columns of `0024_operation_attempt_fencing.sql`, so the store needs that migration applied

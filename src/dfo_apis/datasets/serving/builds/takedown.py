@@ -6,9 +6,11 @@ takedown`), and proving a version's objects are tombstones (`recover`).
 1. The closure, one transaction. It takes the retention lock exclusive
    (`v2_versions.lock_retention`), which every transaction that commits a fact assuming a
    version is available takes shared: a publication, a name registration, a pinned map row.
-   Each lock the transaction waits for, this one and every one after it, it waits for at most
-   `TAKEDOWN_LOCK_TIMEOUT`; a longer wait fails the run with `TakedownLockTimeout`, writing
-   nothing, and a rerun goes on. Under the lock it reads the closure: the named
+   The v1 writes behind `/api` that record a version or move a head take it shared too, and
+   while the transaction waits for the lock or holds it, all of them wait. So the whole
+   transaction, every lock wait and statement together, has `TAKEDOWN_TIME_LIMIT` unless the
+   operator gives another; past it the run fails with `TakedownLockTimeout`, writing nothing,
+   and a rerun goes on. Under the lock it reads the closure: the named
    version and every version with a row derived from it, directly or through others
    (`v2_versions.derived_closure`). A derived publication that committed first is in it, and
    one that comes later reads the withdrawal of its direct input, which this transaction
@@ -110,13 +112,16 @@ logger = logging.getLogger(__name__)
 
 VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
 
-# The SQLSTATE of a lock wait past `lock_timeout`.
-_LOCK_NOT_AVAILABLE = "55P03"
+# The SQLSTATE of a statement past `statement_timeout`.
+_QUERY_CANCELED = "57014"
 
-# How long the takedown's transaction waits for any one lock, the retention lock and every row
-# and advisory lock after it, before it fails, writing nothing. A publication, registration or
-# pinned map row holds the retention lock shared for one transaction of database work.
-TAKEDOWN_LOCK_TIMEOUT = timedelta(seconds=30)
+# How long the takedown's transaction may take in all, from its wait for the retention lock to
+# its last statement, before it fails, writing nothing. Every publication, registration, pinned
+# map row and v1 write waits that long at most. The time grows with the versions withdrawn, by
+# about six statements each, so the operator can allow more (`--time-limit`). It is shorter than
+# the 30 s a store waits for the reply to a statement (`bounds.CONNECT_TIMEOUT_SECONDS`), so none
+# of them breaks its connection. A v1 write gives up sooner (`version_store.WRITE_LOCK_WAIT`).
+TAKEDOWN_TIME_LIMIT = timedelta(seconds=25)
 
 # How long `recover` lists a purged version's prefixes again, to detect a write by an instance
 # of an image older than the write grants during a deploy. Detection only: a purge row never
@@ -129,14 +134,15 @@ class TakedownRefused(ValueError):
 
 
 class TakedownLockTimeout(TakedownRefused):
-    """The takedown's transaction waited more than `TAKEDOWN_LOCK_TIMEOUT` for a lock, named
-    in `waited_on`, and rolled back, writing nothing. A rerun goes on."""
+    """The takedown's transaction passed its `time_limit` and rolled back, writing nothing.
+    `waited_on` names the last lock it asked for. A rerun goes on."""
 
-    def __init__(self, version_id: str, waited_on: str) -> None:
+    def __init__(self, version_id: str, waited_on: str, time_limit: timedelta) -> None:
         super().__init__(
-            f"the takedown of {version_id} waited more than "
-            f"{int(TAKEDOWN_LOCK_TIMEOUT.total_seconds())} s on {waited_on} and wrote "
-            "nothing; run it again"
+            f"the takedown of {version_id} took more than "
+            f"{int(time_limit.total_seconds())} s, the last lock it asked for being "
+            f"{waited_on}, and wrote nothing; run it again, with a longer --time-limit when many "
+            "versions are derived from it"
         )
         self.waited_on = waited_on
 
@@ -195,20 +201,22 @@ def take_down(
     replaced_by: str | None = None,
     source_corrected: bool = False,
     before_files: Callable[[Sequence[str]], None] | None = None,
+    time_limit: timedelta = TAKEDOWN_TIME_LIMIT,
 ) -> Takedown:
     """Withdraw `version_id` and every version derived from it, block their datasets, and
     tombstone their objects in `buckets`, as the module docstring describes. `source_corrected`
     says that the source no longer has the withdrawn figures, so the datasets stay open to
     builds that begin after it. `before_files` gets the closure once its withdrawal and blocks
     are committed and before any file is overwritten, the last time a run can read those files.
-    An error it raises is logged, and the files are overwritten all the same.
+    An error it raises is logged, and the files are overwritten all the same. `time_limit`
+    bounds the withdrawing transaction as a whole, and no later step.
 
     Raises:
         ValueError: `version_id` or `replaced_by` is not a `cv_` id, they are the same id,
             `reason` or `withdrawn_by` is empty, `withdrawn_by` starts with
             `v2_versions.LINEAGE_PREFIX`, or `buckets` lacks a tier.
         TakedownRefused: the named version's transaction refused the run, and wrote nothing.
-        TakedownLockTimeout: the transaction waited too long for a lock, and wrote nothing.
+        TakedownLockTimeout: the transaction passed its time limit, and wrote nothing.
     """
     _check_ids(version_id, replaced_by)
     if not reason.strip() or not withdrawn_by.strip():
@@ -221,7 +229,7 @@ def take_down(
     try:
         with store.transaction(deadline=bounded_deadline(None)) as tx:
             reached = _withdraw_closure(
-                tx,
+                v2_versions.TimeLimited(tx, time_limit),
                 outcome,
                 reason=reason,
                 withdrawn_by=withdrawn_by,
@@ -229,8 +237,8 @@ def take_down(
                 waits=waits,
             )
     except Exception as exc:
-        if extract_sqlstate(exc) == _LOCK_NOT_AVAILABLE:
-            raise TakedownLockTimeout(version_id, waits[-1]) from exc
+        if isinstance(exc, v2_versions.TimeLimitPassed) or extract_sqlstate(exc) == _QUERY_CANCELED:
+            raise TakedownLockTimeout(version_id, waits[-1], time_limit) from exc
         raise
     if before_files is not None:
         try:
@@ -301,7 +309,6 @@ def _withdraw_closure(
     closure, the named version first. Each lock it is about to wait for is appended to
     `waits`, so the last entry names the one a timeout met."""
     root = outcome.version_id
-    v2_versions.limit_lock_waits(tx, TAKEDOWN_LOCK_TIMEOUT)
     waits.append("the retention lock")
     v2_versions.lock_retention(tx, exclusive=True)
     derived = v2_versions.derived_closure(tx, root)
@@ -335,7 +342,10 @@ def _withdraw_closure(
     outcome.withdrawn = [version_id for version_id in closure if inserted_by_version[version_id]]
     outcome.already = [version_id for version_id in closure if not inserted_by_version[version_id]]
     outcome.blocks = dataset_blocks.set_blocks(
-        tx, closure, set_by=withdrawn_by, source_corrected=source_corrected
+        tx,
+        dataset_blocks.v2_pairs(tx, closure),
+        set_by=withdrawn_by,
+        source_corrected=source_corrected,
     )
     outcome.blocked_datasets = dataset_blocks.blocked_datasets(
         tx, [block.dataset_id for block in outcome.blocks]
@@ -611,7 +621,7 @@ def unwithdrawn_revocations(store: DatasetStore) -> list[pinned_map.PinnedPair]:
 
 __all__ = [
     "RELIST_AFTER_PURGE",
-    "TAKEDOWN_LOCK_TIMEOUT",
+    "TAKEDOWN_TIME_LIMIT",
     "VERSION_ID",
     "LiftedBlock",
     "NextBuild",

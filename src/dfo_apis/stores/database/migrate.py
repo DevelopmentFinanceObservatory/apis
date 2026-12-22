@@ -406,9 +406,6 @@ def migration_manifest(migrations_dir: Path = MIGRATIONS_DIR) -> dict[str, str]:
 COMPATIBLE_EXIT = 0
 """`verify-compatible`'s exit status when the other image can run beside the store."""
 
-REFUSED_EXIT = 3
-"""`verify-compatible`'s exit status when at least one reason refuses the other image."""
-
 UNCHECKED_EXIT = 4
 """`verify-compatible`'s exit status when the manifest or the store cannot be read."""
 
@@ -534,6 +531,14 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "1029_v2_dataset_block.sql",
             "SELECT count(*) FROM datasets.dataset_block WHERE lifted_at IS NULL",
         ),
+        # An image can hold the migration and still let a request to `/api` build and publish the
+        # dataset, so it states that it refuses one.
+        StateCheck(
+            "dataset_blocks_in_api_present",
+            "dataset_blocks_in_api",
+            "SELECT count(*) FROM datasets.dataset_block WHERE lifted_at IS NULL",
+            created_by="1029_v2_dataset_block.sql",
+        ),
         # A stored share holds the numbers of the cards it shows. An image without the code that
         # hides them serves them after their version is taken down. The shares are
         # in the Presentation database, so any takedown counts, whether or not a share shows it.
@@ -653,6 +658,50 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
         ),
     ),
 }
+
+# Beside any of these the other image misreads, rewrites or publishes state, or `up` would refuse
+# the store, so no override passes them. The deploy cannot read the check's log, and learns the
+# code from the exit status alone. `.github/scripts/deploy_compatibility.sh` stops on every status
+# from 20 to 99 and has the same names. Images of other ages return these statuses too, so a new
+# code takes a new status, and no status changes or is used again. Earlier images return 3 for
+# every refusal, so no code has it.
+NEVER_OVERRIDE: dict[str, int] = {
+    "v2_jobs_present": 20,
+    "v2_versions_present": 21,
+    "v2_definitions_present": 22,
+    "account_pin_principals": 23,
+    "answer_shares_present": 24,
+    "v2_components_present": 25,
+    "component_writes_present": 26,
+    "component_subjects_present": 27,
+    "component_withdrawals_present": 28,
+    # A target that hides withdrawn versions in shares and predates that `HONOURS` line also gives
+    # a `component_card` code after a takedown, so no takedown leaves an override to allow.
+    "share_withdrawals_present": 29,
+    "share_revocations_present": 30,
+    "component_card_withdrawals_present": 31,
+    "component_card_revocations_present": 32,
+    "computed_address_withdrawals_present": 33,
+    "computed_address_revocations_present": 34,
+    "share_input_withdrawals_present": 35,
+    "share_input_revocations_present": 36,
+    "operator_withdrawals_present": 37,
+    "precondition_rows": 38,
+    "history_ambiguous": 39,
+    "migration_unrecorded": 40,
+    "migration_absent": 41,
+    "migration_unapproved": 42,
+    "dataset_blocks_present": 43,
+    "dataset_blocks_in_api_present": 44,
+}
+"""Each code no override passes, and `verify-compatible`'s exit status when it refuses."""
+
+# Each of these can be false: the target can hide withdrawn cards and predate its `HONOURS` line,
+# which the deploy script tests, or the two files can apply the same statements, which the operator
+# reads (deploy/README.md). The slot code is the lower one, so that no other status hides it.
+OVERRIDABLE: dict[str, int] = {"slot_withdrawals_present": 10, "migration_digest_differs": 11}
+"""Each code an operator may override, and `verify-compatible`'s exit status when no code in
+`NEVER_OVERRIDE` refuses beside it. Every code is here or in `NEVER_OVERRIDE`."""
 
 
 @dataclass(frozen=True)
@@ -832,8 +881,9 @@ def run_compatibility_check(
     variable `other_manifest_env`, exactly one of them. An unset or empty variable is
     `manifest_invalid`.
 
-    A refusal prints one `{"refused": code, "store", "subject", "count"}` line per reason and
-    returns `REFUSED_EXIT`. When `subject` is a protection the line also has a `reason`, which
+    A refusal prints one `{"refused": code, "store", "subject", "count"}` line per reason. It
+    returns the lowest status in `NEVER_OVERRIDE` of the codes that refuse, and the lowest in
+    `OVERRIDABLE` when none of them is there. When `subject` is a protection the line also has a `reason`, which
     says that the other image does not state it: the check cannot tell whether that image has
     the code and predates the statement. A warning prints a `{"warning": code, ...}` line of the same shape
     and refuses nothing. An unreadable manifest or store prints one
@@ -885,8 +935,10 @@ def run_compatibility_check(
         if _PROTECTION.fullmatch(refusal.subject):
             line["reason"] = f"the other image does not state that it honours {refusal.subject}"
         print(json.dumps(line))
-    if any(not refusal.warning for refusal in refusals):
-        return REFUSED_EXIT
+    refused = {refusal.code for refusal in refusals if not refusal.warning}
+    if refused:
+        never = refused & NEVER_OVERRIDE.keys()
+        return min((NEVER_OVERRIDE if never else OVERRIDABLE)[code] for code in never or refused)
     own = migration_manifest(migrations_dir)
     lacked = sorted(name for name in own if name not in other.migrations)
     triggers = {check.trigger for check in V2_STATE[bookkeeping_table]} - other.honours

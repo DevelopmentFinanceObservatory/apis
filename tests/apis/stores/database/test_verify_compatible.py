@@ -1,8 +1,12 @@
-"""`verify-compatible` refuses to judge a manifest it cannot read, before it opens the store."""
+"""`verify-compatible` refuses to judge a manifest it cannot read, before it opens the store, and
+its exit status tells a refusal no override passes from one an operator may override."""
 
 from __future__ import annotations
 
+import ast
+import inspect
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -11,7 +15,12 @@ from dfo_apis.presentation.store import migrate as presentation_migrate
 from dfo_apis.stores.database import migrate as datasets_migrate
 from dfo_apis.stores.database.migrate import (
     _BOOKKEEPING_TABLE,
+    COMPATIBLE_EXIT,
+    NEVER_OVERRIDE,
+    OVERRIDABLE,
     UNCHECKED_EXIT,
+    V2_STATE,
+    Refusal,
     run_compatibility_check,
 )
 
@@ -237,3 +246,106 @@ def test_an_unknown_bookkeeping_table_is_unchecked(tmp_path: Path, capsys):
 
     assert ran == UNCHECKED_EXIT
     assert json.loads(capsys.readouterr().out)["unchecked"] == "config_invalid"
+
+
+_ROOT = Path(__file__).resolve().parents[4]
+
+
+def _every_code() -> set[str]:
+    """The codes of `V2_STATE`, and those `verify_compatible` writes out itself."""
+    tree = ast.parse(inspect.getsource(datasets_migrate.verify_compatible))
+    calls = [
+        node.args[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Refusal"
+    ]
+    written = {arg.value for arg in calls if isinstance(arg, ast.Constant)}
+    computed = [ast.unparse(arg) for arg in calls if not isinstance(arg, ast.Constant)]
+    assert written
+    assert computed == ["check.code"]
+    return written | {check.code for checks in V2_STATE.values() for check in checks}
+
+
+def test_every_code_is_stated_overridable_or_never():
+    assert not NEVER_OVERRIDE.keys() & OVERRIDABLE.keys()
+    assert NEVER_OVERRIDE.keys() | OVERRIDABLE.keys() == _every_code()
+
+
+_STATUSES = {
+    10: "slot_withdrawals_present",
+    11: "migration_digest_differs",
+    20: "v2_jobs_present",
+    21: "v2_versions_present",
+    22: "v2_definitions_present",
+    23: "account_pin_principals",
+    24: "answer_shares_present",
+    25: "v2_components_present",
+    26: "component_writes_present",
+    27: "component_subjects_present",
+    28: "component_withdrawals_present",
+    29: "share_withdrawals_present",
+    30: "share_revocations_present",
+    31: "component_card_withdrawals_present",
+    32: "component_card_revocations_present",
+    33: "computed_address_withdrawals_present",
+    34: "computed_address_revocations_present",
+    35: "share_input_withdrawals_present",
+    36: "share_input_revocations_present",
+    37: "operator_withdrawals_present",
+    38: "precondition_rows",
+    39: "history_ambiguous",
+    40: "migration_unrecorded",
+    41: "migration_absent",
+    42: "migration_unapproved",
+    43: "dataset_blocks_present",
+    44: "dataset_blocks_in_api_present",
+}
+"""Images of every age return these, so a row may be added here, and none may change or go."""
+
+
+def test_no_status_of_a_code_changes():
+    assert {status: code for code, status in (OVERRIDABLE | NEVER_OVERRIDE).items()} == _STATUSES
+    assert len(OVERRIDABLE | NEVER_OVERRIDE) == len(_STATUSES)
+    assert all(10 <= status <= 19 for status in OVERRIDABLE.values())
+    assert all(20 <= status <= 99 for status in NEVER_OVERRIDE.values())
+
+
+def test_the_deploy_script_names_the_code_of_every_status():
+    """The script reads the status alone, and stops whatever the override says from 20 to 99."""
+    script = (_ROOT / ".github/scripts/deploy_compatibility.sh").read_text()
+    named = re.findall(r"^    (\d+)\) echo ([a-z0-9_]+) ;;$", script, re.MULTILINE)
+
+    assert {int(status): code for status, code in named} == _STATUSES
+
+
+def test_the_deploy_guide_marks_the_same_codes_never_override():
+    guide = (_ROOT / "deploy/README.md").read_text()
+    never, allowed = set(), set()
+    for line in guide.splitlines():
+        cells = [cell.strip() for cell in line.strip("|").split(" | ")]
+        if len(cells) == 4 and cells[1] == "refused":
+            codes = set(re.findall(r"`([a-z0-9_]+)`", cells[0]))
+            (never if cells[3].startswith("Never override.") else allowed).update(codes)
+
+    assert (never, allowed) == (set(NEVER_OVERRIDE), set(OVERRIDABLE))
+
+
+@pytest.mark.parametrize(
+    ("codes", "warnings", "status"),
+    [
+        (["migration_digest_differs", "slot_withdrawals_present"], [], 10),
+        (["operator_withdrawals_present"], [], 37),
+        (["slot_withdrawals_present", "operator_withdrawals_present"], [], 37),
+        (["migration_unapproved", "v2_jobs_present"], [], 20),
+        (["migration_digest_differs"], ["v2_jobs_present"], 11),
+        ([], ["v2_jobs_present"], COMPATIBLE_EXIT),
+    ],
+    ids=["overridable", "never", "mixed", "several", "never-as-warning", "warning"],
+)
+def test_the_exit_status_names_a_refusal_no_override_passes(monkeypatch, codes, warnings, status):
+    refusals = [Refusal(code, "0001_bootstrap.sql") for code in codes]
+    refusals += [Refusal(code, "0001_bootstrap.sql", 1, warning=True) for code in warnings]
+    monkeypatch.setattr(datasets_migrate, "verify_compatible", lambda **_: refusals)
+    monkeypatch.setenv("OTHER_MANIFEST", _MANIFEST)
+
+    assert _check_env("OTHER_MANIFEST") == status

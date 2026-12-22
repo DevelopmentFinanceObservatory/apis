@@ -18,6 +18,7 @@ them.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -662,13 +663,60 @@ def lock_retention(tx: Transaction, *, exclusive: bool = False) -> None:
 
 
 def limit_lock_waits(tx: Transaction, timeout: timedelta) -> None:
-    """Bound every lock wait of the rest of the transaction by `timeout`
-    (`lock_timeout`): a statement that waits longer fails with `lock_not_available`, and the
-    transaction rolls back."""
+    """Bound every lock wait of the rest of the transaction by `timeout` (`lock_timeout`): a
+    statement that waits longer fails with `lock_not_available`, and the transaction rolls
+    back."""
     tx.execute(
         "SELECT set_config('lock_timeout', %s, true)",
         (f"{int(timeout.total_seconds() * 1000)}ms",),
     )
+
+
+_TIMEOUT_STEP = timedelta(seconds=1)
+
+
+class TimeLimitPassed(Exception):
+    """A `TimeLimited` transaction asked for a statement past its limit."""
+
+
+class TimeLimited:
+    """`tx` with one bound on the whole transaction from here, lock waits included: a statement
+    runs under a `statement_timeout` of what is left of `limit`, set again once `_TIMEOUT_STEP`
+    has passed, so the transaction holds and waits for its locks at most `limit` plus that step.
+    A statement cut by it fails with `query_canceled`, and one that would start past it raises
+    `TimeLimitPassed`. The server ends a session whose client falls silent for `limit`."""
+
+    def __init__(self, tx: Transaction, limit: timedelta) -> None:
+        self._tx = tx
+        self._idle = f"{int(limit.total_seconds() * 1000)}ms"
+        self._ends = time.monotonic() + limit.total_seconds()
+        self._set_at: float | None = None
+
+    def _limit(self) -> None:
+        now = time.monotonic()
+        if self._set_at is not None and now - self._set_at < _TIMEOUT_STEP.total_seconds():
+            return
+        # A timeout of 0 would turn the bound off.
+        if (left_ms := int((self._ends - now) * 1000)) <= 0:
+            raise TimeLimitPassed("the transaction's time limit has passed")
+        self._set_at = now
+        self._tx.execute(
+            "SELECT set_config('statement_timeout', %s, true), "
+            "set_config('idle_in_transaction_session_timeout', %s, true)",
+            (f"{left_ms}ms", self._idle),
+        )
+
+    def execute(self, sql: str, params: Sequence[object] = ()) -> None:
+        self._limit()
+        self._tx.execute(sql, params)
+
+    def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
+        self._limit()
+        return self._tx.fetch_one(sql, params)
+
+    def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]:
+        self._limit()
+        return self._tx.fetch_all(sql, params)
 
 
 def lock_input_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:

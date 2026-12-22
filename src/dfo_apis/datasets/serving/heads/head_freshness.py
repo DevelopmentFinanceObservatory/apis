@@ -29,6 +29,7 @@ from dfo_apis.datasets.wire.models.manifest import Manifest, year_coverage_count
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import SubjectHead, Trigger
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.dataset_records.snapshot import BuildBlocked
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -216,6 +217,16 @@ def stored_head_servable(
         now - head.confirmed_at < recheck_interval
         or now - head.materialised_at < serve_stale_max_age
     )
+
+
+def _build_blocked(subject_id: str, *, deps: DefinitionDeps) -> BuildBlocked | None:
+    """The refusal a build of `subject_id` meets now, `None` when no takedown blocks it."""
+    try:
+        with phase("block_read"):
+            deps.version_writer.refuse_blocked(subject_id)
+    except BuildBlocked as blocked:
+        return blocked
+    return None
 
 
 # The rebuild reasons that name no fingerprint member (`serve_current`).
@@ -540,7 +551,9 @@ def serve_stored_head(
     row, and the door joins the create before its response leaves. No head, a replaced import, a
     head past that ceiling, a missing rendering, an uncounted year coverage (`serve_head`), or
     a check that failed for good hand the call to the work executor, as `serve_fresh_head` does,
-    so the refusal that ended the check reaches the caller. It reads no graph, renders nothing,
+    so the refusal that ended the check reaches the caller. So does a head past the window whose
+    dataset a takedown blocks, with no check queued: the call confirms the head, or refuses with
+    `BuildBlocked` when it is due for a rebuild. It reads no graph, renders nothing,
     and materialises nothing.
     """
     with phase("coverage"):
@@ -572,6 +585,18 @@ def serve_stored_head(
         return HeadRead(stored=stored, head=head, rebuilds_ended=rebuilds_ended)
     freshness: HeadFreshness = "current"
     if not fresh:
+        try:
+            blocked = _build_blocked(stored.spec_id, deps=deps)
+        except DatasetsStoreUnavailable:
+            logger.warning(
+                "Datasets head check for %r not submitted; serving the head as stale",
+                stored.spec_id,
+                exc_info=True,
+            )
+            label("freshness", "stale")
+            return StoredHeadAnswer(manifest=labelled(served, trigger=trigger), freshness="stale")
+        if blocked is not None:
+            return HeadRead(stored=stored, head=head, rebuilds_ended=rebuilds_ended)
         check = submit_head_check(
             subject_id=stored.spec_id,
             coverage_stamp=coverage_snapshot.stamp,
@@ -611,6 +636,10 @@ def stored_head_version(
     through `serve_current` (`head_check_operation`), in place of a rebuild in the request.
     `revoked_under` is `load_stored`'s.
 
+    While a takedown blocks the dataset nothing is queued. A head past the window and younger
+    than its maximum age (`max_age`) is `stale`, and one the rules cannot serve or past that age
+    refuses with `BuildBlocked`, since only a build could answer.
+
     One difference from the GET is deliberate: a head whose version is a frame of one year
     whose year coverage was never counted serves as it stands, where the GET rebuilds it once
     (`serve_head`'s `_YEAR_COVERAGE`). That rebuild counts the coverage on the version it
@@ -624,7 +653,8 @@ def stored_head_version(
     Raises:
         OperationSubmitted: The rebuild is queued, its row pending or running, or a check or
             rebuild failed for good, its row `failed`.
-        SnapshotRevoked: The head's version is taken down.
+        SnapshotRevoked: The head's version is taken down, or a takedown blocks the build the
+            dataset needs (`BuildBlocked`).
         OperationBacklogFull, DatasetsStoreUnavailable: A rebuild could not be queued.
     """
     with phase("coverage"):
@@ -646,6 +676,8 @@ def stored_head_version(
         recheck_interval=deps.head_recheck_interval,
         serve_stale_max_age=timedelta(seconds=deps.settings.head_serve_stale_max_age_seconds),
     ):
+        if (blocked := _build_blocked(stored.spec_id, deps=deps)) is not None:
+            raise blocked
         raise OperationSubmitted(operation=queue())
     fresh = head_is_fresh(head, now=now, deps=deps)
     # The version's existence and revocation, as `load_stored` checks them, with no manifest,
@@ -662,6 +694,10 @@ def stored_head_version(
     if fresh:
         return StoredHeadVersion(content_version=head.content_version, freshness="current")
     try:
+        if (blocked := _build_blocked(stored.spec_id, deps=deps)) is not None:
+            if now - head.materialised_at >= max_age(head, deps=deps):
+                raise blocked
+            return StoredHeadVersion(content_version=head.content_version, freshness="stale")
         state, operation = request_head_check(
             subject_id=stored.spec_id,
             coverage_stamp=coverage_stamp,

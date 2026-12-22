@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -20,7 +20,8 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.migrate import (
     _BOOKKEEPING_TABLE,
     _PRESENTATION_TABLE,
-    REFUSED_EXIT,
+    NEVER_OVERRIDE,
+    OVERRIDABLE,
     apply_pending,
     read_manifest,
     run_compatibility_check,
@@ -250,7 +251,7 @@ def test_v2_state_refuses_the_pre_v2_image_by_its_kind(store, table, seed, code,
         bookkeeping_table=table,
     )
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert ran == REFUSED_EXIT
+    assert ran in NEVER_OVERRIDE.values()
     assert code in {line["refused"] for line in lines}
 
 
@@ -318,7 +319,7 @@ def test_a_forward_deploy_over_the_pre_v2_image_warns_of_v2_state_a_rollback_ref
     assert [line for line in forward if "refused" in line] == []
     assert forward[-1]["compatible"] is True
 
-    assert run_compatibility_check(**run) == REFUSED_EXIT
+    assert run_compatibility_check(**run) == NEVER_OVERRIDE["v2_jobs_present"]
     rollback = _lines(capsys)
     assert {(line["subject"], line["refused"]) for line in rollback} == reasons
 
@@ -443,10 +444,26 @@ def _revocation(tx: Transaction) -> None:
     )
 
 
+def _refusal_exit(codes: Collection[str]) -> int:
+    """An owner's withdrawal alone leaves a refusal an operator may override."""
+    if set(codes) == {"slot_withdrawals_present"}:
+        return OVERRIDABLE["slot_withdrawals_present"]
+    return min(NEVER_OVERRIDE[code] for code in codes if code in NEVER_OVERRIDE)
+
+
 _SHARES = "withdrawn_versions_in_shares"
 _CARDS = "withdrawn_versions_in_components"
 _ADDRESSES = "withdrawn_inputs_at_computed_addresses"
 _INPUTS = "withdrawn_components_and_inputs_in_shares"
+_API = "dataset_blocks_in_api"
+
+
+def _block(tx: Transaction) -> None:
+    tx.execute(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES ('spec_x', %s, 'version_withdrawn', 'ops')",
+        ("cv_" + "3" * 32,),
+    )
 
 
 @pytest.mark.parametrize(
@@ -473,6 +490,7 @@ _INPUTS = "withdrawn_components_and_inputs_in_shares"
                 "share_input_revocations_present": _INPUTS,
             },
         ),
+        (_BOOKKEEPING_TABLE, _block, {"dataset_blocks_in_api_present": _API}),
         *(
             (_PRESENTATION_TABLE, partial(_component_withdrawal, cause=cause), codes)
             for cause, codes in (
@@ -495,6 +513,7 @@ _INPUTS = "withdrawn_components_and_inputs_in_shares"
         "no-takedown",
         "withdrawal",
         "revocation",
+        "block",
         "operator",
         "owner",
         "by-takedown",
@@ -502,11 +521,11 @@ _INPUTS = "withdrawn_components_and_inputs_in_shares"
         "operator-unmapped",
     ],
 )
-def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_cards(
+def test_a_withdrawal_or_a_block_refuses_an_image_that_does_not_state_it_honours_it(
     store, tmp_path, capsys, table, seed, codes
 ):
     """The images hold the same migrations, so only the statement tells them apart. `codes` maps
-    each code the withdrawal gives on the store of `table` to the protection it asks for."""
+    each code the seed gives on the store of `table` to the protection it asks for."""
     if seed is not None:
         with store.transaction() as tx:
             seed(tx)
@@ -530,7 +549,7 @@ def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_ca
     ran, lines = run(silent)
     if not codes:
         asked = {
-            _BOOKKEEPING_TABLE: [_INPUTS, _ADDRESSES, _CARDS, _SHARES],
+            _BOOKKEEPING_TABLE: [_API, _INPUTS, _ADDRESSES, _CARDS, _SHARES],
             _PRESENTATION_TABLE: [_INPUTS, _SHARES],
         }
         assert (ran, lines[0]["unstated"]) == (0, asked[table])
@@ -544,13 +563,13 @@ def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_ca
         }
         for code, protection in codes.items()
     }
-    assert ran == REFUSED_EXIT
+    assert ran == _refusal_exit(codes)
     assert {line.pop("refused"): line for line in lines} == rows
-    assert run(silent | {"honours": [_ADDRESSES, _CARDS, _INPUTS, _SHARES]})[0] == 0
-    for stated in (_ADDRESSES, _CARDS, _INPUTS, _SHARES):
+    assert run(silent | {"honours": [_ADDRESSES, _API, _CARDS, _INPUTS, _SHARES]})[0] == 0
+    for stated in (_ADDRESSES, _API, _CARDS, _INPUTS, _SHARES):
         left = {code for code, protection in codes.items() if protection != stated}
         ran, lines = run(silent | {"honours": [stated]})
-        assert ran == (REFUSED_EXIT if left else 0)
+        assert ran == (_refusal_exit(left) if left else 0)
         assert {line["refused"] for line in lines if "refused" in line} == left
     ran, lines = run(silent, "forward")
     assert (ran, {line.pop("warning"): line for line in lines if "warning" in line}) == (0, rows)
@@ -586,13 +605,9 @@ def test_account_pins_refuse_a_v2_image_older_than_account_labelling(store):
 
 @pytest.mark.parametrize("lifted", [False, True], ids=["standing", "lifted"])
 def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
-    """An image without 1027 would build and publish a blocked dataset."""
+    """An image without 1029 would build and publish a blocked dataset."""
     with store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
-            "VALUES ('spec_x', %s, 'version_withdrawn', 'ops')",
-            ("cv_" + "3" * 32,),
-        )
+        _block(tx)
         if lifted:
             tx.execute(
                 "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
@@ -600,10 +615,17 @@ def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
             )
 
     refusals = verify_compatible(
-        connect=connect_live, other=_head_without(migrate.MIGRATIONS_DIR, *_from("1027"))
+        connect=connect_live, other=_head_without(migrate.MIGRATIONS_DIR, *_from("1029"))
     )
 
-    expected = [] if lifted else [("dataset_blocks_present", "1029_v2_dataset_block.sql", 1)]
+    expected = (
+        []
+        if lifted
+        else [
+            ("dataset_blocks_present", "1029_v2_dataset_block.sql", 1),
+            ("dataset_blocks_in_api_present", _API, 1),
+        ]
+    )
     assert [(r.code, r.subject, r.count) for r in refusals] == expected
 
 
