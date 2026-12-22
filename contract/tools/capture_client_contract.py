@@ -2740,12 +2740,10 @@ def _proxy_403(parent: dict[str, Any], ctx: Context) -> Derived:
     """The proxy's 403 origin_not_allowed answers the search, which raises it
     unretried."""
     first = parent["exchanges"][0]
-    refused = _refusal(
-        first["request"], 403, dict(_PROXY_ORIGIN_NOT_ALLOWED), _PROXY_HEADERS
+    refused = _refusal(first["request"], 403, dict(_PROXY_ORIGIN_NOT_ALLOWED), _PROXY_HEADERS)
+    error = refusal_error(403, _PROXY_ORIGIN_NOT_ALLOWED, ctx.actions, _PROXY_HEADERS).outcome(
+        ctx.client_codes
     )
-    error = refusal_error(
-        403, _PROXY_ORIGIN_NOT_ALLOWED, ctx.actions, _PROXY_HEADERS
-    ).outcome(ctx.client_codes)
     return Derived(copy.deepcopy(parent["call"]), [refused], [error])
 
 
