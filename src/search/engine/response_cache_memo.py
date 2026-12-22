@@ -56,7 +56,9 @@ def region_bytes(region: RegionResult, *, limit: int | None = None) -> int:
     `promote_relaunch`. Any other object the region shares, such as a string also
     referenced by an index, counts in full, so the weight errs high. The walk stops once the total passes
     `limit`, returning a total over it, so weighing a region the memo refuses does not cost any more
-    than weighing one it keeps."""
+    than weighing one it keeps. A plan keeps the groups and dates it counts after the region is
+    stored (`PairPlan.held`, `PlanSeries.point_dates`), which this weight leaves out. With
+    them a region takes four times its weight at the most."""
     return heap_bytes(region, shared=_SHARED, limit=limit)
 
 

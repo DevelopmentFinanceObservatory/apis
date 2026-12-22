@@ -77,14 +77,19 @@ passes its own old `built_at`."""
 
 
 def _fake_build_id(
-    stem: str, *, rows: Mapping[str, ProvenanceRow], arcs: ArcTables, un: UnMirror
+    stem: str,
+    *,
+    rows: Mapping[str, ProvenanceRow],
+    documentation: Mapping[str, SourceDocumentation],
+    arcs: ArcTables,
+    un: UnMirror,
 ) -> str:
-    """`stem` for a catalogue holding no rows, arc table or UN table, else `stem` and a digest
-    of all three, so a cache keyed on the build id, such as the shared held-family decodes,
+    """`stem` for a catalogue holding no rows, documentation, arc table or UN table, else `stem`
+    and a digest of all four, so a cache keyed on the build id, such as the shared held-family decodes,
     never serves one fake's tables to another."""
-    if not rows and arcs == EMPTY_ARC_TABLES and un == EMPTY_UN_MIRROR:
+    if not rows and not documentation and arcs == EMPTY_ARC_TABLES and un == EMPTY_UN_MIRROR:
         return stem
-    tables = repr((sorted(rows.items()), arcs, un))
+    tables = repr((sorted(rows.items()), sorted(documentation.items()), arcs, un))
     return f"{stem}-{hashlib.sha256(tables.encode()).hexdigest()[:12]}"
 
 
@@ -152,7 +157,11 @@ class FakeCatalogue:
         # with its build id, so a cache keyed on the build sees the tables it was built from.
         if not self.build_id:
             build_id = _fake_build_id(
-                "fake-catalogue", rows=self.provenances, arcs=self.arcs, un=self.un.mirror
+                "fake-catalogue",
+                rows=self.provenances,
+                documentation=self.documentation,
+                arcs=self.arcs,
+                un=self.un.mirror,
             )
             object.__setattr__(self, "build_id", build_id)
 
@@ -323,8 +332,8 @@ def restrictive_catalogue(
     withheld, to the UN variable standing for it, or to `None`. `dataset_facts` defaults to empty facts
     for every row's entry (`empty_dataset_facts`),
     `source_documentation` to documentation covering no provenance for each
-    (`empty_source_documentation`), and `build_id` to one naming its rows
-    and tables (`_fake_build_id`). `ingestion` is the ingestion its manifest records. It carries
+    (`empty_source_documentation`), and `build_id` to one naming its rows,
+    given documentation and tables (`_fake_build_id`). `ingestion` is the ingestion its manifest records. It carries
     the base summaries `held_family` joins to the bound release's (`CatalogueSnapshot.base_families`)."""
     rows = {row.id: row for row in provenances}
     places = tuple(scan_places)
@@ -357,7 +366,13 @@ def restrictive_catalogue(
     )
     manifest = CatalogueManifest(
         build_id=build_id
-        or _fake_build_id("restrictive-catalogue", rows=rows, arcs=arcs, un=un_mirror),
+        or _fake_build_id(
+            "restrictive-catalogue",
+            rows=rows,
+            documentation=source_documentation or {},
+            arcs=arcs,
+            un=un_mirror,
+        ),
         built_at=built_at,
         build_seconds=0.0,
         identity_inputs={},

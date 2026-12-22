@@ -91,8 +91,9 @@ def plan_window(years: PlanYears) -> RequestedWindow:
 
 def opt_in(years: PlanYears) -> frozenset[HeldKind]:
     """The excluded years a read of `years` serves (`TimeWindow.include`): empty for
-    `latest` or every date, which Search never opts in."""
-    return years.opt_in if isinstance(years, TimeWindow) else frozenset()
+    `latest` or every date, which Search never opts in. Every empty set is the one shared
+    object, since each kept count holds it (`PlanSeries.point_dates`)."""
+    return (years.opt_in if isinstance(years, TimeWindow) else None) or frozenset()
 
 
 @dataclass(frozen=True)
@@ -232,7 +233,11 @@ def kept_points(
     source's partial-mark rule (`dfo_data_tools.materialise.frames.columnar.held_back_mask`,
     `dfo_data_tools.indexes.series_coverage.reads.held_cut.served_until`). `include`
     opts into marked periods. The rule checks each date as the mint checks each row. It also
-    filters every date of a projection pair. Keep a date the rule cannot read."""
+    filters every date of a projection pair. Keep a date the rule cannot read. No dates need no
+    catalogue."""
+    dates = tuple(dates)
+    if not dates:
+        return []
     cut = facet_cut(source=provenance_axis(facet), method=facet.measurement_method, include=include)
     return [d for d in dates if cut(d) == d]
 
