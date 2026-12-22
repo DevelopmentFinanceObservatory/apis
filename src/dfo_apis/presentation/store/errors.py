@@ -11,3 +11,5 @@ class PresentationStoreError(Exception):
 
 class PresentationStoreConfigError(PresentationStoreError):
     """A required connection setting is missing or invalid."""
+
+    message_quotes_no_row = True

@@ -8,11 +8,13 @@ import logging
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
+from pg8000.exceptions import DatabaseError
 
 from dfo_data_tools.platform.telemetry.cloud_logging import (
     PROJECT_ENV,
@@ -108,6 +110,46 @@ def test_a_traceback_is_folded_into_the_message():
 
     assert message.startswith("failed\nTraceback")
     assert "ValueError: boom" in message
+
+
+def _refused_row() -> None:
+    raise DatabaseError(
+        {
+            "C": "23505",
+            "t": "job_row",
+            "n": "job_row_name",
+            "M": "a duplicate",
+            "D": "(marker-7f3a)",
+        }
+    )
+
+
+def _refused_row_behind_another_error() -> None:
+    try:
+        _refused_row()
+    except DatabaseError as exc:
+        raise RuntimeError(f"the write failed: {exc}") from exc
+
+
+@pytest.mark.parametrize("fail", [_refused_row, _refused_row_behind_another_error])
+@pytest.mark.parametrize("how", ["exc_info", "argument"])
+def test_a_database_error_is_logged_by_its_names_and_not_its_row(
+    fail: Callable[[], None], how: str
+):
+    try:
+        fail()
+    except Exception as exc:
+        record = (
+            logging.LogRecord("t", logging.ERROR, __file__, 1, "failed", (), sys.exc_info())
+            if how == "exc_info"
+            else logging.LogRecord("t", logging.ERROR, __file__, 1, "failed: %r", (exc,), None)
+        )
+
+    message = json.loads(JsonFormatter(project="p-1").format(record))["message"]
+
+    assert "marker-7f3a" not in message
+    assert "DatabaseError sqlstate=23505 table=job_row constraint=job_row_name" in message
+    assert ("in _refused_row" in message) == (how == "exc_info")
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-import traceback
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from datetime import datetime, timedelta
@@ -92,6 +91,7 @@ from dfo_data_tools.materialise.vocabulary.continued_series import (
     continued_series_of_trace,
 )
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import failure_text, failure_trace, key_digest
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
 from dfo_data_tools.release.serving.service import get_release_service
 
@@ -324,8 +324,8 @@ def run_backfill_continuations(*, store: DatasetStore, deadline: datetime, now: 
                 severity="ERROR",
                 subject_id=subject_id,
                 content_version=content_version,
-                error=f"{type(exc).__name__}: {exc}",
-                traceback=traceback.format_exc(),
+                error=failure_text(exc),
+                traceback=failure_trace(exc),
             )
             continue
         filled += 1
@@ -424,8 +424,8 @@ def run_backfill_descriptions(
                 subject_id=subject_id,
                 content_version=content_version,
                 transient=outage,
-                error=f"{type(exc).__name__}: {exc}",
-                traceback=traceback.format_exc(),
+                error=failure_text(exc),
+                traceback=failure_trace(exc),
             )
             continue
         read += 1
@@ -507,7 +507,7 @@ def backfill_warnings(dry_run: bool) -> int:
             "datasets_maintenance_failed",
             severity="ERROR",
             task="backfill-warnings",
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     store = LiveDatasetStore(connections=shared_pool())
@@ -523,7 +523,7 @@ def backfill_warnings(dry_run: bool) -> int:
                 "datasets_maintenance_failed",
                 severity="ERROR",
                 task="backfill-warnings",
-                error=str(exc),
+                error=failure_text(exc),
             )
             return 1
         with ExitStack() as stack:
@@ -661,8 +661,8 @@ def run_backfill_within_sets(
                     severity="ERROR",
                     subject_id=subject_id,
                     content_version=content_version,
-                    error=f"{type(exc).__name__}: {exc}",
-                    traceback=traceback.format_exc(),
+                    error=failure_text(exc),
+                    traceback=failure_trace(exc),
                 )
                 continue
             emit(
@@ -820,10 +820,10 @@ def run_remint_card_descriptions(
             emit(
                 "presentation_card_remint_failed",
                 severity="ERROR",
-                component_id=head.component_id,
+                component_digest=key_digest(head.component_id),
                 revision=head.revision,
-                error=f"{type(exc).__name__}: {exc}",
-                traceback=traceback.format_exc(),
+                error=failure_text(exc),
+                traceback=failure_trace(exc),
             )
             continue
         if reply.revision == head.revision:

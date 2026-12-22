@@ -63,7 +63,6 @@ counts are read apart.
 from __future__ import annotations
 
 import functools
-import traceback
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
@@ -143,6 +142,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 # A frame-layout file's rendering has no site setting, which only a bundle's names.
 NO_SITE = PublicSiteSettings(public_site_url="https://dfo.invalid")
@@ -655,7 +655,7 @@ def _computed(
         )
     except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated) as unreadable:
         # A root it cannot read, or a recipe whose verdict refuses a run storing nothing.
-        return ReplayOutcome.ROOTS_UNREADABLE, str(unreadable)
+        return ReplayOutcome.ROOTS_UNREADABLE, failure_text(unreadable)
     except CapacityOverCeiling as capacity:
         return ReplayOutcome.OVER_JOB_BUDGET, _over_budget(capacity, budget_bytes=budget_bytes)
     except (AnalysisTooLarge, OverCeilingError) as bounded:
@@ -664,15 +664,15 @@ def _computed(
             if bounded.ceiling_kind == "analysis_output_rows"
             else ReplayOutcome.OVER_CEILING
         )
-        return outcome, f"{bounded.ceiling_kind}: {bounded}"
+        return outcome, f"{bounded.ceiling_kind}: {failure_text(bounded)}"
     except AnalysisRefused as refused:
         return (
             ReplayOutcome.DIFFERS,
-            f"refused {refused.refusal.code.value}: {refused.refusal.message}",
+            f"refused {refused.refusal.code.value}",
         )
     except Exception as failed:
         outcome = ReplayOutcome.UNAVAILABLE if _unavailable(failed) else ReplayOutcome.DIFFERS
-        return outcome, "".join(traceback.format_exception_only(failed)).strip()
+        return outcome, failure_text(failed)
 
 
 def _stored_facts(

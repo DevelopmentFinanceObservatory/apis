@@ -216,6 +216,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
 
 if TYPE_CHECKING:
     from dfo_apis.presentation.shares.slot_pass import SlotDeps
@@ -509,7 +510,7 @@ def backfill_cited_frames(
             action, detail = refused.action, refused.detail
         except Exception as exc:
             logger.exception("backfilling the cited frame %s@%s raised", *pair)
-            action, detail = Action.ERROR, f"{type(exc).__name__}: {exc}"
+            action, detail = Action.ERROR, failure_text(exc)
         if action is not Action.NONE and not dry_run:
             judged = classify_pair(pair, named)
         backfill.pairs.append(BackfilledPair(judged, action, detail))
@@ -560,10 +561,10 @@ def _keep_stored(
     except keeping.VersionWithdrawn:
         raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn") from None
     except keeping.VersionExpired as exc:
-        raise _Refused(Action.OBJECTS_MISSING, str(exc)) from None
+        raise _Refused(Action.OBJECTS_MISSING, failure_text(exc)) from None
     except (keeping.KeepUnfinished, keeping.VersionUnknown) as exc:
         logger.warning("keeping %s failed", version_id, exc_info=True)
-        raise _Refused(Action.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
+        raise _Refused(Action.KEEP_FAILED, failure_text(exc)) from None
     placed += _settle_slots(store, named, settle=settle, dispatch=dispatch)
     return Action.KEPT, f"{version_id} is kept for {listed}", placed
 
@@ -728,13 +729,13 @@ def _import(
             Action.MAPPING_CONFLICT, f"the pinned map has {spec_id}@{old_id} elsewhere"
         ) from None
     except KeepInFlight as exc:
-        raise _Refused(Action.KEEP_IN_FLIGHT, str(exc)) from None
+        raise _Refused(Action.KEEP_IN_FLIGHT, failure_text(exc)) from None
     except (keeping.VersionExpired, keeping.DatasetUnregistered, KeptFileDiffers) as exc:
         if isinstance(exc, KeptFileDiffers) and fenced_withdrawal(store, version_id) is not None:
             _map_withdrawn(store, mapping)
             raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn") from None
         logger.warning("importing %s failed", version_id, exc_info=True)
-        raise _Refused(Action.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
+        raise _Refused(Action.KEEP_FAILED, failure_text(exc)) from None
     return action, detail, version_id
 
 
@@ -929,14 +930,14 @@ def backfill_cited_frames_command(
         settings = MaintenanceSettings()
         tasks = TaskClientSettings.from_env()
         if mint_version() != 2:
-            raise ValueError("identity version 2 is off, so no cited frame has a v2 dataset")
+            raise JobRefusal("identity version 2 is off, so no cited frame has a v2 dataset")
         shortfalls = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError, DatasetsConfigError) as exc:
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="backfill-cited-frames",
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     with ExitStack() as stores:
@@ -951,7 +952,7 @@ def backfill_cited_frames_command(
                 severity="ERROR",
                 task="backfill-cited-frames",
                 reason=exc.reason.value,
-                error=str(exc),
+                error=failure_text(exc),
             )
             return 1
         store = LiveDatasetStore(connections=shared_pool())
@@ -1010,7 +1011,7 @@ def backfill_cited_frames_command(
                 "datasets_maintenance_failed",
                 severity="ERROR",
                 task="backfill-cited-frames",
-                error=f"{type(exc).__name__}: {exc}",
+                error=failure_text(exc),
             )
             return 1
     return report_backfill(

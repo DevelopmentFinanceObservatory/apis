@@ -33,7 +33,6 @@ import secrets
 import shutil
 import sys
 import tempfile
-import traceback
 from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -73,6 +72,8 @@ from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Trans
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_data_tools.description.records.stored import CONTENT_VERSION_PATTERN, VERSION_ID_PATTERN
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import failure_text, failure_trace
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 FETCH_ROWS = 200
 """The rows one `FETCH` of a cursor reads."""
@@ -94,6 +95,8 @@ copy inside a string value is printed with its quotes escaped, so it does not ma
 
 class CollectionRefused(Exception):
     """The run stopped on a check. The message holds names, ids and counts alone."""
+
+    message_quotes_no_row = True
 
 
 def _stated(rendering: Mapping[str, object]) -> Options:
@@ -1079,12 +1082,6 @@ def collect_part(
     return trailer
 
 
-def _sqlstate(exc: Exception) -> str | None:
-    """The SQLSTATE of a pg8000 error, whose first argument is the server's fields by letter."""
-    fields = exc.args[0] if exc.args else None
-    return fields.get("C") if isinstance(fields, dict) else None
-
-
 def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
     """Write the part to the new local file or new `gs://` object `out`. The part is written to a
     scratch file first, so a failed run leaves nothing at `out`. It writes one
@@ -1137,13 +1134,13 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
             severity="ERROR",
             task="collect-identity-references",
             error=(
-                str(exc)
+                failure_text(exc)
                 if not reading or isinstance(exc, (CollectionRefused, DatasetStoreConnectionError))
                 else "a read or the write failed; error_type and traceback say where"
             ),
             error_type=type(exc).__name__,
-            sqlstate=_sqlstate(exc),
-            traceback="".join(traceback.format_tb(exc.__traceback__)),
+            sqlstate=extract_sqlstate(exc),
+            traceback=failure_trace(exc),
         )
         return 1
     unextracted = {

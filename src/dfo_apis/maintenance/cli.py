@@ -1122,6 +1122,7 @@ from dfo_apis.maintenance.upkeep import (
     takedown_command,
     withdraw_component_command,
 )
+from dfo_data_tools.platform.telemetry.job_output import job_entry, job_step
 
 
 def _count(value: str) -> int:
@@ -1177,6 +1178,7 @@ def _pinned_input(parser: argparse.ArgumentParser, name: str) -> None:
     )
 
 
+@job_entry
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="datasets-maintenance")
     tasks = parser.add_subparsers(dest="task", required=True)
@@ -1562,7 +1564,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     take_down.set_defaults(run=take_down_share)
     args = parser.parse_args(argv)
     options = {key: value for key, value in vars(args).items() if key not in ("task", "run")}
-    return args.run(**options)
+    given = sys.argv[1:] if argv is None else argv
+    with job_step(" ".join(given[: 2 if args.task == "admin" else 1])):
+        return args.run(**options)
 
 
 if __name__ == "__main__":

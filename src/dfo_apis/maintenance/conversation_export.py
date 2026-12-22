@@ -34,6 +34,7 @@ from enum import StrEnum
 from google.cloud import storage
 
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, NamedReads, ObjectMissing
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 EXPORT_VERSION = 1
 EXPORT_MAX_AGE = timedelta(hours=24)
@@ -65,6 +66,8 @@ class Refusal(StrEnum):
 
 class ExportRefused(Exception):
     """The conversation export cannot be used, with its `reason`."""
+
+    message_quotes_no_row = True
 
     def __init__(self, reason: Refusal, detail: str) -> None:
         super().__init__(f"{reason.value}: {detail}")
@@ -106,7 +109,7 @@ def bucket_reads(bucket: str) -> Generator[NamedReads]:
     except Exception as exc:
         raise ExportRefused(
             Refusal.UNREADABLE,
-            f"no storage client for gs://{bucket}: {type(exc).__name__}: {exc}",
+            f"no storage client for gs://{bucket}: {failure_text(exc)}",
         ) from exc
     try:
         yield GcsNamedObjects(client=client, bucket=bucket)
@@ -131,7 +134,7 @@ def read_pinned_object(reads: NamedReads, object_name: str, *, sha256: str) -> b
         # The storage boundary: a denied grant, missing credentials or a transport failure.
         raise ExportRefused(
             Refusal.UNREADABLE,
-            f"gs://{reads.bucket}/{object_name} could not be read: {type(exc).__name__}: {exc}",
+            f"gs://{reads.bucket}/{object_name} could not be read: {failure_text(exc)}",
         ) from exc
     digest = hashlib.sha256(data).hexdigest()
     if digest != sha256.lower():
@@ -163,7 +166,7 @@ def read_conversation_export(
         declared = header["pairs"]
         pairs = tuple(_pair(line) for line in lines)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise ExportRefused(Refusal.MALFORMED, f"{type(exc).__name__}: {exc}") from None
+        raise ExportRefused(Refusal.MALFORMED, failure_text(exc)) from None
     if declared != len(pairs):
         raise ExportRefused(
             Refusal.PAIR_COUNT_MISMATCH,

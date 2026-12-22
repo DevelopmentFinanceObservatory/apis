@@ -183,6 +183,13 @@ def _validation_error_message(exc: ValidationError, *, env_prefix: str) -> str:
     return "; ".join(lines)
 
 
+def required_env(name: str) -> str:
+    """The environment variable `name`. Raises `DatasetStoreConfigError` naming it when unset."""
+    if (value := os.environ.get(name)) is None:
+        raise DatasetStoreConfigError(f"missing required env var {name}")
+    return value
+
+
 class BaseConnectionSettings(BaseSettings):
     """Everything `connect()` needs, read once from the environment.
     Shared by `dfo_apis.stores.database.connection.ConnectionSettings` and

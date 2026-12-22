@@ -153,6 +153,8 @@ class Holder(NamedTuple):
 class VersionUnknown(LookupError):
     """No v2 version row has the id."""
 
+    message_quotes_no_row = True
+
     def __init__(self, version_id: str) -> None:
         super().__init__(f"no v2 version {version_id!r}")
         self.version_id = version_id
@@ -162,6 +164,8 @@ class VersionExpired(Exception):
     """The version cannot be kept: its row is past `expires_at`, or an object its `files`
     names has gone from the working bucket. No keep of it is acknowledged. Each door maps it to
     its refusal: Presentation's frame pins to `FrameUnavailable(reason="expired")`."""
+
+    message_quotes_no_row = True
 
     def __init__(self, version_id: str, *, detail: str) -> None:
         super().__init__(f"version {version_id!r} expired: {detail}")
@@ -183,6 +187,8 @@ class VersionWithdrawn(Exception):
 
 class DatasetUnregistered(LookupError):
     """`spec_registry` does not record the dataset a version would be kept under."""
+
+    message_quotes_no_row = True
 
     def __init__(self, dataset_id: str) -> None:
         super().__init__(f"no registered dataset {dataset_id!r}")
@@ -213,6 +219,8 @@ class MappingConflict(Exception):
 class KeepUnfinished(RuntimeError):
     """A copy failed for a reason other than a missing source. The `hold` row stays, and the
     `recover` task or a repeat of the keep finishes it."""
+
+    message_quotes_no_row = True
 
     def __init__(self, version_id: str) -> None:
         super().__init__(f"the keep of version {version_id!r} did not finish")

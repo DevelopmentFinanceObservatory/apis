@@ -125,6 +125,8 @@ class OverCeilingError(MaterialisationError):
     For truncated reverse-arc reads, `count` is returned candidates and `cap` is the read
     window, with `count <= cap`."""
 
+    message_quotes_no_row = True
+
     code = "over_ceiling"
     status = 422
 

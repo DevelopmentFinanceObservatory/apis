@@ -558,7 +558,7 @@ class _V2TablesStore:
         yield _Transaction()
 
 
-def test_a_failed_v2_retention_step_logs_its_message_and_traceback(monkeypatch, capsys):
+def test_a_failed_v2_retention_step_logs_its_type_and_frames(monkeypatch, capsys):
     def failing(store: object) -> int:
         raise RuntimeError("the mark lost its connection")
 
@@ -571,7 +571,7 @@ def test_a_failed_v2_retention_step_logs_its_message_and_traceback(monkeypatch, 
         "event": "datasets_maintenance_failed",
         "severity": "ERROR",
         "step": "mark_expired",
-        "error": "the mark lost its connection",
+        "error": "RuntimeError",
         "error_type": "RuntimeError",
     }
     assert line["stack_trace"].startswith("Traceback")
@@ -750,10 +750,11 @@ def test_rewrite_warnings_runs_from_the_job_environment_alone(monkeypatch, capsy
     monkeypatch.setattr(upkeep, "rewrite_old_formats", partial(pages, fail=False))
     assert maintenance.main(["rewrite-warnings"]) == 0
     monkeypatch.setattr(upkeep, "rewrite_old_formats", partial(pages, fail=True))
-    with pytest.raises(RuntimeError, match="lock timeout"):
-        maintenance.main(["rewrite-warnings"])
+    assert maintenance.main(["rewrite-warnings"]) == 1
 
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    out, err = capsys.readouterr()
+    assert json.loads(err)["error"] == "RuntimeError step='rewrite-warnings'"
+    lines = [json.loads(line) for line in out.splitlines()]
     assert [
         (line["severity"], line["rewritten_warning_rows"])
         for line in lines

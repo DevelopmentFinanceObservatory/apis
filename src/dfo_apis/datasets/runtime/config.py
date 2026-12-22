@@ -189,6 +189,8 @@ DEFAULT_ASYNC_MAX_ROWS = 2_000_000
 class DatasetsConfigError(Exception):
     """Invalid `DATASETS_*` settings and door dependency-injection conflicts."""
 
+    message_quotes_no_row = True
+
 
 class WorkerFoldBelowAsyncRows(DatasetsConfigError):
     """`worker_groupby_fold_max_rows` set below `async_max_rows` in a process that folds under

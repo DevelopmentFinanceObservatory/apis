@@ -52,6 +52,7 @@ from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.runtime.flags import lenient_bool
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -397,7 +398,7 @@ def _report_stale_holds(store: DatasetStore) -> None:
         emit(
             "datasets_held_digests_unchecked",
             severity="WARNING",
-            error=f"{type(exc).__name__}: {exc}",
+            error=failure_text(exc),
         )
 
 

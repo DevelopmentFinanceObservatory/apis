@@ -23,6 +23,12 @@ import os
 import sys
 from datetime import UTC, datetime
 
+from dfo_data_tools.platform.telemetry.job_output import (
+    failure_text,
+    failure_trace,
+    is_database_error,
+    record_message,
+)
 from dfo_data_tools.platform.telemetry.trace import get_cloud_trace_id
 
 PROJECT_ENV = "GOOGLE_CLOUD_PROJECT"
@@ -50,7 +56,9 @@ class JsonFormatter(logging.Formatter):
     """Format a record as one JSON object, with a traceback folded into `message`.
 
     Cloud Error Reporting reads a stack trace from the `message` field, so the
-    traceback goes there and has no separate field.
+    traceback goes there and has no separate field. Postgres quotes a refused row in its errors,
+    so one, as `exc_info` or as an argument, is printed as `job_output` states it: with its
+    names and frames and without its message. Every other exception keeps its message.
     """
 
     def __init__(self, *, project: str | None) -> None:
@@ -58,10 +66,13 @@ class JsonFormatter(logging.Formatter):
         self._project = project
 
     def format(self, record: logging.LogRecord) -> str:
-        message = record.getMessage()
-        if record.exc_info and not record.exc_text:
-            record.exc_text = self.formatException(record.exc_info)
-        if record.exc_text:
+        message = record_message(record, _shown)
+        error = record.exc_info[1] if record.exc_info else None
+        if error is not None and is_database_error(error):
+            message = f"{message}\n{failure_trace(error)}"
+        elif record.exc_info:
+            message = f"{message}\n{self.formatException(record.exc_info)}"
+        elif record.exc_text:
             message = f"{message}\n{record.exc_text}"
         if record.stack_info:
             message = f"{message}\n{self.formatStack(record.stack_info)}"
@@ -76,6 +87,12 @@ class JsonFormatter(logging.Formatter):
         if self._project and trace_id:
             entry[TRACE_FIELD] = f"projects/{self._project}/traces/{trace_id}"
         return json.dumps(entry, default=str)
+
+
+def _shown(arg: object) -> object:
+    if isinstance(arg, BaseException) and is_database_error(arg):
+        return failure_text(arg)
+    return arg
 
 
 def stdout_handler() -> logging.Handler:

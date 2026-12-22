@@ -154,6 +154,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
 
 logger = logging.getLogger(__name__)
 
@@ -373,7 +374,7 @@ def accept_map(entries: Iterable[AcceptEntry]) -> dict[FramePair, str]:
     accepts: dict[FramePair, str] = {}
     for dataset_id, version_id, reason in entries:
         if (dataset_id, version_id) in accepts:
-            raise ValueError(f"--accept names {dataset_id}@{version_id} twice")
+            raise JobRefusal(f"--accept names {dataset_id}@{version_id} twice")
         accepts[(dataset_id, version_id)] = reason
     return accepts
 
@@ -562,7 +563,7 @@ def classify(
         gate_class, detail = classed.gate_class, classed.detail
     except Exception as exc:
         logger.exception("judging %s@%s raised", spec_id, content_version)
-        gate_class, detail = GateClass.ERROR, f"{type(exc).__name__}: {exc}"
+        gate_class, detail = GateClass.ERROR, failure_text(exc)
     return Judged(spec_id, content_version, gate_class, detail, kept)
 
 
@@ -919,20 +920,20 @@ def cited_frames_gate_command(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="cited-frames-gate",
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     try:
         settings = MaintenanceSettings()
         if mint_version() != 2:
-            raise ValueError("identity version 2 is off, so no pair has a v2 dataset")
+            raise JobRefusal("identity version 2 is off, so no pair has a v2 dataset")
         shortfalls = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError) as exc:
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="cited-frames-gate",
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     with ExitStack() as stores:
@@ -947,7 +948,7 @@ def cited_frames_gate_command(
                 severity="ERROR",
                 task="cited-frames-gate",
                 reason=exc.reason.value,
-                error=str(exc),
+                error=failure_text(exc),
             )
             return 1
         store = LiveDatasetStore(connections=shared_pool())
@@ -984,7 +985,7 @@ def cited_frames_gate_command(
                 "datasets_maintenance_failed",
                 severity="ERROR",
                 task="cited-frames-gate",
-                error=f"{type(exc).__name__}: {exc}",
+                error=failure_text(exc),
             )
             return 1
     return report_gate(gate, conversation_export=conversation_export)

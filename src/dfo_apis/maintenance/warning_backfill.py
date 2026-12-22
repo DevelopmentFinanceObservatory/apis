@@ -99,7 +99,6 @@ import itertools
 import json
 import re
 import time
-import traceback
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
@@ -189,6 +188,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 from dfo_data_tools.materialise.vocabulary.window import AppliedWindow, RequestedWindow
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import failure_text, failure_trace
 
 # The most seconds one row's probe may read for.
 PROBE_DEADLINE_SECONDS = 300.0
@@ -317,6 +317,8 @@ class _Refused(Exception):
     """The row cannot be rewritten from what it stores. A later run refuses it too. `reason`
     is the code an operator filters the refusal by."""
 
+    message_quotes_no_row = True
+
     def __init__(self, message: str, *, reason: str) -> None:
         super().__init__(message)
         self.reason = reason
@@ -325,9 +327,13 @@ class _Refused(Exception):
 class _Unread(Exception):
     """The graph read the rewrite needs did not complete. A later run can get past it."""
 
+    message_quotes_no_row = True
+
 
 class _Outage(Exception):
     """The store failed an update in a way a later run can get past. The run stops."""
+
+    message_quotes_no_row = True
 
 
 @dataclass(frozen=True)
@@ -541,8 +547,8 @@ def run_backfill_warnings(
                 refused=not (transient or defect),
                 transient=transient,
                 conflict=False,
-                error=f"{type(exc).__name__}: {exc}",
-                traceback=traceback.format_exc(),
+                error=failure_text(exc),
+                traceback=failure_trace(exc),
             )
         if outage:
             break
@@ -572,7 +578,7 @@ def _emit_counted(
             dry_run=dry_run,
             probes=probes,
             left=None,
-            count_error=f"{type(exc).__name__}: {exc}",
+            count_error=failure_text(exc),
         )
     return _emit_backfilled(counts, dry_run=dry_run, probes=probes, left=left)
 
@@ -658,7 +664,7 @@ def _emit_unreadable(row: WarningRow, unreadable: Sequence[_Refused]) -> None:
         refused=True,
         transient=False,
         conflict=False,
-        error="; ".join(f"{type(exc).__name__}: {exc}" for exc in unreadable),
+        error="; ".join(failure_text(exc) for exc in unreadable),
     )
 
 
@@ -680,8 +686,8 @@ def _read_warnings(warnings: list[object], *, copy: str) -> list[_Read]:
                 model = warning_model(stored)
             except ValidationError as exc:
                 raise _Refused(
-                    f"{copy} warning {position} is no warning: {exc.error_count()} errors, first "
-                    f"{exc.errors()[0]['msg']!r} at {exc.errors()[0]['loc']!r}",
+                    f"{copy} warning {position} is no warning: {exc.error_count()} errors: "
+                    f"{failure_text(exc)}",
                     reason="malformed_warning",
                 ) from exc
         read.append((stored, model))
@@ -807,7 +813,7 @@ def _update(
             )
     except Exception as exc:
         if clears_on_retry(exc):
-            raise _Outage(f"the store failed: {type(exc).__name__}: {exc}") from exc
+            raise _Outage(f"the store failed: {failure_text(exc)}") from exc
         raise
 
 
@@ -1168,17 +1174,17 @@ def _probe(
         ]
     except (CompositeUnservable, CurrencyRoleUndeclared, IdentityError) as exc:
         raise _Refused(
-            f"the identity is refused: {type(exc).__name__}: {exc}", reason="identity_refused"
+            f"the identity is refused: {failure_text(exc)}", reason="identity_refused"
         ) from exc
     except FacetNotAvailableError as exc:
         # A composite bound to a destination off its component's side has no rows there.
         raise _Refused(
-            f"the composite holds no rows at the bound destination: {exc}",
+            f"the composite holds no rows at the bound destination: {failure_text(exc)}",
             reason="facet_not_available",
         ) from exc
     except DestinationUnclassifiedError as exc:
         raise _Refused(
-            f"the composite's destination population is unavailable: {exc}",
+            f"the composite's destination population is unavailable: {failure_text(exc)}",
             reason="destination_unclassified",
         ) from exc
     try:
@@ -1195,18 +1201,16 @@ def _probe(
                 deadline=time.monotonic() + PROBE_DEADLINE_SECONDS,
             )
     except (CollectionProbeCeilingExceededError, MaterialisationUsageError) as exc:
-        raise _Refused(
-            f"the probe refused: {type(exc).__name__}: {exc}", reason="probe_refused"
-        ) from exc
+        raise _Refused(f"the probe refused: {failure_text(exc)}", reason="probe_refused") from exc
     except (GraphReadError, SdmxClientError) as exc:
         if _clears_on_resend(exc):
-            raise _Unread(f"the probe failed: {type(exc).__name__}: {exc}") from exc
+            raise _Unread(f"the probe failed: {failure_text(exc)}") from exc
         raise _Refused(
-            f"the probe was refused: {type(exc).__name__}: {exc}", reason=_refusal_reason(exc)
+            f"the probe was refused: {failure_text(exc)}", reason=_refusal_reason(exc)
         ) from exc
     except TimeoutError as exc:
         # `place_scope.PlaceScopeDeadlineError` among them: the read ran past its deadline.
-        raise _Unread(f"the probe timed out: {exc}") from exc
+        raise _Unread(f"the probe timed out: {failure_text(exc)}") from exc
     if failures := un_record.failures():
         raise _Unread(f"a UN read failed beside ours: {failures[0].detail}")
     if unsettled := [r.stat_var for r, p in zip(requests, probes, strict=True) if not p.settled]:
@@ -1221,7 +1225,9 @@ def _probe(
             for request, probe in zip(requests, probes, strict=True)
         }
     except DatasetDisagreementError as exc:
-        raise _Refused(f"the code index disagrees: {exc}", reason="dataset_disagreement") from exc
+        raise _Refused(
+            f"the code index disagrees: {failure_text(exc)}", reason="dataset_disagreement"
+        ) from exc
 
 
 def _clears_on_resend(exc: GraphReadError | SdmxClientError) -> bool:
