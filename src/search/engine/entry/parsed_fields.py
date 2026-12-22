@@ -43,7 +43,7 @@ from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import NEGATION_CUE
-from dfo_apis.search.reading.words.role_sets import asks_for_all, giving_role
+from dfo_apis.search.reading.words.role_sets import giving_role
 from dfo_apis.search.reading.words.role_text import (
     breakdown_axis,
 )
@@ -476,7 +476,7 @@ def read_qualifiers(
         elif (axis := breakdown_axis(phrase, query=query)) is not None and axis not in bound:
             axes.add(axis)
             axis_phrases.append(phrase)
-        elif "origin" not in bound and (giving_role(phrase) is not None or asks_for_all(phrase)):
+        elif "origin" not in bound and giving_role(phrase) is not None:
             givers.append(phrase)
         else:
             dropped.append(phrase)

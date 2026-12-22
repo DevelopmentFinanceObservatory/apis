@@ -21,6 +21,7 @@ from dfo_apis.search.reading.words.role_sets import (
         ("donors\u2019 GDP", "donor"),
         ("GDP in 2020 of the donor countries", "donor"),
         ("GDP by donor please", "donor"),
+        ("health spending from all donors", "donor"),
         ("government debt by creditor", "creditor"),
         ("population by year and donor", "donor"),
         ("GDP per donor country", "donor"),
@@ -58,10 +59,6 @@ def test_a_closed_form_names_the_role_the_question_uses(query, role):
         "GDP funded by donors",
         "Donors Forum GDP",
         "do all donors report GDP",
-        # The total over them.
-        "public debt owed to all creditors",
-        "health spending from all donors",
-        "gross government debt by country, all creditors",
     ],
 )
 def test_a_role_word_outside_the_closed_forms_names_none(query):

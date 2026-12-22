@@ -68,14 +68,15 @@ PANEL_STAYS_MARKED = frozenset(
         "external debt",
         "external debt arrears",
         "external debt stocks",
+        "multilateral aid",
         "net financial flows on external debt",
         "short-term external debt",
         "total debt service",
     }
 )
 """The variable texts of a panel answer that would state a closest match were neither binder
-sure of it, beside `PANEL_FIRES`. Each names no declared measure and no bound code, and its
-heading has other words."""
+sure of it, beside `PANEL_FIRES`. Each names no declared measure, and has a word that its
+heading and the names of its bound codes lack."""
 
 
 def _fires(spec: Spec, variable_text: str) -> bool:

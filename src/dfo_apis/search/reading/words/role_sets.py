@@ -4,15 +4,13 @@
 The word names those places in four closed forms, where <role> is "donor", "creditor" or one of
 their forms in the other languages the parser serves (`_FORMS`):
 
-- `each|every <role>`, and `of|for|in all <role>s` or `all <role>s' M`: "GDP of each donor",
-  "GDP of all donors";
+- `each|every <role>` and `all <role>s`: "GDP of each donor", "every donor's GDP";
 - `<role>s' M`: "donors' GDP";
 - `of|for|in <role> countries`: "GDP of donor countries";
 - `by <role>`, alone or in a list, and `per <role> country`: "GDP by year and donor".
 
 Every form takes a noun for places after the word ("each donor country"). A role word in any
-other place ("bilateral donors' GDP", "GDP by donor type", "Donors Forum") asks for none, and
-"debt owed to all creditors" asks for the total over them (`asks_for_all`).
+other place ("bilateral donors' GDP", "GDP by donor type", "Donors Forum") asks for none.
 """
 
 from __future__ import annotations
@@ -143,9 +141,7 @@ def _asks(words: list[str], i: int, phrase: _Phrase) -> bool:
     if before in _EACH:
         return phrase.singular and (phrase.possessive or phrase.whole)
     if before == "all":
-        # After any other word the total over them is as likely: "aid from all donors".
-        named = phrase.possessive or (i > 1 and words[i - 2] in _OF)
-        return named and _is_all(words, i, phrase)
+        return _is_all(words, i, phrase)
     if phrase.possessive:
         return phrase.plural and (before is None or before in _LEADERS or not before.isalnum())
     if not phrase.whole:
