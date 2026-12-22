@@ -950,6 +950,10 @@ def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
     return [part for part in parts if isinstance(part, Mapping)]
 
 
+# The protection `_shown` gives. The rollback check (`stores/database/migrate.py`) refuses an
+# image without this line once a version is withdrawn, so it goes when the protection does.
+HONOURS = "withdrawn_versions_in_shares"
+
 # How long a share read waits for a datasets connection to read the withdrawals on, so a stalled
 # database holds few of the door's threads.
 _WITHDRAWALS_WAIT_SECONDS = 2.0

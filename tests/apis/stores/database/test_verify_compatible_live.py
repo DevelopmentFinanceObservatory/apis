@@ -75,7 +75,7 @@ def store() -> LiveDatasetStore:
 
 
 def _codes(table: str) -> list[str]:
-    other = read_manifest(_PRE_V2[table].read_text(), bookkeeping_table=table)
+    other = read_manifest(_PRE_V2[table].read_text(), bookkeeping_table=table).migrations
     refusals = verify_compatible(
         connect=connect_live, other=other, migrations_dir=_DIRS[table], bookkeeping_table=table
     )
@@ -94,7 +94,8 @@ def test_the_pre_v2_image_runs_beside_a_head_store_with_no_v2_state(store, table
     assert ran == 0, capsys.readouterr().out
     outcome = json.loads(capsys.readouterr().out)
     assert outcome["compatible"] is True
-    assert {check.trigger for check in migrate.V2_STATE[table]} <= set(outcome["lacked"])
+    triggers = {check.trigger for check in migrate.V2_STATE[table]}
+    assert triggers <= {*outcome["lacked"], *outcome["unstated"]}
 
 
 def _v2_job(store: LiveDatasetStore) -> None:
@@ -267,7 +268,7 @@ def test_a_v2_aware_image_is_not_refused_for_v2_state(store):
 def test_a_migration_the_store_never_applied_refuses_the_other_image(store):
     other = read_manifest(
         _PRE_V2[_BOOKKEEPING_TABLE].read_text(), bookkeeping_table=_BOOKKEEPING_TABLE
-    )
+    ).migrations
     other["0066_later_dev.sql"] = "0" * 64
     changed = next(iter(other))
     other[changed] = "f" * 64
@@ -286,7 +287,7 @@ def test_the_incoming_image_checks_the_serving_pre_v2_image_before_it_migrates(s
         tx.execute(f"DELETE FROM {_BOOKKEEPING_TABLE} WHERE version >= '1000'")
     other = read_manifest(
         _PRE_V2[_BOOKKEEPING_TABLE].read_text(), bookkeeping_table=_BOOKKEEPING_TABLE
-    )
+    ).migrations
 
     assert verify_compatible(connect=connect_live, other=other) == []
 
@@ -359,7 +360,7 @@ def test_a_forward_deploy_still_refuses_a_digest_or_approval_fault(store, fault,
     _v2_job(store)
     other = read_manifest(
         _PRE_V2[_BOOKKEEPING_TABLE].read_text(), bookkeeping_table=_BOOKKEEPING_TABLE
-    )
+    ).migrations
     make = {
         "digest": _changed_digest,
         "approval": _unapproved_pending_file(store),
@@ -400,6 +401,74 @@ def test_a_withdrawal_refuses_an_image_without_the_withdrawal_table(store):
     assert [(r.code, r.subject) for r in refusals] == [
         ("component_withdrawals_present", "1003_component_withdrawal.sql")
     ]
+
+
+def _withdrawal(tx: Transaction) -> None:
+    tx.execute(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'operator', 'wrong figures')",
+        ("cv_" + "1" * 32,),
+    )
+
+
+def _revocation(tx: Transaction) -> None:
+    pair = ("spec_x", "cv_" + "2" * 32)
+    tx.execute(
+        "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+        "schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, '{}', now())",
+        pair,
+    )
+    tx.execute(
+        "INSERT INTO datasets.version_revocation (subject_id, content_version, revoked_at) "
+        "VALUES (%s, %s, now())",
+        pair,
+    )
+
+
+@pytest.mark.parametrize(
+    ("seed", "code"),
+    [
+        (None, None),
+        (_withdrawal, "share_withdrawals_present"),
+        (_revocation, "share_revocations_present"),
+    ],
+    ids=["no-takedown", "withdrawal", "revocation"],
+)
+def test_a_takedown_refuses_an_image_that_does_not_state_it_hides_withdrawn_cards(
+    store, tmp_path, capsys, seed, code
+):
+    """The images hold the same migrations, so only the statement tells them apart."""
+    if seed is not None:
+        with store.transaction() as tx:
+            seed(tx)
+    protection = "withdrawn_versions_in_shares"
+    silent = {
+        "bookkeeping_table": _BOOKKEEPING_TABLE,
+        "migrations": migrate.migration_manifest(),
+    }
+
+    def run(manifest: dict, direction: migrate.Direction = "rollback") -> tuple[int, list[dict]]:
+        path = tmp_path / "other.json"
+        path.write_text(json.dumps(manifest))
+        ran = run_compatibility_check(
+            other_manifest=path,
+            connect=connect_live,
+            migrations_dir=migrate.MIGRATIONS_DIR,
+            bookkeeping_table=_BOOKKEEPING_TABLE,
+            direction=direction,
+        )
+        return ran, _lines(capsys)
+
+    ran, lines = run(silent)
+    if code is None:
+        assert (ran, lines[0]["unstated"]) == (0, [protection])
+        return
+    reason = f"the other image does not state that it honours {protection}"
+    row = {"store": _BOOKKEEPING_TABLE, "subject": protection, "count": 1, "reason": reason}
+    assert (ran, lines) == (REFUSED_EXIT, [{"refused": code, **row}])
+    assert run(silent | {"honours": [protection]})[0] == 0
+    ran, lines = run(silent, "forward")
+    assert (ran, lines[0]) == (0, {"warning": code, **row})
 
 
 def _head_without(directory: Path, *names: str) -> dict[str, str]:

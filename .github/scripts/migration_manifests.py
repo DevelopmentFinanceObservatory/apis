@@ -15,6 +15,11 @@ Each manifest is the shape `verify-compatible --other-manifest` reads:
 `{"bookkeeping_table": T, "migrations": {name: sha256}}`, one entry per `*.sql` blob
 directly under the directory, the digest taken over the blob's raw bytes, sorted by name.
 
+A module that honours store rows without a migration of its own, such as one that hides
+withdrawn data, states it in a line `HONOURS = "<protection>"`. When any module under `src` at
+the commit has such a line, both manifests also hold `"honours": [name, ...]`, sorted. The key
+is left out otherwise, so a check that predates it still reads the manifest.
+
 Usage: migration_manifests.py COMMIT OUT_DIR
 
 Writes OUT_DIR/datasets.json and OUT_DIR/presentation.json and prints one line per store
@@ -36,6 +41,8 @@ STORES = {
     "presentation": "presentation.presentation_store_schema_migrations",
 }
 _TABLE = re.compile(r'^_BOOKKEEPING_TABLE = "([a-z_.]+)"$', re.MULTILINE)
+# Both a Python and a POSIX extended expression, since `git grep` finds the lines.
+_HONOURS = r'^HONOURS = "([a-z][a-z0-9_]*)"$'
 
 
 def _git(*args: str) -> bytes:
@@ -67,9 +74,20 @@ def _directory(blobs: dict[str, str], *, table: str, commit: str) -> str:
     return modules[0].rsplit("/", 1)[0] + "/migrations"
 
 
+def _honours(commit: str) -> list[str]:
+    """The protections the modules under `src` state at `commit`, sorted."""
+    ran = subprocess.run(
+        ["git", "grep", "-hE", _HONOURS, commit, "--", ":(top)src/*.py"], capture_output=True
+    )
+    if ran.returncode > 1:  # 1 is no match
+        raise subprocess.CalledProcessError(ran.returncode, ran.args, ran.stdout, ran.stderr)
+    return sorted(set(re.findall(_HONOURS, ran.stdout.decode(), re.MULTILINE)))
+
+
 def manifests(commit: str) -> dict[str, tuple[str, dict]]:
     """Each store's directory and manifest at `commit`."""
     blobs = _tree(commit)
+    honours = _honours(commit)
     found: dict[str, tuple[str, dict]] = {}
     for store, table in STORES.items():
         directory = _directory(blobs, table=table, commit=commit)
@@ -80,7 +98,10 @@ def manifests(commit: str) -> dict[str, tuple[str, dict]]:
         }
         if not migrations:
             raise LookupError(f"{directory} at {commit} holds no migration")
-        found[store] = (directory, {"bookkeeping_table": table, "migrations": migrations})
+        manifest: dict = {"bookkeeping_table": table, "migrations": migrations}
+        if honours:
+            manifest["honours"] = honours
+        found[store] = (directory, manifest)
     return found
 
 
