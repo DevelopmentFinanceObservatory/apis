@@ -481,6 +481,69 @@ def _resolve_query(
     return response, seen
 
 
+@pytest.mark.parametrize(
+    "words",
+    [["all regions"], ["Kenya", "all countries"], ["all donor countries"]],
+    ids=["narrowed", "beside-a-place", "a-role-word"],
+)
+def test_a_typed_whole_set_refuses_without_naming_request_fields(monkeypatch, words) -> None:
+    """The same unread set refuses on both doors, and only the caller who posts the parsed
+    part is pointed at its `open_roles` field."""
+    entities = [{"text": text} for text in words]
+    typed, _ = _resolve_query(
+        monkeypatch,
+        f"fertility rate in {' and '.join(words)}",
+        {"kind": "resolution", "parts": [{"measure": "fertility rate"}], "entities": entities},
+    )
+    post = {
+        "kind": "parsed",
+        "parts": [{"variable_text": "fertility rate", "entities": entities}],
+    }
+    request = ResolveRequest(input=ParsedInput.model_validate(post))
+    posted = asyncio.run(
+        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient())
+    )
+    for response, names_field in ((typed, False), (posted, True)):
+        (part,) = response.parts
+        assert part.status == "no_data"
+        assert part.no_data.reason == "entity_not_resolved"
+        assert part.no_data.entity_terms == words[-1:]
+        assert ("open_roles" in part.no_data.message) is names_field
+        assert ("open_roles" in (part.rendered_sentence or "")) is names_field
+
+
+@pytest.mark.parametrize(
+    ("entity", "group"),
+    [
+        ({"text": "all donor countries"}, "DAC countries"),
+        ({"text": "all recipient countries"}, "low income countries"),
+        ({"text": "all donors", "role": "origin"}, "DAC countries"),
+    ],
+    ids=["donor-countries", "recipient-countries", "donors-on-a-side"],
+)
+def test_a_typed_set_named_by_a_role_word_refuses_with_a_group_to_name(
+    monkeypatch, entity, group
+) -> None:
+    """A measure that lists no donors or recipients refuses the set rather than answer for
+    every place, whatever the reason, and names a group the asker can type."""
+    axis = entity.get("role", "place")
+    response, _ = _resolve_query(
+        monkeypatch,
+        f"fertility rate of {entity['text']}",
+        {
+            "kind": "resolution",
+            "parts": [{"measure": "fertility rate", "members": [axis]}],
+            "entities": [entity],
+        },
+    )
+    (part,) = response.parts
+    assert part.status == "no_data"
+    for said in (part.no_data.message, part.rendered_sentence or ""):
+        assert f'"{entity["text"]}"' in said
+        assert f'"{group}"' in said
+        assert "open_roles" not in said
+
+
 def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:
     """The service's reply to "education aid to Kenya excluding multilateral donors" leaves
     the stretch out as the raw-text door does: the fan-out reads the query with it blanked,

@@ -10,6 +10,11 @@ nothing, so it is a word of the measure ("debt service to multilateral creditors
 bind reads the creditor class, and no entity of the part (`_unplaced`). A group a plural
 member noun names ("DAC donors", "EU members") lists its members as posted.
 
+The parser states a question about every country in a part's `members` alone ("GDP of every
+country"), or also posts the set's words, or the World, as an entity ("GDP of all countries").
+Such an entity names no place to resolve, so it leaves the part and its side stays open
+(`_with_open_sides`), and both readings answer alike.
+
 The parser fixes a place's spelling and posts no words of the query for it, so
 `parser_name_corrections` finds the words a corrected name stands for, which the answer
 states as the raw-text door states its extraction's corrections (`NameCorrection`).
@@ -37,22 +42,28 @@ from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import NotFound, Resolution, Resolved
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
+from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
 from search.engine.entry.parsed_fields import qualifier_phrases
 from search.engine.fanout import _resolve_entities_bounded
 from search.engine.region.whole_totals import named_whole
 
 logger = logging.getLogger(__name__)
 
+# The World as the parser contract names it (`parser_contract.TargetEntity.text`).
+_WORLD_WORD = "world"
+
 
 async def read_parser_parts(
     parts: Sequence[ParsedPart], *, query: str, resolver: EntityResolver, deadline: float
 ) -> list[ParsedPart]:
-    """`parts`, which the parser service read from `query`, each with its unplaced party
-    classes moved into its measure (`_unplaced`). Only entities on a flow side (`role_text`) without a
-    pin are read, in one resolver call bounded by `deadline`; a part with none is returned as
-    posted. When the call is lost to a read failure or its deadline
+    """`parts`, which the parser service read from `query`, each with its whole sets of places
+    read as open sides (`_with_open_sides`) and its unplaced party classes moved into its
+    measure (`_unplaced`). Only entities on a flow side (`role_text`) without a
+    pin are read, in one resolver call bounded by `deadline`; a part with none is returned
+    with its sides open. When the call is lost to a read failure or its deadline
     (`degraded_reads.LOST_READ_ERRORS`) every part is, and the lost read is noted
     (`note_lost_read`), so no cache stores the answer; any other error raises."""
+    parts = [_with_open_sides(part) for part in parts]
     names = list(dict.fromkeys(entity.identity for part in parts for entity in _directed(part)))
     if not names:
         return list(parts)
@@ -65,6 +76,49 @@ async def read_parser_parts(
         note_lost_read("parser_parts", exc, cut=True)
         return list(parts)
     return [_read_part(part, query=query, resolutions=resolutions) for part in parts]
+
+
+def _with_open_sides(part: ParsedPart) -> ParsedPart:
+    """`part` without the entities that ask for every place (`_asks_every_place`). Each one on
+    a flow side that asks for its members opens that side as `open_roles` does; the rest
+    leave the scope to the sides the part already opens, or to every place. An entity
+    beside another on its side stays, since dropping it would answer for the other alone
+    ("GDP of Kenya and all countries")."""
+    entities = part.entities or []
+    kept: list[ParsedEntity] = []
+    open_roles = list(part.open_roles or ())
+    for entity in entities:
+        axis = role_axis_for_text(entity.role_text)
+        alone = not any(
+            other is not entity
+            and not other.excluded
+            and role_axis_for_text(other.role_text) == axis
+            for other in entities
+        )
+        if not alone or not _asks_every_place(entity, part):
+            kept.append(entity)
+        elif axis is not None and entity.members and axis not in open_roles:
+            open_roles.append(axis)
+    if len(kept) == len(entities):
+        return part
+    return part.model_copy(update={"entities": kept or None, "open_roles": open_roles or None})
+
+
+def _asks_every_place(entity: ParsedEntity, part: ParsedPart) -> bool:
+    """Whether `entity` names no place but every one: a whole set no other word narrows ("all
+    countries", `whole_sets.whole_set`), or the World where the part asks for members, its own
+    or, for a World on no side, those of a side the part opens. The World of a part that
+    asks for one figure ("world population") is the place itself. A set named by a role word
+    ("all donors", "all donor countries") holds the parties of that role alone, so it stays
+    an entity, which the engine reads as a population of its side or refuses."""
+    if entity.dcid is not None or entity.excluded:
+        return False
+    named = whole_set(entity.text)
+    if named is not None:
+        return named.role is None and not named.narrowed
+    if entity.text.casefold() != _WORLD_WORD:
+        return False
+    return bool(entity.members) or (entity.role_text is None and bool(part.open_roles))
 
 
 def _directed(part: ParsedPart) -> list[ParsedEntity]:

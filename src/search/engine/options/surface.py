@@ -124,7 +124,7 @@ from search.engine.region.convertibility import (
 from search.engine.region.facets import binding_admits_value
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
-    cut_by_variable,
+    coverage_cut,
     plan_party_totals,
 )
 from search.engine.region.resubmit_request import (
@@ -920,8 +920,7 @@ def _cut_axis_years(
     on `axis` cuts the totals of the party roles the definition leaves open
     (`party_totals.coverage_cut`). Every coverage row is narrowed to the years it keeps. An option
     whose rows have no total on an open role keeps its years, and so do the rows of a variable
-    whose cut coverage cannot decide, which `coverage_cut` logs, and every variable decided alone
-    (`party_totals.cut_by_variable`). The rows read are those of
+    whose cut coverage cannot decide, which `coverage_cut` logs. The rows read are those of
     every dataset the target's facets admit, which can be more than an edit's build reads. So
     a total's group can have another party only those extra datasets list and lose years the
     build would keep."""
@@ -963,7 +962,7 @@ def _cut_axis_years(
         if cut is None:
             continue
         taken = np.array(rows, dtype=np.int64)
-        kept, _refused = cut_by_variable(
+        kept, _refused = coverage_cut(
             FacetYears(rows=found.rows.take(taken), masks=found.masks[taken]),
             role_columns=role_columns,
             cut=cut,

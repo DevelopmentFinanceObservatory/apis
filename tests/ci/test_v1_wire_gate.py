@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Literal
@@ -856,7 +857,9 @@ def test_a_tree_holding_a_dotenv_is_refused(tmp_path: Path) -> None:
         gate.run_probe(tmp_path, {}, tmp_path, "dump")
 
 
-def static_dump(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, built: object) -> dict:
+def static_dump(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, built: object, legs: Sequence[str] = ()
+) -> dict:
     from fastapi import FastAPI
 
     from scripts import v1_wire_gate_probe as probe
@@ -871,7 +874,7 @@ def static_dump(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, built: object) 
     monkeypatch.setattr(probe, "code_registries", dict)
     monkeypatch.setattr(probe, "settings_models", dict)
     monkeypatch.setattr(probe, "corpus_rows", lambda *_: [])
-    monkeypatch.setattr(probe, "leg_names", lambda _data: [])
+    monkeypatch.setattr(probe, "leg_names", lambda _data: list(legs))
     for flag in probe.V1_SURFACE_FLAGS:
         monkeypatch.setenv(f"DFO_{flag}_SURFACE", "0")
     out = tmp_path / "dump.json"
@@ -899,6 +902,50 @@ def test_a_connection_refused_while_the_deployed_app_builds_fails_the_dump(
     dumped = static_dump(tmp_path, monkeypatch, lambda: probe.REFUSED.append("203.0.113.9"))
     assert "203.0.113.9" in dumped["leg_errors"]["static-and-probes"]
     probe.REFUSED.clear()
+
+
+def test_a_connection_refused_while_an_openapi_document_builds_fails_the_dump(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi import FastAPI
+
+    from scripts import v1_wire_gate_probe as probe
+
+    def refused(_app: FastAPI) -> dict:
+        probe.REFUSED.append("203.0.113.9")
+        return {}
+
+    monkeypatch.setattr(FastAPI, "openapi", refused)
+    dumped = static_dump(tmp_path, monkeypatch, lambda: None)
+    assert "203.0.113.9" in dumped["leg_errors"]["openapi"]
+    assert "static-and-probes" not in dumped["leg_errors"]
+    probe.REFUSED.clear()
+
+
+def test_the_dump_answers_every_leg_before_it_builds_an_openapi_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi import FastAPI
+
+    from scripts import v1_wire_gate_probe as probe
+
+    steps: list[str] = []
+
+    def documented(app: FastAPI) -> dict:
+        steps.append("openapi")
+        return {"title": app.title}
+
+    def leg(_data: Path, _work: Path, name: str, *, recording: bool) -> list:
+        steps.append(name)
+        probe.LEG_READS[name] = {}
+        return []
+
+    monkeypatch.setattr(FastAPI, "openapi", documented)
+    monkeypatch.setattr(probe, "replay_leg", leg)
+    dumped = static_dump(tmp_path, monkeypatch, lambda: None, legs=["graph", "search"])
+    assert steps == ["graph", "search", "openapi", "openapi"]
+    for app in ("deployed", "worker"):
+        assert dumped["static"][app]["openapi"] == {"title": "FastAPI"}
 
 
 def test_settings_values_redact_secrets_by_type_and_name_at_any_depth() -> None:

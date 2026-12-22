@@ -69,6 +69,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_axis_for_text,
 )
+from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
 from search.engine.asked import QuestionInputs
 from search.engine.assemble import (
     build_candidates_part,
@@ -273,6 +274,22 @@ def asked_form(region: RegionResult) -> ParsedPart | None:
     return form.model_copy(
         update={"entities": [_asked_row(entity, asked) for entity in form.entities or ()]}
     )
+
+
+def _typed_role_sets(region: RegionResult) -> list[str]:
+    """The sets of places a typed part names by a role word ("all donors", "all recipient
+    countries"; `whole_sets.whole_set`), in its restatement's words. Empty for a part a caller
+    posted, and where the refusal already says how to ask for a population
+    (`_unlisted_populations`)."""
+    if not region.members_in_words or region.restatement is None or _unlisted_populations(region):
+        return []
+    return [
+        entity.text
+        for entity in region.restatement.entities or ()
+        if not entity.excluded
+        and (named := whole_set(entity.text)) is not None
+        and named.role is not None
+    ]
 
 
 def _no_data_entity_terms(
@@ -1095,6 +1112,8 @@ def _status_part(
         reading_facts=region.unpublished_whole_facts,
         request_words=region.entity_words is not None,
         source_code_refusal=region.source_code_refusal,
+        members_in_words=region.members_in_words,
+        role_sets=_typed_role_sets(region),
     )
 
 

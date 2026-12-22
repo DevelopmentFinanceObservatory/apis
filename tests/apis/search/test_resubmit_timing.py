@@ -15,6 +15,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitIdentityPayload,
 )
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from search.engine.region import (
     phase_timing,
     promote_bindings,
@@ -34,11 +35,12 @@ from search.engine.region.resubmit import (
 )
 from search.engine.region.resubmit_promote import _PROMOTE_PHASES
 from search.engine.region.state import EngineOptions
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._builders import unbound_slot as _unbound_slot
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import offline_resolve, walk_options
+from tests.apis.search.support._harness import member_walk_reader, offline_resolve, walk_options
 from tests.apis.search.test_resubmit_regressions import (
     SOURCE_BOUND_OUT_OF_WINDOW_OBS,
     WINDOW_REQUESTED,
@@ -75,6 +77,29 @@ def _standard_promote_input() -> ResubmitIdentityPayload:
 def _assert_nonneg_int(value: object) -> None:
     assert isinstance(value, int) and not isinstance(value, bool)
     assert value >= 0
+
+
+# The option on is the control: it shows the input has a menu the probe would read.
+_COVERAGE_PROBES = pytest.mark.parametrize(
+    ("include", "probes"), [pytest.param(False, 0, id="off"), pytest.param(True, 1, id="on")]
+)
+
+
+def _uncounted_menu_identity() -> BaseIdentity:
+    """The identity `fertility rate in Kenya` mints. The offline answer serves no rows, so its
+    gender menu stays uncounted and only a coverage probe can count it."""
+    part = offline_resolve(
+        ResolveRequest(input=RawTextInput(query="fertility rate in Kenya")), sdmx=FakeSdmxClient()
+    ).parts[0]
+    assert part.status == "definite"
+    return part.spec.definition.identity
+
+
+def _assert_coverage_probes(graph: FakeMintGraphReader, sdmx: FakeSdmxClient, probes: int) -> None:
+    """`graph`, the materialise graph, got `probes` option-coverage reads: with no observations
+    requested, nothing else reads facets from it. `sdmx` got no request."""
+    assert graph.calls["observation_facets_batch_many"] == probes
+    assert sdmx.series_calls == sdmx.availability_calls == sdmx.subject_observations_calls == []
 
 
 # Every module holding a promote-path phase that stamps its own
@@ -123,21 +148,24 @@ def test_standard_promote_resubmit_with_coverage_populates_materialise_answer_op
         _assert_nonneg_int(by_step[key])
 
 
-def test_standard_promote_resubmit_without_coverage_still_times_materialise_answer():
+@_COVERAGE_PROBES
+def test_standard_promote_resubmit_probes_option_coverage_only_when_asked(
+    include: bool, probes: int
+):
+    graph, sdmx = member_walk_reader(), FakeSdmxClient()
     region = resolve_spec_resubmit(
-        inp=_standard_promote_input(),
+        inp=ResubmitIdentityPayload(identity=_uncounted_menu_identity()),
         graph=FakeGraph(),
-        sdmx=FakeSdmxClient(),
+        sdmx=sdmx,
         coverage=empty_coverage_snapshot(),
-        options=walk_options(FakeGraph(), EngineOptions(include_option_coverage=False)),
+        options=EngineOptions(include_option_coverage=include, materialise_graph=graph),
     )
     assert region.status == "definite"
+    _assert_coverage_probes(graph, sdmx, probes)
     by_step = region.timing_by_step
-    for key in ("materialise", "answer"):
+    for key in ("materialise", "answer", "options"):
         assert key in by_step
         _assert_nonneg_int(by_step[key])
-    if "options" in by_step:
-        assert by_step["options"] < 50, "no probe ran; options bucket should stay near-zero"
 
 
 def test_standard_promote_resubmit_times_every_phase(monkeypatch):
@@ -300,12 +328,18 @@ def test_raw_text_buffered_with_coverage_populates_options_bucket():
         assert key in timing.by_step
 
 
-def test_raw_text_buffered_without_coverage_options_bucket_absent_or_zero():
-    req = ResolveRequest(input=RawTextInput(query="fertility rate in Kenya"))
-    part = offline_resolve(req, sdmx=FakeSdmxClient()).parts[0]
+@_COVERAGE_PROBES
+def test_raw_text_buffered_probes_option_coverage_only_when_asked(include: bool, probes: int):
+    graph, sdmx = member_walk_reader(), FakeSdmxClient()
+    req = ResolveRequest(
+        input=RawTextInput(query="fertility rate in Kenya"),
+        response_options=ResolveOptions(include_option_coverage=include),
+    )
+    part = offline_resolve(req, sdmx=sdmx, materialise_graph=graph).parts[0]
     assert part.status == "definite"
+    _assert_coverage_probes(graph, sdmx, probes)
     timing = part.timing_ms
     assert timing is not None
     by_step = timing.by_step or {}
     if "options" in by_step:
-        assert by_step["options"] < 50, "no probe ran; options bucket should stay near-zero"
+        _assert_nonneg_int(by_step["options"])
