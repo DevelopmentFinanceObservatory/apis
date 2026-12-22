@@ -74,9 +74,89 @@ events and missing previews before comparing p95s.
 
 Run `python scripts/step_zero_journeys.py --origin "$DEV_ORIGIN" --scenario idle --workload "$PRIVATE_INPUT"`
 with a mode-0600 JSON file containing `questions` (strings) and `datasets`
-(mint request bodies). The label describes externally prepared conditions.
+(the `input` object of each mint request). The label describes externally prepared conditions.
 Repeat with `warm-worker`, `inline`, `cold-build`, and `release-swap`. Match
 the run times to server logs to verify overlap. The client times the first
 usable preview points. Measure chart paint in the website separately.
 The v1 mint route can return a manifest directly or after an operation poll.
 Only report a 303 time for a redirect the client received.
+
+## Compare v1 and v2
+
+Run both APIs of one deployment side by side:
+
+```sh
+python scripts/step_zero_journeys.py --origin https://dfo-v2-apis-oc5c3mx6ya-nn.a.run.app \
+  --api both --repeat 5 --scenario idle --workload "$PRIVATE_INPUT"
+```
+
+`--api` takes `v1` (the default, described above), `v2` or `both`. For `v2` and
+`both`, add `v2_datasets` to the workload: the v2 dataset id of each entry in
+`datasets`, in the same order. `--repeat` sets the timed runs of each question and
+dataset per API.
+
+### Choose the workload
+
+Use at least 20 questions, and an even number of datasets, six or more. Six
+datasets at `--repeat 5` give 24 or more stored reads per API, enough for the
+stored p95. The new-build p95 needs 20 datasets that neither API has built,
+because a dataset gives at most one new build per API. With fewer, the run cannot
+give it. A question that is not answered, or a dataset that is not compared,
+takes its samples out.
+
+To get a v2 id, post the dataset's question to `/v2/search/resolve` and take the
+part's `dataset.id`. The two sides must serve the same rows. A v2 definition
+leaves party totals out by default, and a v1 definition keeps them: post
+`{"base": "spec_...", "set": {"party_totals": "kept"}}` to `/v2/datasets` and use
+the id it returns. Match the window, source and unit as well.
+
+A service that issues identity version 2 ids answers `409 spec_not_exportable` when the
+v1 mint is given one. There, take the `datasets` entries from a service that still issues
+version 1 definitions, such as dev.
+
+The v2 leg is anonymous. Each v2 dataset must have at most 100,000 rows and 40
+source requests. A larger build is reported as `BuildOverAnonymousLimit`, with its
+estimate and the limit.
+
+### Pacing and limits
+
+An untimed warm-up asks three fixed questions through each API. A workload that
+contains one of them is refused. Those answers can be stored from an earlier run,
+so check that the service is warm before a run. No dataset is warmed.
+
+Each question waits 3 s and each dataset request 6 s before it is timed, the
+anonymous per-minute limits of `/v2` in `contract/v2/policy.md`. Both APIs get the
+same wait. A 429 counts as a failure. A run is refused if datasets times repeats
+passes 200 version requests, or three plus questions times repeats passes 1,000
+answers, the daily limits. The example above with 20 questions and six datasets
+uses 103 answers, 30 builds and 30 file redirects. A question with several parts
+counts once per part, and earlier runs on the same day use up the same allowance.
+
+The order of the two APIs alternates from case to case. Among new builds, the API
+that has gone first less often goes first; `new_build_leads` gives the count for
+each.
+
+### Read the report
+
+The report gives, for each API, the count, p50, p95, maximum and failures of:
+
+- question to complete answer, the first ask and repeats separately
+- version request to built version, new builds and stored versions separately
+- version request to the last byte of the CSV
+- HTTP requests per case
+
+A row with fewer than 20 samples shows its maximum and marks p95 as
+`not enough samples`. The targets are 1.5 s at p95 for a stored version and 15 s
+at p95 for a small new build.
+
+An answer counts when every part is `definite` or `candidates` and nothing timed
+out. `answer_status` counts every ask by status. Answer times cover the questions
+both APIs answered; `questions_not_answered_by_every_leg` lists the rest by
+position. Build and read times cover the datasets both APIs served with the same
+row count; `datasets_not_compared` lists the rest with their counts. `errors`
+counts failures by the service's own code.
+
+The run records the served commit before and after. It exits non-zero, after
+writing the report, if the commit changed or could not be read, if an API refused a
+call for a rate or daily limit, if an API did not answer a question, or if an API
+served no dataset.
