@@ -191,7 +191,8 @@ class TakedownImpact:
     failed: tuple[str, ...] = ()
     # Live share slots left to the component pass, which moves them to clean data.
     moving: tuple[str, ...] = ()
-    # Live share slots withdrawn only because no component pass is scheduled to move them.
+    # Live share slots that no component pass is scheduled to move: withdrawn, or left up and in
+    # `failed` when the caller did not accept their withdrawal.
     unscheduled: tuple[str, ...] = ()
 
     @property
@@ -242,7 +243,7 @@ def withdraw_drawn_on(
     can still move stays up too, and its pass job is queued
     (`component_retention.moving_components`). Its reads refuse the withdrawn version until then.
     While no pass is scheduled it is withdrawn, and named in `unscheduled`. Without
-    `withdraw_live_slots` it stays up and is named in `failed`.
+    `withdraw_live_slots` it stays up and is named in `failed` too.
     """
     withdrawn_versions = tuple(sorted(set(versions)))
     if not withdrawn_versions:
@@ -343,5 +344,5 @@ def withdraw_drawn_on(
         pages=tuple(sorted(pages)),
         failed=tuple(sorted(failed)),
         moving=tuple(sorted(moves.moving)),
-        unscheduled=tuple(sorted(moves.unscheduled - moved - set(failed))),
+        unscheduled=tuple(sorted(moves.unscheduled - moved)),
     )

@@ -1148,11 +1148,23 @@ def _unscheduled_fields(count: int) -> dict[str, object]:
     return fields | ({"live_slots_unscheduled_next": _UNSCHEDULED_NEXT} if count else {})
 
 
-def _planned_unscheduled(store: DatasetStore, versions: Sequence[str]) -> dict[str, object]:
-    """`_unscheduled_fields` for a takedown of `versions` that has not withdrawn components."""
+# What an operator can do about live slots a takedown withdraws whatever the settings.
+_LOST_NEXT = (
+    "a takedown withdraws these live share slots for good, since their dataset has no clean newer "
+    "version they can move to: publish the correction first, if the incident allows the wait, and "
+    "repeat the dry run"
+)
+
+
+def _planned_slots(store: DatasetStore, versions: Sequence[str]) -> dict[str, object]:
+    """`_unscheduled_fields` for a takedown of `versions` that has not withdrawn components, and
+    the count of the live slots it withdraws although passes are scheduled (`live_slots_lost`)."""
     _require_presentation_user()
-    moves = _slot_moves(store, _drawn_rows(versions), versions, job="plan")
-    return _unscheduled_fields(len(moves.unscheduled))
+    rows = _drawn_rows(versions)
+    moves = _slot_moves(store, rows, versions, job="plan")
+    lost = {row["id"] for row in rows if row["live_slot"]} - moves.moving - moves.unscheduled
+    fields = _unscheduled_fields(len(moves.unscheduled)) | {"live_slots_lost": len(lost)}
+    return fields | ({"live_slots_lost_next": _LOST_NEXT} if lost else {})
 
 
 # What an operator does about slots that waited for a version this takedown withdraws.
@@ -1175,6 +1187,15 @@ def _waiting_fields(store: DatasetStore, versions: Sequence[str]) -> dict[str, o
     return fields | ({"live_slots_waiting_next": _WAITING_NEXT} if waiting else {})
 
 
+def _unread_slots(exc: Exception) -> dict[str, object]:
+    """The fields of `_planned_slots` when the slots could not be counted."""
+    return {
+        "live_slots_unscheduled": None,
+        "live_slots_lost": None,
+        "live_slots_unread": _unread(exc),
+    }
+
+
 def _refuses_live_slots(
     store: DatasetStore, *, version: str, reason: str, by: str, **options: str | int | None
 ) -> bool:
@@ -1189,9 +1210,9 @@ def _refuses_live_slots(
     replaced_by = cast("str | None", options["replaced_by"])
     closure = planned_closure(store, version_id=version, replaced_by=replaced_by)
     try:
-        slots = _planned_unscheduled(store, _reached_versions(store, version, closure))
+        slots = _planned_slots(store, _reached_versions(store, version, closure))
     except Exception as exc:
-        slots = {"live_slots_unscheduled": None, "live_slots_unread": _unread(exc)}
+        slots = _unread_slots(exc)
         problem = (
             "the live share slots this takedown would withdraw for good could not be counted: "
             "correct the cause, or accept them uncounted with --withdraw-live-slots"
@@ -1819,9 +1840,9 @@ def _plan_takedown(*, version: str, replaced_by: str | None, accept_unnamed: int
         except Exception as exc:
             withdrawn.unread = dict.fromkeys(reached, type(exc).__name__)
         try:
-            slots = _planned_unscheduled(store, reached)
+            slots = _planned_slots(store, reached)
         except Exception as exc:
-            slots = {"live_slots_unscheduled": None, "live_slots_unread": _unread(exc)}
+            slots = _unread_slots(exc)
         waiting = _waiting_fields(store, reached)
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accept_unnamed)
@@ -1848,6 +1869,7 @@ def _plan_takedown(*, version: str, replaced_by: str | None, accept_unnamed: int
         or others.check
         or cards.left
         or unscheduled
+        or slots["live_slots_lost"]
         or waiting["live_slots_waiting"] != []
         else "INFO",
         version=version,
@@ -2001,7 +2023,7 @@ def takedown_command(
         if not components_on:
             try:
                 drawn = drawn_components(store, reached)
-                planned = _planned_unscheduled(store, reached)
+                planned = _planned_slots(store, reached)
             except Exception as exc:
                 aftermath_owed = True
                 aftermath["drawn_components"] = None
@@ -2123,6 +2145,9 @@ def takedown_command(
     not_done += shares.not_done
     if not_done:
         steps = [] if components_on else [_REPEAT]
+        if components_on and impact.unscheduled and not withdraw_live_slots:
+            # They became movable after the check that refuses such a run, so they were left up.
+            steps.append(_UNSCHEDULED_NEXT)
         if cards.left:
             steps.append(
                 "run `datasets-maintenance admin map-components --drain`, which withdraws each old "

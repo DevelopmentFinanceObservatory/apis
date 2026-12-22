@@ -1107,6 +1107,15 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     assert map_fixtures._map(presentation, store, copies).deferred == 0
     slot = mapping.mapped_component_id(presentation, f"{share_id}:1")
     page = mapping.mapped_component_id(presentation, share_id)
+
+    def planned():
+        _, lines = run(dry_run=True)
+        [plan] = [line for line in lines if line["event"] == "datasets_takedown_planned"]
+        assert ("live_slots_lost_next" in plan) is (plan["live_slots_lost"] > 0)
+        return plan
+
+    plan = planned()
+    assert (plan["live_slots_lost"], plan["live_slots_unscheduled"]) == (1, 0)
     _publish_head(store, copies)
     slot_deps = _slot_pass_deps(monkeypatch, presentation, store, copies, frames)
     assert slot_pass.switch_slot(share_id, 1, _HEAD, slot_deps) is slot_pass.Switch.SWITCHED
@@ -1119,9 +1128,8 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
 
     for writes, count in (("true", 0), ("false", 1)):
         monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", writes)
-        _, lines = run(dry_run=True)
-        [plan] = [line for line in lines if line["event"] == "datasets_takedown_planned"]
-        assert plan["live_slots_unscheduled"] == count
+        plan = planned()
+        assert (plan["live_slots_lost"], plan["live_slots_unscheduled"]) == (0, count)
         assert ("live_slots_unscheduled_next" in plan) is (count > 0)
     if draws is None:
         status, [refused] = run()
@@ -1137,6 +1145,17 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
         assert (status, unread["live_slots_unscheduled"]) == (1, None)
         with store.transaction() as tx:
             assert not tx.fetch_all("SELECT 1 FROM datasets.withdrawal")
+
+        # The slot could be moved only after the check had let the run go on.
+        with monkeypatch.context() as late:
+            late.setattr(upkeep, "_refuses_live_slots", lambda *_, **__: False)
+            status, lines = run()
+        [left] = [line for line in lines if line["event"] == "datasets_version_taken_down"]
+        assert (status, left["live_slots_unscheduled"]) == (1, 1)
+        assert left["failed_component_withdrawals"] == [slot]
+        [unfinished] = [line for line in lines if line["event"] == "datasets_takedown_unfinished"]
+        assert plan["live_slots_unscheduled_next"] in unfinished["next"]
+        assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None
 
         line = taken_down(withdraw_live_slots=True)
         assert (line["live_slots_unscheduled"], line["components_moving"]) == (1, [])
@@ -3235,7 +3254,7 @@ def _contents(*stores):
             tables = tx.fetch_all(
                 "SELECT schemaname || '.' || tablename AS name FROM pg_tables "
                 "WHERE schemaname IN ('datasets', 'presentation') "
-                "AND NOT ends_with(tablename, '_schema_migrations')"
+                "AND right(tablename, 18) <> '_schema_migrations'"
             )
             for table in tables:
                 found[at, table["name"]] = tx.fetch_one(
