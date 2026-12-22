@@ -48,7 +48,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.observations import SpecObservations, omitted_observations
-from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
+from dfo_apis.search.models.spec.resolved_facts import DownloadFacts, MembersNotStated
 from dfo_apis.search.models.spec.spec import NearestRealSpec, ResolvedSpec, Spec
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.statvar import SentenceFacts
@@ -163,14 +163,20 @@ def _without_figures(resolved: ResolvedSpec, reason: ObservationsOmissionReason)
     and years."""
     scope = resolved.scope
     conversion = resolved.unit_conversion
+    licence = resolved.download.licence if resolved.download is not None else None
     return resolved.model_copy(
         update={
             "observations": withheld_observations(reason),
             "headline": None,
-            "download": None,
+            # The licence is the source's, whatever the data holds.
+            "download": DownloadFacts(rows_exact=False, licence=licence) if licence else None,
             "years_with_data": None,
             "coverage": CoverageBare(has_data=resolved.coverage.has_data),
-            "stat_vars": resolved.stat_vars.model_copy(update={"data_date_range": None}),
+            # `member_count` counts the members with data, and the wire requires it: a floor of
+            # 0 states none. `served_count` follows from the definition and stays.
+            "stat_vars": resolved.stat_vars.model_copy(
+                update={"data_date_range": None, "member_count": 0, "member_count_exact": False}
+            ),
             # A worldwide total says so. Every other scope lists the members holding data.
             "scope": scope
             if scope is not None and [member.ref for member in scope.members] == [_WORLD]

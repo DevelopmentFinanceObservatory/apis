@@ -747,7 +747,10 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
                 )
             # The degraded-leg flag rides in a header so the body contract stays unchanged.
             degraded = record.done is not None and record.done.degraded_leg
-            headers = {DEGRADED_LEG_HEADER: "1"} if degraded else None
+            # An HTTP cache would keep figures past a takedown, or their absence past a failed check.
+            headers = {"Cache-Control": "no-store"}
+            if degraded:
+                headers[DEGRADED_LEG_HEADER] = "1"
             return JSONResponse(result.model_dump(mode="json", exclude_none=True), headers=headers)
 
 

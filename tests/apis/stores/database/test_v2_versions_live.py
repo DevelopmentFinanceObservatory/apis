@@ -404,9 +404,10 @@ def test_a_withdrawal_is_recorded_once_and_kept(store):
 
 
 def test_the_withdrawn_datasets_are_those_whose_latest_version_is_withdrawn(store):
-    """An earlier withdrawn version leaves its dataset out, and an old id the map gives a
-    withdrawn dataset is in."""
-    old_id = "spec_" + "f" * 32
+    """An earlier withdrawn version leaves its dataset out. Every other id of a withdrawn
+    dataset is in, through the id map and the served ids, except one whose own latest version
+    is clean."""
+    old_id, posted_id = "spec_" + "f" * 32, "spec_" + "e" * 32
     with store.transaction() as tx:
         for dataset_id, versions in ((_DATASET, (1,)), (_OTHER, (2, 3))):
             _dataset(tx, dataset_id)
@@ -421,12 +422,18 @@ def test_the_withdrawn_datasets_are_those_whose_latest_version_is_withdrawn(stor
             "VALUES (%s, %s, 'spec_v1', 'single')",
             (old_id, _DATASET),
         )
+        _dataset(tx, posted_id)
+        for served in (_DATASET, _OTHER):
+            tx.execute(
+                "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+                (posted_id, served),
+            )
         before = v2.withdrawn_dataset_ids(tx)
         for n in (1, 2):
             v2.insert_withdrawal(tx, version_id=_cv(n), withdrawn_by="ops", reason="takedown")
         after = v2.withdrawn_dataset_ids(tx)
 
-    assert (before, after) == (frozenset(), frozenset({_DATASET, old_id}))
+    assert (before, after) == (frozenset(), frozenset({_DATASET, old_id, posted_id}))
 
 
 def test_a_lock_waiting_on_a_withdrawal_returns_it(store):

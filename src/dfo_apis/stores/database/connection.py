@@ -20,8 +20,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.stores.database.bounds import CONNECT_TIMEOUT_SECONDS
 from dfo_apis.stores.database.dbapi import DBAPIConnection
-from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreConnectionError
-from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
+from dfo_apis.stores.database.errors import (
+    DatasetStoreConfigError,
+    DatasetStoreConnectionError,
+    PoolTimeoutError,
+)
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
 
 # The fields of a Postgres error that name something: the SQLSTATE, schema, table, column and
 # constraint.
@@ -42,6 +46,17 @@ def default_is_broken(exc: BaseException) -> bool:
     Other errors preserve the connection.
     """
     return isinstance(exc, (pg8000.exceptions.InterfaceError, OSError, DatasetStoreConnectionError))
+
+
+def store_is_unavailable(exc: BaseException) -> bool:
+    """Whether `exc`, raised by a read of the store, says the store could not answer: no free or
+    working connection, or an error a later try can clear, such as a cut statement
+    (`store_failure_is_permanent`). A read that failed so has checked nothing."""
+    if isinstance(exc, PoolTimeoutError) or default_is_broken(exc):
+        return True
+    return isinstance(exc, pg8000.exceptions.DatabaseError) and not store_failure_is_permanent(
+        extract_sqlstate(exc)
+    )
 
 
 def build_connector():

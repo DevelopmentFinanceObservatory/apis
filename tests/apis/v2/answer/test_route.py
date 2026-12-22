@@ -399,6 +399,8 @@ def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its
 
     _assert_stream_equals_buffer(buffered, streamed)
     _assert_contract(streamed)
+    # A stored copy would outlive a takedown, or a check that failed.
+    assert {r.headers["cache-control"] for r in (buffered, streamed)} == {"no-store"}
     code = "observations_withdrawn" if known else "withdrawal_check_failed"
     parts = buffered.json()["parts"]
     withheld = [part for part in parts if code in {w["code"] for w in part.get("warnings", [])}]
@@ -408,6 +410,8 @@ def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its
     for part in withheld:
         before = plain["parts"][part["index"]]
         assert (part["status"], part["dataset"]) == ("definite", before["dataset"])
+        # How many members hold data is read from the data.
+        assert "members" in before and "members" not in part
         assert part["sentence"] != before["sentence"] or not re.search(r"\d", before["sentence"])
 
 

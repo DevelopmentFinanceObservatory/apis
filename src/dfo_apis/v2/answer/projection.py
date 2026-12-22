@@ -39,7 +39,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_DIRECTION,
 )
 from dfo_apis.search.models.terms.grammar import SentenceToken
-from dfo_apis.search.models.terms.vocab import SCOPE_AXES
+from dfo_apis.search.models.terms.vocab import SCOPE_AXES, WITHHELD_REASONS
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
@@ -1068,9 +1068,11 @@ def _clear(base_id: str | None, base: dict | None, ref: str | None) -> dict | No
 def _members(res: Mapping[str, Any]) -> dict | None:
     """The part's members: how many have observations at its places (`count`, a floor
     unless `exact`), how many variables a build of its dataset serves (`served`, absent
-    where Search could not settle the membership) and the members' digest."""
+    where Search could not settle the membership) and the members' digest. None on a part
+    shown without figures (`WITHHELD_REASONS`), as `count` is read from the data."""
     stat_vars = res.get("stat_vars") or {}
-    if stat_vars.get("member_count") is None:
+    omitted = (res.get("observations") or {}).get("omitted") or {}
+    if stat_vars.get("member_count") is None or omitted.get("reason") in WITHHELD_REASONS:
         return None
     return _compact(
         {"count": stat_vars["member_count"], "exact": stat_vars.get("member_count_exact")}

@@ -74,7 +74,19 @@ For a correction add `--replaced-by "$REPLACEMENT"`. Retain the job execution id
 
 Require exit 0 and `state=purged`. Confirm that the origin refuses reads of the original and derived versions, including downloads, with 410. Check the replacement link when present. A takedown withdraws the whole card, including a later clean revision, because earlier drawings remain addressable. A live share slot is the exception: one that showed the version before and shows a clean version now stays up, and its earlier revision gives no rows: the JSON read has no `payload` and the CSV read answers 410. To republish a clean drawing, verify its sources and create a new card. Expect 410 for public cards and for the owner of a private card. Other readers see 404 for private cards. Check the [withdrawal record](withdraw.md) for each affected ID. An expanded page must still open with the removed item represented by its id. Verify the [cached paths](purge.md) separately.
 
-Search follows a takedown within 30 seconds. While the taken-down version is the latest one of its dataset, every answer that names the dataset, on `/api` and `/v2`, states what was asked and shows no value, count or year from the data, with the warning `observations_withdrawn`. The figures return when a clean version becomes the latest. Search reads the list of withdrawn datasets from the dataset store. If that read fails, each instance keeps its last list for up to 10 minutes and logs `withdrawn_datasets_read_failed`, so look for that line before you rely on the 30 seconds. After 10 minutes, or on an instance that never read a list, every answer leaves its figures out with the warning `withdrawal_check_failed`. A new live search share over the withdrawn version is refused.
+Search follows a takedown within 30 seconds. While the taken-down version is the latest one of its dataset, every answer that names the dataset, on `/api` and `/v2`, states what was asked and shows no value, count or year from the data, with the warning `observations_withdrawn`. The figures return when a clean version becomes the latest. Search reads the list of withdrawn datasets from the dataset store. If that read fails, each instance keeps its last list for up to 10 minutes and logs `withdrawn_datasets_read_failed`, so look for that line before you rely on the 30 seconds. Once reads have failed for 2 minutes, each failed one also logs `withdrawn_datasets_stale` at ERROR, with `failing_s`, the seconds since the first failure, and `figures_shown`, which is false once the figures are gone. The alert reads that line: check the dataset store and its connections before the 10 minutes are up. After 10 minutes, or on an instance that never read a list, every answer leaves its figures out with the warning `withdrawal_check_failed`. A new live search share over the withdrawn version is refused.
+
+The 30 seconds cover new answers only. Neither API lets a cache keep an answer, but the website keeps some copies longer:
+
+| Copy | Kept for |
+| --- | --- |
+| Cards, share pages, embeds, and Library images | 300 seconds, then once more to the first visitor |
+| File of a kept version | 1 hour in a browser, 1 year at the edge |
+| File of a working version | 1 minute in a browser, 5 minutes at the edge |
+| Current data of a dataset | 1 minute in a browser and at the edge |
+| List of a dataset's versions | 5 minutes |
+
+With `DFO_TAKEDOWN_COMPONENTS` on, the takedown run purges the edge copies of a version by its `cv_` tag. A copy in a reader's browser stays until its time is up.
 
 Check the website by hand for each share the run names. It keeps a card of an older share for 300 seconds, and serves the old copy once more to the first visitor after that. Wait 300 seconds after the run, open the share page and its embed twice each, and confirm that the second load shows no withdrawn number. A page nobody opens keeps its old copy until its next visit.
 

@@ -7,7 +7,8 @@ waits at most `READ_BUDGET_S`, the bound of the read with its pool borrow.
 
 A failed read leaves the last set in use until it is `USABLE_S` old, and the next read waits
 `RETRY_S`. With no set, or an older one, `current` returns `None`: the caller cannot tell which
-datasets are withdrawn, and each call reads again.
+datasets are withdrawn, and each call reads again. Reads that fail for `STALE_S` log
+`withdrawn_datasets_stale`, the line an operator's alert reads, before the set runs out.
 """
 
 from __future__ import annotations
@@ -32,6 +33,9 @@ KEPT_S = 30.0
 USABLE_S = 600.0
 """How long the last set serves while reads fail, from the start of the read that gave it."""
 
+STALE_S = 120.0
+"""How long reads fail before each failed one logs `withdrawn_datasets_stale`."""
+
 RETRY_S = 5.0
 """The least time from a failed read to the next while the last set still serves."""
 
@@ -53,6 +57,7 @@ class WithdrawnDatasets:
         self._ids: frozenset[str] = frozenset()
         self._read_at: float | None = None
         self._retry_at = 0.0
+        self._failing_since: float | None = None
         self._reading: asyncio.Task[None] | None = None
         self._reading_since = 0.0
 
@@ -110,11 +115,20 @@ class WithdrawnDatasets:
         try:
             ids = await asyncio.to_thread(self._read, time.monotonic() + budget_s)
         except Exception as exc:
-            self._retry_at = self._clock() + RETRY_S
+            now = self._clock()
+            self._retry_at = now + RETRY_S
+            if self._failing_since is None:
+                self._failing_since = now
             # The class name alone: a driver error's message can quote the statement.
             logger.warning("withdrawn_datasets_read_failed error=%s", type(exc).__name__)
+            if now - self._failing_since >= STALE_S:
+                logger.error(
+                    "withdrawn_datasets_stale failing_s=%d figures_shown=%s",
+                    now - self._failing_since,
+                    self._usable(now, USABLE_S),
+                )
             return
-        self._ids, self._read_at = ids, started
+        self._ids, self._read_at, self._failing_since = ids, started, None
 
     def _read(self, deadline: float) -> frozenset[str]:
         with self._borrowing:

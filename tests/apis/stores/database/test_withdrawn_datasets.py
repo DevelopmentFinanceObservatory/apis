@@ -14,6 +14,7 @@ from dfo_apis.stores.database import withdrawn_datasets
 from dfo_apis.stores.database.withdrawn_datasets import (
     KEPT_S,
     RETRY_S,
+    STALE_S,
     USABLE_S,
     WithdrawnDatasets,
 )
@@ -92,8 +93,43 @@ def test_the_last_set_serves_for_ten_minutes_of_failed_reads(
 
     asyncio.run(run())
 
-    failures = [r.getMessage() for r in caplog.records]
+    failures = [m for m in caplog.messages if m.startswith("withdrawn_datasets_read_failed")]
     assert failures == ["withdrawn_datasets_read_failed error=ConnectionError"] * 3
+
+
+@pytest.mark.parametrize("had_a_set", [True, False])
+def test_two_minutes_of_failed_reads_log_the_line_the_alert_reads(
+    database: _Database, caplog: pytest.LogCaptureFixture, had_a_set: bool
+) -> None:
+    clock = SimpleNamespace(now=100.0)
+
+    def stale() -> int:
+        return sum(m.startswith("withdrawn_datasets_stale ") for m in caplog.messages)
+
+    async def run() -> None:
+        reader = WithdrawnDatasets(clock=lambda: clock.now)
+        if had_a_set:
+            await reader.current()
+        database.ids = None
+        clock.now += KEPT_S
+        await reader.current()
+        clock.now += STALE_S - 1
+        await reader.current()
+        assert stale() == 0
+        clock.now += RETRY_S
+        assert await reader.current() == (_A if had_a_set else None)
+        assert stale() == 1
+        # A read that succeeds starts the two minutes again.
+        database.ids = _B
+        clock.now += RETRY_S
+        assert await reader.current() == _B
+        database.ids = None
+        clock.now += KEPT_S
+        await reader.current()
+        assert stale() == 1
+        await reader.aclose()
+
+    asyncio.run(run())
 
 
 def test_with_no_set_the_datasets_are_unknown(database: _Database) -> None:

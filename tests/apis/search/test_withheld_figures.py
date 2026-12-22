@@ -19,6 +19,7 @@ from dfo_apis.search.models.doors.response import (
     Resolution,
     ResolveResponse,
 )
+from dfo_apis.search.models.spec.resolved_facts import DownloadFacts, DownloadLicence
 from dfo_apis.search.models.terms.vocab import DepartureCode
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from search.engine.app import search_documents
@@ -74,6 +75,9 @@ _GROUP_QUESTIONS = {
 }
 
 
+_LICENCE = DownloadLicence(label="an open licence")
+
+
 def _group_answer(monkeypatch: pytest.MonkeyPatch, question: str) -> Resolution:
     request, held = _GROUP_QUESTIONS[question]
     dac2a.patched_coverage(monkeypatch, held)
@@ -84,7 +88,13 @@ def _group_answer(monkeypatch: pytest.MonkeyPatch, question: str) -> Resolution:
         sdmx=dac2a.fake_sdmx(held),
     )
     assert isinstance(response, Resolution)
-    return response
+    # The offline catalogue names no licence.
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart) and part.spec.resolved.download is not None
+    download = part.spec.resolved.download.model_copy(update={"licence": _LICENCE})
+    resolved = part.spec.resolved.model_copy(update={"download": download})
+    spec = part.spec.model_copy(update={"resolved": resolved})
+    return response.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]})
 
 
 def _stated(part: Part) -> str:
@@ -103,13 +113,15 @@ def _digits(text: str) -> set[str]:
     return set(re.findall(r"(?<![A-Za-z\d])\d+", text))
 
 
+@pytest.mark.parametrize("code", ["observations_withdrawn", "withdrawal_check_failed"])
 @pytest.mark.parametrize("cached", [False, True], ids=["computed", "from-the-cache"])
 @pytest.mark.parametrize("question", _GROUP_QUESTIONS)
 def test_a_withheld_group_answer_holds_no_digit_the_question_lacks(
-    monkeypatch: pytest.MonkeyPatch, question: str, cached: bool
+    monkeypatch: pytest.MonkeyPatch, question: str, cached: bool, code: str
 ) -> None:
     """The question's own years may stand. An answer stored before the takedown is worded as
-    one computed after it."""
+    one computed after it. A dataset that could not be checked is worded as a withdrawn one,
+    and `code` is both the omission's reason and the part's warning."""
     response: ResolveResponse = _group_answer(monkeypatch, question)
     computed = response
     if cached:
@@ -125,22 +137,24 @@ def test_a_withheld_group_answer_holds_no_digit_the_question_lacks(
     assert isinstance(part, DefinitePart)
     assert _digits(_stated(part)) - asked
 
-    answer = withhold(response, frozenset({part.spec.spec_id}))
+    known = frozenset({part.spec.spec_id}) if code == "observations_withdrawn" else None
+    answer = withhold(response, known)
 
     (shown,) = answer.shown.parts
     assert isinstance(shown, DefinitePart)
     assert _digits(_stated(shown)) - asked == set()
     assert _digits(answer.shown.rendered_sentence or "") - asked == set()
     resolved = shown.spec.resolved
-    assert (resolved.headline, resolved.download, resolved.scope) == (None, None, None)
+    assert (resolved.headline, resolved.scope) == (None, None)
+    # Of the file's facts only the licence, which is the source's, stays.
+    assert resolved.download == DownloadFacts(rows_exact=False, licence=_LICENCE)
+    assert (resolved.stat_vars.member_count, resolved.stat_vars.member_count_exact) == (0, False)
     assert resolved.observations is not None and resolved.observations.omitted is not None
-    assert resolved.observations.omitted.reason == "observations_withdrawn"
+    assert resolved.observations.omitted.reason == code
     assert (resolved.observations.series, resolved.observations.total_obs) == ([], 0)
-    assert [w.spec_id for w in shown.warnings if w.code == "observations_withdrawn"] == [
-        part.spec.spec_id
-    ]
+    assert [w.spec_id for w in shown.warnings if w.code == code] == [part.spec.spec_id]
     assert {(row.years, row.series) for row in shown.sources} <= {(None, None)}
-    fresh = withhold(computed, frozenset({part.spec.spec_id})).shown.parts[0]
+    fresh = withhold(computed, known).shown.parts[0]
     assert _stated(shown) == _stated(fresh)
     # The definition and the names it bound are the question's.
     assert shown.spec.definition == part.spec.definition
@@ -292,6 +306,8 @@ def two_part_deps(monkeypatch: pytest.MonkeyPatch, reader: _Reader) -> SearchDep
 def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
     monkeypatch: pytest.MonkeyPatch, streamed: bool
 ) -> None:
+    """The answer follows each change of the set, and no cache, the reader's own included,
+    keeps the one before: figures left out while the set could not be read come back."""
     reader = _Reader(())
     app = search_app(graph=FakeGraph(), resolver=None, llm=None, sdmx=EMPTY_SDMX)
     SEARCH_DEPS_SLOT.set(app, two_part_deps(monkeypatch, reader))
@@ -301,6 +317,7 @@ def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
     def ask() -> dict[str, Any]:
         served = client.post("/api/search/resolve", json=two_part_request(), headers=headers)
         assert served.status_code == 200, served.text
+        assert served.headers["cache-control"] in {"no-store", "no-cache, no-transform"}
         if not streamed:
             return served.json()
         (response,) = [data for kind, data in parse_sse(served.text) if kind == "response"]
@@ -316,3 +333,13 @@ def test_a_repeated_question_follows_a_takedown_of_one_of_its_datasets(
     assert ["observations_withdrawn" in found for found in codes] == [True, False]
     assert after[1]["spec"]["resolved"] == before[1]["spec"]["resolved"]
     assert after[0]["spec"]["resolved"].get("headline") is None
+
+    reader.ids = None
+    unchecked = ask()["parts"]
+    assert all(
+        "withdrawal_check_failed" in {w["code"] for w in part["warnings"]} for part in unchecked
+    )
+    reader.ids = frozenset()
+    assert [part["spec"]["resolved"] for part in ask()["parts"]] == [
+        part["spec"]["resolved"] for part in before
+    ]
