@@ -462,6 +462,7 @@ def build_definite_part(
     noted_warnings: Collection[Warning] = (),
     stated_warnings: Sequence[Warning] = (),
     named_sides: Collection[RoleAxis] | None = None,
+    search_unfinished: bool = False,
 ) -> DefinitePart:
     """Build a definite part around its answering spec.
 
@@ -500,7 +501,8 @@ def build_definite_part(
     None on a part no question answered, and ``noted_warnings`` the notes it states
     (`RegionResult.noted_warnings`), which its `asked` records as the question's words
     alone. ``named_sides`` are the flow sides a rebuilt part's question named
-    (`RegionResult.named_sides`), None on a question door.
+    (`RegionResult.named_sides`), None on a question door. ``search_unfinished`` sets the
+    part's field of that name (`RegionResult.search_unfinished`).
     """
     # A definite spec must include at least one confirmed `StatVar`.
     assert spec.resolved.members, "definite Spec has empty stat_vars"
@@ -552,6 +554,7 @@ def build_definite_part(
             own_spec=own_spec,
         ),
         excluded_sources=composite_exclusions(excluded_sources, get_index()),
+        search_unfinished=search_unfinished,
     )
 
 
@@ -925,6 +928,7 @@ def build_candidates_part(
     name_corrections: Sequence[NameCorrection] = (),
     asked_axes: frozenset[RoleAxis] = frozenset(),
     assumption_echoes: Mapping[str, Sequence[Assumption]] = MappingProxyType({}),
+    search_unfinished: bool = False,
 ) -> CandidatesPart:
     """Build a candidates part from competing specs, in the order given: the elected
     reading first and its rivals in menu order (`region.status_rule`), or the order a
@@ -958,7 +962,8 @@ def build_candidates_part(
     assumptions are the items common to all those lists (`common_assumptions`).
     ``assumption_echoes`` has the list a dataset resubmit candidates entry echoed for a
     reading, under its spec_id (`RegionResult.reading_assumption_echoes`), with which that
-    reading's list is read.
+    reading's list is read. ``search_unfinished`` sets the part's field of that name
+    (`RegionResult.search_unfinished`).
     """
     cap = max_candidates if max_candidates is not None else len(specs)
     clamped = list(specs)[:cap]
@@ -1046,4 +1051,5 @@ def build_candidates_part(
         departures=departures,
         assumptions=assumptions,
         reading_assumptions=reading_assumptions,
+        search_unfinished=search_unfinished,
     )

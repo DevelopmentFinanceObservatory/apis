@@ -55,6 +55,7 @@ from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
+from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, late_families_of
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -123,6 +124,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine.asked import named_measure_values, noted_warnings
+from search.engine.closest_match import substituted_measure_fact
 from search.engine.envelope import now_ms
 from search.engine.events import Event, EventSink
 from search.engine.region.candidate_admission import alternates_unevaluated_warning
@@ -582,7 +584,7 @@ async def resolve_variable(
                 # A party reading without data is dropped, so only the last reading of the
                 # part states that its search did not finish. It is stated after the
                 # default-after-others pass, which reads our refusal and may answer the part.
-                if party_words_off and result.search_unfinished:
+                if party_words_off and result.status == "no_data" and result.search_unfinished:
                     refusal = result
                     result = unfinished_search_result(result, later_years=default_pass.unfinished)
                     if result.source_unanswered:
@@ -1397,7 +1399,8 @@ async def _fill_gap(
     pass as the UN variable the UN resolve may recall too, and the UN pass would elect it
     again. It waits for the leg at most `SEARCH_UN_FIRST_PASS_WAIT_S` from the start
     of our derivation, and ends `_UN_PASS_RESERVE_S` before `deadline`. Its answer stands
-    when it is `definite` or `candidates`, unless both binders doubted their picks, or when
+    when it is `definite` or `candidates`, unless both binders doubted their picks, when ours
+    stands as the closest measure (`_as_closest_match`), or when
     both passes refuse and it includes an `alternate_match` and `result` includes none. Of
     two refusals, the one offering a reading with data at the place stands, as status rule
     1 has a nominee ride on a refusal, and so does a UN refusal on a shape it elected with a
@@ -1415,10 +1418,9 @@ async def _fill_gap(
     (`_UPSTREAM_FAILURES`) or has no time to start, leave `result` standing with
     `un_system_unavailable`, only ever on an answer the UN pool could have changed: a
     `no_data` one or a doubted one. Where the failure may pass when the question is asked
-    again (`errors.may_answer_later`), the `no_data` one is marked
-    `RegionResult.search_unfinished`, and unless the default-after-others pass answers the
-    part, `resolve_variable` answers it `timed_out`, since the pool might have held the
-    answer, or keeps a refusal the reader can act on (`result.unfinished_search_result`). A
+    again (`errors.may_answer_later`), either is marked `RegionResult.search_unfinished`, and
+    unless the default-after-others pass answers the `no_data` part, `resolve_variable`
+    answers it `timed_out`, since the pool might have held the answer, or keeps a refusal the reader can act on (`result.unfinished_search_result`). A
     failure the same words meet each time keeps our reason. So does a UN pass that ran to its
     end over the reads it swallowed, since it elected over the UN shapes. A leg our pass waited
     for and missed (`ResolveState.un_pool`) is the exception: the menu lacked the pool, so every
@@ -1547,6 +1549,8 @@ async def _fill_gap(
     # The words name no measure only where neither pass found one they name, whichever
     # answer stands: each pass either matched none or elected one the words do not name.
     other_unnamed = other.no_measure_matched or other.elected_measure_unnamed
+    if doubted and un_doubted:
+        chosen = _as_closest_match(chosen)
     return dataclasses.replace(
         chosen,
         warnings=(*chosen.warnings, *carried),
@@ -1569,6 +1573,24 @@ def _doubted(result: RegionResult, first: ResolveState) -> bool:
         and decision is not None
         and decision.none_first
     )
+
+
+def _as_closest_match(result: RegionResult) -> RegionResult:
+    """`result`, an answer both binders doubted, with the `closest_match` departure that names
+    what was asked and the measure shown. An answer that states one already keeps it. The
+    lexical rule (`closest_match.closest_match_fact`) misses such an answer where its name has
+    a word of the question: "exports" answered with exports of electricity."""
+    facts = (*result.departure_facts.values(), *result.inferred_facts)
+    if not result.specs or any(fact.code == "closest_match" for fact in facts):
+        return result
+    if result.status == "candidates":
+        fact = DepartureFact(
+            code="closest_match", binding_ref=None, asked=result.variable_text, readings=True
+        )
+    else:
+        noun = heading_for(result.spec).heading.noun.inline_text
+        fact = substituted_measure_fact(variable_text=result.variable_text, measure_noun=noun)
+    return dataclasses.replace(result, inferred_facts=(*result.inferred_facts, fact))
 
 
 def _un_pass_skip(result: RegionResult, first: ResolveState) -> str | None:
@@ -1622,7 +1644,7 @@ def _with_un_search_warning(
 ) -> RegionResult:
     """`result` with the warning that the UN pass read less than it meant to, and with
     neither fact that the words name no measure (`_unproven_no_measure`). `unfinished` says
-    that the UN pass could have filled a `no_data` result (`_un_pass_skip`) and may do so when
+    that the UN pass could have filled or replaced `result` (`_un_pass_skip`) and may do so when
     the question is asked again (`errors.may_answer_later`), which marks the result
     `RegionResult.search_unfinished`."""
     warning = Warning(code=UN_SYSTEM_UNAVAILABLE, severity="warn", message=message)
@@ -1630,7 +1652,7 @@ def _with_un_search_warning(
         dataclasses.replace(
             result,
             warnings=(*result.warnings, warning),
-            search_unfinished=unfinished and result.status == "no_data",
+            search_unfinished=unfinished,
         )
     )
 

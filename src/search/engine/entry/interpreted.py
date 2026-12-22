@@ -36,7 +36,7 @@ from dfo_apis.search.scope.sources import SourceRefusal, SourceScope
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from search.engine.entry.dropped_phrases import (
     NARROWING_WORDS,
     binds_value_named,
@@ -48,7 +48,12 @@ from search.engine.entry.exclusions import (
     exclusion_warning,
     shown_specs,
 )
-from search.engine.region.result import RegionResult, with_departure_facts, with_entity_words
+from search.engine.region.result import (
+    RegionResult,
+    marks_no_side,
+    with_departure_facts,
+    with_entity_words,
+)
 from search.engine.region.state import PartExclusions, qualifier_dropped_warning
 
 
@@ -88,7 +93,8 @@ class InterpretedPart:
     `whole_entities` are the identities it posts `members` true and false for, and
     `role_query` is its variable text and bare entity names, which checks its roles
     against their words. `open_axes` are the flow axes it asks every member of, and
-    `giving_role` the word among its open roles that names givers or lenders. `pins` are
+    `giving_role` the word that names givers or lenders, among its open roles or, on the one
+    part of a reader's query, in the query (`role_sets.giving_role`). `pins` are
     its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
@@ -192,6 +198,20 @@ class InterpretedRequest:
     timing: dict[str, int]
 
 
+def _restated_open_roles(
+    restatement: ParsedPart, region: RegionResult, giving_role: GivingRole | None
+) -> list[str] | None:
+    """The open roles `restatement` posts back. Where `region`'s answer notes that its data does
+    not mark `giving_role` (`result.with_dropped_open_roles`), they include that word, since a
+    client's post has no query to read it from: "GDP of every donor" opens no side, and its
+    restatement opens "donor". An answer whose data has sides keeps the ones it was read with,
+    as opening one would change the data it reads."""
+    posted = restatement.open_roles
+    if giving_role is None or giving_role in (posted or ()) or not marks_no_side(region):
+        return posted
+    return [word for word in posted or () if role_axis_for_text(word) != "origin"] + [giving_role]
+
+
 def finished_region(
     region: RegionResult,
     part: InterpretedPart,
@@ -202,7 +222,8 @@ def finished_region(
     """`region`, the fan-out leg of `part`, with the part's warnings after the region's
     warnings, the words of each entity (`with_entity_words`), and its restatement with its
     source mentions and their resolved references, or for a part naming none the dataset
-    the leg's answer binds (`restated_sources`).
+    the leg's answer binds (`restated_sources`), and with the word for its givers that the
+    answer's note reads (`_restated_open_roles`).
 
     Each phrase the answer leaves unapplied (`_unapplied_phrases`) adds a
     `query_qualifier_dropped` warning, with the departure a dropped phrase asks for
@@ -219,7 +240,10 @@ def finished_region(
     restatement = part.restatement
     if restatement is not None:
         restatement = restatement.model_copy(
-            update={"sources": restated_sources(part.source_scope, answered_provenance(region))}
+            update={
+                "sources": restated_sources(part.source_scope, answered_provenance(region)),
+                "open_roles": _restated_open_roles(restatement, region, part.giving_role),
+            }
         )
     unmet = [
         stretch

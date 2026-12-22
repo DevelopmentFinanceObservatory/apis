@@ -61,7 +61,7 @@ from dfo_apis.search.reading.words.entity_text import (
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.posted_unit import UnitReading, measure_text, unit_text
-from dfo_apis.search.reading.words.role_sets import GIVING_ROLES, GivingRole
+from dfo_apis.search.reading.words.role_sets import GIVING_ROLES, GivingRole, giving_role
 from dfo_apis.search.reading.words.role_text import (
     ROLE_TEXT_NOT_RECOGNISED,
     DoorRole,
@@ -534,6 +534,13 @@ def interpret_parts(
     part_pins = pins if pins is not None else [{} for _ in parts]
     part_table_words = table_words if table_words is not None else [None] * len(parts)
     unit_best_effort = any(p.unit is not None for p in parts)
+    one_read = parser_query is not None and len(parts) == 1
+    # A lone part's givers are the ones its query asks for, also where the reader opened no
+    # side. A part that names its givers as an entity asks for those.
+    names_givers = one_read and any(
+        role_axis_for_text(e.role_text) == "origin" for e in parts[0].entities or ()
+    )
+    asked_givers = giving_role(exclusions.text) if one_read and not names_givers else None
     interpreted = tuple(
         InterpretedPart(
             pointer=pointer_prefixes[i],
@@ -551,7 +558,7 @@ def interpret_parts(
             whole_entities=entities[i].whole_entities,
             role_query=role_queries_and_warnings[i][0],
             open_axes=open_axes[i],
-            giving_role=_giving_role(p),
+            giving_role=_giving_role(p) or asked_givers,
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),
@@ -572,7 +579,6 @@ def interpret_parts(
         )
         for i, p in enumerate(parts)
     )
-    one_read = parser_query is not None and len(parts) == 1
     return InterpretedRequest(
         parts=interpreted,
         door=door,

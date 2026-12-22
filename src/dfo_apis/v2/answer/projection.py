@@ -290,12 +290,16 @@ def _resolution(
 
 
 def _unfinished(p: Mapping[str, Any]) -> bool:
-    """Whether the no_data part `p` rests on a search that did not finish and may when the
-    question is asked again: its reason is `timed_out`, the engine says so of a refusal the
-    reader can act on (`NoData.search_unfinished`), or a UN read of named variables failed
-    (`un_system_unavailable`). The part is `partial`."""
+    """Whether the part `p` rests on a search that did not finish and may when the question is
+    asked again, which makes it `partial`. On a no_data part its reason is `timed_out`, the
+    engine says so of a refusal the reader can act on (`NoData.search_unfinished`), or a UN
+    read of named variables failed (`un_system_unavailable`). On an answered part the engine
+    says so of an answer its binder doubted, which that search might have replaced
+    (`DefinitePart.search_unfinished`)."""
+    if p["status"] != "no_data":
+        return bool(p.get("search_unfinished"))
     nd = p.get("no_data") or {}
-    return p["status"] == "no_data" and (
+    return (
         nd.get("reason") == "timed_out"
         or bool(nd.get("search_unfinished"))
         or any((w.get("params") or {}).get("variables") for w in _un_unavailable(p))
