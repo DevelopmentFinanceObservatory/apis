@@ -289,6 +289,19 @@ def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
     return base.spec_id, peer
 
 
+# `aid` less nothing, through its peer: the peer holds the same amounts, so their difference is 0.
+_LESS_NOTHING = [
+    {"as": "nothing", "op": "compare", "input": "aid", "of": "peer", "operation": "difference"},
+    {
+        "as": "combined",
+        "op": "compare",
+        "input": "aid",
+        "of": "nothing",
+        "operation": "difference",
+    },
+]
+
+
 @pytest.mark.parametrize(
     "extra, expected_status, chained",
     [
@@ -307,9 +320,7 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     if chained:
         inputs["peer"] = peer
         rank_input = "combined"
-        steps.append(
-            {"as": rank_input, "op": "compare", "input": "aid", "of": "peer", "operation": "sum"}
-        )
+        steps.extend(_LESS_NOTHING)
     steps.append({**_rank(rank_input), "limit": 2})
     derived = _derived(rig, {"inputs": inputs, "steps": steps})
 
@@ -332,10 +343,9 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     response = rig.client.get(f"/v2/datasets/{derived}/versions/{version['id']}/data?format=json")
     assert response.status_code == 200, response.text
     rows = response.json()["items"]
-    multiplier = 2 if chained else 1
     assert {row["financingRecipient"]: row["value"] for row in rows} == {
-        "country/KEN": 3000 * multiplier,
-        "country/NGA": 2000 * multiplier,
+        "country/KEN": 3000,
+        "country/NGA": 2000,
     }
     if chained:
         assert all("financingProvider" not in row for row in rows)
@@ -357,6 +367,19 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
         ]
         for row in rows
     ] == lines
+
+
+def test_a_sum_of_the_same_data_under_two_ids_is_refused(rig):
+    base, peer = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    step = {"as": "both", "op": "compare", "input": "aid", "of": "peer", "operation": "sum"}
+    derived = _derived(rig, {"inputs": {"aid": base, "peer": peer}, "steps": [step]})
+
+    refused = _build(rig, derived)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "place_levels_mixed")
+    assert "the step both" in problem["detail"].lower()
 
 
 _SUM = {"as": "total", "op": "aggregate", "input": "aid", "by": "period", "operation": "sum"}
