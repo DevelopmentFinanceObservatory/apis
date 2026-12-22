@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import json
 import os
+import shlex
 import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
@@ -299,7 +300,12 @@ def run_recover(
     run. It writes one `datasets_withdrawals_purged` line naming the versions it proved
     purged. The revocation check writes one `datasets_revoked_pins_unwithdrawn` `ERROR` line
     naming each version and its revoked pairs, and an `admin takedown` of each version
-    withdraws it."""
+    withdraws it.
+
+    Last, it names each takedown that left components unwithdrawn (`unfinished_takedowns`) on one
+    `datasets_takedowns_unfinished` line, an `ERROR` once one is older than
+    `UNPURGED_ERROR_AFTER`. That fails no run: a deployment with component takedown off cannot
+    clear it."""
     assert isinstance(artifact_store, LiveArtifactStore)
     artifacts = artifact_store
     failed_steps: list[str] = []
@@ -417,6 +423,27 @@ def run_recover(
     unpaired = step(
         step="unwithdrawn_revocations", run=lambda: unwithdrawn_revocations(store), fallback=[]
     )
+    unfinished = step(
+        step="unfinished_takedowns", run=lambda: unfinished_takedowns(store), fallback=[]
+    )
+    if unfinished:
+        emit(
+            "datasets_takedowns_unfinished",
+            severity="ERROR" if any(each.overdue for each in unfinished) else "WARNING",
+            takedowns=[
+                {
+                    "version": each.version,
+                    "components_not_withdrawn": each.components,
+                    "overdue": each.overdue,
+                    "command": each.command,
+                }
+                for each in unfinished
+            ],
+            action=(
+                "with DFO_TAKEDOWN_COMPONENTS on, run each `command`, which withdraws the "
+                "components and purges the cached copies"
+            ),
+        )
     if unpaired:
         emit(
             "datasets_revoked_pins_unwithdrawn",
@@ -448,6 +475,7 @@ def run_recover(
         mapped_legacy_components=mapped.mapped,
         deferred_legacy_components=mapped.deferred,
         next_legacy_id=mapped.next_after,
+        unfinished_takedowns=len(unfinished),
         failed_legacy_mapping=mapping_failed,
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
@@ -473,6 +501,66 @@ def run_recover(
         + len({pair.version_id for pair in unpaired})
         + len(failed_steps)
     )
+
+
+@dataclass(frozen=True)
+class UnfinishedTakedown:
+    """A takedown of `version` that left `components` unwithdrawn, whether its withdrawal is
+    `overdue`, and the `command` that finishes it."""
+
+    version: str
+    components: int
+    overdue: bool
+    command: str
+
+
+def unfinished_takedowns(store: DatasetStore) -> list[UnfinishedTakedown]:
+    """The takedowns whose versions, derived ones included, components not withdrawn still draw
+    on, as a run with component takedown off or a failed component withdrawal leaves them. It
+    leaves pages out, since a takedown withdraws none. Nothing records an edge purge that was
+    skipped, so a takedown with no component left is not here. A job with no Presentation
+    database user cannot read the components, and gets no takedown."""
+    if not os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):
+        return []
+    with store.transaction() as tx:
+        withdrawn = {
+            cast(str, row["version_id"]): row
+            for row in tx.fetch_all(
+                "SELECT version_id, withdrawn_by, reason, replaced_by FROM datasets.withdrawal"
+            )
+        }
+    if not withdrawn:
+        return []
+    drawn: dict[str, set[str]] = {}
+    for row in _drawn_on(list(withdrawn)):
+        if row["kind"] != "page":
+            version = cast(str, row["version_id"])
+            by = cast(str, withdrawn[version]["withdrawn_by"])
+            root = by.removeprefix(v2_versions.LINEAGE_PREFIX) if _inherited(by) else version
+            drawn.setdefault(root, set()).add(cast(str, row["id"]))
+    with store.transaction() as tx:
+        overdue = set(withdrawals.withdrawn_before(tx, list(drawn), UNPURGED_ERROR_AFTER))
+    return [
+        UnfinishedTakedown(
+            version=root,
+            components=len(components),
+            overdue=root in overdue,
+            command=_command_line(
+                "admin",
+                "takedown",
+                root,
+                reason=cast(str, withdrawn[root]["reason"]),
+                by=cast(str, withdrawn[root]["withdrawn_by"]),
+                replaced_by=cast("str | None", withdrawn[root]["replaced_by"]),
+            ),
+        )
+        for root, components in sorted(drawn.items())
+        if root in withdrawn
+    ]
+
+
+def _inherited(withdrawn_by: str) -> bool:
+    return withdrawn_by.startswith(v2_versions.LINEAGE_PREFIX)
 
 
 def _overdue(store: DatasetStore, checked: Reconciled) -> list[str]:
@@ -952,6 +1040,21 @@ class _ComponentTakedownSettings(BaseSettings):
     dfo_takedown_components: bool = False
 
 
+_REPEAT = "repeat this command after components are on (DFO_TAKEDOWN_COMPONENTS=true)"
+
+
+def _command_line(*words: str, **options: str | int | None) -> str:
+    """The `datasets-maintenance` command an operator can paste, without the options that have
+    no value."""
+    flags = [
+        word
+        for name, value in options.items()
+        if value
+        for word in (f"--{name.replace('_', '-')}", str(value))
+    ]
+    return shlex.join(["datasets-maintenance", *words, *flags])
+
+
 def _reached_versions(store: DatasetStore, root: str, closure: Iterable[str]) -> list[str]:
     """The versions a takedown of `root` reaches: its `closure`, and every version an earlier
     run withdrew under the same root."""
@@ -991,6 +1094,12 @@ def drawn_components(versions: Sequence[str]) -> int:
     if not versions:
         return 0
     _require_presentation_user()
+    return len({row["id"] for row in _drawn_on(versions)})
+
+
+def _drawn_on(versions: Sequence[str]) -> list[Mapping[str, object]]:
+    """The `id`, `kind` and `version_id` of each component and page not yet withdrawn that draws
+    on one of `versions`."""
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
     try:
         with presentation.transaction() as tx:
@@ -998,16 +1107,15 @@ def drawn_components(versions: Sequence[str]) -> int:
                 "SELECT 1 WHERE to_regclass('presentation.v2_component_version') IS NOT NULL"
             )
             if present is None:
-                return 0
-            row = tx.fetch_one(
-                "SELECT count(DISTINCT c.id) AS n FROM presentation.v2_component_version v "
+                return []
+            return tx.fetch_all(
+                "SELECT DISTINCT c.id, c.kind, v.version_id FROM presentation.v2_component_version v "
                 "JOIN presentation.v2_component c ON c.id = v.comp_id "
                 "WHERE v.version_id = ANY(%s) AND c.withdrawn_at IS NULL",
                 (list(versions),),
             )
     finally:
         close_presentation_pool()
-    return 0 if row is None else cast(int, row["n"])
 
 
 def shares_showing(store: DatasetStore, versions: Sequence[str]) -> AffectedShares:
@@ -1356,7 +1464,9 @@ def takedown_command(
     `dry_run` it writes nothing at all (`_plan_takedown`). A run the takedown refuses, or one
     that waited past `takedown.TAKEDOWN_LOCK_TIMEOUT` for a lock, writes one
     `datasets_maintenance_failed` line, the latter naming the lock in `waited_on`, and exits
-    1, having written nothing."""
+    1, having written nothing. With component takedown off, the last line of a run that withdrew
+    the version is `datasets_takedown_unfinished`: what it hid, what it did not do, and the
+    command to repeat once components are on."""
     accepted = _Accepted(unnamed=accept_unnamed, computed=accept_computed)
     if dry_run:
         return _plan_takedown(version=version, replaced_by=replaced_by, accepted=accepted)
@@ -1461,6 +1571,34 @@ def takedown_command(
         **others.fields,
         **aftermath,
     )
+    if not components_on:
+        drawn_left = aftermath["drawn_components"]
+        emit(
+            "datasets_takedown_unfinished",
+            severity="WARNING",
+            version=version,
+            hidden="the API refuses every read of these versions and leaves their data out of "
+            "shares and component pages",
+            versions=reached,
+            not_done=(
+                "no component was withdrawn, and how many draw on these versions could not be read"
+                if drawn_left is None
+                else f"{drawn_left} components and pages that draw on these versions are not "
+                "withdrawn"
+            )
+            + "; copies cached at the edge are not purged",
+            next=_REPEAT,
+            command=_command_line(
+                "admin",
+                "takedown",
+                version,
+                reason=reason,
+                by=by,
+                replaced_by=replaced_by,
+                accept_unnamed=accept_unnamed,
+                accept_computed=accept_computed,
+            ),
+        )
     if failed:
         return 1
     if outcome.withdrawing:
@@ -1476,6 +1614,11 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
             severity="ERROR",
             task="withdraw",
             error="DFO_TAKEDOWN_COMPONENTS must be enabled",
+            hidden="nothing: wherever component pages are on, this component is served as before",
+            not_done=f"component {component_id} is not withdrawn, and its cached copies are not "
+            "purged; no later run reports this",
+            next=_REPEAT,
+            command=_command_line("admin", "withdraw", component_id, reason=reason, by=by),
         )
         return 1
     if not reason.strip() or not by.strip():

@@ -1,6 +1,6 @@
 # Take down a version and its derivatives
 
-Use this when the data must stop being served, including in citations. To remove a single drawing, use [component withdrawal](withdraw.md). A takedown survives a rebuild of the same version. No command reverses it: a withdrawal is kept for good. Other versions can hold the same values and stay served. The run [names them](#check-the-other-versions) and withdraws none of them.
+Use this when the data must stop being served, including in citations. To remove a single drawing, use [component withdrawal](withdraw.md). A takedown survives a rebuild of the same version. No command reverses it: a withdrawal is kept for good, and deleting its rows brings back only part of what it hid. Other versions can hold the same values and stay served. The run [names them](#check-the-other-versions) and withdraws none of them.
 
 ## Check the target
 
@@ -60,6 +60,18 @@ datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASO
 For a correction add `--replaced-by "$REPLACEMENT"`. Retain the job execution id, arguments and `datasets_version_taken_down` record. Check descendants, revoked pairs, failed writes, affected components and pages, purge tags and the dataset tag count. Review any soft-deleted pinned objects under the incident's retention requirements.
 
 Require exit 0 and `state=purged`. Confirm that the origin refuses reads of the original and derived versions, including downloads, with 410. Check the replacement link when present. A takedown withdraws the whole card, including a later clean revision, because earlier drawings remain addressable. To republish a clean drawing, verify its sources and create a new card. Expect 410 for public cards and for the owner of a private card. Other readers see 404 for private cards. Check the [withdrawal record](withdraw.md) for each affected ID. An expanded page must still open with the removed item represented by its id. Verify the [cached paths](purge.md) separately.
+
+Check the website by hand for each share the run names. It keeps a card of an older share for 300 seconds, and serves the old copy once more to the first visitor after that. Wait 300 seconds after the run, open the share page and its embed twice each, and confirm that the second load shows no withdrawn number. A page nobody opens keeps its old copy until its next visit.
+
+## Finish a takedown run with components off
+
+While `DFO_TAKEDOWN_COMPONENTS` is off, the takedown is unfinished even when no page shows the data. The last line of the run is `datasets_takedown_unfinished`. `hidden` says what the run hid, `not_done` what it left, and `command` is the exact command to repeat once components are on. The components that draw on the version are not withdrawn, and copies cached at the edge are not purged. The run exits 4 while such a component is left. With none left it can exit 0, and the edge copies still need the repeat.
+
+`admin withdraw` does nothing under that setting. It exits 1, and its `datasets_maintenance_failed` line has the same members. Nothing records the refusal, so keep the command with the incident.
+
+`recover` names each takedown with components left on a `datasets_takedowns_unfinished` line, with the command that finishes it. The line is an `ERROR` once the withdrawal is more than 24 hours old, and the exit code of `recover` does not change. It does not see a skipped edge purge.
+
+Turn components on, repeat each command, and require exit 0. Close the incident after that.
 
 ## Recover an interrupted run
 

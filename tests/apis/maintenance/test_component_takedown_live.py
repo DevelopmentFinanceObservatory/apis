@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from dataclasses import replace
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -170,8 +171,10 @@ def test_takedown_withdraws_history_but_leaves_a_separate_clean_card(presentatio
 
 
 def test_takedown_reaches_derived_guest_and_tokenless_draws_and_tags_parent_pages(
-    presentation, store, copies
+    presentation, store, copies, monkeypatch
 ):
+    from dfo_apis.maintenance import upkeep
+
     account = _write(presentation, store, copies, _SOURCE)
     guest = _write(
         presentation,
@@ -225,6 +228,11 @@ def test_takedown_reaches_derived_guest_and_tokenless_draws_and_tags_parent_page
     assert set(impact.components) == component_ids
     assert impact.pages == (page.component_id,)
     assert set(impact.tags) == {_INPUT, _DERIVED, page.component_id, *component_ids}
+    # The page still draws on the version, and a takedown withdraws no page.
+    monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime")
+    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: presentation.connections)
+    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
+    assert upkeep.unfinished_takedowns(store) == []
     assert _takedown(store, copies, presentation) == impact
     assert writer_fixtures._component(presentation, page.component_id)["withdrawn_at"] is None
     with presentation.transaction() as tx:
@@ -601,6 +609,17 @@ def test_operator_withdraw_finishes_once_and_uses_its_own_audit_tags(
     from dfo_apis.maintenance import upkeep
 
     card = _write(presentation, store, copies, _SOURCE)
+    monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "false")
+    refused = upkeep.withdraw_component_command(
+        component_id=card.component_id, reason="owner requested", by="operator"
+    )
+    last = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert (refused, last["event"]) == (1, "datasets_maintenance_failed")
+    assert last["command"] == (
+        f"datasets-maintenance admin withdraw {card.component_id} --reason 'owner requested' "
+        "--by operator"
+    )
+    assert last["hidden"] and last["not_done"] and last["next"]
     monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "true")
     monkeypatch.setattr(upkeep, "shared_pool", lambda: store.connections)
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
@@ -635,7 +654,8 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
 ):
     """A card draws on the version. With component takedown off, the run counts it, leaves it
     drawn and exits `TAKEDOWN_AFTERMATH_NOT_RUN`, and so it does when the count cannot be read.
-    A job with no Presentation database user cannot read the shares either, and exits 1.
+    A job with no Presentation database user cannot read the shares either, and exits 1. Its last
+    line then has the command to repeat, which `recover` names too until the card is withdrawn.
     With component takedown on and the edge purge off, as a deployment with no edge cache sets
     it, the run withdraws the card and exits 0."""
     import json
@@ -679,15 +699,34 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
         monkeypatch.setattr(upkeep, "drawn_components", unread)
 
     result = upkeep.takedown_command(
-        version=_INPUT, reason="withdrawn", by="operator", replaced_by=None
+        version=_INPUT, reason="wrong rows", by="operator", replaced_by=_OTHER
     )
 
     assert result == exit_code
-    [line] = [
-        json.loads(line)
-        for line in capsys.readouterr().out.splitlines()
-        if '"datasets_version_taken_down"' in line
+    lines = [
+        json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")
     ]
+    [line] = [line for line in lines if line["event"] == "datasets_version_taken_down"]
+    command = (
+        f"datasets-maintenance admin takedown {_INPUT} --reason 'wrong rows' --by operator "
+        f"--replaced-by {_OTHER}"
+    )
+    unfinished = upkeep.unfinished_takedowns(store)
+    if components.startswith("off"):
+        last = lines[-1]
+        assert last["event"] == "datasets_takedown_unfinished"
+        assert (last["version"], set(last["versions"])) == (_INPUT, {_INPUT, _DERIVED})
+        assert last["command"] == command
+        assert last["hidden"] and last["not_done"] and last["next"]
+    else:
+        assert "datasets_takedown_unfinished" not in {line["event"] for line in lines}
+    if components in ("off", "off-count-unread"):
+        # The card draws on `_DERIVED`, whose withdrawal came with the one of `_INPUT`.
+        assert unfinished == [upkeep.UnfinishedTakedown(_INPUT, 1, False, command)]
+        monkeypatch.setattr(upkeep, "UNPURGED_ERROR_AFTER", timedelta(0))
+        assert [each.overdue for each in upkeep.unfinished_takedowns(store)] == [True]
+    else:
+        assert unfinished == []
     severity = {0: "INFO", 1: "ERROR", 4: "WARNING"}[exit_code]
     assert (line["state"], line["severity"]) == ("purged", severity)
     if components == "off":
@@ -1168,8 +1207,13 @@ def test_an_owner_edits_a_component_whose_frame_outlives_an_input(
 
 @pytest.mark.parametrize("mapped_first", [True, False])
 def test_a_page_maps_a_later_revision_of_a_withdrawn_card_as_its_id(
-    presentation, store, copies, tmp_path, mapped_first
+    presentation, store, copies, tmp_path, monkeypatch, mapped_first
 ):
+    from dfo_apis.maintenance import upkeep
+
+    monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime")
+    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: presentation.connections)
+    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
     map_fixtures._card_revision(presentation, 1, _DERIVED)
     if mapped_first:
         assert map_fixtures._map(presentation, store, copies).deferred == 0
@@ -1180,6 +1224,7 @@ def test_a_page_maps_a_later_revision_of_a_withdrawn_card_as_its_id(
 
     assert map_fixtures._map(presentation, store, copies).deferred == 0
     assert map_fixtures._map(presentation, store, copies) == mapping.Mapped(0, 0, None)
+    assert upkeep.unfinished_takedowns(store) == []
     with presentation.transaction() as tx:
         card = tx.fetch_one(
             "SELECT m.comp_id, c.withdrawn_at FROM presentation.v2_component_map m "

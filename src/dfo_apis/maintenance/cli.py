@@ -67,6 +67,11 @@ object needs the delete right. Components and pages drawn on the versions, and c
 the edge, are left as they are, as the line says. `--by` names who took it down,
 `datasets-maintenance` when not given.
 
+While `DFO_TAKEDOWN_COMPONENTS` is off, the last line is `datasets_takedown_unfinished`, with what
+the run hid (`hidden`), what it left (`not_done`) and the command to repeat once components are on
+(`next`, `command`). `admin withdraw` withdraws nothing then, exits 1 and gives the same members on
+its `datasets_maintenance_failed` line. Nothing records a refused `admin withdraw`.
+
 A share keeps some cards in its stored payload. From the moment a withdrawal commits, each read
 of a share leaves out what the payload shows of that version
 (`dfo_apis.presentation.shares.withdrawn_cards`), so the takedown writes nothing to a share. It
@@ -332,7 +337,10 @@ version and any listing that failed. A rerun of `admin takedown` for that versio
 it, with or without its version row. Last, it reads each v1 revocation of a pair `admin
 migrate-pins` kept as a v2 version that has no withdrawal, and names each such version and its
 pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the
-version withdraws it. It writes one `datasets_recovered` line after every step, with the
+version withdraws it. It also names each takedown whose components are not all withdrawn, with
+the command that finishes it, on one `datasets_takedowns_unfinished` line: a `WARNING`, and an
+`ERROR` once the withdrawal is more than 24 hours old, which leaves the exit code alone. It
+writes one `datasets_recovered` line after every step, with the
 finished, expired and failed keeps, the dispatched, failed and undispatched jobs, the restarted
 and inserted file jobs, the task lookups made, failed and denied, whether the budget cut the
 run short, and the steps that raised (`failed_steps`). It exits 1 when a keep failed again, a job's task create failed, the
