@@ -8,8 +8,7 @@ from time import monotonic
 from typing import Any, assert_never, overload
 
 import pyarrow as pa
-import pyarrow.compute as pc
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, array_kernel
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
@@ -42,7 +41,7 @@ from dfo_analysis_engine.run.amounts import (
     fed,
     names_its_amounts,
     refuse_cells,
-    refuse_sum_of,
+    refuse_pair,
 )
 from dfo_analysis_engine.run.artifact import Exclusion, Time
 from dfo_analysis_engine.run.call_steps import call_step
@@ -327,12 +326,13 @@ def _finished(
 
 def _amounts(outcome: Outcome, inputs: Sequence[Input], *, most: int | None) -> Amounts | None:
     """What each row of the call's result adds up, in `most` rows, `None` where the row still
-    names it."""
+    names it and counts it once."""
     frame = with_reporter_cells(outcome.result.frame, outcome.result.reporter_cells)
     own = outcome.names_rows and names_its_amounts(
         frame, [(read.frame, read.amounts) for read in inputs]
     )
-    if own and not outcome.changes_values and all(read.amounts is None for read in inputs):
+    whole = not any(feed.taken or feed.in_part for feed in outcome.feeds)
+    if own and whole and all(read.amounts is None for read in inputs):
         return None
     return replace(fed(frame.table, outcome.feeds, most=most), own=own)
 
@@ -920,7 +920,6 @@ def _feed(
     on: Collection[str] | Mapping[str, str],
     taken: bool = False,
     in_part: bool = False,
-    change: bool = False,
 ) -> Feed:
     """The `rows` of `frame` a call reads, by the columns its result has of them, and how its
     values count them (`Feed`)."""
@@ -931,7 +930,6 @@ def _feed(
         on=dict(on) if isinstance(on, Mapping) else {column: column for column in on},
         taken=taken,
         in_part=in_part,
-        change=change,
     )
 
 
@@ -954,25 +952,24 @@ def growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) 
         ),
         [frame],
     )
-    ends = pa.array([op_spec.window_start, op_spec.window_end], type=pa.string())
-    periods = frame.frame.table.column(TIME_PERIOD_COLUMN)
+    relative = op_spec.change == "relative"
+    table = frame.frame.table
+    periods = table.column(TIME_PERIOD_COLUMN).cast(pa.string()).combine_chunks()
     return Outcome(
         result=result,
-        feeds=(
+        feeds=tuple(
             _feed(
                 frame,
-                frame.frame.table.filter(pc.is_in(periods, value_set=ends)),
+                table.filter(array_kernel("equal", periods, pa.scalar(end))),
                 on=entity_by,
-                in_part=op_spec.change == "relative",
-                change=op_spec.change != "relative",
-            ),
+                taken=taken,
+                in_part=relative,
+            )
+            for end, taken in ((op_spec.window_end, False), (op_spec.window_start, not relative))
         ),
         names_rows=True,
-        changes_values=True,
         input_content_versions=[frame.content_version],
-        marker=merged_marker(
-            [frame.marker], dimensionless=op_spec.change == "relative", inherited_stat_var=True
-        ),
+        marker=merged_marker([frame.marker], dimensionless=relative, inherited_stat_var=True),
         own_interval=interval(
             start=op_spec.window_start, end=op_spec.window_end, observed=result.observed_periods
         ),
@@ -1066,8 +1063,9 @@ def _slice_pair(
     memberships: Memberships | None,
 ) -> Outcome:
     """`compare` or `sum_of`, one observation group a side or, with `on`, paired member by
-    member (`engine.paired`). `data` is compare's right side and sum_of's left. A `sum_of`
-    refuses to add two values that share an amount (`run.amounts.refuse_sum_of`)."""
+    member (`engine.paired`). `data` is compare's right side and sum_of's left. Neither
+    combines two values that count an amount twice (`run.amounts.refuse_pair`). Where no side of a
+    `compare` states its amounts, each has amounts of its own that it adds, and they do not meet."""
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     compare = isinstance(op_spec, CompareOpSpec)
     data = DATA_SIDE[op_spec.verb]
@@ -1102,12 +1100,14 @@ def _slice_pair(
         )
         second = _feed(right, right.frame.table, on={**on, **_PERIOD})
         feeds = (first, second)
-        if not compare:
-            refuse_sum_of(
+        if not compare or left.amounts is not None or right.amounts is not None:
+            refuse_pair(
                 result.frame.table,
                 first,
                 second,
-                one_frame=left.content_version == right.content_version,
+                one_frame=left.content_version == right.content_version
+                and first.on == second.on
+                and arguments["left_entity"] == arguments["right_entity"],
                 memberships=memberships,
             )
     return Outcome(

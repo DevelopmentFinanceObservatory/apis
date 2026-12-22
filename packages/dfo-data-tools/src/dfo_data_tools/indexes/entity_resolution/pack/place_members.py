@@ -16,7 +16,9 @@ members.
 
 A group that changes has a row in `past_members`, empty where no country has left it or its name
 fixes its members, or is one of `past_members_not_known`, where no source read states every
-country that has left. A group can be in both.
+country that has left. A group can be in both. A row there can state the groups the group lies
+`within`: a country in none of them has never been in it. DAC Eastern Africa is within South of
+Sahara, and a donor outside the DAC today can only have left for the DAC.
 
 The lists are for this comparison alone. They make no region known to the resolver, the graph's
 members route or Search, which read the policy."""
@@ -45,7 +47,8 @@ class PlaceMembers:
     it is in, `countries` are those a continent lists and those in none, and `income_levels` maps
     an income group to the levels it covers. `past` maps a region or a group to the countries that
     have left it, which `regions` leaves out, and `may_lack` are the groups that may have had
-    others. `partitions` are sets of groups in cells, where a country is in one cell a year."""
+    others, `within` the groups that hold every country one of those has had, where it is stated.
+    `partitions` are sets of groups in cells, where a country is in one cell a year."""
 
     regions: Mapping[str, frozenset[str]]
     parts: Mapping[str, str]
@@ -53,11 +56,13 @@ class PlaceMembers:
     income_levels: Mapping[str, frozenset[str]]
     past: Mapping[str, frozenset[str]]
     may_lack: frozenset[str]
+    within: Mapping[str, tuple[str, ...]]
     partitions: tuple[tuple[frozenset[str], ...], ...]
 
     def apart(self, one: str, other: str) -> bool:
         """Whether no country is in both groups in any one year, by their income levels or by a
-        partition that has them in two cells."""
+        partition that has them in two cells. Figures for one year that use the groups of two
+        different years can still share a country that moved between them."""
         levels = self.income_levels
         if one in levels and other in levels and levels[one].isdisjoint(levels[other]):
             return True
@@ -90,6 +95,11 @@ def place_members() -> PlaceMembers:
         },
         past={ref: frozenset(row["members"]) for ref, row in raw["past_members"].items()},
         may_lack=frozenset(raw["past_members_not_known"]),
+        within={
+            ref: tuple(row["within"])
+            for ref, row in raw["past_members_not_known"].items()
+            if "within" in row
+        },
         partitions=tuple(
             tuple(frozenset(cell) for cell in cells) for cells in raw["partitions"].values()
         ),

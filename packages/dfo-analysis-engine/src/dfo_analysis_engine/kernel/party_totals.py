@@ -186,8 +186,7 @@ def party_overlaps(
     parties: Mapping[str, PartyCells], *, members: PartyMembers
 ) -> Iterator[tuple[str, str, str | None]]:
     """Every two of `parties` that may include the same amounts, by the rule a sum over their
-    role follows (`_Party.can_overlap`), and a party inside both, `None` where none is known. A
-    party of no known kind may overlap any other."""
+    role follows (`_Party.can_overlap`), and a party inside both, `None` where none is known."""
     held = [
         _Party(
             ref=ref,
@@ -200,16 +199,12 @@ def party_overlaps(
         for ref, cells in sorted(parties.items())
     ]
     # Two parties that are no totals share nothing, so each pair has one of these.
-    groups = [one for one in held if one.is_total or parties[one.ref].kind is None]
+    groups = [one for one in held if one.is_total]
     met: set[str] = set()
     for one in groups:
         met.add(one.ref)
         for other in held:
-            if other.ref in met:
-                continue
-            if parties[one.ref].kind is None or parties[other.ref].kind is None:
-                yield one.ref, other.ref, None
-            elif one.can_overlap(other):
+            if other.ref not in met and one.can_overlap(other):
                 yield one.ref, other.ref, one.shared_with(other)
 
 

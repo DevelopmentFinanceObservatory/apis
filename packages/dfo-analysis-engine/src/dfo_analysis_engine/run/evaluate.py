@@ -81,6 +81,7 @@ from dfo_analysis_engine.spec.op_spec import (
     Populations,
     RelativeYear,
     RollingRef,
+    Verb,
     WindowRolling,
 )
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
@@ -147,7 +148,31 @@ class Policy:
 
 # The verbs that add values of their inputs, which refuse two that share an amount
 # (`run.amounts`).
-_ADDING_VERBS = frozenset({"aggregate", "sum_of", "share_of", "quotient_of"})
+_ADDING_VERBS = frozenset({Verb.AGGREGATE, Verb.SUM_OF, Verb.SHARE_OF, Verb.QUOTIENT_OF})
+
+
+def verb_of(node: Mapping[str, Any]) -> Verb:
+    return Verb(node["step"].verb if "step" in node else node["op_spec"]["verb"])
+
+
+def reads_amounts(node: Mapping[str, Any], *, stated: Callable[[int], bool]) -> bool:
+    """Whether the verb of `node` checks what its inputs' values add up (`run.amounts`): one that
+    adds them, or a `compare` that takes away a difference or a growth, or takes from one, so that
+    an amount can be taken away twice or added back. `stated` tells of each root whether its values are sums
+    of amounts, which may be such a difference."""
+
+    def differs(child: Mapping[str, Any]) -> bool:
+        if "root" in child:
+            return stated(child["root"])
+        return verb_of(child) in (Verb.COMPARE, Verb.GROWTH) or any(
+            map(differs, child["inputs"].values())
+        )
+
+    verb = verb_of(node)
+    return verb in _ADDING_VERBS or (
+        verb is Verb.COMPARE and any(map(differs, node["inputs"].values()))
+    )
+
 
 _EXACT = Policy()
 
@@ -567,19 +592,24 @@ class _Walk:
     steps: list[EvaluatedStep] = field(default_factory=list)
     reached: int = 0
 
+    def _stated(self, root: int) -> bool:
+        amounts = self.roots[root].input.amounts
+        return amounts is not None and amounts.cells is not None
+
     def derived(
         self, node: Mapping[str, Any], *, with_amounts: bool
     ) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
         """`node` computed, its computed tree, and how its facts were copied from its roots'
         (`Evaluation.carry`). Nodes are numbered as they are reached, before their inputs,
-        which is `recipe.derived_nodes` order. `with_amounts` says that a step above adds the
-        node's values, so its call states what each one adds up."""
+        which is `recipe.derived_nodes` order. `with_amounts` says that a step above reads what
+        the node's values add up, so its call states it."""
         index = self.reached
         self.reached += 1
         inputs: dict[str, Input] = {}
         pairs: dict[str, dict[str, str]] = {}
         trees: dict[str, dict[str, Any]] = {}
         carries: dict[str, dict[str, Any]] = {}
+        reads = self.policy.memberships is not None and reads_amounts(node, stated=self._stated)
         for slot, child in node["inputs"].items():
             if "root" in child:
                 root = self.roots[child["root"]]
@@ -590,12 +620,7 @@ class _Walk:
             else:
                 try:
                     call, trees[slot], carries[slot] = self.derived(
-                        child,
-                        with_amounts=with_amounts
-                        or (
-                            self.policy.memberships is not None
-                            and node["op_spec"]["verb"] in _ADDING_VERBS
-                        ),
+                        child, with_amounts=with_amounts or reads
                     )
                 except AnalysisRefused as refused:
                     if refused.path is not None:

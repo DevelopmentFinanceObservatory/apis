@@ -251,6 +251,8 @@ def test_half_start_is_none_when_no_period_has_half_the_lines():
 class _StoredFrame:
     """`StoredVersions` over one stored frame, read as it is."""
 
+    held_bytes = 0
+
     def __init__(self, frame):
         self.frame = frame
 

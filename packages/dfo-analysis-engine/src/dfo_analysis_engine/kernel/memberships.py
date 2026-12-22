@@ -30,24 +30,27 @@ class PlaceOverlap:
     """Two `places` that may not be added up. `shared` is a place inside both, which is one of
     the two where the other includes it, and `None` where the members of the first are not all
     known. `in_some_years` is the one of `places` that `shared` has left, `None` where it is in
-    both."""
+    both. With `unsure`, no member is known, and every place of its first set may overlap every
+    other place of its second, `places` being two of them: one finding stands for them all."""
 
     places: tuple[str, str]
     shared: str | None
     in_some_years: str | None = None
+    unsure: tuple[frozenset[str], frozenset[str]] | None = None
 
 
 type PlacesOverlapping = Callable[[Collection[str]], Iterable[PlaceOverlap]]
 """Every two of the places given that share a member, or of which one has no known members. The
-pairs known to share one come first."""
+pairs known to share one come first. Pairs of places nothing is known of can come as sets
+(`PlaceOverlap.unsure`)."""
 
 
 @dataclass(frozen=True, slots=True)
 class Amounts:
     """What the values of a frame add up. `cells` has a row for each amount a value counts: the
     value's row number in the frame and the cells that identify the amount
-    (`dfo_analysis_engine.run.amounts`), and how the value counts it. A value with no row counts
-    none.
+    (`dfo_analysis_engine.run.amounts`), with the signed count the value has of it. A value with
+    no row counts none.
     `cells` is `None` where what the values add up is not known. `own` says that each row of the
     frame still names what it counts, so a sum within the frame is checked by its columns and
     `cells` tells its values from another frame's."""

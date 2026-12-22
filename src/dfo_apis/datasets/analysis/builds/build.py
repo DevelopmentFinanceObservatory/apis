@@ -95,7 +95,7 @@ from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
+from dfo_analysis_engine.run.amounts import NOT_KNOWN, grown, onto, summed_from
 from dfo_analysis_engine.run.evaluate import EvaluatedStep
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -119,10 +119,12 @@ from dfo_apis.datasets.analysis.builds.tree import (
     derived_request,
     growth_inputs,
     input_root,
+    is_difference,
     path_to,
     reads_two_roots,
     steps_running,
     subtree_request,
+    takes_from_a_difference,
 )
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
 from dfo_apis.datasets.analysis.runner.computing import (
@@ -244,8 +246,8 @@ _PARTY_COLUMNS = (
 )
 
 
-# The steps that keep the rows of their input, each naming the amount it counts in full.
-_ROW_KEEPING_OPS = frozenset({"filter", _RANK})
+# The steps that keep the rows of their input, each naming the amounts it counts.
+_ROW_KEEPING_OPS = frozenset({"filter", "growth", _RANK})
 
 
 def _adds(step: Mapping[str, Any]) -> bool:
@@ -253,6 +255,18 @@ def _adds(step: Mapping[str, Any]) -> bool:
     return step["op"] in ("aggregate", "share") or (
         step["op"] == "compare" and step["operation"] == "sum"
     )
+
+
+def _checks_amounts(steps: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether one of `steps` checks what the values it combines add up (`run.amounts`)."""
+    return any(map(_adds, steps)) or takes_from_a_difference(steps)
+
+
+@dataclass(frozen=True)
+class _Grown:
+    """A derived version whose rows are growths that name what they compare."""
+
+    relative: bool
 
 
 @dataclass(frozen=True)
@@ -384,7 +398,7 @@ class StoredVersions:
     versions: dict[str, Version] = field(default_factory=dict)
     ops: frozenset[str] = frozenset()
     # What the rows of each derived input add up, `None` where a row names its one amount.
-    computed_again: dict[str, _ComputedAgain | None] = field(default_factory=dict)
+    computed_again: dict[str, _ComputedAgain | _Grown | None] = field(default_factory=dict)
     # Whether a run may add up rows of two roots. A summed root's rows have a label of the
     # dataset's own and codes of one level, which say nothing of what another root's count.
     compares: bool = False
@@ -397,7 +411,7 @@ class StoredVersions:
         return replace(
             self,
             ops=frozenset(step["op"] for step in definition["steps"]),
-            compares=reads_two_roots(definition) and any(map(_adds, definition["steps"])),
+            compares=reads_two_roots(definition) and _checks_amounts(definition["steps"]),
         )
 
     @property
@@ -411,7 +425,7 @@ class StoredVersions:
                 else again.amounts.cells.nbytes
             )
             for again in self.computed_again.values()
-            if again is not None
+            if isinstance(again, _ComputedAgain)
         )
 
     @functools.cached_property
@@ -451,6 +465,8 @@ class StoredVersions:
         if version_id not in self.computed_again:
             return NOT_KNOWN
         again = self.computed_again[version_id]
+        if isinstance(again, _Grown):
+            return grown(frame, relative=again.relative)
         return None if again is None else onto(frame, again.frame, again.amounts)
 
     def read_inputs_again(
@@ -462,11 +478,37 @@ class StoredVersions:
         ledger: ByteLedger | None = None,
     ) -> None:
         """Compute each derived version among `versions` again from its definition and the inputs
-        it recorded, for what its rows add up, when a step of `definition` adds values. Each run
+        it recorded, for what its rows add up, when a step of `definition` checks it. Each run
         holds `permit` of its own price. A version whose run cannot be made is left out, so what
         its rows add up is not known."""
-        if any(_adds(step) for step in definition["steps"]):
+        steps = definition["steps"]
+        if _checks_amounts(steps) or (
+            any(step["op"] == "compare" for step in steps)
+            and any(map(self._subtracts, versions.values()))
+        ):
             self._read_again(versions, permit=permit, ledger=ledger)
+
+    def _subtracts(self, version: InputVersion) -> bool:
+        """Whether `version` is computed through a difference or a growth, its inputs included."""
+        row = self.version(version.version_id)
+        if not row.inputs:
+            return False
+        inputs = self._recorded_inputs(row)
+        try:
+            definition, _ = self.recorded_definition(row, inputs)
+        except InputUnreadable:
+            return False
+        return any(map(is_difference, definition["steps"])) or any(
+            map(self._subtracts, inputs.values())
+        )
+
+    def _recorded_inputs(self, version: Version) -> dict[str, InputVersion]:
+        return {
+            name: InputVersion(
+                dataset_id=self.version(version_id).dataset_id, version_id=version_id
+            )
+            for name, version_id in version.inputs.items()
+        }
 
     def _read_again(
         self,
@@ -507,29 +549,31 @@ class StoredVersions:
 
     def _computed_again(
         self, version: Version, *, permit: Permit, ledger: ByteLedger | None
-    ) -> _ComputedAgain | None:
-        versions = {
-            name: InputVersion(
-                dataset_id=self.version(version_id).dataset_id, version_id=version_id
-            )
-            for name, version_id in version.inputs.items()
-        }
+    ) -> _ComputedAgain | _Grown | None:
+        versions = self._recorded_inputs(version)
         definition, lines = self.recorded_definition(version, versions)
+        steps = definition["steps"]
+        source = replace(self.reading(definition), compares=True)
+        source._read_again(versions, permit=permit, ledger=ledger)
+        if (
+            len(versions) == 1
+            and all(step["op"] in _ROW_KEEPING_OPS for step in steps)
+            and not any(each.slots for each in lines.values())
+        ):
+            # A growth has no growth below it, so a version has one at most.
+            [name] = versions
+            below = versions[name].version_id
+            kept = self.computed_again.get(below) if self.version(below).inputs else None
+            growths = [
+                _Grown(step["operation"] == "relative") for step in steps if step["op"] == "growth"
+            ]
+            if kept is None and (not self.version(below).inputs or below in self.computed_again):
+                return growths[0] if growths else None
+            if isinstance(kept, _Grown):
+                return kept
         recorded = Recorded.of(version.resolved_periods)
         if any(name not in recorded.growth_from for name, _ in growth_inputs(definition)):
             raise InputUnreadable(f"version {version.version_id} records no growth start")
-        source = replace(self.reading(definition), compares=True)
-        source._read_again(versions, permit=permit, ledger=ledger)
-        derived = [each for each in version.inputs.values() if self.version(each).inputs]
-        if (
-            all(step["op"] in _ROW_KEEPING_OPS for step in definition["steps"])
-            and all(
-                each in self.computed_again and self.computed_again[each] is None
-                for each in derived
-            )
-            and not any(each.slots for each in lines.values())
-        ):
-            return None
         return compute_analysis(
             derived_request(
                 definition,
@@ -638,6 +682,8 @@ class StoredVersions:
         again = self.computed_again.get(version.version_id)
         if again is None:
             return None
+        if isinstance(again, _Grown):
+            return 2 * self.rows(version)
         if again.amounts is None or again.amounts.cells is None:
             return again.frame.num_rows
         return again.amounts.cells.num_rows

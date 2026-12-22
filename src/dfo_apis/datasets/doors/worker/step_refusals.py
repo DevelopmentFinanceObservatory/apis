@@ -376,9 +376,20 @@ def _shared_amounts(fix: Mapping[str, Any], *, step: str) -> str:
         )
     first, second = fix["amounts_of"]
     shared = fix["shared_member"]
-    opening = f"{step} would add up two values for {fix['period']}"
-    if first == second:
-        found = f"{opening} that both include {first}, so amounts would count twice."
+    taken = fix.get("taken_away", False)
+    opening = f"{step} would {'take away' if taken else 'add up'} two values for {fix['period']}"
+    twice = "amounts would be taken away twice" if taken else "amounts would count twice"
+    if fix.get("in_part"):
+        found = (
+            f"{opening}, one that counts {first} and one that counts {second}. At least one of the "
+            "two is a mean, a share, a largest or smallest value or a relative growth, so how "
+            "often it counts an amount is not known, and the result could count amounts twice."
+        )
+    elif fix.get("same_data"):
+        named = f" for {first}" if first else ""
+        found = f"{opening} that both count the same data{named}, so {twice}."
+    elif first == second:
+        found = f"{opening} that both include {first}, so {twice}."
     elif (group := fix["member_in_some_years_of"]) is not None:
         found = (
             f"{opening}, one with {first} and one with {second}, and "
@@ -393,12 +404,12 @@ def _shared_amounts(fix: Mapping[str, Any], *, step: str) -> str:
         whole = first if shared == second else second
         found = (
             f"{opening}, one with {first} and one with {second}, and {whole} includes {shared}, so "
-            "amounts would count twice."
+            f"{twice}."
         )
     else:
         found = (
             f"{opening}, one with {first} and one with {second}, which both include {shared}, so "
-            "amounts would count twice."
+            f"{twice}."
         )
     return f"{found} Leave one of the two out."
 

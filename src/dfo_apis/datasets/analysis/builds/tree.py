@@ -453,6 +453,23 @@ def path_to(definition: Mapping[str, Any], name: str) -> tuple[str, ...] | None:
     return below(definition["steps"][-1])
 
 
+def takes_from_a_difference(steps: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether one of `steps` takes a difference or a growth away, or takes from one, so that an
+    amount can be taken away twice or added back."""
+    differs: set[str] = set()
+    for step in steps:
+        above = {step.get("input"), step.get("of")} & differs
+        if above and step["op"] == "compare" and is_difference(step):
+            return True
+        if above or is_difference(step):
+            differs.add(step["as"])
+    return False
+
+
+def is_difference(step: Mapping[str, Any]) -> bool:
+    return step["op"] in ("compare", "growth") and step["operation"] == "difference"
+
+
 def reads_two_roots(definition: Mapping[str, Any]) -> bool:
     """Whether the steps of `definition` read two roots: two inputs, or one summed two ways, as an
     `aggregate` by a role at a level reads its input beside a step that reads it plain."""
@@ -504,9 +521,11 @@ __all__ = [
     "derived_request",
     "growth_inputs",
     "input_root",
+    "is_difference",
     "path_to",
     "reads_two_roots",
     "step_at",
     "steps_running",
     "subtree_request",
+    "takes_from_a_difference",
 ]

@@ -86,7 +86,8 @@ def test_every_group_that_changes_says_whether_its_past_members_are_known():
     changing = {ref for ref, kind in kinds.items() if kind == "group"} | {
         ref
         for ref, row in raw["regions"].items()
-        if not set(row["sources"]) <= fixed | {"iso_3166_3"} and kinds.get(ref, "group") == "group"
+        if not set(row["sources"]) <= fixed | {"iso_3166_3", "wikipedia_yugoslavia"}
+        and kinds.get(ref, "group") == "group"
     }
     assert changing <= set(raw["past_members"]) | set(raw["past_members_not_known"])
 

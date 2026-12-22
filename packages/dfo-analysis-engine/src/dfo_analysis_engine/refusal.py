@@ -1445,13 +1445,26 @@ class Refusal:
         member: str | None,
         period: str,
         in_some_years: str | None = None,
+        in_part: bool = False,
+        same: bool = False,
+        taken: bool = False,
     ) -> Self:
         """`place_levels_mixed` for a sum of two values that count one amount twice, though
         neither names it (`dfo_analysis_engine.run.amounts`). `refs` are the place or party each
         amount is of, which may be one, and `member` is one inside both, `None` where that is
-        not known. `in_some_years` is the one of `refs` that `member` has left."""
+        not known. `in_some_years` is the one of `refs` that `member` has left. `in_part` says that
+        one of the values is a mean, a share or another figure that is no plain sum, so that how
+        often it counts the amount is not known. `same` says that the two are one amount, and
+        `taken` that both values take it away."""
         first, second = refs
-        if first == second:
+        if in_part:
+            found = (
+                f"one counts {first} and the other {second}, at least one of them in a figure "
+                "that is no plain sum"
+            )
+        elif same:
+            found = f"both count the same data for {first}" if first else "both count the same data"
+        elif first == second:
             found = f"both include {first}"
         elif member is None:
             found = f"one includes {first} and the other {second}, which may share amounts"
@@ -1465,8 +1478,8 @@ class Refusal:
         return cls(
             code=RefusalCode.PLACE_LEVELS_MIXED,
             message=(
-                f"Two values for {period} cannot be added up: {found}. Leave one of the two out "
-                "of the sum."
+                f"Two values for {period} cannot both be {'taken away' if taken else 'added'}: {found}. "
+                "Leave one of the two out."
             ),
             fix={
                 "column": type_column(PLACE_ROLE),
@@ -1474,6 +1487,9 @@ class Refusal:
                 "amounts_of": list(refs),
                 "shared_member": member,
                 "member_in_some_years_of": in_some_years,
+                "in_part": in_part,
+                "same_data": same,
+                "taken_away": taken,
                 "period": period,
             },
         )

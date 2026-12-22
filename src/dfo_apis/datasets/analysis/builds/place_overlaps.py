@@ -14,7 +14,8 @@ Two places overlap when a country is inside both, or when one is inside the othe
 A country that has left a group may still be counted in it, since a source can use the group of
 each year, so the two overlap and `PlaceOverlap.in_some_years` names the group. The past members of
 some groups are not all known (`PlaceMembers.may_lack`). Whether such a group overlaps a place its
-lists do not reach is not known.
+lists do not reach is not known, unless the group lies within others that do not reach it either
+(`PlaceMembers.within`).
 
 A place none of these describes has no known members, and nor does a `country/` code no continent
 lists, such as `country/SDN736`. Such a code overlaps every other place, and any other such place overlaps
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from itertools import combinations_with_replacement, product
 
 from dfo_analysis_engine.kernel.memberships import PlaceOverlap
 from dfo_analysis_engine.vocabulary.place_type import PLACE_LEVELS, UNTYPED, at_one_level, levels_of
@@ -49,7 +51,8 @@ class PlaceOverlaps:
 
     def __call__(self, places: Collection[str]) -> Iterator[PlaceOverlap]:
         """Every two of `places` that overlap, each pair known to share a place before any that
-        may.
+        may. Those of which nothing says that they are apart come as one overlap for each two
+        kinds of place (`PlaceOverlap.unsure`).
 
         Raises:
             GraphReadError: The types or the containing places cannot be read.
@@ -125,18 +128,33 @@ class PlaceOverlaps:
                         yield PlaceOverlap(places=(group, ref), shared=ref, in_some_years=group)
         inside = {ref: set(filter(_is_country, containers[ref])) for ref in rest}
         levels = {ref: levels_of(types[ref]) & PLACE_LEVELS for ref in refs}
-        for ref in rest:
-            unlisted = ref in lists.unlisted
-            for other in refs:
-                if levels[ref] & levels[other] and not unlisted:
+        # Places of one kind overlap the same others, so each two kinds are compared once.
+        kinds: dict[_Kind, list[str]] = {}
+        for ref in refs:
+            kind = _Kind(
+                levels=levels[ref],
+                unlisted=ref in lists.unlisted,
+                inside=frozenset(inside.get(ref, ())),
+                listed=ref not in inside,
+            )
+            kinds.setdefault(kind, []).append(ref)
+        for (kind, held), (beside, others) in combinations_with_replacement(kinds.items(), 2):
+            if not kind.may_overlap(beside):
+                if not beside.may_overlap(kind):
                     continue
-                if inside[ref] and not unlisted and not inside[ref] & inside.get(other, set()):
-                    continue
-                if new(ref, other):
-                    yield PlaceOverlap(places=(ref, other), shared=None)
+                # The first place of an overlap is the one whose members are not known.
+                held, others = others, held
+            apart = (pair for pair in product(held, others) if pair[0] != pair[1])
+            pair = next((pair for pair in apart if tuple(sorted(pair)) not in met), None)
+            if pair is not None:
+                yield PlaceOverlap(
+                    places=pair, shared=None, unsure=(frozenset(held), frozenset(others))
+                )
         for ref in refs:
             for other in refs if ref in lists.may_lack else ():
-                if not lists.apart(ref, other) and new(ref, other):
+                if lists.apart(ref, other) or lists.outside(ref, other):
+                    continue
+                if new(ref, other):
                     yield PlaceOverlap(places=(ref, other), shared=None)
 
     def _types(self, refs: list[str]) -> dict[str, str]:
@@ -174,12 +192,33 @@ class PlaceOverlaps:
 
 
 @dataclass(frozen=True, slots=True)
+class _Kind:
+    """What tells whether a place may overlap another that no list and no arc relates it to: its
+    `levels`, whether it is a `country/` code no list has, the countries it is `inside`, and
+    whether it is a region or a country that a list has."""
+
+    levels: frozenset[str]
+    unlisted: bool
+    inside: frozenset[str]
+    listed: bool
+
+    def may_overlap(self, other: _Kind) -> bool:
+        """Whether nothing says that a place of this kind is apart from one of `other`."""
+        if self.listed or self.unlisted:
+            return self.unlisted
+        return not self.levels & other.levels and (
+            not self.inside or bool(self.inside & other.inside)
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class _Lists:
     """What the declared lists say of some places: the countries of each region, the places that
     are countries themselves, the `country/` codes no list has, the place each part of a country
     is in, empty when the places have no part, and whether two regions are known to share none. A
     former state is among its own countries, since a group can list it. `past` are the countries
-    that have left each region, and `may_lack` is as `PlaceMembers` has it."""
+    that have left each region, `may_lack` is as `PlaceMembers` has it, and `ever` has every country
+    that may have been in a group of `may_lack` that lies within others."""
 
     regions: Mapping[str, frozenset[str]]
     countries: frozenset[str]
@@ -188,6 +227,15 @@ class _Lists:
     apart: Callable[[str, str], bool]
     past: Mapping[str, frozenset[str]]
     may_lack: frozenset[str]
+    ever: Mapping[str, frozenset[str]]
+
+    def outside(self, ref: str, other: str) -> bool:
+        """Whether the countries of `other` are known and none was ever in the group `ref`."""
+        held = self.regions.get(other) or {other} & self.countries
+        ever = self.ever.get(ref)
+        return (
+            bool(held) and ever is not None and ever.isdisjoint(held | self.past.get(other, set()))
+        )
 
 
 def _declared(refs: Collection[str]) -> _Lists:
@@ -218,6 +266,17 @@ def _declared(refs: Collection[str]) -> _Lists:
         apart=known.apart,
         past={ref: gone for ref in refs if (gone := past_countries(policy, ref))},
         may_lack=known.may_lack,
+        ever={
+            ref: frozenset().union(
+                *(
+                    (declared_countries(policy, group) or frozenset())
+                    | past_countries(policy, group)
+                    for group in known.within[ref]
+                )
+            )
+            for ref in refs
+            if ref in known.within
+        },
     )
 
 

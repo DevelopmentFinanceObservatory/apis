@@ -23,6 +23,8 @@ from dfo_analysis_engine.run.evaluate import (
     carried_through,
     evaluate,
     latest_period_of,
+    reads_amounts,
+    verb_of,
 )
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
@@ -368,8 +370,8 @@ def amount_rows(
 ) -> int:
     """The most rows a run of `working` holds to state what its values add up
     (`dfo_analysis_engine.run.amounts`), 0 for a tree that states none: every step sums rows
-    that name their own amounts, and none adds two frames. Each root counts once for each place
-    the tree reads it at, and twice under a join, which gives a value the amounts of two rows."""
+    that name their own amounts, and none combines two frames that do not. Each root counts once
+    for each place the tree reads it at, and twice under a join, which gives a value the amounts of two rows."""
     if memberships is None:
         return 0
     states = False
@@ -381,8 +383,8 @@ def amount_rows(
             root = located[node["root"]]
             held = root.rows or 0
             return max(held, root.amount_rows or 0), root.amount_rows is None
-        verb = Verb(node["step"].verb if "step" in node else node["op_spec"]["verb"])
-        adds = verb in _ADDING
+        verb = verb_of(node)
+        adds = reads_amounts(node, stated=lambda root: located[root].amount_rows is not None)
         inputs = [under(child, wanted=wanted or adds) for child in node["inputs"].values()]
         named = all(names for _, names in inputs)
         states = states or verb is Verb.SUM_OF or (adds and not named)
@@ -393,9 +395,6 @@ def amount_rows(
 
     rows, _ = under(working, wanted=memberships.with_result)
     return max(rows, _FEWEST_AMOUNT_ROWS) if states else 0
-
-
-_ADDING = frozenset({Verb.AGGREGATE, Verb.SUM_OF, Verb.SHARE_OF, Verb.QUOTIENT_OF})
 
 
 def run_price(
