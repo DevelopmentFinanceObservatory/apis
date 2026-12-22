@@ -246,7 +246,7 @@ def test_a_window_answer_showing_an_alternate_with_data_states_no_year_departure
     part = _part(result)
     assert [d.code for d in part.departures] == []
     assert _sentence(result) == (
-        'No data for "population of zeta". Data exists for Zeta\'s population, 2025 to 2026. '
+        'No matching data for "population of zeta" in the series checked. Data exists for Zeta\'s population, 2025 to 2026. '
         "Check that it measures what you asked for."
     )
 
