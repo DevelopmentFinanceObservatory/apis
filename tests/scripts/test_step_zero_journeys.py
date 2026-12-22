@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from scripts import step_zero_journeys as journeys
+from search.eval.apis_auth import ApisAuth
 
 
 def _measure(handler, *, questions=(), datasets=()):
@@ -150,9 +151,18 @@ def waits(monkeypatch):
     return kinds
 
 
-def _service(log, *, commits=("abc", "abc"), v2_search_status=200):
-    """A stub of both APIs on one deployment. `spec_..a` is stored and `spec_..b` builds."""
+def _service(
+    log, *, commits=("abc", "abc"), v2_search_status=200, statuses=None, rows=None, new=("b",)
+):
+    """A stub of both APIs on one deployment. Datasets named in ``new`` build, others are stored.
+
+    ``statuses`` maps (api, question) to an answer status, and ``rows`` (api, name) to a count.
+    """
     served = iter(commits)
+    statuses, rows = statuses or {}, rows or {}
+
+    def facts(api, name):
+        return {"coverage": {"rows": rows.get((api, name), 1)}}
 
     def handler(request):
         url, path = str(request.url), request.url.path
@@ -162,56 +172,81 @@ def _service(log, *, commits=("abc", "abc"), v2_search_status=200):
         if path == "/v2":
             return httpx.Response(200, headers={"x-dfo-commit": next(served)}, json={})
         if path == "/v2/search/resolve":
-            assert list(json.loads(request.content)) == ["question"]
-            return httpx.Response(v2_search_status, json={"status": "definite"})
+            body = json.loads(request.content)
+            assert list(body) == ["question"]
+            status = statuses.get(("v2", body["question"]), "definite")
+            parts = [] if status == "declined" else [{"status": status}]
+            return httpx.Response(v2_search_status, json={"status": status, "parts": parts})
         if path == "/api/search/resolve":
-            frames = [("response", {"response": {"parts": []}}), ("done", {})]
+            question = json.loads(request.content)["input"]["query"]
+            status = statuses.get(("v1", question), "definite")
+            done = {"timed_out": status == "timed_out"}
+            parts = [{"status": "definite" if status == "timed_out" else status}]
+            frames = [("response", {"response": {"parts": parts}}), ("done", done)]
             return httpx.Response(
                 200, text="".join(f"event: {e}\ndata: {json.dumps(d)}\n\n" for e, d in frames)
             )
         if path == "/api/datasets":
-            timing = "materialise;dur=5" if "new" in json.loads(request.content)["input"] else ""
+            name = json.loads(request.content)["input"]["name"]
+            timing = "materialise;dur=5" if name in new else ""
             return httpx.Response(
                 200,
                 headers={"server-timing": f"total;dur=9,{timing}"},
-                json={
-                    "coverage": {"rows": 1},
+                json=facts("v1", name)
+                | {
                     "artifacts": [
                         {"url": "/api/file", "rendering": {"format": "csv", "bundle": False}}
-                    ],
+                    ]
                 },
             )
-        if path.endswith("a/versions"):
+        if path.endswith("/versions"):
+            name = path.split("/")[-2][-1]
             assert request.headers["prefer"] == "wait=60"
-            return httpx.Response(200, headers={"content-location": "/v2/version/a"}, json={})
-        if path.endswith("b/versions"):
+            assert request.headers["content-type"] == "application/json"
+            assert json.loads(request.content) == {}
+            if name not in new:
+                return httpx.Response(
+                    200,
+                    headers={"content-location": f"/v2/version/{name}"},
+                    json=facts("v2", name),
+                )
             return httpx.Response(
                 202,
-                headers={"location": "/v2/jobs/1", "retry-after": "0"},
+                headers={"location": f"/v2/jobs/{name}", "retry-after": "0"},
                 json={"done": False},
             )
-        if path == "/v2/jobs/1":
-            job = {"done": True, "status": "succeeded", "result": {"href": "/v2/version/b"}}
+        if path.startswith("/v2/jobs/"):
+            href = f"/v2/version/{path[-1]}"
+            job = {"done": True, "status": "succeeded", "result": {"href": href}}
             return httpx.Response(200, json=job)
         if path.startswith("/v2/version/") and not path.endswith("/data"):
-            return httpx.Response(200, json={})
+            return httpx.Response(200, json=facts("v2", path[-1]))
         assert path == "/api/file" or path.endswith("/data")
         return httpx.Response(302, headers={"location": _STORAGE})
 
     return handler
 
 
-def _compare(handler, *, legs=("v1", "v2"), repeat=1, questions=("q0", "q1")):
+def _compare(
+    handler,
+    *,
+    legs=("v1", "v2"),
+    repeat=1,
+    questions=("q0", "q1"),
+    names="ab",
+    origin="http://localhost:8000",
+    auth=None,
+):
     workload = {
         "questions": list(questions),
-        "datasets": [{"stored": 1}, {"new": 1}],
-        "v2_datasets": [f"spec_{'0' * 31}a", f"spec_{'0' * 31}b"],
+        "datasets": [{"name": name} for name in names],
+        "v2_datasets": [f"spec_{'0' * 31}{name}" for name in names],
     }
 
     async def run():
         async with (
             httpx.AsyncClient(
-                base_url="http://localhost:8000", transport=httpx.MockTransport(handler)
+                base_url=origin, auth=auth, transport=httpx.MockTransport(handler)
             ) as api,
             httpx.AsyncClient(transport=httpx.MockTransport(handler)) as storage,
         ):
@@ -250,24 +285,92 @@ def test_compare_times_both_legs_and_separates_new_builds(waits):
     ]
 
 
-def test_compare_counts_failures_and_fails_a_leg_with_no_success():
+def test_compare_counts_failures_and_fails_an_unanswered_question():
     report = _compare(_service([], v2_search_status=429))
     answer = report["legs"]["v2"]["answer_first"]
     assert (answer["n"], answer["failures"]) == (0, 2) and "p95" not in answer
     assert report["warmup_failures"] == 3
     assert report["search"][1]["error_status"] == 429
-    assert journeys.passed(report)
+    assert not journeys.passed(report)
 
     def down(request):
         if request.url.path == "/v2":
             return httpx.Response(200, headers={"x-dfo-commit": "abc"})
-        if request.url.path.startswith("/v2/"):
-            return httpx.Response(503)
+        if request.url.path.endswith("/versions"):
+            return httpx.Response(503, json={"code": "service_unavailable"})
         return _service([])(request)
 
     report = _compare(down)
-    assert report["valid"] and not journeys.passed(report)
+    assert report["valid"] and not report["questions_not_answered_by_every_leg"]
+    assert not journeys.passed(report)
     assert report["legs"]["v2"]["build_unclassified"]["failures"] == 2
+    assert report["legs"]["v2"]["errors"] == {"service_unavailable": 2}
+
+
+@pytest.mark.parametrize(
+    ("leg", "status"),
+    [
+        ("v2", "declined"),
+        ("v2", "unsupported"),
+        ("v2", "no_data"),
+        ("v1", "timed_out"),
+        ("v1", "no_data"),
+    ],
+)
+def test_compare_times_only_questions_both_legs_answered(leg, status):
+    report = _compare(_service([], statuses={(leg, "q0"): status}))
+    other = "v1" if leg == "v2" else "v2"
+    assert report["questions_not_answered_by_every_leg"] == [{"case": 0, "answered_by": [other]}]
+    for name in ("v1", "v2"):
+        assert report["legs"][name]["answer_first"]["n"] == 1
+    assert report["legs"][leg]["answer_status"] == {status: 1, "definite": 1}
+    assert not journeys.passed(report)
+
+
+def test_compare_leaves_out_datasets_whose_row_counts_differ():
+    report = _compare(_service([], rows={("v2", "a"): 2}), repeat=2)
+    assert report["datasets_not_compared"] == [{"case": 0, "row_counts": {"v1": [1], "v2": [2]}}]
+    for leg in ("v1", "v2"):
+        table = report["legs"][leg]
+        # Only dataset "b", which the stub builds on every ask, is left.
+        assert table["rows"]["n"] == 2 and table["build_new"]["n"] == 2
+        assert table["build_stored"]["n"] == 0
+
+
+@pytest.mark.parametrize(("names", "new", "leads"), [("abcd", "bd", 1), ("abc", "abc", None)])
+def test_each_leg_leads_as_many_new_builds(names, new, leads):
+    report = _compare(_service([], new=tuple(new)), names=names, questions=())
+    counts = report["new_build_leads"]
+    if leads:
+        assert counts == {"v1": leads, "v2": leads}
+    else:
+        assert counts == {"v1": 2, "v2": 1}
+
+
+def test_a_build_over_the_anonymous_limit_keeps_its_code():
+    def handler(request):
+        if request.url.path.endswith("/versions"):
+            problem = {
+                "code": "unauthenticated",
+                "cause": "build_over_anonymous_cap",
+                "params": {"rows_estimated": 200_000, "cap": 100_000},
+            }
+            return httpx.Response(401, json=problem)
+        return _service([])(request)
+
+    report = _compare(
+        handler,
+        origin="https://dfo-v2-apis-oc5c3mx6ya-nn.a.run.app",
+        auth=ApisAuth(static_token="secret"),
+    )
+    sample = next(row for row in report["csv"] if row["leg"] == "v2")
+    assert sample["error"] == "BuildOverAnonymousLimit"
+    assert (sample["rows_estimated"], sample["cap"], sample["error_status"]) == (
+        200_000,
+        100_000,
+        401,
+    )
+    assert report["legs"]["v2"]["errors"] == {"unauthenticated": 2}
 
 
 def test_compare_is_invalid_when_the_commit_changes():
@@ -289,6 +392,7 @@ def test_p95_needs_twenty_samples():
         {"v2_datasets": ["spec_x"]},
         {"questions": [" what is the GDP of Ghana? "]},
         {"datasets": [{}] * 101, "v2_datasets": [f"spec_{'0' * 32}"] * 101},
+        {"questions": ["q"] * 499},
     ],
 )
 def test_compare_refuses_a_workload_it_cannot_time(change):

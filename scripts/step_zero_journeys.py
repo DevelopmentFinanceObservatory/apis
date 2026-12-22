@@ -26,8 +26,10 @@ import logging
 import math
 import re
 import stat
+from collections import Counter
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextvars import ContextVar
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -46,6 +48,9 @@ _V2_WAIT = {"Prefer": "wait=60"}
 # The anonymous limits of /v2 (contract/v2/policy.md). Both APIs are paced by them.
 _PER_MINUTE = {"answer": 20, "build": 10}
 _BUILDS_PER_DAY = 200
+_ANSWERS_PER_DAY = 1000
+_ANSWERED = {"definite", "candidates"}
+_OVER_CAP = "build_over_anonymous_cap"
 _MIN_P95_SAMPLES = 20
 _WARMUP = (
     "How much aid did Japan give to Vietnam in 2019?",
@@ -55,8 +60,10 @@ _WARMUP = (
 _NOTES = (
     "A v1 build counts as new when the mint answers 202 or its Server-Timing names "
     "materialise or store_frame, and as stored otherwise. v1 does not state which.",
-    "answer_first is the first time this run asked a question. An earlier run or another "
-    "caller may already have stored its answer.",
+    "answer_first is the first ask of a question through this API. The other API may have "
+    "asked it just before, and an earlier run or caller may have stored its answer.",
+    "v2 reads the version facts before the data link on every dataset, one request that v1 "
+    "does not make. v1 sleeps between job polls and v2 holds each poll open.",
 )
 type Sample = dict[str, int | float | str | bool]
 _FAILURES = (
@@ -108,14 +115,27 @@ async def _frames(response: httpx.Response) -> AsyncIterator[tuple[str, dict[str
             event, data = "", []
 
 
+def _status(statuses: list[str]) -> str:
+    """One status for an answer's parts."""
+    if not statuses:
+        return "no_data"
+    return statuses[0] if len(set(statuses)) == 1 else "mixed"
+
+
 async def search(
-    api: httpx.AsyncClient, question: str, sample: Sample, elapsed: Callable[[], float]
+    api: httpx.AsyncClient,
+    question: str,
+    sample: Sample,
+    elapsed: Callable[[], float],
+    *,
+    record_status: bool = False,
 ) -> None:
     """Time the first occurrence of each meaningful SSE frame, including empty results."""
     body = {
         "input": {"kind": "raw_text", "query": question},
         "response_options": {"include_observations": True},
     }
+    statuses: list[str] = []
     async with api.stream(
         "POST", "/api/search/resolve", json=body, headers={"Accept": "text/event-stream"}
     ) as response:
@@ -129,6 +149,7 @@ async def search(
                 sample["answer_ms"] = at
                 parts = data["response"].get("parts", [])
                 sample["empty"] = not parts or all(p["status"] == "no_data" for p in parts)
+                statuses = [p["status"] for p in parts]
                 if any(p["status"] == "definite" for p in parts):
                     sample["first_definite_ms"] = at
             elif event == "observations":
@@ -142,6 +163,11 @@ async def search(
             elif event == "done" and "answer_ms" in sample:
                 sample["complete_ms"] = at
                 sample["timed_out"] = bool(data.get("timed_out"))
+                if record_status:
+                    sample["status"] = "timed_out" if sample["timed_out"] else _status(statuses)
+                    sample["answered"] = (
+                        not sample["timed_out"] and bool(statuses) and set(statuses) <= _ANSWERED
+                    )
                 return
             elif event == "error":
                 break
@@ -268,8 +294,13 @@ async def v2_search(
     """Time a buffered v2 answer."""
     response = await api.post("/v2/search/resolve", json={"question": question})
     body = response.raise_for_status().json()
-    sample["complete_ms"] = elapsed()
-    sample["empty"] = body["status"] == "no_data"
+    at = elapsed()
+    parts = body["parts"]
+    cut = any(p.get("refusal", {}).get("code") == "timed_out" for p in parts)
+    statuses = {p["status"] for p in parts}
+    sample["status"] = "timed_out" if cut else body["status"]
+    sample["answered"] = not cut and bool(statuses) and statuses <= _ANSWERED
+    sample["complete_ms"] = at
 
 
 async def v2_rows(
@@ -301,14 +332,17 @@ async def v2_rows(
             response = (await api.get(poll, headers=_V2_WAIT)).raise_for_status()
             job = response.json()
         if job["status"] != "succeeded":
+            if code := job.get("problem", {}).get("code"):
+                sample["error_code"] = code
             raise ValueError("Build failed")
         version = job["result"]["href"]
     else:
         header = "content-location" if response.status_code == 200 else "location"
         version = response.headers[header]
         sample["built_ms"] = elapsed()
-    (await api.get(_link(api, version))).raise_for_status()
+    facts = (await api.get(_link(api, version))).raise_for_status().json()
     sample.setdefault("built_ms", elapsed())
+    sample["row_count"] = facts["coverage"]["rows"]
     await _download(api, storage, f"{version}/data", sample, elapsed)
 
 
@@ -330,6 +364,40 @@ async def _classify_v1(response: httpx.Response) -> None:
         sample["kind"] = "build_new" if built else "build_stored"
 
 
+async def _record(response: httpx.Response) -> None:
+    """Keep a refusal's own code, and the row count of a v1 manifest.
+
+    This hook runs before ``ApisAuth`` turns a 401 into an error without the body.
+    """
+    sample = _CURRENT.get()
+    path = response.request.url.path
+    manifest = path == "/api/datasets" or path.startswith("/api/datasets/operations/")
+    if sample is None or not (response.status_code >= 400 or manifest):
+        return
+    await response.aread()
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if response.status_code >= 400:
+        sample["error_status"] = response.status_code
+    if not isinstance(body, dict):
+        return
+    if response.status_code >= 400:
+        problem = body.get("error") if isinstance(body.get("error"), dict) else body
+        for name in ("code", "cause"):
+            if isinstance(problem.get(name), str):
+                sample[f"error_{name}"] = problem[name]
+        if sample.get("error_cause") == _OVER_CAP:
+            for name, value in problem.get("params", {}).items():
+                if name in {"rows_estimated", "cap"} and isinstance(value, int):
+                    sample[name] = value
+        return
+    coverage = body.get("manifest", body).get("coverage")
+    if coverage and "rows" in coverage:
+        sample["row_count"] = coverage["rows"]
+
+
 async def _commit(api: httpx.AsyncClient) -> str | None:
     try:
         return (await api.get("/v2")).raise_for_status().headers.get("x-dfo-commit")
@@ -343,9 +411,8 @@ async def _attempt(call: Coroutine[Any, Any, None], sample: Sample) -> None:
         async with asyncio.timeout(300):
             await call
     except _FAILURES as exc:
-        sample["error"] = type(exc).__name__
-        if isinstance(exc, httpx.HTTPStatusError):
-            sample["error_status"] = exc.response.status_code
+        over_cap = sample.get("error_cause") == _OVER_CAP
+        sample["error"] = "BuildOverAnonymousLimit" if over_cap else type(exc).__name__
     finally:
         _CURRENT.reset(token)
 
@@ -365,21 +432,42 @@ def _spread(rows: list[Sample], key: str) -> dict:
     return result
 
 
-def _leg_report(answers: list[Sample], builds: list[Sample]) -> dict:
+def _leg_report(
+    answers: list[Sample],
+    builds: list[Sample],
+    *,
+    answered_by_all: set[tuple],
+    compared: set,
+) -> dict:
+    """One leg's tables. Failures stay in every table. A successful sample enters only when
+    its question was answered, or its dataset compared, on every leg."""
+
     def counted(rows: list[Sample]) -> list[Sample]:
         """A failed case has no request count, so it counts as a failure."""
         return [
             {k: v for k, v in row.items() if k != "requests" or "error" not in row} for row in rows
         ]
 
+    statuses = Counter(str(row.get("status", "error")) for row in answers)
+    errors = Counter(
+        str(row.get("error_code", row["error"])) for row in answers + builds if "error" in row
+    )
+    timed = [
+        r
+        for r in answers
+        if "error" in r or (r.get("answered") and (r["case"], r["repeat"] == 0) in answered_by_all)
+    ]
+    matched = [r for r in builds if "error" in r or r["case"] in compared]
     report = {
-        "answer_first": _spread([r for r in answers if r["repeat"] == 0], "complete_ms"),
-        "answer_repeat": _spread([r for r in answers if r["repeat"] != 0], "complete_ms"),
-        "rows": _spread(builds, "last_byte_ms"),
-        "answer_requests": _spread(counted(answers), "requests"),
+        "answer_status": dict(statuses),
+        "errors": dict(errors),
+        "answer_first": _spread([r for r in timed if r["repeat"] == 0], "complete_ms"),
+        "answer_repeat": _spread([r for r in timed if r["repeat"] != 0], "complete_ms"),
+        "rows": _spread(matched, "last_byte_ms"),
+        "answer_requests": _spread(counted(timed), "requests"),
     }
     for kind in ("build_new", "build_stored"):
-        rows = [row for row in builds if row.get("kind") == kind]
+        rows = [row for row in matched if row.get("kind") == kind]
         report[kind] = _spread(rows, "built_ms")
         report[f"{kind}_requests"] = _spread(counted(rows), "requests")
     # Requests that failed before the service said whether the version was stored.
@@ -387,12 +475,52 @@ def _leg_report(answers: list[Sample], builds: list[Sample]) -> dict:
     return report
 
 
+def _compare_answers(answers: list[Sample], legs: tuple[str, ...]) -> tuple[set[tuple], list]:
+    """The ``(case, first ask)`` pairs every leg answered, and the questions that some leg
+    never answered, each with the legs that did."""
+    by: dict[str, set[tuple]] = {leg: set() for leg in legs}
+    for row in answers:
+        if row.get("answered"):
+            by[str(row["leg"])].add((row["case"], row["repeat"] == 0))
+    every = set.intersection(*by.values())
+    missing = []
+    for case in sorted({int(row["case"]) for row in answers}):
+        answered_by = [leg for leg in legs if any(found == case for found, _ in by[leg])]
+        if len(answered_by) < len(legs):
+            missing.append({"case": case, "answered_by": answered_by})
+    return every, missing
+
+
+def _compare_datasets(builds: list[Sample], legs: tuple[str, ...]) -> tuple[set, list]:
+    """The datasets every leg served with one row count, and the others with their counts."""
+    compared, excluded = set(), []
+    for case in sorted({int(row["case"]) for row in builds}):
+        counts = {
+            leg: sorted(
+                {
+                    row.get("row_count", -1)
+                    for row in builds
+                    if row["case"] == case and row["leg"] == leg and "error" not in row
+                }
+            )
+            for leg in legs
+        }
+        found = list(counts.values())
+        same = all(len(c) == 1 and c == found[0] and c != [-1] for c in found)
+        if len(legs) == 1 or same:
+            compared.add(case)
+        else:
+            shown = {leg: [None if n == -1 else n for n in c] for leg, c in counts.items()}
+            excluded.append({"case": case, "row_counts": shown})
+    return compared, excluded
+
+
 def _check_compare(workload: dict, legs: tuple[str, ...], repeat: int) -> None:
     """Refuse a workload that ``compare`` cannot time.
 
     Raises:
         ValueError: the dataset lists differ in length or hold something other than v2 ids,
-            a question is in the warm-up set, or the v2 builds pass the daily limit.
+            a question is in the warm-up set, or the v2 builds or answers pass a daily limit.
     """
     ids = workload.get("v2_datasets", [])
     if len(ids) != len(workload["datasets"]):
@@ -404,6 +532,9 @@ def _check_compare(workload: dict, legs: tuple[str, ...], repeat: int) -> None:
         raise ValueError("The workload repeats a warm-up question")
     if "v2" in legs and len(ids) * repeat > _BUILDS_PER_DAY:
         raise ValueError(f"Datasets times repeats passes {_BUILDS_PER_DAY} builds a day")
+    asked = len(_WARMUP) + len(workload["questions"]) * repeat
+    if "v2" in legs and asked > _ANSWERS_PER_DAY:
+        raise ValueError(f"Questions times repeats passes {_ANSWERS_PER_DAY} answers a day")
 
 
 async def _pause(kind: str) -> None:
@@ -424,12 +555,15 @@ async def compare(
 
     The warm-up asks ``_WARMUP`` alone, so the first ask of each workload question is not
     answered from its own earlier answer, and no dataset is built before it is timed. Every
-    request follows the same pause whichever API it goes to. The order of the legs reverses from one case to the next and from one repeat to the next.
+    request follows the same pause whichever API it goes to. The order of the legs reverses
+    from one case to the next and from one repeat to the next. In the first round of datasets,
+    where the new builds are, the leg that has led fewer new builds goes first.
     The report is invalid unless the service names one commit before and after.
     """
     storage.event_hooks = {"request": [_count]}
-    api.event_hooks = {"request": [_count], "response": [_classify_v1]}
-    searches = {"v1": search, "v2": v2_search}
+    api.event_hooks = {"request": [_count], "response": [_classify_v1, _record]}
+    searches = {"v1": partial(search, record_status=True), "v2": v2_search}
+    leads = dict.fromkeys(legs, 0)
     started = await _commit(api)
     warmup_failures = 0
     for leg in legs:
@@ -449,7 +583,10 @@ async def compare(
         rows: list[Sample] = []
         for round_ in range(repeat):
             for index in range(len(items[legs[0]])):
-                for leg in legs if (index + round_) % 2 == 0 else legs[::-1]:
+                order = legs if (index + round_) % 2 == 0 else legs[::-1]
+                if kind == "build" and round_ == 0:
+                    order = tuple(sorted(legs, key=leads.__getitem__))
+                for leg in order:
                     await _pause(kind)
                     sample: Sample = {"leg": leg, "case": index, "repeat": round_}
                     sent = monotonic()
@@ -463,6 +600,10 @@ async def compare(
                         if leg == "v1" and key in sample:
                             sample.setdefault("built_ms", sample[key])
                     rows.append(sample)
+                if kind == "build" and any(
+                    r.get("kind") == "build_new" for r in rows[-len(legs) :]
+                ):
+                    leads[order[0]] += 1
         return rows
 
     def ask(leg, question, sample, elapsed):
@@ -477,6 +618,8 @@ async def compare(
         lane("build", {"v1": workload["datasets"], "v2": workload.get("v2_datasets", [])}, fetch),
     )
     ended = await _commit(api)
+    answered_by_all, unanswered = _compare_answers(answers, legs)
+    compared, excluded = _compare_datasets(builds, legs)
     return {
         "scenario": scenario,
         "repeat": repeat,
@@ -485,10 +628,15 @@ async def compare(
         "targets_ms": _TARGETS_MS,
         "warmup_failures": warmup_failures,
         "notes": _NOTES,
+        "new_build_leads": leads,
+        "questions_not_answered_by_every_leg": unanswered,
+        "datasets_not_compared": excluded,
         "legs": {
             leg: _leg_report(
                 [row for row in answers if row["leg"] == leg],
                 [row for row in builds if row["leg"] == leg],
+                answered_by_all=answered_by_all,
+                compared=compared,
             )
             for leg in legs
         },
@@ -498,10 +646,16 @@ async def compare(
 
 
 def passed(report: dict) -> bool:
-    """A comparison passes when its commit held and every leg has a successful sample."""
-    samples = report["search"] + report["csv"]
-    return report["valid"] and all(
-        any(row["leg"] == leg and "error" not in row for row in samples) for leg in report["legs"]
+    """A comparison passes when its commit held, every leg answered every question, and every
+    leg with datasets served at least one."""
+    builds = report["csv"]
+    return (
+        report["valid"]
+        and not report["questions_not_answered_by_every_leg"]
+        and all(
+            not builds or any(row["leg"] == leg and "error" not in row for row in builds)
+            for leg in report["legs"]
+        )
     )
 
 
