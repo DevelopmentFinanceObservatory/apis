@@ -496,21 +496,24 @@ def test_a_candidates_part_beside_another_part_names_its_asked_measure() -> None
 
 
 @pytest.mark.parametrize(
-    ("code", "param", "truncated", "total"),
+    ("code", "param", "fitting", "truncated", "total"),
     [
-        ("exchange_rate_currency_unsettled", "currencies", True, 7),
-        ("exchange_rate_direction", "to_currencies", True, 7),
-        ("exchange_rate_currency_unsettled", "currencies", False, 2),
-        ("place_scope_defaulted", "currencies", True, 2),
+        ("exchange_rate_currency_unsettled", "currencies", 7, True, 7),
+        ("exchange_rate_direction", "to_currencies", 7, True, 7),
+        ("exchange_rate_currency_unsettled", "currencies", 7, False, 2),
+        ("place_scope_defaulted", "currencies", 7, True, 2),
+        ("exchange_rate_currency_unsettled", "currencies", 1, True, 2),
     ],
 )
-def test_the_total_counts_the_currencies_the_cap_left_out(code, param, truncated, total) -> None:
+def test_the_total_counts_the_currencies_the_cap_left_out(
+    code, param, fitting, truncated, total
+) -> None:
     response = _scenario("choose-candidate-two-parts")[0]
     assert isinstance(response, Resolution)
     part = response.parts[0]
     assert isinstance(part, CandidatesPart)
     stated = Warning(
-        code=code, severity="warn", message="m", params={param: [f"C{n}" for n in range(7)]}
+        code=code, severity="warn", message="m", params={param: [f"C{n}" for n in range(fitting)]}
     )
     cut = part.model_copy(
         update={

@@ -1302,12 +1302,12 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
 def _put_candidates(
     out: dict[str, Any], readings: Sequence[Reading], *, alone: bool, total: int | None
 ) -> None:
-    """The part's candidates, distinct and capped, and `candidates_total`, which is `total`
-    when given, else the number of distinct candidates."""
+    """The part's candidates, distinct and capped, and `candidates_total`, the larger of
+    `total` and the number of distinct candidates."""
     distinct = distinct_sentences(readings)
     cap = MAX_CANDIDATES_ALONE if alone else MAX_CANDIDATES
     out["candidates"] = distinct[:cap]
-    out["candidates_total"] = len(distinct) if total is None else total
+    out["candidates_total"] = max(len(distinct), total or 0)
 
 
 def _marks(res: Mapping[str, Any]) -> tuple[Mark, ...]:
