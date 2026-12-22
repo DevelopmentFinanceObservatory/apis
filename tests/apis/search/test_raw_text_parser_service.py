@@ -517,9 +517,10 @@ def test_a_typed_whole_set_refuses_without_naming_request_fields(monkeypatch, wo
     [
         ({"text": "all donor countries"}, "DAC countries"),
         ({"text": "all recipient countries"}, "low income countries"),
+        ({"text": "donor countries"}, "DAC countries"),
         ({"text": "all donors", "role": "origin"}, "DAC countries"),
     ],
-    ids=["donor-countries", "recipient-countries", "donors-on-a-side"],
+    ids=["donor-countries", "recipient-countries", "no-quantifier", "donors-on-a-side"],
 )
 def test_a_typed_set_named_by_a_role_word_refuses_with_a_group_to_name(
     monkeypatch, entity, group

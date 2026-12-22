@@ -34,6 +34,7 @@ from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, So
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.role_sets import giving_role
 from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, writes_words
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
@@ -101,7 +102,9 @@ def _with_open_sides(part: ParsedPart) -> ParsedPart:
         )
         if not alone or not _asks_every_place(entity, part):
             kept.append(entity)
-        elif axis is not None and entity.members and axis not in open_roles:
+        elif (
+            axis is not None and entity.members and axis not in map(role_axis_for_text, open_roles)
+        ):
             open_roles.append(axis)
     if len(kept) == len(entities):
         return part
@@ -211,7 +214,8 @@ class ParserQueryReading:
     """What a query's words say about the parts the parser service read from it, as the
     raw-text door reads them about its extraction. `parts` are the parts, each one the query
     compares with another marked `separate` (`source_spans.read_sources`), so "health ODA
-    versus education ODA" answers as two compared parts. `unclaimed` are the stretches of
+    versus education ODA" answers as two compared parts. A lone part whose giving side the
+    parser opened states it by the query's word for it (`_with_role_word`). `unclaimed` are the stretches of
     the query with a word no part's field claims, less the comparison connectives that
     marked a part (`source_spans.unclaimed_stretches`)."""
 
@@ -230,7 +234,20 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     unclaimed = unclaimed_stretches(
         query, claimed=_claimed(parts), read_connectives=reading.read_connectives
     )
+    if len(compared) == 1:
+        compared = [_with_role_word(compared[0], query=query)]
     return ParserQueryReading(parts=compared, unclaimed=unclaimed)
+
+
+def _with_role_word(part: ParsedPart, *, query: str) -> ParsedPart:
+    """`part`, the only one of `query`, with the giving side it opens stated by the role word
+    the query asks for it by (`role_sets.giving_role`): "donor" for "GDP by donor", which the
+    parser posts as "origin". Both words open the same axis, so the part reads the same data,
+    and its restatement keeps what the question asked for."""
+    if part.open_roles is None or (role := giving_role(query)) is None:
+        return part
+    stated = [role if role_axis_for_text(word) == "origin" else word for word in part.open_roles]
+    return part.model_copy(update={"open_roles": stated})
 
 
 def _claimed(parts: Sequence[ParsedPart]) -> list[str]:

@@ -61,6 +61,7 @@ from dfo_apis.search.reading.words.entity_text import (
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.posted_unit import UnitReading, measure_text, unit_text
+from dfo_apis.search.reading.words.role_sets import GIVING_ROLES, GivingRole
 from dfo_apis.search.reading.words.role_text import (
     ROLE_TEXT_NOT_RECOGNISED,
     DoorRole,
@@ -550,6 +551,7 @@ def interpret_parts(
             whole_entities=entities[i].whole_entities,
             role_query=role_queries_and_warnings[i][0],
             open_axes=open_axes[i],
+            giving_role=_giving_role(p),
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),
@@ -580,6 +582,12 @@ def interpret_parts(
         name_corrections=(),
         timing={},
     )
+
+
+def _giving_role(part: ParsedPart) -> GivingRole | None:
+    """The word among the part's open roles that names donors or creditors."""
+    words = {word.casefold() for word in part.open_roles or ()}
+    return next((role for role in GIVING_ROLES if role in words), None)
 
 
 def _check_phrase_partition(
