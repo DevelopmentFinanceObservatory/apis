@@ -127,6 +127,9 @@ class Store:
         ]
 
     def fetch_all(self, sql, args=()):
+        if "v2_component_map" in sql or "presentation.component_revision" in sql:
+            # No v1 card here has a map row or a stored revision.
+            return []
         if "RECURSIVE" in sql:
             pages, items, _ = args
             return [

@@ -756,10 +756,20 @@ def test_repeat_publish_of_a_revoked_pair_raises_snapshot_revoked_not_replay(dep
     assert excinfo.value.content_version == _CONTENT_VERSION
 
 
-def test_a_publish_on_a_withdrawn_input_is_refused_the_first_time_and_every_time(
-    deps: _Deps,
+@pytest.mark.parametrize("depth", [1, 3])
+def test_a_publish_on_a_withdrawn_input_is_refused_and_records_nothing(
+    deps: _Deps, depth: int
 ) -> None:
+    """The frame was computed before the takedown. At a depth over 1 the withdrawn version is an
+    input of the analysis its input was computed from."""
     source = "cv_00000000000000000000000000abc123"
+    read = source
+    for step in range(depth - 1):
+        between = f"ocv_{step:032x}"
+        deps.publish(
+            spec_id=f"ops_between{step}", content_version=between, input_content_versions=(read,)
+        )
+        read = between
     with deps.store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, withdrawn_at) "
@@ -769,8 +779,9 @@ def test_a_publish_on_a_withdrawn_input_is_refused_the_first_time_and_every_time
 
     for _ in range(2):
         with pytest.raises(SnapshotRevoked) as excinfo:
-            deps.publish(input_content_versions=(source,))
+            deps.publish(input_content_versions=(read,))
         assert (excinfo.value.id, excinfo.value.content_version) == (_SPEC_ID, _CONTENT_VERSION)
+        assert deps.snapshot_reader.read_version(_SPEC_ID, _CONTENT_VERSION) is None
 
 
 def test_revocation_outranks_bytes_divergence(deps: _Deps) -> None:

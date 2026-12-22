@@ -20,7 +20,8 @@ Store errors become `DatasetsStoreUnavailable` after the transaction exits, exce
 `DescriptionDiverges`, which propagates as raised.
 
 `record_version` uses `RETURNING` to report whether its insert created the
-row. Concurrent first writes have one winner, without a racy existence read.
+row. Concurrent first writes have one winner, without a racy existence read. It refuses a derived
+frame computed from a withdrawn version in the same transaction (`_refuse_withdrawn`).
 Every artefact link identifies the frame read from its file in the transaction that links it
 (`_insert_link_name`, `datasets.rendering_name`), keeping a name already on record.
 `record_rendering_names` inserts the names a mint or a poll lists, for files linked before the
@@ -134,11 +135,13 @@ from dfo_apis.stores.dataset_records.snapshot import (
     VERSION_FACT_COLUMNS,
     WORKING_TIER_RETENTION,
     ManifestFacts,
+    SnapshotRevoked,
     VersionState,
     own_column_coverage,
     stored_coverage,
     version_fact_values,
     version_state_in,
+    with_inputs_judged,
 )
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
@@ -883,6 +886,25 @@ def _state(tx: Transaction, record: VersionRecord) -> VersionState:
     return state
 
 
+def _refuse_withdrawn(tx: Transaction, record: VersionRecord) -> None:
+    """Refuse a derived frame computed from withdrawn data, in the transaction that records it.
+    The row is written first, so its inputs are read as any later read finds them, and the
+    refusal rolls it back."""
+    state = with_inputs_judged(
+        tx,
+        _state(tx, record),
+        subject_id=record.subject_id,
+        content_version=record.content_version,
+        recipe_roots=record.recipe_roots,
+    )
+    if state.revocation is not None:
+        raise SnapshotRevoked(
+            id=record.subject_id,
+            content_version=record.content_version,
+            reason=state.revocation.reason,
+        )
+
+
 def _as_stored(value: object) -> object:
     """`value` as a JSON column stores it: tuples read back as lists. `prepared_at`, a timestamp
     column, compares as the datetime it is."""
@@ -904,7 +926,9 @@ class LiveVersionRecordWriter:
         try:
             with self._store.transaction() as tx:
                 created = _insert_version(tx, record, trace_id=trace_id, now=recorded_at)
-        except (DescriptionDiverges, ArtifactLinkMissing):
+                if record.content_version.startswith("ocv_"):
+                    _refuse_withdrawn(tx, record)
+        except (DescriptionDiverges, ArtifactLinkMissing, SnapshotRevoked):
             raise
         except Exception as exc:
             # Save only safe diagnostics, then raise after leaving this exception handler.

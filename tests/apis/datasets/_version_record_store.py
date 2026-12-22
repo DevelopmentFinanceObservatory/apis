@@ -550,7 +550,14 @@ class _VersionRecordFakeTransaction:
         listed = json.loads(record[0]) if record and record[0] else []
         return [(root.get("spec_id"), root.get("content_version")) for root in named], listed
 
-    def _recipe_roots(self, dataset: str, version: str) -> list[Mapping[str, object]]:
+    def _recipe_roots(self, datasets: list[str], versions: list[str]) -> list[Mapping[str, object]]:
+        return [
+            {"frame_dataset": dataset, "frame_version": version, "dataset": d, "version": v}
+            for dataset, version in zip(datasets, versions, strict=True)
+            for d, v in self._roots_of_frame(dataset, version)
+        ]
+
+    def _roots_of_frame(self, dataset: str, version: str) -> set[tuple[str, str]]:
         found, unread = {(dataset, version)}, [(dataset, version)]
         while unread:
             roots, listed = self._inputs(*unread.pop())
@@ -563,7 +570,7 @@ class _VersionRecordFakeTransaction:
                 pairs += [(holder[0], each) for holder in holders] or [("", each)]
             unread += (new := set(pairs) - found)
             found |= new
-        return [{"dataset": d, "version": v} for d, v in found]
+        return found
 
     def _without_inputs(
         self, datasets: list[str], versions: list[str]
@@ -609,7 +616,7 @@ class _VersionRecordFakeTransaction:
         return rows
 
     _WITHDRAWAL_READS: ClassVar[Mapping[str, Callable[..., list[Mapping[str, object]]]]] = {
-        "WITH RECURSIVE root(dataset, version)": _recipe_roots,
+        "WITH RECURSIVE root(frame_dataset, frame_version, dataset, version)": _recipe_roots,
         "SELECT dataset, version FROM unnest(%s::text[], %s::text[]) AS": _without_inputs,
         "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s)": _withdrawn_versions,
         "WITH frame AS (": _revoked_pairs,

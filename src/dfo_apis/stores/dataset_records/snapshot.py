@@ -32,11 +32,11 @@ from dfo_apis.stores.database.ops_proofs import withdrawn_frame
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.wire.problem import Refusal
 
-# The protection `LiveSnapshotReader.read_version_state` gives: an `ocv_` frame computed at any
+# The protection `with_inputs_judged` gives: an `ocv_` frame computed at any
 # depth from a withdrawn version is refused at its own addresses, which are its manifest,
 # description, files, export, pin, and Presentation's frame route. The rollback check
 # (`stores/database/migrate.py`) refuses an image without this line once a version is taken down.
-# The line does not cover a card stored in a share, which keeps its own copy of the rows.
+# The line does not cover a card stored in a share (`withdrawn_components_and_inputs_in_shares`).
 HONOURS = "withdrawn_inputs_at_computed_addresses"
 
 # The 30-day working-tier retention clock ignores downloads.
@@ -757,19 +757,11 @@ class LiveSnapshotReader:
                 revoked_under=revoked_under,
                 facts_stamp=stamp,
             )
-            if (
-                state is None
-                or state.revocation is not None
-                or not content_version.startswith("ocv_")
-            ):
-                return state
-            refusal = withdrawn_frame(tx, [(subject_id, content_version)])
-        if refusal is None:
-            return state
-        _, reason = refusal
-        if reason == "revoked":
-            return replace(state, revocation=_INPUT_WITHDRAWN)
-        return replace(state, inputs_unknown=True)
+            if state is None:
+                return None
+            return with_inputs_judged(
+                tx, state, subject_id=subject_id, content_version=content_version
+            )
 
 
 _INPUT_WITHDRAWN = Revocation(
@@ -785,6 +777,29 @@ def stamped_reader(reader: SnapshotReader, facts_stamp: str) -> SnapshotReader:
     return reader
 
 
+def with_inputs_judged(
+    tx: Transaction,
+    state: VersionState,
+    *,
+    subject_id: str,
+    content_version: str,
+    recipe_roots: Sequence[tuple[str, str]] = (),
+) -> VersionState:
+    """`state` (`version_state_in`), with a derived frame revoked too when a version it was
+    computed from, at any depth, is withdrawn (`ops_proofs.withdrawn_frame`). `recipe_roots` are
+    the frames a recipe not stored yet names, each a dataset and its version, judged with the
+    frame's own."""
+    if state.revocation is not None or not content_version.startswith("ocv_"):
+        return state
+    refusal = withdrawn_frame(tx, [(subject_id, content_version), *recipe_roots])
+    if refusal is None:
+        return state
+    _, reason = refusal
+    if reason == "revoked":
+        return replace(state, revocation=_INPUT_WITHDRAWN)
+    return replace(state, inputs_unknown=True)
+
+
 def version_state_in(
     tx: Transaction,
     *,
@@ -793,7 +808,8 @@ def version_state_in(
     revoked_under: Sequence[str] = (),
     facts_stamp: FactsRows,
 ) -> VersionState | None:
-    """`SnapshotReader.read_version_state`, read inside the caller's transaction `tx`. The
+    """The version's own state, read inside the caller's transaction `tx`, without what a derived
+    frame was computed from (`with_inputs_judged`). The
     version's revocation wins over its base version's, and a revocation under
     `subject_id` over one under another id. The locations include the move facts rows of
     `facts_stamp` (`LiveSnapshotReader`), every row for `EVERY_FACTS_ROW`, none for

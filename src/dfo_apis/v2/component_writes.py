@@ -36,6 +36,7 @@ from dfo_apis.presentation.components.write import (
     write_component,
     write_components,
 )
+from dfo_apis.presentation.shares.mapped_titles import closed_with_card
 from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
     OwnerKind,
@@ -520,13 +521,15 @@ def _conflict(component_id: str, current: str | None) -> ProblemError:
     )
 
 
-def _existing(store: DatasetStore, component_id: str) -> ComponentRevision:
+def _existing(store: DatasetStore, component_id: str, *, shown: bool = False) -> ComponentRevision:
+    """The current revision of the component. With `shown`, one a read answers 404 for because its
+    v1 card was withdrawn (`closed_with_card`) is missing here too."""
     if not _COMPONENT_ID.fullmatch(component_id):
         raise _missing()
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         component = component_revision(tx, component_id)
-    if component is None:
-        raise _missing()
+        if component is None or (shown and closed_with_card(tx, [component])):
+            raise _missing()
     return component
 
 
@@ -1133,7 +1136,7 @@ def _revise(
     curates = patch.keys() == {"listed"}
     if not curates:
         _required_owner(caller)
-    component = _existing(presentation, component_id)
+    component = _existing(presentation, component_id, shown=True)
     curator = curates and component.public
     if not curator:
         _authorized_edit(component, caller)
