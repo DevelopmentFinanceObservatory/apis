@@ -16,9 +16,9 @@ from dfo_apis.search.retrieval.clients.materialise_bridge import (
     build_materialise_sdmx_client,
     observation_facets_via_materialise,
 )
-from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -353,6 +353,23 @@ class TestObservationFacetsViaMaterialise:
                 materialise_graph=_RaisingGraphReader(),
             )
         assert exc_info.value.upstream_status == 502
+
+    @pytest.mark.parametrize("cut", [False, True])
+    def test_a_crossed_deadline_stays_one_and_keeps_whether_a_read_budget_cut_it(self, cut):
+        failure = GraphDeadlineExceededError("late")
+        failure.read_budget_exhausted = cut
+
+        class _LateGraphReader(FakeGraphReader):
+            def observation_facets_batch_many(self, **_kwargs):
+                raise failure
+
+        with pytest.raises(GraphDeadlineFailure) as exc_info:
+            observation_facets_via_materialise(
+                stat_vars=["sv/A"],
+                entities=["country/USA"],
+                materialise_graph=_LateGraphReader(),
+            )
+        assert exc_info.value.read_budget_exhausted is cut
 
 
 class TestFacetProbeSemaphore:
