@@ -91,6 +91,7 @@ from dfo_apis.presentation.components.mapping import (
     mapping_enabled,
     outcome_counts,
     reconcile_owners,
+    stated_counts,
 )
 from dfo_apis.presentation.components.withdraw import (
     TakedownImpact,
@@ -660,8 +661,10 @@ def map_components_command(
 
     Each id that stays on v1 has one `legacy_component_stays_on_v1` WARNING line with its
     `code` (`mapping.Outcome`), and the last line, `legacy_component_mapping_counts`, counts
-    the ids of the whole run by result, code, kind and mode. With `dry_run` the lines and the
-    exit code are those of a real run, and nothing is written, the owner export included."""
+    the ids of the whole run by result, code, kind and mode, and those whose sources or warnings
+    `/v2` states otherwise, each on its own `legacy_component_states_differently` line. With
+    `dry_run` the lines and the exit code are those of a real run, and nothing is written, the
+    owner export included."""
     owners: dict[str, str | None] = {}
     if owner_export is not None:
         owners = TypeAdapter(dict[str, str | None]).validate_json(owner_export.read_bytes())
@@ -694,6 +697,15 @@ def map_components_command(
                                 dry_run=dry_run,
                                 **asdict(outcome),
                             )
+                        if outcome.stated:
+                            emit(
+                                "legacy_component_states_differently",
+                                dry_run=dry_run,
+                                old_id=outcome.old_id,
+                                kind=outcome.kind,
+                                mode=outcome.mode,
+                                differences=outcome.stated,
+                            )
                     emit(
                         "legacy_component_mapping",
                         dry_run=dry_run,
@@ -709,6 +721,7 @@ def map_components_command(
                 "legacy_component_mapping_counts",
                 dry_run=dry_run,
                 counts=outcome_counts(outcomes),
+                stated_differences=stated_counts(outcomes),
             )
             deferred = sum(outcome.result == "deferred" for outcome in outcomes)
             return deferred or int(result.next_after is not None)

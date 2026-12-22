@@ -15,6 +15,7 @@ from dfo_apis.presentation.components.mapped_card import (
     MappingDeferred,
     drawing_difference,
     mapped_intent,
+    stated_differences,
 )
 
 
@@ -62,6 +63,8 @@ _NAMES = {"InternationalDollar": "International dollar"}
         ("title/text", "Loans", "labels_differ"),
         ("series/0/unit", "US dollar", "units_differ"),
         ("series/0/unit", None, "units_differ"),
+        ("series/0/unit", {"currency": "USD", "magnitude": "Million"}, "units_differ"),
+        ("series/0/points/0/status", "estimated", "values_differ"),
         ("series", _line()["series"][::-1], "order_differs"),
         ("type", "bar_chart", "settings_differ"),
     ],
@@ -69,6 +72,51 @@ _NAMES = {"InternationalDollar": "International dollar"}
 def test_a_difference_a_reader_could_see_is_named(path, value, code):
     found = drawing_difference(_line(), _set(_line(), path, value), name_of=_NAMES.get)
     assert (found and found[0]) == code
+
+
+def test_a_unit_that_gains_a_member_is_another_unit():
+    saved = _set(_line(), "series/0/unit", {"currency": "USD"})
+    drawn = _set(_line(), "series/0/unit", {"currency": "USD", "magnitude": "Million"})
+    found = drawing_difference(saved, drawn, name_of=_NAMES.get)
+    assert found == ("units_differ", "/series/0/unit/magnitude")
+
+
+_SOURCE = {"id": "src_a", "ref": "dc/a", "name": "A"}
+_GAP = {"kind": "coverage_gap", "detail": "2020 has no value"}
+
+
+def _payload(sources=(_SOURCE,), warnings=(_GAP,), **described) -> dict:
+    return {"provenance": {"sources": [*sources], "warnings": [*warnings]}, **described}
+
+
+@pytest.mark.parametrize(
+    ("saved", "stated"),
+    [
+        (_payload(), set()),
+        (_payload(sources=[{"id": "other", "ref": "dc/a", "name": "Renamed"}]), set()),
+        (_payload(sources=[{"id": "other", "name": "A"}]), set()),
+        (_payload(sources=[{"id": "src_a", "ref": "dc/b", "name": "A"}]), {"sources_differ"}),
+        (_payload(sources=[], warnings=[]), {"sources_differ", "warnings_differ"}),
+        (_payload(warnings=[{**_GAP, "detail": "2021 has no value"}]), {"warnings_differ"}),
+        # A card with a description states its sources and warnings there, in other words.
+        (
+            {
+                "provenance": {},
+                "description": {
+                    "sources": [{"ref": "dc/a", "label": "A"}],
+                    "caveats": [{"kind": "coverage_gap", "text": "A gap."}],
+                },
+            },
+            set(),
+        ),
+        (
+            {"provenance": {}, "description": {"sources": [], "caveats": []}},
+            {"sources_differ", "warnings_differ"},
+        ),
+    ],
+)
+def test_what_two_drawings_state_about_their_data_is_compared_by_identity(saved, stated):
+    assert stated_differences(saved, _payload()) == stated
 
 
 def test_a_name_the_graph_no_longer_gives_and_a_setting_v2_leaves_out_are_differences():

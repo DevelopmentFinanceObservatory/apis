@@ -210,7 +210,13 @@ def test_map_components_exits_1_while_it_leaves_work(
     stays = [Outcome("old_0", "bar", "snapshot", "deferred", "values_differ", "at /rows")]
     results = iter(
         Mapped(
-            1, deferred, next_after, (Outcome("old_1", "line", "live", "mapped"), *stays[:deferred])
+            1,
+            deferred,
+            next_after,
+            (
+                Outcome("old_1", "line", "live", "mapped", stated=("warnings_differ",)),
+                *stays[:deferred],
+            ),
         )
         for deferred, next_after in batches
     )
@@ -251,3 +257,8 @@ def test_map_components_exits_1_while_it_leaves_work(
     ] * deferred
     assert lines[-1]["event"] == "legacy_component_mapping_counts"
     assert sum(entry["count"] for entry in lines[-1]["counts"]) == deferred + len(batches)
+    assert lines[-1]["stated_differences"] == [
+        {"difference": "warnings_differ", "kind": "line", "mode": "live", "count": len(batches)}
+    ]
+    stated = [line for line in lines if line["event"] == "legacy_component_states_differently"]
+    assert [line["old_id"] for line in stated] == ["old_1"] * len(batches)

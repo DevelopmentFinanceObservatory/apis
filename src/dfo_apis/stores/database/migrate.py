@@ -353,10 +353,10 @@ _ROLLBACK_SAFE = {
     (_PRESENTATION_TABLE, "1006_citation_kind_cite_flags.sql"): RollbackApproval(
         "bcc284884b1191d1fb6ae7aee6702e81dcca8e69296cba783c30278318c8755a"
     ),
-    # One new function that only the mapper calls. The earlier image draws a mapped card from its
+    # One new function that only the mapper calls, and two indexes. The earlier image draws a mapped card from its
     # saved v1 card, whether or not its state has an intent.
     (_PRESENTATION_TABLE, "1007_component_intent_fill.sql"): RollbackApproval(
-        "455fc49aaf3afba6fd34916a68b8aaa56bc2e2a5354a1025614a29c45c40ac6e"
+        "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d"
     ),
 }
 

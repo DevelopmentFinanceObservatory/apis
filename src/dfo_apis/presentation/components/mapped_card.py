@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import ExitStack
+from dataclasses import dataclass
 from time import monotonic
 from typing import TYPE_CHECKING, Literal, Protocol, Self, cast
 
 from pyarrow import ArrowInvalid
 
 from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
 from dfo_apis.presentation.components.selection import SelectionRejected, encoded
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.v2_versions import Version
@@ -27,6 +29,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, Graph
 if TYPE_CHECKING:
     from dfo_apis.presentation.reads.live import LiveFrames
     from dfo_apis.stores.database.store import DatasetStore
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 CARD_KINDS: Mapping[str, str] = {
@@ -73,6 +76,10 @@ type DeferralCode = Literal[
     "failed",
 ]
 """Why an old id stays on its v1 reader."""
+
+type StatedDifference = Literal["sources_differ", "warnings_differ"]
+"""What the `/v2` drawing states about its data otherwise than v1's. It defers no card, since
+`/v2` can name a source or a warning that v1 left out."""
 
 
 class MappingDeferred(Exception):
@@ -132,7 +139,8 @@ def drawing_difference(
     code and its place, or `None`.
 
     Three differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
-    drawing records, since an old card predates it; and a label or unit that v1 stored as a bare
+    drawing records, since an old card predates it (a new member of a unit, a point or a label is
+    a difference); and a label or unit that v1 stored as a bare
     graph id where `/v2` shows the graph's name of that same id (`name_of`)."""
 
     def compare(
@@ -142,7 +150,7 @@ def drawing_difference(
             return None
         if isinstance(old, dict) and isinstance(new, dict):
             for key in sorted((old.keys() | new.keys()) - _INTERNAL):
-                if key not in old and key not in _CODE_BY_KEY and code != "labels_differ":
+                if key not in old and key not in _CODE_BY_KEY and code == "settings_differ":
                     continue
                 found = compare(
                     old.get(key), new.get(key), _CODE_BY_KEY.get(key, code), f"{place}/{key}"
@@ -171,6 +179,47 @@ def drawing_difference(
     return compare(_plain(saved), _plain(drawn), "settings_differ", "")
 
 
+def stated_differences(
+    saved: Mapping[str, object], drawn: Mapping[str, object]
+) -> frozenset[StatedDifference]:
+    """Which statements about the data differ between two payloads. Sources compare by their
+    graph id, or by name when a payload recorded no id. Warnings compare by kind and text, or
+    by kind alone when v1 stated them as the caveats of a description."""
+    old, new = _sources(saved), _sources(drawn)
+    by = "ref" if all("ref" in source for source in (*old, *new)) else "name"
+    found: set[StatedDifference] = set()
+    if {source.get(by) for source in old} != {source.get(by) for source in new}:
+        found.add("sources_differ")
+    stated = cast("list[Mapping[str, object]]", _provenance(drawn).get("warnings") or [])
+    description = cast("Mapping[str, object] | None", saved.get("description"))
+    if description is None:
+        kept = cast("list[Mapping[str, object]]", _provenance(saved).get("warnings") or [])
+        differ = {(one["kind"], one["detail"]) for one in kept} != {
+            (one["kind"], one["detail"]) for one in stated
+        }
+    else:
+        caveats = cast("list[Mapping[str, object]]", description.get("caveats") or [])
+        kinds = {_WARNING_OF_CAVEAT.get(cast(str, one["kind"]), one["kind"]) for one in caveats}
+        differ = kinds != {one["kind"] for one in stated}
+    if differ:
+        found.add("warnings_differ")
+    return frozenset(found)
+
+
+_WARNING_OF_CAVEAT = {"break_in_series": "comparability_break"}
+"""The warning kind of each caveat kind with another name."""
+
+
+def _provenance(payload: Mapping[str, object]) -> Mapping[str, object]:
+    return cast("Mapping[str, object]", payload.get("provenance") or {})
+
+
+def _sources(payload: Mapping[str, object]) -> list[Mapping[str, object]]:
+    """The sources a payload states: in its description when it has one, else in its provenance."""
+    holder = cast("Mapping[str, object]", payload.get("description") or _provenance(payload))
+    return cast("list[Mapping[str, object]]", holder.get("sources") or [])
+
+
 def _plain(drawing: Mapping[str, object]) -> object:
     return json.loads(encoded(drawing))
 
@@ -188,7 +237,7 @@ def _visible(item: object) -> str:
 
 class CardCheck(Protocol):
     """Raises `MappingDeferred` unless `/v2` draws the card on `version` as v1 draws it on
-    `frame`, v1's name for the same data."""
+    `frame`, v1's name for the same data, and returns what the two state differently."""
 
     def __call__(
         self,
@@ -198,7 +247,7 @@ class CardCheck(Protocol):
         intent: Mapping[str, object],
         frame: FrameRef,
         version: Version,
-    ) -> None: ...
+    ) -> frozenset[StatedDifference]: ...
 
 
 class _LabelsUnread(Exception):
@@ -227,6 +276,13 @@ class _RequiredLabels:
         raise _LabelsUnread(self._failure)
 
 
+@dataclass(frozen=True, slots=True)
+class _Live:
+    frames: LiveFrames
+    labels: _RequiredLabels
+    code_index: CodeIndex | None
+
+
 class LiveCardCheck:
     """A `CardCheck` over the live stores. The first card opens the frame readers and binds the
     served graph release and the origin catalogue, so a run that maps nothing opens neither.
@@ -235,7 +291,7 @@ class LiveCardCheck:
     def __init__(self, datasets: DatasetStore) -> None:
         self._datasets = datasets
         self._stack = ExitStack()
-        self._live: tuple[LiveFrames, _RequiredLabels] | None = None
+        self._live: _Live | None = None
 
     def __enter__(self) -> Self:
         return self
@@ -244,12 +300,12 @@ class LiveCardCheck:
         self._live = None
         self._stack.close()
 
-    def _open(self) -> tuple[LiveFrames, _RequiredLabels]:
+    def _open(self) -> _Live:
         from dfo_apis.presentation.config import PresentationSettings
         from dfo_apis.presentation.reads.live import build_live_frame_store
         from dfo_apis.stores.database.provider import close_shared_pool
         from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-        from dfo_data_tools.indexes.binding.release import bound_served_release
+        from dfo_data_tools.indexes.binding.release import bound_served_release, current_views
         from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
         from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
         from dfo_data_tools.release.serving.service import get_release_service
@@ -262,7 +318,9 @@ class LiveCardCheck:
             )
             self._stack.callback(close_shared_pool)
             self._stack.callback(frames.graph.close)
-            self._live = frames, _RequiredLabels(EnrichmentLookup(frames.graph))
+            self._live = _Live(
+                frames, _RequiredLabels(EnrichmentLookup(frames.graph)), current_views().code_index
+            )
         return self._live
 
     def __call__(
@@ -273,14 +331,15 @@ class LiveCardCheck:
         intent: Mapping[str, object],
         frame: FrameRef,
         version: Version,
-    ) -> None:
-        frames, labels = self._open()
+    ) -> frozenset[StatedDifference]:
+        live = self._open()
         try:
             drawn = self._drawn(record, kind=kind, intent=intent, version=version)
+            saved = _saved_payload(record, frame, live.frames)
             difference = drawing_difference(
-                _saved_drawing(record, frame, frames),
-                drawn,
-                name_of=lambda ref: labels.lookup([ref]).get(ref, {}).get("label"),
+                cast("Mapping[str, object]", saved["component"]),
+                cast("Mapping[str, object]", drawn["component"]),
+                name_of=lambda ref: live.labels.lookup([ref]).get(ref, {}).get("label"),
             )
         except _LabelsUnread as exc:
             raise MappingDeferred("labels_unread", str(exc)) from exc
@@ -289,6 +348,7 @@ class LiveCardCheck:
             raise MappingDeferred(
                 code, f"{_named(record)} draws differently on {version.version_id} at {place}"
             )
+        return stated_differences(saved, drawn)
 
     def _drawn(
         self,
@@ -298,27 +358,30 @@ class LiveCardCheck:
         intent: Mapping[str, object],
         version: Version,
     ) -> Mapping[str, object]:
+        """The payload of the `/v2` drawing, whose rows a read can serve within its bounds."""
         from dfo_apis.presentation.components.chart import chart_intent, draw_chart
 
-        frames, labels = self._open()
-        assert frames.keeping is not None
+        live = self._open()
+        assert live.frames.keeping is not None
         state: dict[str, object] = {"select": {"intent": intent}}
         if isinstance(title := record.stored_intent.get("title"), str):
             state["title"] = title
+        labels = cast("EnrichmentLookup", live.labels)
         try:
             if "parquet" not in version.files:
                 raise SelectionRejected("version_incompatible", "The version has no frame.")
             tier, name = keeping.file_location(version, "parquet")
-            with frames.keeping.objects[tier].open_reader(name) as stream:
+            with live.frames.keeping.objects[tier].open_reader(name) as stream:
                 chart = draw_chart(
                     stream,
                     version=version,
                     kind=kind,
                     intent=chart_intent(state),
                     datasets=self._datasets,
-                    enrichment=cast("EnrichmentLookup", labels),
+                    enrichment=labels,
                     stored_selection=True,
                 )
+            served_rows(labels, live.code_index, stored_rows(chart.rows), deadline=None)
         except SelectionRejected as exc:
             raise MappingDeferred(
                 "drawing_refused",
@@ -333,18 +396,17 @@ class LiveCardCheck:
                 "frame_unread", f"the frame of {version.version_id} is not stored"
             ) from exc
         public = chart.at_revision(component_id="comp_" + "0" * 26, revision=1).public()
-        payload = cast("Mapping[str, object]", public["resolved_payload"])
-        return cast("Mapping[str, object]", payload["component"])
+        return cast("Mapping[str, object]", public["resolved_payload"])
 
 
 def _named(record: RevisionRecord) -> str:
     return f"{record.component_id} revision {record.revision}"
 
 
-def _saved_drawing(
+def _saved_payload(
     record: RevisionRecord, frame: FrameRef, frames: LiveFrames
 ) -> Mapping[str, object]:
-    """V1's drawing of `record` on `frame`: the stored one on the card's own frame, and v1's
+    """The payload of v1's drawing of `record` on `frame`: the stored one on the card's own frame, and v1's
     render on any other, as a refreshed share shows it."""
     from dfo_data_tools.assembler.pipeline.render import render_on_frame
 
@@ -352,14 +414,15 @@ def _saved_drawing(
         "spec_id": frame.spec_id,
         "content_version": frame.content_version,
     }:
-        return cast("Mapping[str, object]", record.resolved_payload["component"])
+        return record.resolved_payload
     try:
-        return render_on_frame(
+        minted = render_on_frame(
             record=record,
             target_frame=frame,
             frame_store=frames.frame_store,
             release_registry=BakedReleaseRegistry(),
-        ).minted.component
+        ).minted
+        return {"component": minted.component, "provenance": minted.provenance}
     except FrameUnavailable as exc:
         code: DeferralCode = (
             "frame_unread" if exc.reason in TRANSIENT_FRAME_REASONS else "saved_drawing_unavailable"

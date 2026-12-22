@@ -939,15 +939,20 @@ Do these steps in this order in every environment that keeps its data:
 
 1. Run the same command without `--dry-run`. A second run maps only what changed in v1 since, and tries the deferred ids again.
 
-The map draws each line, bar, table and key number on `/v2` before it writes, and compares the values, periods, labels, units and order with v1's drawing: the stored one on the card's own frame, and v1's render on any other frame a share shows. A label or unit that v1 stored as a bare graph id may read as the graph's name of that id. Series ids and source keys are internal and are not compared, and neither is a setting that only the `/v2` drawing records.
+The map draws each line, bar, table and key number on `/v2` before it writes, and compares the values, periods, labels, units and order with v1's drawing: the stored one on the card's own frame, and v1's render on any other frame a share shows. A label or unit that v1 stored as a bare graph id may read as the graph's name of that id. Series ids and source keys are internal and are not compared, and neither is a setting that only the `/v2` drawing records. A unit or a point that gains a member is a difference.
+
+A card gets its intent only once it draws alike on every frame it is shown on: its own, and each one that a share shows it on. A difference on one share's frame therefore defers the card and every share of it. When one of those frames has expired or was withdrawn, the drawing there cannot be compared, so the card maps without an intent.
+
+The sources and warnings of the two drawings are compared as well. A difference there is counted and does not defer the card, since `/v2` may state more about the data than v1 did.
 
 A card mapped by an earlier image gets its intent from the same command, in the revisions it already has, after the same check. Its live drawing stays on the version it last refreshed to.
 
-A deferred id is unchanged: its link opens on its v1 page with the numbers it showed before. A mapped card that cannot take an intent keeps its component, and its link stays on the v1 page as well. The command exits 1 while any id is deferred. It writes these lines, in a dry run too, where nothing is stored and `--owner-export` is not applied:
+A deferred id is unchanged: its link opens on its v1 page with the numbers it showed before. A mapped card that cannot take an intent keeps its component, and its link stays on the v1 page as well. Each later run lists it as `unchanged` until the frame is back. The command exits 1 while any id is deferred. It writes these lines, in a dry run too, where nothing is stored and `--owner-export` is not applied:
 
 - One `legacy_component_stays_on_v1` warning for each id that stays, with `old_id`, `kind`, `mode` (`live`, `snapshot`, or `card` for a card itself), `result`, `code` and `detail`.
-- One `legacy_component_mapping` line for each batch, with `mapped` and `deferred`.
-- One `legacy_component_mapping_counts` line at the end, which counts the ids by `result`, `code`, `kind` and `mode`. `result` is `mapped`, `repaired` (given the intent it lacked) or `deferred`.
+- One `legacy_component_states_differently` line for each mapped id whose sources or warnings differ, with `old_id`, `kind`, `mode` and `differences` (`sources_differ`, `warnings_differ`).
+- One `legacy_component_mapping` line for each batch, with `mapped` and `deferred`. An `unchanged` id is in neither.
+- One `legacy_component_mapping_counts` line at the end, which counts the ids by `result`, `code`, `kind` and `mode`. `result` is `mapped`, `repaired` (given the intent it lacked), `unchanged` (mapped earlier, and still without one) or `deferred`. Its `stated_differences` counts the ids whose sources or warnings differ by `difference`, `kind` and `mode`.
 
 | `code` | Why the id stays on v1 | What to do |
 | --- | --- | --- |
@@ -962,7 +967,8 @@ A deferred id is unchanged: its link opens on its v1 page with the numbers it sh
 | `version_unavailable` | The version expired or was withdrawn during the run | Run the map again |
 | `record_missing` | V1 has no stored revision for it | Leave it |
 | `failed` | An unexpected error, with its trace on `component_mapping_failed` | Read the trace |
-| `frame_gone`, `no_figures` | The id is mapped, but an item has no rows on `/v2`: its frame expired or was withdrawn, or it is a note or source card | Nothing. These do not change the exit code |
+| `frame_gone` | The id is mapped, but an item has no rows or no intent on `/v2`, because a frame it is shown on expired or was withdrawn | Nothing. It does not change the exit code |
+| `no_figures` | The id is mapped, but an item is a note or source card, which has no rows | Nothing. It does not change the exit code |
 
 ### The component pass reads labels
 

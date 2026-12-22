@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -157,11 +158,12 @@ def _legacy_client(presentation):
 
 def draws_alike(*_, **__):
     """A `CardCheck` that passes every card, for versions stored without a Parquet frame."""
+    return frozenset()
 
 
-def _map(presentation, store, copies, *, check=draws_alike, dry_run=False):
+def _map(presentation, store, copies, *, check=draws_alike, **options):
     return mapping.map_components(
-        presentation=presentation, datasets=store, copies=copies, check=check, dry_run=dry_run
+        presentation=presentation, datasets=store, copies=copies, check=check, **options
     )
 
 
@@ -337,6 +339,7 @@ def test_a_card_mapped_without_an_intent_gets_one_in_place_once(presentation, st
 
     def check(record, *, version, **_):
         checked.add((record.revision, version.version_id))
+        return frozenset()
 
     planned = _map(presentation, store, copies, check=check, dry_run=True)
     assert _states(presentation) == before
@@ -355,6 +358,16 @@ def test_a_card_mapped_without_an_intent_gets_one_in_place_once(presentation, st
     ]
     assert _states(presentation) == before
 
+    def refresh(*_, **__):
+        """A live refresh moves the component while its drawing is compared."""
+        with presentation.transaction() as tx:
+            tx.execute("UPDATE presentation.v2_component SET state_seq = state_seq + 1")
+        return frozenset()
+
+    moved = _map(presentation, store, copies, check=refresh).outcomes
+    assert {(o.result, o.code) for o in moved} == {("deferred", "changed_during_map")}
+    assert not any("select" in row["editing_state"] for row in _states(presentation))
+
     result = _map(presentation, store, copies)
     assert result.outcomes == planned.outcomes
     assert [(o.old_id, o.kind, o.mode, o.result) for o in result.outcomes] == [
@@ -371,6 +384,166 @@ def test_a_card_mapped_without_an_intent_gets_one_in_place_once(presentation, st
         ) == {"drawn_on": _OTHER}
     assert _map(presentation, store, copies) == mapping.Mapped(0, 0, None)
     assert _states(presentation) == after
+
+
+def _expire(store, version, *, back=False):
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = now() + %s::interval WHERE id = %s",
+            ("30 days" if back else "-1 day", version),
+        )
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_card_gets_its_intent_only_once_every_frame_it_is_shown_on_is_checked(
+    presentation, store, copies
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "snapOneA", version=_OTHER)
+    _expire(store, _OTHER)
+    checked = []
+
+    def check(record, *, version, **_):
+        checked.append(version.version_id)
+        return frozenset()
+
+    planned = _map(presentation, store, copies, check=check, dry_run=True)
+    result = _map(presentation, store, copies, check=check)
+    assert result.outcomes == planned.outcomes
+    gone = [(_CARD, "frame_gone"), ("snapOneA", "frame_gone")]
+    assert [(o.old_id, o.code) for o in result.outcomes if o.result == "mapped"] == gone
+    # Each later run lists them again, and counts them as neither mapped nor deferred.
+    for dry_run in (True, False):
+        again = _map(presentation, store, copies, check=check, dry_run=dry_run)
+        assert again == mapping.Mapped(0, 0, None)
+        assert [(o.old_id, o.code) for o in again.outcomes if o.result == "unchanged"] == gone
+    assert checked == []
+    assert not any("select" in row["editing_state"] for row in _states(presentation))
+
+    _expire(store, _OTHER, back=True)
+    repaired = _map(presentation, store, copies, check=check)
+    assert [(o.old_id, o.result, o.code) for o in repaired.outcomes] == [(_CARD, "repaired", None)]
+    assert checked == [_DERIVED, _OTHER]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_dry_run_counts_as_the_real_run_does_when_a_share_is_in_a_later_batch(
+    presentation, store, copies
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _card_revision(presentation, 2, _OTHER)
+    _share(presentation, "snapOneA", card_revision=2, version=_OTHER)
+    _expire(store, _DERIVED)
+
+    def drained(**options):
+        outcomes, after = [], ""
+        while after is not None:
+            batch = _map(presentation, store, copies, limit=1, after=after, **options)
+            outcomes += batch.outcomes
+            after = batch.next_after
+        return outcomes
+
+    planned = drained(dry_run=True)
+    # The frame of the card's first revision is gone, and no link shows that revision.
+    assert [(o.old_id, o.result, o.code) for o in planned] == [
+        (_CARD, "mapped", None),
+        ("snapOneA", "mapped", None),
+    ]
+    assert drained() == planned
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_live_page_with_a_refused_card_stores_none_of_its_slots(
+    presentation, store, copies, monkeypatch
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "liveOneA", mode="live", kind="canvas")
+    with monkeypatch.context() as patch:
+        patch.setitem(globals(), "_CARD", "cmp_second")
+        _card_revision(presentation, 1, _OTHER)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version) "
+            "VALUES ('liveOneA', 1, 2, 'cmp_second', 1, %s, %s)",
+            (_DATASET, _OTHER),
+        )
+
+    def check(record, **_):
+        if record.component_id == "cmp_second":
+            raise mapping.MappingDeferred("values_differ", "a value differs")
+        return frozenset()
+
+    result = _map(presentation, store, copies, check=check)
+    assert [(o.old_id, o.result) for o in result.outcomes] == [
+        (_CARD, "mapped"),
+        ("cmp_second", "deferred"),
+        ("liveOneA", "deferred"),
+    ]
+    with presentation.transaction() as tx:
+        stored = tx.fetch_all("SELECT old_id FROM presentation.v2_component_map")
+    assert stored == [{"old_id": _CARD}]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_the_runtime_login_can_add_a_missing_intent_to_a_mapped_card_and_nothing_else(
+    presentation, store, copies
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "snapOneA")
+    assert _map(presentation, store, copies).deferred == 0
+    before = _states(presentation)
+    card = next(row["id"] for row in before if row["kind"] == "bar")
+    page = next(row["id"] for row in before if row["kind"] == "page")
+
+    def fill(component_id, intent, revision=1):
+        with presentation.transaction() as tx:
+            return tx.fetch_one(
+                "SELECT presentation.fill_component_intent(%s, %s, %s::jsonb) AS filled",
+                (component_id, revision, json.dumps(intent)),
+            )["filled"]
+
+    # A revision with an intent, a page, and a revision that does not exist.
+    assert [fill(card, {"scale": "log"}), fill(page, {}), fill(card, {}, 2)] == [None] * 3
+    assert _states(presentation) == before
+    connection = _connect_as_migrator(presentation)
+    cursor = connection.cursor()
+    cursor.execute(
+        "UPDATE presentation.v2_component_revision SET editing_state = editing_state - 'select'"
+    )
+    connection.commit()
+    assert [fill(card, value) for value in (None, [], "text")] == [None] * 3
+    # The same state without the v1 card is a native component's.
+    cursor.execute(
+        "UPDATE presentation.v2_component_revision "
+        "SET editing_state = editing_state - 'legacy_component_id' WHERE component_id = %s",
+        (card,),
+    )
+    connection.commit()
+    connection.close()
+    assert fill(card, {}) is None
+    assert not any("select" in row["editing_state"] for row in _states(presentation))
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_the_scan_reads_the_revisions_without_an_intent_from_their_index(presentation):
+    with presentation.transaction() as tx:
+        tx.execute("SET LOCAL enable_seqscan = off")
+        plan = tx.fetch_all(
+            "EXPLAIN SELECT 1 FROM presentation.v2_component_revision r "
+            f"WHERE {mapping._WITHOUT_INTENT}"
+        )
+    assert "v2_component_revision_without_intent" in str(plan)
 
 
 @pytest.mark.live
