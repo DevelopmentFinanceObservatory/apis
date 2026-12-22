@@ -12,7 +12,9 @@ from dfo_spec_kit import identity
 
 from dfo_apis.maintenance.identity_parts import (
     CAN_BE_ABSENT,
+    CREATED_BY,
     EXAMPLE,
+    EXPECTED_TABLES,
     ID_IN_TEXT,
     IN_TEXT,
     NOT_READ,
@@ -28,10 +30,11 @@ from dfo_apis.maintenance.identity_parts import (
     encode,
     read_part,
     split_match,
+    uncreated_reason,
 )
 from dfo_apis.stores.specs.runtime import runtime_rules
 from scripts.identity_assemble import assemble, main, unmatched_stores
-from scripts.identity_pilot import Snapshot, pilot
+from scripts.identity_pilot import Snapshot, grouped_line, pilot
 
 _AT = datetime(2026, 1, 5, tzinfo=UTC)
 _DOCUMENT = {
@@ -74,21 +77,25 @@ def part(
     **trailer: object,
 ) -> str:
     """A part whose columns are named after its sources, one each, beside those of `cached` and
-    `ungranted`. `trailer` gives other members of its trailer."""
+    `ungranted`, and for apis one of each expected table. `trailer` gives other members of its trailer."""
     counts = dict.fromkeys(SOURCES[store], 0) | (
         Counter(item.source for item in lines) + Counter(other_ids or {})
     )
+    tables = EXPECTED_TABLES if store == "apis" else ()
     end = Trailer.model_validate(
         {
             "counts": counts,
             "identity_v2": len(v2),
             "other_ids": other_ids or {},
             "rendered": len(rendered),
-            "schemas": sorted({"public"} | {name.partition(".")[0] for name in ungranted}),
+            "schemas": sorted(
+                {"public"} | {name.partition(".")[0] for name in (*ungranted, *tables)}
+            ),
             "columns": {
                 f"public.{source}": {"treatment": "read", "sources": (source,)}
                 for source in SOURCES[store]
             }
+            | {f"{table}.n": {"treatment": "type", "reason": "bigint"} for table in tables}
             | {name: {"treatment": "ungranted", "reason": "no grant"} for name in ungranted},
             "cached_ids": {
                 name: {
@@ -341,12 +348,47 @@ def test_a_frame_object_no_reference_names_is_reported_unless_a_column_holds_it_
         joined(held, part("ai"), part("website"))
 
 
+def test_the_rehearsal_counts_grouped_references_and_the_versions_they_name():
+    options = {"groupby": {"by": ["time_period"], "op": "sum"}}
+    document, _ = joined(
+        part(
+            "apis",
+            line(1, "spec_definition", _OLD, definition=_DOCUMENT),
+            line(2, "spec_registry", _OLD),
+            line(3, "rendering_name", _OLD, content_version=_FRAME, options=options),
+        ),
+        part(
+            "ai",
+            line(5, "turn_specs", _OLD, content_version=_FRAME),
+            line(6, "turn_specs", _OLD, content_version=_FRAME),
+            line(7, "turn_specs", _OLD, content_version=_CARD, options=options),
+        ),
+        part("website"),
+    )
+    counts = pilot(Snapshot.model_validate(document))["grouped"]
+    assert counts == {
+        "references": 4,
+        "versions": 2,
+        "by_source": {
+            "rendering_name": {"references": 1, "versions": 1},
+            "turn_specs": {"references": 3, "versions": 2},
+        },
+    }
+    assert re.findall(r"\d+", grouped_line(counts)) == ["4", "2", "1", "1", "3", "2"]
+
+
 def test_the_command_prints_a_count_for_each_class_that_did_not_stop_it(tmp_path, capsys):
     release = runtime_rules().baseline.release
     assert release is not None
     frames = {"ids": (_UNKNOWN,), "versions": (f"{_UNKNOWN}@{_CARD}",)}
     texts = {
-        "apis": part("apis", *APIS, release=release, unnamed_frames=frames),
+        "apis": part(
+            "apis",
+            *APIS,
+            release=release,
+            unnamed_frames=frames,
+            computed_frames={"public.spec_registry": 3},
+        ),
         "ai": part("ai", release=release, definitions_withheld=(_UNKNOWN,)),
         "website": part("website", release=release),
     }
@@ -371,6 +413,7 @@ def test_the_command_prints_a_count_for_each_class_that_did_not_stop_it(tmp_path
     }
     assert counts == {name: stated["count"] for name, stated in classes.items()}
     assert (counts["unnamed_frames"], counts["definitions_withheld"]) == (2, 1)
+    assert counts["computed_frames"] == 3
 
 
 def test_an_environment_with_no_version_1_reference_is_refused_in_words(tmp_path, capsys):
@@ -452,6 +495,57 @@ def test_a_source_is_absent_only_where_its_table_can_be():
     gone |= {"columns": held, "schemas": ["public"]}
     with pytest.raises(PartRefused, match=r"every database has: .*'turn_specs'"):
         joined(apis, _with_trailer(empty, gone), website)
+
+
+def test_a_source_whose_table_is_not_created_yet_is_stated_with_its_reason():
+    apis, others = part("apis", *APIS), (part("ai", *AI), part("website", *WEBSITE))
+    sources = {"definition_row", "v2_version", "v2_component"}
+    # What a database serving version 1 alone lacks.
+    lacked = {table: file for table, file in CREATED_BY.items() if file.startswith("1")}
+    end = _without(apis, *sources) | {"uncreated": lacked, "unlisted": ["datasets.copied"]}
+    end["columns"] = {
+        name: column
+        for name, column in end["columns"].items()
+        if name.rpartition(".")[0] not in lacked
+    }
+    document, summary = joined(_with_trailer(apis, end), *others)
+    reasons = {source: CAN_BE_ABSENT[source][1] for source in sorted(sources)}
+    assert document["absent"] == reasons
+    assert Snapshot.model_validate(document).absent == reasons
+    reported = summary["reported_without_stopping"]
+    assert reported["absent"] == {"count": 3, "sources": reasons}
+    assert reported["uncreated"] == {
+        "count": len(lacked),
+        "tables": {table: uncreated_reason(table) for table in sorted(lacked)},
+    }
+    assert reported["unlisted"] == {"count": 1, "tables": ["datasets.copied"]}
+
+    memo = {"datasets.memo": CREATED_BY["datasets.memo"]}
+    for wrong, reason in (
+        ({"uncreated": {}}, "absent when its table is uncreated"),
+        ({"uncreated": {"datasets.version_record": "0004"}}, "does not create"),
+        (
+            {"uncreated": lacked | {"datasets.version_member": "0004_version_records.sql"}},
+            r"does not create: \['datasets\.version_member'\]",
+        ),
+        ({"absent": {}}, "absent when its table is uncreated"),
+        # An older collector left out a table that no source reads.
+        (
+            {"uncreated": {t: file for t, file in lacked.items() if t != "datasets.id_map"}},
+            r"uncreated: \['datasets\.id_map'\]",
+        ),
+        (
+            {
+                "columns": end["columns"]
+                | {"datasets.memo.key": {"treatment": "type", "reason": "bigint"}},
+                "absent": {},
+                "uncreated": memo,
+            },
+            "whose columns it lists",
+        ),
+    ):
+        with pytest.raises(PartRefused, match=reason):
+            joined(_with_trailer(apis, end | wrong), *others)
 
 
 @pytest.mark.parametrize(

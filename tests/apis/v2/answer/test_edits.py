@@ -5,9 +5,11 @@ an edit."""
 from __future__ import annotations
 
 import ast
+import asyncio
 import contextvars
 import logging
 import re
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,10 +20,13 @@ from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope import stored_scope
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2.answer import base as base_route
 from dfo_apis.v2.answer import edits
+from dfo_apis.v2.answer import projection as answer_projection
 from dfo_apis.v2.problems import ProblemError
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.scope import test_whole_option as option_fixture
 from tests.apis.search.support._harness import offline_resolve
@@ -336,6 +341,108 @@ def test_a_failed_type_read_fails_the_rest_of_its_scope_without_asking_the_graph
         assert isinstance(scope.failure, GraphReadError)
         warned = [r for r in caplog.records if r.name == edit_checks.__name__]
         assert len(warned) == count
+
+
+class _TimedGraph:
+    """A graph that holds every node and records each `typeOf` read's nodes and deadline. It
+    answers after `takes_s` seconds, or, when `slow`, not before the deadline it reads under."""
+
+    def __init__(self, *, slow: bool, takes_s: float = 0) -> None:
+        self.slow = slow
+        self.takes_s = takes_s
+        self.reads: list[list[str]] = []
+        self.deadlines: list[float | None] = []
+
+    def node_arcs_many(self, dcids, *, properties):
+        self.reads.append(list(dcids))
+        self.deadlines.append(bounded_deadline(None))
+        if self.slow:
+            deadline = self.deadlines[-1]
+            assert deadline is not None, "the read has no deadline to end at"
+            time.sleep(max(0.0, deadline - time.monotonic()))
+            raise GraphDeadlineExceededError("out of time")
+        time.sleep(self.takes_s)
+        return {dcid: {"typeOf": ("Provenance",)} for dcid in dcids}
+
+
+_SOURCES = [
+    {
+        "label": f"Source {n}",
+        "key": f"dc/base/Source{n}",
+        "status": "offered",
+        "identity": projection._FLOW_BASE | {"facets": {"provenance": f"dc/base/Source{n}"}},
+    }
+    for n in range(4)
+]
+
+
+def _source_rows(
+    monkeypatch: pytest.MonkeyPatch, graph: _TimedGraph, *, request_s: float
+) -> list[dict]:
+    """The source alternatives of a part offering `_SOURCES`, projected as route 4 projects it
+    (`project_checked`), over `graph`, `request_s` before the request's deadline."""
+    projection._use_fixture_rules(monkeypatch)
+    monkeypatch.setattr(
+        edits, "public_base", lambda document, *, rules, dataset_id=None: dict(document)
+    )
+    flow = projection._FLOW_BASE
+
+    def project_named(*_: object, **__: object) -> list[dict]:
+        rows, _truncated = answer_projection._alternatives(
+            0, {"sources": _SOURCES}, {}, _BASE_ID, flow, flow
+        )
+        return rows
+
+    monkeypatch.setattr(base_route, "project_named", project_named)
+    checks = edit_checks.edit_checks(code_index=get_index(), graph=graph)
+    with request_deadline(time.monotonic() + request_s):
+        return asyncio.run(
+            base_route.project_checked(None, context=None, named=None, checks=checks)
+        )
+
+
+@pytest.mark.parametrize(
+    "takes_s", [pytest.param(0, id="quick"), pytest.param(0.1, id="answers-as-its-time-ends")]
+)
+def test_the_source_switches_of_a_part_are_checked_by_one_graph_read(
+    monkeypatch: pytest.MonkeyPatch, takes_s: float
+):
+    """Every source a part can switch to names its own provenance node, and one `typeOf` read
+    names them all; the rows are the switches, in the order the part lists its sources. The
+    checks need no second read, so they stand once the time for reads is over."""
+    if takes_s:
+        monkeypatch.setattr(base_route, "_CHECKS_S", takes_s / 2)
+    graph = _TimedGraph(slow=False, takes_s=takes_s)
+    rows = _source_rows(monkeypatch, graph, request_s=30)
+    keys = [source["key"] for source in _SOURCES]
+    assert [sorted(read) for read in graph.reads] == [keys]
+    assert [row["node"] for row in rows] == keys
+    assert [row["edit"]["set"]["facets"]["provenance"] for row in rows] == keys
+
+
+@pytest.mark.parametrize(
+    ("budget_s", "request_s"),
+    [
+        pytest.param(0.2, 30, id="its-own-budget-ends-it"),
+        pytest.param(30, base_route._REST_OF_ANSWER_S + 0.2, id="the-request-is-near-its-end"),
+        pytest.param(30, base_route._REST_OF_ANSWER_S / 2, id="no-time-left"),
+    ],
+)
+def test_a_slow_edit_check_leaves_the_answer_its_rows_and_time(
+    monkeypatch: pytest.MonkeyPatch, budget_s: float, request_s: float
+):
+    """An edit check the graph is slow to answer ends before the request does, is sent no
+    second time, and leaves every source row in place, each saying its switch could not be
+    checked."""
+    monkeypatch.setattr(base_route, "_CHECKS_S", budget_s)
+    graph = _TimedGraph(slow=True)
+    ends = time.monotonic() + request_s
+    rows = _source_rows(monkeypatch, graph, request_s=request_s)
+    (deadline,) = graph.deadlines
+    assert deadline <= ends - base_route._REST_OF_ANSWER_S + 0.1
+    assert [(row["available"], row["reason"]) for row in rows] == [
+        (False, "service_unavailable")
+    ] * len(_SOURCES)
 
 
 _SWITCH_REFUSED = "On a unit or source switch route 5 refuses, the code it answers: "

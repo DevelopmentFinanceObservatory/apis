@@ -12,6 +12,7 @@ release's graph (`EditChecks.types`), so a page's checks read every node once, a
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
@@ -33,6 +34,7 @@ from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 
 _GRAPH_ERRORS = (GraphReadError, GraphInfraError)
 """What the Datasets graph reader and Search's graph client raise when the graph does not
@@ -114,19 +116,28 @@ _CHECKS: ContextVar[tuple[EditChecks, CheckScope] | object | None] = ContextVar(
 
 
 @contextmanager
-def checking(checks: EditChecks, *, subject: str) -> Generator[CheckScope]:
+def checking(
+    checks: EditChecks, *, subject: str, deadline: float | None = None
+) -> Generator[CheckScope]:
     """Within it, `current` is `checks`, which `answer.edits` checks every edit it offers by,
     and the scope it yields records a failed `typeOf` read. A failed read stays failed for
     the rest of the scope. Every later read raises the same error at once, without asking the
     graph again. The first failure logs one warning naming `subject`, the request the
-    scope serves. The next scope asks again."""
+    scope serves. The next scope asks again.
+
+    With `deadline`, a `time.monotonic` instant, every read of the scope runs under it as well
+    as under the request's own deadline, and one that crosses it has failed. A check whose nodes
+    an earlier read gave needs no read, so it stands after the deadline too."""
     scope = CheckScope(subject=subject)
 
     def types(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
         if scope.failure is not None:
             raise scope.failure.with_traceback(None)
         try:
-            return checks.types(dcids)
+            if deadline is None:
+                return checks.types(dcids)
+            with request_deadline(bounded_deadline(deadline) or deadline):
+                return checks.types(dcids)
         except _GRAPH_ERRORS as error:
             scope.failure = error
             logger.warning("the edits of %s are not offered: %s", subject, error)
@@ -164,6 +175,18 @@ def current() -> EditChecks | None:
         return None
     assert isinstance(held, tuple)
     return held[0]
+
+
+def prime(dcids: Iterable[str], *, aliases: Mapping[str, str]) -> None:
+    """Read the `typeOf` of `dcids` in one batch through the open `checking` scope
+    (`EditChecks.prime`). A read the graph does not answer marks the scope failed, so the
+    edits checked after it are not offered. Inside `unchecked` it reads nothing."""
+    checks = current()
+    if checks is None:
+        return
+    # The scope records the failure, and the edits it leaves unchecked are not offered.
+    with contextlib.suppress(ProblemError):
+        checks.prime(dcids, aliases=aliases)
 
 
 def checked_edit(
@@ -443,6 +466,13 @@ def _declared_provenance(code_index: CodeIndex, ref: str) -> bool:
         or code_index.dataset_of(ref) != ref
         or code_index.composite(ref) is not None
     )
+
+
+def bound_refs(binding: object) -> list[str]:
+    """The node refs a public definition's role members or facet binding names."""
+    if isinstance(binding, list):
+        return [ref for ref in binding if isinstance(ref, str)]
+    return _facet_refs(binding)
 
 
 def _facet_refs(binding: object) -> list[str]:
