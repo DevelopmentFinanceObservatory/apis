@@ -9,9 +9,10 @@ import re
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC
 from io import BytesIO
+from itertools import zip_longest
 from typing import TYPE_CHECKING, BinaryIO, cast
 
 import pyarrow.parquet as pq
@@ -36,6 +37,7 @@ from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry, CatalogueRe
 from dfo_data_tools.assembler.core.errors import AssemblerRefusal, BindingInvalid, ResourceExhausted
 from dfo_data_tools.assembler.core.frame_view import (
     compute_structural_view,
+    dimension_columns,
     frame_continuation,
     hashable_cell,
 )
@@ -111,8 +113,12 @@ class ChartDrawing:
 
 @dataclass(slots=True)
 class _DecodedFrame:
+    """What one page read keeps: the last frame drawn, and of each version its cards were made
+    on the values v1's rules compare (`_distinct_values`), or why its file cannot be read."""
+
     version: Version | None = None
     frame: ResolvedFrame | None = None
+    originals: dict[str, ResolvedFrame | str] = field(default_factory=dict)
 
 
 _decoded_frame = ContextVar[_DecodedFrame | None]("component_decoded_frame", default=None)
@@ -120,7 +126,8 @@ _decoded_frame = ContextVar[_DecodedFrame | None]("component_decoded_frame", def
 
 @contextmanager
 def component_draw_scope() -> Generator[None]:
-    """Reuse a decoded frame across consecutive items in a page without retaining several large frames."""
+    """Reuse a decoded frame across consecutive items in a page without retaining several large
+    frames, and read each version the items' cards were made on once."""
     token = _decoded_frame.set(_DecodedFrame())
     try:
         yield
@@ -320,17 +327,50 @@ def _read_original(
     version = saved_on.version()
     if version.version_id == drawn.frame_ref.content_version:
         return drawn
-    try:
-        return _read_frame(
-            BytesIO(saved_on.data(version)),
-            version=version,
-            datasets=saved_on.datasets,
-            enrichment=enrichment,
-        )
-    except (OriginalUnread, MemoryError):
-        raise
-    except (SelectionRejected, *STORED_FRAME_DECODE_ERRORS):
-        raise OriginalUnread(saved_on.frame, "has a file that cannot be read") from None
+    cache = _decoded_frame.get()
+    originals = cache.originals if cache is not None else {}
+    if (found := originals.get(version.version_id)) is None:
+        try:
+            found = _distinct_values(
+                _read_frame(
+                    BytesIO(saved_on.data(version)),
+                    version=version,
+                    datasets=saved_on.datasets,
+                    enrichment=enrichment,
+                )
+            )
+        except OriginalUnread as exc:
+            found = exc.why
+        except MemoryError:
+            raise
+        except (SelectionRejected, *STORED_FRAME_DECODE_ERRORS):
+            found = "has a file that cannot be read"
+        originals[version.version_id] = found
+    if isinstance(found, str):
+        raise OriginalUnread(saved_on.frame, found)
+    return found
+
+
+def _distinct_values(frame: ResolvedFrame) -> ResolvedFrame:
+    """`frame` with each dimension's distinct values, in row order, in place of its rows, and the
+    labels of those values. `StoredSelect` reads no more of the frame a card was made on."""
+    columns = cast("Sequence[str]", frame.frame["columns"])
+    rows = cast("Sequence[Sequence[object]]", frame.frame["rows"])
+    dimensions = dimension_columns(columns=columns)
+    held = [
+        dict.fromkeys(hashable_cell(row[at]) for row in rows if row[at] is not None)
+        for at in map(columns.index, dimensions)
+    ]
+    return replace(
+        frame,
+        frame={"columns": list(dimensions), "rows": list(zip_longest(*held))},
+        labels={
+            value: frame.labels[value]
+            for values in held
+            for value in values
+            if isinstance(value, str) and value in frame.labels
+        },
+    )
 
 
 def _read_frame(

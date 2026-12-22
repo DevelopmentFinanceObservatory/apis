@@ -183,6 +183,43 @@ def test_a_card_whose_original_is_gone_draws_where_it_stands_as_v1_renders_it(
     assert {row["recipient"] for row in reply.rows} == drawn
 
 
+@pytest.mark.parametrize("readable", [True, False])
+def test_a_page_reads_one_original_once_for_all_its_cards(monkeypatch, readable):
+    """24 cards made on one version, on a later one without a listed country."""
+    made_on, shown_on = _on("a", _TWO), _on("b", [_ETH, _UGA])
+    card = _card(made_on, read=None if readable else lambda: b"not a frame", settled=True)
+    decoded = []
+    read_frame = chart._read_frame
+    monkeypatch.setattr(
+        chart,
+        "_read_frame",
+        lambda stream, **known: (
+            decoded.append(known["version"].version_id) or read_frame(stream, **known)
+        ),
+    )
+
+    def draw():
+        stream, version = shown_on
+        return chart.draw_chart(
+            stream,
+            version=version,
+            kind="bar",
+            intent={"select": {"recipient": _TWO}},
+            stored_selection=True,
+            saved_on=card,
+        )
+
+    alone = draw()
+    card.reads.clear()
+    decoded.clear()
+    with chart.component_draw_scope():
+        drawn = [draw() for _ in range(24)]
+    assert card.reads == [made_on[1].version_id]
+    assert sorted(decoded) == [made_on[1].version_id, shown_on[1].version_id]
+    assert all(one == alone for one in drawn)
+    assert {row["recipient"] for row in alone.rows} == ({_ETH, _UGA} if readable else {_ETH})
+
+
 def test_an_edited_card_refuses_a_version_that_lacks_a_listed_country():
     stream, version = _on("b", [_ETH, _UGA])
     with pytest.raises(SelectionRejected) as refused:

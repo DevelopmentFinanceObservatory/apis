@@ -614,10 +614,25 @@ class _Mapper:
         return source.mapped_id, min(target, source.mapped_revision)
 
     def share(self, old_id: str) -> str:
+        """Map each new revision of the share to a revision of its page.
+
+        A refusal stops what the share gained and leaves the page at its last mapped revision.
+        What the share lost still leaves the page: the slots its head empties are withdrawn before
+        anything is decided, and those that hold another card now are withdrawn once the new card
+        is refused."""
         if not self.dry_run:
             with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
                 v2_components.record_legacy_snapshot_slots(tx, old_id)
         source = self.source(old_id, kind="share")
+        self.withdraw_removed_cards(source, replaced=False)
+        try:
+            return self.share_revisions(source)
+        except Exception:
+            self.withdraw_removed_cards(self.source(old_id, kind="share"), replaced=True)
+            raise
+
+    def share_revisions(self, source: _Source) -> str:
+        old_id = source.old_id
         while not source.includes(source.head):
             if unshown := self.unshown(old_id):
                 raise MappingDeferred("slot_not_shown", unshown)
@@ -835,7 +850,35 @@ class _Mapper:
         with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             return v2_versions.saved_frames(tx, sorted(versions)).keepable
 
+    def withdraw_removed_cards(self, source: _Source, *, replaced: bool) -> None:
+        """Withdraw the component of each live slot that the head of the share empties. With
+        `replaced`, a slot whose head holds another card than its component shows counts too: a
+        card taken from the middle of a share moves the later ones up."""
+        if self.dry_run or source.deleted_at is not None:
+            return
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            slots = tx.fetch_all(
+                """
+                SELECT m.old_id FROM presentation.v2_component_map m
+                JOIN presentation.v2_component c ON c.id = m.comp_id AND c.withdrawn_at IS NULL
+                JOIN presentation.v2_component_revision r
+                  ON r.component_id = c.id AND r.revision = c.current_revision
+                LEFT JOIN presentation.share_slot head
+                  ON head.share_id = %s AND head.revision = %s
+                 AND m.old_id = head.share_id || ':' || head.slot
+                WHERE m.kind = 'slot' AND m.authority = 'v1' AND starts_with(m.old_id, %s)
+                  AND (head.component_id IS NULL OR (
+                      %s AND head.component_id <> r.editing_state->>'legacy_component_id'))
+                ORDER BY m.old_id
+                """,
+                (source.old_id, source.head, source.old_id + ":", replaced),
+            )
+        for slot in slots:
+            self.withdraw_empty_slot(cast(str, slot["old_id"]), revision=source.head)
+
     def withdraw_empty_slot(self, old_slot: str, *, revision: int) -> None:
+        """Withdraw the slot's component, whose card the share no longer shows there. A later
+        card of the slot gets a component of its own."""
         source = self.source(old_slot, kind="slot")
         if source.current and source.current["authority"] == "v1" and source.mapped_id:
             withdraw_component(

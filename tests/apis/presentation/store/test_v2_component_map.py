@@ -27,7 +27,11 @@ from dfo_apis.presentation.store import v2_component_reads, v2_components
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
 from dfo_apis.presentation.store.revisions import LivePresentationStore
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareNotFound
-from dfo_apis.presentation.store.v2_component_reads import sample_components
+from dfo_apis.presentation.store.v2_component_reads import (
+    component_revision,
+    revision_page_items,
+    sample_components,
+)
 from dfo_apis.presentation.store.v2_components import Owner
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.migrate import migration_manifest, verify_compatible
@@ -94,18 +98,20 @@ def test_periodic_mapping_is_off_by_default(monkeypatch):
     assert mapping.mapping_enabled()
 
 
-def _card_revision(presentation, revision, version, *, dataset=_DATASET, intent=None, drawn=None):
+def _card_revision(
+    presentation, revision, version, *, dataset=_DATASET, intent=None, drawn=None, card=_CARD
+):
     with presentation.transaction() as tx:
         tx.execute(
             "INSERT INTO presentation.component (component_id) VALUES (%s) ON CONFLICT DO NOTHING",
-            (_CARD,),
+            (card,),
         )
         tx.execute(
             "INSERT INTO presentation.component_revision "
             "(component_id, revision, stored_intent, resolved_payload, schema_version, catalog_version, formatter_profile) "
             "VALUES (%s, %s, %s, %s, 1, 'legacy', '{}')",
             (
-                _CARD,
+                card,
                 revision,
                 {
                     "type": "bar_chart",
@@ -545,6 +551,101 @@ def test_a_mapped_share_with_a_slot_its_page_never_draws_is_named_and_left_as_it
     assert slot is None or writer_fixtures._component(presentation, slot)["withdrawn_at"]
 
 
+_CARDS = ["cmp_first", "cmp_second", "cmp_third"]
+
+
+def _put(presentation, share, revision, cards, *, version=_DERIVED):
+    """V1's record of a `PUT` that gives the live share `cards`, with the slots before it kept."""
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, %s)",
+            (share, revision),
+        )
+        for place, card in enumerate(cards, 1):
+            tx.execute(
+                "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+                "component_revision, frame_spec_id, frame_content_version) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (share, revision, place, card, card and 1, card and _DATASET, card and version),
+            )
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("code", ["slot_not_shown", "frame_gone"])
+@pytest.mark.parametrize(
+    ("left", "withdrawn"),
+    [
+        pytest.param([_CARDS[0], None, None], [2], id="the last one is removed"),
+        # The later card moves up into its slot.
+        pytest.param([_CARDS[1], None, None], [1, 2], id="the first one is removed"),
+    ],
+)
+def test_a_card_taken_off_a_refused_share_leaves_its_page(
+    presentation, store, copies, code, left, withdrawn
+):
+    """A refusal stops what a mapped share gains. A card its owner removes is withdrawn anyway,
+    from the live page and from the page of the snapshot the share becomes."""
+    for card in _CARDS:
+        _card_revision(presentation, 1, _DERIVED, card=card)
+    widget = _NAMED["widgets"][0]
+    payload = {"widgets": [widget, {**widget, "id": "c2", "slot": 1}]}
+    if code == "frame_gone":
+        payload = None
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, payload) "
+            "VALUES ('livePage', 'canvas', 'live', %s)",
+            (payload,),
+        )
+    _put(presentation, "livePage", 1, _CARDS[:2])
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, "livePage")
+    slots = [mapping.mapped_component_id(presentation, f"livePage:{n}") for n in (1, 2)]
+
+    def mapped():
+        (outcome,) = [
+            one for one in _map(presentation, store, copies).outcomes if one.old_id == "livePage"
+        ]
+        assert (outcome.result, outcome.code) == ("deferred", code)
+
+    def closed():
+        return [
+            n
+            for n, slot in enumerate(slots, 1)
+            if writer_fixtures._component(presentation, slot)["withdrawn_at"]
+        ]
+
+    if code == "frame_gone":
+        _expire(store, _OTHER)
+    _put(presentation, "livePage", 2, _CARDS, version=_OTHER)
+    mapped()
+    assert closed() == []
+
+    _put(presentation, "livePage", 3, left, version=_OTHER)
+    planned = _map(presentation, store, copies, dry_run=True)
+    assert [one.code for one in planned.outcomes if one.old_id == "livePage"] == [code]
+    assert closed() == []
+    mapped()
+    assert closed() == withdrawn
+    mapped()
+
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET mode = 'snapshot' WHERE id = 'livePage'")
+    mapped()
+    with presentation.transaction() as tx:
+        shown = component_revision(tx, page)
+        items = revision_page_items(tx, shown)
+        cards = [_current_card(tx, item.item_id) for item in items if item.available]
+    assert shown.withdrawn_at is None
+    assert cards == [left[0]]
+
+
+def _current_card(tx, component_id):
+    return component_revision(tx, component_id).editing_state["legacy_component_id"]
+
+
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
@@ -598,14 +699,10 @@ def test_a_dry_run_counts_as_the_real_run_does_when_a_share_is_in_a_later_batch(
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-def test_a_live_page_with_a_refused_card_stores_none_of_its_slots(
-    presentation, store, copies, monkeypatch
-):
+def test_a_live_page_with_a_refused_card_stores_none_of_its_slots(presentation, store, copies):
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, "liveOneA", mode="live", kind="canvas")
-    with monkeypatch.context() as patch:
-        patch.setitem(globals(), "_CARD", "cmp_second")
-        _card_revision(presentation, 1, _OTHER)
+    _card_revision(presentation, 1, _OTHER, card="cmp_second")
     with presentation.transaction() as tx:
         tx.execute(
             "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
@@ -932,21 +1029,20 @@ def test_stale_empty_slot_read_cannot_withdraw_a_refilled_drawing(
     assert slot
     _share(presentation, "oldOneAb", revision=2, card_revision=None)
 
-    read = mapping._Mapper.read_share_revision
+    withdraw = mapping._Mapper.withdraw_empty_slot
     refilled = False
 
-    def read_then_refill(mapper, old_id, revision):
+    def refill_then_withdraw(mapper, old_slot, *, revision):
         nonlocal refilled
-        result = read(mapper, old_id, revision)
         if revision == 2 and not refilled:
             refilled = True
             _share(presentation, "oldOneAb", revision=3)
             assert _map(presentation, store, copies).deferred == 0
             assert mapping.mapped_component_id(presentation, "oldOneAb:1") == slot
             assert ("component", slot) in _holders(store, _DERIVED)
-        return result
+        withdraw(mapper, old_slot, revision=revision)
 
-    monkeypatch.setattr(mapping._Mapper, "read_share_revision", read_then_refill)
+    monkeypatch.setattr(mapping._Mapper, "withdraw_empty_slot", refill_then_withdraw)
     stale = _map(presentation, store, copies)
     assert refilled
     assert mapping.mapped_component_id(presentation, "oldOneAb:1") == slot

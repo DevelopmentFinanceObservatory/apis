@@ -34,6 +34,7 @@ class OriginalUnread(SelectionRejected):
 
     def __init__(self, frame: FrameRef, why: str) -> None:
         self.version_id = frame.content_version
+        self.why = why
         super().__init__(
             "value_unmatched",
             f"The version lacks a value the card lists, and version {frame.content_version} of "

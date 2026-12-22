@@ -1023,7 +1023,7 @@ Do these steps in this order in every environment that keeps its data:
    ```
 
 1. Run the same command without `--dry-run`. A second run maps only what changed in v1 since, and tries the deferred ids again.
-1. Before old links move to their component pages, look in the output for `slot_not_shown` with `result` `unchanged`. Each is a page that an earlier image mapped, with rows its share never showed. Withdraw it with `admin withdraw`, or its link moves to those rows once its cards have their intents.
+1. Before old links move to their component pages, and before component pages can be edited, look in the output for `slot_not_shown` with `result` `unchanged`. Each is a page that an earlier image mapped, with rows its share never showed. Withdraw it with `admin withdraw`, or its link moves to those rows once its cards have their intents. The withdrawal also deletes the v1 share, so its old link stops opening. A page that its owner has edited on `/v2` leaves this list.
 
 The map draws each line, bar, table and key number on `/v2` before it writes, and compares the values, periods, labels, units and order with v1's drawing: the stored one on the card's own frame, and v1's render on any other frame a share shows. A label or unit that v1 stored as a bare graph id may read as the graph's name of that id. Series ids and source keys are internal and are not compared, and neither is a setting that only the `/v2` drawing records. A unit or a point that gains a member is a difference.
 
@@ -1037,7 +1037,7 @@ A mapped live card follows v1's rules on a later version until its selection or 
 
 A share's page on the website empties a slot that no card it shows names, as `shareForViewer` in the website's `src/lib/chat/sharePrune.ts` decides from the share's payload. `share_slots.py` holds the same rule, and `tests/apis/presentation/components/share_slots.json` holds the cases for both. A share with such a slot in any of its revisions is deferred before its page is written. A payload that lists no cards hides none, and a deleted share still maps, since its component page is not published.
 
-A deferred id is unchanged: its link opens on its v1 page with the numbers it showed before. A mapped card that cannot take an intent keeps its component, and its link stays on the v1 page as well. Each later run lists it as `unchanged` until the frame is back. The command exits 1 while any id is deferred. It writes these lines, in a dry run too, where nothing is stored and `--owner-export` is not applied:
+A deferred id is unchanged: its link opens on its v1 page with the numbers it showed before. A share mapped earlier can be deferred for a later revision. Its component page then gains nothing from that revision, and a card its owner took off is still withdrawn from it. So is a card that another one replaced in its slot, and the slot gets a component of its own again once the share maps. A mapped card that cannot take an intent keeps its component, and its link stays on the v1 page as well. Each later run lists it as `unchanged` until the frame is back. The command exits 1 while any id is deferred. It writes these lines, in a dry run too, where nothing is stored and `--owner-export` is not applied:
 
 - One `legacy_component_stays_on_v1` warning for each id that stays, and for each mapped share with `slot_not_shown`, with `digest`, `kind`, `mode` (`live`, `snapshot`, or `card` for a card itself), `result`, `code` and `detail`. A share's line also gives its first `slot` that shows a card and that card's `card_digest`.
 - One `legacy_component_states_differently` line for each mapped id whose sources or warnings differ, with the same `digest`, `kind`, `mode`, `slot` and `card_digest`, and `differences` (`sources_differ`, `warnings_differ`).
@@ -1055,7 +1055,7 @@ A deferred id is unchanged: its link opens on its v1 page with the numbers it sh
 | `intent_unsupported`, `kind_unsupported` | The card stores a field or a type with no `/v2` member | Leave it |
 | `too_many_items` | The canvas has more than 24 cards | Leave it |
 | `slot_not_shown`, `result` `deferred` | A filled slot of the share is named by no card its page shows, so a component page would publish rows the page never did. `detail` gives the slots | Leave it |
-| `slot_not_shown`, `result` `unchanged` | The same, for a share that an earlier image mapped. Its component page is published with those rows, and the map leaves it as it is | Decide whether to withdraw the page with `admin withdraw`. It does not change the exit code |
+| `slot_not_shown`, `result` `unchanged` | The same, for a share that an earlier image mapped. Its component page is published with those rows, and the map leaves it as it is | Decide whether to withdraw the page with `admin withdraw`, which also ends the share's old link. The code does not change the exit code |
 | `version_unavailable` | The version expired or was withdrawn during the run | Run the map again |
 | `record_missing` | V1 has no stored revision for it | Leave it |
 | `failed` | An unexpected error, with its trace on `component_mapping_failed` | Read the trace |
