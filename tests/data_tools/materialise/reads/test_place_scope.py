@@ -10,6 +10,7 @@ drained before the memo is checked."""
 from __future__ import annotations
 
 import contextvars
+import json
 import threading
 import time
 from collections.abc import Collection, Iterator, Mapping, Sequence
@@ -19,6 +20,7 @@ import httpx
 import pytest
 
 from dfo_apis.search.retrieval.clients import sdmx as sdmx_clients
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
@@ -961,6 +963,71 @@ def test_a_later_check_reads_only_the_places_no_earlier_check_answered():
 
     assert later.scope("B").places == (_KEN, "country/ZAF")
     assert [places for kind, places in graph.reads if kind == "nodes"][1:] == [("country/ZAF",)]
+
+
+class _ChunkedGraph(_Graph):
+    """Reads nodes through a `GraphClient` that asks for two places a request. Each request
+    holding a place in `failing` fails once every other batch request has been answered."""
+
+    def __init__(self, *, failing: Collection[str], batches: int, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.failing = set(failing)
+        self.requests: list[tuple[str, ...]] = []
+        self._answered = threading.Semaphore(0)
+        self._batches = batches
+        self._client = GraphClient(
+            base_url="https://graph.invalid",
+            transport=httpx.MockTransport(self._answer),
+            max_attempts=1,
+            node_arc_chunk_size=2,
+        )
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        self.requests.append(tuple(nodes))
+        if self.failing.intersection(nodes):
+            for _ in range(self._batches - 1):
+                assert self._answered.acquire(timeout=5)
+            return httpx.Response(503)
+        self._answered.release()
+        arcs = {"typeOf": {"nodes": [{"dcid": "Place"}]}}
+        known = self._nodes
+        return httpx.Response(
+            200,
+            json={
+                "data": {n: {"arcs": arcs} if known is None or n in known else {} for n in nodes}
+            },
+        )
+
+    def node_arcs_many(self, dcids, *, properties, deadline=None):
+        return self._client.node_arcs_many(dcids, properties=properties, deadline=deadline)
+
+
+def test_a_failed_check_keeps_the_answers_of_the_requests_that_finished():
+    """The second of three requests fails, so the call takes the countries. The next call asks
+    for the places of that request, and for the place the graph answered with no arcs beside
+    others, which the failure left unconfirmed. Neither was remembered as absent."""
+    places = [f"place/{n}" for n in range(6)]
+    graph = _ChunkedGraph(failing={"place/2"}, batches=3, nodes=set(places) - {"place/5"})
+    availability = _Availability(data=[("A", place) for place in places])
+
+    first = read_default_presence(
+        graph=graph, availability=availability, stat_vars=[], consulted=["A"]
+    )
+    graph.failing.clear()
+    graph.requests.clear()
+    second = read_default_presence(
+        graph=graph, availability=availability, stat_vars=[], consulted=["A"]
+    )
+
+    assert first.unsettled == {"A"}
+    assert second.unsettled == frozenset()
+    assert second.scope("A").places == tuple(places[:5])
+    assert {place for request in graph.requests for place in request} == {
+        "place/2",
+        "place/3",
+        "place/5",
+    }
 
 
 class _HeldNodesGraph(_Graph):

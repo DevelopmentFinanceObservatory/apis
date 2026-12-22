@@ -27,7 +27,8 @@ For every case the test checks:
   contexts where the wire leaves a warning unstamped), the entities its observation reads
   are built over, and its SDMX read path (bulk or per pair). A nearest-real suggestion
   states no `resolved.scope`, so its scope is left out;
-- the StatVars whose availability each door reads (`_FIRST_ANSWER_READ` for a first answer),
+- the StatVars whose availability each door reads (`_FIRST_ANSWER_READ` and
+  `_RELAXED_READ` for a first answer),
   no presence read, since every scope is every place with data and none falls back to
   countries, and one listing of Earth's countries by a first answer that reads a default
   scope, none by a resubmit.
@@ -908,13 +909,13 @@ def _expected_warning(scope: DefaultPlaceScope) -> list[tuple[str, str]]:
 
 
 # The StatVars whose availability a first answer reads, by route. A subject-only
-# elected shape's read covers its rivals, the nominated readings that ride on a refusal
+# elected shape's read covers the members its bindings serve, its rivals, the nominated readings that ride on a refusal
 # and its re-election siblings, whether or not the answer reaches them, and no reading the
 # status rule never offers. A role-bearing elected shape makes none; its subject-only
 # alternate's read covers the alternate alone.
 _FIRST_ANSWER_READ: dict[str, frozenset[str]] = {
     "two-member-shape": frozenset({_FEMALE, _MALE}),
-    "two-member-shape-bound-female": frozenset({_FEMALE, _MALE}),
+    "two-member-shape-bound-female": frozenset({_FEMALE}),
     "flagged-alternate": frozenset({_M, _FAR}),
     "flagged-three-member-alternate": frozenset({_M, _TOTAL, _FEMALE, _MALE}),
     "adopted-sibling": frozenset({_M, _EST}),
@@ -923,6 +924,12 @@ _FIRST_ANSWER_READ: dict[str, frozenset[str]] = {
     "unnominated-other-measures": frozenset({_M}),
     "role-bearing-sibling": frozenset({_ATLAS, _PPP}),
     "role-bearing-elected-subject-alternate": frozenset({_PPP}),
+}
+
+# The StatVars a no-data answer reads beside those, for the readings with a binding relaxed that
+# it may suggest.
+_RELAXED_READ: dict[str, frozenset[str]] = {
+    "two-member-shape-bound-female": frozenset({_MALE}),
 }
 
 
@@ -950,10 +957,10 @@ def _check_case(case: _Case, monkeypatch: pytest.MonkeyPatch) -> str:
         assert observed == (answer.kind, sorted(answer.offered)), (case.id, observed)
         nearest = [sv for spec in result.nearest_real or () for sv in _stat_vars(spec)]
         assert sorted(nearest) == sorted(answer.nearest), (case.id, nearest)
-        assert first_reads == _FIRST_ANSWER_READ[case.route.name], (
-            case.id,
-            first_reads,
-        )
+        read = _FIRST_ANSWER_READ[case.route.name]
+        if answer.kind == "no_data":
+            read |= _RELAXED_READ.get(case.route.name, frozenset())
+        assert first_reads == read, (case.id, first_reads)
     else:
         named = _NAMED[case.route.name] if case.window != "early" else "no_data"
         assert _kind(result) == named, (case.id, _kind(result))

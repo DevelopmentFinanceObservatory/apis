@@ -16,7 +16,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphOmittedDcidsError,
     ReadErrorFactory,
 )
-from dfo_data_tools.datacommons.graph.presence import presence_is_checked
+from dfo_data_tools.datacommons.graph.presence import note_presence, presence_is_checked
 from dfo_data_tools.datacommons.graph.read_tally import note_probe, note_unread
 from dfo_data_tools.datacommons.graph.reads.caches import CacheCounters, stamped_cache
 from dfo_data_tools.datacommons.graph.transport import (
@@ -998,7 +998,10 @@ class NodeArcReads:
                     dcids=[dcid],
                 )
                 raise self._read_error_cls(str(omitted)) from omitted
-            return (probe_data.get(dcid) or {}).get("arcs", {}) or None
+            arcs = (probe_data.get(dcid) or {}).get("arcs", {}) or None
+            if arcs is None:
+                note_presence([dcid], held=False)
+            return arcs
 
         if len(dcids) <= 1:
             for dcid in dcids:
@@ -1068,7 +1071,8 @@ class NodeArcReads:
     ) -> dict:
         """Page the arcs of `dcids` until exhaustion, each page capped at `max_bytes`. A
         front-door refusal on any page reads the dcids again as two halves
-        (`read_refused_halves`)."""
+        (`read_refused_halves`). A dcid with an arc is recorded as a node of the graph once every
+        page is read (`note_presence`)."""
         merged: dict[str, dict] = {}
         token: str | None = None
         for _ in range(NODE_ARCS_MANY_MAX_PAGES):
@@ -1099,6 +1103,7 @@ class NodeArcReads:
                 raise self._read_error_cls(str(stuck)) from stuck
             token = next_token
             if token is None:
+                note_presence((d for d, node in merged.items() if node.get("arcs")), held=True)
                 return merged
         capped = GraphNotAdvancingError(
             f"graph still reported a nextToken after {NODE_ARCS_MANY_MAX_PAGES} pages "
