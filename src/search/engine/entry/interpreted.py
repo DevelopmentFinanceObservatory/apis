@@ -28,7 +28,12 @@ from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
-from dfo_apis.search.reading.words.role_sets import GIVING_ROLES, GivingRole, asks_for_all
+from dfo_apis.search.reading.words.role_sets import (
+    GIVING_ROLES,
+    GivingRole,
+    asks_for_all,
+    giver_wordings,
+)
 from dfo_apis.search.reading.words.role_sets import giving_role as giving_role_of
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.parts.assumptions import NameCorrection
@@ -100,14 +105,15 @@ class InterpretedPart:
     `role_query` is its variable text and bare entity names, which checks its roles
     against their words. `open_axes` are the flow axes it asks every member of, and
     `giving_role` the word that names givers or lenders, among its open roles or phrases or, on
-    the one part of a reader's query, in the query (`role_sets.giving_role`). `giver_phrases`
-    are the posted phrases that ask for them and open no axis, which the part reports where
-    its answer's data has sides. `every_place` is whether the query a part with a
+    the one part of a reader's query or where no part of several has it, in the query
+    (`role_sets.giving_role`). `giver_phrases` are the posted phrases that ask for them and open
+    no axis, which the part reports where its answer's data has sides. `every_place` is whether the query a part with a
     `giving_role` was read from names every place beside them, by its words ("of all countries",
     `role_sets.names_every_place`) or as an entity its reading left out
     (`ReaderContext.every_place`). `givers_as_one` is whether the part asks for the total over
     its givers ("owed to all creditors", `role_sets.giver_wordings`), and `givers_in_doubt`
-    whether its words, or those of a query of several parts, ask for that total and for each.
+    whether its words, or those of a query of several parts, ask for that total and for each, or
+    the query asks for each and no part says which one it asks for.
     `pins` are its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
@@ -256,8 +262,11 @@ def _restated_qualifiers(
     since a client's post has no query to read it from. A phrase opens no side
     (`parsed_fields.QualifierReading.givers`), so the repost asks the binder what the question
     asked, and both doors state it as posted, where `/v2` has one word for every giving role.
+    "From all donors" replaces a phrase a reader cut to "all donors", which asks for each.
     A part at the door's cap restates without it."""
     posted, giving_role = restatement.qualifiers, part.giving_role
+    if part.givers_as_one and marks_no_side(region):
+        posted = [phrase for phrase in posted if giver_wordings(phrase) != {"each"}]
     if (
         giving_role is None
         or not (marks_no_side(region) or region.unmarked_givers is not None)

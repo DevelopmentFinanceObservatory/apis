@@ -1,0 +1,65 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "GDP and health spending from all donors",
+  "user_message": "GDP and health spending from all donors",
+  "parts": [
+   {
+    "variable_text": "GDP"
+   },
+   {
+    "variable_text": "health spending",
+    "open_roles": [
+     "origin"
+    ],
+    "qualifiers": [
+     "all donors"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   },
+   {
+    "measure": "health spending",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "all donors"
+    ],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 49.76674999852548,
+  "generate": 49.362707999534905
+ }
+}

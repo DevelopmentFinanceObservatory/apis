@@ -1,0 +1,84 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "aid from France and GDP by donor",
+  "user_message": "aid from France and GDP by donor",
+  "parts": [
+   {
+    "variable_text": "aid",
+    "entities": [
+     {
+      "text": "France",
+      "role_text": "from",
+      "members": true
+     }
+    ]
+   },
+   {
+    "variable_text": "GDP",
+    "entities": [
+     {
+      "text": "France",
+      "members": true
+     }
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [
+     {
+      "text": "France",
+      "role": "origin",
+      "excluded": false
+     }
+    ],
+    "dates": []
+   },
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "place"
+    ],
+    "breakdowns": [],
+    "entities": [
+     {
+      "text": "France",
+      "role": null,
+      "excluded": false
+     }
+    ],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 67.47808299769531,
+  "generate": 66.83954099935363
+ }
+}

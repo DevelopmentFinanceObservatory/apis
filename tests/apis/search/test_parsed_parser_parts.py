@@ -432,50 +432,31 @@ def _note_of(region: RegionResult) -> str | None:
 
 @pytest.mark.usefixtures("subjects_declared")
 @pytest.mark.parametrize(
-    ("query", "sides", "outcomes"),
+    ("reply", "outcomes"),
     [
-        (
-            "government debt owed to all creditors and GDP by creditor",
-            ["origin", "origin"],
-            ["creditors noted", "creditors noted"],
-        ),
-        (
-            "health spending from all donors and GDP of every donor",
-            ["origin", "origin"],
-            ["donors noted", "donors noted"],
-        ),
-        ("population by country and GDP of every donor", [None, "origin"], ["plain", "refused"]),
-        (
-            "GDP and population of all countries by donor",
-            ["origin", "origin"],
-            ["donors noted", "donors noted"],
-        ),
-        (
-            "GDP and health spending from all donors",
-            ["origin", "origin"],
-            ["donors noted", "donors noted"],
-        ),
-        (
-            "government debt and GDP owed to all creditors",
-            ["origin", "origin"],
-            ["plain", "plain"],
-        ),
-        ("GDP and population by donor", ["origin", "origin"], ["refused", "refused"]),
+        ("debt_and_gdp_creditors", ["creditors noted"]),
+        ("health_and_gdp_donors", ["donors noted", "donors noted"]),
+        ("gdp_and_aid_donor", ["refused", "refused"]),
+        # The phrase "all donors" leaves out the question's "from".
+        ("gdp_and_health_donors", ["plain", "donors noted"]),
+        # No part has the donors.
+        ("gdp_and_population_donor", ["donors noted", "donors noted"]),
+        ("kenya_population_and_ghana_gdp_donor", ["donors noted", "donors noted"]),
+        # The aid names its donor.
+        ("france_aid_and_gdp_donor", ["plain", "donors noted"]),
     ],
 )
-def test_each_part_of_several_is_judged_on_what_it_asks(query, sides, outcomes) -> None:
-    """A part has the query's words for its givers only through the side it opens. Where they
-    ask for the givers in two ways, which part asks in which is in doubt, and both answer with
-    the note, also when the donors' parts are posted back."""
-    target = {
-        "kind": "resolution",
-        "parts": [
-            {"measure": f"measure {i}", "members": [side] if side else []}
-            for i, side in enumerate(sides)
-        ],
-    }
-    request = to_parsed(Target.model_validate(target), query=query)
-    parts = _read(request, _Resolver({}))
+def test_parts_whose_givers_are_in_doubt_answer_with_a_note(reply, outcomes) -> None:
+    """Over the parser service's recorded replies. Where the question asks for the givers in two
+    ways ("from all donors", "of every donor"), which part asks in which is in doubt, and each
+    answers with the note, also when the donors' parts are posted back. So does each part where
+    the reply gives the donors to none. One way refuses."""
+    recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
+    query = recorded["parsed"]["raw_query"]
+    request = to_parsed(Target.model_validate(recorded["target"]), query=query)
+    # The first reply reads "creditors" and "GDP" as lenders, which name no lender.
+    names = {"creditors": NotFound(), "GDP": NotFound(), "France": Resolved(_MEMBERS[0])}
+    parts = _read(request, _Resolver(names))
     read = interpret_parts(
         parts,
         pointer_prefixes=[f"/input/parts/{i}" for i in range(len(parts))],
@@ -493,6 +474,42 @@ def test_each_part_of_several_is_judged_on_what_it_asks(query, sides, outcomes) 
     assert list(map(_outcome, again)) == [
         "plain" if outcome == "creditors noted" else outcome for outcome in outcomes
     ]
+
+
+_KENYA_PART = {"variable_text": "population", "entities": [{"text": "Kenya"}]}
+_ALL_DONORS = {"variable_text": "GDP", "qualifiers": ["all donors"]}
+
+
+@pytest.mark.usefixtures("subjects_declared")
+@pytest.mark.parametrize(
+    ("query", "parts", "outcomes"),
+    [
+        # The parser gives the donors to no part, so the parts that name no place note them.
+        (
+            "population of Kenya and GDP by donor",
+            [_KENYA_PART, {"variable_text": "GDP"}],
+            ["plain", "donors noted"],
+        ),
+        # One phrase, in the question twice after different words.
+        (
+            "GDP of all donors and aid from all donors",
+            [_ALL_DONORS, {**_ALL_DONORS, "variable_text": "aid"}],
+            ["donors noted", "donors noted"],
+        ),
+    ],
+)
+def test_the_question_places_the_givers_of_its_parts(query, parts, outcomes) -> None:
+    request = ParsedInput.model_validate(
+        {"kind": "parsed", "raw_query": query, "user_message": query, "parts": parts}
+    )
+    read = interpret_parts(
+        request.parts,
+        pointer_prefixes=["/input/parts/0", "/input/parts/1"],
+        query=query,
+        reader=reader_of(query),
+    )
+    ended = [_answered(read, part, role="observationAbout") for part in read.parts]
+    assert list(map(_outcome, ended)) == outcomes
 
 
 def _outcome(region: RegionResult) -> str:

@@ -335,7 +335,12 @@ def _no_data_entity_terms(
 def _unlisted_populations(region: RegionResult) -> dict[str, UnlistedPopulation]:
     """Each population an ``entity_role_not_admitted`` region refuses because no shape lists
     it exactly (`RoleNotAdmittedEntity.unlisted`), by the words the refusal quotes for it
-    (`_no_data_entity_terms`)."""
+    (`_no_data_entity_terms`), or the givers its series does not mark
+    (`RegionResult.unmarked_givers`)."""
+    if region.unmarked_givers is not None:
+        return {
+            region.unmarked_givers: UnlistedPopulation(axis="origin", left_out=(), unmarked=True)
+        }
     return {
         region.words_of(entity.text): entity.unlisted
         for entity in region.role_not_admitted_entities

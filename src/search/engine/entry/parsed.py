@@ -117,6 +117,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
+from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
 from search.engine.conjoin import assemble_region
 from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.dropped_phrases import (
@@ -544,14 +545,23 @@ def interpret_parts(
     one_read = parser_query is not None and len(parts) == 1
     # A lone part's givers are the ones its query asks for, also where the reader opened no
     # side. A part that names its givers as an entity asks for those.
-    names_givers = one_read and any(
-        role_axis_for_text(e.role_text) == "origin" for e in parts[0].entities or ()
-    )
-    asked_givers = giving_role(exclusions.text) if one_read and not names_givers else None
+    names_givers = [
+        any(role_axis_for_text(e.role_text) == "origin" for e in p.entities or ()) for p in parts
+    ]
+    query_givers = giving_role(exclusions.text) if parser_query is not None else None
+    asked_givers = query_givers if one_read and not names_givers[0] else None
     givers = [
         _giving_role(p, reading) or asked_givers
         for p, reading in zip(parts, qualifier_readings, strict=True)
     ]
+    # The parser can read "GDP and population by donor" with givers on no part. Which part asks
+    # for them is then in doubt, so each that names no place says so, or where each names one, each
+    # that names no giver.
+    unplaced: frozenset[int] = frozenset()
+    if len(parts) > 1 and not any(givers) and not any(map(_holds_giver_word, parts)):
+        unplaced = frozenset(i for i, p in enumerate(parts) if not p.entities)
+        unplaced = unplaced or frozenset(i for i, named in enumerate(names_givers) if not named)
+        givers = [query_givers if i in unplaced else None for i in range(len(parts))]
     # A query of several parts names places for each of them only where each asks for givers:
     # "population by country and GDP of every donor" names none for the GDP.
     places_named = None not in givers and names_every_place(exclusions.text)
@@ -586,7 +596,7 @@ def interpret_parts(
             and givers[i] is not None
             and (places_named or i in reader.every_place),
             givers_as_one=wordings[i] == {"whole"},
-            givers_in_doubt=len(wordings[i]) > 1,
+            givers_in_doubt=len(wordings[i]) > 1 or (i in unplaced and "each" in wordings[i]),
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),
@@ -628,16 +638,25 @@ def _giving_role(part: ParsedPart, reading: QualifierReading) -> GivingRole | No
     return next((role for phrase in phrases if (role := giving_role(phrase))), None)
 
 
+def _holds_giver_word(part: ParsedPart) -> bool:
+    """Whether an entity of the part is a word for givers ("donor", "all donors"), which place
+    resolution refuses on that part alone."""
+    named = [whole_set(entity.text) for entity in part.entities or ()]
+    return any(found is not None and found.role in GIVING_ROLES for found in named)
+
+
 def _giver_wordings(
     reading: QualifierReading, *, query: str | None, alone: bool
 ) -> frozenset[GiverWording]:
     """The ways a part asks for its givers (`role_sets.giver_wordings`): those of the `query` a
-    reader read it `alone` from, else those of the part's own phrases. A part of several that
-    states none has the query's, which may be another part's."""
+    reader read it `alone` from, else those of the part's own phrases where the query writes
+    them. A part of several that states none has the query's, which may be another part's."""
     phrases = [phrase for phrase in (*reading.givers, *reading.axis_phrases) if giving_role(phrase)]
     if query is not None and (alone or not phrases):
         return giver_wordings(query)
-    return frozenset(way for phrase in phrases for way in giver_wordings(phrase))
+    return frozenset(
+        way for phrase in phrases for way in giver_wordings(query or phrase, phrase=phrase)
+    )
 
 
 def _check_phrase_partition(

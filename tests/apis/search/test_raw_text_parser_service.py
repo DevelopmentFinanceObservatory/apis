@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from pathlib import Path
 
 import httpx
 import pytest
@@ -43,6 +44,7 @@ _FALLBACK_MODEL = "gemini-fallback-test"
 _PARSER_READER = f"parser:{_MODEL}"
 _FALLBACK_READER = f"fallback:{_FALLBACK_MODEL}@{PROMPT_DIGEST}"
 _LOGGER = "search.engine.entry.parser_read"
+_REPLIES = Path(__file__).parents[2] / "fixtures" / "parser_replies"
 
 
 def _target(**top: object) -> dict:
@@ -564,8 +566,29 @@ def test_every_donors_measure_refuses_and_streams_no_sentence(monkeypatch) -> No
     (part,) = response.parts
     assert (part.status, part.no_data.reason) == ("no_data", "entity_role_not_admitted")
     assert part.no_data.entity_terms == ["donors"]
-    assert '"DAC countries"' in part.rendered_sentence
+    assert part.rendered_sentence == (
+        'The "fertility rate" data found does not mark which places are donors. '
+        'Name the countries in place of "donors", or a group such as "DAC countries".'
+    )
+    assert part.no_data.message == part.rendered_sentence
     assert "sentence" not in [event.kind for event in sent]
+
+
+def test_a_part_whose_places_are_the_word_donor_refuses_alone(monkeypatch) -> None:
+    """The parser service's recorded reply to "population by country and GDP of every donor"
+    names "donor" as the place of the GDP. That part refuses, and the other answers with no note
+    on donors. The fixture graph has neither measure, so both ask for its fertility rate."""
+    recorded = json.loads((_REPLIES / "population_and_gdp_donor.json").read_text())
+    reply = recorded["target"]
+    for part in reply["parts"]:
+        part["measure"] = "fertility rate"
+    query = "fertility rate by country and fertility rate of every donor"
+    response, _ = _resolve_query(monkeypatch, query, reply)
+    by_country, donors = response.parts
+    assert by_country.status == "definite"
+    assert "query_qualifier_dropped" not in [warning.code for warning in by_country.warnings]
+    assert (donors.status, donors.no_data.reason) == ("no_data", "entity_not_resolved")
+    assert donors.no_data.entity_terms == ["donor"]
 
 
 def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:

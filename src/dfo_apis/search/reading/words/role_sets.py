@@ -106,16 +106,28 @@ def asks_for_all(phrase: str) -> bool:
     return any(_is_all(words, i, found) for i, found in _phrases(words))
 
 
-def giver_wordings(query: str) -> frozenset[GiverWording]:
+def giver_wordings(query: str, *, phrase: str | None = None) -> frozenset[GiverWording]:
     """The ways the closed forms in `query` ask for givers: "whole" for `all <role>s` after the
     word for their side ("from all donors", "owed to all creditors"), which the total over them
-    answers, "each" for any other. "GDP of all donors" asks for a figure of each."""
+    answers, "each" for any other. "GDP of all donors" asks for a figure of each. With `phrase`,
+    the ways of the forms inside it wherever `query` writes it, since "all donors" leaves out the
+    word before it, or the phrase's own where `query` does not write it."""
     words = _words(query)
-    return frozenset(
-        "whole" if _on_a_side(words, i, phrase) else "each"
-        for i, phrase in _phrases(words)
-        if _asks(words, i, phrase)
-    )
+    ways: dict[int, GiverWording] = {
+        i: "whole" if _on_a_side(words, i, found) else "each"
+        for i, found in _phrases(words)
+        if _asks(words, i, found)
+    }
+    if phrase is None:
+        return frozenset(ways.values())
+    part = _words(phrase)
+    written = {
+        i
+        for at in range(len(words) - len(part) + 1)
+        if words[at : at + len(part)] == part
+        for i in range(at, at + len(part))
+    }
+    return frozenset(way for i, way in ways.items() if i in written) or giver_wordings(phrase)
 
 
 def names_every_place(query: str) -> bool:
