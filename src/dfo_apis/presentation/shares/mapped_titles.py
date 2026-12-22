@@ -107,15 +107,20 @@ def _untitled(component: ComponentRevision) -> ComponentRevision:
 
 
 def _titled_shares(tx: Transaction, pages: Sequence[str]) -> dict[str, Row]:
-    """The `card` or `canvas` share each of `pages` was mapped from, by the page's id. One that was
-    deleted counts too, since an edited page outlives its share."""
+    """The share each of `pages` was mapped from whose title can be a card's, by the page's id: a
+    `card` one, or a `canvas` one titled as a card one of its slots was given. Judging a share
+    reads its payload and several tables, so no other `canvas` share is taken. One that was deleted
+    counts too, since an edited page outlives its share."""
     if not pages:
         return {}
     rows = tx.fetch_all(
         "SELECT m.comp_id, s.id, s.kind, s.title, s.payload FROM presentation.v2_component_map m "
         "JOIN presentation.share s ON s.id = m.old_id "
         "WHERE m.comp_id = ANY(%s) AND m.kind = 'share' "
-        "AND s.kind IN ('card', 'canvas') AND s.title IS NOT NULL",
+        "AND s.title IS NOT NULL AND (s.kind = 'card' OR (s.kind = 'canvas' AND EXISTS ("
+        "SELECT 1 FROM presentation.share_slot sl JOIN presentation.component_revision r "
+        "ON r.component_id = sl.component_id AND r.revision = sl.component_revision "
+        "WHERE sl.share_id = s.id AND r.stored_intent ->> 'title' = s.title)))",
         (list(pages),),
     )
     return {cast(str, row["comp_id"]): row for row in rows}

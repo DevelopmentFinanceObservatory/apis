@@ -269,6 +269,8 @@ def _visible_members(
         ):
             raise ProblemError("not_found", detail="A page item is unavailable.", pointer="/items")
         items.append(item)
+    if closed_with_card(tx, items):
+        raise ProblemError("not_found", detail="A page item is unavailable.", pointer="/items")
     return tuple(items)
 
 
@@ -528,7 +530,10 @@ def _existing(store: DatasetStore, component_id: str, *, shown: bool = False) ->
         raise _missing()
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         component = component_revision(tx, component_id)
-        if component is None or (shown and closed_with_card(tx, [component])):
+        if component is None:
+            raise _missing()
+        # A withdrawn component answers 410, as on a read.
+        if shown and component.withdrawn_at is None and closed_with_card(tx, [component]):
             raise _missing()
     return component
 
@@ -960,6 +965,7 @@ def _fix_items(
         originals = {
             item.id: component_revision(tx, item.id) for item in refs if item.revision is None
         }
+        closed = closed_with_card(tx, [each for each in originals.values() if each is not None])
     edits: list[Edit] = []
     frozen: dict[str, PageItem] = {}
     kept: set[str] = set()
@@ -969,6 +975,7 @@ def _fix_items(
             item.revision is not None
             or existing is None
             or existing.withdrawn_at
+            or (existing.id, existing.revision) in closed
             or not _owns(caller, existing)
         ):
             continue
