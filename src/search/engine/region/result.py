@@ -46,6 +46,7 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.parts.warning_codes import (
     ALTERNATES_UNEVALUATED,
     ELECTED_SHAPE_NO_DATA,
+    INCOMPLETE_READ_CODES,
     QUERY_QUALIFIER_DROPPED,
 )
 from dfo_apis.search.models.spec.options import (
@@ -87,10 +88,13 @@ from dfo_apis.search.retrieval.units.departures import (
     FactsByWarning,
     breakdown_not_applied,
     givers_not_marked,
+    served_datasets,
     warning_key,
 )
 from dfo_apis.search.scope.sources import AmbiguousSource, SourceRefusal, SourceScope
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -970,6 +974,7 @@ def with_dropped_open_roles(
     open_axes: Collection[RoleAxis],
     *,
     giving_role: GivingRole | None = None,
+    every_place: bool = False,
 ) -> RegionResult:
     """Return `region` warning `query_qualifier_dropped` for each of `open_axes`, the part's
     open roles and the sides opened by a whole population requested member by member
@@ -984,11 +989,13 @@ def with_dropped_open_roles(
     operation already departs on raises nothing more. A subject-only answer declares no role
     on any axis. Where the part asks for its givers by a word (`giving_role`,
     `InterpretedPart.giving_role`), an answer over the places it names warns and departs for
-    that word: "government debt of Kenya by creditor" answers with Kenya's debt. One that names
-    no place refuses (`_givers_refusal`), since "GDP by donor" would answer with every place,
-    donor or not. A side opened by no such word raises nothing there: the places of "which
-    countries receive the most remittances" are the ones asked for. A candidate set departs or
-    refuses only where every candidate declares no role. A result that answers nothing warns
+    that word: "government debt of Kenya by creditor" answers with Kenya's debt. So does one for
+    a part that names `every_place` (`InterpretedPart.every_place`): "GDP of all countries by
+    donor". One that names no place refuses (`_givers_refusal`), since "GDP by donor" would
+    answer with every place, donor or not. An answer whose places are the givers
+    (`_places_give`) does neither. A side opened by no such word raises nothing there: the
+    places of "which countries receive the most remittances" are the ones asked for. A
+    candidate set departs or refuses only where every candidate declares no role. A result that answers nothing warns
     only for a bound axis. An axis every Spec binding it reads as a group's members
     (`_reads_members`) delivers the requested breakdown without a warning.
     """
@@ -1017,16 +1024,17 @@ def with_dropped_open_roles(
             warning = _undeclared_open_role_warning(axis)
             warnings.append(warning)
             departure_facts[warning_key(warning)] = breakdown_not_applied(axis, asked=None)
-    if giving_role is not None and marks_no_side(region):
+    if giving_role is not None and marks_no_side(region) and not _places_give(region):
         places = {
             dcid
             for spec in region.specs
             for dcids in spec.definition.identity.entities.values()
             for dcid in dcids
         }
-        if not places:
+        if not (places or every_place):
             return _givers_refusal(region, giving_role)
-        fact = givers_not_marked(giving_role, places=len(places))
+        # Every place is several, though the Spec lists none.
+        fact = givers_not_marked(giving_role, places=len(places) or 2)
         warning = Warning(
             code=QUERY_QUALIFIER_DROPPED, severity="degraded", message=givers_not_marked_text(fact)
         )
@@ -1035,21 +1043,48 @@ def with_dropped_open_roles(
     return dataclasses.replace(region, warnings=tuple(warnings), departure_facts=departure_facts)
 
 
+def _places_give(region: RegionResult) -> bool:
+    """Whether the places of every Spec of `region`, whose series declare no role, are givers:
+    its datasets declare so (`DatasetDeclaration.subject_axis`: DAC1's GNI is the donors'), or
+    it reads a group a dataset publishes as a provider ("DAC countries")."""
+    index = get_index()
+
+    def give(spec: Spec) -> bool:
+        served = [index.datasets.get(dataset) for dataset in served_datasets(spec)]
+        if served and all(row is not None and row.subject_axis == "origin" for row in served):
+            return True
+        groups = (spec.resolved.entity_groups or {}).values()
+        totals = [index.totals_by_group.get(group.ref or group.group_id or "") for group in groups]
+        return bool(totals) and all(
+            total is not None and total.publishes("origin", ANY_DATASET) for total in totals
+        )
+
+    return all(map(give, region.specs))
+
+
 def _givers_refusal(region: RegionResult, giving_role: GivingRole) -> RegionResult:
     """The refusal of a part that asks for `giving_role` alone, in place of `region`, whose
-    series does not mark which places are. The caller cancels `region`'s trailing tasks
-    (`deadline.cancel_trailing_tasks`)."""
+    series does not mark which places are. It keeps what `region` says of a read that did not
+    finish, so no cache stores it and no door says that nothing else serves the part. The caller
+    cancels `region`'s trailing tasks (`deadline.cancel_trailing_tasks`)."""
     return RegionResult(
         variable_text=region.variable_text,
         status="no_data",
         specs=(),
         no_data_reason="entity_role_not_admitted",
-        warnings=(),
+        warnings=tuple(
+            warning.model_copy(update={"spec_id": None})
+            for warning in region.warnings
+            if warning.code in INCOMPLETE_READ_CODES
+        ),
+        search_unfinished=region.search_unfinished,
+        source_unsearched=region.source_unsearched,
+        admitted_qualifier_phrases=region.admitted_qualifier_phrases,
         timing_by_step=region.timing_by_step,
         earliest_index=region.earliest_index,
         operations=region.operations,
         separate=region.separate,
-        degraded=region.degraded,
+        degraded=region.degraded or region.search_unfinished,
         llm_usage=region.llm_usage,
         unmarked_givers=f"{giving_role}s",
     )

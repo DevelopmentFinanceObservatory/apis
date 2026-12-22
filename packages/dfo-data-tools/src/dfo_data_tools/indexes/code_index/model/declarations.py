@@ -536,6 +536,7 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         rank=20,
         house_default_for=("donor",),
         ratio_base_axis="origin",
+        subject_axis="origin",
     ),
     DatasetDeclaration(
         id=DAC2A,

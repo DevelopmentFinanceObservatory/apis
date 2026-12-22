@@ -936,6 +936,7 @@ def _dataset_to_dict(dataset: DatasetDeclaration) -> dict:
             if dataset.ratio_base_axis is not None
             else {}
         ),
+        **({"subject_axis": dataset.subject_axis} if dataset.subject_axis is not None else {}),
         **(
             {"members_report_overlapping_accounts": True}
             if dataset.members_report_overlapping_accounts

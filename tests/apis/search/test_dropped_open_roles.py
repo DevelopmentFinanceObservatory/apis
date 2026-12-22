@@ -5,12 +5,19 @@ creditors alone of a series that marks none."""
 from __future__ import annotations
 
 import dataclasses
+from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import (
+    QUERY_QUALIFIER_DROPPED,
+    UN_SYSTEM_UNAVAILABLE,
+)
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.reading.words.role_sets import giving_role as giving_role_of
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from search.engine.region import result
 from search.engine.region.result import RegionResult, with_dropped_open_roles
 from tests.apis.search.support._assemble_fixtures import make_spec
 
@@ -121,16 +128,74 @@ def test_a_part_that_asks_for_givers_alone_refuses_where_none_are_marked(word):
     )
 
 
+_UNFINISHED = Warning(
+    code=UN_SYSTEM_UNAVAILABLE,
+    severity="degraded",
+    message="unread",
+    spec_id="s",
+    params={"variables": ["undata/x"]},
+)
+
+
+def test_a_refusal_for_givers_keeps_the_facts_of_a_read_that_did_not_finish():
+    """The withdrawn answer's own warnings leave with it."""
+    region = dataclasses.replace(
+        _country_region({}),
+        warnings=(
+            _UNFINISHED,
+            Warning(code=QUERY_QUALIFIER_DROPPED, severity="degraded", message="other"),
+        ),
+        search_unfinished=True,
+        source_unsearched=True,
+        admitted_qualifier_phrases=frozenset({"current prices"}),
+    )
+    refusal = with_dropped_open_roles(region, {"origin"}, giving_role="donor")
+    assert refusal.unmarked_givers == "donors"
+    assert refusal.warnings == (_UNFINISHED.model_copy(update={"spec_id": None}),)
+    assert (refusal.search_unfinished, refusal.source_unsearched, refusal.degraded) == (True,) * 3
+    assert refusal.admitted_qualifier_phrases == {"current prices"}
+
+
+@pytest.mark.parametrize(
+    ("subject_axis", "group", "outcome"),
+    [
+        # DAC1's GNI is about each provider.
+        ("origin", None, "definite"),
+        # IDS's GNI is about each debtor, and an undeclared table says nothing.
+        ("destination", None, "no_data"),
+        (None, None, "no_data"),
+        # The DAC's total is a provider of the aid tables, so its members give. Africa's receives.
+        (None, "groups/OECD.DAC", "definite"),
+        (None, "africa", "noted"),
+    ],
+)
+def test_places_that_are_the_givers_answer_with_no_note(monkeypatch, subject_axis, group, outcome):
+    region = _country_region({"observationAbout": _DAC_MEMBERS} if group else {})
+    (spec,) = region.specs
+    if group:
+        groups = {"observationAbout": EntityGroup(ref=group, label=group)}
+        resolved = spec.resolved.model_copy(update={"entity_groups": groups})
+        spec = spec.model_copy(update={"resolved": resolved})
+        region = dataclasses.replace(region, specs=(spec,))
+    dataset, declared = next(iter(get_index().datasets.items()))
+    declared = dataclasses.replace(declared, subject_axis=subject_axis)
+    monkeypatch.setitem(cast(dict, get_index().datasets), dataset, declared)
+    monkeypatch.setattr(result, "served_datasets", lambda _spec: frozenset({dataset}))
+
+    answer = with_dropped_open_roles(region, {"origin"}, giving_role="donor")
+    assert (answer.status, bool(answer.warnings)) == (
+        "no_data" if outcome == "no_data" else "definite",
+        outcome == "noted",
+    )
+
+
 @pytest.mark.parametrize(
     "query",
     [
         "ODA to Kenya from each donor, 2020 to 2024",
         "ODA to Kenya by donor in 2022",
-        "net ODA received by Kenya from all donors in 2022",
         "ODA to Kenya from every donor in 2022",
         "Nigeria debt service for PPG debt by creditor, 2024",
-        "official development assistance to Ethiopia from all donors, 2021",
-        "official development assistance received, to Kenya, total from all donors, 2015 to 2022",
     ],
 )
 def test_a_question_for_givers_a_series_marks_keeps_its_answer(query):

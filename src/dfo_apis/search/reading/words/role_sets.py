@@ -59,6 +59,7 @@ _BY = frozenset({"by", "nach"})
 _PER = frozenset({"per", "pro", "por", "par"})
 _OF = frozenset({"of", "for", "in", "de", "des", "dos", "pour", "para", "en", "dans", "em", "von"})
 _THE = frozenset({"the", "los", "les", "os"})
+_ALL = frozenset({"all", "any", "todos", "todas", "tous", "toutes", "alle"})
 _AND = frozenset({"and", "or", "&", "/", ",", "y", "e", "et", "und"})
 _LEADING_PLACE_NOUNS = frozenset({"país", "países", "pays"})
 _APOSTROPHES = frozenset({"'", "\u2019"})
@@ -101,6 +102,26 @@ def asks_for_all(phrase: str) -> bool:
     asks for the list alone."""
     words = _words(phrase)
     return any(_is_all(words, i, found) for i, found in _phrases(words))
+
+
+def names_every_place(query: str) -> bool:
+    """Whether `query` names every place beside the role word: "of all countries", "in every
+    country", "by country". "Every donor country" names the donors alone."""
+    words = _words(query)
+    return any(
+        word in PLACE_NOUNS | _LEADING_PLACE_NOUNS
+        and _phrase(words, i) is None
+        and _quantifier(words, i) in _EACH | _ALL | _BY | _PER
+        for i, word in enumerate(words)
+    )
+
+
+def _quantifier(words: list[str], i: int) -> str | None:
+    """The word before token `i` of `words`, less an article: "all" in "all the countries"."""
+    at = i - 1
+    if at > 0 and words[at] in _THE:
+        at -= 1
+    return words[at] if at >= 0 else None
 
 
 def _words(text: str) -> list[str]:

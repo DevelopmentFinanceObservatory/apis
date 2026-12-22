@@ -28,7 +28,7 @@ from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
-from dfo_apis.search.reading.words.role_sets import GivingRole, asks_for_all
+from dfo_apis.search.reading.words.role_sets import GIVING_ROLES, GivingRole, asks_for_all
 from dfo_apis.search.reading.words.role_sets import giving_role as giving_role_of
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.parts.assumptions import NameCorrection
@@ -100,7 +100,8 @@ class InterpretedPart:
     `giving_role` the word that names givers or lenders, among its open roles or phrases or, on
     the one part of a reader's query, in the query (`role_sets.giving_role`). `giver_phrases`
     are the posted phrases that ask for them and open no axis, which the part reports where
-    its answer's data has sides. `pins` are
+    its answer's data has sides. `every_place` is whether the query it was read from names every
+    place ("of all countries", `role_sets.names_every_place`), which leaves no entity. `pins` are
     its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
@@ -158,6 +159,7 @@ class InterpretedPart:
     restatement: ParsedPart | None
     table_words: str | None
     giver_phrases: tuple[str, ...] = ()
+    every_place: bool = False
 
     def __post_init__(self) -> None:
         """Refuse a part that breaks the reading's invariants: a flow axis both open and
@@ -203,6 +205,21 @@ class InterpretedRequest:
     members_in_words: bool
     name_corrections: tuple[NameCorrection, ...]
     timing: dict[str, int]
+
+
+def _restated_givers(
+    restatement: ParsedPart, region: RegionResult, part: InterpretedPart
+) -> dict[str, list[str] | None]:
+    """The open roles and qualifiers `restatement` posts back. A part answered for every place
+    it names (`InterpretedPart.every_place`) posts no word for its givers, only the side they
+    open: a post cannot name every place, so the word would refuse it."""
+    if not (part.every_place and marks_no_side(region)):
+        return {"qualifiers": _restated_qualifiers(restatement, region, part.giving_role)}
+    roles = restatement.open_roles and [
+        "origin" if role.casefold() in GIVING_ROLES else role for role in restatement.open_roles
+    ]
+    phrases = [phrase for phrase in restatement.qualifiers if giving_role_of(phrase) is None]
+    return {"open_roles": roles, "qualifiers": phrases}
 
 
 def _restated_qualifiers(
@@ -255,7 +272,7 @@ def finished_region(
         restatement = restatement.model_copy(
             update={
                 "sources": restated_sources(part.source_scope, answered_provenance(region)),
-                "qualifiers": _restated_qualifiers(restatement, region, part.giving_role),
+                **_restated_givers(restatement, region, part),
             }
         )
     unmet = [

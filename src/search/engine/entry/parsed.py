@@ -61,7 +61,12 @@ from dfo_apis.search.reading.words.entity_text import (
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.posted_unit import UnitReading, measure_text, unit_text
-from dfo_apis.search.reading.words.role_sets import GIVING_ROLES, GivingRole, giving_role
+from dfo_apis.search.reading.words.role_sets import (
+    GIVING_ROLES,
+    GivingRole,
+    giving_role,
+    names_every_place,
+)
 from dfo_apis.search.reading.words.role_text import (
     ROLE_TEXT_NOT_RECOGNISED,
     DoorRole,
@@ -560,6 +565,7 @@ def interpret_parts(
             open_axes=open_axes[i],
             giving_role=_giving_role(p, qualifier_readings[i]) or asked_givers,
             giver_phrases=qualifier_readings[i].givers,
+            every_place=parser_query is not None and names_every_place(exclusions.text),
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),

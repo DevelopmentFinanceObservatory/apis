@@ -57,6 +57,7 @@ from dfo_apis.v2.answer.candidates import (
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
 from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.naming import Named
+from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
 
 MAX_CANDIDATES = 6
 """Candidates of a part in an answer of several parts."""
@@ -1969,6 +1970,15 @@ def _source_dataset(identity: Mapping[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------- refusals
 
 
+def _names_role_set(nd: Mapping[str, Any]) -> bool:
+    """Whether the refusal `nd` names a set by a role word that its data does not mark
+    ("donors"). Its sentence says which places to name, and that question may be answered."""
+    return nd["reason"] == "entity_role_not_admitted" and any(
+        (named := whole_set(term)) is not None and named.role is not None
+        for term in nd.get("entity_terms") or []
+    )
+
+
 def _no_data_refusal(
     nd: Mapping[str, Any],
     part_alternatives: list[dict],
@@ -1986,7 +1996,8 @@ def _no_data_refusal(
     elected reading's public definition, and leaves the rest. It is offered where route 5
     stores it (`_unit_choice`). A choice no route 4 body states is named in the detail
     (`_left_out`), which then says nothing of other datasets, since the choice may serve. So
-    does a ratio refused for the party it divides by, whose alternatives ask what is held,
+    does a set named by a role word (`_names_role_set`), a ratio refused for the party it
+    divides by, whose alternatives ask what is held,
     and a part whose search left a data source out (`unsearched`), whether it did not finish
     (`_unfinished`), failed (`NoData.source_unsearched`) or the UN System Data Commons refused
     it."""
@@ -2015,7 +2026,10 @@ def _no_data_refusal(
     if left_out:
         sentences.append(_left_out(left_out))
     elif not (
-        serving or unsearched or (alternatives and nd["reason"] == "denominator_not_available")
+        serving
+        or unsearched
+        or (alternatives and nd["reason"] == "denominator_not_available")
+        or _names_role_set(nd)
     ):
         sentences.append("No other dataset serves this.")
     code = refusal_code(nd)

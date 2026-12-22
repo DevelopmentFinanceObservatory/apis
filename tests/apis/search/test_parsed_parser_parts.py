@@ -352,6 +352,34 @@ def test_a_series_that_marks_no_givers_refuses_a_part_that_asks_for_them_alone(
     ]
 
 
+@pytest.mark.parametrize(
+    ("query", "part", "status", "noted"),
+    [
+        ("GDP of all countries by donor", {"open_roles": ["donor"]}, "definite", True),
+        ("GDP of all countries, of every donor", {}, "definite", True),
+        ("GDP of every donor country", {}, "no_data", False),
+        # The total over them, which data with no side holds.
+        ("government debt owed to all creditors", {}, "definite", False),
+    ],
+)
+def test_a_question_that_names_every_place_or_every_giver_as_one_answers(
+    query, part, status, noted
+) -> None:
+    """The parser drops "all countries" from the entities. The restatement cannot name them, so
+    it posts no word for the givers and answers the same places."""
+    (posted,) = _request(query, {"variable_text": "GDP", **part}).parts
+    read = interpret_parts(
+        [posted], pointer_prefixes=["/input/parts/0"], query=query, reader=reader_of(query)
+    )
+    answer = _answered(read, read.parts[0], role="observationAbout")
+    assert (answer.status, bool(answer.departure_facts)) == (status, noted)
+
+    assert answer.restatement is not None
+    repost = interpret_parts([answer.restatement], pointer_prefixes=["/input/parts/0"])
+    assert repost.parts[0].open_axes == read.parts[0].open_axes
+    assert _answered(repost, repost.parts[0], role="observationAbout").status == status
+
+
 def _asked_of_the_binder(part: InterpretedPart) -> tuple:
     """What `part` gives the election besides its measure and places."""
     return part.open_axes, part.bind_phrases, part.coded_qualifiers, part.measure_qualifiers
@@ -410,7 +438,9 @@ def _answered(
         timing_by_step={},
         answered_roles=(role,),
     )
-    region = with_dropped_open_roles(region, part.open_axes, giving_role=part.giving_role)
+    region = with_dropped_open_roles(
+        region, part.open_axes, giving_role=part.giving_role, every_place=part.every_place
+    )
     return finished_region(region, part, request=request)
 
 

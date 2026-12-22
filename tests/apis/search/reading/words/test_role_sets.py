@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.reading.words.role_sets import asks_for_all, giving_role
+from dfo_apis.search.reading.words.role_sets import (
+    asks_for_all,
+    giving_role,
+    names_every_place,
+)
 
 
 @pytest.mark.parametrize(
@@ -79,3 +83,19 @@ def test_a_role_word_outside_the_closed_forms_names_none(query):
 )
 def test_a_phrase_for_all_givers_is_met_by_their_total(phrase, for_all):
     assert asks_for_all(phrase) is for_all
+
+
+@pytest.mark.parametrize(
+    ("query", "named"),
+    [
+        ("fertility rate of all countries by donor", True),
+        ("debt of all the economies by creditor", True),
+        ("government debt by country and creditor", True),
+        ("PIB de todos los países por donante", True),
+        ("GDP of every donor country", False),
+        ("PIB de todos los países donantes", False),
+        ("GDP of the country's donors", False),
+    ],
+)
+def test_every_place_is_named_apart_from_the_givers(query, named):
+    assert names_every_place(query) is named
