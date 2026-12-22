@@ -77,6 +77,16 @@
             "$ref": "#/$defs/mapping"
           }
         },
+        "causes": {
+          "description": "The causes a problem with this code may carry in its cause member, each narrowing the code, as the /v2 document's x-problem-registry lists them. Absent when the code takes none. Causes only grow once published.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+          }
+        },
         "lifecycle": {
           "description": "active: in current use. retired: no longer emitted, spelling permanently reserved and never reused for a different meaning. A published entry may otherwise not be deleted; the one exception is a narrow, explicitly named allowance in tools/validate_registry.py for a code whose producing engine was removed before it was ever actually emitted.",
           "enum": [
@@ -95,7 +105,7 @@
       ],
       "properties": {
         "endpoint": {
-          "description": "The contract endpoint this code can appear on.",
+          "description": "The contract endpoint this code can appear on. v2 is every route the version 2 document (src/dfo_apis/v2/openapi.json) states, /v2 and the routes it documents beside it, with the codes each route lists.",
           "enum": [
             "search.resolve",
             "search.options",
@@ -140,7 +150,8 @@
             "skills.list",
             "skills.fetch",
             "skills.resource",
-            "mcp.tools"
+            "mcp.tools",
+            "v2"
           ]
         },
         "operations": {
@@ -152,6 +163,22 @@
             "type": "string",
             "pattern": "^(DELETE|GET|PATCH|POST|PUT) /\\S*$"
           }
+        },
+        "documents": {
+          "description": "The documents that own a mapping onto platform.any, sorted: v1 for the version 1 contracts, v2 for the version 2 document (src/dfo_apis/v2/openapi.json). Required on platform.any, which both map codes onto, and absent on every other endpoint, whose name says whose it is.",
+          "type": "array",
+          "enum": [
+            [
+              "v1"
+            ],
+            [
+              "v2"
+            ],
+            [
+              "v1",
+              "v2"
+            ]
+          ]
         },
         "doors": {
           "description": "The request doors this mapping applies to. Omitted when the code applies regardless of door.",
@@ -168,7 +195,7 @@
           }
         },
         "channel": {
-          "description": "problem_details is a non-2xx RFC 9457 body. no_data_reason is the 200 no_data status's `reason`. unsupported_code is the 200 unsupported status's `code`. diagnostics_warning is an entry in the response envelope's diagnostics.warnings, or, for a code whose definition names the part, in the warnings of the part it concerns (parts[].warnings). done_event_warning is an entry in the SSE stream's terminal done event, for trailing work that finishes after the response event has shipped. manifest_warning is an entry in the warnings array of a Datasets manifest, options envelope or analysis result. flagged_match_gate is the failed quality-gate code in a 200 no_data response's `flagged_match.gate`, naming why the nearest real match was flagged in place of a confident answer. skills_warning is an entry in a Skills API list body's or skill body's warnings array. observations_omission_reason is a returned Spec's `observations.omitted.reason`, the 200 response's own explanation for why that Spec's observations preview carries no series. The Datasets observations body carries the same `omitted` object. mcp_refusal is the refusal envelope in an MCP tool result's structured content, a `code` with a `retry_mode`, a `message` and a `fix`, plus `retry_after_s`, `upstream_code` and `capability_version` where a server sends them, which has no HTTP status.",
+          "description": "problem_details is a non-2xx RFC 9457 body. no_data_reason is the 200 no_data status's `reason`. unsupported_code is the 200 unsupported status's `code`. diagnostics_warning is an entry in the response envelope's diagnostics.warnings, or, for a code whose definition names the part, in the warnings of the part it concerns (parts[].warnings). done_event_warning is an entry in the SSE stream's terminal done event, for trailing work that finishes after the response event has shipped. manifest_warning is an entry in the warnings array of a Datasets manifest, options envelope or analysis result. flagged_match_gate is the failed quality-gate code in a 200 no_data response's `flagged_match.gate`, naming why the nearest real match was flagged in place of a confident answer. skills_warning is an entry in a Skills API list body's or skill body's warnings array. observations_omission_reason is a returned Spec's `observations.omitted.reason`, the 200 response's own explanation for why that Spec's observations preview carries no series. The Datasets observations body carries the same `omitted` object. mcp_refusal is the refusal envelope in an MCP tool result's structured content, a `code` with a `retry_mode`, a `message` and a `fix`, plus `retry_after_s`, `upstream_code` and `capability_version` where a server sends them, which has no HTTP status. answer_refusal is the code of a refused part in a 200 /v2 answer, which has no HTTP status.",
           "enum": [
             "problem_details",
             "no_data_reason",
@@ -179,7 +206,8 @@
             "flagged_match_gate",
             "skills_warning",
             "observations_omission_reason",
-            "mcp_refusal"
+            "mcp_refusal",
+            "answer_refusal"
           ]
         },
         "http_status": {
@@ -1394,6 +1422,16 @@
               "required": [
                 "operations"
               ]
+            },
+            "required": [
+              "documents"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "documents"
+              ]
             }
           }
         },
@@ -1517,6 +1555,59 @@
               "required": [
                 "operations"
               ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "v2"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "DELETE /v2/components/{id}",
+                    "GET /internal/graph/names",
+                    "GET /internal/graph/nodes",
+                    "GET /internal/presentation/catalogue",
+                    "GET /internal/presentation/components/{id}/drawing",
+                    "GET /internal/presentation/components/{id}/legacy",
+                    "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+                    "GET /v/{cv}",
+                    "GET /v/{cv}/data",
+                    "GET /v2",
+                    "GET /v2/components",
+                    "GET /v2/components/{id}",
+                    "GET /v2/datasets/{id}",
+                    "GET /v2/datasets/{id}/options",
+                    "GET /v2/datasets/{id}/versions",
+                    "GET /v2/datasets/{id}/versions/{cv}",
+                    "GET /v2/datasets/{id}/versions/{cv}/data",
+                    "GET /v2/graph/node",
+                    "GET /v2/graph/node/detail",
+                    "GET /v2/graph/node/members",
+                    "GET /v2/jobs/{id}",
+                    "GET /v2/openapi.json",
+                    "PATCH /v2/components/{id}",
+                    "POST /v2/components",
+                    "POST /v2/datasets",
+                    "POST /v2/datasets/{id}/versions",
+                    "POST /v2/mcp",
+                    "POST /v2/search/resolve"
+                  ]
+                }
+              }
             }
           }
         }

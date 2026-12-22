@@ -260,7 +260,7 @@
   },
   {
     "id": "I-34",
-    "statement": "Decline catalogue questions with catalogue_question and direct the caller to GET /v2.",
+    "statement": "Decline catalogue questions with catalogue_question and direct the caller to the variables of the place the question names, or to GET /v2/graph/node?kind=source when it names none.",
     "tests": [
       "tests/apis/v2/answer/test_projection.py::test_a_catalogue_question_names_the_read_that_answers_it"
     ]

@@ -102,10 +102,13 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Iterator, Sequence
 from contextlib import aclosing
 
-from dfo_apis.search.families.identity_edit import composite_table_identity
+from dfo_apis.search.families.identity_edit import (
+    composite_table_identity,
+    validate_edited_identity,
+)
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     PartOrigin,
@@ -160,6 +163,7 @@ from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.stored_scope import part_scope_facts, read_stored_scope
 from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -599,6 +603,38 @@ def _rewrite_pointer(exc: EngineInputError, index: int) -> EngineInputError:
         pointer=new_pointer,
         alternatives=exc.alternatives,
     )
+
+
+def _posted_identities(inp: DatasetResubmitInput) -> Iterator[tuple[str, BaseIdentity]]:
+    """Each identity `inp` posts with its pointer: an entry's own, its candidates' and its
+    origin's."""
+    for index, entry in enumerate(inp.entries):
+        at = f"/input/entries/{index}"
+        if isinstance(entry, ResubmitIdentityEntry):
+            yield f"{at}/identity", entry.identity
+        elif isinstance(entry, ResubmitCandidatesEntry):
+            for k, candidate in enumerate(entry.candidates):
+                yield f"{at}/candidates/{k}/identity", candidate.identity
+        if (
+            isinstance(entry, ResubmitIdentityEntry | ResubmitPlaceholderEntry)
+            and entry.origin is not None
+        ):
+            yield f"{at}/origin/identity", entry.origin.identity
+
+
+def validate_posted_identities(inp: DatasetResubmitInput) -> None:
+    """Refuse a malformed version 2 identity anywhere in `inp` before anything serialises it
+    (`identity_edit.validate_edited_identity`). Writing one as JSON writes its public
+    definition (`models.terms.identity.WireIdentity`), which a malformed one does not have.
+
+    Raises:
+        EngineInputError: what `validate_edited_identity` raises, at the identity's pointer.
+    """
+    if mint_version() != 2:
+        return
+    for pointer, identity in _posted_identities(inp):
+        if identity.identity_version == 2:
+            validate_edited_identity(identity, pointer=pointer)
 
 
 def _first_completed_refusal(

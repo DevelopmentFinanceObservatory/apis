@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 
 import pytest
+from dfo_spec_kit.registry import REGISTRY
 from fastapi import APIRouter, Request
 from fastapi.testclient import TestClient
 
@@ -199,6 +200,12 @@ def test_a_registry_endpoint_naming_no_route_is_refused() -> None:
         pytest.param({"t.a": frozenset({410})}, "t.b", LookupError, id="unmapped-on-the-bound"),
         pytest.param({"t.a": frozenset({410})}, None, 410, id="unbound-one-status"),
         pytest.param(_STATUSES, None, LookupError, id="unbound-two-statuses"),
+        pytest.param(
+            {"t.a": frozenset({500}), "v2": frozenset({409})},
+            None,
+            500,
+            id="unbound-leaves-out-v2",
+        ),
         pytest.param({"t.a": frozenset({410, 422})}, "t.a", LookupError, id="two-on-endpoint"),
         pytest.param({}, "t.a", LookupError, id="unmapped"),
     ],
@@ -217,6 +224,36 @@ def test_registered_status_reads_the_bound_endpoint_or_unbound_the_one_status_ov
         else:
             with pytest.raises(expected):
                 registered_status(_CODE)
+
+
+def _v1_statuses_beside_another_v2_one() -> dict[str, int]:
+    """Each registry code with one status off `V2_ENDPOINT` and another on it, and that one."""
+    found = {}
+    for entry in REGISTRY:
+        by_endpoint = codes.problem_statuses(entry.code)
+        v1 = frozenset().union(
+            *(s for endpoint, s in by_endpoint.items() if endpoint != codes.V2_ENDPOINT)
+        )
+        v2 = by_endpoint.get(codes.V2_ENDPOINT, frozenset())
+        if len(v1) == 1 and v2 - v1:
+            (found[entry.code],) = v1
+    return found
+
+
+_V1_BESIDE_V2 = _v1_statuses_beside_another_v2_one()
+
+
+def test_some_v1_code_has_another_status_on_v2() -> None:
+    assert "identity_quarantined" in _V1_BESIDE_V2
+
+
+@pytest.mark.parametrize(("code", "status"), sorted(_V1_BESIDE_V2.items()))
+def test_registered_status_unbound_reads_a_v1_code_at_its_v1_status_beside_its_v2_one(
+    code: str, status: int
+) -> None:
+    """Each code's `v2` mapping carries another status, which an unbound lookup leaves out."""
+    with bound_registry_endpoint(None):
+        assert registered_status(code) == status
 
 
 def _state_endpoint(spec: ProblemSpec) -> ProblemSpec:

@@ -91,6 +91,11 @@
                       "members": {
                         "type": "boolean",
                         "description": "true asks for the members of the set the words name, one series each."
+                      },
+                      "exclude": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "true marks an entity the question leaves out, as in ODA to Africa excluding Egypt or ODA to Nigeria excluding the World Bank. An organisation that publishes a source, such as the World Bank, leaves that source out of the answer, with no warning. Any other entity, a place included, is not subtracted. The part resolves without it, and the answer carries a query_qualifier_dropped warning naming it."
                       }
                     },
                     "not": {
@@ -153,7 +158,7 @@
                 "code": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "A publisher series code. The part then reads that code's series."
+                  "description": "A publisher series code. The part then reads that code's series. A part whose text writes nothing beside the code, whose qualifiers all apply, and whose code's series admit one reading answers that series and reads no quantity. Any other part with a code reads its quantity as quantity states."
                 },
                 "steps": {
                   "type": "array",
@@ -217,6 +222,103 @@
                         }
                       }
                     }
+                  }
+                },
+                "quantity": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "form"
+                  ],
+                  "description": "The form the measure is asked in, such as per person or as a share. base goes only with rate or share, and scale only with per_head_base; any other pairing answers 400 request_invalid with pointer /parts/N/quantity/form.",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "enum": [
+                        "per_person",
+                        "per_head_base",
+                        "per_area",
+                        "rate",
+                        "share"
+                      ]
+                    },
+                    "base": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120,
+                      "description": "On rate and share, the quantity divided by, in words, such as GDP. Where the part's words do not ground the base, the part answers without it and carries a query_qualifier_dropped warning naming it. Two parts read no posted base and carry no warning: a part that answers its code's series and reads no quantity, as code states, and a part whose share_of step spans its whole measure takes its base from the step."
+                    },
+                    "scale": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "description": "On per_head_base, the count of people or events the measure is per, such as 1000 for per 1,000 live births."
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "if": {
+                        "required": [
+                          "base"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "form": {
+                            "enum": [
+                              "rate",
+                              "share"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "required": [
+                          "scale"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "form": {
+                            "const": "per_head_base"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "qualifiers": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "description": "Words that narrow the measure, such as in fragile states. The engine binds each or answers with a query_qualifier_dropped warning.",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^(?=.*\\S)[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$",
+                    "description": "One line with a character other than white space, and no control character or line or paragraph separator."
+                  }
+                },
+                "breakdowns": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "description": "The dimensions the part is broken down by, written without by, such as sex.",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^(?=.*\\S)[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$",
+                    "description": "One line with a character other than white space, and no control character or line or paragraph separator."
+                  }
+                },
+                "purpose_codes": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "description": "CRS purpose codes the part reads, three-digit sector or five-digit purpose codes.",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^\\d{3}(\\d{2})?$"
                   }
                 }
               }
@@ -891,6 +993,7 @@
             "additionalProperties": {
               "oneOf": [
                 {
+                  "description": "A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
                   "oneOf": [
                     {
                       "type": "string",
@@ -911,6 +1014,7 @@
                   ],
                   "properties": {
                     "dataset": {
+                      "description": "A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
                       "oneOf": [
                         {
                           "type": "string",
@@ -1489,7 +1593,7 @@
     },
     {
       "name": "chart",
-      "description": "Draw a line, bar, key number, table, note or source component from a dataset (live) or a version (fixed), or list components into a page. A source component keeps its version while it exists. With cite true, a fixed, published source from a signed-in caller makes its version permanent. Revise a component you own by passing its id. Returns the component id, its link and the image.",
+      "description": "Draw a line, bar, key number, table, note or source component from a dataset (live) or a version (fixed), or list components into a page. A source component keeps its version while it exists. A citation component, on a fixed version, from a signed-in caller makes its version permanent. Revise a component you own by passing its id. Returns the component id, its link and the image.",
       "annotations": {
         "idempotentHint": false,
         "destructiveHint": false
@@ -1507,7 +1611,8 @@
               "table",
               "note",
               "source",
-              "page"
+              "page",
+              "citation"
             ]
           },
           "dataset": {
@@ -1528,6 +1633,7 @@
           },
           "title": {
             "type": "string",
+            "minLength": 1,
             "maxLength": 120
           },
           "text": {
@@ -1549,7 +1655,7 @@
               },
               "intent": {
                 "type": "object",
-                "description": "Chart fields from the pinned intent schemas in GET /v2?view=presentation. The component supplies type, title and frame_ref.",
+                "description": "Chart fields from the pinned intent schemas of GET /internal/presentation/catalogue. The component supplies type, title and frame_ref.",
                 "not": {
                   "anyOf": [
                     {
@@ -1597,10 +1703,6 @@
               "pattern": "^comp_[0-9A-HJKMNP-TV-Z]{26}$"
             },
             "description": "Component ids, for a page."
-          },
-          "cite": {
-            "type": "boolean",
-            "description": "On a source component with a version: make it a citation, which makes its version permanent. Needs a signed-in caller."
           },
           "fix": {
             "const": true,
@@ -1671,7 +1773,8 @@
                       "bar",
                       "key_number",
                       "table",
-                      "source"
+                      "source",
+                      "citation"
                     ]
                   }
                 }
@@ -1685,24 +1788,16 @@
             {
               "if": {
                 "properties": {
-                  "cite": {
-                    "const": true
+                  "kind": {
+                    "const": "citation"
                   }
-                },
-                "required": [
-                  "cite"
-                ]
+                }
               },
               "then": {
                 "required": [
                   "dataset",
                   "version"
-                ],
-                "properties": {
-                  "kind": {
-                    "const": "source"
-                  }
-                }
+                ]
               }
             }
           ]

@@ -108,13 +108,19 @@ def unit_prices(
     states no prices. `PRICES_UNREAD` where the graph read of the currency units failed,
     so whether the unit is money is unknown. The graph read honours the absolute monotonic
     `deadline`, and expiry raises."""
+    currency, known = _graph_currency_read(graph, unit_dcid, deadline=deadline)
+    return prices_in_currency(unit_dcid, qualifier, currency) if known else PRICES_UNREAD
+
+
+def prices_in_currency(
+    unit_dcid: str, qualifier: str | None, currency: str | None
+) -> UnitPrices | None:
+    """`unit_prices` for a unit whose `currency` is known, None when it is no currency. It
+    reads no graph."""
     value = parse_unit(unit_dcid)
     if isinstance(value, Money):
         return UnitPrices(value.prices, stated=True)
     stated = PRICES_BY_QUALIFIER.get(qualifier) if qualifier is not None else None
-    currency, known = _graph_currency_read(graph, unit_dcid, deadline=deadline)
-    if not known:
-        return PRICES_UNREAD
     if currency is not None:
         return UnitPrices(stated, stated=True) if stated else UnitPrices("current", stated=False)
     if stated is not None and is_purchasing_power(unit_dcid):

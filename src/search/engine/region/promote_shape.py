@@ -37,6 +37,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.indexes.statvar_members.logged import logged_five_tuple
 from dfo_data_tools.indexes.statvar_members.reverse import five_tuple_reverse_filters
 from dfo_data_tools.indexes.statvar_members.role_elections import five_tuple_arcs_match
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
@@ -111,13 +112,16 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, 
     if state.materialise_graph is None:
         raise EngineInfraError(
             "materialise graph client not initialised; cannot confirm "
-            f"posted identity's declared axes {list(axes)!r} against "
+            f"posted identity's {len(axes)} declared axes against "
             "this shape's own five-tuple family"
         )
     logger.info(
         "promote family axis sample %s",
         json.dumps(
-            {"family_lead": (state.ft.measured_property or ""), "unconfirmed_axes": list(axes)},
+            {
+                "family_lead": logged_five_tuple(state.ft).measured_property or "",
+                "unconfirmed_axes": len(axes),
+            },
             separators=(",", ":"),
         ),
     )

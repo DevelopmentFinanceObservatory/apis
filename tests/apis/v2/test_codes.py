@@ -96,13 +96,85 @@ def test_a_stored_refusal_keeps_its_pointer_wait_and_next() -> None:
     assert (body["pointer"], body["retry_after"], body["detail"]) == ("/set/window", 7, "Slow.")
 
 
-def test_a_stored_next_request_answers_with_the_contract_members_only() -> None:
+def test_a_stored_next_request_answers_as_stored() -> None:
     request = {"method": "POST", "href": "/v2/datasets/spec_1/versions", "body": {}}
-    stored = {"code": "version_replaced", "next": [{"tool": "get_data", **request}]}
+    stored = {"code": "version_replaced", "next": [request]}
     assert error_body(stored_problem(stored))["next"] == [request]
 
 
 def test_dataset_unknown_names_the_definition_post() -> None:
     body = error_body(stored_problem({"code": "spec_not_found", "detail": "No spec."}))
     assert body["code"] == "dataset_unknown"
-    assert body["next"] == [{"method": "POST", "href": "/v2/datasets"}]
+    assert body["next"] == [
+        {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
+    ]
+
+
+@pytest.mark.parametrize("code", ["join_output_collision", "growth_gap_year", "several_members"])
+def test_a_derive_step_refusal_answers_derive_step_invalid_with_its_code_as_cause(
+    code: str,
+) -> None:
+    body = error_body(stored_problem({"code": code, "detail": "No.", "pointer": "/steps/0"}))
+    assert (body["code"], body["status"], body["action"]) == ("derive_step_invalid", 422, "fix")
+    assert (body["cause"], body["pointer"]) == (code, "/steps/0")
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "rollup_not_summable",
+        "open_role_unavailable",
+        "member_not_resolvable",
+        "invalid_role_ref",
+        "role_incompatible",
+        "facet_not_available",
+        "default_facet_undefined",
+    ],
+)
+def test_a_refusal_outside_the_derive_steps_keeps_its_code(code: str) -> None:
+    assert v2_code(code) == code
+
+
+def test_a_stored_problem_keeps_its_params() -> None:
+    stored = {
+        "code": "unauthenticated",
+        "cause": "build_over_anonymous_cap",
+        "params": {"rows_estimated": 150_000, "cap": 100_000},
+    }
+    body = error_body(stored_problem(stored))
+    assert (body["cause"], body["params"]) == (
+        "build_over_anonymous_cap",
+        {"rows_estimated": 150_000, "cap": 100_000},
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"method": "POST", "href": "/v2/x"},
+        {"href": "/v2/x"},
+        {"method": "GET"},
+        {"method": ["GET"], "href": "/v2/x"},
+        {"method": "GET", "href": 7},
+        {"method": "PUT", "href": "/v2/x"},
+        "GET /v2/x",
+        {"method": "GET", "href": "/v2/x", "rel": "self"},
+    ],
+    ids=[
+        "write-without-body",
+        "no-method",
+        "no-href",
+        "method-not-text",
+        "href-not-text",
+        "method-unknown",
+        "not-an-object",
+        "unknown-member",
+    ],
+)
+def test_a_stored_next_item_that_is_not_a_ready_request_is_left_out_and_logged(caplog, bad) -> None:
+    ready = {"method": "GET", "href": "/v2/datasets/spec_x"}
+    stored = {"code": "version_expired", "next": [bad, ready]}
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.v2.codes"):
+        body = error_body(stored_problem(stored, job_id="job_1"))
+    assert (body["code"], body["next"]) == ("version_expired", [ready])
+    assert [record.job_id for record in caplog.records] == ["job_1"]

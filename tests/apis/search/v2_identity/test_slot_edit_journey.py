@@ -133,7 +133,7 @@ def _app(store: StoredDatasets, graph: FakeGraph, llm: FailingLLM) -> Any:
 
 def _items(client: TestClient, dataset_id: str, role: str) -> list[dict[str, Any]]:
     """Route 7's items of `role` on `dataset_id`, checked against the contract."""
-    response = client.get(f"/v2/datasets/{dataset_id}/options", params={"role": role})
+    response = client.get(f"/v2/datasets/{dataset_id}/options", params={"axis": role})
     assert response.status_code == 200, response.text
     page = response.json()
     assert list(_OPTION_PAGE.iter_errors(page)) == []
@@ -255,7 +255,7 @@ def two_donors(monkeypatch: pytest.MonkeyPatch) -> Spec:
 
 def _page(client: TestClient, dataset_id: str, role: str) -> dict[str, Any]:
     """Route 7's page of `role` on `dataset_id`, checked against the contract."""
-    response = client.get(f"/v2/datasets/{dataset_id}/options", params={"role": role})
+    response = client.get(f"/v2/datasets/{dataset_id}/options", params={"axis": role})
     assert response.status_code == 200, response.text
     page = response.json()
     assert list(_OPTION_PAGE.iter_errors(page)) == []
@@ -429,7 +429,7 @@ def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
             monkeypatch.setattr(FakeMintGraphReader, "node_subjects", lost_sample)
             assert _described(app, stored.spec_id)["coverage"]["rows"] == 3
             assert asked == []
-            page = client.get(f"/v2/datasets/{stored.spec_id}/options", params={"role": _FLOW_TYPE})
+            page = client.get(f"/v2/datasets/{stored.spec_id}/options", params={"axis": _FLOW_TYPE})
             assert page.status_code == 200, page.text
             assert [item["id"] for item in page.json()["items"]] == ["ServicingPayment"]
             assert page.json()["partial"] is True

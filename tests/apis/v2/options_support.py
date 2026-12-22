@@ -46,6 +46,9 @@ class _Transaction:
         if "set_config('statement_timeout'" in sql:
             # A definition-row write under a bound request deadline sets its timeout first.
             return
+        if "pg_advisory_xact_lock" in sql:
+            # A definition-row write locks the ids it writes first; nothing here contends.
+            return
         if "INSERT INTO datasets.memo" in sql:
             payloads = json.loads(str(params[1]))
             for dataset_id, payload in payloads.items():

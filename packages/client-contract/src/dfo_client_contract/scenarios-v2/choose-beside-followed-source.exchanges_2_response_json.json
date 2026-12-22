@@ -58,44 +58,44 @@
      "about": "where:",
      "kind": "place",
      "label": "Kenya",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "measure",
      "label": "deaths rate",
      "node": "count",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "per 1,000 people",
      "node": "Per1000Persons",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "when:",
      "kind": "period",
      "label": "2013 to 2022",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "source",
      "label": "World Development Indicators",
      "node": "dc/base/WorldDevelopmentIndicators",
-     "role": "served"
+     "origin": "served"
     },
     {
      "kind": "place",
      "label": "Kenya",
      "node": "country/KEN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "method",
      "label": "World Bank Weighted Average",
      "node": "WorldBankWeightedAverage",
-     "role": "assumed"
+     "origin": "assumed"
     }
    ],
    "question": "mortality",
@@ -399,39 +399,39 @@
      "kind": "measure",
      "label": "Net ODA disbursements",
      "node": "amount",
-     "role": "assumed"
+     "origin": "assumed"
     },
     {
      "about": "where:",
      "kind": "recipient",
      "label": "Kenya",
      "node": "country/KEN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "origin:",
      "kind": "provider",
      "label": "80 providers",
-     "role": "assumed"
+     "origin": "assumed"
     },
     {
      "about": "when:",
      "kind": "period",
      "label": "2013 to 2022",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "Current US dollars",
      "node": "CurrencyUSD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "source",
      "label": "OECD Creditor Reporting System (CRS)",
      "node": "provenance/OECDCreditorReportingSystem",
-     "role": "provider_reported"
+     "origin": "provider_reported"
     }
    ],
    "open_axes": [

@@ -110,6 +110,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan
+from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -1816,6 +1817,7 @@ def search_surface(
             asyncio.TimeoutError,
             RateTableInvalidError,
             UpstreamVersionChangedError,
+            FamilyUnplaced,
         ),
         exception_exemplars=(
             EngineInputError(
@@ -1838,6 +1840,7 @@ def search_surface(
             TimeoutError(),
             RateTableInvalidError("exemplar rate table has no lastDataRefreshDate"),
             UpstreamVersionChangedError("exemplar rate table changed version during its load"),
+            FamilyUnplaced("exemplar read of two families"),
         ),
         lifespan=lifespan,
         registry_endpoints=path_registry_endpoints(

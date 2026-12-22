@@ -7,7 +7,7 @@
   "code": "catalogue_question",
   "next": [
    {
-    "href": "/v2",
+    "href": "/v2/graph/node?kind=source",
     "method": "GET"
    }
   ]

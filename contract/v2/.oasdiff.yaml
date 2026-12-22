@@ -1,0 +1,8 @@
+# oasdiff configuration for the v2 contract. Run from contract/v2:
+#   oasdiff breaking <base openapi.yaml> openapi.yaml
+# A change at ERR breaks a client written against the published document and needs the notice
+# the compatibility policy in openapi.yaml's info.description states. The first-party
+# operations under /internal change with their callers and are left out.
+fail-on: ERR
+severity-levels: oasdiff-levels.txt
+unmatch-path: ^/internal/

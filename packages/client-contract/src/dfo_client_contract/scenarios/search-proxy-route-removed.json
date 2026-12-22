@@ -1,0 +1,64 @@
+{
+  "format_version": 1,
+  "name": "search-proxy-route-removed",
+  "description": "The website proxy answers a retired route with 410 route_removed, action stop, the row's detail and its recovery requests, retryable false. route_removed has no row in actions.json, so the client raises the class its proxy-codes.json row names, ContractError, with no retry.",
+  "origin": {
+    "kind": "synthetic",
+    "derived_from": "search-place-ambiguous",
+    "edit": "The website proxy's 410 route_removed problem document for the retired POST /api/search/resolve answers the search."
+  },
+  "call": [
+    {
+      "op": "search",
+      "question": "ODA disbursements from Germany to Congo in 2018"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "raw_text",
+            "query": "ODA disbursements from Germany to Congo in 2018"
+          }
+        }
+      },
+      "response": {
+        "status": 410,
+        "headers": {
+          "content-type": "application/problem+json",
+          "cache-control": "no-cache",
+          "x-dfo-trace-id": "77777777777777777777777777777777"
+        },
+        "json": {
+          "type": "/codes/route_removed",
+          "title": "Gone",
+          "status": 410,
+          "detail": "Send the question or parts to POST /v2/search/resolve in the v2 request shape.",
+          "code": "route_removed",
+          "trace_id": "77777777777777777777777777777777",
+          "retryable": false,
+          "action": "stop",
+          "next": [
+            {
+              "method": "GET",
+              "href": "/v2/openapi.json"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "error": {
+        "class": "ContractError",
+        "code": "route_removed",
+        "trace_id": "77777777777777777777777777777777"
+      }
+    }
+  ]
+}

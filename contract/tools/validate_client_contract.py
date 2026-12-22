@@ -29,16 +29,19 @@ document validates against its schema, then what the schemas cannot express:
   when its code has a `no_data_reason` mapping. The `choose` action goes with
   the `choice` gap kind and only with it. A code with a `problem_details`
   mapping takes an action a problem document can carry.
-- `client-codes.json` lists codes in order, each once, none of them a code in
-  `actions.json` or `registries/codes.json`. Each row's class is one a
+- `client-codes.json` lists codes in order, each once. A code it shares with
+  `registries/codes.json` means the same there (`meaning_differs`). Each row's class is one a
   scenario's error may name, other than a warning's, and only
   `refusal_without_code` takes the class its status maps to, and its
   retryable flag `by_status`. Each reason the key-lookup rule raises is a
   row of class `AuthenticationError`.
-- `proxy-codes.json` and `warning-codes.json` list codes in order, each once,
-  none of them a code another table or `registries/codes.json` holds, except
-  that a proxy code may share a registry code whose every mapping is
-  `mcp_refusal`. The warning codes are those the client rules issue:
+- `proxy-codes.json` and `warning-codes.json` list codes in order, each once.
+  No warning code is a code another table or `registries/codes.json` holds,
+  and no proxy code a client code. A proxy code it shares with
+  `registries/codes.json` means the same there: every problem document the
+  registry code reaches carries the proxy row's status, the statuses are
+  retryable exactly when the proxy row is, and the code's `actions.json`
+  action raises the class the proxy row's status gives. The warning codes are those the client rules issue:
   `ref_digest_changed`, `name_deprecated`,
   `route_deprecated`, `server_warning`, one `key_<reason>` per key-format
   reason, and each warning the series-left-out rule's vectors name.
@@ -154,6 +157,7 @@ from datetime import date, datetime
 from functools import lru_cache, partial
 from itertools import pairwise
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
@@ -538,15 +542,11 @@ def _check_client_codes(
     ]
     if codes != sorted(codes):
         problems.append("client-codes.json: codes are not sorted")
-    taken = {
-        "actions.json": {row["code"] for row in actions["codes"]},
-        "registries/codes.json": {entry["code"] for entry in registry["entries"]},
-    }
-    for source, server_codes in taken.items():
-        problems.extend(
-            f"client-codes.json: {code!r} is also a code in {source}"
-            for code in sorted(set(codes) & server_codes)
+    problems.extend(
+        _shared_with_another_meaning(
+            "client-codes.json", document["codes"], _client_meaning, registry, actions
         )
+    )
     # A warning raised under strict carries the server's code.
     known = {*classes, BY_STATUS} - set(WARNING_CLASSES)
     problems.extend(
@@ -589,6 +589,93 @@ def _sorted_once(label: str, codes: Sequence[str]) -> list[str]:
     if list(codes) != sorted(codes):
         problems.append(f"{label}: codes are not sorted")
     return problems
+
+
+def meaning_differs(
+    code: str,
+    *,
+    status: int | None,
+    retryable: bool,
+    error: str,
+    registry: Mapping[str, Any],
+    actions: Mapping[str, Any],
+) -> str | None:
+    """Why a client table's `code` means something else than the registry's entry of the same
+    spelling, or `None` when a client meeting it raises one class from either side.
+
+    The meaning is the same when the entry is an active refusal, every problem document it
+    reaches carries `status` (when the table row has one), the statuses' retryable value is
+    `retryable`, and its `actions.json` row, when it has one, gives the class `error`. An
+    entry carried only in MCP tool results reaches no problem document, so only its kind is
+    compared.
+    """
+    entry = next((e for e in registry["entries"] if e["code"] == code), None)
+    if entry is None:
+        return None
+    if entry["lifecycle"] != "active" or entry["classification"] != "refusal":
+        return f"the registry has it as a {entry['lifecycle']} {entry['classification']}"
+    statuses = {
+        mapping["http_status"]
+        for mapping in entry["mappings"]
+        if mapping["channel"] == "problem_details"
+    }
+    if status is not None and statuses - {status}:
+        return f"the registry answers it with {sorted(statuses)}, the table with {status}"
+    if statuses and {s in RETRYABLE_STATUSES for s in statuses} != {retryable}:
+        return f"the registry's statuses {sorted(statuses)} are not retryable {retryable}"
+    row = next((r for r in actions["codes"] if r["code"] == code), None)
+    if row is not None and ACTION_CLASSES[row["action"]] != error:
+        return f"its action {row['action']!r} raises {ACTION_CLASSES[row['action']]}, not {error}"
+    return None
+
+
+def _shared_with_another_meaning(
+    label: str,
+    rows: Sequence[Mapping[str, Any]],
+    meaning: Callable[[Mapping[str, Any]], tuple[int | None, bool, str]],
+    registry: Mapping[str, Any],
+    actions: Mapping[str, Any],
+) -> list[str]:
+    """A problem for each of `rows` whose code is a registry code with another meaning
+    (`meaning_differs`). `meaning` gives a row's status, retryable value and class."""
+    problems = []
+    for row in rows:
+        status, retryable, error = meaning(row)
+        why = meaning_differs(
+            row["code"],
+            status=status,
+            retryable=retryable,
+            error=error,
+            registry=registry,
+            actions=actions,
+        )
+        if why is not None:
+            problems.append(
+                f"{label}: {row['code']!r} is also a code in registries/codes.json and "
+                f"actions.json with another meaning: {why}"
+            )
+    return problems
+
+
+def _proxy_meaning(row: Mapping[str, Any]) -> tuple[int | None, bool, str]:
+    status = row["status"]
+    fallback = "ServerError" if status >= 500 else "InvalidRequestError"
+    error = row.get("class", STATUS_CLASSES.get(status, fallback))
+    return status, row["code"] not in PROXY_NOT_RETRYABLE, error
+
+
+def _unraised_proxy_classes(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """A problem for each proxy row naming a `class` that no `actions.json` action raises."""
+    raised = set(ACTION_CLASSES.values())
+    return [
+        f"proxy-codes.json: {row['code']!r} names the class {row['class']!r}, which no action raises"
+        for row in rows
+        if "class" in row and row["class"] not in raised
+    ]
+
+
+def _client_meaning(row: Mapping[str, Any]) -> tuple[int | None, bool, str]:
+    return None, row["retryable"] is True, row["class"]
 
 
 def _check_other_codes(
@@ -1013,6 +1100,12 @@ def _check_route_tombstones(document: dict[str, Any], schema: Mapping[str, Any])
     """Check the website's pattern overlaps and the available recovery operations."""
     patterns = schema["x-segment-patterns"]
     v2 = _v2_recovery_routes(V2_OPENAPI_PATH.read_bytes()) if IN_APIS else None
+    if v2 is None:
+        print(
+            "route-tombstones.json: the v2 document is not in this checkout, so no next request "
+            "is checked against a v2 operation",
+            file=sys.stderr,
+        )
     problems: list[str] = []
     prior: list[tuple[dict[str, Any], tuple[str, ...]]] = []
     for row in document["routes"]:
@@ -1066,6 +1159,7 @@ ACTION_CLASSES = {
     "wait_for_reset": "QuotaExceededError",
     "report": "ServerError",
     "upgrade": "ContractError",
+    "extend_deadline": "DfoTimeoutError",
 }
 # The class of a refusal whose code has no row, by HTTP status. Any other 5xx
 # is a ServerError and any other 4xx an InvalidRequestError.
@@ -1140,12 +1234,19 @@ def refusal_code(body: Any) -> str | None:
     return code if isinstance(code, str) else None
 
 
-def error_class(status: int, code: str | None, actions: Mapping[str, Mapping[str, Any]]) -> str:
-    """The error class a client raises for a refusal: its code's action, else
-    its HTTP status."""
+def error_class(
+    status: int,
+    code: str | None,
+    actions: Mapping[str, Mapping[str, Any]],
+    proxy_classes: Mapping[str, str] = MappingProxyType({}),
+) -> str:
+    """The error class a client raises for a refusal: its code's action, else the class its
+    `proxy-codes.json` row names (`proxy_classes`), else its HTTP status."""
     row = actions.get(code) if code is not None else None
     if row is not None:
         return ACTION_CLASSES[row["action"]]
+    if code in proxy_classes:
+        return proxy_classes[code]
     fallback = "ServerError" if status >= 500 else "InvalidRequestError"
     return STATUS_CLASSES.get(status, fallback)
 
@@ -1385,15 +1486,16 @@ def refusal_error(
     body: Any,
     actions: Mapping[str, Mapping[str, Any]],
     headers: Mapping[str, str] | None = None,
+    proxy_classes: Mapping[str, str] = MappingProxyType({}),
 ) -> ClientError:
-    """The error a refusal raises: its code's class and the server's code, or
+    """The error a refusal raises: its code's class (`error_class`) and the server's code, or
     for a body with no code the class its status maps to and
     `refusal_without_code`, with the trace id `trace_id` gives for its body
     and `headers`."""
     code = refusal_code(body)
     return ClientError(
         code or REFUSAL_WITHOUT_CODE,
-        error=error_class(status, code, actions),
+        error=error_class(status, code, actions, proxy_classes),
         trace_id=trace_id(body, headers),
     )
 
@@ -3227,6 +3329,8 @@ class _Replay:
     # What the record's exchanges break beyond its outcomes, for the record's
     # problems.
     broken: list[str] = field(default_factory=list)
+    # The class each `proxy-codes.json` row with a `class` names.
+    proxy_classes: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def kinds(self) -> dict[str, str]:
@@ -3304,6 +3408,7 @@ class _Replay:
                 problem_body(response),
                 self.actions,
                 response.get("headers"),
+                self.proxy_classes,
             )
         if schema is None:
             schema = self.routes.response_schema(
@@ -3361,7 +3466,13 @@ class _Replay:
             files = self.call("GET", target, kind=kind)["response"]
             status = files["status"]
             if status >= 400:
-                raise refusal_error(status, problem_body(files), self.actions, files.get("headers"))
+                raise refusal_error(
+                    status,
+                    problem_body(files),
+                    self.actions,
+                    files.get("headers"),
+                    self.proxy_classes,
+                )
             if status == FILES_ROUTE_FILE:
                 file = files
             elif status == FILES_ROUTE_REDIRECT:
@@ -4198,6 +4309,7 @@ def expected_outcomes(
     reading: Sequence[Sequence[str]] | None,
     selector_keys: Sequence[str] | None,
     broken: list[str] | None = None,
+    proxy_classes: Mapping[str, str] = MappingProxyType({}),
 ) -> list[dict[str, Any]]:
     """The outcome each of `record`'s steps reaches over its exchanges, its
     binary bodies read from `body_dir`, over
@@ -4221,6 +4333,7 @@ def expected_outcomes(
         body_dir,
         reading,
         selector_keys,
+        proxy_classes=proxy_classes,
     )
     try:
         outcomes = [replay.step(step) for step in record["call"]]
@@ -4600,6 +4713,9 @@ def _check_scenarios(
             body_dir=directory,
             reading=reading,
             selector_keys=selector_keys,
+            proxy_classes={
+                code: row["class"] for code, row in proxy_codes.items() if "class" in row
+            },
         )
         broken: list[str] = []
         try:
@@ -5656,26 +5772,22 @@ def validate() -> list[str]:
         "client-codes.json": {row["code"] for row in client_rows},
     }
     proxy_codes = _load(PACKAGE_DIR / "proxy-codes.json")
-    # A client never meets a code carried only in MCP tool results, so a proxy code
-    # may share its spelling.
-    mcp_only = {
-        entry["code"]
-        for entry in registry["entries"]
-        if all(mapping["channel"] == "mcp_refusal" for mapping in entry["mappings"])
-    }
     errors = _schema_problems(
         "proxy-codes.json", validators["proxy-codes.schema.json"], proxy_codes
     )
     problems.extend(
         errors
-        or _check_other_codes(
-            "proxy-codes.json",
-            [row["code"] for row in proxy_codes["codes"]],
-            {
-                **taken,
-                "registries/codes.json": taken["registries/codes.json"] - mcp_only,
-            },
-        )
+        or [
+            *_check_other_codes(
+                "proxy-codes.json",
+                [row["code"] for row in proxy_codes["codes"]],
+                {"client-codes.json": taken["client-codes.json"]},
+            ),
+            *_shared_with_another_meaning(
+                "proxy-codes.json", proxy_codes["codes"], _proxy_meaning, registry, actions
+            ),
+            *_unraised_proxy_classes(proxy_codes["codes"]),
+        ]
     )
     proxy_rows = [] if errors else proxy_codes["codes"]
     tombstones = _load(PACKAGE_DIR / "route-tombstones.json")

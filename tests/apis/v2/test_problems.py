@@ -6,19 +6,37 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.v2.problems import (
     ProblemError,
+    check_next_request,
     include_routes,
     install_problem_handlers,
+    problem_body,
     problem_response,
     record_rate_headers,
 )
 from tests.apis.v2.support import contract
+
+# `_app()` builds its routes for these tests alone; the service serves none of these paths.
+pytestmark = pytest.mark.conformance_exempt(
+    "the routes are test-built, to carry the problem handlers",
+    paths=(
+        "/v2/things",
+        "/v2/typed",
+        "/v2/raise",
+        "/v2/fail",
+        "/v2/borrow",
+        "/v2/counted/problem",
+        "/v2/counted/validation",
+        "/v2/counted/borrow",
+        "/v2/counted/unhandled",
+    ),
+)
 
 
 def _registry() -> dict[str, dict]:
@@ -97,6 +115,13 @@ def _app() -> FastAPI:
     def borrow() -> Response:
         raise PoolTimeoutError("no connection")
 
+    def count(request: Request) -> None:
+        record_rate_headers(request, _COUNT)
+
+    @router.get("/v2/counted/validation", dependencies=[Depends(count)])
+    def counted_typed(limit: int) -> Response:
+        return Response("{}")
+
     @router.get("/v2/counted/{failure}")
     def counted(request: Request, failure: str) -> Response:
         record_rate_headers(request, _COUNT)
@@ -142,19 +167,21 @@ def test_an_unhandled_exception_is_a_retryable_internal_error() -> None:
 
 
 @pytest.mark.parametrize(
-    ("params", "body", "pointer"),
+    ("params", "body", "member", "named"),
     [
-        ({}, {"definition": {"rows": "many"}}, "/definition/rows"),
-        ({"limit": "x"}, {"definition": {"rows": 1}}, "/limit"),
+        ({}, {"definition": {"rows": "many"}}, "pointer", "/definition/rows"),
+        ({"limit": "x"}, {"definition": {"rows": 1}}, "parameter", "limit"),
     ],
+    ids=["body-member", "query-parameter"],
 )
-def test_a_validation_failure_points_at_the_field_the_caller_sent(
-    params: dict[str, str], body: dict, pointer: str
+def test_a_validation_failure_names_the_field_the_caller_sent(
+    params: dict[str, str], body: dict, member: str, named: str
 ) -> None:
     response = TestClient(_app()).post("/v2/typed", params=params, json=body)
     assert response.status_code == 400
-    assert response.json()["code"] == "request_invalid"
-    assert response.json()["pointer"] == pointer
+    problem = response.json()
+    assert (problem["code"], problem[member]) == ("request_invalid", named)
+    assert {"pointer", "parameter"} & problem.keys() == {member}
 
 
 def test_a_connection_borrow_that_times_out_is_a_retryable_service_unavailable() -> None:
@@ -167,10 +194,46 @@ def test_a_connection_borrow_that_times_out_is_a_retryable_service_unavailable()
 
 
 @pytest.mark.parametrize(
-    ("failure", "status"), [("problem", 400), ("borrow", 503), ("unhandled", 500)]
+    ("failure", "status"),
+    [("problem", 400), ("validation", 400), ("borrow", 503), ("unhandled", 500)],
 )
 def test_a_problem_answering_a_counted_request_has_the_count(failure: str, status: int) -> None:
     response = TestClient(_app(), raise_server_exceptions=False).get(f"/v2/counted/{failure}")
 
     assert response.status_code == status
     assert {key: response.headers[key] for key in _COUNT} == _COUNT
+
+
+def test_a_problem_names_the_query_parameter_and_the_values_it_names() -> None:
+    body = problem_body(
+        "request_invalid", parameter="rebuild", params={"rows_estimated": 3, "cap": 2}
+    )
+    assert (body["parameter"], body["params"]) == ("rebuild", {"rows_estimated": 3, "cap": 2})
+
+
+@pytest.mark.parametrize(
+    ("item", "valid"),
+    [
+        ({"method": "POST", "href": "/v2/datasets", "body": {"base": "ds_1"}}, True),
+        ({"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}, True),
+        ({"method": "GET", "href": "/v2"}, True),
+        ({"method": "POST", "href": "/v2/datasets"}, False),
+        ({"method": "PATCH", "href": "/v2/components/c", "body": {}, "body_schema": "X"}, False),
+        ({"method": "GET", "href": "/v2", "body": {}}, False),
+        ({"method": "GET", "href": "/v2", "tool": "get_data"}, False),
+    ],
+)
+def test_a_next_write_is_a_ready_request_or_a_marked_template(item: dict, valid: bool) -> None:
+    if valid:
+        assert check_next_request(item) == item
+    else:
+        with pytest.raises(ValueError):
+            check_next_request(item)
+
+
+@pytest.mark.parametrize(("cause", "wait"), [("spend_in_flight", 5), ("spend_share_spent", 1800)])
+def test_a_spend_refusal_carries_its_cause_and_wait(cause: str, wait: int) -> None:
+    response = problem_response("model_unavailable", cause=cause, retry_after=wait)
+    body = json.loads(response.body)
+    assert (response.status_code, body["cause"], body["retry_after"]) == (503, cause, wait)
+    assert response.headers["retry-after"] == str(wait)

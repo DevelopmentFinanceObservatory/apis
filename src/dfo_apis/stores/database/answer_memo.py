@@ -19,6 +19,7 @@ from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_data_tools.platform.memo import MemoRow, memo_deadline
 from dfo_data_tools.platform.runtime.executor import hold_submitted
+from dfo_data_tools.platform.telemetry.timings import phase
 
 # Also bound time spent waiting for a worker, a connection and the network.
 _REQUEST_SECONDS = 0.1
@@ -67,7 +68,10 @@ class AnswerMemo:
             store = self._store
         try:
             _check_budget(deadline)
-            with store.transaction(commit_guard=lambda: _check_budget(deadline)) as tx:
+            with (
+                phase("pg_memo"),
+                store.transaction(commit_guard=lambda: _check_budget(deadline)) as tx,
+            ):
                 _check_budget(deadline)
                 # Take the lock before opening the read snapshot. Sequence changes
                 # are visible before a purge commits. A constant-only statement

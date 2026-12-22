@@ -25,7 +25,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_apis.stores.specs.runtime import engine_bytes, legacy_member_document
+from dfo_apis.stores.specs.runtime import check_posted_identity, legacy_member_document
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
@@ -93,7 +93,7 @@ def validate_edited_identity(identity: BaseIdentity, *, pointer: str = "/input/i
     try:
         document = identity.model_dump(exclude_none=True)
         if identity.identity_version == 2:
-            engine_bytes(document)
+            check_posted_identity(document)
         else:
             _identity.validate_identity_core(document)
     except ValueError as exc:

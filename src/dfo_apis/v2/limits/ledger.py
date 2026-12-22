@@ -14,7 +14,7 @@ it delivers are taken back from the count of the day that counted them (`release
 `SpendLedger.settle` closes a reservation once, in the day and hour it names, so spend that
 spans midnight is settled in the day it reserved: it releases the whole reservation and adds
 the actual cost to the spent total. A settlement charges at most the amount reserved, so it
-never takes spent plus reserved up; a cost above it is a broken bound, which the spend scope
+never takes spent plus reserved up. A cost above it is a broken bound, which the spend scope
 logs as an overshoot.
 
 Every reservation is settled at every exit of its answer (`spend.RequestSpend.close`): at
@@ -59,10 +59,10 @@ revisions with different splits, or a split changed during the day, can both adm
 reservation. The total row keeps the day to the ceiling.
 
 A refused reservation answers `503 model_unavailable` (`SpendExhausted`). When the spent
-total alone leaves room for it, open reservations refused it, and they settle within seconds:
-cause `spend_in_flight` with `Retry-After: 5`. Otherwise the share is spent: cause
-`spend_share_spent` with `Retry-After` until the window ends. Of several rows that refuse a
-reservation, one whose spent total alone refuses it is reported, with its own window.
+total alone leaves room for it, open reservations refused it, and they settle within seconds,
+so the cause is `spend_in_flight` with `Retry-After: 5`. Otherwise the share is spent, and the
+cause is `spend_share_spent` with `Retry-After` until the window ends. Of several rows that
+refuse a reservation, one whose spent total alone refuses it is reported, with its own window.
 
 A daily count over the tier's limit (`x-limits` in the contract) refuses
 `429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
@@ -103,6 +103,7 @@ from dfo_apis.v2.contract import document
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -242,9 +243,9 @@ class SpendExhausted(ProblemError):
     counting what is spent and what open reservations have. `window.used` is the two together.
 
     `in_flight` says the spent total alone leaves room for the reservation, so open
-    reservations refused it: cause `spend_in_flight`, `Retry-After` `IN_FLIGHT_RETRY_S`.
-    Otherwise the share is spent: cause `spend_share_spent`, `Retry-After` to the end of the
-    window."""
+    reservations refused it. The cause is `spend_in_flight` and `Retry-After` is
+    `IN_FLIGHT_RETRY_S`. Otherwise the share is spent, the cause is `spend_share_spent` and
+    `Retry-After` runs to the end of the window."""
 
     def __init__(
         self, *, share: Share, hourly: bool, window: Window, in_flight: bool = False
@@ -683,14 +684,15 @@ class SpendLedger:
         transaction binds `CLEANUP_BOUND_S` from now in its place. A store fault, a timeout or
         a deadline passed before the first statement raises `_StoreFailed` after the
         transaction rolls back. A fault once the statements have run, while the commit is sent,
-        raises it with `committing`, since the commit may have landed."""
+        raises it with `committing`, since the commit may have landed. The borrow and the block
+        count to the request's `ledger` phase (`telemetry.timings.phase`)."""
         failed = committing = False
         if cleanup:
             deadline = narrowed = time.monotonic() + CLEANUP_BOUND_S
         else:
             narrowed = bounded_deadline(deadline)
         try:
-            with self._store.transaction(deadline=narrowed) as tx:
+            with phase("ledger"), self._store.transaction(deadline=narrowed) as tx:
                 lock_timeout, statement_timeout = LOCK_TIMEOUT, STATEMENT_TIMEOUT
                 if deadline is not None:
                     left_ms = int((deadline - time.monotonic()) * 1000)

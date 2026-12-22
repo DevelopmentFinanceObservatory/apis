@@ -101,6 +101,7 @@ from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.answer.base import base_answer, project_checked, withhold_quarantined
 from dfo_apis.v2.answer.expand import expand_candidates
 from dfo_apis.v2.answer.projection import (
@@ -146,6 +147,7 @@ from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
 from search.engine.events import InterpretationEvent, RouteEvent
 from search.engine.region.bound_options import counting_bound_options
 from search.engine.region.observations.party_totals import leaving_party_totals_out
+from search.engine.region.unread_base import warning_unread_bases
 
 logger = logging.getLogger(__name__)
 
@@ -411,6 +413,15 @@ async def stored_rows(
         named.wrote(rows)
 
 
+def _unread_base_switch(request: ResolveRequest) -> contextlib.AbstractContextManager[None]:
+    """Warn on an unread posted base for a parts body only
+    (`unread_base.warning_unread_bases`). A question body posts no base, so the
+    engine's reading of the words supplies it."""
+    if isinstance(request.input, ParsedInput):
+        return warning_unread_bases()
+    return contextlib.nullcontext()
+
+
 async def _engine_answer(
     request: ResolveRequest,
     *,
@@ -438,7 +449,8 @@ async def _engine_answer(
     mints with an open party role leaves party totals out (`stores.specs.v2.
     PARTY_TOTALS_DEFAULT`), so the run previews without them
     (`party_totals.leaving_party_totals_out`). The run counts the other values of a bound
-    slot (`bound_options.counting_bound_options`).
+    slot (`bound_options.counting_bound_options`). On a parts body, a part's posted base
+    that no base is read from warns that it was not applied (`_unread_base_switch`).
     """
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
@@ -449,7 +461,12 @@ async def _engine_answer(
             ResolveRequest(input=parsed, response_options=options), budget=budget, **bound
         )
 
-    with spending(spend), leaving_party_totals_out(), counting_bound_options():
+    with (
+        spending(spend),
+        leaving_party_totals_out(),
+        counting_bound_options(),
+        _unread_base_switch(request),
+    ):
         async with _within(budget):
             response = await resolve_async(
                 request, budget=budget, record=record, on_interpretation=on_interpretation, **bound
@@ -478,6 +495,8 @@ def problem_of(exc: BaseException) -> ProblemError:
         if code is not None:
             return ProblemError(code, detail=str(exc), pointer=exc.pointer)
         return ProblemError("request_invalid", pointer=exc.pointer)
+    if isinstance(exc, FamilyUnplaced):
+        return ProblemError("facet_not_available", detail=exc.detail)
     if isinstance(exc, EngineInfraError | TimeoutError):
         return ProblemError("service_unavailable", detail="The answer could not be completed.")
     return ProblemError("internal_error")

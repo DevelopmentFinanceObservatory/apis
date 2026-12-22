@@ -75,6 +75,7 @@ from dfo_apis.search.models.spec.spec import (
     ResolvedSpec,
     Spec,
 )
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
@@ -561,9 +562,9 @@ async def _resubmit(
                 TimeoutError | errors.GraphDeadlineExceededError,
             )
             logger.warning(
-                "resubmit preview: %s identity=%r %s",
+                "resubmit preview: %s spec_id=%s %s",
                 about,
-                identity.model_dump(mode="json", exclude_none=True),
+                identity_spec_id(identity),
                 "crossed the request deadline" if timed_out else "failed",
                 exc_info=True,
             )

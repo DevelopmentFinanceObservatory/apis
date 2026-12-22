@@ -14,6 +14,7 @@
     {
       "code": "route_removed",
       "status": 410,
+      "class": "ContractError",
       "condition": "The website has retired this route. The problem names the applicable recovery requests and has action stop."
     },
     {

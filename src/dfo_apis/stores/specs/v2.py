@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Set
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Annotated, Any, Self, cast
@@ -250,15 +250,20 @@ class Taxonomy(BaseModel, frozen=True):
         return tuple(family for family in self.families if family.five_tuple == key)
 
 
+def _publishes(family: Family, ref: str) -> bool:
+    return family.members.get(ref, ref) in family.datasets
+
+
 def _serves(family: Family, sources: Collection[str], near_family: Collection[str]) -> bool:
     """Whether `family` publishes every one of `sources` and any of `near_family`."""
-
-    def published(ref: str) -> bool:
-        return family.members.get(ref, ref) in family.datasets
-
-    return all(published(ref) for ref in sources) and (
-        not near_family or any(published(ref) for ref in near_family)
+    return all(_publishes(family, ref) for ref in sources) and (
+        not near_family or any(_publishes(family, ref) for ref in near_family)
     )
+
+
+def unpublished_sources(families: Collection[Family], sources: Iterable[str]) -> frozenset[str]:
+    """The `sources` none of `families` publishes."""
+    return frozenset(ref for ref in sources if not any(_publishes(f, ref) for f in families))
 
 
 def _variable_keys(family: Family) -> set[tuple[tuple[str, str], ...]]:
@@ -267,6 +272,18 @@ def _variable_keys(family: Family) -> set[tuple[tuple[str, str], ...]]:
 
 def _invalid(message: str) -> identity.IdentityError:
     return identity.IdentityError("schema_violation", message)
+
+
+class FamilyUnplaced(identity.IdentityError):
+    """A definition's five-tuple has families, and no single one holds what it reads.
+
+    A question's part answers no_data `facet_not_available`. Any other search request answers
+    that code as a 422, with `detail`, or naming the pin where it pins a source."""
+
+    detail = "No one dataset holds all this answer reads. Name one source and ask again."
+
+    def __init__(self, message: str) -> None:
+        super().__init__("schema_violation", message)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -455,7 +472,7 @@ def select_family(
     (`_named_by_slots`). That follows a version 1 source row, which states every property of the dataset it
     reads. Slots naming several families place nothing. With no such slot, an opt-in family
     (`Family.opt_in`) a query naming no provenance admits beside another is left out. Raises
-    `IdentityError` when the admitted variables fall in several families or in none."""
+    `FamilyUnplaced` when the admitted variables fall in several families or in none."""
     if refs := provenance_refs(doc):
         # A composite chooses its anchor family without inheriting the table's invariants.
         # One with no single anchor, an unverified composite, places nothing.
@@ -465,11 +482,11 @@ def select_family(
                 return anchors[0]
         families = _pinned(families, refs)
         if not families:
-            raise _invalid("Ambiguous family")
+            raise FamilyUnplaced("Ambiguous family")
     elif sources or near_family:
         read = tuple(family for family in families if _serves(family, sources, near_family))
         if sources and not read:
-            raise _invalid("No family serves every source of the read")
+            raise FamilyUnplaced("No family serves every source of the read")
         families = read or families
     if len(families) == 1:
         return families[0]
@@ -477,13 +494,13 @@ def select_family(
         admitted = admitting_families(doc, families)
         if len(admitted) > 1 and (named := _named_by_slots(doc, admitted)):
             if len(named) != 1:
-                raise _invalid("Ambiguous family")
+                raise FamilyUnplaced("Ambiguous family")
             return named[0]
         if not refs:
             # Version 1 reads an opt-in dataset only when named, or where no other serves.
             admitted = tuple(family for family in admitted if not family.opt_in) or admitted
         if len(admitted) != 1:
-            raise _invalid("Ambiguous family")
+            raise FamilyUnplaced("Ambiguous family")
         return admitted[0]
     declared = set().union(*(f.properties for f in families))
     keys = {
@@ -497,7 +514,7 @@ def select_family(
     holding = [f for f in covered or families if keys <= f.properties]
     smallest = [f for f in holding if not any(other.properties < f.properties for other in holding)]
     if len(smallest) != 1:
-        raise _invalid("Ambiguous family")
+        raise FamilyUnplaced("Ambiguous family")
     return smallest[0]
 
 
@@ -585,8 +602,7 @@ def canonical_projection(
         family = next((candidate for candidate in families if candidate.id == family_id), None)
         if family is None:
             raise _invalid(f"Unknown family {family_id!r} for this shape")
-        if outside := {slot["property"] for slot in slots} - family.properties:
-            raise _invalid(f"Properties outside family {family.id!r}: {sorted(outside)!r}")
+        _refuse_outside({slot["property"] for slot in slots}, family)
         projection["family"] = family.id
         if fixed := family.fixed_bindings(projection):
             slots = [
@@ -605,6 +621,37 @@ def canonical_projection(
     if projection.get("open_roles"):
         projection["party_totals"] = totals
     return projection
+
+
+def _refuse_outside(properties: Set[str], family: Family) -> None:
+    if outside := properties - family.properties:
+        # A posted identity's property names are the caller's text, and logs hold this message.
+        raise _invalid(f"Slot properties outside family {family.id!r}: {len(outside)}")
+
+
+def check_posted_slots(definition: Mapping[str, Any], *, rules: IdentityRules) -> None:
+    """Refuse a slot the posted `definition` states outside its family, an unbound one
+    included. `canonical_projection`, which must accept `definition` first, leaves unbound
+    slots out, since an omitted family property is unbound.
+
+    A definition naming no family is refused for an unbound slot on a property no family of
+    its shape declares, or no family at all where its shape has none. No stored definition
+    is, since its canonical form holds no unbound slot. Its other slots are left to the read,
+    which a stored definition may state."""
+    family_id = definition.get("family")
+    stated = {
+        normalize("NFC", slot["property"])
+        for slot in definition["slots"]
+        if family_id is not None or slot["binding"]["state"] == "unbound"
+    }
+    properties = {rules.aliases.get(prop, prop) for prop in stated}
+    if family_id is not None:
+        family = next(family for family in rules.working.families if family.id == family_id)
+        _refuse_outside(properties, family)
+    elif properties:
+        families = rules.working.families_for(definition["shape"]) or rules.working.families
+        if outside := properties.difference(*(family.properties for family in families)):
+            raise _invalid(f"Unbound slot properties outside every family: {len(outside)}")
 
 
 def _role_dcid(value: str) -> str:

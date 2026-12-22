@@ -117,7 +117,7 @@ def refine() -> dict:
             "set": edit["set"],
             "clear": edit["clear"],
             "role": described(
-                parameter(options, "get", "role"),
+                parameter(options, "get", "axis"),
                 "provider, recipient, place, source, unit, method, currency, base_year, or a "
                 "constraint slot's property id. Lists the choices with data.",
             ),
@@ -181,7 +181,7 @@ def run_steps() -> dict:
 def chart() -> dict:
     create = schema("ComponentCreateRequest")["properties"]
     patch = schema("ComponentPatch")["properties"]
-    needs_source = ["line", "bar", "key_number", "table", "source"]
+    needs_source = ["line", "bar", "key_number", "table", "source", "citation"]
     return closed(
         {
             "kind": create["kind"],
@@ -191,12 +191,6 @@ def chart() -> dict:
             "text": create["text"],
             "select": create["select"],
             "items": described(create["items"], "Component ids, for a page."),
-            # cite is on a new source component and on a revision, fix only on a revision
-            "cite": described(
-                create["cite"],
-                "On a source component with a version: make it a citation, which makes its "
-                "version permanent. Needs a signed-in caller.",
-            ),
             "fix": described(
                 patch["fix"],
                 "With component: turn a live component into a fixed one on the version it draws.",
@@ -230,13 +224,10 @@ def chart() -> dict:
                         "if": {"properties": {"kind": {"enum": needs_source}}},
                         "then": {"required": ["dataset"]},
                     },
-                    # a citation is a source component with a fixed source (the contract design section 5)
+                    # a citation draws on a fixed version, which it makes permanent
                     {
-                        "if": {"properties": {"cite": {"const": True}}, "required": ["cite"]},
-                        "then": {
-                            "required": ["dataset", "version"],
-                            "properties": {"kind": {"const": "source"}},
-                        },
+                        "if": {"properties": {"kind": {"const": "citation"}}},
+                        "then": {"required": ["dataset", "version"]},
                     },
                 ],
             },

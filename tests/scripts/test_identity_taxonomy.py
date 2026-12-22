@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pyarrow as pa
 import pytest
 
 from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS, Taxonomy
@@ -19,6 +20,7 @@ from scripts.identity_taxonomy import (
     catalogue_rows,
     declared_datasets,
     export_taxonomy,
+    release_observers,
     served_rows,
     write_taxonomy,
 )
@@ -226,6 +228,49 @@ def test_families_sharing_a_five_tuple_record_their_variables_and_code_readings(
         for family in taxonomy.families
         if sum(f.five_tuple == family.five_tuple for f in taxonomy.families) == 1
     )
+
+
+def test_a_dfo_provenance_observing_a_base_variable_joins_the_variables_family(payload):
+    index = parse_index(payload)
+    declared = min(index.datasets)
+    (provenance, *_) = index.provenances_of(declared)
+    rows = [
+        _person("Count_Person", {}, ("dc/base/Census",)),
+        _person("Count_Person_Female", {"gender": "Female"}, ("dc/base/Census",)),
+    ]
+    before = export_taxonomy(payload, "fixture", served=rows)
+    after = export_taxonomy(
+        payload, "fixture", served=rows, observers={"Count_Person": (provenance, "provenance/New")}
+    )
+    old = {family["id"]: family for family in before["families"]}
+    new = {family["id"]: family for family in after["families"]}
+    people = "@Person|count|measuredValue||"
+    assert set(new.pop(people)["datasets"]) == {"dc/base/Census", declared, "provenance/New"}
+    old.pop(people)
+    assert new == old
+    Taxonomy.model_validate(after).check_extension(Taxonomy.model_validate(before))
+    with pytest.raises(ValueError, match="Count_Nobody"):
+        export_taxonomy(
+            payload, "fixture", served=rows, observers={"Count_Nobody": ("provenance/New",)}
+        )
+
+
+def test_the_releases_series_name_the_provenances_observing_a_variable():
+    release = SimpleNamespace(
+        manifest=SimpleNamespace(release_id="r"),
+        tables={
+            "series": pa.table(
+                {
+                    "variable_measured": ["Count_Person", "Count_Person", "Other"],
+                    "facet_id": ["1", "1", "2"],
+                }
+            ),
+            "facets": pa.table({"facet_id": ["1", "2"], "provenance": ["provenance/A", "p/B"]}),
+        },
+    )
+    assert release_observers(release, ["Count_Person"]) == {"Count_Person": ("provenance/A",)}
+    with pytest.raises(ValueError, match="Unobserved"):
+        release_observers(release, ["Unobserved"])
 
 
 def _person(dcid: str, constraints: dict[str, str], datasets: tuple[str, ...]) -> StatVarRow:

@@ -35,6 +35,10 @@
       "action": "fix_request"
     },
     {
+      "code": "capacity_exhausted",
+      "action": "report"
+    },
+    {
       "code": "children_anchor_ambiguous",
       "action": "fix_request"
     },
@@ -67,6 +71,10 @@
       "action": "fix_request"
     },
     {
+      "code": "component_withdrawn",
+      "action": "check_id"
+    },
+    {
       "code": "composed_unit_sum_unsupported",
       "action": "fix_request"
     },
@@ -95,6 +103,18 @@
       "action": "fix_request"
     },
     {
+      "code": "dataset_not_carried_over",
+      "action": "check_id"
+    },
+    {
+      "code": "dataset_unknown",
+      "action": "check_id"
+    },
+    {
+      "code": "deadline_exceeded",
+      "action": "extend_deadline"
+    },
+    {
       "code": "default_facet_undefined",
       "action": "fix_request"
     },
@@ -106,6 +126,10 @@
       "code": "denominator_not_available",
       "action": "ask_data_question",
       "gap_kind": "no_data"
+    },
+    {
+      "code": "derive_step_invalid",
+      "action": "fix_request"
     },
     {
       "code": "derived_input_ordinal",
@@ -122,6 +146,10 @@
     {
       "code": "door_not_implemented",
       "action": "report"
+    },
+    {
+      "code": "edit_changes_shape",
+      "action": "fix_request"
     },
     {
       "code": "edit_conflict",
@@ -189,6 +217,10 @@
       "action": "fix_request"
     },
     {
+      "code": "forbidden",
+      "action": "request_scope"
+    },
+    {
       "code": "frame_expired",
       "action": "take_newest_version"
     },
@@ -213,6 +245,10 @@
       "action": "fix_request"
     },
     {
+      "code": "idempotency_key_reused",
+      "action": "fix_request"
+    },
+    {
       "code": "identity_collision",
       "action": "report"
     },
@@ -223,6 +259,10 @@
     {
       "code": "internal_error",
       "action": "report"
+    },
+    {
+      "code": "invalid_api_key",
+      "action": "log_in"
     },
     {
       "code": "invalid_role_ref",
@@ -249,6 +289,10 @@
       "action": "report"
     },
     {
+      "code": "merge_unverified",
+      "action": "fix_request"
+    },
+    {
       "code": "method_not_allowed",
       "action": "upgrade"
     },
@@ -258,6 +302,14 @@
     },
     {
       "code": "mixed_time_grain",
+      "action": "fix_request"
+    },
+    {
+      "code": "model_unavailable",
+      "action": "report"
+    },
+    {
+      "code": "no_family",
       "action": "fix_request"
     },
     {
@@ -323,6 +375,10 @@
       "action": "fix_request"
     },
     {
+      "code": "pinned_variable",
+      "action": "fix_request"
+    },
+    {
       "code": "pivot_not_homogeneous",
       "action": "fix_request"
     },
@@ -343,7 +399,15 @@
       "action": "fix_request"
     },
     {
+      "code": "placement_error",
+      "action": "fix_request"
+    },
+    {
       "code": "population_empty",
+      "action": "fix_request"
+    },
+    {
+      "code": "precondition_required",
       "action": "fix_request"
     },
     {
@@ -387,6 +451,10 @@
       "code": "rate_coverage_gap",
       "action": "fix_request",
       "gap_kind": "no_data"
+    },
+    {
+      "code": "rate_limited",
+      "action": "wait"
     },
     {
       "code": "recipe_frozen",
@@ -477,6 +545,10 @@
     },
     {
       "code": "scope_too_broad",
+      "action": "fix_request"
+    },
+    {
+      "code": "select_limit_exceeded",
       "action": "fix_request"
     },
     {
@@ -581,6 +653,10 @@
       "action": "fix_request"
     },
     {
+      "code": "subject_inactive",
+      "action": "stop"
+    },
+    {
       "code": "sum_of_no_key_matched",
       "action": "fix_request"
     },
@@ -594,6 +670,14 @@
       "action": "report"
     },
     {
+      "code": "too_many_rows",
+      "action": "fix_request"
+    },
+    {
+      "code": "unauthenticated",
+      "action": "log_in"
+    },
+    {
       "code": "unit_heterogeneous",
       "action": "fix_request"
     },
@@ -603,7 +687,15 @@
       "gap_kind": "not_understood"
     },
     {
+      "code": "unit_request_unsupported",
+      "action": "fix_request"
+    },
+    {
       "code": "unsupported_children_anchor_type",
+      "action": "fix_request"
+    },
+    {
+      "code": "unsupported_media_type",
       "action": "fix_request"
     },
     {
@@ -616,6 +708,10 @@
     },
     {
       "code": "upstream_error",
+      "action": "report"
+    },
+    {
+      "code": "upstream_unavailable",
       "action": "report"
     },
     {
@@ -632,8 +728,20 @@
       "action": "request_scope"
     },
     {
+      "code": "version_expired",
+      "action": "take_newest_version"
+    },
+    {
+      "code": "version_replaced",
+      "action": "take_newest_version"
+    },
+    {
       "code": "version_required",
       "action": "fix_request"
+    },
+    {
+      "code": "version_withdrawn",
+      "action": "take_newest_version"
     },
     {
       "code": "write_refused",

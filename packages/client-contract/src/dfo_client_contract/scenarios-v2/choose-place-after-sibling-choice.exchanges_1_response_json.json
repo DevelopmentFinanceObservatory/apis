@@ -7,7 +7,7 @@
     {
      "kind": "place",
      "label": "Congo's",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "question": "GDP",
@@ -103,31 +103,31 @@
      "kind": "recipient",
      "label": "Democratic Republic of the Congo",
      "node": "country/COD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "provider",
      "label": "Germany",
      "node": "country/DEU",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "source",
      "label": "OECD DAC2a (bilateral flows)",
      "node": "provenance/ONEDAC2aBilateral",
-     "role": "provider_reported"
+     "origin": "provider_reported"
     },
     {
      "kind": "unit",
      "label": "US Dollar",
      "node": "CurrencyUSD",
-     "role": "assumed"
+     "origin": "assumed"
     },
     {
      "kind": "measure",
      "label": "net disbursements (official development assistance)",
      "node": "amount",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "question": "ODA disbursements",

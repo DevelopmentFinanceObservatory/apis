@@ -62,6 +62,7 @@ def test_presentation_store_migrations_apply_in_order_and_are_idempotent():
         "1002_v2_component_map.sql",
         "1003_component_withdrawal.sql",
         "1004_component_mapping_cursor.sql",
+        "1005_citation_kind.sql",
     ]
     statements = [sql for sql, _params in conn.executed]
     assert statements[0] == "CREATE SCHEMA IF NOT EXISTS presentation"

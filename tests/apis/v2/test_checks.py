@@ -15,6 +15,9 @@ FIRST_PARTY = "https://developmentfinance.org"
 BOUNDS = contract()["x-input-bounds"]
 CAP = BOUNDS["body_kib"] * 1024
 DEPTH = BOUNDS["json_depth"]
+pytestmark = pytest.mark.conformance_exempt(
+    "the echo route is test-built, to carry the checks", paths=("/v2/echo",)
+)
 
 
 @pytest.fixture(scope="module")
@@ -60,8 +63,10 @@ def test_a_request_inside_every_check_passes(
 @pytest.mark.parametrize(
     ("headers", "content", "status", "code"),
     [
-        pytest.param({}, "{}", 400, "request_invalid", id="no-content-type"),
-        pytest.param({"Content-Type": "text/plain"}, "{}", 400, "request_invalid", id="text"),
+        pytest.param({}, "{}", 415, "unsupported_media_type", id="no-content-type"),
+        pytest.param(
+            {"Content-Type": "text/plain"}, "{}", 415, "unsupported_media_type", id="text"
+        ),
         pytest.param(
             _json(Origin="https://elsewhere.example"), "{}", 403, "forbidden", id="origin"
         ),
@@ -83,6 +88,11 @@ def test_a_request_outside_a_check_is_refused(
     assert response.headers["cache-control"] == "no-store"
 
 
+def test_a_body_of_another_media_type_names_the_one_the_route_takes(client: TestClient) -> None:
+    response = client.post("/v2/echo", headers={"Content-Type": "text/plain"}, content="{}")
+    assert response.headers["accept-post"] == "application/json"
+
+
 def test_a_streamed_body_is_refused_once_it_passes_the_cap(client: TestClient) -> None:
     def chunks() -> Iterator[bytes]:
         yield b'"'
@@ -98,18 +108,18 @@ def test_a_streamed_body_is_refused_once_it_passes_the_cap(client: TestClient) -
 @pytest.mark.parametrize(
     ("headers", "status"),
     [
-        pytest.param({}, 200, id="no-content-type"),
-        pytest.param({"Content-Type": "text/plain"}, 200, id="text"),
+        pytest.param({}, 415, id="no-content-type"),
+        pytest.param({"Content-Type": "text/plain"}, 415, id="text"),
         pytest.param(_json(Origin="https://elsewhere.example"), 200, id="origin"),
         pytest.param(_json(**{"Content-Encoding": "gzip"}), 400, id="compressed"),
     ],
 )
-def test_without_the_cross_site_checks_only_the_body_checks_run(
+def test_without_the_origin_check_every_other_check_runs(
     headers: dict[str, str], status: int
 ) -> None:
     app = FastAPI()
     install_problem_handlers(app)
-    checked = json_body(cross_site=False)
+    checked = json_body(check_origin=False)
 
     @app.post("/v2/echo")
     def echo(body: Annotated[object, Depends(checked)]) -> object:

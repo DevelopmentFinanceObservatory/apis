@@ -26,7 +26,14 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.test_versions_live import _built, _enable_v2_identity, _promotable, _rig, _sql
+from tests.apis.v2.test_versions_live import (
+    _built,
+    _enable_v2_identity,
+    _promotable,
+    _rebuild,
+    _rig,
+    _sql,
+)
 
 pytestmark = [
     pytest.mark.live,
@@ -173,7 +180,7 @@ def test_a_rebuild_distinguishes_withdrawal_from_expiry(
                 "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
                 cv,
             )
-            rebuilt = rig.post(f"?rebuild={cv}")
+            rebuilt = rig.post(body=_rebuild(cv))
             assert rebuilt.status_code == 201, rebuilt.text
             assert rebuilt.json()["id"] == cv
             return
@@ -207,8 +214,8 @@ def test_a_rebuild_distinguishes_withdrawal_from_expiry(
         )
         assert restored.status_code == 201, restored.text
 
-    for query in (f"?rebuild={cv}", ""):
-        refused = rig.post(query)
+    for body in (_rebuild(cv), "{}"):
+        refused = rig.post(body=body)
         assert refused.status_code == 410, refused.text
         assert refused.json()["code"] == "version_withdrawn"
         assert working.live_names() == []

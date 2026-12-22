@@ -41,7 +41,8 @@
               "wait",
               "wait_for_reset",
               "report",
-              "upgrade"
+              "upgrade",
+              "extend_deadline"
             ]
           },
           "gap_kind": {

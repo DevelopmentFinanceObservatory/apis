@@ -2,7 +2,7 @@
 
 Each API owns its surface-specific catalogue. This module defines codes shared across
 surfaces. The response combines catalogue titles and details with optional metadata from
-`dfo_spec_kit.registry.REGISTRY`.
+`V1_REGISTRY`, the code registry as the v1 surfaces read it.
 """
 
 from __future__ import annotations
@@ -10,10 +10,11 @@ from __future__ import annotations
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import replace
 from functools import cache
 from typing import Literal
 
-from dfo_spec_kit.registry import REGISTRY, Classification, CodeEntry, Lifecycle
+from dfo_spec_kit.registry import REGISTRY, Classification, CodeEntry, CodeRegistry, Lifecycle
 from pydantic import BaseModel
 
 # code -> (title, default_detail).
@@ -115,6 +116,27 @@ PLATFORM_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
         "next UTC midnight, when it resets.",
     ),
 }
+
+
+V2_ENDPOINT = "v2"
+"""The registry endpoint of the `/v2` routes. `/v2` reads its statuses from its own document
+(`dfo_apis.v2.contract.code_rules`), so the v1 surfaces leave its mappings out."""
+
+
+def _v1_view(registry: CodeRegistry) -> CodeRegistry:
+    """`registry` without its `V2_ENDPOINT` mappings, and without the entries that have no
+    other mapping."""
+    entries = []
+    for entry in registry.entries:
+        mappings = tuple(m for m in entry.mappings if m.endpoint != V2_ENDPOINT)
+        if mappings:
+            entries.append(replace(entry, mappings=mappings))
+    return CodeRegistry(format_version=registry.format_version, entries=tuple(entries))
+
+
+V1_REGISTRY = _v1_view(REGISTRY)
+"""The code registry as the v1 surfaces read it, in `GET /codes/{code}` and the platform
+capability version's exemplars."""
 
 
 class CodeMappingEntry(BaseModel):
@@ -292,7 +314,7 @@ def endpoint_statuses(prefix: str) -> Mapping[str, Mapping[str, tuple[int, ...]]
 def registered_status(code: str) -> int:
     """The HTTP status the code registry gives `code` on the bound endpoint
     (`bound_registry_endpoint`), or, with no endpoint bound, the one status it gives `code` on
-    every endpoint.
+    every endpoint but `V2_ENDPOINT`.
 
     Raises:
         LookupError: The registry maps `code` to no status or to more than one on the bound
@@ -303,7 +325,9 @@ def registered_status(code: str) -> int:
     statuses = (
         by_endpoint.get(endpoint, frozenset())
         if endpoint is not None
-        else frozenset().union(*by_endpoint.values())
+        else frozenset().union(
+            *(found for name, found in by_endpoint.items() if name != V2_ENDPOINT)
+        )
     )
     if len(statuses) != 1:
         raise LookupError(

@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -134,6 +134,9 @@ class Edit(BaseModel):
     legacy: LegacyProjection | None = None
     move_excluded_versions: tuple[str, ...] = ()
     preserve_legacy_hold: bool = False
+    # False when the edit leaves the source, selection and page items as they are and the result
+    # is unpublished: the write then reads, keeps and refuses no version.
+    retention_checked: bool = True
 
     @model_validator(mode="after")
     def check_operation(self) -> Edit:
@@ -169,10 +172,12 @@ class Edit(BaseModel):
             self.owner is None
             or self.owner.kind == "guest"
             or self.cite != self.source_version
-            or self.editing_state.get("kind") != "source"
+            or self.editing_state.get("kind") != "citation"
             or self.editing_state.get("published") is False
         ):
-            raise ValueError("a citation needs a published, authenticated fixed source")
+            raise ValueError(
+                "a citation is a published citation kind on a fixed version, with an owner"
+            )
         return self
 
 
@@ -184,6 +189,10 @@ class WriteResult:
     state_seq: int
     revision: int
     replayed: bool
+
+
+type OnCommit = Callable[[tuple[WriteResult, ...]], None]
+"""Called with a batch's results once the batch is known to be committed and before it settles."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,10 +240,16 @@ def write_component(
     copies: NamedCopies,
     edit: Edit,
     deadline: float | None = None,
+    on_commit: OnCommit | None = None,
 ) -> WriteResult:
     """Reserve, commit, and settle one component edit, as `write_components` writes a batch."""
     (result,) = write_components(
-        presentation=presentation, datasets=datasets, copies=copies, edits=[edit], deadline=deadline
+        presentation=presentation,
+        datasets=datasets,
+        copies=copies,
+        edits=[edit],
+        deadline=deadline,
+        on_commit=on_commit,
     )
     return result
 
@@ -247,6 +262,7 @@ def write_components(
     edits: Sequence[Edit],
     replay_key: str | None = None,
     deadline: float | None = None,
+    on_commit: OnCommit | None = None,
 ) -> tuple[WriteResult, ...]:
     """Commit a batch such as a page fix in one Presentation transaction.
 
@@ -255,7 +271,11 @@ def write_components(
     connection borrow the batch makes, in Presentation and Datasets, ends by `deadline`, a
     `time.monotonic` instant, when one is given. A batch cut there before its commit stays
     pending until its lease lapses. A committed batch cut while it settles answers as written,
-    and its intents stay committed until `recover_component_writes` settles them.
+    and its intents stay committed until `recover_component_writes` settles them. `on_commit`
+    is called once the batch is committed, by this call or an earlier one, so a caller knows the
+    edits are stored even when the settlement then fails. The results of a batch another call
+    committed are `replayed`. An exception it raises leaves the settlement to
+    `recover_component_writes`.
     """
     if not edits:
         return ()
@@ -270,7 +290,13 @@ def write_components(
             presentation, edits, replay_key=replay_key, deadline=deadline
         )
     return _run_intents(
-        presentation, datasets, copies, intents, replayed=replayed, deadline=deadline
+        presentation,
+        datasets,
+        copies,
+        intents,
+        replayed=replayed,
+        deadline=deadline,
+        on_commit=on_commit,
     )
 
 
@@ -282,6 +308,7 @@ def _run_intents(
     *,
     replayed: bool,
     deadline: float | None,
+    on_commit: OnCommit | None,
 ) -> tuple[WriteResult, ...]:
     if all(intent.state == "pending" for intent in intents):
         try:
@@ -323,6 +350,8 @@ def _run_intents(
                 raise
             replayed = True
 
+    if on_commit is not None and all(intent.state in _COMMITTED for intent in intents):
+        on_commit(_written(intents, replayed))
     try:
         results = _close_batch(presentation, datasets, intents, deadline=deadline)
     except PoolTimeoutError:
@@ -372,11 +401,13 @@ def replay_component_write(
     operation: Literal["edit", "switch", "withdraw", "move"] = "edit",
     batch: bool = False,
     deadline: float | None = None,
+    on_commit: OnCommit | None = None,
 ) -> tuple[WriteResult, ...] | None:
     """Replay an accepted request before comparing its old edit validator.
 
     A create passes its `owner`, who must still be active for the key to be read at all.
-    Its Presentation transactions run under `deadline`, as `write_components` runs them.
+    Its Presentation transactions run under `deadline`, as `write_components` runs them, and
+    `on_commit` is called as `write_components` calls it.
 
     Raises:
         SubjectInactive: `owner` was deleted or its components moved to an account.
@@ -402,7 +433,15 @@ def replay_component_write(
         _renew_pending_batch(tx, prior)
 
     replayed = any(row.state in {"committed", "settled", "withdrawn"} for row in prior)
-    return _run_intents(presentation, datasets, copies, prior, replayed=replayed, deadline=deadline)
+    return _run_intents(
+        presentation,
+        datasets,
+        copies,
+        prior,
+        replayed=replayed,
+        deadline=deadline,
+        on_commit=on_commit,
+    )
 
 
 def _prior_batch(tx: Transaction, *, actor: str, key: str) -> list[_Intent]:
@@ -597,6 +636,7 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
         else tuple(sorted(set(edit.saved_versions).intersection(versions))),
         keep=keep,
         keep_existing=edit.operation == "switch" or edit.preserve_legacy_hold,
+        checked=edit.retention_checked,
         moving=edit.operation == "move",
         unavailable=unavailable,
         move_excluded_versions=edit.move_excluded_versions,
@@ -1071,6 +1111,7 @@ def _close_intent(
         component_id=intent.component_id,
         outcome="committed" if committed else "lost",
         page_roots=_page_roots(presentation, intent, deadline=deadline) if committed else None,
+        checked=intent.edit.retention_checked,
         deadline=deadline,
     )
     if result.withdrawal is not None:

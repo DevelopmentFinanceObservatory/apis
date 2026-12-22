@@ -24,6 +24,7 @@ from dfo_apis.app import DatasetsLink
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.builds.publication import Published
 from dfo_apis.datasets.serving.builds.share_holds import answer_holder, slot_holder
@@ -720,7 +721,7 @@ def _insert_version(store: LiveDatasetStore, *, dataset_id: str, version_id: str
                 read_at=now,
                 release="0" * 64,
                 release_read_at=now,
-                facts={},
+                facts={"facts_format": FACTS_FORMAT},
                 files={},
                 expires_at=now + timedelta(days=30),
             ),

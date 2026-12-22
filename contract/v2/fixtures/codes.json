@@ -23,6 +23,6 @@
  "upstream_unavailable": "A source cannot be read and no stored version exists. Retry later.",
  "out_of_scope": "The question is not a data question DFO answers.",
  "requires_analysis": "The question needs steps over data. Use run_steps.",
- "catalogue_question": "The question is about the catalogue. GET /v2 has the counts and examples.",
+ "catalogue_question": "The question is about the catalogue. The refusal's next request lists the variables of the place it names, or the sources DFO holds.",
  "mock_miss": "The trial's mock has no fixture for this request. The run is void."
 }
