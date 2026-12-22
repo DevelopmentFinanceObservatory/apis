@@ -476,24 +476,11 @@ def series_points(series: PlanSeries, read: TimeWindow | None) -> int:
     """Count the points `series` serves within `read`, or across all dates if it is None.
     Materialise keeps one row per date across facets with the same provenance, method and
     unit, regardless of observation period (`dfo_data_tools.materialise.frames.facet_collapse`'s grain key). Apply
-    the partial-mark rules from `read` to each facet (`kept_points`). If any data-bearing
+    the partial-mark rules from `read` to each facet (`PlanSeries.point_dates`). If any data-bearing
     facet has incomplete dates, count each facet's observations instead."""
     if dated_without_complete_dates(series.group):
         return sum(f.obs_count for f in series.group)
-    return len(series_point_dates(series, read))
-
-
-def series_point_dates(series: PlanSeries, read: TimeWindow | None) -> frozenset[str]:
-    """The point dates `series` serves within `read`, or across all dates when it is None,
-    after applying the partial-mark rules from `read` to each facet (`kept_points`)."""
-    include = read.opt_in if read is not None else frozenset()
-    return frozenset(
-        d
-        for f in series.group
-        for d in kept_points(
-            f, (d for d in f.dates if read is None or in_window(d, read)), include=include
-        )
-    )
+    return len(series.point_dates(read))
 
 
 def facets_served(plan: ReadPlan) -> list[Facet]:
