@@ -7,7 +7,7 @@ import dataclasses
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Final, cast
 
 from dfo_apis.search.binding.source_code import SourceCodeRefusal
 from dfo_apis.search.families.series.member_facts import MemberFacts
@@ -45,6 +45,7 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.models.parts.warning_codes import (
     ALTERNATES_UNEVALUATED,
+    ELECTED_SHAPE_NO_DATA,
     QUERY_QUALIFIER_DROPPED,
 )
 from dfo_apis.search.models.spec.options import (
@@ -172,6 +173,12 @@ class RoleNotAdmittedEntity:
     unlisted: UnlistedPopulation | None = None
 
 
+_NO_DATA_REASONS: Final[frozenset[NoDataReason]] = frozenset(
+    {"no_observations", "no_matching_slice"}
+)
+"""The reasons that say a matched series has no data for the question."""
+
+
 @dataclass(frozen=True)
 class RegionResult:
     """Outcome for one variable, including its Specs and response diagnostics.
@@ -259,6 +266,19 @@ class RegionResult:
     # shape elected and then refused, and every result built outside those exits leave it
     # unset.
     no_measure_matched: bool = False
+    # Whether the part has no data and a later pass that could have answered it did not
+    # finish, the UN pass (`pipeline._fill_gap`) or the one over the later datasets
+    # (`pipeline._default_after_others`): it ran out of time, or lost its pool or a read to a
+    # failure that may pass (`errors.may_answer_later`). `pipeline.resolve_variable`
+    # answers such a part through `unfinished_search_result`.
+    search_unfinished: bool = False
+    # Whether the part has no data and a later pass that could have answered it failed,
+    # whatever the failure, so no answer may say that no other dataset serves the part.
+    source_unsearched: bool = False
+    # Whether a `timed_out` refusal rests on a data source that did not answer
+    # (`source_unanswered_result`), which its sentence says. False on a part the request's
+    # own time limit cut short.
+    source_unanswered: bool = False
     # Whether the part, on a text naming sources alone (`ResolveState.sources_alone`), rests
     # only on measures the request's words for its tables do not name
     # (`phase_election.elected_measure_unnamed`), whatever its outcome: "Kenya census"
@@ -593,7 +613,8 @@ class RegionResult:
     # less than it would have read (`degraded_reads`): a member walk that settled nothing, a
     # named group dropped, the dates the unit gate could not read, the withheld-registry
     # re-read, a decision that consulted an unsettled default scope
-    # (`place.ConsultedPresence`), or an alternate's presence read. Also set on the `no_data` placeholder of a leg whose error the
+    # (`place.ConsultedPresence`), an alternate's presence read, or a UN pass that did not
+    # finish on a part without data (`unfinished_search_result`). Also set on the `no_data` placeholder of a leg whose error the
     # fan-out swallowed, which reads as a real miss. Every door reports such a leg as degraded
     # (`DoneEvent.degraded_leg`), so neither cache layer stores the response, and the part
     # memo stores no such region.
@@ -704,6 +725,73 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
         name_corrections=region.name_corrections,
         origin=region.origin,
         posted_entry=region.posted_entry,
+        degraded=True,
+    )
+
+
+def offers_next_step(region: RegionResult) -> bool:
+    """Whether the `no_data` answer `region` gives the reader something to act on: a choice
+    (the direction of a place, a currency, what is held in place of a ratio), a reading with
+    data (`alternate_match`, `nearest_real`, other years of the matched series), or a matched
+    series refused for a reason other than its having no data (`_NO_DATA_REASONS`)."""
+    return bool(
+        region.untold_groups
+        or region.unit_alternatives
+        or region.held_instead
+        or region.alternate_match
+        or region.nearest_real
+        or region.window_gap_fact
+        or (region.flagged_match and region.no_data_reason not in _NO_DATA_REASONS)
+    )
+
+
+def unfinished_search_result(region: RegionResult, *, later_years: bool = False) -> RegionResult:
+    """The answer of a part whose `no_data` answer `region` an unfinished pass might have
+    filled (`RegionResult.search_unfinished`). A refusal the reader can act on
+    (`offers_next_step`) stands with its reason and warnings, marked `degraded`, and any
+    other answers `source_unanswered_result`. `later_years` says that the unfinished pass
+    was over datasets that publish the years the matched series lacks. The series' other
+    years are then no reason for the refusal to stand, and one that stands still states
+    them."""
+    offered = dataclasses.replace(region, window_gap_fact=None) if later_years else region
+    if offers_next_step(offered):
+        return dataclasses.replace(region, degraded=True)
+    return source_unanswered_result(region)
+
+
+def source_unanswered_result(region: RegionResult) -> RegionResult:
+    """The `timed_out` answer that replaces `region`, a `no_data` answer that a data source
+    which did not answer might have filled (`RegionResult.search_unfinished`).
+
+    It includes none of `region`'s refusal: its reason, its match without data and the
+    warnings about that match would tell the reader to change a question that the same words
+    may answer when asked again. It is marked `degraded`, so every door reports a degraded leg and no
+    cache stores it. The caller cancels `region`'s trailing tasks
+    (`deadline.cancel_trailing_tasks`)."""
+    return RegionResult(
+        variable_text=region.variable_text,
+        status="no_data",
+        specs=(),
+        no_data_reason="timed_out",
+        warnings=tuple(
+            warning
+            for warning in region.warnings
+            if warning.spec_id is None and warning.code != ELECTED_SHAPE_NO_DATA
+        ),
+        timing_by_step=dict(region.timing_by_step),
+        earliest_index=region.earliest_index,
+        llm_usage=region.llm_usage,
+        operations=region.operations,
+        separate=region.separate,
+        entity_words=region.entity_words,
+        entity_readings=region.entity_readings,
+        entity_surfaces=region.entity_surfaces,
+        entity_refs=region.entity_refs,
+        name_corrections=region.name_corrections,
+        admitted_qualifier_phrases=region.admitted_qualifier_phrases,
+        unapplied_qualifier_warnings=region.unapplied_qualifier_warnings,
+        whole_named=region.whole_named,
+        source_unanswered=True,
         degraded=True,
     )
 

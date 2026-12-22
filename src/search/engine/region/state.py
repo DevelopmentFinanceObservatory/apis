@@ -859,10 +859,13 @@ class UnPool:
     not serve, the UN places they named that the UN front door refuses and their failed UN
     reads (`unserved`), and the reads they swallowed (`lost`). Those reads describe the UN
     pool alone, so they join the part's records only when the pool reaches a menu: on the
-    UN pass (`pipeline._fill_gap`), or merged onto ours (`phase_intake._merge_un_pool`)."""
+    UN pass (`pipeline._fill_gap`), or merged onto ours (`phase_intake._merge_un_pool`).
+    `refused` says that the failure `missed` names meets the same words each time they are
+    asked (`errors.may_answer_later`)."""
 
     shapes: list[ShapeDraft]
     missed: str | None = None
+    refused: bool = False
     unserved: UnUnserved = field(default_factory=UnUnserved)
     lost: DegradedReads = field(default_factory=DegradedReads)
 

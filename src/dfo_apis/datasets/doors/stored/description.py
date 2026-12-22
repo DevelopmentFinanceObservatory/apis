@@ -89,6 +89,7 @@ from dfo_apis.datasets.versions.manifests.description_steps import graph_named_r
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.models.publish import OcvContentVersion, OpsSpecId
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, store_answering
 from dfo_apis.datasets.wire.schema import (
     DESCRIPTION_OPENAPI_SCHEMA,
     DescribedProperty,
@@ -196,7 +197,9 @@ def read_described(*, id: str, content_version: str, deps: Deps) -> Described:
         SpecNotFound: A `spec_` id is unregistered.
         IdentityQuarantined: A `spec_` id, or a served id bound to it, is quarantined.
         SnapshotNotFound: The version is unknown or has no record.
-        SnapshotRevoked: The version or its base is revoked.
+        SnapshotRevoked: The version or its base is revoked, or a version an `ops_` frame was
+            computed from is withdrawn.
+        DatasetsStoreUnavailable: The store could not be read.
     """
     if id.startswith("ops_"):
         _check_frame_address(id, content_version)
@@ -226,13 +229,14 @@ def _check_frame_address(id: str, content_version: str) -> None:
 def _read_servable_record(
     subject_id: str, content_version: str, *, revoked_under: tuple[str, ...], deps: Deps
 ) -> Described:
-    servable = read_servable_version(
-        deps.snapshot_reader,
-        subject_id=subject_id,
-        content_version=content_version,
-        now=deps.now(),
-        revoked_under=revoked_under,
-    )
+    with store_answering("the check of a described version"):
+        servable = read_servable_version(
+            deps.snapshot_reader,
+            subject_id=subject_id,
+            content_version=content_version,
+            now=deps.now(),
+            revoked_under=revoked_under,
+        )
     record = deps.description_store.read_description(id=subject_id, content_version=content_version)
     if record is None:
         raise SnapshotNotFound(id=subject_id, content_version=content_version)
@@ -588,6 +592,7 @@ def build_description_door(*, deps: DepsCell) -> DoorContribution:
             SnapshotNotFound,
             SnapshotRevoked,
             DescriptionBackpressure,
+            DatasetsStoreUnavailable,
         ),
         endpoint_exemplars={
             "datasets.description": (
@@ -597,6 +602,7 @@ def build_description_door(*, deps: DepsCell) -> DoorContribution:
                 SnapshotNotFound(id="spec_exemplar", content_version="cv_exemplar"),
                 SnapshotRevoked(id="spec_exemplar", content_version="cv_exemplar", reason=None),
                 DescriptionBackpressure(),
+                DatasetsStoreUnavailable("exemplar"),
             )
         },
     )

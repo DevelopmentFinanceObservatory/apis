@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict
 from dfo_apis.stores.database.store import Transaction
 
 type OwnerKind = Literal["user", "guest", "first_party"]
+type LegacyCard = tuple[str, int]
+"""A v1 card and its revision."""
 type ItemRef = tuple[str, int | None]
 """A page item's component and the revision the page fixes it at, if any."""
 
@@ -100,6 +102,60 @@ def component_revision(
         (revision, component_id),
     )
     return ComponentRevision.model_validate(row) if row is not None else None
+
+
+def legacy_card(component: ComponentRevision) -> LegacyCard | None:
+    """The v1 card revision that `component` copies, `None` once an edit changed what it draws."""
+    state = component.editing_state
+    card, revision = state.get("legacy_component_id"), state.get("legacy_revision")
+    return (card, revision) if isinstance(card, str) and isinstance(revision, int) else None
+
+
+def may_come_from_card(component: ComponentRevision) -> bool:
+    """Whether `legacy_cards` can find a card for `component`. A first revision with none in its
+    state was made in v2."""
+    return component.kind != "page" and (
+        legacy_card(component) is not None or component.revision > 1
+    )
+
+
+def legacy_cards(
+    tx: Transaction, components: Iterable[ComponentRevision]
+) -> dict[tuple[str, int], LegacyCard]:
+    """The v1 card revision each of `components` comes from, by component id and revision. An edit
+    of the selection or the source drops the card from the editing state, so the card of an edited
+    component is that of the last mapped revision before it."""
+    cards: dict[tuple[str, int], LegacyCard] = {}
+    edited: list[ComponentRevision] = []
+    for each in components:
+        if (card := legacy_card(each)) is not None:
+            cards[each.id, each.revision] = card
+        elif may_come_from_card(each):
+            edited.append(each)
+    if not edited:
+        return cards
+    rows = tx.fetch_all(
+        """
+        SELECT head.id, head.revision, mapped.card, mapped.card_revision
+        FROM unnest(%s::text[], %s::integer[]) AS head(id, revision)
+        CROSS JOIN LATERAL (
+            SELECT r.editing_state ->> 'legacy_component_id' AS card,
+                   (r.editing_state ->> 'legacy_revision')::integer AS card_revision
+            FROM presentation.v2_component_revision r
+            WHERE r.component_id = head.id AND r.revision < head.revision
+              AND r.editing_state ->> 'legacy_component_id' IS NOT NULL
+              AND r.editing_state ->> 'legacy_revision' IS NOT NULL
+            ORDER BY r.revision DESC LIMIT 1
+        ) mapped
+        WHERE EXISTS (SELECT 1 FROM presentation.v2_component_map m
+                      WHERE m.comp_id = head.id AND m.kind IN ('component', 'slot'))
+        """,
+        ([each.id for each in edited], [each.revision for each in edited]),
+    )
+    for row in rows:
+        place = (cast(str, row["id"]), cast(int, row["revision"]))
+        cards[place] = (cast(str, row["card"]), cast(int, row["card_revision"]))
+    return cards
 
 
 def mapped_revision(tx: Transaction, component_id: str, old_id: str, revision: int) -> int | None:

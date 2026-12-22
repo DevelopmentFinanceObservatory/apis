@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.presentation.components.mapped_card import draws_saved_card
 from dfo_apis.presentation.components.row_projection import saved_card_rows, stored_rows
 from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
 from dfo_apis.presentation.components.selection import (
@@ -61,6 +63,7 @@ from dfo_data_tools.assembler.pipeline.export_component import (
 )
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
@@ -236,6 +239,12 @@ class LegacyFrames:
             raise ProblemError(
                 "service_unavailable", detail="The saved card is temporarily unavailable."
             ) from None
+        except DatasetsStoreUnavailable as exc:
+            if store_failure_is_permanent(exc.sqlstate):
+                raise
+            raise ProblemError(
+                "service_unavailable", detail="The saved frame is temporarily unavailable."
+            ) from None
         except MemoryError:
             raise ProblemError(
                 "service_unavailable", detail="The saved card is temporarily unavailable."
@@ -359,7 +368,15 @@ def attach_drawing(
                 version = available_version(
                     tx, dataset_id=recorded.dataset_id, version_id=recorded.version_id
                 )
-        if component.kind in _ROWS_KINDS:
+        if component.kind in _ROWS_KINDS and not draws_saved_card(component.editing_state):
+            if version is None:
+                raise ProblemError(
+                    "version_expired", detail="The exact rows of this saved card are unavailable."
+                )
+            body["payload"] = version_payload(
+                runtime, version, kind=component.kind, state=body, revision=component
+            )
+        elif component.kind in _ROWS_KINDS:
             legacy = legacy_frames()
             if legacy is None:
                 raise ProblemError(
