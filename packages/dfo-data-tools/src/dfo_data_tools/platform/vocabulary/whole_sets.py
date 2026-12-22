@@ -67,7 +67,7 @@ def class_noun_axis(word: str) -> RoleAxis | Literal["place"] | None:
     """The axis whose places the noun `word` names as a class: "recipients" the destination,
     "countries" the place. None for any other word, the prepositions that state a direction
     among them."""
-    if word.casefold() in _PLACE_NOUNS:
+    if word.casefold() in PLACE_NOUNS:
         return "place"
     role = _role_word(word.casefold())
     return None if role in ROLE_PREPOSITIONS else role_axis_for_text(role)
