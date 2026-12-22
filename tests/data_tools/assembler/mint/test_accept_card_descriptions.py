@@ -1919,7 +1919,8 @@ _SUMMED = "dcid:SummedAcrossComponents"
 def _composite_frame(composite: str) -> ResolvedFrame:
     """A frame of `composite` as its version stores it: every row names the composite, each
     component serves one variable, and one variable no component serves sums them. The trace
-    names each component's table and the citation lists the tables."""
+    names each component's table and the citation lists the tables. The frame's labels give
+    the composite its declared label, as the frame store does."""
     components = [
         {"role": one.role, "provenance": one.dataset, "stat_vars": [f"dcid:Served_{one.role}"]}
         for one in DECLARED_COMPOSITES[composite].components
@@ -1943,7 +1944,7 @@ def _composite_frame(composite: str) -> ResolvedFrame:
             )
             for period in _PERIODS
         ],
-        labels={"country/ETH": "Ethiopia"},
+        labels={"country/ETH": "Ethiopia", composite: DECLARED_COMPOSITES[composite].label},
         manifest={
             "schema_version": 1,
             "trace": {
@@ -2035,6 +2036,34 @@ def test_a_card_over_a_composite_cites_the_tables_its_version_cites(
     assert [one["ref"] for one in sources] == tables
     assert {one["licence"] for one in sources} == {_TABLE_LICENCE}
     assert cite.startswith(f"{' and '.join(expected)} (2026), via")
+
+
+@pytest.mark.parametrize("labelled", [True, False], ids=["labelled", "unlabelled"])
+def test_a_table_selecting_a_composite_shows_a_name_in_its_source_cells(
+    labelled, frame_store, revision_store, release_registry
+):
+    """A table's source cell takes the frame's label of the composite, else the names of the
+    tables its version cites the row by."""
+    frame = _composite_frame(DAC2A_BILATERAL)
+    if not labelled:
+        frame = dataclasses.replace(frame, labels={"country/ETH": "Ethiopia"})
+    frame_store.put(resolved_frame=frame)
+    selected = {
+        "stat_var": "dcid:Served_bilateral",
+        "recipient": "country/ETH",
+        "provenance": DAC2A_BILATERAL,
+    }
+    payload = write(
+        member_intent(frame, "table", select=selected),
+        vocabulary=todays_vocabulary(),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    ).resolved_payload
+
+    rows = cast("dict[str, Any]", payload["component"])["rows"]
+    shown = DECLARED_COMPOSITES[DAC2A_BILATERAL].label if labelled else _TABLE_NAMES[DAC2A]
+    assert {row["dimensions"]["provenance"] for row in rows} == {shown}
 
 
 @pytest.mark.parametrize("member", ["line_chart", "source_card"])

@@ -234,6 +234,13 @@ def _open_breaker() -> None:
             1,
             "entity_unsupported",
         ),
+        # A country the query names that the reading has as a source.
+        (
+            "http://parser.test",
+            [_ok(_target(entities=[], parts=[{"measure": "ODA", "sources": [{"name": "Kenya"}]}]))],
+            1,
+            "entity_dropped",
+        ),
     ],
     ids=[
         "unset",
@@ -250,6 +257,7 @@ def _open_breaker() -> None:
         "breaker-open",
         "reading-the-door-refuses",
         "reading-names-another-place",
+        "reading-without-the-place",
     ],
 )
 def test_the_fallback_reads_what_the_service_does_not(

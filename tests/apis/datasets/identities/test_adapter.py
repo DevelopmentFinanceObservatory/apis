@@ -51,6 +51,8 @@ _SHAPE = StatVarShape(
     slots=(("grantType", "Grant"), ("fundingStream", None)),
     measured_property="amount",
     population_type="DevelopmentFinance",
+    stat_type="measuredValue",
+    measurement_denominator=None,
 )
 
 
@@ -101,6 +103,8 @@ def test_the_minted_spec_id_is_insensitive_to_declared_roles_and_slots():
         slots=(("grantType", "Grant"),),
         measured_property="amount",
         population_type="DevelopmentFinance",
+        stat_type="measuredValue",
+        measurement_denominator=None,
     )
     wide_shape = StatVarShape(
         stat_var="dcid:MalariaGrantDisbursements",
@@ -108,6 +112,8 @@ def test_the_minted_spec_id_is_insensitive_to_declared_roles_and_slots():
         slots=(("grantType", "Grant"), ("fundingStream", None)),
         measured_property="amount",
         population_type="DevelopmentFinance",
+        stat_type="measuredValue",
+        measurement_denominator=None,
     )
 
     narrow_spec_id = recompute_identity(build_identity_document(narrow_shape, scope=None)).spec_id
@@ -279,6 +285,8 @@ _PINNED_ROLE_SHAPE = StatVarShape(
     ),
     measured_property="amount",
     population_type="DevelopmentFinance",
+    stat_type="measuredValue",
+    measurement_denominator=None,
 )
 
 
@@ -354,6 +362,8 @@ def test_two_scope_keys_sharing_one_axis_resolve_to_DIFFERENT_declared_roles_and
         slots=(("DevelopmentFinanceScheme", "ODAGrants"),),
         measured_property="amount",
         population_type="DevelopmentFinance",
+        stat_type="measuredValue",
+        measurement_denominator=None,
     )
     scope = Scope(
         entities={"origin": ["org/USAID"], "destination": ["org/ECHO"]},  # provider/recipient
@@ -371,6 +381,8 @@ _AMBIGUOUS_AXIS_SHAPE = StatVarShape(
     slots=(),
     measured_property="amount",
     population_type="DevelopmentFinance",
+    stat_type="measuredValue",
+    measurement_denominator=None,
 )
 
 
@@ -581,6 +593,8 @@ def test_to_materialisation_request_maps_a_role_shaped_currency_the_shape_declar
         slots=(),
         measured_property="amount",
         population_type="DevelopmentFinance",
+        stat_type="measuredValue",
+        measurement_denominator=None,
     )
     identity = {
         "identity_version": "spec1",
@@ -637,6 +651,8 @@ def test_to_materialisation_request_refuses_a_role_shaped_currency_naming_an_amb
         slots=(),
         measured_property="amount",
         population_type="DevelopmentFinance",
+        stat_type="measuredValue",
+        measurement_denominator=None,
     )
     identity = {
         "identity_version": "spec1",
@@ -829,6 +845,8 @@ def test_to_materialisation_request_reads_an_origin_party_exactly_as_the_identit
         slots=(),
         measured_property="amount",
         population_type="DevelopmentFinance",
+        stat_type="measuredValue",
+        measurement_denominator=None,
         dataset=ElectedDataset(provenance=crs, provenances=(crs,), recorded_provenances=(crs,)),
     )
     identity = {

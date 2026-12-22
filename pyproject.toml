@@ -279,7 +279,8 @@ python = ".venv"
 # geo_names.json is the resolver's export of place names, in several languages.
 # The parser contract's prompt.md and schema.json are search-ft's export, compared byte for
 # byte, and hold query text in several languages. "bloc" is a group of countries.
-skip = "tests/apis/search/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json,*/parser_contract/prompt.md,*/parser_contract/schema.json"
+# region_names.py holds the names of regions in several languages.
+skip = "tests/apis/search/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json,*/parser_contract/prompt.md,*/parser_contract/schema.json,*/entry/region_names.py"
 ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans,exclues,bloc"
 
 [tool.ruff]
