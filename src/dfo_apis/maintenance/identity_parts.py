@@ -24,7 +24,8 @@ absent ones left out:
 
 - `key`: 32 random hex digits (`secrets.token_hex(16)`), so nothing joins it to a row. A key
   derived from a row, an account, a conversation or a share is not allowed.
-- `source`: one of the service's names in `SOURCES`.
+- `source`: one of the service's names in `SOURCES`. `v2_version` and `v2_component` are the tables
+  `/v2` writes, which hold a dataset of either identity version.
 - `spec_id`: a `spec_` or `ops_` id in the grammar of `VERSION_ID_PATTERN`.
 - `content_version`: the version named beside it, in the grammar of `CONTENT_VERSION_PATTERN`. It
   is the frame version when the row has both a frame version and a dataset version.
@@ -59,7 +60,9 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
 - `other_ids`: how many name anything else that is no `spec_` or `ops_` id, such as a damaged id.
   The collector writes no line and no value for either, since the value can be any text. The
   assembler refuses the snapshot until the operator accepts each source's count.
-- `absent`: each source whose table is gone, with the evidence. Its count is 0.
+- `absent`: each source whose table is gone, with the evidence. Its count is 0. Only a source of
+  `CAN_BE_ABSENT` can be, and `columns` must have no column of its table. `ai` states
+  `plan_rewrite_backup.row` so, where no rewrite made that table.
 - `identity_v2` and `rendered`: the number of those lines. The part of another store leaves both
   out.
 - `schemas`: every schema of the service's databases that has a table or a view, except
@@ -78,8 +81,8 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   - `ungranted`: the collector's role cannot read it, and the `reason` says what it holds. Either
     `has_column_privilege` is false for its `SELECT` or `has_schema_privilege` is false for its
     schema's `USAGE`. It is not searched. A column the role can read is never one of these. The
-    assembler knows the four of `UNGRANTED`, and refuses any other until the operator accepts it
-    by name.
+    assembler knows those of `UNGRANTED`, and refuses any other until the operator accepts it by
+    name.
   - `type`: its type cannot hold an id (`cannot_hold_id`), and is stated as the `reason`.
 - `text_ids`: for each `read` and each `unread` column, the ids `ID_IN_TEXT` finds in the text of
   the whole value: object keys, list items, nested strings and longer names such as
@@ -87,19 +90,50 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   `unextracted` lists the ids no line of the part names. Bytes are searched as the text they
   hold, in an array or a domain too. `SET LOCAL bytea_output = 'escape'` makes `::text` print any
   of them so. Compressed or encoded bytes are decoded first.
-- `cached_ids`: the same for the rows of a cache that expires (`CachedIds`), which `text_ids` then
-  leaves out. The apis part alone has it, for `CACHED_COLUMNS`, and a part of another store with
+- `unextracted_versions`: each version the text of a searched column holds and no line names, in
+  the same search as the ids (`IN_TEXT`). It is required, and empty when there is none. A version
+  that directly follows its id is listed as `<id>@<version>`, unless a line has that id with that
+  version. Any other is listed alone, unless a line has that version. The forms that follow are a
+  link, plain or with `%2F` or `&amp;`, a key, and a JSON object whose `content_version` is the
+  member after the id. A version before its id, or with another member between the two, is alone.
+  The assembler refuses each one until a line of another part names it or the operator accepts it
+  by value.
+- `version_columns`: the columns each of `unextracted_versions` was found in. A part can leave it
+  out, and the refusal then names the store alone.
+- `identity_v2_versions`: each `<id>@<version>` whose version is one of an identity version 2
+  dataset other than that id. It is no version of the id, and the assembler reports it and does
+  not stop. The apis part alone has it, since apis alone stores those versions.
+- `definitions_withheld`: the ids whose definition the collector left out, each once, because the
+  document could hold something other than an identity. It is required, and empty when there is
+  none. The assembler lists them, and apart from them those no part defines.
+- `usage_log`: the ids and versions of the website's `event.props`, which records what an answer
+  showed and which nothing opens a dataset from. `references` counts the ids in its text, repeats
+  included, and `ids` and `versions` list those no line names. The column's own `unextracted` is
+  then empty, and its versions are not in `unextracted_versions`. The assembler reports them and
+  does not stop. An id that another column holds unnamed is in that column's `unextracted` too,
+  and stops it. The part of another store with this member is refused.
+- `unnamed_frames`: the ids and versions in the names of the frame objects of `ai`'s bucket
+  (`FRAME_OBJECTS`) that no line names. apis serves an id and a version from its registry and
+  its version records alone, whose rows are lines, so it cannot serve one of these. The list is no list of
+  files to delete, since a derived frame's object can hold the only copy of its op-spec. The
+  column's own `unextracted` is then empty, and its versions are
+  not in `unextracted_versions`. The assembler reports them and does not stop, unless another
+  column holds the same one unnamed. The apis part alone has it.
+- `cached_ids`: the same for the rows of a cache that expires (`CachedIds`), which `text_ids` and
+  `unextracted_versions` then leave out. The apis part alone has it, for `CACHED_COLUMNS`, and a part of another store with
   it is refused. An id found there and nowhere else
   does not stop the assembler, which counts it.
-- `objects`: for each bucket prefix, the objects `listed` and those `gone` before their read.
+- `objects`: for each bucket prefix, the objects `listed` and those `gone` before their read, with
+  the ids and versions in the names of the gone ones. Those are in the prefix's `text_ids` and
+  `unextracted_versions` too, so one that no line names stops the assembler.
 - `read_at`: when the reads of each store began and ended. A database is read in one read-only
   repeatable-read transaction, after `SET LOCAL row_security = off`, so that a row policy makes a
   read fail and hides no row. No transaction covers a bucket, so its objects are read after the
   databases and its interval says how far from them.
 
 The text search finds an id, not a reference. A pair stored under a key the extraction does not
-read shows only when no other line names its id. The id is rehearsed either way, and the version
-beside it is not.
+read shows by its id when no line names that, and by its version when no line has that. It does
+not show when the version stands apart from its id and another line has the same version.
 
 A part has no conversation text, title, account id, email, address, session, token or key hash.
 A line with a member its model does not name is refused. The members inside `definition` are not
@@ -110,6 +144,7 @@ line name an id, a column and a count, and quote no other stored value.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -136,6 +171,7 @@ SOURCES: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "spec_definition",
             "definition_row",
             "version_records",
+            "v2_version",
             "rendering_name",
             "spec_alias",
             "frame_recipe",
@@ -145,6 +181,7 @@ SOURCES: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "frame_spec_id",
             "component_revision",
             "presentation_share.payload",
+            "v2_component",
             "mint_records",
             "anchors",
         ),
@@ -165,6 +202,7 @@ SOURCES: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "turn_cursors.inputs",
             "turn_cursors.state",
             "turn_cursors.error",
+            "plan_rewrite_backup.row",
         ),
         "website": ("share_ref", "conversation.data", "share.data"),
     }
@@ -172,16 +210,61 @@ SOURCES: Mapping[str, tuple[str, ...]] = MappingProxyType(
 """Every place a version 1 reference is stored, by the service whose collector reads it. A
 snapshot needs a count of each (`REQUIRED_SOURCES`)."""
 
+CAN_BE_ABSENT: Mapping[str, tuple[str, str]] = MappingProxyType(
+    {
+        "collection_member": (
+            "collection_member",
+            "0021_drop_collections.sql drops datasets.collection_member",
+        ),
+        "collection_registry": (
+            "collection_registry",
+            "0021_drop_collections.sql drops datasets.collection_registry",
+        ),
+        "plan_rewrite_backup.row": (
+            "plan_rewrite_backup",
+            "ai's plan rewrite creates the table and plan_rewrite --drop-backup drops it",
+        ),
+    }
+)
+"""The sources whose table a database can lack, each with its table and the known reason. A part
+that states any other source absent is refused, and so is one whose columns include the table."""
+
 REQUIRED_SOURCES = frozenset(source for sources in SOURCES.values() for source in sources)
 
 OPTION_NAMES = ("columns", "groupby", "party_totals", "without_party_totals")
 """The rendering options a reference keeps: those that change what a frame's rows or columns are.
 A file's format and layout do not, so a reference made with them alone has no options."""
 
-ID_IN_TEXT = r"(spec_[0-9a-f]{32}|ops_[0-9a-f]{6,64})(?![0-9a-f])"
+_ID = "spec_[0-9a-f]{32}|ops_[0-9a-f]{6,64}"
+_VERSION = "cv_[0-9a-f]{32}|ocv_[0-9a-f]{6,64}"
+_END = "(?![0-9a-f])"
+
+ID_IN_TEXT = f"({_ID}){_END}"
 """An id anywhere in a text, in the syntax Python and Postgres share. It has no condition on what
 comes before, so `source_spec_<hex>` and an id after an escaped newline match. A word that ends
 in `ops_` and six hex digits matches too, and an operator accepts it by name."""
+
+_BETWEEN = (
+    "/versions/|[/@:,|]|%2[Ff]|(?:[?&]|&amp;)(?:v|version|content_version)="
+    # A member of a JSON object, its quotes escaped where the object is in a string.
+    r'|\\*", ?\\*"content_version\\*": ?\\*"'
+)
+
+IN_TEXT = f"(?:{_ID}){_END}(?:(?:{_BETWEEN})(?:{_VERSION}){_END})?|(?:{_VERSION}){_END}"
+"""An id, an id and the version that follows it, or a version alone, in the same syntax
+(`split_match`). It finds every id `ID_IN_TEXT` finds. It has no capturing group, since Postgres
+takes five times as long to fill three."""
+
+_ID_OR_VERSION = re.compile(f"{_ID}|{_VERSION}")
+
+
+def split_match(match: str) -> tuple[str | None, str | None]:
+    """The id and the version of a match of `IN_TEXT`."""
+    found = _ID_OR_VERSION.findall(match)
+    if not found[0].startswith(("spec_", "ops_")):
+        return None, found[0]
+    return found[0], found[1] if len(found) > 1 else None
+
 
 _IDLESS_TYPES = frozenset(
     {
@@ -208,20 +291,38 @@ def cannot_hold_id(type_name: str) -> bool:
     return type_name.removesuffix("[]") in _IDLESS_TYPES
 
 
-UNGRANTED = frozenset(
+UNGRANTED: Mapping[str, frozenset[str]] = MappingProxyType(
     {
-        "datasets.dataset_store_schema_migrations.version",
-        "datasets.dataset_store_schema_migrations.content_sha256",
-        "presentation.presentation_store_schema_migrations.version",
-        "presentation.presentation_store_schema_migrations.content_sha256",
+        "apis": frozenset(
+            {
+                "datasets.dataset_store_schema_migrations.version",
+                "datasets.dataset_store_schema_migrations.content_sha256",
+                "presentation.presentation_store_schema_migrations.version",
+                "presentation.presentation_store_schema_migrations.content_sha256",
+            }
+        ),
+        "website": frozenset({"public.__drizzle_migrations.hash"}),
     }
 )
-"""The columns of the apis databases that its runtime role can lack a grant on. They hold the names
-and checksums of migration files."""
+"""The columns, by store, that a collector's role can lack a grant on. They hold the names and
+checksums of migration files."""
 
 CACHED_COLUMNS = ("datasets.memo.payload", "datasets.memo.datasets")
 """The columns that hold a cached answer and the ids it names. A row expires 168 hours after it is
 written and is then deleted, so no stored reference depends on it."""
+
+FRAME_OBJECTS = "ai_bucket.frames/"
+"""The column that stands for the names of the frame objects in `ai`'s bucket."""
+
+NOT_READ: Mapping[str, str] = MappingProxyType(
+    {
+        "ai-definition-store": "ai's bucket of the definitions its searches wrote, one object per "
+        "dataset id. A lifecycle rule deletes each after 30 days. An id that only this bucket "
+        "holds gets no mapping",
+    }
+)
+"""The stores that hold ids and that no collector reads, by the end of the bucket's name after the
+project, with what each holds."""
 
 COLLECTION_ID_PATTERN = r"^col_[0-9a-zA-Z_]{1,64}$"
 """The id of a retired collection."""
@@ -253,13 +354,18 @@ EXAMPLE = """\
 "public.conversation.title":{"found":0,"occurrences":0},\
 "public.share.data":{"found":1,"occurrences":1},\
 "public.share.write_token_sha256":{"found":0,"occurrences":0}},\
+"unextracted_versions":["spec_33333333333333333333333333333333@\
+cv_77777777777777777777777777777777"],"definitions_withheld":[],\
 "schemas":["public"],"objects":{},"read_at":{"website":["2026-01-05T09:00:00Z","2026-01-05T09:00:04Z"]}}
 """
 """A part of the website's store, with a few of its columns: three references, one row of
-`conversation.data` that names a retired collection, and one id its text holds under a key the
-extraction does not read. The collectors of `ai` and the website write this form."""
+`conversation.data` that names a retired collection, one id its text holds under a key the
+extraction does not read, and one version in a link of its text. The collectors of `ai` and the website write this form."""
 
 type SpecId = Annotated[str, Field(pattern=VERSION_ID_PATTERN)]
+type VersionInText = Annotated[str, Field(pattern=f"^(({_ID})@)?[a-z]+_[0-9a-f]{{6,64}}$")]
+"""A version found in a text, after its id and an `@` where the text gives it. The form of the
+version is open, since a store can write one this module does not know."""
 
 
 def _known_options(options: dict[str, Any]) -> dict[str, Any]:
@@ -356,19 +462,36 @@ class TextIds(_Line):
 
 
 class CachedIds(_Line):
-    """The ids found in one column of the rows of a cache, those no line names, and when the last
-    of the rows holding one of those expires."""
+    """The ids found in one column of the rows of a cache, the ids and versions no line names, and
+    when the last of the rows holding one of those expires."""
 
     found: int = Field(ge=0)
     occurrences: int = Field(ge=0)
     unextracted: tuple[SpecId, ...] = ()
+    unextracted_versions: tuple[VersionInText, ...] = ()
     latest_expiry: AwareDatetime | None = None
 
     @model_validator(mode="after")
     def _dated(self) -> Self:
-        if bool(self.unextracted) != (self.latest_expiry is not None):
-            raise ValueError("ids no line names have an expiry, and no others do")
+        unnamed = self.unextracted or self.unextracted_versions
+        if bool(unnamed) != (self.latest_expiry is not None):
+            raise ValueError("ids and versions no line names have an expiry, and no others do")
         return self
+
+
+class UnnamedFrames(_Line):
+    """The ids and versions in the names of frame objects that no line names."""
+
+    ids: tuple[SpecId, ...]
+    versions: tuple[VersionInText, ...]
+
+
+class UsageLog(_Line):
+    """The ids of a usage log, which nothing opens a dataset from."""
+
+    references: int = Field(ge=0)
+    ids: tuple[SpecId, ...]
+    versions: tuple[VersionInText, ...] = ()
 
 
 class Objects(_Line):
@@ -376,6 +499,8 @@ class Objects(_Line):
 
     listed: int = Field(ge=0)
     gone: int = Field(ge=0)
+    gone_ids: tuple[SpecId, ...] = ()
+    gone_versions: tuple[VersionInText, ...] = ()
 
 
 class Trailer(_Line):
@@ -390,6 +515,12 @@ class Trailer(_Line):
     schemas: tuple[Annotated[str, Field(min_length=1)], ...] = Field(min_length=1)
     columns: dict[str, Column]
     text_ids: dict[str, TextIds]
+    unextracted_versions: tuple[VersionInText, ...]
+    version_columns: dict[str, tuple[str, ...]] | None = None
+    identity_v2_versions: tuple[VersionInText, ...] = ()
+    definitions_withheld: tuple[SpecId, ...]
+    usage_log: dict[Literal["event.props"], UsageLog] = Field(default_factory=dict)
+    unnamed_frames: UnnamedFrames | None = None
     cached_ids: dict[str, CachedIds] = Field(default_factory=dict)
     objects: dict[str, Objects] = Field(default_factory=dict)
     read_at: dict[str, tuple[AwareDatetime, AwareDatetime]]
@@ -488,6 +619,17 @@ def _check_counts(part: Part, *, name: str) -> None:
         - sources
     ):
         raise PartRefused(f"{name} counts sources of another store: {sorted(foreign)}")
+    if refused := sorted(trailer.absent.keys() - (sources & CAN_BE_ABSENT.keys())):
+        raise PartRefused(
+            f"{name} states sources absent that every database has: {refused}. Check that the "
+            "collector read the right database, and that no migration renamed a table"
+        )
+    if present := sorted(
+        source
+        for source in trailer.absent
+        if any(f".{CAN_BE_ABSENT[source][0]}." in column for column in trailer.columns)
+    ):
+        raise PartRefused(f"{name} states sources absent whose table it lists: {present}")
     if nonzero := [source for source in trailer.absent if trailer.counts.get(source) != 0]:
         raise PartRefused(f"{name} counts rows of sources it states are gone: {sorted(nonzero)}")
     written = dict.fromkeys(sources, 0)
@@ -534,6 +676,17 @@ def _check_columns(part: Part, *, name: str) -> None:
         raise PartRefused(
             f"{name} must state the columns of exactly the schemas it lists: {sorted(differing)}"
         )
+    if trailer.version_columns is not None and (
+        trailer.version_columns.keys() != set(trailer.unextracted_versions)
+        or not set().union(*trailer.version_columns.values()) <= trailer.columns.keys()
+    ):
+        raise PartRefused(f"{name} must state columns of exactly the versions it lists")
+    if trailer.identity_v2_versions and part.header.store != "apis":
+        raise PartRefused(f"{name} states versions of apis, which the apis part alone has")
+    if trailer.usage_log and part.header.store != "website":
+        raise PartRefused(f"{name} states a usage log, which the website's part alone has")
+    if trailer.unnamed_frames is not None and part.header.store != "apis":
+        raise PartRefused(f"{name} states unnamed frames, which the apis part alone has")
     if trailer.cached_ids and part.header.store != "apis":
         raise PartRefused(f"{name} states cached ids, which the apis part alone has")
     if foreign := trailer.cached_ids.keys() - set(CACHED_COLUMNS):
@@ -556,9 +709,13 @@ def _check_columns(part: Part, *, name: str) -> None:
 
 __all__ = [
     "CACHED_COLUMNS",
+    "CAN_BE_ABSENT",
     "COLLECTION_ID_PATTERN",
     "EXAMPLE",
+    "FRAME_OBJECTS",
     "ID_IN_TEXT",
+    "IN_TEXT",
+    "NOT_READ",
     "OPTION_NAMES",
     "PART_VERSION",
     "REQUIRED_SOURCES",
@@ -576,8 +733,11 @@ __all__ = [
     "RenderedLine",
     "TextIds",
     "Trailer",
+    "UnnamedFrames",
+    "UsageLog",
     "cannot_hold_id",
     "encode",
     "options_of",
     "read_part",
+    "split_match",
 ]
