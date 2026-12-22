@@ -20,7 +20,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import ParsedInput
+from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.clients.parser_contract import (
@@ -31,7 +31,12 @@ from dfo_apis.search.runtime.clients.parser_contract import (
 )
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.state import ScopeIntake
-from search.engine.entry.interpreted import InterpretedPart, InterpretedRequest, ReaderContext
+from search.engine.entry.interpreted import (
+    InterpretedPart,
+    InterpretedRequest,
+    ReaderContext,
+    finished_region,
+)
 from search.engine.entry.parsed import (
     _dedupe_parts_with_indices,
     interpret_parts,
@@ -60,6 +65,9 @@ _GAPS = {
     # The words before an entity the query leaves out ("excluding North Africa"); a repost
     # quotes "except North Africa" (`parsed_fields.part_words`). It leaves out the same.
     "excluded entity wording": 8,
+    # The word a lone part's query asks for its givers by where the reader opened no side. An
+    # answer that notes it restates it (`interpreted.finished_region`).
+    "giving_role": 2,
 }
 
 # Readings in the banks, and those the parsed door reads as a resolution and answers.
@@ -214,8 +222,11 @@ def _misses(read: InterpretedPart, repost: InterpretedPart) -> set[str]:
     return names
 
 
-def _role_note(part: InterpretedPart) -> list[str]:
-    """What `part` says of its open roles where a series that declares none answers it."""
+def _role_note(
+    part: InterpretedPart, request: InterpretedRequest
+) -> tuple[list[str], ParsedPart | None]:
+    """What `part` of `request` says of its open roles where a series that declares none answers
+    it, and how that answer restates it."""
     region = RegionResult(
         variable_text=part.variable_text,
         status="definite",
@@ -226,10 +237,11 @@ def _role_note(part: InterpretedPart) -> list[str]:
         answered_roles=("observationAbout",),
     )
     noted = with_dropped_open_roles(region, part.open_axes, giving_role=part.giving_role)
-    return [
+    note = [
         departure_text(fact, family=None, shows_data=True)
         for fact in noted.departure_facts.values()
     ]
+    return note, finished_region(noted, part, request=request).restatement
 
 
 def test_a_restatement_reposted_reads_as_its_reader_read_it() -> None:
@@ -251,9 +263,11 @@ def test_a_restatement_reposted_reads_as_its_reader_read_it() -> None:
         compared += 1
         for read, again in zip(request.parts, repost.parts, strict=True):
             misses.update(_misses(read, again))
-            if note := _role_note(read):
+            note, posted = _role_note(read, request)
+            if note and posted is not None:
                 noted += 1
-                assert _role_note(again) == note, query
+                answered = interpret_parts([posted], pointer_prefixes=["/input/parts/0"])
+                assert _role_note(answered.parts[0], answered)[0] == note, query
     assert (read_count, compared) == (_READ, _COMPARED)
     assert noted
     assert dict(misses) == _GAPS
@@ -304,6 +318,7 @@ def test_only_a_giving_role_the_question_words_is_noted_on_either_read(
     (part,) = request.parts
     assert part.open_axes == {side}
     assert part.restatement is not None
-    (again,) = interpret_parts([part.restatement], pointer_prefixes=["/input/parts/0"]).parts
-    assert len(_role_note(part)) == notes
-    assert _role_note(again) == _role_note(part)
+    note, posted = _role_note(part, request)
+    assert posted is not None and len(note) == notes
+    repost = interpret_parts([posted], pointer_prefixes=["/input/parts/0"])
+    assert _role_note(repost.parts[0], repost) == (note, posted)

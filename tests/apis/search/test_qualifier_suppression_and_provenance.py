@@ -173,14 +173,22 @@ def test_two_dropped_qualifiers_keeps_only_the_unadmitted_one():
 
 
 @pytest.mark.parametrize(
-    "phrase",
+    ("phrase", "message", "departure"),
     [
-        "a phrase naming nothing in the index",
+        (
+            "a phrase naming nothing in the index",
+            'The requested qualifier "a phrase naming nothing in the index" was not applied.',
+            ("measure_not_applied", "a phrase naming nothing in the index"),
+        ),
         # Asks for every member of a flow role, which a subject-only answer has none of.
-        "from all donors",
+        (
+            "from all donors",
+            "You asked for donors. This data doesn't mark which places are donors.",
+            ("breakdown_not_applied", "donors"),
+        ),
     ],
 )
-def test_unadmitted_dropped_qualifier_survives_unchanged(phrase):
+def test_unadmitted_dropped_qualifier_survives_unchanged(phrase, message, departure):
     """A dropped qualifier no region admitted survives unchanged -- the
     regression guard that behaviour still works unchanged."""
     response = offline_resolve(
@@ -191,11 +199,13 @@ def test_unadmitted_dropped_qualifier_survives_unchanged(phrase):
     )
     warnings = [w for w in _warnings(response) if w.code == QUERY_QUALIFIER_DROPPED]
     assert len(warnings) == 1
-    assert warnings[0].message == f'The requested qualifier "{phrase}" was not applied.'
+    assert warnings[0].message == message
     assert warnings[0].message not in response.parts[0].spec.resolved.rendered_sentence
     assert [
-        (d.code, d.asked) for d in response.parts[0].departures if d.code == "measure_not_applied"
-    ] == [("measure_not_applied", phrase)]
+        (d.code, d.asked)
+        for d in response.parts[0].departures
+        if d.code in ("measure_not_applied", "breakdown_not_applied")
+    ] == [departure]
 
 
 def test_terminal_before_election_reports_no_admitted_phrases():

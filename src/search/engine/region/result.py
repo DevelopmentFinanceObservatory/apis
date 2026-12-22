@@ -267,14 +267,19 @@ class RegionResult:
     # shape elected and then refused, and every result built outside those exits leave it
     # unset.
     no_measure_matched: bool = False
-    # Whether the part has no data and a later pass that could have answered it did not
-    # finish, the UN pass (`pipeline._fill_gap`) or the one over the later datasets
-    # (`pipeline._default_after_others`): it ran out of time, or lost its pool or a read to a
-    # failure that may pass (`errors.may_answer_later`). `pipeline.resolve_variable`
-    # answers such a part through `unfinished_search_result`. Also set on a
-    # refusal read at the places of an unsettled default scope (`stating_lost_reads`), whose
-    # reason stands.
+    # Whether a later pass that could have given the part another answer did not finish: the
+    # UN pass (`pipeline._fill_gap`), on a part with no data or one whose answer its binder
+    # doubted, or the pass over the later datasets (`pipeline._default_after_others`), on a
+    # part with no data. It ran out of time, or lost its pool or a read to a failure that may
+    # pass (`errors.may_answer_later`). `pipeline.resolve_variable` answers a part with no data
+    # through `unfinished_search_result`. Also set on a refusal read at the places of an
+    # unsettled default scope (`stating_lost_reads`), whose reason stands.
     search_unfinished: bool = False
+    # Whether our binder and the UN binder both rated "none of the shapes" above their pick
+    # (`BindResult.none_first`), so an answer is only the closest measure found. Assembly states
+    # it as the part's `closest_match` (`assemble.closest_only_fact`), from the Spec the part
+    # shows, so a part whose Spec a same-shape merge widened keeps its own doubt.
+    closest_only: bool = False
     # Whether the part has no data and a later pass that could have answered it failed,
     # whatever the failure, so no answer may say that no other dataset serves the part.
     source_unsearched: bool = False
@@ -364,8 +369,8 @@ class RegionResult:
     # years (`departures.window_gap_fact`). It records the requested and available spans.
     # It sits outside `departure_facts` because it has no associated warning.
     window_gap_fact: DepartureFact | None = None
-    # The departures of a definite answer that no warning discloses: the direction it reads
-    # a place named without one on, the one direction that contains data
+    # The departures of an answer that no warning discloses: the direction a definite one
+    # reads a place named without one on, the one direction that contains data
     # (`departures.direction_inferred`).
     inferred_facts: tuple[DepartureFact, ...] = ()
     # The `whole_total_unpublished` and `official_donors_read` facts of each Spec, by
@@ -977,6 +982,13 @@ def with_runnable_operations(region: RegionResult, operations: Sequence[Operatio
     )
 
 
+def marks_no_side(region: RegionResult) -> bool:
+    """Whether every reading `region` answers with declares no flow role, only the place its
+    figures are about."""
+    answers = region.candidate_answered_roles or (region.answered_roles or (),)
+    return bool(region.specs) and all(answer == ("observationAbout",) for answer in answers)
+
+
 def with_dropped_open_roles(
     region: RegionResult,
     open_axes: Collection[RoleAxis],
@@ -994,8 +1006,8 @@ def with_dropped_open_roles(
     as for an operation over that axis (`with_runnable_operations`): the part warns and
     records a `breakdown_not_applied` departure, once per axis, so an axis a dropped
     operation already departs on raises nothing more. A subject-only answer declares no role
-    on any axis, so it warns and departs for `giving_role`, the word the part opens its giving
-    side by (`InterpretedPart.giving_role`): "GDP by donor" answers with every place, donor or
+    on any axis, so it warns and departs for `giving_role`, the word the part asks for its givers
+    by (`InterpretedPart.giving_role`): "GDP by donor" answers with every place, donor or
     not. A side opened by no such word raises nothing there: the places of "which countries
     receive the most remittances" are the ones asked for. A candidate set departs only where
     every candidate declares no role. A result that answers nothing warns only for a bound
@@ -1027,9 +1039,7 @@ def with_dropped_open_roles(
             warning = _undeclared_open_role_warning(axis)
             warnings.append(warning)
             departure_facts[warning_key(warning)] = breakdown_not_applied(axis, asked=None)
-    answers = region.candidate_answered_roles or (region.answered_roles or (),)
-    unmarked = region.specs and all(answer == ("observationAbout",) for answer in answers)
-    if giving_role is not None and unmarked:
+    if giving_role is not None and marks_no_side(region):
         places = {
             dcid
             for spec in region.specs

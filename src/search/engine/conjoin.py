@@ -76,6 +76,7 @@ from search.engine.assemble import (
     build_definite_part,
     build_no_data_part,
     build_unsupported_part,
+    closest_shown,
     skills_index_unavailable_warning,
 )
 from search.engine.envelope import make_diagnostics, make_query_echo, make_response, now_ms
@@ -995,6 +996,8 @@ def _status_part(
                 for warning in region.unapplied_qualifier_warnings
                 if warning in envelope_warnings
             ],
+            search_unfinished=region.search_unfinished,
+            closest_only=closest_shown(region, representative),
         )
     if region.status == "candidates":
         # Each reading states its conversion offer, so a null one during a catalogue
@@ -1020,23 +1023,28 @@ def _status_part(
             skills_index=skills_index,
             # Part-wide facts come from warnings without a spec id. Facts for particular
             # readings stay on the warnings tagged with their spec ids.
-            departure_facts=surviving_facts(
-                raised,
-                [
-                    w
-                    for w in (
-                        *region.warnings,
-                        *region.unapplied_qualifier_warnings,
-                        *envelope_warnings,
-                    )
-                    if w.spec_id is None
-                ],
+            departure_facts=(
+                *surviving_facts(
+                    raised,
+                    [
+                        w
+                        for w in (
+                            *region.warnings,
+                            *region.unapplied_qualifier_warnings,
+                            *envelope_warnings,
+                        )
+                        if w.spec_id is None
+                    ],
+                ),
+                *region.inferred_facts,
             ),
             reading_facts=region.unpublished_whole_facts,
             request_words=region.entity_words is not None,
             name_corrections=region.name_corrections,
             asked_axes=region.every_member_axes,
             assumption_echoes=region.reading_assumption_echoes,
+            search_unfinished=region.search_unfinished,
+            closest_only=region.closest_only,
         )
     if region.status == "unsupported":
         assert region.unsupported is not None, (

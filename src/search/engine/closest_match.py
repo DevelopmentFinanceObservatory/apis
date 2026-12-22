@@ -65,7 +65,9 @@ from dfo_apis.search.reading.matches.measure_verdict import (
 from dfo_apis.search.reading.matches.qualifier_match import declared_measures_named, holds_words
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.facts.words import FUNCTION_WORDS, content_words
+from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from search.engine.entry.country_adjectives import ADJECTIVES
 
 
 def closest_match_fact(
@@ -210,13 +212,15 @@ def _shared_words(names: Iterable[str]) -> frozenset[str]:
 
 def _names_bound_code(variable_text: str, bound_codes: Sequence[str]) -> bool:
     """Whether `variable_text` has an `also_called` name of a bound code whole."""
+    return any(holds_words(variable_text, name) for name in _also_called(bound_codes))
+
+
+def _also_called(bound_codes: Iterable[str]) -> Iterator[str]:
+    """The `CodeRow.also_called` names of each code in `bound_codes`."""
     index = get_index()
-    return any(
-        holds_words(variable_text, name)
-        for dcid in bound_codes
-        if (row := index.code_by_dcid(dcid)) is not None
-        for name in row.also_called
-    )
+    for dcid in bound_codes:
+        if (row := index.code_by_dcid(dcid)) is not None:
+            yield from row.also_called
 
 
 def reading_inputs(
@@ -294,6 +298,59 @@ def spec_closest_match_fact(
         bound_codes=bound_codes,
         series_codes=series_codes,
     )
+
+
+def shows_measure_asked(spec: Spec, *, variable_text: str, measure_noun: str) -> bool:
+    """Whether the reading `spec` answers with is the measure `variable_text` asks for, so an
+    answer the binder was not sure of needs no note. The words have a publisher code that
+    stands for the reading, or every declared measure they name yields `holds` or `base`. Words
+    that name no declared measure show it when they are the words of `measure_noun`, or when
+    they have a name of a bound code (`bound_code_names`, `CodeRow.also_called`) and every other
+    word is in the noun, such a name, the words for a default the noun names
+    (`_default_names`) or an adjective of a country the reading binds (`_country_words`):
+    "health aid" and "German aid" are ODA, and "health workers" and "food aid" are not.
+    `spec_closest_match_fact` asks less of words that name no declared measure: "exports"
+    shares one with exports of electricity."""
+    evidence, bound_codes, series_codes = reading_inputs(spec, measure_noun=measure_noun)
+    if any(holds_words(variable_text, code) for code in series_codes):
+        return True
+    if named := declared_measures_named(variable_text):
+        return all(verdict in _SHOWN for verdict in measure_verdicts(named, evidence))
+    asked = _folded(_asked_words(variable_text))
+    if asked == _folded(_asked_words(measure_noun)):
+        return True
+    names = [*bound_code_names(bound_codes), *_also_called(bound_codes)]
+    shown = [measure_noun, *names, *_default_names(measure_noun)]
+    return any(holds_words(variable_text, name) for name in names) and asked <= _country_words(
+        spec, variable_text
+    ).union(*(_folded(_evidence_words(name)) for name in shown))
+
+
+def _default_names(noun: str) -> Iterator[str]:
+    """The words that name each code system default `noun` names (`DeclaredDefault.when_named`):
+    "aid" for "imputed multilateral ODA". The default's synonyms can be wider than the measure:
+    "spending" is one for disbursements, and "health spending" is not aid."""
+    for declaration in get_index().declarations.values():
+        for default in declaration.defaults:
+            if any(holds_words(noun, name) for name in bound_code_names((default.code,))):
+                yield from default.when_named
+
+
+def _country_words(spec: Spec, variable_text: str) -> frozenset[str]:
+    """The words of `variable_text` that are an adjective or people form of a country `spec`
+    binds: "German" for Germany. Only a whole form counts: "African" is not South Africa's."""
+    return _folded(
+        word
+        for places in spec.definition.identity.entities.values()
+        for place in places
+        for form in ADJECTIVES.get(place.removeprefix("country/"), ())
+        if holds_words(variable_text, form)
+        for word in _evidence_words(form)
+    )
+
+
+def _folded(words: Iterable[str]) -> frozenset[str]:
+    return frozenset(map(fold_word, words))
 
 
 def _ref(ref: GraphRef | None) -> str | None:
