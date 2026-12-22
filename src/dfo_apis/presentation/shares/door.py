@@ -25,7 +25,7 @@ refuses nothing. When the withdrawals cannot be read, the create answers retryab
 `service_unavailable`. The create spends one unit of the caller's `share` limit
 (`dfo_apis.datasets.admission.allowance`, caller named by `dfo_data_tools.platform.wire.caller.resolve_caller`), refusing 429
 `allowance_exhausted` once it is spent. It then pins the frame each card revision draws
-(`dfo_apis.presentation.store.card_pins.pin_card_frames`), live or snapshot, since a share first including a card
+(`FrameStore.pin`), live or snapshot, since a share first including a card
 pins it. A pin or write that then fails gives the unit back (`dfo_apis.datasets.admission.allowance.spending`),
 so a retry spends one unit in all. The reply includes the share's page, embed and per-slot data
 URLs under the public site, and the `shw_` write token. The store keeps its SHA-256 digest.
@@ -384,6 +384,7 @@ from dfo_apis.presentation.shares.slots import (
     FrameNotServed,
     RetentionUnavailable,
     ShareSlotEmpty,
+    ShownRevision,
     SlotCheckMoving,
     SlotFormat,
     history_document,
@@ -394,6 +395,7 @@ from dfo_apis.presentation.shares.slots import (
     serve_slot_card,
     serving_frame,
     shown_card,
+    withheld,
 )
 from dfo_apis.presentation.shares.withdrawn_cards import (
     PayloadWithdrawn,
@@ -401,12 +403,10 @@ from dfo_apis.presentation.shares.withdrawn_cards import (
     require_unwithdrawn,
     withhold,
 )
-from dfo_apis.presentation.store.card_pins import (
-    pin_card_frames,
-)
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
 from dfo_apis.presentation.store.revisions import (
+    FrameCheck,
     LivePresentationStore,
     SeesWithdrawn,
 )
@@ -617,12 +617,16 @@ class SharesDeps:
     """What the share routes read, set on the app by the door's lifespan."""
 
     share_store: ShareStore
-    # Reads the cards a create, replace or import names, and refuses a withdrawn card.
+    # Reads the cards an import names, and refuses a withdrawn card or frame.
     revision_store: RevisionStore
+    # Reads the cards a create or replace names and refuses a withdrawn card. `check_frame`
+    # answers for their frames, all at once.
+    share_revisions: RevisionStore
     # Reads the card revisions a share already shows (`SlotRevisionStore`).
     slot_revisions: RevisionStore
-    # Refuses a withdrawn frame, for every route that draws a slot's card or its data.
-    check_frame: Callable[[FrameRef], None]
+    # Refuses a withdrawn frame, for every route that draws a slot's card or its data, and for
+    # the cards a share takes in.
+    check_frame: FrameCheck
     frame_store: FrameStore
     release_registry: ReleaseRegistry
     allowances: AllowanceLedger
@@ -683,21 +687,21 @@ def answer_shares_enabled() -> bool:
 
 
 def _read_cards(
-    cards: Iterable[ShareCardBody],
-    *,
-    revision_store: RevisionStore,
-    shown: Set[tuple[str, int]],
-    slot_revisions: RevisionStore,
+    cards: Iterable[ShareCardBody], *, shown: Set[tuple[str, int]], deps: SharesDeps
 ) -> tuple[list[ShareCard], Renderings]:
     """The stored card revisions `cards` name, each with the frame it draws, and the rendering
-    each recorded. A revision in `shown`, which the share shows already, is read from
-    `slot_revisions`, so a share keeps a revision of a card withdrawn since.
+    each recorded. The frames are checked together once the cards are read. A revision in
+    `shown`, which the share shows already, is read from `deps.slot_revisions` and its frame is
+    not checked, so a share keeps a revision of a card withdrawn since.
 
     Raises:
         PathParamInvalid: A component id is malformed.
         DraftNotFound: No component exists at an id.
         RevisionNotFound: A component has no such revision.
         EditConflict: A component has no revision at all.
+        FrameUnavailable: A card or the frame it draws is withdrawn (`revoked`), or its frame is
+            an analysis whose inputs cannot be named (`unknown`).
+        DatasetsStoreUnavailable: The withdrawals could not be read.
     """
     read: list[ShareCard] = []
     renderings: dict[tuple[str, int], Mapping[str, object] | None] = {}
@@ -707,7 +711,9 @@ def _read_cards(
             component_id=card.component_id,
             revision=card.revision,
             revision_store=(
-                slot_revisions if (card.component_id, card.revision) in shown else revision_store
+                deps.slot_revisions
+                if (card.component_id, card.revision) in shown
+                else deps.share_revisions
             ),
         )
         frame = cast("Mapping[str, str] | None", record.stored_intent.get("frame_ref"))
@@ -719,6 +725,13 @@ def _read_cards(
             )
         )
         renderings[(card.component_id, card.revision)] = record.frame_rendering
+    deps.check_frame(
+        *dict.fromkeys(
+            card.frame
+            for card in read
+            if card.frame is not None and (card.component_id, card.revision) not in shown
+        )
+    )
     return read, renderings
 
 
@@ -744,16 +757,13 @@ def _require_live_data_cards(cards: Iterable[ShareCard]) -> None:
 
 
 def _pin(cards: Iterable[ShareCard], *, caller: Caller, deps: SharesDeps) -> None:
-    """Pin the frame each distinct card revision in `cards` draws, each new pinned copy
-    spending `caller`'s units."""
-    for component_id, revision in dict.fromkeys((c.component_id, c.revision) for c in cards):
-        pin_card_frames(
-            component_id=component_id,
-            revision=revision,
-            revision_store=deps.revision_store,
-            frame_store=deps.frame_store,
-            caller=caller,
-        )
+    """Pin the frame each distinct card in `cards`, as `_read_cards` gave them, draws, with a
+    derived frame's roots, each new pinned copy spending `caller`'s units. A note pins nothing."""
+    for card in dict.fromkeys(cards):
+        if card.frame is not None:
+            deps.frame_store.pin(
+                frame_ref=card.frame, component_id=card.component_id, caller=caller
+            )
 
 
 def _pass_kept_slots(cards: Sequence[ShareCard], *, deps: SharesDeps) -> dict[int, ShareCard]:
@@ -1210,12 +1220,7 @@ async def _create_share(
             raise RequestValidationError(
                 [{"type": "value_error", "loc": ("body", "cards"), "msg": refusal, "input": None}]
             )
-        cards, renderings = _read_cards(
-            body.cards,
-            revision_store=deps.revision_store,
-            shown=frozenset(),
-            slot_revisions=deps.slot_revisions,
-        )
+        cards, renderings = _read_cards(body.cards, shown=frozenset(), deps=deps)
         if body.latest:
             _require_live_data_cards(cards)
         _require_unwithdrawn(body.payload, kind=body.share_kind, cards=cards, deps=deps)
@@ -1301,12 +1306,7 @@ async def replace_share(
             for slot in current.slots
             if slot.card is not None
         }
-        cards, renderings = _read_cards(
-            body.cards,
-            revision_store=deps.revision_store,
-            shown=shown,
-            slot_revisions=deps.slot_revisions,
-        )
+        cards, renderings = _read_cards(body.cards, shown=shown, deps=deps)
         _require_live_data_cards(cards)
         kept = _pass_kept_slots(cards, deps=deps)
         _pin(
@@ -1572,18 +1572,6 @@ async def read_share_sample(
     return await _run(deps, job)
 
 
-def _withheld(frame: FrameRef | None, *, deps: SharesDeps) -> bool:
-    """Whether `frame` may not be shown, for a read that names none (`named_frame` checks one a
-    read names). No cached answer is confirmed for such a frame: the read goes on, and is refused
-    or served on another frame."""
-    try:
-        if frame is not None:
-            deps.check_frame(frame)
-    except FrameUnavailable:
-        return True
-    return False
-
-
 def _settled_state(
     share: ShareRecord, *, slot: int, card: ShareCard, deps: SharesDeps
 ) -> SlotState | None:
@@ -1634,12 +1622,14 @@ def _slot_etag(
     state: SlotState,
     variant: str,
     drawn_with: object,
+    untitled: bool,
 ) -> str:
     """A slot reply's strong ETag. It hashes what the body is drawn from, so a revalidation
     answers 304 without drawing the body: the body's shape version (`SLOT_BODY_VERSION`), the
     share, its mode and the slot, the card revision, the frame served and its freshness,
-    `variant` (the route and format), and `drawn_with`, whatever else the body states (a card
-    read's retention, a newer frame's release and vocabulary). Equal inputs draw equal bodies,
+    `variant` (the route and format), `drawn_with`, whatever else the body states (a card
+    read's retention, a newer frame's release and vocabulary), and whether the card is drawn
+    `untitled`. Equal inputs draw equal bodies,
     so they include one ETag."""
     validator = {
         "body": SLOT_BODY_VERSION,
@@ -1653,6 +1643,7 @@ def _slot_etag(
         "freshness": state.freshness,
         "variant": variant,
         "drawn_with": drawn_with,
+        **({"untitled": True} if untitled else {}),
     }
     encoded = json.dumps(validator, sort_keys=True, separators=(",", ":")).encode()
     return f'"{hashlib.sha256(encoded).hexdigest()[:32]}"'
@@ -1685,15 +1676,22 @@ async def read_share_slot_data(
         )
     variant = f"data:{format_}:bundle" if bundle else f"data:{format_}"
 
-    def etag(share: ShareRecord, card: ShareCard, state: SlotState) -> str:
-        drawn_with = _redrawn_under(card, state.frame, worded=False, deps=deps)
+    def etag(share: ShareRecord, shown: ShownRevision, state: SlotState) -> str:
+        drawn_with = _redrawn_under(shown.card, state.frame, worded=False, deps=deps)
         return _slot_etag(
-            share, slot=slot, card=card, state=state, variant=variant, drawn_with=drawn_with
+            share,
+            slot=slot,
+            card=shown.card,
+            state=state,
+            variant=variant,
+            drawn_with=drawn_with,
+            untitled=shown.untitled_on(state.frame),
         )
 
     def job() -> Response:
         share = deps.share_store.read_share(share_id=share_id)
         card = shown_card(share, slot, deps=deps)
+        shown = ShownRevision(card, deps)
         # A note's slot refuses `not_found` in `serve_slot`, with a frame named or not.
         resolved = (
             named_frame(
@@ -1716,15 +1714,21 @@ async def read_share_slot_data(
             )
             if (
                 state is not None
-                and matches(if_none_match, tag := etag(share, card, state))
-                and (resolved is not None or not _withheld(state.frame, deps=deps))
+                and matches(if_none_match, tag := etag(share, shown, state))
+                and (resolved is not None or not withheld(state.frame, deps=deps))
             ):
                 headers = slot_headers(state=state, etag=tag)
                 return Response(status_code=304, headers=headers)
         data = serve_slot(
-            share=share, slot=slot, format=format_, bundle=bundle, deps=deps, named=resolved
+            share=share,
+            slot=slot,
+            shown=shown,
+            format=format_,
+            bundle=bundle,
+            deps=deps,
+            named=resolved,
         )
-        tag = etag(share, card, SlotState.of(data))
+        tag = etag(share, shown, SlotState.of(data))
         return slot_response(data, etag=tag, if_none_match=if_none_match)
 
     return await _run(deps, job)
@@ -1743,15 +1747,22 @@ async def read_share_slot_card(
     require_share_id(share_id)
     named = named_read(spec_id, content_version, component_id, revision)
 
-    def etag(share: ShareRecord, card: ShareCard, state: SlotState, retention: object) -> str:
-        drawn_with = [retention, _redrawn_under(card, state.frame, worded=True, deps=deps)]
+    def etag(share: ShareRecord, shown: ShownRevision, state: SlotState, retention: object) -> str:
+        drawn_with = [retention, _redrawn_under(shown.card, state.frame, worded=True, deps=deps)]
         return _slot_etag(
-            share, slot=slot, card=card, state=state, variant="card", drawn_with=drawn_with
+            share,
+            slot=slot,
+            card=shown.card,
+            state=state,
+            variant="card",
+            drawn_with=drawn_with,
+            untitled=shown.untitled_on(state.frame),
         )
 
     def job() -> Response:
         share = deps.share_store.read_share(share_id=share_id)
         card = shown_card(share, slot, deps=deps)
+        shown = ShownRevision(card, deps)
         resolved = (
             named_frame(
                 share=share,
@@ -1766,7 +1777,7 @@ async def read_share_slot_card(
         )
         if if_none_match is not None and resolved is not None:
             state = named_state(resolved)
-            if matches(if_none_match, tag := etag(share, card, state, resolved.retention)):
+            if matches(if_none_match, tag := etag(share, shown, state, resolved.retention)):
                 headers = slot_headers(state=state, etag=tag)
                 return Response(status_code=304, headers=headers)
         elif if_none_match is not None:
@@ -1781,15 +1792,15 @@ async def read_share_slot_card(
                 # has cached.
                 if (
                     standing.taken_down is None
-                    and matches(if_none_match, tag := etag(share, card, state, standing.retention))
-                    and not _withheld(state.frame, deps=deps)
+                    and matches(if_none_match, tag := etag(share, shown, state, standing.retention))
+                    and not withheld(state.frame, deps=deps)
                 ):
                     headers = slot_headers(state=state, etag=tag)
                     return Response(status_code=304, headers=headers)
-        data = serve_slot_card(share=share, slot=slot, deps=deps, named=resolved)
+        data = serve_slot_card(share=share, slot=slot, shown=shown, deps=deps, named=resolved)
         # The read states its frame's retention as it read it, so the ETag hashes that.
         retention = json.loads(data.body)["retention"] if resolved is None else resolved.retention
-        tag = etag(share, card, SlotState.of(data), retention)
+        tag = etag(share, shown, SlotState.of(data), retention)
         return slot_response(data, etag=tag, if_none_match=if_none_match)
 
     return await _run(deps, job)
@@ -1903,10 +1914,6 @@ _SLOT_REFUSALS: dict[int | str, dict[str, object]] = {
 }
 
 
-def _no_check(frame: FrameRef) -> None:
-    return None
-
-
 def build_shares_door(
     *,
     release_registry: ReleaseRegistry | None = None,
@@ -1921,6 +1928,7 @@ def build_shares_door(
     caller: CallerSettings | None = None,
     principals: Principals | None = None,
     dataset_store: DatasetStore | None = None,
+    check_frame: FrameCheck | None = None,
     now: Callable[[], datetime] | None = None,
     pool_size: int | None = None,
     budget: ShutdownBudget | None = None,
@@ -1947,6 +1955,8 @@ def build_shares_door(
     and the withdrawals a share create or read checks read `dataset_store`, or a store over the
     datasets pool; a door given a frame store and no `dataset_store` refuses such a create, and
     the create or read of a share whose payload names a version.
+    `check_frame` refuses a frame that was withdrawn, and defaults to the check of the live
+    `revision_store`. The door does not start with a store that brings none and no `check_frame`.
     """
     _budget = budget if budget is not None else ShutdownBudget()
     answer_shares = answer_shares_enabled()
@@ -2031,16 +2041,21 @@ def build_shares_door(
                     check=refusing_withdrawn(withdrawals),
                 )
             # Another store than the live one answers for the frames of its own revisions.
-            slot_revisions, check_frame = card_revisions, _no_check
+            share_revisions = slot_revisions = card_revisions
+            effective_check = check_frame
             if isinstance(card_revisions, LivePresentationStore):
+                share_revisions = card_revisions.for_shares()
                 slot_revisions = card_revisions.for_slots()
-                if not isinstance(card_revisions.check, SeesWithdrawn):
-                    check_frame = card_revisions.check
+                if effective_check is None and not isinstance(card_revisions.check, SeesWithdrawn):
+                    effective_check = card_revisions.check
+            if effective_check is None:
+                raise TypeError("a revision_store with no withdrawal check needs a check_frame")
             deps = SharesDeps(
                 share_store=effective_share_store,
                 revision_store=card_revisions,
+                share_revisions=share_revisions,
                 slot_revisions=slot_revisions,
-                check_frame=check_frame,
+                check_frame=effective_check,
                 frame_store=effective_frame_store,
                 release_registry=(
                     release_registry if release_registry is not None else BakedReleaseRegistry()

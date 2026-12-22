@@ -55,7 +55,7 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.presentation.conftest import SlowCreates
 from tests.apis.presentation.shares.test_shares_door import Allowances
-from tests.apis.presentation.store.conftest import FakePresentationStore
+from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
 
 _HEADERS = {"x-forwarded-for": "203.0.113.7"}
 _TOKEN = "x-dfo-write-token"
@@ -224,6 +224,7 @@ def serve_door(
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=LiveShareStore(store=presentation),
+        check_frame=none_withdrawn,
         allowances=Allowances(limit=50),
         caller_settings=CallerSettings(caller_hmac_key=SecretStr("share-data-test-key")),
         newest_frames=newest,
@@ -912,6 +913,7 @@ def test_a_live_slot_with_no_datasets_surface_serves_its_cards_frame_as_stale(
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=LiveShareStore(store=presentation),
+        check_frame=none_withdrawn,
         allowances=Allowances(limit=50),
         caller_settings=CallerSettings(caller_hmac_key=SecretStr("share-data-test-key")),
     )

@@ -45,7 +45,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import cast, override
+from typing import Protocol, cast, override
 
 from dfo_apis.presentation.store.ids import mint_component_id, mint_composition_id
 from dfo_apis.presentation.store.store_errors import (
@@ -76,6 +76,7 @@ from dfo_data_tools.assembler.core.ports import (
 __all__ = [
     "DescribedHead",
     "DrawnCards",
+    "FrameCheck",
     "FrameHead",
     "LivePresentationStore",
     "MappedRevisionStore",
@@ -141,10 +142,17 @@ def read_revision_under(
     return _row_to_record(component_id, row) if row is not None else None
 
 
+class FrameCheck(Protocol):
+    """Refuses the first of `frames` that may not be shown."""
+
+    def __call__(self, *frames: FrameRef) -> None: ...
+
+
 class SeesWithdrawn(Enum):
     """Why a caller loads revisions whose version was withdrawn. The version it draws them on can
     be another one, and it answers for that version itself."""
 
+    SHARE = "a share's create runs the check on the versions of all its cards at once"
     SLOT = "a share's slot runs the check on the version it serves, and its pass on none withdrawn"
     MAPPED = "a mapped v2 component draws the revision on the version it serves"
 
@@ -153,11 +161,13 @@ class LivePresentationStore:
     """`store` is the presentation database. `check` runs on every revision loaded and
     raises for one drawn on a withdrawn version, or is the reason this reader loads those."""
 
-    def __init__(
-        self, *, store: DatasetStore, check: Callable[[FrameRef], None] | SeesWithdrawn
-    ) -> None:
+    def __init__(self, *, store: DatasetStore, check: FrameCheck | SeesWithdrawn) -> None:
         self._store = store
         self.check = check
+
+    def for_shares(self) -> LivePresentationStore:
+        """The reader of the cards a share takes in, over the same database."""
+        return LivePresentationStore(store=self._store, check=SeesWithdrawn.SHARE)
 
     def for_slots(self) -> SlotRevisionStore:
         """The reader of the revisions slots and shares show, over the same database."""
