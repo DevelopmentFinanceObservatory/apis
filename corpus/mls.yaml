@@ -19,13 +19,13 @@
 
 - id: dq-mls-006
   query: Imputed multilateral ODA from DAC donors
-  why: "'DAC donors' names the DAC as the donor, and DAC2a publishes the DAC countries' total on its imputed multilateral line; the question names no sector, so that line answers."
+  why: "'DAC donors' names the DAC as the donor and the question names no sector, so DAC2a's imputed multilateral line answers, as the DAC countries' total or for each member."
   reuse: panel/mls-009
   tags: {theme: aid, entity: region_group, direction: origin_only, unit: default, time: none, operation: aggregate, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     definite:
       measure: {family: dac2a.imputed_multilateral}
-      entities: [{dcid: DACCountriesTotal, role: origin}]
+      entities: [{group_id: groups/OECD.DAC, role: origin, expands: true, or_total: DACCountriesTotal}]
 
 - id: dq-mls-007
   query: Imputed multilateral ODA from EU members

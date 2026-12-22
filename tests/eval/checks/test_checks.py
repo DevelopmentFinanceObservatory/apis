@@ -36,6 +36,12 @@ CRS_032_ENTITIES = [
     {"dcid": "country/DEU", "role": "origin"},
     {"dcid": "country/BRA", "role": "destination"},
 ]
+CRS_032_TOTAL = {
+    "group_id": "groups/X",
+    "role": "destination",
+    "expands": True,
+    "or_total": "country/BRA",
+}
 OECD_CRS = "provenance/OECDCreditorReportingSystem"
 CRS_032_FIRST_STAT_VAR = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow21_CRSTypeOfFinance421"
@@ -618,6 +624,59 @@ ROWS = [
             }
         },
         panel("crs-006"),
+        FAIL,
+    ),
+    # or_total: the members still pass, the total alone passes, and any other place fails.
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [
+                    {
+                        "dcid": "EuropeanUnion",
+                        "role": "origin",
+                        "expands": True,
+                        "or_total": "EUTotal",
+                    },
+                    {"dcid": "country/ETH", "role": "destination"},
+                ]
+            }
+        },
+        panel("crs-006"),
+        PASS,
+    ),
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [
+                    {
+                        "dcid": "africa",
+                        "role": "origin",
+                        "expands": True,
+                        "or_total": "EUTotal",
+                    },
+                    {"dcid": "country/ETH", "role": "destination"},
+                ]
+            }
+        },
+        panel("crs-006"),
+        FAIL,
+    ),
+    (
+        "entities",
+        {"definite": {"entities": [*CRS_032_ENTITIES[:1], CRS_032_TOTAL]}},
+        panel("crs-032"),
+        PASS,
+    ),
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [*CRS_032_ENTITIES[:1], CRS_032_TOTAL | {"or_total": "country/FRA"}]
+            }
+        },
+        panel("crs-032"),
         FAIL,
     ),
     # A label never matches a group the graph holds a node for.
