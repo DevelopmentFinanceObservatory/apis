@@ -677,6 +677,26 @@ def test_combine_regions_full_collapse_threads_echo():
     assert BINDING_FOLDED in [warning.code for warning in response.parts[1].warnings]
 
 
+@pytest.mark.parametrize("doubted", [(True, False), (False, True), (True, True)])
+def test_each_doubted_part_of_a_merge_marks_the_merged_readings(doubted):
+    """The merged chart shows both series, so the mark names neither."""
+    regions = [
+        dataclasses.replace(
+            region_result(_spec(PERSON_SHAPE, name, sv_dcid=f"sv_{name}"), name, earliest_index=i),
+            closest_only=closest_only,
+        )
+        for i, (name, closest_only) in enumerate(zip(("grants", "loans"), doubted, strict=True))
+    ]
+    response, _effective = combine_regions(regions, **_assemble_kwargs(regions[0]))
+
+    assert response.parts[0].spec.spec_id == response.parts[1].spec.spec_id
+    said = [[d.text for d in p.departures if d.code == "closest_match"] for p in response.parts]
+    assert said == [
+        [f"You asked for {name}. These readings are the closest measures the data holds."] * mark
+        for name, mark in zip(("grants", "loans"), doubted, strict=True)
+    ]
+
+
 # ---------------------------------------------------------------------------
 # collapse_same_shape propagates value_kind from source binding
 # ---------------------------------------------------------------------------
@@ -994,7 +1014,7 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
     Its streamed read, a resubmit of the merged identity, used projected rates, so `done`
     carries a late list for each part, named by `part_index`. Each list is the part's
     shipped list plus `modelled_values`. The folded part's list lacks the dropped-filter
-    departure that part 0 raised."""
+    departure that part 0 raised, and holds the closest-match mark of its own doubt."""
     import json
     from typing import Any, cast
 
@@ -1075,6 +1095,7 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
             dataclasses.replace(
                 region_result(spec_b, "education", earliest_index=1),
                 observations_relaunch=_relaunch,
+                closest_only=True,
             ),
         ]
         response, effective = combine_regions(
@@ -1121,3 +1142,4 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
         )
     assert "measure_not_applied" in {d.code for d in first.departures}
     assert "measure_not_applied" not in {d["code"] for d in by_index[1]["departures"]}
+    assert "closest_match" in {d["code"] for d in by_index[1]["departures"]}

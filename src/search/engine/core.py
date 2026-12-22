@@ -127,6 +127,7 @@ from search.engine.resolve_trace import (
 from search.engine.response_cache_flow import CacheScope, PartMemoScope, mixer_verified
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.wire import with_entry
+from search.engine.withheld_figures import WithdrawnReader, withholding
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +152,8 @@ class ResolveRecord:
     """What one resolve's log line reports, filled in as its events pass.
 
     `cache` is the response cache outcome: `inactive`, `miss`, `hit layer1` or `hit layer2`.
+    `not_stored` is why the response cache did not store a miss's answer
+    (`CacheScope.not_stored`), None when it did or had none to store.
     `memo_hits` and `memo_misses` count a `dataset_resubmit` request's part memo lookups, and
     stay None on every other request and when the memo is off. `response` and `done` are what
     the pipeline produced, None when it ended before them. `error_code` is how a request that
@@ -171,6 +174,7 @@ class ResolveRecord:
     """
 
     cache: str = "inactive"
+    not_stored: str | None = None
     memo_hits: int | None = None
     memo_misses: int | None = None
     response: ResolveResponse | None = None
@@ -301,7 +305,8 @@ def _log_resolve(
 
     The object includes the request's `trace_id`, the input kind, the caller's User-Agent, the
     posted `include_*` flags (an unposted flag is absent), `skip_cache`, the transport (`sse` or
-    `buffered`), the response cache outcome, the part memo's hits and misses, the envelope's
+    `buffered`), the response cache outcome and why a miss was not stored
+    (`CacheScope.not_stored`), the part memo's hits and misses, the envelope's
     `timing_ms` total and `by_step`, and each part's `by_step`.
 
     `graph_requests` counts the graph requests the pipeline sent, retries included, and
@@ -399,6 +404,7 @@ def _log_resolve(
                 "skip_cache": options is not None and options.skip_cache,
                 "transport": transport,
                 "cache": record.cache,
+                "not_stored": record.not_stored,
                 "memo_hits": record.memo_hits,
                 "memo_misses": record.memo_misses,
                 "pre_ms": record.pre_ms,
@@ -1087,6 +1093,7 @@ async def _resolve_pipeline_events(
         request_day.reset(day_token)
         active_request.reset(token)
         record.cache = scope.outcome
+        record.not_stored = scope.not_stored
         await scope.release()
 
 
@@ -1112,6 +1119,7 @@ async def resolve_async(
     record: ResolveRecord | None = None,
     binder: Binder | None = None,
     definition_rows: DefinitionWriter | None = None,
+    withdrawn_datasets: WithdrawnReader | None = None,
     on_interpretation: Callable[[InterpretationEvent, RouteEvent | None], None] | None = None,
 ) -> ResolveResponse:
     """Drain ``resolve_events`` into one buffered response.
@@ -1123,6 +1131,9 @@ async def resolve_async(
     ``budget``, ``record`` and ``binder`` reach ``resolve_events``.
     ``definition_rows`` stores the definition rows of the ids each event names before the
     event is read (``definition_rows.definitions_first``), so before the response returns.
+    ``withdrawn_datasets`` leaves the figures of withdrawn datasets out of the response
+    (``withheld_figures.withholding``). A caller that shows the response without it withholds
+    them itself (``withheld_figures.withhold``).
     ``on_interpretation`` is called once with the run's interpretation, sent before the
     fan-out, and the Studio offer (``RouteEvent``) that precedes it on a raw-text request, or
     ``None``. A caller can act on both while the run goes on. A run with no
@@ -1156,6 +1167,8 @@ async def resolve_async(
     )
     if definition_rows is not None:
         events = definitions_first(events, definition_rows)
+    if withdrawn_datasets is not None:
+        events = withholding(events, withdrawn_datasets)
     offer: RouteEvent | None = None
     interpreted = False
     async for event in events:

@@ -22,16 +22,22 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
+import threading
+import time
 from collections.abc import Callable, Generator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, nullcontext
+from contextvars import copy_context
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import cast, override
 
 import httpx
 import pytest
 
 from dfo_apis.datasets.doors.minting.definition import resolve_spec_requests
+from dfo_apis.datasets.serving.heads import current, head_freshness
 from dfo_apis.datasets.serving.heads.current import (
     serve_current,
 )
@@ -39,8 +45,11 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
     StoredHeadAnswer,
     serve_stored_head,
 )
-from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.heads.kinds import spec_id
+from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads import serve
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
 )
@@ -52,6 +61,7 @@ from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
+    BuildBlocked,
     LiveSnapshotReader,
     SnapshotRevoked,
 )
@@ -59,6 +69,7 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
@@ -83,6 +94,8 @@ from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     block_dataset,
+    lift_blocks,
+    take_down,
 )
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
     _CSV_BODY,
@@ -195,6 +208,7 @@ class _Rig:
         self.stored: StoredDefinition
         self.stored, self.request = _registered(self.deps)
         self.options = MintOptions(bundle=False)
+        self.resolve: Callable[[], list[MaterialisationRequest]] = lambda: [self.request]
 
     def serve(
         self, request: MaterialisationRequest | None = None
@@ -202,11 +216,10 @@ class _Rig:
         """Serve a GET of the definition, returning the manifest and the call's timing labels
         and counts."""
         timings = PhaseTimings()
-        resolved = request if request is not None else self.request
         with collecting(timings):
             manifest = serve_current(
                 self.stored,
-                resolve_requests=lambda: [resolved],
+                resolve_requests=self.resolve if request is None else lambda: [request],
                 options=self.options,
                 trigger="get",
                 deps=self.deps,
@@ -229,6 +242,15 @@ class _Rig:
                 "UPDATE datasets.subject_head SET dependencies = %s WHERE subject_id = %s",
                 (dependencies, self.stored.spec_id),
             )
+
+    def shorten_head(self) -> None:
+        """Mark the head as built while the full list of places could not be read."""
+        self.set_head_dependencies({**self.head_dependencies(), "scope_unsettled": True})
+
+    def lose_frames(self) -> None:
+        """Drop every stored file, so no head answers a call."""
+        with self.version_store.transaction() as tx:
+            tx.execute("DELETE FROM datasets.version_artifact")
 
     def materialisation_runs(self) -> int:
         """The `datasets.materialisation` rows recorded for the definition."""
@@ -361,6 +383,371 @@ def test_a_revoked_head_is_not_confirmed_by_an_unchanged_source(
 
     assert rig.materialisation_runs() - runs == builds
     assert (rig.transport.requests > 0) == bool(builds)
+
+
+def test_a_head_minted_at_the_countries_fallback_rebuilds_past_the_recheck_window(version_store):
+    """Its fingerprint matches, so without the mark a check would confirm it until its maximum
+    age. The rebuild settles the scope and leaves no mark, so the next check confirms."""
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.shorten_head()
+
+    served = []
+    for elapsed in (timedelta(seconds=1), _RECHECK, _RECHECK + timedelta(seconds=1)):
+        rig.clock.at += elapsed
+        manifest, fields = rig.serve()
+        served.append((manifest.trace["served_from"], fields.get("rebuild_reason")))
+
+    assert served == [("head", None), ("materialise", "scope_unsettled"), ("head", None)]
+    assert "scope_unsettled" not in rig.head_dependencies()
+
+
+def _fall_back(monkeypatch: pytest.MonkeyPatch, _rig: _Rig) -> None:
+    """Every later build takes the countries for the full list of places."""
+    build = serve.build_version
+
+    def fallen_back(**kwargs):
+        built = build(**kwargs)
+        return replace(built, dependencies=replace(built.dependencies, scope_unsettled=True))
+
+    monkeypatch.setattr(serve, "build_version", fallen_back)
+
+
+def _graph_down(*_args, **_kwargs):
+    raise GraphReadError("the graph did not answer", upstream_status=503)
+
+
+def _fail_builds(monkeypatch: pytest.MonkeyPatch, _rig: _Rig) -> None:
+    monkeypatch.setattr(serve, "build_version", _graph_down)
+
+
+def _fail_member_read(_monkeypatch: pytest.MonkeyPatch, rig: _Rig) -> None:
+    rig.resolve = _graph_down
+
+
+def _block(_monkeypatch: pytest.MonkeyPatch, rig: _Rig) -> None:
+    """A takedown of another version of the dataset blocks its builds."""
+    block_dataset(rig.version_store, rig.stored.spec_id)
+
+
+def _fill_the_queue(monkeypatch: pytest.MonkeyPatch, _rig: _Rig) -> None:
+    def full(**_kwargs):
+        raise OperationBacklogFull(in_flight=1, limit=1)
+
+    monkeypatch.setattr(current, "submit_over_budget", full)
+
+
+@pytest.mark.parametrize(
+    ("short", "break_builds", "past"),
+    [
+        pytest.param(True, _fail_builds, _RECHECK, id="failed-repair"),
+        pytest.param(True, _fail_member_read, _RECHECK, id="failed-member-read"),
+        pytest.param(True, _fill_the_queue, _RECHECK, id="full-queue"),
+        pytest.param(False, _fall_back, _MAX_AGE, id="fallback-over-a-full-list"),
+    ],
+)
+def test_a_rebuild_that_cannot_better_the_head_leaves_it_and_waits_a_recheck_window(
+    version_store, monkeypatch, caplog, short, break_builds, past
+):
+    """The stored version answers, the run is recorded nowhere, and the next try comes a window
+    after this one, whatever the head's own age."""
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    if short:
+        rig.shorten_head()
+    break_builds(monkeypatch, rig)
+
+    served = []
+    for elapsed in (past, _RECHECK - timedelta(seconds=1), timedelta(seconds=1)):
+        rig.clock.at += elapsed
+        manifest, fields = rig.serve()
+        assert manifest.content_version == minted.content_version
+        served.append((manifest.trace["served_from"], "rebuild_reason" in fields))
+
+    assert served == [("head", True), ("head", False), ("head", True)]
+    assert rig.materialisation_runs() == 1
+    # Each attempt logs how old the head it leaves is, which its confirmations hide.
+    ages = [record.args[-1] for record in caplog.records if "in place" in record.msg]
+    assert ages == [past.total_seconds(), (past + _RECHECK).total_seconds()]
+
+
+@pytest.mark.parametrize(
+    ("short", "servable", "past"),
+    [
+        pytest.param(True, True, _RECHECK, id="over-a-fallback"),
+        pytest.param(True, False, _RECHECK, id="over-a-fallback-that-cannot-answer"),
+        pytest.param(False, False, _RECHECK, id="over-a-full-list-that-cannot-answer"),
+        pytest.param(False, False, _MAX_AGE, id="over-an-old-full-list-that-cannot-answer"),
+    ],
+)
+def test_a_fallback_replaces_a_head_at_a_fallback_or_one_that_cannot_answer(
+    version_store, monkeypatch, short, servable, past
+):
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    if short:
+        rig.shorten_head()
+    if not servable:
+        rig.lose_frames()
+    _fall_back(monkeypatch, rig)
+    rig.clock.at += past
+
+    first, _ = rig.serve()
+    second, _ = rig.serve()
+
+    assert (first.trace["served_from"], second.trace["served_from"]) == ("materialise", "head")
+    assert rig.materialisation_runs() == 2
+    assert rig.head_dependencies()["scope_unsettled"] is True
+
+
+def test_a_caller_answers_from_a_short_head_while_another_repairs_it(version_store):
+    """It waits for nothing, its deadline past, and leaves the confirmation to the caller whose
+    repair runs."""
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.shorten_head()
+    rig.clock.at += _RECHECK
+    rig.deps = replace(rig.deps, deadline=time.monotonic())
+    subject_id = rig.stored.spec_id
+    before = rig.deps.head_store.read_head(subject_id)
+
+    with rig.deps.rebuilds.turn(subject_id, deadline=None, wait_seconds=0):
+        manifest, _ = rig.serve()
+
+    assert manifest.trace["served_from"] == "head"
+    assert rig.deps.head_store.read_head(subject_id) == before
+
+
+def test_a_blocked_short_head_is_served_with_no_repair_until_the_block_is_lifted(
+    version_store, monkeypatch
+):
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.shorten_head()
+    _block(monkeypatch, rig)
+    rig.clock.at += _RECHECK
+
+    served = [rig.serve()[0].trace["served_from"]]
+    runs = rig.materialisation_runs()
+    lift_blocks(version_store)
+    served.append(rig.serve()[0].trace["served_from"])
+
+    assert served == ["head", "materialise"]
+    assert (runs, rig.materialisation_runs()) == (1, 2)
+
+
+def test_a_blocked_short_head_whose_source_changed_refuses_as_a_full_one_does(version_store):
+    """A comparison that fails says nothing of the source, so the head answers for a window."""
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.shorten_head()
+    block_dataset(version_store, rig.stored.spec_id)
+    rig.clock.at += _RECHECK
+    resolve, rig.resolve = rig.resolve, _graph_down
+
+    assert rig.serve()[0].trace["served_from"] == "head"
+
+    rig.resolve = resolve
+    _source_token_moved(rig)
+    assert rig.serve()[0].trace["served_from"] == "head"
+    rig.clock.at += _RECHECK
+    with pytest.raises(BuildBlocked):
+        rig.serve()
+    assert rig.materialisation_runs() == 1
+
+
+def test_a_blocked_short_head_whose_source_is_known_to_have_changed_keeps_refusing(version_store):
+    """Neither a failed comparison, however long after the last, nor a caller whose deadline
+    passes while it waits for another's forgets the change."""
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.shorten_head()
+    block_dataset(version_store, rig.stored.spec_id)
+    rig.clock.at += _RECHECK
+    _source_token_moved(rig)
+    with pytest.raises(BuildBlocked):
+        rig.serve()
+    resolve, rig.resolve = rig.resolve, _graph_down
+    rig.clock.at += 3 * _RECHECK
+
+    with pytest.raises(BuildBlocked):
+        rig.serve()
+    rig.resolve = resolve
+    with pytest.raises(BuildBlocked):
+        rig.serve()
+
+    rig.clock.at += _RECHECK
+    head = rig.deps.head_store.read_head(rig.stored.spec_id)
+    assert head is not None
+    rig.deps = replace(rig.deps, deadline=time.monotonic())
+    comparison = ("source_change", head.subject_id, head.content_version, head.confirmed_at)
+    with (
+        rig.deps.rebuilds.turn(comparison, deadline=None, wait_seconds=0),
+        pytest.raises(BuildBlocked),
+    ):
+        rig.serve()
+
+
+@pytest.mark.parametrize("changed", [False, True], ids=["same-source", "changed-source"])
+def test_callers_of_a_blocked_short_head_share_one_comparison_a_recheck_window(
+    version_store, monkeypatch, changed
+):
+    """The first caller's read is held until every other caller has asked, and lifting the block
+    ends the wait for the next window."""
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.shorten_head()
+    _block(monkeypatch, rig)
+    rig.clock.at += _RECHECK
+    if changed:
+        _source_token_moved(rig)
+    callers = 20
+    asked = threading.Barrier(callers)
+    compared: list[int] = []
+    build_blocked, source_change = current.build_blocked, head_freshness.source_change
+
+    def ask_together(subject_id, *, deps):
+        blocked = build_blocked(subject_id, deps=deps)
+        asked.wait(timeout=10)
+        return blocked
+
+    def compare(*args, **kwargs):
+        compared.append(1)
+        time.sleep(0.05)
+        return source_change(*args, **kwargs)
+
+    monkeypatch.setattr(current, "build_blocked", ask_together)
+    monkeypatch.setattr(head_freshness, "source_change", compare)
+
+    def answer() -> str:
+        try:
+            return str(rig.serve()[0].trace["served_from"])
+        except BuildBlocked:
+            return "blocked"
+
+    def answers() -> set[str]:
+        with ThreadPoolExecutor(callers) as pool:
+            calls = [pool.submit(copy_context().run, answer) for _ in range(callers)]
+            return {call.result(timeout=20) for call in calls}
+
+    rig.reset_counts()
+    rounds, reads = [], []
+    for elapsed in (timedelta(0), _RECHECK - timedelta(seconds=1), timedelta(seconds=1)):
+        rig.clock.at += elapsed
+        rounds.append(answers())
+        reads.append((len(compared), rig.graph_reads()))
+
+    assert rounds == [{"blocked" if changed else "head"}] * 3
+    assert reads == [(1, 1), (1, 1), (2, 2)]
+
+    monkeypatch.setattr(current, "build_blocked", build_blocked)
+    lift_blocks(version_store)
+    assert rig.serve()[0].trace["served_from"] == "materialise"
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["finished-repair", "failed-repair"])
+@pytest.mark.parametrize("own", [True, False], ids=["its-version", "another-version"])
+def test_a_takedown_during_a_repair_is_read_before_the_head_answers(
+    version_store, monkeypatch, own, fails
+):
+    """The head's own withdrawal refuses the call. A takedown of another version leaves the head
+    to answer. Neither confirms it, so a repair is due as soon as the block is lifted."""
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    rig.shorten_head()
+    rig.clock.at += _RECHECK
+    subject_id = rig.stored.spec_id
+    before = rig.deps.head_store.read_head(subject_id)
+    build = serve.build_version
+
+    def taken_down_meanwhile(**kwargs):
+        if own:
+            take_down(version_store, subject_id, minted.content_version)
+        else:
+            block_dataset(version_store, subject_id)
+        return _graph_down() if fails else build(**kwargs)
+
+    monkeypatch.setattr(serve, "build_version", taken_down_meanwhile)
+
+    if own:
+        with pytest.raises(SnapshotRevoked):
+            rig.serve()
+    else:
+        assert rig.serve()[0].content_version == minted.content_version
+    assert before is not None
+    assert rig.deps.head_store.read_head(subject_id) == replace(before, revoked=own)
+    assert rig.materialisation_runs() == 1
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_a_mint_answers_from_a_short_head_whose_repair_goes_to_the_worker_unless_blocked(
+    version_store, monkeypatch, blocked
+):
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    rig.shorten_head()
+    if blocked:
+        _block(monkeypatch, rig)
+    rig.clock.at += _RECHECK
+    operations = LiveOperationStore(store=FakeOperationDatasetStore(clock=rig.clock))
+    for module in (current, spec_id):
+        monkeypatch.setattr(module, "within_sync_budget", lambda _estimate, **_: False)
+    tasks = FakeTaskClient()
+    rig.deps = replace(
+        rig.deps,
+        operation_store=operations,
+        task_client=tasks,
+    )
+    deps = SimpleNamespace(
+        to_definition_deps=lambda: rig.deps,
+        **{
+            name: getattr(rig.deps, name)
+            for name in (
+                "coverage",
+                "member_concurrency",
+                "settings",
+                "operation_store",
+                "task_client",
+            )
+        },
+    )
+
+    def queued_by_a_mint() -> int:
+        """The tasks created once the mint has answered. The worker then loses its run."""
+        manifest = spec_id.serve_mint(
+            rig.stored,
+            requests=[rig.request],
+            options=rig.options,
+            deps=cast(MintDeps, deps),
+            trace_id=None,
+        )
+        assert manifest.trace["served_from"] == "head"
+        assert manifest.content_version == minted.content_version
+        for operation_id, _ in tasks.enqueued:
+            row = operations.get(operation_id)
+            assert row is not None
+            if row.state == "pending":
+                claimed = operations.claim(
+                    row.id,
+                    submission_count=row.submission_count,
+                    lease_seconds=60,
+                    final_delivery=True,
+                )
+                assert claimed is not None
+                operations.fail(
+                    row.id,
+                    attempt=claimed.attempt_count,
+                    refusal_code="internal_error",
+                    retryable=True,
+                )
+        return len(tasks.enqueued)
+
+    queued = [queued_by_a_mint()]
+    for elapsed in (_RECHECK - timedelta(seconds=1), timedelta(seconds=1)):
+        rig.clock.at += elapsed
+        queued.append(queued_by_a_mint())
+
+    assert queued == ([0, 0, 0] if blocked else [1, 1, 2])
 
 
 _FIRST_FAMILY = MemberFamily(digest="a" * 64, count=3)

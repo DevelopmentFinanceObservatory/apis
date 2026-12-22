@@ -1,0 +1,811 @@
+"""Show no figure from a dataset whose current stored version is withdrawn.
+
+A finished answer looks its datasets up in the set of withdrawn ones (`WithdrawnReader`) after
+every cache, so an answer computed or stored before a takedown follows it. `withhold` decides once per
+Spec, by its own `spec_id`, and gives each withheld one a Spec without the facts read from the
+data (`withheld_fields.FIELDS` rules on every field). The sentence renderers then run on those Specs as they run on any
+other, so a sentence can state only what the Spec still holds. The part keeps its status,
+says why in `resolved.observations.omitted`, and has the `Warning` of the same code:
+
+- `observations_withdrawn` for a dataset in the set.
+- `withdrawal_check_failed` for every dataset, when no set can be had. The answer goes out
+  without figures, since it cannot tell which of them are withdrawn.
+
+A part that keeps its figures can name another dataset beside them: a source with its years, a
+measure with its rows, a component with its periods. Those of a withdrawn dataset go from every
+part and every later event, and the name stays (`withheld_fields.without_others`). An option
+stays too, without the rows and years of the withdrawn dataset a pick of it reads
+(`withheld_options.Picks`).
+
+What an answer says of the question stays: the definition, the names it bound and the count of
+readings.
+
+A part whose rebuilding fails goes out as one that states its definition alone (`_bare_part`),
+and the failure is logged at ERROR, so a fault here costs a part its words and not the request.
+
+`/api` answers pass through `withholding`, streamed and buffered alike. `/v2` calls `withhold`
+on the resolution it projects. The two options routes, which list the options of a dataset with no
+answer beside them, call `withhold_options`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from contextlib import aclosing
+from dataclasses import dataclass, field, replace
+from typing import Final, Protocol
+
+from dfo_apis.search.models.doors.outcomes import CandidateSet, NoData
+from dfo_apis.search.models.doors.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Part,
+    Resolution,
+    ResolveResponse,
+    UnsupportedPart,
+)
+from dfo_apis.search.models.parts.departure import Departure
+from dfo_apis.search.models.parts.envelope import Diagnostics, Warning
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_WITHDRAWN,
+    WITHDRAWAL_CHECK_FAILED,
+)
+from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.models.spec.observations import SpecObservations, omitted_observations
+from dfo_apis.search.models.spec.options import SlotOption
+from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
+from dfo_apis.search.models.spec.spec import ResolvedSpec, Spec
+from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
+from dfo_apis.search.models.spec.trace import ResolutionTrace
+from dfo_apis.search.models.terms.grammar import (
+    BindingUnbound,
+    BindingValue,
+    SentenceToken,
+    Slot,
+    SlotValue,
+)
+from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.models.terms.statvar import ResolvedStatVars, SentenceFacts
+from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
+from dfo_apis.search.render.heading import (
+    declared_axis_names,
+    named_window,
+    sibling_how_properties,
+)
+from dfo_apis.search.render.parts.candidates import candidate_differences, candidates_sentence_plan
+from dfo_apis.search.render.parts.departures import departure_tokens
+from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
+from dfo_apis.search.render.tokens import sentence_from_plan
+from search.engine.assemble import with_sentence
+from search.engine.envelope import iter_response_specs
+from search.engine.events import (
+    DoneEvent,
+    EntityOptionsEvent,
+    Event,
+    FacetOptionsEvent,
+    ObservationsEvent,
+    PlaceOptionsEvent,
+    ResponseEvent,
+    SentenceEvent,
+    SlotOptionsEvent,
+)
+from search.engine.region.sentence_events import response_sentence_events
+from search.engine.withheld_fields import (
+    kept_departures,
+    log_failure,
+    states_data,
+    without_data,
+    without_others,
+)
+from search.engine.withheld_options import MENU_EVENTS, OptionAxis, Picks, states_figures
+
+_MESSAGES: Final[Mapping[ObservationsOmissionReason, str]] = {
+    OBSERVATIONS_WITHDRAWN: (
+        "The published figures of this dataset are withdrawn, so the answer shows none of them."
+    ),
+    WITHDRAWAL_CHECK_FAILED: (
+        "We could not check whether this data has been withdrawn, so its figures are left out. "
+        "Try again in a minute."
+    ),
+}
+
+_FAULT: Final = "The figures of this answer are left out because of a fault on our side."
+"""What a part says that could not be rebuilt."""
+
+_OPTIONS_FAULT: Final = (
+    "Some options beside this answer are shown without their rows and years because of a fault on "
+    "our side."
+)
+"""What a part says whose options' datasets could not be told."""
+
+_LIST_WITHDRAWN: Final = (
+    "The published figures of this dataset are withdrawn, so this list shows none of them."
+)
+_LIST_FAULT: Final = (
+    "Some options are shown without their rows and years because of a fault on our side."
+)
+"""The two texts of a list of options, which has no answer beside it."""
+
+
+class WithdrawnReader(Protocol):
+    """The set of withdrawn datasets (`stores.database.withdrawn_datasets.WithdrawnDatasets`)."""
+
+    def begin(self) -> None: ...
+
+    async def current(self) -> frozenset[str] | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Withheld[T: (Part, ResolveResponse)]:
+    """An answer or part as it may be shown: `shown`, the reason of every Spec it shows
+    without figures, by `spec_id`, the index of every part that answers with one, and the
+    datasets its options read when picked."""
+
+    shown: T
+    reasons: Mapping[str, ObservationsOmissionReason]
+    parts: frozenset[int]
+    picks: Picks = field(default_factory=Picks)
+
+
+def _reason(spec_id: str, withdrawn: frozenset[str] | None) -> ObservationsOmissionReason | None:
+    if withdrawn is None:
+        return WITHDRAWAL_CHECK_FAILED
+    return OBSERVATIONS_WITHDRAWN if spec_id in withdrawn else None
+
+
+def withheld_observations(reason: ObservationsOmissionReason) -> SpecObservations:
+    """The preview of a Spec shown without figures."""
+    return omitted_observations(reason, _MESSAGES[reason])
+
+
+def _asked_slots(spec: Spec) -> list[Slot]:
+    """The slots of `spec` with the years the request named (`named_window`), and with none when
+    it named none: the slot is bound to the years the data served."""
+    asked = named_window(spec)
+    binding = (
+        BindingUnbound()
+        if asked is None
+        else BindingValue(value=SlotValue(value_kind="time_window", time_window=asked))
+    )
+    return [
+        slot.model_copy(update={"binding": binding})
+        if slot.key.axis == "when" and slot.binding.kind != "unbound"
+        else slot
+        for slot in spec.resolved.slots
+    ]
+
+
+def _renderable(spec: Spec) -> Spec:
+    """`spec` with the facts the renderer reads, empty where it was rebuilt without them, so
+    that an answer is worded more plainly instead of failing."""
+    try:
+        _ = spec.resolved.sentence_facts
+    except MembersNotStated:
+        empty = SentenceFacts(members=[], constraint_properties=[])
+        return spec.model_copy(update={"resolved": spec.resolved.stating_sentence_facts(empty)})
+    return spec
+
+
+def _shown_spec[S: Spec](spec: S, withdrawn: frozenset[str] | None) -> S:
+    """`spec` as it may be shown, its equivalent readings each by their own id. A Spec that
+    changes loses its sentence until the caller renders one."""
+    resolved = spec.resolved
+    twins = resolved.equivalent_readings
+    if twins:
+        twins = [
+            shown if shown is twin else with_sentence(_renderable(shown))
+            for twin in twins
+            for shown in (_shown_spec(twin, withdrawn),)
+        ]
+    if (reason := _reason(spec.spec_id, withdrawn)) is not None:
+        resolved = without_data(
+            resolved,
+            slots=_asked_slots(spec),
+            observations=withheld_observations(reason),
+            equivalent_readings=twins,
+            rendered_sentence=None,
+            sentence_plan=None,
+        )
+    elif twins and any(
+        new is not old for new, old in zip(twins, resolved.equivalent_readings or (), strict=True)
+    ):
+        resolved = resolved.model_copy(update={"equivalent_readings": twins})
+    return spec if resolved is spec.resolved else spec.model_copy(update={"resolved": resolved})
+
+
+def _kept_warnings(
+    warnings: Sequence[Warning],
+    reasons: Mapping[str, ObservationsOmissionReason],
+    clean: Sequence[Warning] = (),
+) -> list[Warning]:
+    """`warnings` of an answer or part showing the Specs of `reasons` without figures, less
+    those that state data. One stays that names another Spec, or that a part with its figures
+    states too, among the warnings `clean`."""
+    stated = {(warning.code, warning.message) for warning in clean}
+    return [
+        warning
+        for warning in warnings
+        if not states_data(warning.code)
+        or (warning.spec_id is not None and warning.spec_id not in reasons)
+        or (warning.spec_id is None and (warning.code, warning.message) in stated)
+    ]
+
+
+def _answering_specs(part: Part) -> list[Spec]:
+    """The Specs `part` states in its own sentence, in the order it shows them."""
+    if isinstance(part, DefinitePart):
+        return [part.spec]
+    if isinstance(part, CandidatesPart):
+        return part.candidates.specs
+    if isinstance(part, NoDataPart):
+        near = part.no_data
+        matches = [near.flagged_match, near.alternate_match, *(near.nearest_real or ())]
+        return [spec for spec in matches if spec is not None]
+    return []
+
+
+def _beside_twins(part: Part, withdrawn: frozenset[str] | None) -> dict[str, object]:
+    """The fields of `part`, whose answering Specs keep their figures, that hold a Spec with a
+    withheld equivalent reading."""
+    if isinstance(part, DefinitePart):
+        return {"spec": _shown_spec(part.spec, withdrawn)}
+    if isinstance(part, CandidatesPart):
+        specs = [_shown_spec(spec, withdrawn) for spec in part.candidates.specs]
+        return {"candidates": part.candidates.model_copy(update={"specs": specs})}
+    if isinstance(part, NoDataPart):
+        near = part.no_data
+        flagged, alternate = (
+            spec and _shown_spec(spec, withdrawn)
+            for spec in (near.flagged_match, near.alternate_match)
+        )
+        nearest = near.nearest_real and [_shown_spec(s, withdrawn) for s in near.nearest_real]
+        update = {"flagged_match": flagged, "alternate_match": alternate, "nearest_real": nearest}
+        return {"no_data": near.model_copy(update=update)}
+    return {}
+
+
+def _candidates(
+    part: CandidatesPart, withdrawn: frozenset[str] | None, departures: Sequence[Departure]
+) -> dict[str, object]:
+    """The fields of a candidates part whose readings are shown as `withdrawn` allows."""
+    specs = [_renderable(_shown_spec(spec, withdrawn)) for spec in part.candidates.specs]
+    keep = sibling_how_properties(specs)
+    specs = [with_sentence(spec, keep_how_properties=keep) for spec in specs]
+    candidate_differences(specs, axis_declarations=declared_axis_names())
+    plan = candidates_sentence_plan(
+        specs,
+        truncated=part.candidates.truncated,
+        departures=departures,
+        assumptions=part.assumptions,
+    )
+    return {
+        "candidates": without_data(part.candidates, specs=specs),
+        "sentence_plan": plan,
+        "rendered_sentence": sentence_from_plan(plan),
+    }
+
+
+def _no_data(
+    part: NoDataPart, withdrawn: frozenset[str] | None, departures: Sequence[Departure]
+) -> dict[str, object]:
+    """The fields of a refusal whose near matches are shown as `withdrawn` allows. Its
+    sentence is the refusal's own message, which names no match, or the heading of its sentence
+    when it was stored without one."""
+    near = part.no_data
+    nearest = [_renderable(_shown_spec(spec, withdrawn)) for spec in near.nearest_real or ()]
+    keep = sibling_how_properties(nearest)
+
+    def match(spec: Spec | None) -> Spec | None:
+        return with_sentence(_renderable(_shown_spec(spec, withdrawn))) if spec else None
+
+    heading = "".join(t.text for t in part.sentence_plan or () if t.segment == "heading")
+    plan = [
+        SentenceToken(kind="text", text=near.message or heading),
+        *departure_tokens([departure.text for departure in departures], after_text=True),
+    ]
+    return {
+        "no_data": without_data(
+            near,
+            flagged_match=match(near.flagged_match),
+            alternate_match=match(near.alternate_match),
+            nearest_real=[with_sentence(spec, keep_how_properties=keep) for spec in nearest]
+            if near.nearest_real is not None
+            else None,
+        ),
+        "sentence_plan": plan,
+        "rendered_sentence": sentence_from_plan(plan),
+    }
+
+
+def _omission_warning(
+    reason: ObservationsOmissionReason, spec_id: str | None, message: str | None = None
+) -> Warning:
+    """The warning of a part whose figures are left out for `reason`, in the reason's words or
+    those of `message`."""
+    message = message or _MESSAGES[reason]
+    if reason == OBSERVATIONS_WITHDRAWN:
+        return Warning(
+            code=OBSERVATIONS_WITHDRAWN, severity="warn", message=message, spec_id=spec_id
+        )
+    return Warning(code=WITHDRAWAL_CHECK_FAILED, severity="warn", message=message, spec_id=spec_id)
+
+
+def _bare_message(reason: ObservationsOmissionReason) -> str:
+    """Why a bare part has no figures of a dataset: its withdrawal, or else the fault."""
+    return _MESSAGES[reason] if reason == OBSERVATIONS_WITHDRAWN else _FAULT
+
+
+def _bare_spec(spec: Spec, reason: ObservationsOmissionReason) -> Spec:
+    """The id, the definition and the shape of `spec`, built without its other facts."""
+    message = _bare_message(reason)
+    return Spec(
+        spec_id=spec.spec_id,
+        definition=spec.definition,
+        resolved=ResolvedSpec(
+            shape=spec.resolved.shape,
+            slots=[],
+            stat_vars=ResolvedStatVars(member_count=0, member_count_exact=False),
+            entities=[],
+            coverage=CoverageBare(has_data=spec.resolved.coverage.has_data),
+            trace=ResolutionTrace(resolved_entities=[], resolved_sources=[], slot_filters=[]),
+            observations=omitted_observations(reason, message),
+            rendered_sentence=message,
+            sentence_plan=[SentenceToken(kind="text", text=message)],
+        ),
+    )
+
+
+def _bare_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
+    """`part` with its status, its question and the definitions it answers with, and nothing
+    else. A Spec outside `withdrawn` loses its figures too, with the code of one that was not
+    checked and the words of a fault (`_FAULT`)."""
+    reasons = {
+        spec.spec_id: _reason(spec.spec_id, withdrawn) or WITHDRAWAL_CHECK_FAILED
+        for spec in iter_response_specs([part])
+    }
+
+    def bare(spec: Spec) -> Spec:
+        return _bare_spec(spec, reasons[spec.spec_id])
+
+    question = part.variable_text
+    warnings = [
+        _omission_warning(reason, spec.spec_id, _bare_message(reason))
+        for spec in _answering_specs(part)
+        for reason in (reasons[spec.spec_id],)
+    ]
+    plan = [SentenceToken(kind="text", text=_FAULT)]
+    shown: Part
+    if isinstance(part, DefinitePart):
+        shown = DefinitePart(
+            status="definite", variable_text=question, warnings=warnings, spec=bare(part.spec)
+        )
+    elif isinstance(part, CandidatesPart):
+        held = part.candidates
+        shown = CandidatesPart(
+            status="candidates",
+            variable_text=question,
+            warnings=warnings,
+            rendered_sentence=_FAULT,
+            sentence_plan=plan,
+            candidates=CandidateSet(
+                ordering=held.ordering,
+                max_candidates=held.max_candidates,
+                specs=[bare(spec) for spec in held.specs],
+                truncated=held.truncated,
+            ),
+        )
+    elif isinstance(part, NoDataPart):
+        near = part.no_data
+        shown = NoDataPart(
+            status="no_data",
+            variable_text=question,
+            # A refusal can name no dataset, and says why it is bare all the same.
+            warnings=warnings or [_omission_warning(WITHDRAWAL_CHECK_FAILED, None, _FAULT)],
+            rendered_sentence=_FAULT,
+            sentence_plan=plan,
+            no_data=NoData(
+                reason=near.reason,
+                gate=near.gate,
+                message=_FAULT,
+                elected_count=None if near.elected_count is None else 0,
+                flagged_match=near.flagged_match and bare(near.flagged_match),
+                alternate_match=near.alternate_match and bare(near.alternate_match),
+            ),
+        )
+    else:
+        shown = UnsupportedPart(
+            status="unsupported", variable_text=question, unsupported=part.unsupported
+        )
+    return Withheld(shown, reasons, frozenset({0}))
+
+
+def withhold_part(
+    part: Part, withdrawn: frozenset[str] | None, picks: Picks | None = None
+) -> Withheld[Part]:
+    """`part` as it may be shown while the datasets `withdrawn` are withdrawn, or every
+    dataset when it is None. A part that names none of them passes unchanged, and one that
+    cannot be rebuilt goes out bare. `picks` keeps the ids of its options' datasets for the
+    events after the answer."""
+    if picks is None:
+        with Picks() as picks:
+            return withhold_part(part, withdrawn, picks)
+    try:
+        held = _withhold_part(part, withdrawn, picks)
+    except Exception as exc:
+        log_failure(exc, "bare_part")
+        return _bare_part(part, withdrawn)
+    if not picks.faulted([spec.spec_id for spec in iter_response_specs([part])]):
+        return held
+    warnings = [*held.shown.warnings, _options_fault()]
+    return replace(held, shown=held.shown.model_copy(update={"warnings": warnings}))
+
+
+def _options_fault(message: str = _OPTIONS_FAULT) -> Warning:
+    """The warning that names no dataset, since the part's own figures are not left out."""
+    return _omission_warning(WITHDRAWAL_CHECK_FAILED, None, message)
+
+
+def _without_total_years(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Part:
+    """`part` with no year of another dataset in the text of a departure, and `part` itself when
+    it states none that is withdrawn."""
+    ids = [spec.spec_id for spec in _answering_specs(part)]
+    departures = picks.departures(part.departures, ids, withdrawn)
+    if departures == part.departures:
+        return part
+    texts = _new_texts([part], [departures])
+    return part.model_copy(update={"departures": departures, **_reworded(part, texts)})
+
+
+def _new_texts(parts: Sequence[Part], departures: Sequence[Sequence[Departure]]) -> dict[str, str]:
+    """The text each departure of `parts` has in `departures`, by the text it had."""
+    return {
+        old.text: new.text
+        for part, shown in zip(parts, departures, strict=True)
+        for old, new in zip(part.departures, shown, strict=False)
+        if old.text != new.text
+    }
+
+
+def _reworded(stated: Part | Resolution, texts: Mapping[str, str]) -> dict[str, object]:
+    """The sentence fields of `stated` with each departure's text as `texts` has it."""
+    if not stated.sentence_plan or not texts:
+        return {}
+    plan = [
+        token.model_copy(update={"text": texts[token.text]})
+        if token.segment == "departure" and token.text in texts
+        else token
+        for token in stated.sentence_plan
+    ]
+    return {"sentence_plan": plan, "rendered_sentence": sentence_from_plan(plan)}
+
+
+def _withhold_part(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Withheld[Part]:
+    part = _without_total_years(without_others(part, withdrawn, picks), withdrawn, picks)
+    reasons = {
+        spec.spec_id: reason
+        for spec in iter_response_specs([part])
+        if (reason := _reason(spec.spec_id, withdrawn)) is not None
+    }
+    if not reasons:
+        if withdrawn is None and isinstance(part, NoDataPart):
+            return _unchecked_refusal(part)
+        return Withheld(part, reasons, frozenset())
+    warned = [_omission_warning(reason, spec_id) for spec_id, reason in reasons.items()]
+    if not any(spec.spec_id in reasons for spec in _answering_specs(part)):
+        # Equivalent readings alone are withheld, and the answer keeps its figures.
+        shown = part.model_copy(
+            update={"warnings": [*part.warnings, *warned], **_beside_twins(part, withdrawn)}
+        )
+        return Withheld(shown, reasons, frozenset())
+    warnings = [*_kept_warnings(part.warnings, reasons), *warned]
+    departures = kept_departures(part.departures)
+    given: dict[str, object] = {}
+    if isinstance(part, DefinitePart):
+        given = {"spec": with_sentence(_renderable(_shown_spec(part.spec, withdrawn)))}
+    elif isinstance(part, CandidatesPart):
+        given = _candidates(part, withdrawn, departures)
+    elif isinstance(part, NoDataPart):
+        given = _no_data(part, withdrawn, departures)
+    return Withheld(without_data(part, warnings=warnings, **given), reasons, frozenset({0}))
+
+
+def _unchecked_refusal(part: NoDataPart) -> Withheld[Part]:
+    """`part`, which names no dataset to check, without the years and counts of the data it says
+    it did not find, such as "The data covers only 1980 to 2025"."""
+    departures = kept_departures(part.departures)
+    warnings = _kept_warnings(part.warnings, {})
+    if (len(departures), len(warnings)) == (len(part.departures), len(part.warnings)):
+        return Withheld(part, {}, frozenset())
+    shown = without_data(part, warnings=warnings, **_no_data(part, None, departures))
+    return Withheld(shown, {}, frozenset({0}))
+
+
+def withhold(
+    response: ResolveResponse, withdrawn: frozenset[str] | None, picks: Picks | None = None
+) -> Withheld[ResolveResponse]:
+    """`response` as it may be shown while the datasets `withdrawn` are withdrawn, or every
+    dataset when it is None. A response that names none of them passes unchanged. `picks` is as
+    `withhold_part` has it."""
+    if picks is None:
+        with Picks() as picks:
+            return withhold(response, withdrawn, picks)
+    if not isinstance(response, Resolution):
+        return Withheld(response, {}, frozenset())
+    outcomes = [withhold_part(part, withdrawn, picks) for part in response.parts]
+    reasons = {
+        spec_id: reason for outcome in outcomes for spec_id, reason in outcome.reasons.items()
+    }
+    if all(outcome.shown is part for outcome, part in zip(outcomes, response.parts, strict=True)):
+        return Withheld(response, reasons, frozenset(), picks)
+    withheld = frozenset(index for index, outcome in enumerate(outcomes) if outcome.parts)
+    parts = [outcome.shown for outcome in outcomes]
+    if not reasons and not withheld:
+        # What changed is beside the parts' own figures, and of that the sentence states the
+        # departures alone.
+        texts = _new_texts(response.parts, [part.departures for part in parts])
+        shown = response.model_copy(update={"parts": parts, **_reworded(response, texts)})
+        return Withheld(shown, reasons, withheld, picks)
+    try:
+        shown = _answer(response, parts, reasons, withheld)
+    except Exception as exc:
+        log_failure(exc, "bare_answer")
+        shown = _bare_answer(response, parts)
+    return Withheld(shown, reasons, withheld, picks)
+
+
+def _bare_answer(response: Resolution, parts: list[Part]) -> Resolution:
+    """The answer of `parts` with the request's echo, their sentences one after another and no
+    warning of its own."""
+    plan = [
+        token.model_copy(update={"part_index": index})
+        for index, part in enumerate(parts)
+        for token in [
+            *((part.spec.resolved if isinstance(part, DefinitePart) else part).sentence_plan or ()),
+            SentenceToken(kind="text", text=" "),
+        ]
+    ][:-1]
+    held = response.diagnostics
+    return Resolution(
+        query_echo=response.query_echo,
+        diagnostics=Diagnostics(
+            engine_build=held.engine_build,
+            trace_id=held.trace_id,
+            timing_ms=held.timing_ms,
+            timed_out=held.timed_out,
+            warnings=[],
+        ),
+        parts=parts,
+        rendered_sentence=sentence_from_plan(plan),
+        sentence_plan=plan,
+    )
+
+
+def _answer(
+    response: Resolution,
+    parts: list[Part],
+    reasons: Mapping[str, ObservationsOmissionReason],
+    withheld: frozenset[int],
+) -> Resolution:
+    """`response` answering with `parts`, of which `withheld` state no figure."""
+    parts = [
+        part.model_copy(update={"spec": _renderable(part.spec)})
+        if isinstance(part, DefinitePart)
+        else part
+        for part in parts
+    ]
+    sentence, plan = compose_envelope_sentence(parts) or (None, None)
+    warnings = _kept_warnings(
+        response.diagnostics.warnings, reasons, _clean_warnings(parts, withheld)
+    )
+    return without_data(
+        response,
+        parts=parts,
+        rendered_sentence=sentence,
+        sentence_plan=plan,
+        diagnostics=without_data(response.diagnostics, warnings=warnings),
+    )
+
+
+def _clean_warnings(parts: Sequence[Part], withheld: frozenset[int]) -> list[Warning]:
+    """The warnings of the `parts` that state their figures."""
+    return [
+        warning
+        for index, part in enumerate(parts)
+        if index not in withheld
+        for warning in part.warnings
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class WithheldOptions:
+    """The options of one axis of a dataset as they may be shown. `own` says whether the
+    dataset's own figures are left out, and `warnings` why any are."""
+
+    options: list[SlotOption]
+    own: bool = False
+    warnings: list[Warning] = field(default_factory=list)
+
+
+def withhold_options(
+    options: Sequence[SlotOption],
+    axis: OptionAxis | None,
+    *,
+    edited: Callable[[], BaseIdentity],
+    withdrawn: frozenset[str] | None,
+    dataset_id: str | None = None,
+) -> WithheldOptions:
+    """The `options` of `axis` of a dataset, listed without an answer, as an answer with that
+    dataset shows them. `edited` gives the identity a pick of one of them edits. One it cannot
+    give leaves every figure out as a fault does.
+
+    An option whose pick reads a dataset of `withdrawn` has no row count and no years, and so
+    has every option while the dataset itself is withdrawn or `withdrawn` is None. The dataset
+    is withdrawn under `dataset_id`, the id it was asked for by, or under the id that identity
+    mints. A caller that lists the dataset's own figures, and no options, gives no `axis`. Options
+    that state no figure pass unchanged, with no warning."""
+    if withdrawn == frozenset() or (axis is not None and not any(map(states_figures, options))):
+        return WithheldOptions(list(options))
+
+    with Picks() as picks:
+        bare = picks.shown_options(options, axis or ("slot", ""), "", None)
+        identity = minted = None
+        try:
+            identity = edited()
+            minted = unrecorded_spec_id(identity)
+        except Exception as exc:
+            log_failure(exc, "options_without_figures", options=len(options))
+        spec_id = dataset_id or minted
+        reason = (
+            WITHDRAWAL_CHECK_FAILED
+            if withdrawn is None
+            else OBSERVATIONS_WITHDRAWN
+            if not withdrawn.isdisjoint({dataset_id, minted} - {None})
+            else None
+        )
+        if reason is not None:
+            message = _LIST_WITHDRAWN if reason == OBSERVATIONS_WITHDRAWN else None
+            return WithheldOptions(bare, True, [_omission_warning(reason, spec_id, message)])
+        fault = _options_fault(_LIST_FAULT)
+        if identity is None or minted is None or spec_id is None:
+            return WithheldOptions(bare, True, [fault])
+        if axis is None:
+            return WithheldOptions(list(options))
+        picks.learn(spec_id, identity)
+        shown = picks.shown_options(options, axis, spec_id, withdrawn)
+        return WithheldOptions(shown, False, [fault] if picks.faulted() else [])
+
+
+def _sentences(response: ResolveResponse) -> list[SentenceEvent]:
+    """The sentence events of `response`, and none when they cannot be built."""
+    try:
+        return response_sentence_events(response)
+    except Exception as exc:
+        log_failure(exc, "no_sentence_events")
+        return []
+
+
+def _trailing(
+    event: Event, answer: Withheld[ResolveResponse], withdrawn: frozenset[str] | None
+) -> Event | None:
+    """`event`, sent after the `response` event of `answer`, without the figures it withholds,
+    or None when it cannot be rebuilt. The `done` event then goes without its warnings and late
+    departures, since a stream ends with it."""
+    try:
+        return _trailing_event(event, answer, withdrawn)
+    except Exception as exc:
+        if not isinstance(event, DoneEvent):
+            log_failure(exc, "no_event")
+            return None
+        log_failure(exc, "bare_done")
+        return DoneEvent(
+            elapsed_ms=event.elapsed_ms,
+            timed_out=event.timed_out,
+            degraded_leg=event.degraded_leg,
+            trace_id=event.trace_id,
+            telemetry=event.telemetry,
+        )
+
+
+def _trailing_event(
+    event: Event, answer: Withheld[ResolveResponse], withdrawn: frozenset[str] | None
+) -> Event:
+    event = without_others(event, withdrawn)
+    if withdrawn != frozenset():
+        if isinstance(event, MENU_EVENTS):
+            event = answer.picks.shown_menu(event, event.spec_id, withdrawn)
+        elif isinstance(event, DoneEvent):
+            event = _with_options_beside(event, answer, withdrawn)
+    if not answer.reasons and not answer.parts:
+        return event
+    if isinstance(event, ObservationsEvent):
+        reason = answer.reasons.get(event.spec_id)
+        return (
+            event
+            if reason is None
+            else without_data(event, observations=withheld_observations(reason))
+        )
+    if isinstance(
+        event, SlotOptionsEvent | EntityOptionsEvent | PlaceOptionsEvent | FacetOptionsEvent
+    ):
+        return without_data(event) if event.spec_id in answer.reasons else event
+    if isinstance(event, DoneEvent):
+        shown = answer.shown
+        clean = _clean_warnings(shown.parts, answer.parts) if isinstance(shown, Resolution) else ()
+        return without_data(
+            event,
+            warnings=_kept_warnings(event.warnings, answer.reasons, clean),
+            late_departures=[
+                without_data(late) if late.part_index in answer.parts else late
+                for late in event.late_departures
+            ],
+        )
+    return event
+
+
+def _with_options_beside(
+    event: DoneEvent, answer: Withheld[ResolveResponse], withdrawn: frozenset[str] | None
+) -> DoneEvent:
+    """`event` with no year of a withdrawn total in its late departures, and with the warning of
+    a fault in the options sent since the answer, which could not state it."""
+    late = [
+        held
+        if departures == held.departures
+        else held.model_copy(update={"departures": departures})
+        for held in event.late_departures
+        for departures in (answer.picks.departures(held.departures, [held.spec_id], withdrawn),)
+    ]
+    warnings = event.warnings
+    parts = answer.shown.parts if isinstance(answer.shown, Resolution) else []
+    if answer.picks.faulted() and not any(_options_fault() in part.warnings for part in parts):
+        warnings = [*warnings, _options_fault()]
+    return event.model_copy(update={"late_departures": late, "warnings": warnings})
+
+
+async def withholding(
+    events: AsyncGenerator[Event], datasets: WithdrawnReader
+) -> AsyncGenerator[Event]:
+    """Pass `events` on without the figures of withdrawn datasets.
+
+    The set is read, when it is due, while the engine runs, and looked up once, at the
+    `response` event. The events after it follow the same decision. A `sentence` event states
+    its part's sentence ahead of the response, so sentence events wait for the next event and
+    are built again from a response that changed."""
+    datasets.begin()
+    held: list[SentenceEvent] = []
+    answer: Withheld[ResolveResponse] | None = None
+    withdrawn: frozenset[str] | None = None
+    with Picks() as picks:
+        async with aclosing(events) as stream:
+            async for event in stream:
+                if isinstance(event, SentenceEvent):
+                    held.append(event)
+                    continue
+                if isinstance(event, ResponseEvent):
+                    withdrawn = await datasets.current()
+                    answer = withhold(event.response, withdrawn, picks)
+                    if answer.shown is not event.response:
+                        held = _sentences(answer.shown) if held else []
+                        event = event.model_copy(update={"response": answer.shown})
+                elif answer is not None:
+                    event = _trailing(event, answer, withdrawn)
+                for sentence in held:
+                    yield sentence
+                held = []
+                if event is not None:
+                    yield event
+    for sentence in held:
+        yield sentence
+
+
+__all__ = [
+    "OptionAxis",
+    "WithdrawnReader",
+    "Withheld",
+    "WithheldOptions",
+    "withheld_observations",
+    "withhold",
+    "withhold_options",
+    "withhold_part",
+    "withholding",
+]

@@ -35,6 +35,7 @@ from dfo_apis.presentation.components.row_projection import (
     served_rows,
     stored_rows,
 )
+from dfo_apis.presentation.components.saved_on import OriginalUnread, saved_on
 from dfo_apis.presentation.components.selection import (
     ROW_ENVELOPE_BYTES,
     FallbackReason,
@@ -423,6 +424,12 @@ def _native_rows(
                     intent=chart_intent(state),
                     datasets=deps.datasets,
                     stored_selection=True,
+                    saved_on=saved_on(
+                        state,
+                        datasets=deps.datasets,
+                        open_file=lambda tier, name: deps.reads[tier].open_reader(name),
+                        code_index=lambda: deps.definition.code_index if deps.definition else None,
+                    ),
                 ).rows
             )
         return read_rows(stream, kind=kind, select=selection)
@@ -472,6 +479,14 @@ def switch_component(
             size = _check_draw(current, version, deps)
         except SelectionRejected as exc:
             reason = exc.reason
+            if isinstance(exc, OriginalUnread):
+                logger.warning(
+                    "component_pass component_digest=%s target=%s original=%s unread: %s",
+                    key_digest("component", component_id),
+                    target,
+                    exc.version_id,
+                    exc.detail,
+                )
         except ArrowInvalid:
             reason = "version_incompatible"
 

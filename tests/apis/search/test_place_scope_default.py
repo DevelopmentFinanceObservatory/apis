@@ -7,6 +7,7 @@ selection and data checks, not shape ranking.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import threading
 import time
@@ -26,21 +27,25 @@ from dfo_apis.search.models.parts.warning_codes import (
     PLACE_SCOPE_DEFAULTED,
 )
 from dfo_apis.search.models.spec.coverage import CoverageExact
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
+from dfo_apis.search.render.parts.assumptions import assumptions_for
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
+from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads import default_presence, place_scope
 from search.engine.region.pipeline import (
     resolve_variable,
 )
 from search.engine.region.result import (
     RegionResult,
+    stating_lost_reads,
 )
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._member_bounds import mint_bounds
@@ -1403,3 +1408,175 @@ def test_a_slow_scope_read_cannot_carry_the_request_past_its_deadline(answer):
             availability.release.set()
 
     asyncio.run(deadline_passes_during_the_read())
+
+
+@pytest.mark.parametrize("unsettled", [False, True], ids=["settled", "fell-back"])
+@pytest.mark.parametrize("held", [True, False], ids=["definite", "no-data"])
+def test_an_answer_on_a_countries_fallback_says_so_to_the_engine_alone(
+    monkeypatch, held: bool, unsettled: bool
+) -> None:
+    """A definite answer's scope and a refusal's search are marked when the place check fell
+    back for this request alone, the part is degraded, and the v1 wire has neither mark."""
+    read = default_presence.read_default_presence
+
+    def presence(**kwargs):
+        found = read(**kwargs)
+        return dataclasses.replace(found, unsettled=frozenset({SV} if unsettled else ()))
+
+    monkeypatch.setattr(default_presence, "read_default_presence", presence)
+    result = run(graph=make_graph(obs={f"{SV}|country/A1": _one_point("2020")} if held else {}))
+
+    assert result.degraded is unsettled
+    if held:
+        scope = result.spec.resolved.scope
+        assert scope is not None and scope.unsettled is unsettled
+        assert "unsettled" not in scope.model_dump()
+        assert scope.model_dump(context=ROW_IDENTITY_CONTEXT).get("unsettled", False) is unsettled
+    else:
+        assert result.no_data_reason == "no_observations"
+        assert result.search_unfinished is unsettled
+
+
+class _FailedPlaceCheckGraph(FakeGraph):
+    """Fails the default scope's check of listed places while `failing`."""
+
+    failing = True
+
+    def node_arcs_many(self, dcids, *, properties, deadline=None):
+        if self.failing and _is_place_check(dcids):
+            raise errors.GraphReadError("the graph is down", upstream_status=503)
+        return super().node_arcs_many(dcids, properties=properties, deadline=deadline)
+
+
+def _stated(result: RegionResult) -> tuple[bool, int | None, bool, str]:
+    """Whether the answer's scope is unsettled, its download's rows and whether they are
+    exact, and the words of its place scope."""
+    resolved = result.specs[0].resolved
+    assert resolved.scope is not None and resolved.download is not None
+    (words,) = (a.text for a in assumptions_for(result.specs[0]) if a.kind == "place_scope")
+    return (
+        resolved.scope.unsettled,
+        resolved.download.rows,
+        resolved.download.rows_exact,
+        words,
+    )
+
+
+_WHOLE = (False, 2, True, "every place")
+_FELL_BACK = (True, None, False, "every country with data")
+
+
+@pytest.mark.parametrize(
+    ("cause", "stated"),
+    [
+        ("wait", _FELL_BACK),
+        ("node_check", _FELL_BACK),
+        # A list past the cap is countries for every request, the mint's too.
+        ("too_large", (False, 1, True, "every country with data")),
+    ],
+)
+def test_only_a_scope_that_did_not_settle_leaves_the_rows_unknown(
+    monkeypatch, cause: str, stated: tuple[bool, int | None, bool, str]
+) -> None:
+    """The variable has a row at a country and one at a city. A request whose place read
+    outran its wait or failed its check covers the country and states no rows, and the next
+    request covers both places and counts them."""
+    cls = {"wait": _SlowPresenceGraph, "node_check": _FailedPlaceCheckGraph}.get(cause, FakeGraph)
+    graph = make_graph(
+        obs={f"{SV}|{p}": _one_point("2020") for p in ("country/A1", _CITY)}, cls=cls
+    )
+    with monkeypatch.context() as patch:
+        if cause == "wait":
+            patch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
+        if cause == "too_large":
+            patch.setattr(default_presence, "MAX_EVERY_PLACE", 1)
+        try:
+            first = run(graph=graph, sdmx=scope_sdmx(graph))
+        finally:
+            if isinstance(graph, _SlowPresenceGraph):
+                graph.scope_availability.release.set()
+    assert _stated(first) == stated
+    # A degraded answer is kept in no cache.
+    assert first.degraded is stated[0]
+
+    if isinstance(graph, _FailedPlaceCheckGraph):
+        graph.failing = False
+    assert _stated(run(graph=graph, sdmx=scope_sdmx(graph))) == (
+        stated if cause == "too_large" else _WHOLE
+    )
+
+
+class _OneFailedAvailability(ScopeAvailability):
+    """Times out each availability read of `_U_OVER65`."""
+
+    def availability_values(self, *, variables, **kwargs) -> list[str]:
+        if _U_OVER65 in variables:
+            raise TimeoutError("the read ran past its bound")
+        return super().availability_values(variables=variables, **kwargs)
+
+
+def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_rows() -> None:
+    """One member is listed at a country and a city. The other's read failed, so the part
+    covers no more than countries for it, and says so of the whole."""
+    obs = {
+        f"{_U_FEMALE}|country/A1": _one_point("2020"),
+        f"{_U_FEMALE}|{_CITY}": _one_point("2020"),
+        f"{_U_OVER65}|country/A2": _one_point("2021"),
+    }
+    graph = FakeGraph(
+        nodes={
+            _U_FEMALE: _member_node("Test place scope population, female", "gender", "Female"),
+            _U_OVER65: _member_node(
+                "Test place scope population, 65 and over", "age", "Years65Onwards"
+            ),
+        },
+        detect={DETECT_QUERY: {"svs": [_U_FEMALE, _U_OVER65], "cosine_scores": [0.9, 0.89]}},
+        resolve={},
+        obs=obs,
+        children=EARTH_CHILDREN,
+    )
+    sdmx = FakeSdmxClient(
+        observations={},
+        availability={},
+        scope_availability=_OneFailedAvailability(data=graph.scope_availability.pairs),
+    )
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
+
+    result = run(
+        graph=graph,
+        sdmx=sdmx,
+        materialise_graph=with_member_arcs(materialise_graph, graph),
+        materialise_sdmx=materialise_sdmx,
+    )
+
+    assert _stated(result) == _FELL_BACK
+    scope = result.specs[0].resolved.scope
+    assert scope is not None and _CITY in [member.ref for member in scope.members]
+
+
+@pytest.mark.parametrize(
+    ("reason", "marked"),
+    [
+        ("no_observations", True),
+        ("facet_not_available", True),
+        ("rate_coverage_gap", True),
+        ("no_matching_slice", False),
+        ("variable_not_resolved", False),
+        ("unit_not_resolved", False),
+    ],
+)
+def test_a_refusal_is_unfinished_only_where_more_places_could_answer_it(reason, marked) -> None:
+    refusal = RegionResult(
+        variable_text="aid",
+        status="no_data",
+        specs=(),
+        no_data_reason=reason,
+        warnings=(),
+        timing_by_step={},
+    )
+
+    stated = stating_lost_reads(refusal, DegradedReads(unsettled={SV}))
+
+    assert (stated.degraded, stated.search_unfinished) == (True, marked)
+    # A read lost elsewhere says nothing of the places.
+    assert not stating_lost_reads(refusal, DegradedReads(reads=["labels"])).search_unfinished

@@ -548,7 +548,12 @@ def build_table(
     dimension_names = selected_names + _varying_unselected_dimensions(
         resolved_frame=resolved_frame, series=series, selected_names=frozenset(selected_names)
     )
-    title_text = cast(str | None, merged_intent.get("title")) or ", ".join(selected_names)
+    stat_var_labels = _stat_var_labels(resolved_frame=resolved_frame, series=series)
+    title_text = cast(str | None, merged_intent.get("title")) or _default_title(
+        bound_series=bound_series,
+        y_label=_axis_label(stat_var_labels=stat_var_labels),
+        stat_var_labels=stat_var_labels,
+    )
 
     # A header identifies its column by noun (`dfo_data_tools.platform.vocabulary.columns`), as the card's download does;
     # `resolved_frame.labels` names cell values only.

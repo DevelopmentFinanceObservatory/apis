@@ -1,0 +1,41 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "exports of every country",
+  "user_message": "exports of every country",
+  "parts": [
+   {
+    "variable_text": "exports"
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "exports",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "place"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 42.878616019152105,
+  "generate": 42.09901503054425
+ }
+}

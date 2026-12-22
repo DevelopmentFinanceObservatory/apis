@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.presentation.components import mapped_card
+from dfo_apis.presentation.components.chart import draw_chart
 from dfo_apis.presentation.components.mapped_card import (
     CARD_KINDS,
     INTENT_FIELDS,
@@ -20,9 +21,11 @@ from dfo_apis.presentation.components.mapped_card import (
     stated_differences,
 )
 from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.mint.provenance import WARNING_KIND_BY_CODE
 from dfo_data_tools.assembler.pipeline import render
 from dfo_data_tools.assembler.pipeline.write import require_release_not_behind
 from dfo_data_tools.platform.telemetry.job_output import key_digest
+from tests.apis.presentation.components.test_chart import _VAR, source
 
 
 def _line(**changes: object) -> dict[str, Any]:
@@ -80,6 +83,12 @@ def test_a_difference_a_reader_could_see_is_named(path, value, code):
     assert (found and found[0]) == code
 
 
+def test_a_key_number_that_gains_a_change_shows_another_figure():
+    saved = {"type": "stat_card", "value": 2}
+    drawn = {**saved, "change": {"value": 1, "basis": ["2023", "2024"]}}
+    assert drawing_difference(saved, drawn, name_of=_NAMES.get) == ("values_differ", "/change")
+
+
 def test_a_unit_that_gains_a_member_is_another_unit():
     saved = _set(_line(), "series/0/unit", {"currency": "USD"})
     drawn = _set(_line(), "series/0/unit", {"currency": "USD", "magnitude": "Million"})
@@ -125,6 +134,35 @@ def test_what_two_drawings_state_about_their_data_is_compared_by_identity(saved,
     assert stated_differences(saved, _payload()) == stated
 
 
+@pytest.mark.parametrize(
+    ("caveats", "codes", "differ"),
+    [
+        (["reporters_summed"], ["reporters_summed"], False),
+        (["reporters_combined"], ["reporters_combined"], False),
+        (["coverage_gap"], ["currency_unmapped_omitted"], False),
+        # The description states these as steps, as a gap, or not at all.
+        ([], ["facet_default_selected", "stat_vars_summed"], False),
+        ([], ["revision_unavailable", "processing_level_undeclared"], False),
+        ([], ["coverage_below_scope"], False),
+        (["estimated"], [], False),
+        ([], ["deflator_projected"], False),
+        # A series that a drawing leaves out has a warning without a code.
+        (["coverage_gap"], [None], False),
+        ([], [None], True),
+        ([], ["reporters_summed"], True),
+        (["coverage_gap"], [], True),
+    ],
+)
+def test_a_description_and_warnings_differ_only_on_what_both_can_state(caveats, codes, differ):
+    description = {"sources": [_SOURCE], "caveats": [{"kind": kind} for kind in caveats]}
+    warnings = [
+        {"kind": WARNING_KIND_BY_CODE[code], "code": code, "detail": "d"} if code else _GAP
+        for code in codes
+    ]
+    found = stated_differences({"description": description}, _payload(warnings=warnings))
+    assert found == ({"warnings_differ"} if differ else set())
+
+
 def test_a_name_the_graph_no_longer_gives_and_a_setting_v2_leaves_out_are_differences():
     named = _set(_line(), "series/0/unit", "International dollar")
     renamed = drawing_difference(named, _line(), name_of=_NAMES.get)
@@ -168,3 +206,64 @@ def test_a_card_from_a_newer_release_is_named_by_its_digest(monkeypatch):
     assert raised.value.code == "saved_drawing_unavailable"
     assert key_digest("component", "cmp_legacy") in str(raised.value)
     assert "cmp_legacy" not in str(raised.value)
+
+
+_COLUMNS = "stat_var, recipient"
+"""The title v1 once gave a table that nobody titled."""
+
+
+@pytest.mark.parametrize(
+    ("kind", "typed", "changed", "code"),
+    [
+        ("table", None, {"title/text": _COLUMNS}, None),
+        ("line", None, {"title/text": "country/ETH"}, None),
+        ("table", None, {"title/text": _COLUMNS, "columns/0/label": "Donor"}, "labels_differ"),
+        ("table", None, {"title/text": None}, "labels_differ"),
+        ("key_number", None, {"title/text": "Aid paid"}, "labels_differ"),
+        ("table", "Aid by country", {}, None),
+        ("table", "Aid by country", {"title/text": _COLUMNS}, "labels_differ"),
+    ],
+)
+def test_a_title_is_compared_when_the_card_has_one_or_it_alone_names_the_measure(
+    monkeypatch, kind, typed, changed, code
+):
+    stream, version = source(("country/ETH", "2023", 1.0), ("country/KEN", "2023", 2.0))
+    recipient = "country/ETH" if kind == "key_number" else ["country/ETH", "country/KEN"]
+    intent = {"select": {"stat_var": _VAR, "recipient": recipient}}
+    title = {"title": typed} if typed else {}
+    drawn = draw_chart(stream, version=version, kind=kind, intent=intent | title)
+    payload = drawn.at_revision(component_id="comp_" + "0" * 26, revision=1).public()
+    saved = cast(dict, payload["resolved_payload"])
+    for path, value in changed.items():
+        changed_card = _set(saved, f"component/{path}", value)
+        assert changed_card != saved
+        saved = changed_card
+    frame = {"spec_id": version.dataset_id, "content_version": version.version_id}
+    member = next(member for member, name in CARD_KINDS.items() if name == kind)
+    record = SimpleNamespace(
+        component_id="cmp_card",
+        revision=1,
+        stored_intent={"type": member, "frame_ref": frame, **intent, **title},
+        resolved_payload=saved,
+    )
+    check = mapped_card.LiveCardCheck(cast(Any, None))
+    monkeypatch.setattr(
+        check, "_open", lambda: SimpleNamespace(frames=None, labels=SimpleNamespace(lookup=_none))
+    )
+    monkeypatch.setattr(check, "_drawn", lambda *_, **__: payload["resolved_payload"])
+
+    def compared():
+        return check(
+            cast(Any, record), kind=kind, intent=intent, frame=FrameRef(**frame), version=version
+        )
+
+    if code is None:
+        assert compared() == frozenset()
+        return
+    with pytest.raises(MappingDeferred) as deferred:
+        compared()
+    assert deferred.value.code == code
+
+
+def _none(refs):
+    return {}

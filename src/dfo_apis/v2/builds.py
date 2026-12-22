@@ -20,10 +20,10 @@
    (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
    builds, in a separate transaction, so a request answered with a `410` records it too and a
    dataset requested daily keeps its definition. Without `rebuild`, the dataset's
-   latest version is served at once (`Served`) while its head is fresh
-   (`staleness.dataset_stale_reason`, the rule route 6's `stale` reads) and the version has not
+   latest version is served at once (`Served`) while no build of it is due
+   (`staleness.dataset_build_reason`) and the version has not
    expired. The check writes nothing else. A withdrawn or replaced latest version answers its
-   `410` while the head is fresh, expired or not, unless its dataset is blocked. Otherwise the
+   `410` while no build is due, expired or not, unless its dataset is blocked. Otherwise the
    dataset builds. A takedown marks stale every dataset whose latest version it withdraws, and
    blocks it. A request that would build a blocked dataset, one derived from it, or a `rebuild`
    of a version of either answers `410 version_withdrawn`, naming the version taken down
@@ -31,6 +31,16 @@
    takedown set no block, or it is lifted, a build of the same bytes is refused, observes the
    head, clears the mark and answers that `410` (`builds.publication.publish_version`), so each
    stale mark costs one build.
+
+   A version whose build could not read the full list of places is served the same way
+   15 minutes after that build, and the request queues its repair for the worker
+   (`_queue_repair`): a background job under no caller, so no sign-in, limit or wait of the
+   caller applies to it. Under a block it is served with no repair. The next repair is due
+   15 minutes after one was queued or failed, whatever ended it, and one that cannot be queued
+   is logged and left to the next request. A repair that fails leaves the stored version
+   (`publication.keep_after_failure`), as does any build that falls short of a version with the
+   full list of places. An inline build under the default wait never checks the places a second
+   time, since its reads end 27 seconds after the request and that check needs 34 seconds left.
 3. The cost of the dataset's whole tree (`v2_jobs.tree_estimate`), read under the request
    scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`): a
    base dataset's `admission.sync_estimate`, a derived dataset's the sum over its followed and
@@ -148,7 +158,11 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
 )
 from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    StaleReason,
+    dataset_build_reason,
+)
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -172,6 +186,7 @@ from dfo_apis.stores.specs.errors import (
     SpecIdMismatch,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
+    registry_is_unavailable,
 )
 from dfo_apis.stores.specs.identity import read_row
 from dfo_apis.stores.specs.registry import (
@@ -685,7 +700,9 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
             return _promote_spec1(store, dataset_id, row.definition)
     except (IdentityQuarantined, IdentityCollision):
         raise quarantined(dataset_id) from None
-    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
+    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError) as failed:
+        if not (isinstance(failed, PoolTimeoutError) or registry_is_unavailable(failed)):
+            raise
         raise _registry_unavailable() from None
     if row.identity_version != 2 or mint_version() != 2:
         return None
@@ -748,7 +765,9 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
             )
     except (IdentityQuarantined, IdentityCollision):
         raise quarantined(dataset_id) from None
-    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
+    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError) as failed:
+        if not (isinstance(failed, PoolTimeoutError) or registry_is_unavailable(failed)):
+            raise
         raise _registry_unavailable() from None
     except SpecIdMismatch:
         raise ProblemError(
@@ -809,10 +828,10 @@ def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
 def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
-    """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
-    the request builds the latest version. The dataset's use is committed in a separate
-    transaction first, so the use is recorded even for a request answered with a `410` or
-    `404`. The serving release is read before the store transaction opens, so no release
+    """Step 1 and 2: the served latest version, its repair queued when one is due, the version a
+    rebuild names, or `None` when the request builds the latest version. The dataset's use is
+    committed in a separate transaction first, so the use is recorded even for a request
+    answered with a `410` or `404`. The serving release is read before the store transaction opens, so no release
     binding runs while the transaction has a connection checked out."""
     if rebuild is not None:
         return _named_version(runtime, dataset_id=dataset_id, version_id=rebuild)
@@ -827,23 +846,51 @@ def _stored_state(
         latest = v2_versions.get_version(tx, head.dataset.latest_version)
         if latest is None:
             return None
-        if (
-            dataset_stale_reason(tx, head, serving=serving, now=v2_versions.database_now(tx))
-            is not None
-        ):
+        due = dataset_build_reason(tx, head, serving=serving, now=v2_versions.database_now(tx))
+        if due is not None and due is not StaleReason.SCOPE_UNSETTLED:
             return None
         problem = version_problem(
             tx, dataset_id=dataset_id, version_id=latest.version_id, version=latest
         )
-        if problem is None:
-            return Served(latest)
-        if (
-            problem.code == "version_expired"
-            or dataset_blocks.refusing_block(tx, dataset_id) is not None
-        ):
-            # `_admitted_job` answers for the block, whatever the withdrawn version's own code.
-            return None
-        raise problem
+        if problem is not None:
+            if (
+                problem.code == "version_expired"
+                or dataset_blocks.refusing_block(tx, dataset_id) is not None
+            ):
+                # `_admitted_job` answers for the block, whatever the withdrawn version's own code.
+                return None
+            raise problem
+        repairs = due is not None and dataset_blocks.refusing_block(tx, dataset_id) is None
+    if repairs:
+        _queue_repair(runtime, dataset_id)
+    return Served(latest)
+
+
+def _queue_repair(runtime: DatasetsRuntime, dataset_id: str) -> None:
+    """Join or queue the background build that repairs the place scope of the served latest
+    version, and dispatch it to the worker. The job names no caller and no estimate, which the
+    worker reads itself, so nothing of the request is checked or charged for it. Queueing one
+    records the head as kept (`v2_versions.keep_head`), so none is due again for
+    `staleness.SCOPE_RETRY` however this one ends, a refusal no retry clears and a worker that
+    ran out of memory included. Any refusal or failure is logged, since the request already
+    has its answer."""
+    try:
+        job, inserted = runtime.job_store.create_or_join(
+            kind="build",
+            dataset=dataset_id,
+            mode="latest",
+            build_rule=runtime.build_rule,
+            estimate=Estimate(rows=0, requests=0),
+            inline=False,
+            priority="background",
+        )
+        if inserted:
+            # Before the dispatch, since a build that moves the head ends this wait.
+            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+                v2_versions.keep_head(tx, dataset_id=dataset_id)
+        _dispatched(runtime, job, written=inserted)
+    except Exception:
+        logger.warning("v2 dataset %r: queueing its repair failed", dataset_id, exc_info=True)
 
 
 def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str) -> Version:

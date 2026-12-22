@@ -311,6 +311,9 @@ def _indirect_class_uses(
             and all(isinstance(elt, (ast.Name, ast.Attribute)) for elt in node.elts)
         ):
             exempt_ids.update(id(elt) for elt in node.elts)
+        elif isinstance(node, ast.Dict):
+            # A key is what a lookup by type compares. A class held as a value stays a violation.
+            exempt_ids.update(id(key) for key in node.keys if key is not None)
     violations: list[tuple[int, str]] = []
     for node in _runtime_nodes(tree):
         if isinstance(node, (ast.Name, ast.Attribute)):
@@ -337,6 +340,14 @@ def _indirect_class_uses(
                 )
             )
     return violations
+
+
+@pytest.mark.parametrize(("table", "violations"), [("{Warning: 1}", 0), ("{1: Warning}", 1)])
+def test_a_class_is_a_violation_as_a_dict_value_and_not_as_a_key(table: str, violations: int):
+    tree = ast.parse(f"from {_WARNING_MODULE} import Warning\nTABLE = {table}")
+    target = f"{_WARNING_MODULE}.Warning"
+    found = _indirect_class_uses(tree, {"Warning": target}, frozenset({target}), "Warning")
+    assert len(found) == violations
 
 
 def _sweep_minted_warning_codes() -> tuple[frozenset[str], tuple[str, ...]]:

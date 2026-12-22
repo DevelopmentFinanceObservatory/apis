@@ -74,7 +74,8 @@ its retry with the first share. Driver failures become `PresentationStoreUnavail
 failure's SQLSTATE.
 
 `MAX_SHARE_PAYLOAD_BYTES` bounds the payload a share stores, which the shares door and the
-website import both apply through `payload_refusal`.
+website import both apply through `payload_refusal`. The bound counts numbers at their stored
+length: `jsonb` keeps every number as a plain decimal, without an exponent.
 
 `live_share_frames` lists the slots of each live share's latest revision that name a frame, for
 `datasets-maintenance normalise-recipes --accept`, which counts the live slots drawing each
@@ -84,6 +85,7 @@ accepted frame, and for `datasets-maintenance list-frame-references`.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
@@ -179,13 +181,39 @@ MAX_SHARE_CARDS = 24
 
 
 MAX_SHARE_PAYLOAD_BYTES = 10 * 1024 * 1024
-"""The largest `payload` a share stores, as compact UTF-8 JSON (10 MiB, the website's limit)."""
+"""The largest `payload` a share stores, as compact UTF-8 JSON with its numbers at their stored
+length (10 MiB, the website's limit)."""
+
+# A string, or a number with an exponent as `json.dumps` writes one: one digit, its fraction and
+# the exponent. The string alternative keeps text that looks like a number from matching.
+_STRING_OR_EXPONENT = re.compile(
+    r'"[^"\\]*+(?:\\.[^"\\]*+)*+"|[0-9](?:\.([0-9]++))?+e([+-][0-9]++)'
+)
+
+
+def _written_out(text: str) -> int:
+    """How many characters the numbers of `text`, which `json.dumps` wrote, gain when each is
+    written as `jsonb` returns it: a plain decimal. A number without an exponent gains none."""
+    gained = 0
+    for match in _STRING_OR_EXPONENT.finditer(text):
+        if match[2] is None:
+            continue
+        fraction, exponent = len(match[1] or ""), int(match[2])
+        if exponent < 0:
+            length = len("0.") + fraction - exponent
+        else:
+            left = max(0, fraction - exponent)
+            length = 1 + exponent + (len(".") + left if left else 0)
+        gained += length - len(match[0])
+    return gained
 
 
 def payload_refusal(payload: object) -> str | None:
     """Why a share cannot store `payload`, or `None` when it can. A share refuses a payload
-    whose compact UTF-8 JSON is over `MAX_SHARE_PAYLOAD_BYTES`."""
-    size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode())
+    whose compact UTF-8 JSON, each number counted at its stored length, is over
+    `MAX_SHARE_PAYLOAD_BYTES`."""
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    size = len(text.encode()) + _written_out(text)
     if size <= MAX_SHARE_PAYLOAD_BYTES:
         return None
     return f"the payload is {size} bytes, over the {MAX_SHARE_PAYLOAD_BYTES}-byte bound"
@@ -939,13 +967,13 @@ class LiveShareStore:
     def slot_cards(self, *, share_id: str) -> SlotCards:
         return self._in_transaction(
             f"reading the cards the slots of share {share_id!r} were given",
-            lambda tx: slot_cards(tx, share_id=share_id),
+            lambda tx: slot_cards(tx, {share_id})[share_id],
         )
 
     def slot_versions(self, slots: Set[int], *, share_id: str) -> dict[int, set[VersionReference]]:
         return self._in_transaction(
             f"reading the versions the slots of share {share_id!r} have shown",
-            lambda tx: slot_versions(tx, slots, share_id=share_id),
+            lambda tx: slot_versions(tx, {share_id: slots})[share_id],
         )
 
     def slot_withdrawals(self, *, share_id: str, slot: int, card: ShareCard) -> tuple[str, ...]:
@@ -1336,43 +1364,50 @@ def frame_references(dataset: object, version: object) -> set[VersionReference]:
     return {version, (dataset, version)}
 
 
-def slot_cards(tx: Transaction, *, share_id: str) -> SlotCards:
-    """Every card the slots of the share were given at any revision, and the slots an operator
+def slot_cards(tx: Transaction, share_ids: Set[str]) -> dict[str, SlotCards]:
+    """Every card the slots of each share were given at any revision, and the slots an operator
     withdrew."""
     rows = tx.fetch_all(
-        "SELECT DISTINCT slot, component_id, component_revision, frame_spec_id AS dataset, "
+        "SELECT DISTINCT share_id, slot, component_id, component_revision, "
+        "frame_spec_id AS dataset, "
         "frame_content_version AS version, (SELECT r.stored_intent ->> 'title' "
         "FROM presentation.component_revision r WHERE r.component_id = share_slot.component_id "
         "AND r.revision = share_slot.component_revision) AS title FROM presentation.share_slot "
-        "WHERE share_id = %s AND component_id IS NOT NULL",
-        (share_id,),
+        "WHERE share_id = ANY(%s) AND component_id IS NOT NULL",
+        (sorted(share_ids),),
     )
-    held = [
-        HeldCard(
-            slot=cast(int, row["slot"]),
-            card=(cast(str, row["component_id"]), cast(int, row["component_revision"])),
-            recorded=frame_references(row["dataset"], row["version"]),
-            title=cast("str | None", row["title"]),
+    held: dict[str, list[HeldCard]] = {share_id: [] for share_id in share_ids}
+    for row in rows:
+        held[cast(str, row["share_id"])].append(
+            HeldCard(
+                slot=cast(int, row["slot"]),
+                card=(cast(str, row["component_id"]), cast(int, row["component_revision"])),
+                recorded=frame_references(row["dataset"], row["version"]),
+                title=cast("str | None", row["title"]),
+            )
         )
-        for row in rows
-    ]
-    return SlotCards(held=held, removed=slots_removed_by_operator(tx, share_id))
+    removed: dict[str, set[int]] = {share_id: set() for share_id in share_ids}
+    for share_id, slot in slots_removed_by_operator(tx, share_ids):
+        removed[share_id].add(slot)
+    return {each: SlotCards(held=held[each], removed=removed[each]) for each in share_ids}
 
 
 def slot_versions(
-    tx: Transaction, slots: Set[int], *, share_id: str
-) -> dict[int, set[VersionReference]]:
-    """The versions each of `slots` of the share has recorded or served, at any revision."""
+    tx: Transaction, slots: Mapping[str, Set[int]]
+) -> dict[str, dict[int, set[VersionReference]]]:
+    """The versions each of the `slots` of each share has recorded or served, at any revision."""
+    places = sorted((share_id, slot) for share_id, numbers in slots.items() for slot in numbers)
     rows = tx.fetch_all(
-        "SELECT slot, frame_spec_id AS dataset, frame_content_version AS version "
-        "FROM presentation.served_frame WHERE share_id = %s AND slot = ANY(%s) "
-        "UNION SELECT slot, frame_spec_id, frame_content_version "
-        "FROM presentation.share_slot WHERE share_id = %s AND slot = ANY(%s)",
-        (share_id, sorted(slots), share_id, sorted(slots)),
+        "WITH place AS (SELECT * FROM unnest(%s::text[], %s::int[]) AS place(share_id, slot)) "
+        "SELECT share_id, slot, frame_spec_id AS dataset, frame_content_version AS version "
+        "FROM presentation.served_frame JOIN place USING (share_id, slot) "
+        "UNION SELECT share_id, slot, frame_spec_id, frame_content_version "
+        "FROM presentation.share_slot JOIN place USING (share_id, slot)",
+        ([share_id for share_id, _ in places], [slot for _, slot in places]),
     )
-    shown: dict[int, set[VersionReference]] = {}
+    shown: dict[str, dict[int, set[VersionReference]]] = {share_id: {} for share_id in slots}
     for row in rows:
-        shown.setdefault(cast(int, row["slot"]), set()).update(
+        shown[cast(str, row["share_id"])].setdefault(cast(int, row["slot"]), set()).update(
             frame_references(row["dataset"], row["version"])
         )
     return shown

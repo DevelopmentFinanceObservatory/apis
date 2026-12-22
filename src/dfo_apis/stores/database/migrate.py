@@ -314,6 +314,11 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1029_v2_dataset_block.sql"): RollbackApproval(
         "8867e91bebdf21cf0f0a37f5026fc93c0bc945f3eaa7e6f9ed7ba8507219f441"
     ),
+    # Two nullable columns. The prior image reads and writes neither, and a head it moves leaves
+    # `head_scope_unsettled_read_at` behind, which this image reads as a full scope.
+    (_BOOKKEEPING_TABLE, "1030_v2_head_scope.sql"): RollbackApproval(
+        "3766e6c23023e5b95dd574f8618185bbf57ff924c9e122c63e7a33a13ccb36d3"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"

@@ -35,7 +35,7 @@ from dfo_apis.search.models.doors.request import (
     ParsedQuantity,
     ResolveRequest,
 )
-from dfo_apis.search.models.doors.response import NoDataPart, ResolveResponse
+from dfo_apis.search.models.doors.response import NoDataPart, Part, ResolveResponse
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
@@ -416,13 +416,7 @@ def test_a_doubted_answer_reaches_the_un_shape_its_menu_left_unseated(
         un_detect={QUERY: leg((_UN, 0.9))},
         resolve={"Kenya": KEN},
     )
-    bind = GeminiBinder.bind
-
-    async def doubted_on_ours(self, request, *, llm):
-        result, usage = await bind(self, request, llm=llm)
-        return dataclasses.replace(result, none_first=request.pool == "ours"), usage
-
-    monkeypatch.setattr(GeminiBinder, "bind", doubted_on_ours)
+    _doubting(monkeypatch, "ours")
 
     result = resolve(graph, llm=ElectLLM(_UN))
 
@@ -1159,14 +1153,9 @@ def _failing_un_pass(monkeypatch, error: Exception, **ours: object) -> None:
 
 
 def _part_answers(result: RegionResult) -> tuple[NoDataPart, dict]:
-    """The part `/api` serves for `result`, and the one `/v2` projects from it."""
-    response = assemble_region(
-        result, extra_warnings=[], start_ms=0, engine_build="test", max_candidates=5
-    )
-    (part,) = response.parts
+    """`_answer_of` a part without data."""
+    part, projected = _answer_of(result)
     assert isinstance(part, NoDataPart)
-    context = projection_context(release="r", as_of=date(2026, 1, 1), question=QUERY)
-    (projected,) = project(response, context=context)["parts"]
     return part, projected
 
 
@@ -1594,6 +1583,126 @@ def test_a_doubted_answer_excludes_its_own_series_from_the_un_pool() -> None:
 
     assert ran is None and chosen is ours
     assert ran_undoubted is None and kept is ours
+
+
+def _doubting(monkeypatch: pytest.MonkeyPatch, *pools: Pool) -> None:
+    """The binder rates "none of the shapes" above its pick on each of `pools`."""
+    bind = GeminiBinder.bind
+
+    async def doubted(self, request, *, llm):
+        result, usage = await bind(self, request, llm=llm)
+        return dataclasses.replace(result, none_first=request.pool in pools), usage
+
+    monkeypatch.setattr(GeminiBinder, "bind", doubted)
+
+
+def _answer_of(result: RegionResult) -> tuple[Part, dict]:
+    """The part `/api` serves for `result`, and the one `/v2` projects from it."""
+    response = assemble_region(
+        result, extra_warnings=[], start_ms=0, engine_build="test", max_candidates=5
+    )
+    (part,) = response.parts
+    context = projection_context(release="r", as_of=date(2026, 1, 1), question=QUERY)
+    (projected,) = project(response, context=context)["parts"]
+    return part, projected
+
+
+_CLOSEST = (
+    "You asked for literacy rate. This shows youth literacy rate, the closest measure the data "
+    "holds."
+)
+
+
+@pytest.mark.parametrize(
+    ("doubting", "data", "answers", "said"),
+    [
+        pytest.param(("ours", "un_system"), (OURS, _UN), OURS, None, id="ours-named-so"),
+        # Ours has no data, so the UN answer stands, as doubted as ours.
+        pytest.param(("ours", "un_system"), (_UN,), _UN, _CLOSEST, id="ours-empty"),
+        pytest.param(("un_system",), (_UN,), _UN, None, id="ours-empty-and-sure"),
+        pytest.param((), (OURS, _UN), OURS, None, id="neither"),
+    ],
+)
+def test_an_answer_both_binders_doubt_is_the_closest_match(
+    monkeypatch, doubting: tuple[Pool, ...], data: tuple[str, ...], answers: str, said: str | None
+) -> None:
+    """The youth rate's name has the question's words, so no words tell the two apart. A measure
+    named as the question names it is the one asked for, whatever the binders say. The search
+    finished, so the answer is not partial."""
+    _doubting(monkeypatch, *doubting)
+
+    youth = sv_node(_UN, meas_prop="youthLiteracyRate")
+    graph = _graph(data=data, nodes={**NODES, _UN: youth})
+
+    result = resolve(graph, llm=ElectLLM())
+    part, projected = _answer_of(result)
+
+    assert part.status == "definite" and elected_stat_vars(result) == [answers]
+    closest = [d.text for d in part.departures if d.code == "closest_match"]
+    assert closest == ([said] if said else [])
+    assert [d["code"] for d in projected.get("departures", ())].count("closest_match") == len(
+        closest
+    )
+    assert "partial" not in projected
+
+
+@pytest.mark.parametrize(("measure", "marked"), [("youthLiteracyRate", True), (None, False)])
+def test_two_readings_both_binders_doubt_are_the_closest_measures(
+    monkeypatch, measure: str | None, marked: bool
+) -> None:
+    """A set of candidates has no one measure to name, so its departure speaks of them all. One
+    that offers the measure asked for beside another states none."""
+    _doubting(monkeypatch, "ours", "un_system")
+    adults = "Share_Adult_Literate"
+    nodes = {**NODES, adults: sv_node(adults, meas_prop="adultLiteracyRate")}
+    if measure is not None:
+        nodes[OURS] = sv_node(OURS, meas_prop=measure)
+    graph = _graph(ours=((OURS, 0.9), (adults, 0.9)), data=(OURS, adults, _UN), nodes=nodes)
+
+    result = resolve(graph, llm=ElectLLM(OURS, nominate=(adults,)))
+    part, _ = _answer_of(result)
+
+    assert part.status == "candidates"
+    closest = [(d.asked, d.shown) for d in part.departures if d.code == "closest_match"]
+    assert closest == [(QUERY, None)] * marked
+
+
+@pytest.mark.parametrize(
+    ("un_pass", "doubted", "partial", "on_first_menu"),
+    [
+        pytest.param(TimeoutError(), True, True, False, id="cut"),
+        pytest.param(GraphInfraError("-", upstream_status=503), True, True, False, id="failed"),
+        pytest.param(GraphInfraError("-", upstream_status=429), True, True, False, id="throttled"),
+        pytest.param(GraphInfraError("-", upstream_status=403), True, False, False, id="refused"),
+        pytest.param(None, True, True, False, id="pool-lost"),
+        pytest.param(None, True, True, True, id="pool-lost-to-our-menu"),
+        pytest.param(TimeoutError(), False, False, False, id="undoubted"),
+    ],
+)
+def test_a_doubted_answer_whose_un_pass_was_cut_is_partial(
+    monkeypatch, search_settings, un_pass: Exception | None, doubted, partial, on_first_menu
+) -> None:
+    """The UN pass might have replaced the answer, so `/v2` marks it `partial` beside its
+    warning where the cause may pass. It is not the closest match: the UN binder was not
+    heard. `/api` keeps the warning alone."""
+    if doubted:
+        _doubting(monkeypatch, "ours")
+    if un_pass is not None:
+        _failing_un_pass(monkeypatch, un_pass)
+    search_settings(un_on_first_menu=on_first_menu)
+    ours = {"ours": ((OURS, 0.68),)} if on_first_menu else {}
+    graph = (
+        _graph(data=(OURS, _UN)) if un_pass is not None else _graph(data=(OURS,), un=None, **ours)
+    )
+
+    result = resolve(graph, llm=ElectLLM())
+    part, projected = _answer_of(result)
+
+    assert part.status == "definite" and elected_stat_vars(result) == [OURS]
+    assert ("un_system_unavailable" in _codes(result)) is doubted
+    assert projected.get("partial", False) is partial
+    assert "search_unfinished" not in part.model_dump(mode="json")
+    assert not any(d.code == "closest_match" for d in part.departures)
 
 
 def test_a_doubted_answer_whose_un_leg_missed_states_it() -> None:

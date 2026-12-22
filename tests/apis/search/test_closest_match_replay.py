@@ -21,7 +21,7 @@ from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.render.heading import heading_for
 from scripts.sentence_golden import golden_parts
-from search.engine.closest_match import spec_closest_match_fact
+from search.engine.closest_match import shows_measure_asked, spec_closest_match_fact
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -54,6 +54,34 @@ PANEL_FIRES = frozenset(
 disbursements, from CRS, DAC1 or DAC2a, stays silent."""
 
 
+PANEL_STAYS_MARKED = frozenset(
+    {
+        "PPG external debt stocks, DOD",
+        "World Bank core contributions",
+        "aid per capita",
+        "bilateral aid",
+        "debt",
+        "debt service",
+        "debt service as a share of exports",
+        "debt service payments",
+        "debt service to commercial banks",
+        "debt service to official bilateral creditors",
+        "debt service to private creditors",
+        "external debt",
+        "external debt arrears",
+        "external debt stocks",
+        "multilateral aid",
+        "multilateral aid share",
+        "net financial flows on external debt",
+        "short-term external debt",
+        "total debt service",
+    }
+)
+"""The variable texts of a panel answer that would state a closest match were neither binder
+sure of it, beside `PANEL_FIRES`. Each names no declared measure, and has a word that its
+heading and the names of its bound codes lack."""
+
+
 def _fires(spec: Spec, variable_text: str) -> bool:
     fact = spec_closest_match_fact(
         spec,
@@ -65,6 +93,7 @@ def _fires(spec: Spec, variable_text: str) -> bool:
 
 def test_the_rule_fires_on_the_panel_readings_it_names() -> None:
     fired: set[tuple[str, str]] = set()
+    marked: set[str] = set()
     readings = 0
     for path in sorted(PANEL_DIR.glob("*.jsonl.gz")):
         for text in gzip.decompress(path.read_bytes()).splitlines():
@@ -78,9 +107,19 @@ def test_the_rule_fires_on_the_panel_readings_it_names() -> None:
                     specs = part.candidates.specs
                 else:
                     continue
-                for spec in specs:
-                    readings += 1
-                    if _fires(spec, part.variable_text):
-                        fired.add((line["id"], part.variable_text))
+                fires = [_fires(spec, part.variable_text) for spec in specs]
+                readings += len(fires)
+                if any(fires):
+                    fired.add((line["id"], part.variable_text))
+                elif not any(
+                    shows_measure_asked(
+                        spec,
+                        variable_text=part.variable_text,
+                        measure_noun=heading_for(spec).heading.noun.inline_text,
+                    )
+                    for spec in specs
+                ):
+                    marked.add(part.variable_text)
     assert readings, f"no reading under {PANEL_DIR}"
     assert fired == PANEL_FIRES
+    assert marked == PANEL_STAYS_MARKED

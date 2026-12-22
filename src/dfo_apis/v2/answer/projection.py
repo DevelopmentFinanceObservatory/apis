@@ -36,11 +36,13 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
     EXCHANGE_RATE_DIRECTION,
+    OBSERVATIONS_WITHDRAWN,
     UN_SYSTEM_UNAVAILABLE,
+    WITHDRAWAL_CHECK_FAILED,
 )
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import SentenceToken
-from dfo_apis.search.models.terms.vocab import SCOPE_AXES
+from dfo_apis.search.models.terms.vocab import SCOPE_AXES, WITHHELD_REASONS
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
@@ -68,6 +70,9 @@ ALTERNATIVE_CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "s
 """The most alternatives of each relation a part or a refusal lists. `scope` counts per axis, on
 the unit and source axes. A scope rule's axis (`SCOPE_AXES`) lists every option, so a caller
 that decides or aligns on an axis reads all of them."""
+UNIT_PER_SERIES_NAMED = 20
+"""The most variables a `unit_per_series` warning names. Its `total` counts them all where
+there are more."""
 _SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
 """Each scope choice provenance as the `settled_by` of the axis's active option."""
 OPEN_AXIS_VALUES = 10
@@ -290,16 +295,26 @@ def _resolution(
 
 
 def _unfinished(p: Mapping[str, Any]) -> bool:
-    """Whether the no_data part `p` rests on a search that did not finish and may when the
-    question is asked again: its reason is `timed_out`, the engine says so of a refusal the
-    reader can act on (`NoData.search_unfinished`), or a UN read of named variables failed
-    (`un_system_unavailable`). The part is `partial`."""
+    """Whether the part `p` rests on a search that did not finish and may when the question is
+    asked again, which makes it `partial`. On a no_data part its reason is `timed_out`, the
+    engine says so of a refusal the reader can act on or of one whose place check did not
+    settle (`NoData.search_unfinished`), or a UN read of named variables failed
+    (`un_system_unavailable`). On an answered part the engine says so of an answer its binder
+    doubted, which that search might have replaced (`DefinitePart.search_unfinished`)."""
+    if p["status"] != "no_data":
+        return bool(p.get("search_unfinished"))
     nd = p.get("no_data") or {}
-    return p["status"] == "no_data" and (
+    return (
         nd.get("reason") == "timed_out"
         or bool(nd.get("search_unfinished"))
         or any((w.get("params") or {}).get("variables") for w in _un_unavailable(p))
     )
+
+
+def _unsettled(res: Mapping[str, Any]) -> bool:
+    """Whether the reading `res` resolves covers the countries with data alone because its
+    place check did not settle (`ResolvedScope.unsettled`)."""
+    return bool((res.get("scope") or {}).get("unsettled"))
 
 
 def _un_unavailable(p: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -356,8 +371,8 @@ def _part(
     base_id, document, base = part.dataset_id, part.document, part.base
     nd = p.get("no_data") or {}
     unfinished = _unfinished(p)
-    partial = partial or bool(readings and readings.partial) or unfinished
     res = spec.get("resolved") or {}
+    partial = partial or bool(readings and readings.partial) or unfinished or _unsettled(res)
     own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
     if flagged:
         own_plan, own_sentence = None, None
@@ -408,9 +423,9 @@ def _part(
     _put(out, "coverage", coverage)
     _put(out, "members", _members(res))
     if readings and readings.definite:
-        _name_candidates(out, readings, alone=alone)
+        partial |= _name_candidates(out, readings, alone=alone)
     elif status == "candidates":
-        _candidates(out, p, alone=alone)
+        partial |= _candidates(out, p, alone=alone)
     if status == "definite":
         _put(out, "open_axes", _open_axes(res))
         _put(out, "entity_axes", _entity_axes(res))
@@ -439,7 +454,7 @@ def _part(
         warnings += _loose_match(res)
     elif flagged:
         warnings += _component_warnings(res)
-    _put(out, "warnings", warnings)
+    _put(out, "warnings", _of_own_dataset(warnings, out))
     if partial:
         out["partial"] = True
     return out
@@ -1093,13 +1108,17 @@ def _clear(base_id: str | None, base: dict | None, ref: str | None) -> dict | No
 
 def _members(res: Mapping[str, Any]) -> dict | None:
     """The part's members: how many have observations at its places (`count`, a floor
-    unless `exact`), how many variables a build of its dataset serves (`served`, absent
-    where Search could not settle the membership) and the members' digest."""
+    unless `exact`, which is false where its place check did not settle (`_unsettled`), since a
+    variable with data at the other places alone is then not counted), how many variables a build of its dataset serves (`served`, absent
+    where Search could not settle the membership) and the members' digest. None on a part
+    shown without figures (`WITHHELD_REASONS`), as `count` is read from the data."""
     stat_vars = res.get("stat_vars") or {}
-    if stat_vars.get("member_count") is None:
+    omitted = (res.get("observations") or {}).get("omitted") or {}
+    if stat_vars.get("member_count") is None or omitted.get("reason") in WITHHELD_REASONS:
         return None
+    exact = False if _unsettled(res) else stat_vars.get("member_count_exact")
     return _compact(
-        {"count": stat_vars["member_count"], "exact": stat_vars.get("member_count_exact")}
+        {"count": stat_vars["member_count"], "exact": exact}
         | {"served": stat_vars.get("served_count")}
         | {"digest": (res.get("shape") or {}).get("member_digest")}
     )
@@ -1113,14 +1132,15 @@ def _entity_axes(res: Mapping[str, Any]) -> list[dict[str, Any]]:
     it (`members`, null where Search could not count them), sorted by role. A flow side's
     count is its `role_axis_facts` entry, which leaves out the group totals. The place
     axis, and a flow side with no count, count the members the defaulted `scope` lists,
-    null where it lists none and 0 where its list is empty."""
+    null where it lists none or where its place check did not settle (`_unsettled`), since the
+    dataset then has places the list lacks, and 0 where its list is empty."""
     counts: dict[str, int | None] = {
         fact["role"]: fact.get("member_count") for fact in res.get("role_axis_facts") or []
     }
     scope = res.get("scope") or {}
     if (axis := scope.get("axis")) and (axis not in _FLOW_ROLES or counts.get(axis) is None):
         members = scope.get("members")
-        counts[axis] = None if members is None else len(members)
+        counts[axis] = None if members is None or _unsettled(res) else len(members)
     bound = {entity.get("role") for entity in res.get("entities") or []}
     axes = [
         {"role": ROLES.get(axis, axis), "members": count}
@@ -1142,7 +1162,9 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     """The part's coverage. A part with `download` facts counts its rows and series from
     them alone: zero rows stay zero, and unknown rows stay unknown with `rows_exact` false.
     A part with none states no count of series, and counts the coverage's
-    `observation_count` as its rows, exact when the coverage is."""
+    `observation_count` as its rows, exact when the coverage is. Where the place check did not
+    settle (`_unsettled`) the dataset has more places and rows than the reading, so neither
+    is stated."""
     cov = res.get("coverage") or {}
     download = res.get("download")
     head = res.get("headline") or {}
@@ -1162,7 +1184,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     return _compact(
         {
             "kind": cov.get("kind"),
-            "places": max(roles.values()) if roles else None,
+            "places": max(roles.values()) if roles and not _unsettled(res) else None,
             "from": _year(window.get("start_year") or dates.get("start")),
             "to": _year(window.get("end_year") or dates.get("end")),
             **_counts(res),
@@ -1201,6 +1223,8 @@ def _counts(res: Mapping[str, Any]) -> dict[str, Any]:
             "rows": rows,
             "rows_exact": rows is not None and bool(download.get("rows_exact")),
         }
+    if _unsettled(res):
+        return {"rows": None, "rows_exact": False}
     cov = res.get("coverage") or {}
     rows = cov.get("observation_count")
     return {
@@ -1290,7 +1314,9 @@ def _licence_url(provenance: str) -> str | None:
 # ---------------------------------------------------------------- candidates
 
 
-def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> None:
+def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> bool:
+    """One candidate per reading the engine offers, and whether one the part shows is
+    unsettled (`_put_candidates`)."""
     specs = (p.get("candidates") or {}).get("specs") or []
     reading_assumptions = p.get("reading_assumptions") or {}
     readings = []
@@ -1312,8 +1338,8 @@ def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> No
             if w.get("spec_id") == dataset_id and served_warnings.served(w.get("code"))
         ]
         _put(candidate, "warnings", warnings + _loose_match(res))
-        readings.append(Reading(candidate=candidate, marks=_marks(res)))
-    _put_candidates(out, readings, alone=alone, total=_currencies_fitting(p))
+        readings.append(Reading(candidate=candidate, marks=_marks(res), unsettled=_unsettled(res)))
+    return _put_candidates(out, readings, alone=alone, total=_currencies_fitting(p))
 
 
 def _currencies_fitting(p: Mapping[str, Any]) -> int | None:
@@ -1330,13 +1356,13 @@ def _currencies_fitting(p: Mapping[str, Any]) -> int | None:
     return max(stated, default=None)
 
 
-def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool) -> None:
+def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool) -> bool:
     """One candidate per definite reading of a part's ambiguous names, stated as the
     definite part answering that reading states its dataset, sentence, assumptions and
-    warnings."""
+    warnings, and whether one the part shows is unsettled (`_put_candidates`)."""
     out_readings = []
     for part in readings.definite:
-        d = part.model_dump(mode="json", exclude_none=True)
+        d = part.model_dump(mode="json", exclude_none=True, context=ROW_IDENTITY_CONTEXT)
         spec = d["spec"]
         dataset_id, document = _named(spec)
         res = spec.get("resolved") or {}
@@ -1350,19 +1376,35 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
             [_assumption(a, dataset_id, base) for a in d.get("assumptions") or []],
         )
         _put(candidate, "warnings", _warnings(d.get("warnings"), dataset_id) + _loose_match(res))
-        out_readings.append(Reading(candidate=candidate, marks=_marks(res)))
-    _put_candidates(out, out_readings, alone=alone, total=readings.total)
+        out_readings.append(
+            Reading(candidate=candidate, marks=_marks(res), unsettled=_unsettled(res))
+        )
+    return _put_candidates(out, out_readings, alone=alone, total=readings.total)
+
+
+_WITHHELD = (OBSERVATIONS_WITHDRAWN, WITHDRAWAL_CHECK_FAILED)
+
+
+def _of_own_dataset(warnings: list[dict], part: Mapping[str, Any]) -> list[dict]:
+    """`warnings` without a withheld dataset's that is not the one `part` names as its own. A
+    withheld candidate has the warning itself, and the nearest match of a refusal has no
+    definition row for the warning's link."""
+    own = part.get("dataset")
+    return [w for w in warnings if w["code"] not in _WITHHELD or w.get("dataset") in (None, own)]
 
 
 def _put_candidates(
     out: dict[str, Any], readings: Sequence[Reading], *, alone: bool, total: int | None
-) -> None:
-    """The part's candidates, distinct and capped, and `candidates_total`, the larger of
-    `total` and the number of distinct candidates."""
+) -> bool:
+    """Put the part's candidates, distinct and capped, and `candidates_total`, the larger of
+    `total` and the number of distinct candidates. Return whether the place check of a
+    candidate put there did not settle."""
     distinct = distinct_sentences(readings)
     cap = MAX_CANDIDATES_ALONE if alone else MAX_CANDIDATES
     out["candidates"] = distinct[:cap]
     out["candidates_total"] = max(len(distinct), total or 0)
+    unsettled = {reading.dataset_id for reading in readings if reading.unsettled}
+    return any(c["dataset"]["id"] in unsettled for c in out["candidates"])
 
 
 def _marks(res: Mapping[str, Any]) -> tuple[Mark, ...]:
@@ -1418,6 +1460,12 @@ def _warnings(items: Iterable[Mapping[str, Any]] | None, spec_id: str | None) ->
         if not (w.get("spec_id") and spec_id and w["spec_id"] != spec_id)
         and served_warnings.served(w.get("code"))
     ]
+
+
+def dataset_warnings(items: Iterable[Mapping[str, Any]], dataset_id: str) -> list[dict]:
+    """The engine warnings `items` of a list served for the dataset `dataset_id`, as an answer
+    states them."""
+    return _warnings(items, dataset_id)
 
 
 def _severity(code: str) -> str:
@@ -1493,19 +1541,31 @@ def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
     out += _component_warnings(res)
     facets = (res.get("facets") or {}).values()
     if any(f.get("selection") == "per_series" for f in facets):
-        series = [
-            s["stat_var"]
-            for s in (res.get("observations") or {}).get("series") or []
-            if (s.get("stat_var") or {}).get("ref")
-        ]
-        if series:
-            out.append(
-                _member_warning(
-                    "unit_per_series",
-                    [{"id": s["ref"], "label": s.get("label") or s["ref"]} for s in series],
-                )
-            )
+        variables, every = _per_series_variables(res)
+        if variables:
+            named = [{"id": ref, "label": label} for ref, label in variables.items()]
+            warning = _member_warning("unit_per_series", named[:UNIT_PER_SERIES_NAMED])
+            if every and len(named) > UNIT_PER_SERIES_NAMED:
+                warning["params"]["total"] = len(named)
+            out.append(warning)
     return out
+
+
+def _per_series_variables(res: Mapping[str, Any]) -> tuple[dict[str, str], bool]:
+    """The variables the answer serves, each id once with its label, and whether they are all
+    of them. The read plan names every one. Where the answer states no such list, as a
+    composite, which has no plan of its own, its preview names them, and all of them only
+    where it shows as many series as the answer has."""
+    if members := (res.get("stat_vars") or {}).get("per_series_members"):
+        return {m["ref"]: m.get("label") or m["ref"] for m in members}, True
+    shown = (res.get("observations") or {}).get("series") or []
+    count = (res.get("download") or {}).get("series")
+    named = {
+        sv["ref"]: sv.get("label") or sv["ref"]
+        for s in shown
+        if (sv := s.get("stat_var") or {}).get("ref")
+    }
+    return named, count is not None and len(shown) >= count
 
 
 def _member_warning(code: str, members: list[dict[str, str]]) -> dict[str, Any]:
@@ -1525,7 +1585,8 @@ def _alternatives(
 ) -> tuple[list[dict], bool]:
     """Every alternative of a part, every relation capped and the active option of every
     scope axis listed first. `base_document` is the engine identity of the dataset `base_id`,
-    whose public definition is `base`, `None` where route 5 refuses every edit of it."""
+    whose public definition is `base`, `None` where route 5 refuses every edit of it. A
+    measure states no rows where the place check did not settle (`_unsettled`)."""
     edit_base = _edit_base(base, base_document, base_id)
     by_relation: dict[str, list[dict]] = {k: [] for k in ALTERNATIVE_CAPS if k != "scope"}
     scope: dict[str, list[dict]] = {}
@@ -1544,7 +1605,11 @@ def _alternatives(
             _compact(
                 {"relation": "measure", "label": m.get("label"), "axis": m.get("axis")}
                 | {"about": about, "dataset": dataset_ref(dataset_id)}
-                | {"rows": m.get("served_rows"), "rows_exact": m.get("served_rows_exact")}
+                | (
+                    {}
+                    if _unsettled(res)
+                    else {"rows": m.get("served_rows"), "rows_exact": m.get("served_rows_exact")}
+                )
             )
         )
     group = (res.get("related_group") or {}).get("label")
@@ -2003,7 +2068,8 @@ def _no_data_refusal(
                 alternatives.append({"relation": "edit", "label": unit["label"], "edit": edit})
     serving = [a["dataset"]["id"] for a in readings if a.get("dataset")]
     sentences = []
-    if (count := nd.get("elected_count")) is not None:
+    # 0 where the part is shown without its figures (`withheld_fields`): the count is theirs.
+    if count := nd.get("elected_count"):
         noun = "reading" if count == 1 else "readings"
         sentences.append(f"DFO elected {count} {noun}.")
     if message := nd.get("message"):
@@ -2020,7 +2086,7 @@ def _no_data_refusal(
         "action": _action(code),
         "detail": " ".join(sentences),
     }
-    if count is not None:
+    if count:
         refusal["params"] = {"elected_count": count}
     _put(refusal, "alternatives", alternatives)
     if serving:

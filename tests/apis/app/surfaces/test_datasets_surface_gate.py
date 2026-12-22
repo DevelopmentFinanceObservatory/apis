@@ -186,7 +186,10 @@ def test_flags_unset_never_import_optional_surface_dependencies(
         sys.modules.update(removed)
 
 
-def test_flag_unset_app_starts_without_dataset_store_runtime_env(monkeypatch: pytest.MonkeyPatch):
+def test_flag_unset_app_starts_without_dataset_store_runtime_env(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """It says once, at start, that no answer is checked for a withdrawn dataset."""
     monkeypatch.delenv("DFO_DATASETS_SURFACE", raising=False)
     monkeypatch.delenv("DATASET_STORE_RUNTIME_DB_USER", raising=False)
 
@@ -194,6 +197,8 @@ def test_flag_unset_app_starts_without_dataset_store_runtime_env(monkeypatch: py
     with TestClient(app) as client:
         resp = client.get("/api/search/healthz")
         assert resp.status_code == 200
+    unchecked = [m for m in caplog.messages if m.startswith("withdrawn_datasets_unchecked")]
+    assert len(unchecked) == 1
 
     assert "/api/datasets/register" not in app.openapi()["paths"]
 

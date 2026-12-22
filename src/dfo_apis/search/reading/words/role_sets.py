@@ -15,6 +15,7 @@ other place ("bilateral donors' GDP", "GDP by donor type", "Donors Forum") asks 
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal
 
@@ -88,15 +89,29 @@ class _Phrase:
 
 def giving_role(query: str) -> GivingRole | None:
     """The first role word `query` asks for places by in a closed form."""
-    words = [token.text.casefold() for token in tokenize(query)]
-    return next(
-        (
-            phrase.role
-            for i in range(len(words))
-            if (phrase := _phrase(words, i)) is not None and _asks(words, i, phrase)
-        ),
-        None,
-    )
+    words = _words(query)
+    return next((phrase.role for i, phrase in _phrases(words) if _asks(words, i, phrase)), None)
+
+
+def asks_for_all(phrase: str) -> bool:
+    """Whether `phrase` names donors or creditors as `all <role>s` ("from all donors", "of all
+    creditors"), which the total over them answers as a list of them does. "Of every donor"
+    asks for the list alone."""
+    words = _words(phrase)
+    return any(_is_all(words, i, found) for i, found in _phrases(words))
+
+
+def _words(text: str) -> list[str]:
+    return [token.text.casefold() for token in tokenize(text)]
+
+
+def _phrases(words: list[str]) -> Iterator[tuple[int, _Phrase]]:
+    return ((i, found) for i in range(len(words)) if (found := _phrase(words, i)) is not None)
+
+
+def _is_all(words: list[str], i: int, phrase: _Phrase) -> bool:
+    before = words[i - 1] if i else None
+    return before == "all" and phrase.plural and (phrase.possessive or phrase.whole)
 
 
 def _asks(words: list[str], i: int, phrase: _Phrase) -> bool:
@@ -105,7 +120,7 @@ def _asks(words: list[str], i: int, phrase: _Phrase) -> bool:
     if before in _EACH:
         return phrase.singular and (phrase.possessive or phrase.whole)
     if before == "all":
-        return phrase.plural and (phrase.possessive or phrase.whole)
+        return _is_all(words, i, phrase)
     if phrase.possessive:
         return phrase.plural and (before is None or before in _LEADERS or not before.isalnum())
     if not phrase.whole:

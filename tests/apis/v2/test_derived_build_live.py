@@ -91,6 +91,7 @@ from tests.apis.v2.test_versions_live import (
     _enable_v2_identity,
     _imported,
     _rig,
+    _shorten,
     _sql,
     _store_definition,
     inline_builds_left,
@@ -983,6 +984,55 @@ def test_a_stale_input_makes_its_follower_stale_until_route_8_builds_it(rig):
 
     assert (reported, built.status_code != 200) == (True, True)
     assert _stale(rig, following) is False
+
+
+def test_a_follower_of_a_short_input_is_served_while_its_repair_is_queued(rig):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    built = _build(rig, following)
+    assert built.status_code == 201
+    _shorten(base)
+
+    served = _build(rig, following)
+
+    assert (served.status_code, served.json()["id"]) == (200, built.json()["id"])
+    assert _stale(rig, following) is True
+    assert _sql(
+        "SELECT dataset, priority FROM datasets.operation WHERE kind = 'build' AND state = 'pending'"
+    ) == [(following, "background")]
+
+
+def test_a_repair_that_can_never_succeed_is_queued_once_a_retry_window(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """Its cost is over the ceiling, so the worker refuses it before it builds."""
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    cv = _build(rig, following).json()["id"]
+    _shorten(base)
+    monkeypatch.setattr(v2_jobs, "CEILING_ROWS", 0)
+    jobs = (
+        "SELECT state FROM datasets.operation WHERE kind = 'build' AND dataset = %s "
+        "AND caller IS NULL AND priority = 'background' ORDER BY created_at"
+    )
+
+    def ask() -> list[tuple]:
+        served = _build(rig, following)
+        assert (served.status_code, served.json()["id"]) == (200, cv)
+        return _sql(jobs, following)
+
+    assert ask() == [("pending",)]
+    ((job_id,),) = _sql(
+        "SELECT id FROM datasets.operation "
+        "WHERE kind = 'build' AND state = 'pending' AND dataset = %s",
+        following,
+    )
+    ended = rig.run_worker(job_id)
+    assert ended.status == "failed" and ended.problem["code"] == "too_many_rows"
+    assert ask() == [("failed",)]
+
+    _sql("UPDATE datasets.v2_dataset SET head_kept_at = now() - interval '16 minutes'")
+    assert ask() == [("failed",), ("pending",)]
 
 
 def _chain(rig, base: str, aliases: int, depth: int = 3) -> str:

@@ -178,7 +178,10 @@
    "params": [
     "members"
    ],
-   "x-members": "The series that are each served in their own unit, as a selection of one unit per series."
+   "optional-params": [
+    "total"
+   ],
+   "x-members": "The variables of the series the part serves, where each series has its own unit, source or method. Each variable is named once, and at most the first 20 are. total counts the variables, and is there only where the list was cut and the count is known."
   },
   "sums_components": {
    "severity": "info",
@@ -293,6 +296,9 @@
   "observations_no_matching_source": {
    "severity": "warn"
   },
+  "observations_withdrawn": {
+   "severity": "warn"
+  },
   "origin_catalogue_stale": {
    "severity": "warn"
   },
@@ -369,6 +375,9 @@
     "total_label",
     "whole_of"
    ]
+  },
+  "withdrawal_check_failed": {
+   "severity": "warn"
   },
   "withheld_by_registry": {
    "severity": "warn"
@@ -6141,7 +6150,8 @@
      },
      "status": {
       "type": "string",
-      "const": "definite"
+      "const": "definite",
+      "description": "The part names one dataset. A warning may withhold its data (observations_withdrawn or withdrawal_check_failed), and the part then states no figure."
      }
     }
    },
@@ -7224,6 +7234,37 @@
           },
           "step": {
            "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "unit_per_series"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "properties": {
+        "params": {
+         "type": "object",
+         "properties": {
+          "members": {
+           "maxItems": 20
+          },
+          "total": {
+           "type": "integer",
+           "minimum": 21,
+           "description": "How many variables there are, where members names only the first 20. Absent where members was not cut, and where the count is not known."
           }
          }
         }
@@ -13076,7 +13117,7 @@
      },
      "partial": {
       "type": "boolean",
-      "description": "true when a read behind the listing was cut, on every page of that listing, or when the edit check of an item on this page went unanswered. An item that carries an edit was checked and posts to route 5 as it is; an item without one has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
+      "description": "true when a read behind the listing was cut, on every page of that listing, when the edit check of an item on this page went unanswered, or when the page left figures out because the withdrawals could not be read. An item that carries an edit was checked and posts to route 5 as it is; an item without one has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
      },
      "next_page_token": {
       "type": "string"
@@ -13084,6 +13125,13 @@
      "clear": {
       "$ref": "#/components/schemas/Edit",
       "description": "On a page of provider, recipient or place, the edit that leaves the role unstated, clearing its members or its open_roles entry, ready to post to route 5. Absent when the dataset states no such role, on every other role, and where route 5 refuses the edit."
+     },
+     "warnings": {
+      "type": "array",
+      "description": "Why the page leaves figures out. observations_withdrawn says the dataset's published figures are withdrawn, so no option has coverage or rows, and axis=currency and axis=base_year list none. withdrawal_check_failed says that the withdrawals could not be read, so the page is the same, or, naming no dataset, that a fault left some options without coverage and rows. An option of an entity role or a constraint slot whose edit gives a withdrawn dataset has neither coverage nor rows, and its page has no warning for that. The years of a currency are those the listed dataset converts, so they stay while the dataset its edit gives is withdrawn.",
+      "items": {
+       "$ref": "#/components/schemas/Warning"
+      }
      }
     }
    },

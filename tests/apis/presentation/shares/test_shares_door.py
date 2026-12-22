@@ -42,6 +42,7 @@ from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_MAX_CONCURRENCY
 from dfo_apis.presentation.reads.live import LiveFrames
 from dfo_apis.presentation.shares import door as shares_door
 from dfo_apis.presentation.shares.door import MAX_SHARE_PAYLOAD_BYTES, build_shares_door
+from dfo_apis.presentation.store import shares as shares_store
 from dfo_apis.presentation.store.ids import mint_share_id
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareRecord
 from dfo_apis.presentation.store.store_errors import PresentationStoreUnavailable
@@ -1245,8 +1246,15 @@ def test_a_malformed_create_refuses_request_invalid_and_spends_nothing(door: _Do
     assert door.allowances.spent == []
 
 
-def test_an_oversize_payload_refuses_payload_too_large_and_spends_nothing(door: _Door):
-    body = {"latest": False, "kind": "search", "payload": "x" * MAX_SHARE_PAYLOAD_BYTES}
+@pytest.mark.parametrize(
+    "payload",
+    ["x" * MAX_SHARE_PAYLOAD_BYTES, [0.00001, "x" * (MAX_SHARE_PAYLOAD_BYTES - len('[1e-05,""]'))]],
+    ids=["text", "number-at-its-stored-length"],
+)
+def test_an_oversize_payload_refuses_payload_too_large_and_spends_nothing(
+    door: _Door, payload: object
+):
+    body = {"latest": False, "kind": "search", "payload": payload}
     resp = door.client.post("/api/presentation/shares", json=body, headers=_HEADERS)
 
     _assert_refused(resp, status=413, code="payload_too_large")
@@ -1816,10 +1824,15 @@ def _record_releases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     return released
 
 
-def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, latest: dict[str, str]) -> None:
+def _install_answer_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    latest: dict[str, str],
+    withdrawn: frozenset[str] = frozenset(),
+) -> None:
     """Fake the registry and v2 version reads `search_parts` makes: every answer dataset is
     registered as a spec1 identity, each has the versions in `_DRAWN` and `_NEWER`, and those
-    in `latest` have that version as their latest."""
+    in `latest` have that version as their latest. The versions in `withdrawn` are taken down."""
 
     from dfo_apis.presentation.shares import search_parts
     from dfo_apis.stores.database import v2_versions
@@ -1862,7 +1875,7 @@ def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, latest: dict[str, 
         SimpleNamespace(
             get_head=get_head,
             get_version=get_version,
-            get_withdrawal=lambda tx, version_id: None,
+            get_withdrawal=lambda tx, version_id: version_id if version_id in withdrawn else None,
             database_now=lambda tx: _DAY,
         ),
     )
@@ -1936,6 +1949,22 @@ def test_an_answer_share_past_the_allowance_refuses_before_any_keep(
     assert (datasets.transactions, pins.kept) == (1, [])
 
 
+def test_an_answer_share_with_a_payload_over_the_bound_keeps_and_spends_nothing(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    monkeypatch.setattr(shares_store, "MAX_SHARE_PAYLOAD_BYTES", 100)
+    _install_answer_reads(monkeypatch, latest=_DRAWN)
+    with _answer_door(release_registry, frame_store, limit=1) as (door, _, pins):
+        for _ in range(2):  # A spent unit would refuse the second one on the allowance.
+            resp = _post_answer(door, _answer_body(latest=False))
+            _assert_refused(resp, status=413, code="payload_too_large")
+
+    assert pins.kept == []
+
+
 def test_a_live_answer_share_keeps_nothing_and_points_the_v1_parts_at_the_current_version(
     release_registry: FakeReleaseRegistry,
     frame_store: FakeFrameStore,
@@ -1964,6 +1993,22 @@ def test_a_live_answer_share_keeps_nothing_and_points_the_v1_parts_at_the_curren
         (p["part_index"], p["spec_id"], p["content_version"], p["artifact_digest"])
         for p in payload["parts"]
     ] == [(i, _ANSWER_DATASETS[0], current, f"sha256:{_CSV_SHA[current]}") for i in (0, 2)]
+
+
+def test_a_live_answer_share_over_a_withdrawn_latest_version_is_refused(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    latest = _NEWER[_ANSWER_DATASETS[0]]
+    _install_answer_reads(
+        monkeypatch, latest={_ANSWER_DATASETS[0]: latest}, withdrawn=frozenset({latest})
+    )
+    with _answer_door(release_registry, frame_store, limit=5) as (door, _, pins):
+        resp = _post_answer(door, _answer_body(latest=True, versions={}))
+
+    body = _assert_refused(resp, status=404, code="frame_unavailable")
+    assert (body["cause"]["code"], pins.kept) == ("revoked", [])
 
 
 def test_a_live_answer_share_points_the_v1_parts_at_the_versions_its_parts_name(

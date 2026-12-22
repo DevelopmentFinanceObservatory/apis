@@ -12,7 +12,9 @@ from typing import TYPE_CHECKING, Literal, Protocol, Self, cast
 from pyarrow import ArrowInvalid
 
 from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.versions.manifests.description_facts import WARNING_DESTINATIONS
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
+from dfo_apis.presentation.components.saved_on import OriginalBusy, SavedOn
 from dfo_apis.presentation.components.selection import SelectionRejected, encoded
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.v2_versions import Version
@@ -59,7 +61,9 @@ type DeferralCode = Literal[
     "record_missing",
     "kind_unsupported",
     "too_many_items",
+    "slot_not_shown",
     "frame_unmapped",
+    "frame_gone",
     "intent_unsupported",
     "drawing_refused",
     "values_differ",
@@ -117,6 +121,7 @@ _INTERNAL = frozenset({"id", "series_id", "source_ref"})
 
 _CODE_BY_KEY: Mapping[str, DeferralCode] = {
     "value": "values_differ",
+    "change": "values_differ",
     "series": "values_differ",
     "points": "values_differ",
     "rows": "values_differ",
@@ -135,19 +140,22 @@ def drawing_difference(
     drawn: Mapping[str, object],
     *,
     name_of: Callable[[str], str | None],
+    titled: bool = True,
 ) -> tuple[DeferralCode, str] | None:
     """The first difference a reader could see between v1's drawing and the `/v2` one, as its
     code and its place, or `None`.
 
-    Three differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
+    Four differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
     drawing records, since an old card predates it (a new member of a unit, a point or a label is
-    a difference); and a label or unit that v1 stored as a bare
-    graph id where `/v2` shows the graph's name of that same id (`name_of`)."""
+    a difference); a label or unit that v1 stored as a bare
+    graph id where `/v2` shows the graph's name of that same id (`name_of`); and, unless the card
+    is `titled`, the text of its title, which the drawing makes up when the card's intent holds
+    none."""
 
     def compare(
         old: object, new: object, code: DeferralCode, place: str
     ) -> tuple[DeferralCode, str] | None:
-        if old == new:
+        if old == new or (not titled and place == "/title/text" and old and new):
             return None
         if isinstance(old, dict) and isinstance(new, dict):
             for key in sorted((old.keys() | new.keys()) - _INTERNAL):
@@ -184,8 +192,8 @@ def stated_differences(
     saved: Mapping[str, object], drawn: Mapping[str, object]
 ) -> frozenset[StatedDifference]:
     """Which statements about the data differ between two payloads. Sources compare by their
-    graph id, or by name when a payload recorded no id. Warnings compare by kind and text, or
-    by kind alone when v1 stated them as the caveats of a description."""
+    graph id, or by name when a payload recorded no id. Warnings compare by kind and text. When
+    v1 stated them as the caveats of a description, the kinds that both forms state compare."""
     old, new = _sources(saved), _sources(drawn)
     by = "ref" if all("ref" in source for source in (*old, *new)) else "name"
     found: set[StatedDifference] = set()
@@ -200,15 +208,30 @@ def stated_differences(
         }
     else:
         caveats = cast("list[Mapping[str, object]]", description.get("caveats") or [])
-        kinds = {_WARNING_OF_CAVEAT.get(cast(str, one["kind"]), one["kind"]) for one in caveats}
-        differ = kinds != {one["kind"] for one in stated}
+        kinds = {_WARNING_OF_CAVEAT.get(cast(str, one["kind"])) for one in caveats} - {None}
+        differ = kinds != {
+            one["kind"] for one in stated if one.get("code") in {None, *_CODES_WITH_CAVEAT}
+        }
     if differ:
         found.add("warnings_differ")
     return frozenset(found)
 
 
-_WARNING_OF_CAVEAT = {"break_in_series": "comparability_break"}
-"""The warning kind of each caveat kind with another name."""
+_WARNING_OF_CAVEAT = {
+    "coverage_gap": "coverage_gap",
+    "reporters_summed": "comparability_break",
+    "reporters_combined": "comparability_break",
+    "change_left_out": "change_left_out",
+}
+"""The warning kind of each caveat kind that a drawing also states as a warning. `estimated`
+has none, since a manifest states a projected deflator in its description alone."""
+
+_CODES_WITH_CAVEAT = {
+    code for code, route in WARNING_DESTINATIONS.items() if route.destination == "caveat"
+} - {"deflator_projected"} | {"currency_unmapped_omitted", "deflator_missing_omitted"}
+"""The manifest warnings that a description states as a caveat of `_WARNING_OF_CAVEAT`. It
+states the others as a step or a gap, or leaves them out. A warning about the drawing itself,
+such as a series left out, has no code."""
 
 
 def _provenance(payload: Mapping[str, object]) -> Mapping[str, object]:
@@ -341,6 +364,8 @@ class LiveCardCheck:
                 cast("Mapping[str, object]", saved["component"]),
                 cast("Mapping[str, object]", drawn["component"]),
                 name_of=lambda ref: live.labels.lookup([ref]).get(ref, {}).get("label"),
+                # A key number names its measure in its title alone.
+                titled=kind == "key_number" or isinstance(record.stored_intent.get("title"), str),
             )
         except _LabelsUnread as exc:
             raise MappingDeferred("labels_unread", str(exc)) from exc
@@ -364,6 +389,7 @@ class LiveCardCheck:
 
         live = self._open()
         assert live.frames.keeping is not None
+        objects = live.frames.keeping.objects
         state: dict[str, object] = {"select": {"intent": intent}}
         if isinstance(title := record.stored_intent.get("title"), str):
             state["title"] = title
@@ -372,7 +398,7 @@ class LiveCardCheck:
             if "parquet" not in version.files:
                 raise SelectionRejected("version_incompatible", "The version has no frame.")
             tier, name = keeping.file_location(version, "parquet")
-            with live.frames.keeping.objects[tier].open_reader(name) as stream:
+            with objects[tier].open_reader(name) as stream:
                 chart = draw_chart(
                     stream,
                     version=version,
@@ -381,6 +407,12 @@ class LiveCardCheck:
                     datasets=self._datasets,
                     enrichment=labels,
                     stored_selection=True,
+                    saved_on=SavedOn(
+                        FrameRef(**cast("Mapping[str, str]", record.stored_intent["frame_ref"])),
+                        self._datasets,
+                        lambda tier, name: objects[tier].open_reader(name),
+                        lambda: live.code_index,
+                    ),
                 )
             served_rows(labels, live.code_index, stored_rows(chart.rows), deadline=None)
         except SelectionRejected as exc:
@@ -388,6 +420,8 @@ class LiveCardCheck:
                 "drawing_refused",
                 f"{_named(record)} is refused on {version.version_id}: {exc.reason}: {exc.detail}",
             ) from exc
+        except OriginalBusy as exc:
+            raise MappingDeferred("frame_unread", str(exc)) from exc
         except ArrowInvalid as exc:
             raise MappingDeferred(
                 "drawing_refused", f"the frame of {version.version_id} cannot be read"
