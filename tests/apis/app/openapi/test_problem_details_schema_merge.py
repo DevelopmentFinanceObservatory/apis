@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi import APIRouter
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, Field, TypeAdapter, create_model
 
 from dfo_apis.app import all_surfaces
 from dfo_data_tools.platform.web.app import Surface, create_app, problem_details_component_schemas
@@ -28,6 +28,18 @@ def _dummy_surface(*, prefix: str, response_model: type[BaseModel]) -> Surface:
         capability_version="v_dummy",
         codes={},
     )
+
+
+class _Tree(BaseModel):
+    branches: list[_Tree] = []
+
+
+class _Described(BaseModel):
+    tree: _Tree = Field(description="the tree this response describes")
+
+
+class _Forest(BaseModel):
+    trees: list[_Tree]
 
 
 def _different_cause_lookalike() -> type[BaseModel]:
@@ -58,6 +70,18 @@ def test_genuinely_different_named_component_still_raises():
     )
     with pytest.raises(AssertionError, match="DIFFERENT shape"):
         app.openapi()
+
+
+def test_building_the_document_leaves_the_models_own_schemas_as_they_were():
+    """Pydantic caches one reference to a recursive model for every model naming it, and
+    FastAPI's build describes a field through that reference."""
+    before = _Forest.model_json_schema()
+
+    schema = create_app([_dummy_surface(prefix="/api/dummy", response_model=_Described)]).openapi()
+
+    described = schema["components"]["schemas"]["_Described"]["properties"]["tree"]
+    assert described["description"] == "the tree this response describes"
+    assert TypeAdapter(_Forest).json_schema() == before
 
 
 @pytest.fixture(scope="module")

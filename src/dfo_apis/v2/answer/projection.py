@@ -1148,7 +1148,7 @@ def _counts(res: Mapping[str, Any]) -> dict[str, Any]:
 
 def _preview(res: Mapping[str, Any]) -> dict | None:
     """The latest reading of the part's one series, or None where the part serves several,
-    where their number is unknown, or where the embedded observations hold some of them.
+    where their number is unknown, or where the embedded observations cover some of them.
 
     The number is `_series_count`, as in the part's coverage. The embedded list is no count:
     `order` marks one that shows fewer series than the part serves."""

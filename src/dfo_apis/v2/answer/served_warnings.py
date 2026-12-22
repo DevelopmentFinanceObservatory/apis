@@ -9,7 +9,7 @@ it. A code in neither is left out and logs one line naming it, so a new engine c
 caller before the contract declares it or `DROPPED` names it.
 
 A warning's `detail` is the engine's message, except for a code whose message names builds and
-ingestion runs of DFO's own indexes, whose detail is a fixed sentence (`PUBLIC_DETAIL`).
+ingestion runs of DFO's indexes, whose detail is a fixed sentence (`PUBLIC_DETAIL`).
 """
 
 from __future__ import annotations
