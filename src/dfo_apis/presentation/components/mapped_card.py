@@ -364,7 +364,8 @@ class LiveCardCheck:
                 cast("Mapping[str, object]", saved["component"]),
                 cast("Mapping[str, object]", drawn["component"]),
                 name_of=lambda ref: live.labels.lookup([ref]).get(ref, {}).get("label"),
-                titled=isinstance(record.stored_intent.get("title"), str),
+                # A key number names its measure in its title alone.
+                titled=kind == "key_number" or isinstance(record.stored_intent.get("title"), str),
             )
         except _LabelsUnread as exc:
             raise MappingDeferred("labels_unread", str(exc)) from exc

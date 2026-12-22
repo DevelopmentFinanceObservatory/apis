@@ -219,13 +219,17 @@ _COLUMNS = "stat_var, recipient"
         ("line", None, {"title/text": "country/ETH"}, None),
         ("table", None, {"title/text": _COLUMNS, "columns/0/label": "Donor"}, "labels_differ"),
         ("table", None, {"title/text": None}, "labels_differ"),
+        ("key_number", None, {"title/text": "Aid paid"}, "labels_differ"),
         ("table", "Aid by country", {}, None),
         ("table", "Aid by country", {"title/text": _COLUMNS}, "labels_differ"),
     ],
 )
-def test_a_title_is_compared_only_when_the_card_has_one(monkeypatch, kind, typed, changed, code):
+def test_a_title_is_compared_when_the_card_has_one_or_it_alone_names_the_measure(
+    monkeypatch, kind, typed, changed, code
+):
     stream, version = source(("country/ETH", "2023", 1.0), ("country/KEN", "2023", 2.0))
-    intent = {"select": {"stat_var": _VAR, "recipient": ["country/ETH", "country/KEN"]}}
+    recipient = "country/ETH" if kind == "key_number" else ["country/ETH", "country/KEN"]
+    intent = {"select": {"stat_var": _VAR, "recipient": recipient}}
     title = {"title": typed} if typed else {}
     drawn = draw_chart(stream, version=version, kind=kind, intent=intent | title)
     payload = drawn.at_revision(component_id="comp_" + "0" * 26, revision=1).public()
