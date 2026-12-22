@@ -26,13 +26,14 @@ from dfo_apis.search.models.terms.role_kinds import (
     TypesRead,
     check_role_kinds,
     graph_types,
+    kinds_to_read,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.problems import ProblemError
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 
@@ -100,11 +101,14 @@ class ChecksNotOpen(RuntimeError):
 
 @dataclass
 class CheckScope:
-    """One `checking` scope: `failure` is the graph error its first failed `typeOf` read
-    raised, `None` while every read answered. Edits checked after it are not offered."""
+    """One `checking` scope: `failure` is the graph error of the `typeOf` read that failed the
+    scope, `None` while none has. Edits checked after it are not offered. `omitted` holds the
+    nodes the graph left out of a read that did not fail the scope, each with that read's
+    error. Only the edits that bind one of them are not offered."""
 
     subject: str
     failure: Exception | None = field(default=None)
+    omitted: dict[str, Exception] = field(default_factory=dict)
 
 
 _UNCHECKED = object()
@@ -122,8 +126,14 @@ def checking(
     """Within it, `current` is `checks`, which `answer.edits` checks every edit it offers by,
     and the scope it yields records a failed `typeOf` read. A failed read stays failed for
     the rest of the scope. Every later read raises the same error at once, without asking the
-    graph again. The first failure logs one warning naming `subject`, the request the
+    graph again. The failure logs one warning naming `subject`, the request the
     scope serves. The next scope asks again.
+
+    The first read that fails because the graph omits nodes it names
+    (`GraphOmittedDcidsError`) leaves the scope open: the read's other nodes are read once
+    more without them, and a later read of an omitted node raises the same error at once. A
+    second failure of any kind fails the scope, so a scope makes at most two failed reads. A
+    read that runs out of time is not made again.
 
     With `deadline`, a `time.monotonic` instant, every read of the scope runs under it as well
     as under the request's own deadline, and one that crosses it has failed. A check whose nodes
@@ -133,14 +143,37 @@ def checking(
     def types(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
         if scope.failure is not None:
             raise scope.failure.with_traceback(None)
+        if omission := next((scope.omitted[d] for d in dcids if d in scope.omitted), None):
+            raise omission.with_traceback(None)
         try:
             if deadline is None:
                 return checks.types(dcids)
             with request_deadline(bounded_deadline(deadline) or deadline):
                 return checks.types(dcids)
         except _GRAPH_ERRORS as error:
-            scope.failure = error
-            logger.warning("the edits of %s are not offered: %s", subject, error)
+            omitted = _omitted_of(error).intersection(dcids)
+            if scope.omitted or not omitted:
+                scope.failure = error
+                logger.warning(
+                    "the edits of %s are not offered: %s, upstream status %s",
+                    subject,
+                    type(error).__name__,
+                    error.upstream_status,
+                )
+                raise
+            scope.omitted = dict.fromkeys(omitted, error)
+            logger.warning(
+                "the edits of %s that bind any of %d nodes the graph omits are not offered: "
+                "%s, upstream status %s",
+                subject,
+                len(omitted),
+                type(error).__name__,
+                error.upstream_status,
+            )
+            if rest := [dcid for dcid in dcids if dcid not in omitted]:
+                # The scope records a failure of this read, which fails the reads after it.
+                with contextlib.suppress(*_GRAPH_ERRORS):
+                    types(rest)
             raise
 
     token = _CHECKS.set((replace(checks, types=types), scope))
@@ -148,6 +181,17 @@ def checking(
         yield scope
     finally:
         _CHECKS.reset(token)
+
+
+def _omitted_of(error: BaseException) -> frozenset[str]:
+    """The nodes the graph omitted from the read that raised `error`, read off the typed fault
+    the graph client raises its read error from. Empty for a failure of anything else."""
+    cause: BaseException | None = error
+    while cause is not None:
+        if isinstance(cause, GraphOmittedDcidsError):
+            return frozenset(cause.dcids)
+        cause = cause.__cause__
+    return frozenset()
 
 
 @contextmanager
@@ -179,8 +223,8 @@ def current() -> EditChecks | None:
 
 def prime(dcids: Iterable[str], *, aliases: Mapping[str, str]) -> None:
     """Read the `typeOf` of `dcids` in one batch through the open `checking` scope
-    (`EditChecks.prime`). A read the graph does not answer marks the scope failed, so the
-    edits checked after it are not offered. Inside `unchecked` it reads nothing."""
+    (`EditChecks.prime`). The scope records what the graph does not answer, so the edits
+    that need it are not offered. Inside `unchecked` it reads nothing."""
     checks = current()
     if checks is None:
         return
@@ -220,6 +264,91 @@ def checked_edit(
         kept=base.get("facets"),
     )
     return edited
+
+
+type _NameSet = tuple[str, tuple[str, ...], Callable[[str], bool]]
+"""A ref as a request writes it, its name set (`node_names`), and the test of a name that
+counts as a node without a read."""
+
+
+@dataclass(frozen=True)
+class _BoundRefs:
+    """The refs `check_graph_refs` checks: each role's members and each facet axis's values
+    less the ones the edit base binds on that axis."""
+
+    members: dict[str, list[_NameSet]]
+    values: dict[str, list[_NameSet]]
+
+    def unheld(self) -> list[str]:
+        """Every name of the refs that count as a node only by a read (`_held_alone`)."""
+        return [
+            name
+            for entries in (*self.members.values(), *self.values.values())
+            for _ref, names, held_without_read in entries
+            if not _held_alone(names, held_without_read)
+            for name in names
+        ]
+
+
+def _bound_refs(
+    code_index: CodeIndex,
+    *,
+    roles: object,
+    facets: object,
+    aliases: Mapping[str, str],
+    kept: object,
+) -> _BoundRefs:
+    """The refs of the bindings `roles` and `facets`, as `check_graph_refs` takes them."""
+    later = _later_names(aliases)
+    held = kept if isinstance(kept, dict) else {}
+
+    def listed(name: str) -> bool:
+        # Imported where used, as `role_kinds` imports it, so a check of no member loads no
+        # resolvekit.
+        from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
+        return name in code_index.parties or shared_membership_policy().kind_of(name) is not None
+
+    def declared(axis: str) -> Callable[[str], bool]:
+        return lambda name: axis == "provenance" and _declared_provenance(code_index, name)
+
+    return _BoundRefs(
+        members={
+            role: [(ref, node_names(ref, aliases, later), listed) for ref in refs]
+            for role, refs in (roles.items() if isinstance(roles, dict) else ())
+            if isinstance(refs, list) and all(isinstance(ref, str) for ref in refs)
+        },
+        values={
+            axis: [
+                (ref, node_names(ref, aliases, later), declared(axis))
+                for ref in refs
+                if ref not in _facet_refs(held.get(axis))
+            ]
+            for axis, binding in (facets.items() if isinstance(facets, dict) else ())
+            if (refs := _facet_refs(binding))
+        },
+    )
+
+
+def names_read(
+    checks: EditChecks,
+    *,
+    roles: object,
+    facets: object,
+    aliases: Mapping[str, str],
+    kept: object = None,
+) -> list[str]:
+    """The node names whose `typeOf` `check_graph_refs` reads for the same bindings, each
+    once: the names that count as a node only by a read, and the members the role rule types
+    (`role_kinds.kinds_to_read`), such as a party the code index lists on another axis than
+    its role's. Empty where the check asks the graph nothing."""
+    refs = _bound_refs(checks.code_index, roles=roles, facets=facets, aliases=aliases, kept=kept)
+    members = {
+        role: [names[0] for _, names, _ in entries] for role, entries in refs.members.items()
+    }
+    return list(
+        dict.fromkeys([*refs.unheld(), *kinds_to_read(members, code_index=checks.code_index)])
+    )
 
 
 def check_graph_refs(
@@ -264,51 +393,11 @@ def check_graph_refs(
             the graph does not answer.
         NodeNamesConflict: two names of one ref are graph nodes.
     """
-    later = _later_names(aliases)
-    member_refs = {
-        role: refs
-        for role, refs in (roles.items() if isinstance(roles, dict) else ())
-        if isinstance(refs, list) and all(isinstance(ref, str) for ref in refs)
-    }
-    held = kept if isinstance(kept, dict) else {}
-    value_refs = {
-        axis: [ref for ref in refs if ref not in _facet_refs(held.get(axis))]
-        for axis, binding in (facets.items() if isinstance(facets, dict) else ())
-        if (refs := _facet_refs(binding))
-    }
-    if not any(member_refs.values()) and not any(value_refs.values()):
-        return
-    # Imported where used, as `role_kinds` imports it, so importing the route loads no resolvekit.
-    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-
     code_index = checks.code_index
-    policy = shared_membership_policy()
-
-    def listed(name: str) -> bool:
-        return name in code_index.parties or policy.kind_of(name) is not None
-
-    def declared(axis: str) -> Callable[[str], bool]:
-        return lambda name: axis == "provenance" and _declared_provenance(code_index, name)
-
-    # Each ref with its name set and the test of a name held without a read.
-    member_sets = {
-        role: [(ref, node_names(ref, aliases, later), listed) for ref in refs]
-        for role, refs in member_refs.items()
-    }
-    value_sets = {
-        axis: [(ref, node_names(ref, aliases, later), declared(axis)) for ref in refs]
-        for axis, refs in value_refs.items()
-    }
-    sets = [entry for entries in (*member_sets.values(), *value_sets.values()) for entry in entries]
-    read_types = _types_once(
-        checks.types,
-        also=[
-            name
-            for _ref, names, held_without_read in sets
-            if not _held_alone(names, held_without_read)
-            for name in names
-        ],
-    )
+    refs = _bound_refs(code_index, roles=roles, facets=facets, aliases=aliases, kept=kept)
+    if not any(refs.members.values()) and not any(refs.values.values()):
+        return
+    read_types = _types_once(checks.types, also=refs.unheld())
     try:
         types = read_types([])
     except _GRAPH_ERRORS:
@@ -327,7 +416,7 @@ def check_graph_refs(
 
     members: dict[str, list[str]] = {}
     absent: set[tuple[str, int]] = set()
-    for role, entries in member_sets.items():
+    for role, entries in refs.members.items():
         members[role] = []
         for index, (_ref, names, held_without_read) in enumerate(entries):
             name = resolved(names, held_without_read)
@@ -341,7 +430,7 @@ def check_graph_refs(
         written = RoleKindRefused(
             role=refused.role,
             axis=refused.axis,
-            dcid=member_refs[refused.role][index],
+            dcid=refs.members[refused.role][index][0],
             kind=refused.kind,
             allowed=refused.allowed,
             family=None,
@@ -353,15 +442,15 @@ def check_graph_refs(
         ) from None
     except _GRAPH_ERRORS:
         raise _graph_unavailable() from None
-    for role, refs in member_refs.items():
-        for index, ref in enumerate(refs):
+    for role, entries in refs.members.items():
+        for index, (ref, _names, _held) in enumerate(entries):
             if (role, index) in absent:
                 raise ProblemError(
                     "invalid_role_ref",
                     detail=f"{ref} is not in the graph.",
                     pointer=f"{pointer}/roles/{role}/{index}",
                 )
-    for axis, entries in value_sets.items():
+    for axis, entries in refs.values.items():
         for ref, names, held_without_read in entries:
             if resolved(names, held_without_read) is not None:
                 continue
@@ -466,13 +555,6 @@ def _declared_provenance(code_index: CodeIndex, ref: str) -> bool:
         or code_index.dataset_of(ref) != ref
         or code_index.composite(ref) is not None
     )
-
-
-def bound_refs(binding: object) -> list[str]:
-    """The node refs a public definition's role members or facet binding names."""
-    if isinstance(binding, list):
-        return [ref for ref in binding if isinstance(ref, str)]
-    return _facet_refs(binding)
 
 
 def _facet_refs(binding: object) -> list[str]:

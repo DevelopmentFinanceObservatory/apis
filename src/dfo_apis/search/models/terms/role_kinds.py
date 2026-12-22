@@ -155,6 +155,36 @@ def role_kinds(code_index: CodeIndex) -> Mapping[RoleAxis, frozenset[Kind]]:
     return {axis: frozenset(found) for axis, found in kinds.items()}
 
 
+def kinds_to_read(entities: Mapping[str, Sequence[str]], *, code_index: CodeIndex) -> list[str]:
+    """The entities of `entities`, by role key, whose types `check_role_kinds` reads, each
+    once: those on a flow role the rule checks that neither the index lists on the role's
+    axis nor the membership policy recognises."""
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
+    policy = shared_membership_policy()
+    return list(
+        dict.fromkeys(
+            dcid
+            for _role, _axis, dcid in _checked_entities(entities, code_index=code_index)
+            if policy.kind_of(dcid) is None
+        )
+    )
+
+
+def _checked_entities(
+    entities: Mapping[str, Sequence[str]], *, code_index: CodeIndex
+) -> list[tuple[str, RoleAxis, str]]:
+    """Each entity of `entities` the role rule judges, with its role key and the role's axis."""
+    allowed_by_axis = role_kinds(code_index)
+    return [
+        (role, axis, dcid)
+        for role, dcids in entities.items()
+        if (axis := role_key_axis(role)) is not None and allowed_by_axis[axis]
+        for dcid in dcids
+        if not _listed_on(code_index, dcid, axis)
+    ]
+
+
 def check_role_kinds(
     entities: Mapping[str, Sequence[str]],
     *,
@@ -171,23 +201,11 @@ def check_role_kinds(
     A party the index lists on the role's axis takes one of the axis's kinds, since they are
     derived from it, and a group or region recognised by the membership policy takes the policy's kind
     whatever its types (`classify`), so neither is read. One call of `read_types` types the
-    rest, and none runs when nothing is left."""
-    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-
-    policy = shared_membership_policy()
+    rest, and none runs when nothing is left (`kinds_to_read`)."""
     allowed_by_axis = role_kinds(code_index)
-    checked = [
-        (role, axis, dcid)
-        for role, dcids in entities.items()
-        if (axis := role_key_axis(role)) is not None and allowed_by_axis[axis]
-        for dcid in dcids
-        if not _listed_on(code_index, dcid, axis)
-    ]
-    unread = list(
-        dict.fromkeys(dcid for _role, _axis, dcid in checked if policy.kind_of(dcid) is None)
-    )
+    unread = kinds_to_read(entities, code_index=code_index)
     types = read_types(unread) if unread else {}
-    for role, axis, dcid in checked:
+    for role, axis, dcid in _checked_entities(entities, code_index=code_index):
         node_types = types.get(dcid)
         kind = (
             None
