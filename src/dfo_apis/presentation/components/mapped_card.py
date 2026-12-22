@@ -140,19 +140,22 @@ def drawing_difference(
     drawn: Mapping[str, object],
     *,
     name_of: Callable[[str], str | None],
+    titled: bool = True,
 ) -> tuple[DeferralCode, str] | None:
     """The first difference a reader could see between v1's drawing and the `/v2` one, as its
     code and its place, or `None`.
 
-    Three differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
+    Four differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
     drawing records, since an old card predates it (a new member of a unit, a point or a label is
-    a difference); and a label or unit that v1 stored as a bare
-    graph id where `/v2` shows the graph's name of that same id (`name_of`)."""
+    a difference); a label or unit that v1 stored as a bare
+    graph id where `/v2` shows the graph's name of that same id (`name_of`); and, unless the card
+    is `titled`, the text of its title, which the drawing makes up when the card's intent holds
+    none."""
 
     def compare(
         old: object, new: object, code: DeferralCode, place: str
     ) -> tuple[DeferralCode, str] | None:
-        if old == new:
+        if old == new or (not titled and place == "/title/text" and old and new):
             return None
         if isinstance(old, dict) and isinstance(new, dict):
             for key in sorted((old.keys() | new.keys()) - _INTERNAL):
@@ -361,6 +364,7 @@ class LiveCardCheck:
                 cast("Mapping[str, object]", saved["component"]),
                 cast("Mapping[str, object]", drawn["component"]),
                 name_of=lambda ref: live.labels.lookup([ref]).get(ref, {}).get("label"),
+                titled=isinstance(record.stored_intent.get("title"), str),
             )
         except _LabelsUnread as exc:
             raise MappingDeferred("labels_unread", str(exc)) from exc

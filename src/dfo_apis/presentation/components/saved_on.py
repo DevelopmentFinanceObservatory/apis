@@ -87,7 +87,7 @@ class SavedOn:
                 raise OriginalUnread(self.frame, "has expired")
         return version
 
-    def data(self, version: v2_versions.Version) -> bytes:
+    def file_bytes(self, version: v2_versions.Version) -> bytes:
         """The bytes of the version's Parquet, one more than it records when the file is longer.
 
         Raises:

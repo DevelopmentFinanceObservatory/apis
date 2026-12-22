@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.presentation.components import mapped_card
+from dfo_apis.presentation.components.chart import draw_chart
 from dfo_apis.presentation.components.mapped_card import (
     CARD_KINDS,
     INTENT_FIELDS,
@@ -24,6 +25,7 @@ from dfo_data_tools.assembler.mint.provenance import WARNING_KIND_BY_CODE
 from dfo_data_tools.assembler.pipeline import render
 from dfo_data_tools.assembler.pipeline.write import require_release_not_behind
 from dfo_data_tools.platform.telemetry.job_output import key_digest
+from tests.apis.presentation.components.test_chart import _VAR, source
 
 
 def _line(**changes: object) -> dict[str, Any]:
@@ -204,3 +206,60 @@ def test_a_card_from_a_newer_release_is_named_by_its_digest(monkeypatch):
     assert raised.value.code == "saved_drawing_unavailable"
     assert key_digest("component", "cmp_legacy") in str(raised.value)
     assert "cmp_legacy" not in str(raised.value)
+
+
+_COLUMNS = "stat_var, recipient"
+"""The title v1 once gave a table that nobody titled."""
+
+
+@pytest.mark.parametrize(
+    ("kind", "typed", "changed", "code"),
+    [
+        ("table", None, {"title/text": _COLUMNS}, None),
+        ("line", None, {"title/text": "country/ETH"}, None),
+        ("table", None, {"title/text": _COLUMNS, "columns/0/label": "Donor"}, "labels_differ"),
+        ("table", None, {"title/text": None}, "labels_differ"),
+        ("table", "Aid by country", {}, None),
+        ("table", "Aid by country", {"title/text": _COLUMNS}, "labels_differ"),
+    ],
+)
+def test_a_title_is_compared_only_when_the_card_has_one(monkeypatch, kind, typed, changed, code):
+    stream, version = source(("country/ETH", "2023", 1.0), ("country/KEN", "2023", 2.0))
+    intent = {"select": {"stat_var": _VAR, "recipient": ["country/ETH", "country/KEN"]}}
+    title = {"title": typed} if typed else {}
+    drawn = draw_chart(stream, version=version, kind=kind, intent=intent | title)
+    payload = drawn.at_revision(component_id="comp_" + "0" * 26, revision=1).public()
+    saved = cast(dict, payload["resolved_payload"])
+    for path, value in changed.items():
+        changed_card = _set(saved, f"component/{path}", value)
+        assert changed_card != saved
+        saved = changed_card
+    frame = {"spec_id": version.dataset_id, "content_version": version.version_id}
+    member = next(member for member, name in CARD_KINDS.items() if name == kind)
+    record = SimpleNamespace(
+        component_id="cmp_card",
+        revision=1,
+        stored_intent={"type": member, "frame_ref": frame, **intent, **title},
+        resolved_payload=saved,
+    )
+    check = mapped_card.LiveCardCheck(cast(Any, None))
+    monkeypatch.setattr(
+        check, "_open", lambda: SimpleNamespace(frames=None, labels=SimpleNamespace(lookup=_none))
+    )
+    monkeypatch.setattr(check, "_drawn", lambda *_, **__: payload["resolved_payload"])
+
+    def compared():
+        return check(
+            cast(Any, record), kind=kind, intent=intent, frame=FrameRef(**frame), version=version
+        )
+
+    if code is None:
+        assert compared() == frozenset()
+        return
+    with pytest.raises(MappingDeferred) as deferred:
+        compared()
+    assert deferred.value.code == code
+
+
+def _none(refs):
+    return {}

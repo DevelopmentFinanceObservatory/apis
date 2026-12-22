@@ -333,7 +333,7 @@ def _read_original(
         try:
             found = _distinct_values(
                 _read_frame(
-                    BytesIO(saved_on.data(version)),
+                    BytesIO(saved_on.file_bytes(version)),
                     version=version,
                     datasets=saved_on.datasets,
                     enrichment=enrichment,

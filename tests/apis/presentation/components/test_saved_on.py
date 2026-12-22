@@ -42,7 +42,7 @@ def _card(made_on, read=None, settled=False):
     stream, version = made_on
     reads = []
 
-    def data(asked):
+    def file_bytes(asked):
         reads.append(asked.version_id)
         return read() if read is not None else stream.getvalue()
 
@@ -50,7 +50,7 @@ def _card(made_on, read=None, settled=False):
         frame=FrameRef(version.dataset_id, version.version_id),
         datasets=None,
         version=lambda: version,
-        data=data,
+        file_bytes=file_bytes,
         codes_by_label=lambda frame: {},
         settled=settled,
         reads=reads,
@@ -275,7 +275,7 @@ def test_a_store_that_does_not_answer_is_no_lost_file(raised, expected, settled)
 
     frame = FrameRef(made_on[1].dataset_id, made_on[1].version_id)
     real = SavedOn(frame, SimpleNamespace(), open_file, lambda: None)
-    card = _card(made_on, read=lambda: real.data(made_on[1]), settled=settled)
+    card = _card(made_on, read=lambda: real.file_bytes(made_on[1]), settled=settled)
     stream, version = _on("b", [_ETH, _UGA])
     lost = settled and expected is OriginalUnread
     with nullcontext() if lost else pytest.raises(expected):
