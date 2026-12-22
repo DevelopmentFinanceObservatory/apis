@@ -606,20 +606,38 @@ def test_the_parser_path_keeps_compared_measures_apart(monkeypatch, query, separ
 
 
 @pytest.mark.parametrize(
-    ("query", "entities", "named"),
+    ("query", "members", "entities", "named"),
     [
-        ("fertility rate in Kenya and every recipient", ["Kenya", "destination"], "recipient"),
-        ("fertility rate in Kenya and elsewhere", ["Kenya", "destination"], "destination"),
-        ("fertility rate in Kenya and other countries", ["Kenya", "place"], "countries"),
+        ("fertility rate in Kenya and every recipient", [], ["Kenya", "destination"], "recipient"),
+        (
+            "fertility rate in Kenya and each recipient",
+            ["destination"],
+            ["Kenya", "destination"],
+            "recipient",
+        ),
+        ("fertility rate in Kenya and elsewhere", [], ["Kenya", "destination"], "destination"),
+        (
+            "SDG target 3 fertility rate in Kenya and elsewhere",
+            [],
+            ["Kenya", "destination"],
+            "destination",
+        ),
+        ("fertility rate in Kenya and other countries", [], ["Kenya", "place"], "countries"),
     ],
-    ids=["typed-role-noun", "no-word-typed", "typed-place-noun"],
+    ids=[
+        "typed-role-noun",
+        "side-the-part-opens",
+        "no-word-typed",
+        "word-with-another-sense",
+        "typed-place-noun",
+    ],
 )
 def test_an_axis_word_beside_a_place_refuses_in_the_querys_word(
-    monkeypatch, query, entities, named
+    monkeypatch, query, members, entities, named
 ) -> None:
     reply = {
         "kind": "resolution",
-        "parts": [{"measure": "fertility rate"}],
+        "parts": [{"measure": "fertility rate", "members": members}],
         "entities": [{"text": text} for text in entities],
     }
     response, _ = _resolve_query(monkeypatch, query, reply)

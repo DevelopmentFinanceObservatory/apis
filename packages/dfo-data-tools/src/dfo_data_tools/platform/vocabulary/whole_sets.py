@@ -25,6 +25,9 @@ PLACE_NOUNS: frozenset[str] = frozenset(
     {"country", "countries", "nation", "nations", "economy", "economies", "place", "places"}
 )
 
+# Role words that also name other things: "SDG target 3", "data source".
+_OTHER_SENSES: frozenset[str] = frozenset({"source", "target"})
+
 
 @dataclass(frozen=True, slots=True)
 class WholeSet:
@@ -65,12 +68,12 @@ def whole_set(text: str) -> WholeSet | None:
 
 def class_noun_axis(word: str) -> RoleAxis | Literal["place"] | None:
     """The axis whose places the noun `word` names as a class: "recipients" the destination,
-    "countries" the place. None for any other word, the prepositions that state a direction
-    among them."""
+    "countries" the place. None for any other word, among them the prepositions that state a
+    direction and the words with another sense (`_OTHER_SENSES`)."""
     if word.casefold() in PLACE_NOUNS:
         return "place"
     role = _role_word(word.casefold())
-    return None if role in ROLE_PREPOSITIONS else role_axis_for_text(role)
+    return None if role in ROLE_PREPOSITIONS | _OTHER_SENSES else role_axis_for_text(role)
 
 
 def _role_word(word: str) -> str | None:

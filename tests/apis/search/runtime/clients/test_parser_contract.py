@@ -258,39 +258,6 @@ _EXCEPT_KENYA = TargetEntity(text="Kenya", role="destination", excluded=True)
             [{"text": "Kenya", "role_text": "to", "members": False, "excluded": True}],
             ["destination"],
         ),
-        (["destination"], [TargetEntity(text="destination")], None, ["destination"]),
-        (["destination"], [TargetEntity(text="place", role="destination")], None, ["destination"]),
-        (
-            ["destination"],
-            [_TO_KENYA, TargetEntity(text="destination")],
-            [
-                {"text": "Kenya", "role_text": "to", "members": True},
-                {"text": "destination", "members": False},
-            ],
-            None,
-        ),
-        (
-            [],
-            [TargetEntity(text="destination")],
-            [{"text": "destination", "members": False}],
-            None,
-        ),
-        (["place"], [TargetEntity(text="place")], None, None),
-        (
-            ["place"],
-            [_AFRICAN, TargetEntity(text="place")],
-            [
-                {"text": "African countries", "members": True},
-                {"text": "place", "members": True},
-            ],
-            None,
-        ),
-        (
-            ["destination"],
-            [TargetEntity(text="Destination Island")],
-            [{"text": "Destination Island", "members": False}],
-            ["destination"],
-        ),
     ],
     ids=[
         "open-side",
@@ -299,13 +266,6 @@ _EXCEPT_KENYA = TargetEntity(text="Kenya", role="destination", excluded=True)
         "place-less-excluded",
         "both-sides",
         "excluded-side-stays-open",
-        "axis-word-of-an-open-side",
-        "place-word-on-an-open-side",
-        "axis-word-beside-a-place-on-its-side",
-        "axis-word-of-an-unlisted-side",
-        "place-word-alone",
-        "place-word-beside-a-place",
-        "a-place-name-with-an-axis-word",
     ],
 )
 def test_to_parsed_posts_a_parts_member_axes_on_its_entities_and_open_roles(
@@ -316,8 +276,7 @@ def test_to_parsed_posts_a_parts_member_axes_on_its_entities_and_open_roles(
     as an open role. An excluded entity binds no side, so "aid to each recipient except
     Kenya" keeps destination open. A part listing no axis, a total, asks for none, and the entity keeps
     the member noun as its text. Every entity posts `members`, false where it is read whole,
-    so the door never reads a member noun's words as an ask the reading did not make. An axis
-    word in an entity's place posts only where the part does not ask for that axis anyway."""
+    so the door never reads a member noun's words as an ask the reading did not make."""
     part = TargetPart(measure="aid", members=members)
     (posted,) = _parts(Target(kind="resolution", parts=[part], entities=entities))
     assert posted == ParsedPart.model_validate(

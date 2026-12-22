@@ -1104,7 +1104,7 @@ async def read_request(
         # stretch blanked: compared measures stay separate parts, and the stretches no
         # field claims reach the bind of a one-part request.
         query_reading = read_parser_query(parts, query=exclusions.text)
-        parts = query_reading.parts
+        posted, parts = parts, query_reading.parts
         reader = dataclasses.replace(reader, unclaimed=tuple(query_reading.unclaimed))
         # Two independent resolver reads. Gather raises a fault in either as itself. A part
         # whose posted sources leave it none answers before any step (`fanout`
@@ -1128,8 +1128,8 @@ async def read_request(
         read = list(parts)
         for i, part in zip(sourced, read_sourced, strict=True):
             read[i] = part
-        if read != parts:
-            parts = read
+        parts = read
+        if parts != posted:
             exclusions, scope_intakes = query_reads(inp, parts)
 
     check_entity_count(parts, pointer="/input/parts")

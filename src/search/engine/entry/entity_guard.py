@@ -378,14 +378,17 @@ def drops_every_place(target: Target, query: str) -> bool:
     """Whether `target` asks for data with no place at all though `query` names a country or region.
 
     An entity that holds an axis word ("destination", `parser_contract.names_axis`) is no place.
-    An adjective does not count, since it can name a currency ("GDP in Kenyan shillings"), nor
+    An adjective does not count, since it can name a currency ("GDP in Kenyan shillings"), except
+    beside such an entity, which may stand where the adjective's country belongs ("Kenyan debt by
+    creditor"). An organisation is not in the table ("World Bank loans by recipient"). Nor
     does a name of three letters or fewer outside `_ANY_CASING`, since the parts of an indicator
     code ("NY.GSR.NFCY.KN") are ISO codes too."""
     entities = [*target.entities, *(e for part in target.parts for e in part.entities)]
     if target.kind != "resolution" or not all(names_axis(e) for e in entities):
         return False
+    uncounted = frozenset[str]() if entities else _adjectives()
     return any(
-        name.key in _ANY_CASING or (len(name.key) > _SHORT_NAME and name.key not in _adjectives())
+        name.key in _ANY_CASING or (len(name.key) > _SHORT_NAME and name.key not in uncounted)
         for name in _places_in(query)
     )
 
