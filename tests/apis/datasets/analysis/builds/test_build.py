@@ -25,11 +25,15 @@ from dfo_apis.datasets.analysis.builds.build import (
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.analysis.builds.test_ops_decompile import (
+    _canonical as canonical_definition,
+)
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
@@ -305,62 +309,282 @@ def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role
     assert start == "2000"
 
 
-class _Providers(StoredVersions):
-    """`StoredVersions` whose one version holds what each of `amounts` gave in 2020, in DAC2a."""
+_WORDS = {"financingProvider": "provider", "financingRecipient": "recipient"}
+type _Row = tuple[str | float, ...]
 
-    amounts: dict[str, float]
+
+class _Flows(StoredVersions):
+    """`StoredVersions` whose one version holds `flows`, DAC2a rows of the flow roles `roles`, a
+    period and a value."""
+
+    roles: tuple[str, ...]
+    flows: list[_Row]
 
     def version(self, version_id: str) -> Any:
         return SimpleNamespace(dataset_id=_A.dataset_id, version_id=version_id)
 
     def rows(self, version: Any) -> int:
-        return len(self.amounts)
+        return len(self.flows)
 
     def root_frame(self, version: Any, *, groupby: Any) -> Any:
         return frame_of_rows(
-            ("stat_var", "financingProvider", "time_period", "value", "provenance", "unit"),
-            [
-                ("dcid:SV", provider, "2020", value, "provenance/OECDDAC2A", "USD")
-                for provider, value in self.amounts.items()
-            ],
+            ("stat_var", *self.roles, "time_period", "value", "provenance", "unit"),
+            [("dcid:SV", *row, "provenance/OECDDAC2A", "USD") for row in self.flows],
         )
 
 
-def _sum_by_period(monkeypatch: pytest.MonkeyPatch, amounts: dict[str, float]) -> list[float]:
-    """The sum by period a derived build computes over `amounts` by provider."""
-    monkeypatch.setattr(_Providers, "amounts", amounts, raising=False)
-    step = {"as": "t", "op": "aggregate", "input": "a", "by": ["period"], "operation": "sum"}
-    definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [step]}
-    source = _Providers(
+def flow_source(roles: tuple[str, ...], flows: list[_Row]) -> _Flows:
+    source = _Flows(
         store=cast(Any, None),
         reads={},
         enrichment=cast(Any, None),
         groupby_index=current_release().views.code_index,
     )
+    # `reading` copies the source by its dataclass fields, which these two are not.
+    _Flows.roles, _Flows.flows = roles, flows
+    return source
+
+
+def _lines(roles: tuple[str, ...]) -> dict[str, Lines]:
+    return {"a": Lines(keys=frozenset(_WORDS[role] for role in roles), base=True)}
+
+
+def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dict, list[dict]]:
+    """The figure of each row `steps` gives over `flows` as a derived build computes it, by the
+    row's members and period, and the build's warnings."""
+    definition = canonical_definition(
+        {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": list(steps)}
+    )
     request = derived_request(
         definition,
         versions={"a": _A},
-        lines={"a": Lines(keys=frozenset({"provider"}), base=True)},
+        lines=_lines(roles),
     )
-    computed = compute_analysis(request, source=source.reading(definition))
-    return [row["value"] for row in computed.evaluation.frame.table.to_pylist()]
+    source = flow_source(roles, flows).reading(definition)
+    computed = compute_analysis(request, source=source, party_members=source.party_members)
+    frame = computed.evaluation.frame
+    keys = [name for name in (*_WORDS, "time_period") if name in frame.columns]
+    figures = {
+        tuple(row[key] for key in keys): pytest.approx(row["value"])
+        for row in frame.table.to_pylist()
+    }
+    warnings = build.left_out_warnings(
+        build.parties_left_out(computed.evaluation.steps), definition=definition, fields={}
+    )
+    return figures, warnings
+
+
+_PROVIDER = ("financingProvider",)
+_RECIPIENT = ("financingRecipient",)
+_FLOW = ("financingProvider", "financingRecipient")
+
+
+def _sum(*by: str, operation: str = "sum", source: str = "a", name: str = "t") -> dict:
+    return {
+        "as": name,
+        "op": "aggregate",
+        "input": source,
+        "by": [*by, "period"],
+        "operation": operation,
+    }
+
+
+def _top(source: str = "a") -> dict:
+    return {"as": "top", "op": "rank", "input": source, "by": "value", "limit": 5}
+
+
+def _in_2020(**amounts: float) -> list[_Row]:
+    return [(party.replace("_", "/"), "2020", value) for party, value in amounts.items()]
 
 
 @pytest.mark.parametrize(
-    ("amounts", "total"),
+    ("roles", "flows", "steps", "figures", "left_out"),
     [
-        ({"country/DEU": 3.0, "country/FRA": 2.0}, 5.0),
-        ({"DACOfficialDonors": 30.0, "DACPrivateDonors": 4.0}, 34.0),
-        ({"DACOfficialDonors": 30.0, "ArcusFoundation": 1.0}, 31.0),
+        (_PROVIDER, _in_2020(country_DEU=-5.0, country_FRA=2.0), [_sum()], {("2020",): -3}, []),
+        (_PROVIDER, _in_2020(DACOfficialDonors=30.0), [_sum()], {("2020",): 30}, []),
+        (
+            _PROVIDER,
+            _in_2020(DACOfficialDonors=30.0, DACPrivateDonors=4.0),
+            [_sum()],
+            {("2020",): 34},
+            [],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(DACOfficialDonors=30.0, ArcusFoundation=1.0),
+            [_sum()],
+            {("2020",): 31},
+            [],
+        ),
+        (
+            _PROVIDER,
+            [
+                ("DACCountriesTotal", "2018", 10.0),
+                ("country/DEU", "2019", 3.0),
+                ("country/FRA", "2019", 2.0),
+            ],
+            [_sum()],
+            {("2018",): 10, ("2019",): 5},
+            [],
+        ),
+        (
+            _FLOW,
+            [
+                ("country/DEU", "DACAfrica", "2020", 10.0),
+                ("country/FRA", "country/KEN", "2020", 3.0),
+                ("country/FRA", "country/NGA", "2020", 2.0),
+            ],
+            [_sum("provider")],
+            {("country/DEU", "2020"): 10, ("country/FRA", "2020"): 5},
+            [],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(DACCountriesTotal=5.0, country_DEU=3.0, country_FRA=2.0),
+            [_sum()],
+            {("2020",): 5},
+            [("total", 1, ["DACCountriesTotal"])],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(
+                DACOfficialDonors=5.0, DACCountriesTotal=4.0, country_DEU=3.0, country_FRA=2.0
+            ),
+            [_sum()],
+            {("2020",): 5},
+            [("total", 2, ["DACCountriesTotal", "DACOfficialDonors"])],
+        ),
+        (
+            _RECIPIENT,
+            _in_2020(country_KEN=3.0, country_NGA=2.0, DACAllRecipients=5.0),
+            [
+                {
+                    "as": "part",
+                    "op": "share",
+                    "input": "a",
+                    "of": "a",
+                    "by": "recipient",
+                    "match": "pooled",
+                }
+            ],
+            {("country/KEN", "2020"): 60, ("country/NGA", "2020"): 40},
+            [("total", 1, ["DACAllRecipients"])],
+        ),
+        (
+            _PROVIDER,
+            _in_2020(DACOfficialDonors=30.0, country_DEU=3.0, country_FRA=4.0),
+            [_top()],
+            {("country/FRA", "2020"): 4, ("country/DEU", "2020"): 3},
+            [("total", 1, ["DACOfficialDonors"])],
+        ),
+        (
+            _FLOW,
+            [
+                ("DACOfficialDonors", "country/KEN", "2020", 30.0),
+                ("ArcusFoundation", "country/KEN", "2020", 1.0),
+                ("ArcusFoundation", "country/NGA", "2020", 2.0),
+            ],
+            [_sum("recipient"), _top("t")],
+            {("country/KEN", "2020"): 31, ("country/NGA", "2020"): 2},
+            [],
+        ),
     ],
-    ids=["members", "two-whole-totals", "a-whole-total-beside-a-member-of-another-class"],
+    ids=[
+        "members",
+        "a-total-alone",
+        "two-whole-totals-of-two-classes",
+        "a-whole-total-beside-a-party-of-another-class",
+        "a-year-that-holds-only-a-total",
+        "a-provider-whose-only-record-is-a-regional-total",
+        "a-total-its-members-add-up-to",
+        "every-total-inside-a-whole-one-the-members-add-up-to",
+        "a-share-of-the-members-total",
+        "a-rank-keeps-the-members-rows",
+        "a-rank-of-a-sum-that-keeps-the-total",
+    ],
 )
-def test_a_sum_by_period_adds_providers_no_other_one_includes(monkeypatch, amounts, total):
-    assert _sum_by_period(monkeypatch, amounts) == [total]
+def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
+    roles, flows, steps, figures, left_out
+):
+    built, warnings = _built(roles, flows, *steps)
+
+    assert built == figures
+    assert [
+        (found["kind"], found["rows"], [member["id"] for member in found["members"]])
+        for found in (warning["params"] for warning in warnings)
+    ] == left_out
+    assert {warning["code"] for warning in warnings} <= {"members_left_out"}
 
 
-def test_a_sum_by_period_refuses_a_whole_total_beside_its_member(monkeypatch):
+@pytest.mark.parametrize(
+    ("roles", "flows", "steps", "named"),
+    [
+        (_PROVIDER, _in_2020(DACOfficialDonors=30.0, country_DEU=3.0), [_sum()], "30"),
+        (
+            _PROVIDER,
+            _in_2020(DACCountriesTotal=100.0, country_DEU=3.0, country_FRA=1.0),
+            [_sum(operation="mean")],
+            "DACCountriesTotal",
+        ),
+        (_PROVIDER, _in_2020(country_ZZZ=30.0, country_DEU=3.0), [_sum()], "country/ZZZ"),
+        (
+            _FLOW,
+            [
+                ("DACCountriesTotal", "country/KEN", "2020", 10.0),
+                ("country/DEU", "DACAfrica", "2020", 4.0),
+            ],
+            [_sum()],
+            "DACCountriesTotal",
+        ),
+        (
+            _FLOW,
+            [
+                ("DACOfficialDonors", "country/KEN", "2020", 30.0),
+                ("country/DEU", "country/KEN", "2020", 3.0),
+                ("country/DEU", "country/NGA", "2020", 4.0),
+            ],
+            [_sum("recipient"), _top("t")],
+            "DACOfficialDonors",
+        ),
+    ],
+    ids=[
+        "a-member-that-falls-short",
+        "a-mean",
+        "a-party-of-no-known-kind",
+        "totals-that-cross-on-two-roles",
+        "a-sum-under-a-rank",
+    ],
+)
+def test_a_step_refuses_a_total_its_members_may_be_counted_in(roles, flows, steps, named):
     with pytest.raises(AnalysisRefused) as refused:
-        _sum_by_period(monkeypatch, {"DACOfficialDonors": 30.0, "country/DEU": 3.0})
+        _built(roles, flows, *steps)
 
     assert refused.value.code is RefusalCode.PLACE_LEVELS_MIXED
+    assert refused.value.verb == "aggregate"
+    detail = step_refusal_detail(refused.value, {"steps": steps}, lines=_lines(roles))
+    assert named in detail
+    assert "filter step on provider" in detail
+    # An input that does not name provider has no such column to filter on.
+    unnamed = step_refusal_detail(
+        refused.value, {"steps": steps}, lines={"a": Lines(keys=frozenset())}
+    )
+    assert "provider to open_roles in the definition of the input a" in unnamed
+
+
+def test_a_step_over_a_filter_that_keeps_nothing_is_told_so():
+    steps = [
+        {
+            "as": "f",
+            "op": "filter",
+            "input": "a",
+            "where": {"column": "value", "comparison": ">", "value": 99},
+        },
+        _sum(source="f"),
+    ]
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_PROVIDER, _in_2020(country_DEU=3.0), *steps)
+
+    assert "reads no rows" in step_refusal_detail(
+        refused.value, {"steps": steps}, lines=_lines(_PROVIDER)
+    )

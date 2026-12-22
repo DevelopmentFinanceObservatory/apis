@@ -20,6 +20,8 @@ from dfo_analysis_engine.spec.recipe import (
     normal_form_hash,
     rolling_places,
 )
+from dfo_apis.datasets.analysis.builds.build import StoredVersions
+from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.ops_decompile import HeldReason, MappedRoot, Proven
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     Inputs,
@@ -49,6 +51,7 @@ from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
 from dfo_apis.stores.database.ops_proofs import StoredRecipe
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from tests.apis.datasets.analysis.builds.test_build import flow_source
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _BY_RECIPIENT,
     _TWO,
@@ -132,6 +135,14 @@ class _Reread(_Frames):
         return super().read(root)
 
 
+def _stored(source: _Frames) -> StoredVersions:
+    """`source` as the prover's versions, which adds no column of its own."""
+    stored = cast(Any, source)
+    stored.reading = lambda definition: source
+    stored.asked_for = lambda root, columns: source.read(root)
+    return stored
+
+
 def _proven_definition() -> dict:
     return _canonical({**_DEFINITION, "inputs": {"in0": A2, "in1": B2}})
 
@@ -141,7 +152,7 @@ def test_check_2_gives_one_digest_for_the_legacy_tree_and_its_definition():
     source = _Reread(frames={A2: _frame(_ROWS["A"]), B2: _frame(_ROWS["B"])})
 
     legacy, candidate = rows_digests(
-        _PAIR, recipe, _proven_definition(), inputs=_INPUTS, source=source
+        _PAIR, recipe, _proven_definition(), inputs=_INPUTS, source=_stored(source)
     )
 
     assert legacy == candidate
@@ -156,10 +167,58 @@ def test_check_2_gives_two_digests_when_the_rows_read_differ():
     source = _Reread(frames={A2: _frame(_ROWS["A"]), B2: _frame(_ROWS["B"])}, moved=moved, moves=2)
 
     legacy, candidate = rows_digests(
-        _PAIR, recipe, _proven_definition(), inputs=_INPUTS, source=source
+        _PAIR, recipe, _proven_definition(), inputs=_INPUTS, source=_stored(source)
     )
 
     assert legacy != candidate
+
+
+@pytest.mark.parametrize(
+    ("columns", "agree"),
+    [(["party_kind"], False), (["party_kind", "party_class", "party_whole"], True)],
+    ids=["kinds-alone", "kinds-classes-and-wholes"],
+)
+def test_check_2_reads_the_columns_the_recipe_asked_for_and_no_other(columns, agree):
+    # Official donors gave 30 and a private one 1. Version 1 leaves a total out beside a party
+    # whose class it was not told, so the first recipe gave 1, and a derived build gives 31.
+    flows = [("DACOfficialDonors", "2020", 30.0), ("ArcusFoundation", "2020", 1.0)]
+    source = flow_source(("financingProvider",), flows)
+    by_provider = Lines(keys=frozenset({"provider"}), base=True)
+    definition = _canonical(
+        _definition(
+            {
+                "as": "step0",
+                "op": "aggregate",
+                "input": "in0",
+                "by": ["period"],
+                "operation": "sum",
+            },
+            inputs={"in0": A2},
+        )
+    )
+    request = derived_request(
+        definition,
+        versions={"in0": InputVersion(dataset_id=A, version_id=_LEGACY_CV)},
+        lines={"in0": by_provider},
+    )
+    frames = {A: source.asked_for(cast(Any, SimpleNamespace(source="cv", rendering={})), columns)}
+    computed = compute_analysis(request, source=_Frames(frames))
+    recipe = dict(recipe_body(computed.evaluation, computed.roots))
+    for root in recipe["roots"]:
+        root["options"] = {"columns": columns}
+
+    legacy, candidate = rows_digests(
+        _PAIR,
+        recipe,
+        definition,
+        inputs=Inputs(
+            roots={A: MappedRoot(dataset_id=A2, lines=by_provider, columns=("provider",))},
+            heads={A2: _HEAD},
+        ),
+        source=source,
+    )
+
+    assert (legacy == candidate) is agree
 
 
 def _governed(tree: dict) -> list[object]:

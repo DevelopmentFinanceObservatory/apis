@@ -15,12 +15,15 @@ Two checks follow, and both must pass:
 1. Structure (`ops_decompile.structural_proof`): the decompiled definition, compiled again,
    has the legacy tree's engine normal form with each root and rolling population re-pointed,
    so a later release counts the latest period over the same observation groups on both.
-2. Rows (`rows_digests`): the legacy tree read live (`live_recipe`) and the definition's tree,
-   both over the mapped datasets' heads and the columns the derived build supplies for the
-   definition's steps (`build.StoredVersions.reading`), are computed by
-   the analysis runner (`computing.compute_analysis`), and their output digests (`out_`) must be
-   equal on this release. This covers what check 1 leaves out: the roots' columns and
-   enrichment and the order of the anchor roots.
+2. Rows (`rows_digests`): the legacy tree read live (`live_recipe`) and the definition's tree
+   are computed by the analysis runner (`computing.compute_analysis`) over the mapped datasets'
+   heads, and their output digests (`out_`), less the columns no version stores, must be equal
+   on this release. Each tree runs as its own service runs it. The legacy tree reads the
+   columns each of its roots asked for and no other (`_RecipeSource`), and sums flow parties by
+   version 1's rule. The definition's tree reads the columns the derived build supplies for its
+   steps (`build.StoredVersions.reading`), and sums by the build's rule. So a recipe whose
+   version 1 figures the build would change is unproven. This covers what check 1 leaves out:
+   the roots' columns and enrichment and the order of the anchor roots.
 
 `live_recipe` reads the legacy recipe as live mode does: every root and rolling population
 re-pointed, and every literal period a rolling reference governs left out for a `latest` run
@@ -75,11 +78,13 @@ from dfo_analysis_engine.spec.recipe import (
     normal_form_hash,
     rolling_places,
 )
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
 from dfo_apis.datasets.analysis.builds.build import (
     InputUnreadable,
     StoredVersions,
     grouped_frame,
     input_lines,
+    without_columns,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.ops_decompile import (
@@ -92,6 +97,7 @@ from dfo_apis.datasets.analysis.builds.ops_decompile import (
 )
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.forms import PINNED_FILE
+from dfo_apis.datasets.analysis.recipes.output_digest import minted_variable_names, output_digest
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Replayable, replay_verdict
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.planning import role_columns
@@ -120,7 +126,7 @@ from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "5"
+PROOF_CHECKS = "6"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -128,7 +134,8 @@ checks each stored recipe before its normal form's proof counts; "3" states the 
 the recipes each `ops_` id was proven by; "4" reads the legacy recipe live (`live_recipe`),
 checks every root record's version, anchor roots included, and keys each proof by its
 identity within one run; "5" computes both trees over the columns the derived build supplies
-(`StoredVersions.reading`)."""
+(`StoredVersions.reading`); "6" computes the legacy tree over the columns its own roots asked
+for."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -238,9 +245,11 @@ class OpsOutcome:
 
 @dataclass(kw_only=True)
 class _RecipeSource:
-    """`RootSource` over `source`, whose one stored recipe is `body`."""
+    """`RootSource` over `source`, whose one stored recipe is `body`. Its frames have the
+    enrichment columns the root's record asked for (`StoredVersions.asked_for`), as version 1
+    read them."""
 
-    source: RootSource
+    source: StoredVersions
     body: Mapping[str, Any]
 
     @property
@@ -254,7 +263,23 @@ class _RecipeSource:
         return self.source.locate(root)
 
     def read(self, root: LocatedRoot) -> Frame:
-        return self.source.read(root)
+        """The frame of `root` with the columns its record asked for.
+
+        Raises:
+            RootRenderingUnreadable: Two records read the dataset with different columns.
+        """
+        asked = {
+            frozenset(record["options"].get("columns") or ())
+            for record in self.body["roots"]
+            if record["dataset"] == root.dataset.model_dump()
+        }
+        if len(asked) != 1:
+            raise RootRenderingUnreadable(
+                spec_id=root.dataset.spec_id,
+                content_version=root.dataset.content_version,
+                reason="the recipe reads this dataset with two sets of columns",
+            )
+        return self.source.asked_for(root, next(iter(asked)))
 
     def recipe(self, **_: object) -> Mapping[str, Any]:
         return self.body
@@ -265,7 +290,21 @@ type Compute = Callable[[AnalysisRequest, RootSource], str]
 
 
 def _computed_digest(request: AnalysisRequest, source: RootSource) -> str:
-    return compute_analysis(request, source=source).output_digest
+    """The output digest of `request`'s frame less the enrichment columns, which no version
+    stores. Only a derived build's source gives the members of the party totals."""
+    computed = compute_analysis(
+        request,
+        source=source,
+        party_members=source.party_members if isinstance(source, StoredVersions) else None,
+    )
+    frame = computed.evaluation.frame
+    described = [
+        name for name in frame.columns if enrichment_role(name, roles=TYPED_ROLES) is not None
+    ]
+    if not described:
+        return computed.output_digest
+    names = minted_variable_names(computed.evaluation.tree, computed.root_variables)
+    return output_digest(without_columns(frame, described), names)
 
 
 def ineligible(recipe: StoredRecipe) -> Unproven | None:
@@ -332,13 +371,13 @@ def rows_digests(
     definition: Mapping[str, Any],
     *,
     inputs: Inputs,
-    source: RootSource,
+    source: StoredVersions,
     compute: Compute = _computed_digest,
 ) -> tuple[str, str]:
     """Check 2's two output digests: the legacy recipe `body` of the frame `pair` read live
     (`live_recipe`) by a `latest` run, and the canonical `definition`'s tree, each input at its
-    dataset's head, both computed over `source`, which reads each root at the version it
-    names.
+    dataset's head. `source` reads each root at the version it names: for the recipe with the
+    columns its roots asked for, and for the definition as its build reads it.
 
     Raises:
         AnalysisRefused: The engine refuses either tree.
@@ -357,7 +396,7 @@ def rows_digests(
         },
         lines={name: lines[dataset_id] for name, dataset_id in definition["inputs"].items()},
     )
-    return legacy, compute(request, source)
+    return legacy, compute(request, source.reading(definition))
 
 
 @dataclass(kw_only=True)
@@ -445,7 +484,7 @@ class OpsProver:
                 recipe.body,
                 definition,
                 inputs=inputs,
-                source=self.source.reading(definition),
+                source=self.source,
                 compute=self.compute,
             )
         except InputUnreadable:

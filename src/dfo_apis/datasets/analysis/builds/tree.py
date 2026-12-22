@@ -246,10 +246,9 @@ class _Builder:
             case "growth":
                 return self._step("growth", self._growth(step, source), step["input"], step=name)
             case "compare":
-                verb = "sum_of" if step["operation"] == "sum" else "compare"
                 keys = sorted(source.keys & self.lines[step["of"]].keys)
                 arguments = {"on": [self._column(key, source) for key in keys]} if keys else {}
-                return self._step(verb, arguments, step["input"], step["of"], step=name)
+                return self._step(_verb(step), arguments, step["input"], step["of"], step=name)
             case "join":
                 column = self._column(step["by"], source)
                 return self._step(
@@ -354,14 +353,13 @@ class _Builder:
         }
 
     def _share(self, step: Mapping[str, Any]) -> dict[str, Any]:
-        verb = "quotient_of" if step["operation"] == "quotient" else "share_of"
         arguments: dict[str, Any] = {}
         if (by := step.get("by")) is not None:
             column = self._column(by, self.lines[step["input"]])
             arguments["numerator_by"] = [column]
             if step["match"] == "keyed":
                 arguments["denominator_by"] = {column: self._column(by, self.lines[step["of"]])}
-        return self._step(verb, arguments, step["input"], step["of"], step=step["as"])
+        return self._step(_verb(step), arguments, step["input"], step["of"], step=step["as"])
 
     def _predicate(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
         where = step["where"]
@@ -426,6 +424,22 @@ def _check_arguments(verb: str, arguments: Mapping[str, Any], *, step: str) -> N
         ) from None
 
 
+def steps_running(definition: Mapping[str, Any], verb: str) -> list[str]:
+    """The names of the steps of `definition` that become the engine's `verb`, in step order."""
+    return [step["as"] for step in definition["steps"] if _verb(step) == verb]
+
+
+def _verb(step: Mapping[str, Any]) -> str:
+    """The engine's verb for `step`."""
+    match step["op"]:
+        case "share":
+            return "quotient_of" if step["operation"] == "quotient" else "share_of"
+        case "compare":
+            return "sum_of" if step["operation"] == "sum" else "compare"
+        case op:
+            return str(op)
+
+
 def growth_inputs(definition: Mapping[str, Any]) -> Sequence[tuple[str, str]]:
     """Each `growth` that states no `from`, as `(step name, input name)`, in step order."""
     return [
@@ -442,5 +456,6 @@ __all__ = [
     "derived_request",
     "growth_inputs",
     "input_root",
+    "steps_running",
     "subtree_request",
 ]

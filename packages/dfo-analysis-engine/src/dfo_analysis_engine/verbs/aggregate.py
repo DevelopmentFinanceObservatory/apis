@@ -103,6 +103,7 @@ from dfo_analysis_engine.kernel.common import (
     table_before_unitless_exclusion,
     without_party_totals,
 )
+from dfo_analysis_engine.kernel.party_totals import PartyMembers
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED
 from dfo_analysis_engine.vocabulary.sums import summed_total
 from dfo_analysis_engine.vocabulary.time_grain import span_label
@@ -514,6 +515,7 @@ def checked_aggregate_input(
     group_by: Sequence[str],
     aggregation: str,
     pinned_unit: UnitCell | None = None,
+    party_members: PartyMembers | None = None,
 ) -> CheckedAggregateInput:
     """Every refusal `run_aggregate` makes before it reduces a group, in the
     order it makes them, and the rows it reduces. `run_aggregate` calls this
@@ -539,7 +541,7 @@ def checked_aggregate_input(
         raise StatVarUnresolvedError(reason="the input frame carries no rows")
     pooled = pooled_roles(frame, group_by)
     require_one_place_level(frame, pooled)
-    frame, party_exclusions = without_party_totals(frame, pooled)
+    frame, party_exclusions = without_party_totals(frame, pooled, members=party_members)
 
     distinct_stat_vars = distinct(frame.table, STAT_VAR_COLUMN)
     if len(distinct_stat_vars) > 1 and STAT_VAR_COLUMN not in group_by:
@@ -811,11 +813,13 @@ def run_aggregate(
     pinned_unit: UnitCell | None = None,
     allow_sparse_breakdowns: bool = False,
     overlapping_reporters: frozenset[str] = frozenset(),
+    party_members: PartyMembers | None = None,
 ) -> AggregateResult:
     """Group `frame`'s rows by `group_by` and reduce each group's `value` with
     `aggregation`. See the module docstring for the coverage and unit/facet
     resolution rules. `overlapping_reporters` names the member provenances whose
-    accounts overlap, which `AggregateResult.reporters_summed` counts. See each
+    accounts overlap, which `AggregateResult.reporters_summed` counts. `party_members` is
+    `without_party_totals`'s `members`. See each
     raised exception's docstring for its refusal condition. Never raises a
     bare exception type. Every refusal condition below has its named class.
 
@@ -823,7 +827,11 @@ def run_aggregate(
     `reduce_aggregate`.
     """
     checked = checked_aggregate_input(
-        frame, group_by=group_by, aggregation=aggregation, pinned_unit=pinned_unit
+        frame,
+        group_by=group_by,
+        aggregation=aggregation,
+        pinned_unit=pinned_unit,
+        party_members=party_members,
     )
     grid = aggregate_grid(
         checked,
