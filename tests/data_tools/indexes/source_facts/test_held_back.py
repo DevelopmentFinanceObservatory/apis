@@ -28,6 +28,7 @@ from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, in
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding import catalogue as catalogue_context
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, bound_catalogue
+from dfo_data_tools.indexes.series_coverage.reads.held_cut import facet_cut
 from dfo_data_tools.indexes.source_facts import held_back as held_back_module
 from dfo_data_tools.materialise.facets.candidates import FacetBinding, NationalCurrency
 from dfo_data_tools.materialise.run.request import MaterialisationResult
@@ -563,6 +564,68 @@ def test_rows_of_a_source_the_catalogue_does_not_document_are_served_and_logged(
 
     assert max(years(result)) == "2025"
     assert [r.args for r in caplog.records if r.name == held_back_module.__name__] == [(source,)]
+
+
+_PERIODS = ("2024", "2025", "2026", "2025-05", "2025-09", "2025-05-31", "2025-09-30", "n/a")
+
+
+@pytest.mark.parametrize("include", [(), ("partial",), ("projected",), ("partial", "projected")])
+@pytest.mark.parametrize(
+    ("source", "method", "served"),
+    [
+        pytest.param(
+            CRS,
+            None,
+            ("2024", "2024", "2024", "2024-12", "2024-12", "2024-12-31", "2024-12-31", "n/a"),
+            id="marked-2025",
+        ),
+        pytest.param(
+            MONTHLY,
+            None,
+            ("2024", "2024", "2024", "2025-05", "2025-05", "2025-05-31", "2025-05-31", "n/a"),
+            id="marked-2025-06",
+        ),
+        pytest.param(IDS, None, _PERIODS, id="unmarked"),
+        pytest.param(IDS, ESTIMATED, (None,) * len(_PERIODS), id="projection-pair"),
+        pytest.param(_OTHER, ESTIMATED, _PERIODS, id="undocumented"),
+        pytest.param(None, None, _PERIODS, id="no-source"),
+    ],
+)
+def test_the_cut_of_a_facet_keeps_the_periods_the_judge_of_each_row_keeps(
+    source: str | None,
+    method: str | None,
+    served: tuple[str | None, ...],
+    include: tuple[str, ...],
+) -> None:
+    """`served` states the newest period a read with no opt-in serves of a facet ending at each
+    of `_PERIODS`. Under every opt-in a period stands in the cut exactly where a mint keeps a
+    row of it."""
+    dates = {"lastDataRefreshDate": ("2026-10-29",)}
+    marks = {CRS: ("2025",), MONTHLY: ("2025-06",)}
+    catalogue = documenting(
+        {
+            IDS: dates,
+            **{dcid: {**dates, "partialObservationDate": mark} for dcid, mark in marks.items()},
+        }
+    )
+    opted = frozenset(include)
+
+    with bound_catalogue(catalogue):
+        cut = facet_cut(source=source, method=method, include=opted)
+        found = tuple(cut(period) for period in _PERIODS)
+        kept = [
+            not held_back_module.held_back(
+                held_back_module.judge(
+                    source=source, method=method, period=period, catalogue=catalogue
+                ),
+                include=opted,
+            )
+            for period in _PERIODS
+        ]
+
+    assert [through == period for through, period in zip(found, _PERIODS, strict=True)] == kept
+    if not include:
+        assert found == served
 
 
 @pytest.mark.unbound_release

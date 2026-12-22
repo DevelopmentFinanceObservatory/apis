@@ -59,22 +59,22 @@ from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.data_tools.indexes.code_index.aid_identity import IMPUTED_PROVENANCE
 
 # A first mint of a sidecar: the definition read, its registration and read-back, the head
-# read, the stored frame's and statistics' inventory rows, the version record and the head
+# read, the read of the dataset's blocks, the stored frame's and statistics' inventory rows, the version record and the head
 # advance, then the rendering made from the stored frame as a head hit makes it (the version
 # state, the version's links, the frame's location, the file's write and its link, and the links
 # read back), the retention read, and the frame names of the files the mint lists
 # (`rendering_names`).
 # The ledger's design adds the inventory and rendering steps: the build frees its bytes first.
-_MINT_TRANSACTIONS = 15
+_MINT_TRANSACTIONS = 16
 _HEAD_HIT_TRANSACTIONS = 4
 # A first mint under a non-canonical posted id adds the served definition's registration and
 # binding.
-_ALIAS_MINT_TRANSACTIONS = 16
+_ALIAS_MINT_TRANSACTIONS = 17
 # A head hit under a non-canonical posted id adds the served definition's read and binding.
 _ALIAS_HEAD_HIT_TRANSACTIONS = 5
 # Past the recheck window a head hit also records the head's check and its dispatch, and confirms
-# nothing: the definition read, the head read, the version read, the check's read (which tells
-# the read whether it wrote the row), its record, its dispatch and the retention read. The
+# nothing: the definition read, the head read, the version read, the read of the dataset's
+# blocks, the check's record, its dispatch and the retention read. The
 # surface here creates the task inline, so the dispatch counts in the read's own transactions.
 _CHECKED_LATER_HEAD_HIT_TRANSACTIONS = 7
 # The served ids the posted id of the version-addressed read is bound to.
@@ -210,7 +210,7 @@ def _counted(budget: _Budget) -> str:
     return "\n".join(budget.transactions)
 
 
-def test_a_first_mint_makes_at_most_fifteen_transactions_one_borrow_at_a_time(surface):
+def test_a_first_mint_makes_at_most_sixteen_transactions_one_borrow_at_a_time(surface):
     budget = surface.budget
     budget.reset()
 
@@ -224,7 +224,7 @@ def test_a_first_mint_makes_at_most_fifteen_transactions_one_borrow_at_a_time(su
     assert budget.signings == 0
 
 
-def test_a_first_mint_of_a_spec_id_with_its_definition_makes_at_most_fifteen_transactions(
+def test_a_first_mint_of_a_spec_id_with_its_definition_makes_at_most_sixteen_transactions(
     surface,
 ):
     """The mint a Search answer hands over: an unregistered `spec_id` with its definition
@@ -318,10 +318,10 @@ def _alias_surface(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[_Surface, 
         yield built, {"schema_version": 1, "input": posted, "options": {"bundle": False}}
 
 
-def test_a_first_mint_under_a_non_canonical_posted_id_makes_at_most_sixteen_transactions(
+def test_a_first_mint_under_a_non_canonical_posted_id_makes_at_most_seventeen_transactions(
     monkeypatch,
 ):
-    """The fifteen of a first mint, and the transaction that registers the served definition and
+    """The sixteen of a first mint, and the transaction that registers the served definition and
     binds it to the posted id."""
     with _alias_surface(monkeypatch) as (built, mint):
         built.budget.reset()

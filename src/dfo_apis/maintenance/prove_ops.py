@@ -15,7 +15,7 @@ import logging
 import sys
 from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -34,6 +34,7 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
 from dfo_apis.datasets.analysis.recipes.replay_verdict import replay_verdict
 from dfo_apis.datasets.identities.id_map import reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Reference
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsSettings
 from dfo_apis.maintenance import conversation_export
 from dfo_apis.maintenance.run_outcome import RunOutcome
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
@@ -43,9 +44,15 @@ from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import get_id_mapping
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release, current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
 from dfo_data_tools.release.serving.service import get_release_service
 
 logger = logging.getLogger(__name__)
@@ -69,7 +76,7 @@ def ops_references(snapshot: bytes) -> tuple[str, list[Reference]]:
         if not isinstance(release, str):
             raise TypeError("the release is not a string")
     except (KeyError, TypeError, ValidationError, json.JSONDecodeError) as exc:
-        raise ValueError(f"unreadable snapshot: {type(exc).__name__}: {exc}") from exc
+        raise JobRefusal(f"unreadable snapshot: {failure_text(exc)}") from exc
     return release, [reference for reference in references if reference.spec_id.startswith("ops_")]
 
 
@@ -134,7 +141,8 @@ def by_reference(
 @contextmanager
 def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generator[OpsProver]:
     """The prover over `store` and the datasets buckets `settings` names, on the graph release
-    the process serves, bound for the length of the block."""
+    the process serves, bound for the length of the block. The source reads a ranked place's type
+    from the graph, as the derived build does, so a run needs the settings a build reads."""
     artifacts = LiveArtifactStore(
         buckets={
             Tier.working: settings.artifact_bucket_working,
@@ -142,12 +150,27 @@ def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generato
         },
         inventory=LiveArtifactInventory(store=store),
     )
-    with bound_served_release(get_release_service()):
+    build = DatasetsBuildSettings.from_env()
+    datasets = DatasetsSettings.from_env()
+    with ExitStack() as stack:
+        stack.enter_context(bound_served_release(get_release_service()))
+        stack.enter_context(bound_catalogue(get_catalogue_service().snapshot()))
+        graph = build_graph_client(
+            base_url=datasets.graph_base_url,
+            token=build.graph_token,
+            un_base_url=datasets.un_graph_base_url,
+            un_availability=SdmxClient(
+                base_url=datasets.un_graph_base_url, timeout=build.sdmx_timeout_seconds
+            ),
+            **datasets.graph_cache_options(),
+        )
+        stack.callback(graph.close)
         yield OpsProver(
             store=store,
             source=StoredVersions(
                 store=store,
                 reads={tier: artifacts.named_objects(tier) for tier in Tier},
+                enrichment=EnrichmentLookup(graph),
                 groupby_index=get_index(),
             ),
             release=current_release().release_id,
@@ -191,7 +214,7 @@ def prove_ops_command(
             severity="ERROR",
             task="prove-ops",
             reason=exc.reason.value,
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     try:
@@ -203,9 +226,14 @@ def prove_ops_command(
         ]
         settings = MaintenanceSettings()
         if not dry_run and mint_version() != 2:
-            raise ValueError("identity version 2 is off, so no proven dataset can be stored")
+            raise JobRefusal("identity version 2 is off, so no proven dataset can be stored")
     except (ValueError, ValidationError) as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="prove-ops", error=str(exc))
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="prove-ops",
+            error=failure_text(exc),
+        )
         return 1
     store = LiveDatasetStore(connections=shared_pool())
     redirects: dict[str, Redirect] = {}
@@ -239,7 +267,7 @@ def prove_ops_command(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="prove-ops",
-            error=f"{type(exc).__name__}: {exc}",
+            error=failure_text(exc),
         )
         return 1
     finally:

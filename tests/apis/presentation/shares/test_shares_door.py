@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -195,6 +196,14 @@ class _Door:
         }
 
 
+class _NothingWithdrawn:
+    """A dataset store with no row, so no version it is asked about is withdrawn."""
+
+    @contextmanager
+    def transaction(self, *, deadline: float | None = None):
+        yield SimpleNamespace(fetch_all=lambda *_: [], fetch_one=lambda *_: None)
+
+
 def _client(
     release_registry: FakeReleaseRegistry,
     frame_store: FakeFrameStore,
@@ -213,6 +222,7 @@ def _client(
         allowances=allowances,
         caller_settings=caller_settings,
         principals=principals,
+        dataset_store=_NothingWithdrawn(),
     )
     return TestClient(create_app([surface]), raise_server_exceptions=False)
 
@@ -680,9 +690,9 @@ def _checked_by(door: _Door, monkeypatch: pytest.MonkeyPatch, store: str) -> Any
     def withdrawn(tx, references):
         if store == "fails":
             raise ConnectionError("the datasets database is down")
-        return references & {_GONE}
+        return references & {_GONE, ("spec_" + "a" * 32, "ocv_" + "d" * 32)}
 
-    monkeypatch.setattr(shares_door, "withdrawn_references", withdrawn)
+    monkeypatch.setattr(shares_door, "withdrawn_among", withdrawn)
     state, slot = door.client.app.state, shares_door.SHARES_DEPS_SLOT.name
     dataset_store = None if store == "none" else _CountingDatasetStore()
     setattr(state, slot, replace(getattr(state, slot), dataset_store=dataset_store))
@@ -775,6 +785,20 @@ _REPLACED = _CLEAN | {"replaced": ["cmp_drew"]}
             {"widgets": [_stored_card("w1", _GONE)], "drafts": [{"version": _GONE}]},
             [{"pointer": "/payload/widgets/0", "member": "w1"}, {"pointer": "/payload"}],
         ),
+        # Each is one card's fault, whatever its version.
+        (
+            {
+                "widgets": [
+                    _CLEAN,
+                    _stored_card("w1", ref={"component_id": "cmp_removed"}),
+                    _stored_card("w2", "ocv_" + "d" * 32),
+                ]
+            },
+            [
+                {"pointer": "/payload/widgets/1", "member": "w1"},
+                {"pointer": "/payload/widgets/2", "member": "w2"},
+            ],
+        ),
         # Without the assistant's words, nothing the page once showed is left in it.
         ({"widgets": [_REPLACED]}, None),
         ({"widgets": [_CLEAN], "messages": _SAID}, None),
@@ -786,6 +810,7 @@ _REPLACED = _CLEAN | {"replaced": ["cmp_drew"]}
         "made-by-a-step",
         "loose",
         "card-and-loose",
+        "component-removed-and-computed-frame",
         "replaced-without-words",
         "clean",
     ],
@@ -793,12 +818,16 @@ _REPLACED = _CLEAN | {"replaced": ["cmp_drew"]}
 def test_a_create_refuses_a_payload_showing_withdrawn_data_and_points_at_it(
     door: _Door, monkeypatch: pytest.MonkeyPatch, payload: object, issues: list[dict] | None
 ):
-    """The second revision of `cmp_drew` drew `_GONE`."""
+    """The second revision of `cmp_drew` drew `_GONE`, and an operator withdrew `cmp_removed`."""
 
     def drawn(self, cards):
         return {card: {_GONE} for card in cards if card in {("cmp_drew", 2), ("cmp_drew", None)}}
 
+    def removed(self, component_ids):
+        return component_ids & {"cmp_removed"}
+
     monkeypatch.setattr(LiveShareStore, "card_versions", drawn)
+    monkeypatch.setattr(LiveShareStore, "removed_components", removed)
     _checked_by(door, monkeypatch, "reads")
 
     resp = _post_payload(door, payload)
@@ -851,7 +880,7 @@ def test_a_replayed_create_answers_its_share_after_its_data_was_withdrawn(
     payload = {"widgets": [_stored_card("w1", _GONE)]}
     dataset_store = _checked_by(door, monkeypatch, "reads")
     with pytest.MonkeyPatch.context() as before:
-        before.setattr(shares_door, "withdrawn_references", lambda tx, references: set())
+        before.setattr(shares_door, "withdrawn_among", lambda tx, references: set())
         first = _post_payload(door, payload, write_token=token)
     reads = dataset_store.transactions
 
@@ -1787,11 +1816,15 @@ def _record_releases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     return released
 
 
-def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, latest: dict[str, str]) -> None:
+def _install_answer_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    latest: dict[str, str],
+    withdrawn: frozenset[str] = frozenset(),
+) -> None:
     """Fake the registry and v2 version reads `search_parts` makes: every answer dataset is
     registered as a spec1 identity, each has the versions in `_DRAWN` and `_NEWER`, and those
-    in `latest` have that version as their latest."""
-    from types import SimpleNamespace
+    in `latest` have that version as their latest. The versions in `withdrawn` are taken down."""
 
     from dfo_apis.presentation.shares import search_parts
     from dfo_apis.stores.database import v2_versions
@@ -1834,7 +1867,7 @@ def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, latest: dict[str, 
         SimpleNamespace(
             get_head=get_head,
             get_version=get_version,
-            get_withdrawal=lambda tx, version_id: None,
+            get_withdrawal=lambda tx, version_id: version_id if version_id in withdrawn else None,
             database_now=lambda tx: _DAY,
         ),
     )
@@ -1936,6 +1969,22 @@ def test_a_live_answer_share_keeps_nothing_and_points_the_v1_parts_at_the_curren
         (p["part_index"], p["spec_id"], p["content_version"], p["artifact_digest"])
         for p in payload["parts"]
     ] == [(i, _ANSWER_DATASETS[0], current, f"sha256:{_CSV_SHA[current]}") for i in (0, 2)]
+
+
+def test_a_live_answer_share_over_a_withdrawn_latest_version_is_refused(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    latest = _NEWER[_ANSWER_DATASETS[0]]
+    _install_answer_reads(
+        monkeypatch, latest={_ANSWER_DATASETS[0]: latest}, withdrawn=frozenset({latest})
+    )
+    with _answer_door(release_registry, frame_store, limit=5) as (door, _, pins):
+        resp = _post_answer(door, _answer_body(latest=True, versions={}))
+
+    body = _assert_refused(resp, status=404, code="frame_unavailable")
+    assert (body["cause"]["code"], pins.kept) == ("revoked", [])
 
 
 def test_a_live_answer_share_points_the_v1_parts_at_the_versions_its_parts_name(

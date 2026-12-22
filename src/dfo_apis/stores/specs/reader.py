@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol, cast
 
+from dfo_apis.stores.database.connection import store_is_unavailable
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.specs.errors import (
@@ -201,6 +202,7 @@ class LiveSpecReader:
 
     def read_served_spec_ids(self, spec_id: str) -> tuple[str, ...] | None:
         failure: str | None = None
+        transient = False
         unavailable = False
         registered = False
         served_ids: tuple[str, ...] = ()
@@ -232,11 +234,12 @@ class LiveSpecReader:
             unavailable = True
         except Exception as exc:
             failure = f"reading served ids of spec_id {spec_id!r} failed: {safe_diagnostics(exc)}"
+            transient = store_is_unavailable(exc)
 
         if failure is not None:
             if unavailable:
                 raise SpecRegistryUnavailable(failure)
-            raise SpecRegistryStoreError(failure)
+            raise SpecRegistryStoreError(failure, transient=transient)
 
         if quarantined_ids:
             raise IdentityQuarantined(subject_id=sorted(quarantined_ids)[0], id_kind="spec")
@@ -246,6 +249,7 @@ class LiveSpecReader:
         self, spec_ids: list[str], *, schema_version: int | None
     ) -> dict[str, StoredDefinition]:
         failure: str | None = None
+        transient = False
         unavailable = False
         quarantined_ids: set[str] = set()
         result: dict[str, StoredDefinition] = {}
@@ -261,11 +265,12 @@ class LiveSpecReader:
             unavailable = True
         except Exception as exc:
             failure = f"reading spec_id(s) {spec_ids!r} failed: {safe_diagnostics(exc)}"
+            transient = store_is_unavailable(exc)
 
         if failure is not None:
             if unavailable:
                 raise SpecRegistryUnavailable(failure)
-            raise SpecRegistryStoreError(failure)
+            raise SpecRegistryStoreError(failure, transient=transient)
 
         if quarantined_ids:
             raise IdentityQuarantined(subject_id=sorted(quarantined_ids)[0], id_kind="spec")

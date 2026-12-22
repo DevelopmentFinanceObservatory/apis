@@ -400,14 +400,23 @@ def held_offers[**P, R](
     return result, offered
 
 
+def _canonical_bytes(definition: BaseIdentity) -> bytes:
+    document = definition.model_dump(exclude_none=True)
+    if definition.identity_version == 2:
+        return engine_bytes(document)
+    return identity.canonicalize(identity.build_projection(document))
+
+
+def unrecorded_spec_id(definition: BaseIdentity) -> str:
+    """The spec id of `definition`, which no ``collecting_definitions`` block records: for a
+    dataset that is looked up and not answered with."""
+    return identity.mint_spec_id(_canonical_bytes(definition))
+
+
 def identity_spec_id(definition: BaseIdentity) -> str:
     """The spec id of `definition`, hashed whole, recorded with the bytes it hashed while a
     ``collecting_definitions`` block is open."""
-    document = definition.model_dump(exclude_none=True)
-    if definition.identity_version == 2:
-        canonical = engine_bytes(document)
-    else:
-        canonical = identity.canonicalize(identity.build_projection(document))
+    canonical = _canonical_bytes(definition)
     spec_id = identity.mint_spec_id(canonical)
     if (minted := _MINTED.get()) is not None:
         minted[spec_id] = Minted(identity_version=definition.identity_version, canonical=canonical)

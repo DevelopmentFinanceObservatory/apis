@@ -1403,10 +1403,10 @@ def test_a_second_pass_that_fails_leaves_no_answer_of_its_own(
         relaxation=Relaxation(axis="what", dropped_value_dcids=["Disbursements"]),
     )
 
-    async def failing(state: ResolveState):
+    async def failing(state: ResolveState, **kwargs):
         if state.scope is not None and state.scope.named:
             raise failure
-        first = await run_phases(state)
+        first = await run_phases(state, **kwargs)
         return dataclasses.replace(first, nearest_real=(reading,)) if nearby else first
 
     monkeypatch.setattr(pipeline_module, "_run_phases", failing)
@@ -1452,8 +1452,8 @@ def _on_the_second_pass(monkeypatch: pytest.MonkeyPatch, after) -> None:
     its phases."""
     run_phases = pipeline_module._run_phases
 
-    async def running(state: ResolveState):
-        result = await run_phases(state)
+    async def running(state: ResolveState, **kwargs):
+        result = await run_phases(state, **kwargs)
         if state.scope is not None and state.scope.named:
             after(state)
         return result
@@ -1538,15 +1538,15 @@ def test_an_iati_answer_dropping_the_purpose_leaves_the_crs_no_data_standing(
     run_phases = pipeline_module._run_phases
     second: list[RegionResult] = []
 
-    async def dropping(state: ResolveState):
+    async def dropping(state: ResolveState, **kwargs):
         if state.scope is not None and state.scope.named:
             # The pass reads the part without its purpose words, so it reads every purpose.
             state.variable = state.detect_query = "disbursements"
             state.query_text, state.qualifiers = None, None
             state.dropped_qualifier_phrases = []
-            second.append(await run_phases(state))
+            second.append(await run_phases(state, **kwargs))
             return second[-1]
-        return await run_phases(state)
+        return await run_phases(state, **kwargs)
 
     monkeypatch.setattr(pipeline_module, "_run_phases", dropping)
     variable = "tobacco use control disbursements"
@@ -1602,8 +1602,8 @@ def test_only_a_binding_the_question_named_holds_the_crs_no_data(
         drafted_by=drafted_by,
     )
 
-    async def binding_a_purpose(state: ResolveState):
-        result = await run_phases(state)
+    async def binding_a_purpose(state: ResolveState, **kwargs):
+        result = await run_phases(state, **kwargs)
         if state.scope is None:
             kept = [b for b in state.bindings if b.property_dcid != purpose.property_dcid]
             state.bindings = [*kept, purpose]
@@ -1639,8 +1639,8 @@ def test_an_iati_answer_departing_from_the_question_leaves_the_crs_no_data_stand
     run_phases = pipeline_module._run_phases
     fact = measure_not_applied(asked="tobacco use control", property_dcid="crsPurpose")
 
-    async def departing(state: ResolveState):
-        result = await run_phases(state)
+    async def departing(state: ResolveState, **kwargs):
+        result = await run_phases(state, **kwargs)
         if state.scope is None or not state.scope.named:
             return result
         assert result.status == "definite", result
@@ -1712,10 +1712,10 @@ def test_a_party_reading_runs_the_parts_one_second_pass(monkeypatch: pytest.Monk
     run_phases = pipeline_module._run_phases
     readings: list[bool] = []
 
-    async def reading(state: ResolveState):
+    async def reading(state: ResolveState, **kwargs):
         if state.scope is not None and state.scope.named:
             readings.append(state.party_words_off)
-        return await run_phases(state)
+        return await run_phases(state, **kwargs)
 
     monkeypatch.setattr(pipeline_module, "_run_phases", reading)
 

@@ -96,7 +96,7 @@ from search.engine.region.reading import ElectedReads, ElectionFacts, ReadBindin
 from search.engine.region.result import RegionResult
 from search.engine.region.state import (
     ResolveState,
-    presence_stat_vars,
+    taker_stat_vars,
 )
 
 logger = logging.getLogger(__name__)
@@ -173,16 +173,14 @@ def _prewarm_places(
 ) -> dict[str, tuple[str, ...]]:
     """The places a shape's facet prewarm reads each of `members` at: on a default scope,
     each member the presence read covers for `shape` under `bindings` and `role_keys`
-    (`presence_stat_vars`), which the resolve reads at its scope, at that scope
+    (`taker_stat_vars`), which the resolve reads at its scope, at that scope
     (`ConsultedPresence.warming_places`), else every member at
     `read_places`, the places the settling of the shape's place sets reads
     (`UnsettledPlace.read_places`), else at the shape's probe places, else at every named
     place. A warm decides nothing, so it notes no scope."""
     scoped = place.presence_for(presence)
     if scoped is not None:
-        return scoped.warming_places(
-            members, own=set(presence_stat_vars(shape, bindings, role_keys))
-        )
+        return scoped.warming_places(members, own=set(taker_stat_vars(shape, bindings, role_keys)))
     entities = tuple(read_places or place.probe_dcids or named_place_dcids)
     return dict.fromkeys(members, entities)
 

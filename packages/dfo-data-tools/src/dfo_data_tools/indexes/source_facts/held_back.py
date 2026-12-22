@@ -44,6 +44,8 @@ __all__ = [
     "cut_catalogue",
     "held_back",
     "judge",
+    "judge_facet",
+    "judge_period",
     "last_period_before",
     "last_year_before",
     "source_of",
@@ -105,6 +107,15 @@ def judge(
     """The judgement of a row of `source` under `method` at the `time_period` cell `period`,
     against `catalogue`'s partial marks (see the module docstring). `None` for a complete
     actual row."""
+    return judge_period(judge_facet(source=source, method=method, catalogue=catalogue), period)
+
+
+def judge_facet(
+    *, source: str | None, method: str | None, catalogue: Catalogue
+) -> Judgement | None:
+    """What `judge` reads of a row besides its period, the same for every row of a facet:
+    `partial` with the source's mark where `catalogue` gives it one, which `judge_period`
+    then holds against each period, and otherwise the judgement of all its rows."""
     if is_projection(source, method):
         return _PROJECTED
     if source is None:
@@ -114,12 +125,17 @@ def judge(
     except Undocumented:
         warn_undocumented(source)
         return _UNKNOWN
-    if mark is None:
-        return None
-    reached = reaches(period, mark)
+    return None if mark is None else Judgement(status="partial", partial_period=mark)
+
+
+def judge_period(judged: Judgement | None, period: str) -> Judgement | None:
+    """The judgement of a row at `period` of a facet judged `judged` (`judge_facet`)."""
+    if judged is None or judged.partial_period is None:
+        return judged
+    reached = reaches(period, judged.partial_period)
     if reached is None:
         return _UNKNOWN
-    return Judgement(status="partial", partial_period=mark) if reached else None
+    return judged if reached else None
 
 
 @cache

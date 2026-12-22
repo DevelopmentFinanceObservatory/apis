@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
+import fastapi.dependencies.models as fastapi_models
 import httpx
 import pytest
 
@@ -361,6 +362,20 @@ def _release_heap() -> None:
     heap_module.freezers = 0
     heap_module.due = False
     heap_module.last_freeze = 0.0
+
+
+@pytest.fixture(autouse=True)
+def _release_route_functions() -> Iterator[None]:
+    """End each test with FastAPI's classification caches empty. They key on the route function,
+    whose closure holds the app's dependencies, so each app a test starts would stay in memory
+    with its graph double, about 100 MB, until the worker ends."""
+    yield
+    for cached in (
+        fastapi_models._is_gen_callable_cached,
+        fastapi_models._is_async_gen_callable_cached,
+        fastapi_models._is_coroutine_callable_cached,
+    ):
+        cached.cache_clear()
 
 
 @pytest.fixture(autouse=True)

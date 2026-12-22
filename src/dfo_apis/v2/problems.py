@@ -4,13 +4,15 @@ A problem's status and action come from the contract's code registry
 (`dfo_apis.v2.contract.code_rules`), so one code has one status and one action on every route.
 A problem whose action is `retry` has `retry_after` and the `Retry-After` header. Every problem
 is `no-store`, and a problem answering a request a limit counted has that count's
-`X-RateLimit-*` headers (`record_rate_headers`). A connection borrow that times out
-(`PoolTimeoutError`) answers a retryable `503 service_unavailable` wherever it is raised.
+`X-RateLimit-*` headers (`record_rate_headers`). A store that could not answer, such as a
+connection borrow that times out (`PoolTimeoutError`) or a cut statement, answers a retryable
+`503 service_unavailable` wherever it is raised.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
@@ -22,6 +24,9 @@ from starlette.routing import BaseRoute, Match, Route
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.contract import code_rules
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
+
+logger = logging.getLogger(__name__)
 
 PROBLEM_JSON = "application/problem+json"
 TYPE_BASE = "https://docs.developmentfinance.org/codes/"
@@ -299,6 +304,21 @@ async def _on_pool_timeout(request: Request, _exc: Exception) -> Response:
     )
 
 
+async def _on_store_error(request: Request, exc: Exception) -> Response:
+    from dfo_apis.stores.database.connection import store_is_unavailable
+
+    if not store_is_unavailable(exc):
+        # Answered and logged as any other exception (`_on_unhandled`).
+        raise exc
+    # The class and SQLSTATE alone: a driver's message can quote the statement.
+    logger.warning("v2_store_unavailable error=%s", safe_diagnostics(exc))
+    return problem_response(
+        "service_unavailable",
+        detail="The store could not be read.",
+        headers=_rate_headers(request),
+    )
+
+
 async def _on_http(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, StarletteHTTPException)
     if exc.status_code == 404:
@@ -347,13 +367,17 @@ def install_problem_handlers(app: FastAPI) -> None:
     """Answer every failure of a request `app` serves with a `/v2` problem: a raised
     `ProblemError` as its code, a routing 404 as `not_found`, a method the path does not offer
     as `method_not_allowed` with `Allow`, a malformed request as `request_invalid`, a
-    connection borrow that timed out as `service_unavailable`, and any other exception as
-    `internal_error`."""
+    store that could not answer (`connection.store_is_unavailable`) as `service_unavailable`,
+    and any other exception as `internal_error`."""
     # Imported here: the search surface sends problems without loading the store packages.
-    from dfo_apis.stores.database.errors import PoolTimeoutError
+    import pg8000.exceptions
+
+    from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
 
     app.add_exception_handler(ProblemError, _on_problem)
     app.add_exception_handler(PoolTimeoutError, _on_pool_timeout)
+    app.add_exception_handler(DatasetStoreConnectionError, _on_store_error)
+    app.add_exception_handler(pg8000.exceptions.Error, _on_store_error)
     app.add_exception_handler(StarletteHTTPException, _on_http)
     app.add_exception_handler(RequestValidationError, _on_validation)
     app.add_exception_handler(Exception, _on_unhandled)

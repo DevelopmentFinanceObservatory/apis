@@ -45,6 +45,7 @@ from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.withheld_options import Picks
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
@@ -54,6 +55,7 @@ from tests.apis.search.support._builders import value_slot
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader, walk_options
+from tests.apis.search.support._picks import stated_picks
 from tests.apis.search.test_promote_shape_sample import member_node
 from tests.apis.search.v2_identity.test_scope_option_journey import (
     _Admitted,
@@ -449,3 +451,69 @@ def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
         }
         interest = _posted(client, edit, 201)
         assert _described(app, interest["id"])["coverage"]["rows"] == 2
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        ("health aid", "2015-2020"),
+        # A composite answers the one year both its tables cover, which its base does not state.
+        ("total health aid", "latest"),
+    ],
+    ids=["range", "latest-composite"],
+)
+def test_an_option_states_nothing_of_the_dataset_route_5_gives_for_it_while_that_is_withdrawn(
+    monkeypatch: pytest.MonkeyPatch, first: Spec, asked: tuple[str, str]
+):
+    """Every pick is posted to route 5 and the dataset it answers is withdrawn. The option
+    loses its rows or its years, and the others keep theirs."""
+    # The imputed table starts later than the CRS, so the inclusive scope states its years.
+    provider._cover(monkeypatch, range(2016, 2024))
+    words, time = asked
+    spec = provider._ask(f"{words} from the United States to Kenya", time=time)
+    stored = _stored(spec)
+    client = TestClient(
+        _app(
+            StoredDatasets({stored.spec_id: stored}),
+            basis._graph("health aid", provider._CRS_MEMBERS),
+            FailingLLM(),
+        )
+    )
+    choice = provider._provider(spec)
+    # A switch back states no years here, so it is given some.
+    offered = [
+        option.model_copy(
+            update={
+                "availability": option.availability.model_copy(update={"years": [(2016, 2020)]})
+            }
+        )
+        for option in choice.options
+        if option.option_id != choice.active and option.availability.status != "unavailable"
+    ]
+    scope = provider._scope(spec)
+    kept = {option.option_id: option for option in offered}
+    choices = [
+        c.model_copy(update={"options": [kept.get(o.option_id, o) for o in c.options]})
+        if c.axis == "provider"
+        else c
+        for c in scope.choices
+    ]
+    resolved = spec.resolved.model_copy(
+        update={"scope_choices": scope.model_copy(update={"choices": choices})}
+    )
+    spec = spec.model_copy(update={"resolved": resolved})
+
+    stated = stated_picks(spec)
+    served = {}
+    for axis, value in stated:
+        edit = {"options": [value]} if axis == "scope" else {"set": {"slots": {axis: value}}}
+        if value == choice.active or axis == "crsTypeOfFlow":
+            continue  # the answer itself, which holds the one type of flow there is
+        reply = client.post("/v2/datasets", json={"base": stored.spec_id, **edit})
+        if reply.status_code < 300:
+            served[axis, value] = reply.json()["id"]
+    assert {axis for axis, _ in served} >= {"scope", _PURPOSE}
+    for spec_id in set(served.values()) - {spec.spec_id}:
+        left = stated_picks(Picks().shown(spec, frozenset({spec_id})))
+        gone = {pick for pick, given in served.items() if given == spec_id}
+        assert stated.keys() - left.keys() == gone

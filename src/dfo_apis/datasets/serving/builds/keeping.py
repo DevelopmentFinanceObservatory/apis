@@ -92,7 +92,7 @@ readable and its `hold` rows end after the setting is turned off.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import NamedTuple
@@ -120,7 +120,8 @@ from dfo_apis.stores.artifacts.named import (
     SourceObjectMissing,
 )
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
+from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions, write_grants
+from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
@@ -179,6 +180,52 @@ class VersionWithdrawn(Exception):
         self.version_id = version_id
         self.replaced_by = replaced_by
         self.reason = reason
+
+
+class DatasetBlocked(Exception):
+    """Takedowns blocked the dataset, or one it is derived from, so an import of a new version of
+    it writes nothing (`dataset_blocks.import_blocks`), whether a block stands or was lifted.
+    `blocks` has every one, since the frame may hold the figures of any of the versions taken
+    down."""
+
+    def __init__(self, dataset_id: str, blocks: Sequence[DatasetBlock]) -> None:
+        self.dataset_id = dataset_id
+        self.blocks = tuple(blocks)
+        named = ", ".join(
+            f"{block.version_id} of {block.dataset_id} "
+            f"({'stands' if block.lifted_at is None else 'lifted'})"
+            for block in self.blocks
+        )
+        super().__init__(f"dataset {dataset_id} is blocked by the takedown of {named}")
+
+    @property
+    def pairs(self) -> frozenset[tuple[str, str]]:
+        """The (dataset, version) pair of each block."""
+        return frozenset((block.dataset_id, block.version_id) for block in self.blocks)
+
+    @property
+    def fields(self) -> dict[str, object]:
+        """The blocks in a log line of the import they refuse."""
+        return {
+            "dataset": self.dataset_id,
+            "blocked_by": [
+                {
+                    "dataset": block.dataset_id,
+                    "version": block.version_id,
+                    "block": "stands" if block.lifted_at is None else "lifted",
+                }
+                for block in self.blocks
+            ],
+        }
+
+
+def import_refusal(
+    tx: Transaction, dataset_id: str, *, accepted: Collection[tuple[str, str]] = ()
+) -> DatasetBlocked | None:
+    """What refuses an import of a new version of `dataset_id`: all its blocks
+    (`dataset_blocks.import_blocks`), or `None` when `accepted` has the pair of each."""
+    refusal = DatasetBlocked(dataset_id, dataset_blocks.import_blocks(tx, dataset_id))
+    return refusal if refusal.pairs.difference(accepted) else None
 
 
 class DatasetUnregistered(LookupError):
@@ -355,15 +402,21 @@ def store_in_place(
     version: Version,
     mapping: PinnedMapping,
     lost: Mapping[FileFormat, RecordedFile] | None = None,
+    accepted_blocks: Collection[tuple[str, str]] = (),
 ) -> StoredInPlace:
     """Store `version`, whose objects are in the working bucket under the names its `files`
     record, unkept, and write `mapping`, in one transaction, as the module docstring states.
     No object is copied or read. `lost` is the `files` of the row in which the caller found
-    an object gone. Every write inserts when absent, so a rerun writes nothing.
+    an object gone. `accepted_blocks` has the (dataset, version) pair of each block the run showed
+    the operator who took the frame, so one that a takedown set since then refuses it. Every write
+    inserts when absent, so a rerun writes nothing.
 
     Raises:
         VersionWithdrawn: The `cv_` is withdrawn or replaced. The map row and the pair's v1
             revocation are written first.
+        DatasetBlocked: The dataset has a block, lifted or not, that is not in
+            `accepted_blocks`, and the call would insert, refresh or repair the row. Nothing is
+            written.
         VersionExpired: The `cv_` has a row past its `expires_at` with a live `hold`, a name of
             `version.files` has no working-tier registration, or the objects under them are
             too old to give an `expires_at` after the database clock.
@@ -389,6 +442,14 @@ def store_in_place(
             pinned_map.revoke_pinned_pairs(tx, version_id, reason=withdrawal.reason)
         else:
             now = v2_versions.database_now(tx)
+            if (
+                row is None
+                or (row.expires_at is not None and row.expires_at <= now)
+                or (lost is not None and row.files == lost)
+            ):
+                refusal = import_refusal(tx, version.dataset_id, accepted=accepted_blocks)
+                if refusal is not None:
+                    raise refusal
             if row is None:
                 identity_version = v2_versions.registered_identity_version(tx, version.dataset_id)
                 if identity_version is None:
@@ -646,6 +707,7 @@ def _withdrawn(version_id: str, withdrawal: v2_versions.Withdrawal) -> VersionWi
 __all__ = [
     "IMPORTED_OBJECT_LIFETIME",
     "RECOVER_BATCH",
+    "DatasetBlocked",
     "DatasetUnregistered",
     "Holder",
     "KeepUnfinished",
@@ -659,6 +721,7 @@ __all__ = [
     "VersionUnknown",
     "VersionWithdrawn",
     "file_location",
+    "import_refusal",
     "is_v2_version",
     "keep",
     "recover_keeps",

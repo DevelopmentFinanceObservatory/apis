@@ -117,7 +117,8 @@ retention window, in bounded batches, reading only the store and the clock. It n
 advertised `operation_retention_days`, after `fail_abandoned_operations`.
 
 `fail` stores the caller's retryability classification. Deterministic failures are not reset on
-resubmit and include their classified refusal in `refusal`. Transient failures and abandoned runs
+resubmit and include their classified refusal in `refusal`. A failure a takedown caused includes
+its refusal and is reset on resubmit. Transient failures and abandoned runs
 are retryable and record `refusal_code` alone. A stored refusal this image cannot parse reads as
 `None` with a logged warning, so the row still names its `refusal_code`. Every statement selects
 the columns of `0024_operation_attempt_fencing.sql`, so the store needs that migration applied
@@ -397,8 +398,10 @@ class Operation:
     before the column existed. `read_at` is the store's clock, the database's on a live store,
     at the statement that read or wrote this row, and for a claim the instant it stamped
     `claimed_at`. Every row a store returns includes it. `resume_state` is where a move facts
-    sweep's next run starts (`record_resume_state`), and how it ended once `done`, `None` on
-    every other operation. No reset clears it. `reset_at` is when `create_or_join` last reset
+    sweep's next run starts (`record_resume_state`), and how it ended once `done`. On a v2 job
+    it holds the count of its deferrals for a release swap and the instant of the first
+    (`jobs.defer_job`), `None` before one and after a failed file job starts again. It is `None`
+    on every other operation. No reset clears it. `reset_at` is when `create_or_join` last reset
     the row, `None` on a row never reset.
     """
 
