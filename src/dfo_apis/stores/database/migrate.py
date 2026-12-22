@@ -370,16 +370,16 @@ _ROLLBACK_SAFE = {
     (_PRESENTATION_TABLE, "1006_citation_kind_cite_flags.sql"): RollbackApproval(
         "bcc284884b1191d1fb6ae7aee6702e81dcca8e69296cba783c30278318c8755a"
     ),
-    # One new function that only the mapper calls, and two indexes. The earlier image draws a mapped card from its
-    # saved v1 card, whether or not its state has an intent.
-    (_PRESENTATION_TABLE, "1007_component_intent_fill.sql"): RollbackApproval(
-        "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d"
-    ),
     # Nullable columns and a function the earlier image never names. A cause the function wrote
     # reads as any operator's does, and an image can lack the code that hides a stored card for
     # one: `operator_withdrawals_present` refuses that image.
     (_PRESENTATION_TABLE, "1008_operator_withdrawal.sql"): RollbackApproval(
         "3e4281db1a039f55a16d60c8c0106c06718fa64ac1b9f89d56e68545fa78cdf6"
+    ),
+    # One new function that only the mapper calls, and two indexes. The earlier image draws a mapped card from its
+    # saved v1 card, whether or not its state has an intent.
+    (_PRESENTATION_TABLE, "1009_component_intent_fill.sql"): RollbackApproval(
+        "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d"
     ),
 }
 
