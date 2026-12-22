@@ -37,7 +37,7 @@ from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.expand import withheld
 from dfo_apis.v2.answer.projection import project, project_named
-from search.engine import withheld_fields
+from search.engine import withheld_fields, withheld_figures
 from search.engine.app import search_documents
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, search_deps
 from search.engine.envelope import iter_response_specs, now_ms
@@ -283,13 +283,14 @@ def _left(response: Resolution, part: Part) -> set[tuple[str, str]]:
 
 @pytest.mark.parametrize(("case", "response"), RECORDED, ids=[case for case, _ in RECORDED])
 def test_a_recorded_answer_goes_out_without_figures_when_nothing_could_be_checked(
-    case: str, response: Resolution
+    caplog: pytest.LogCaptureFixture, case: str, response: Resolution
 ) -> None:
     """Each recorded answer, which lost the facts its renderer read, is worded again, says why
     each of its Specs has no figure and holds no number that only the data can have given, in
     any field of `/api` or in what `/v2` makes of it."""
     answer = withhold(response, None)
 
+    assert "withholding_failed" not in caplog.text
     assert isinstance(answer.shown, Resolution)
     assert [part.status for part in answer.shown.parts] == [p.status for p in response.parts]
     warned = {
@@ -405,6 +406,99 @@ def test_a_part_keeps_its_figures_beside_a_withdrawn_equivalent_reading() -> Non
     assert reading.resolved.observations.omitted.reason == "observations_withdrawn"
     with edit_checks.unchecked():
         assert project(shown, context=CONTEXT) == project(response, context=CONTEXT)
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["withdrawn", "unchecked"])
+def test_a_candidate_keeps_its_figures_beside_its_own_withdrawn_equivalent_reading(
+    known: bool,
+) -> None:
+    """The engine can leave a registry twin on the first of several candidates."""
+    twinned = _recorded("choose-option-beside-definite").parts[0]
+    response = _recorded("weo-005")
+    (part,) = response.parts
+    assert isinstance(twinned, DefinitePart) and isinstance(part, CandidatesPart)
+    (twin,) = twinned.spec.resolved.equivalent_readings or ()
+    first, second = part.candidates.specs
+    resolved = first.resolved.model_copy(update={"equivalent_readings": [twin]})
+    first = first.model_copy(update={"resolved": resolved})
+    held = part.candidates.model_copy(update={"specs": [first, second]})
+    response = response.model_copy(update={"parts": [part.model_copy(update={"candidates": held})]})
+
+    answer = withhold(response, frozenset({twin.spec_id}) if known else None)
+
+    (shown,) = answer.shown.parts
+    assert isinstance(shown, CandidatesPart)
+    codes = {"observations_withdrawn", "withdrawal_check_failed"}
+    warned = {w.spec_id for w in shown.warnings if w.code in codes}
+    assert warned == ({twin.spec_id} if known else {s.spec_id for s in (first, second, twin)})
+    (reading,) = shown.candidates.specs[0].resolved.equivalent_readings or ()
+    assert reading.resolved.observations is not None and reading.resolved.observations.omitted
+    if known:
+        assert shown.rendered_sentence == part.rendered_sentence
+        assert shown.candidates.specs[1] is second
+    with edit_checks.unchecked():
+        projected = project_named(answer.shown, context=CONTEXT)
+    projected.named.rows_of(projected.answer)
+    assert schema_errors(projected.answer) == []
+
+
+def test_a_part_that_cannot_be_rebuilt_goes_out_bare_and_is_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Every recorded answer, with the rebuilding of every part and of the answer failing."""
+
+    def fail(*_: object, **__: object) -> None:
+        raise LookupError("a field with no ruling")
+
+    for name in ("without_data", "compose_envelope_sentence", "_beside_twins"):
+        monkeypatch.setattr(withheld_figures, name, fail)
+    bare = 0
+    for case, response in RECORDED:
+        caplog.clear()
+        answer = withhold(response, None)
+        assert isinstance(answer.shown, Resolution)
+        if answer.shown is response:
+            continue
+        bare += 1
+        assert "withholding_failed" in caplog.text and "no ruling" not in caplog.text, case
+        assert {r.levelname for r in caplog.records} == {"ERROR"}
+        assert [p.status for p in answer.shown.parts] == [p.status for p in response.parts]
+        for part in answer.shown.parts:
+            assert _left(response, part) == set(), case
+        with edit_checks.unchecked():
+            projected = project_named(answer.shown, context=CONTEXT)
+        projected.named.rows_of(projected.answer)
+        assert schema_errors(projected.answer) == [], case
+    assert bare > 200
+
+
+def test_a_stream_whose_later_events_cannot_be_rebuilt_ends_with_done(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = _group_answer(monkeypatch, "every-recipient")
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart)
+    spec_id = part.spec.spec_id
+    done = DoneEvent(
+        elapsed_ms=5, timed_out=False, degraded_leg=False, trace_id="t", telemetry=DoneTelemetry()
+    )
+    events: list[Event] = [
+        ResponseEvent(response=response),
+        ObservationsEvent(spec_id=spec_id, observations=SpecObservations.model_construct()),
+        done,
+    ]
+
+    def fail(*_: object, **__: object) -> None:
+        raise LookupError("a field with no ruling")
+
+    monkeypatch.setattr(withheld_figures, "without_data", fail)
+
+    async def through() -> list[Event]:
+        return [event async for event in withholding(_replay(events), _Reader({spec_id}))]
+
+    sent = asyncio.run(through())
+    assert [event.kind for event in sent] == ["response", "done"]
+    assert sent[1] == done
 
 
 def test_the_walk_finds_the_figures_of_a_recorded_answer() -> None:

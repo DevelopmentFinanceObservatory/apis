@@ -14,17 +14,23 @@ says why in `resolved.observations.omitted`, and has the `Warning` of the same c
 What an answer says of the question stays: the definition, the names it bound, the options it
 offers beside the answer and the count of readings.
 
+A part whose rebuilding fails goes out as one that states its definition alone (`_bare_part`),
+and the failure is logged at ERROR, so a fault here costs a part its words and not the request.
+
 `/api` answers pass through `withholding`, streamed and buffered alike. `/v2` calls `withhold`
 on the resolution it projects.
 """
 
 from __future__ import annotations
 
+import logging
+import traceback
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Final, Protocol
 
+from dfo_apis.search.models.doors.outcomes import CandidateSet, NoData
 from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
@@ -32,16 +38,19 @@ from dfo_apis.search.models.doors.response import (
     Part,
     Resolution,
     ResolveResponse,
+    UnsupportedPart,
 )
 from dfo_apis.search.models.parts.departure import Departure
-from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.envelope import Diagnostics, Warning
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_WITHDRAWN,
     WITHDRAWAL_CHECK_FAILED,
 )
+from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.observations import SpecObservations, omitted_observations
 from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
-from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.spec.spec import ResolvedSpec, Spec
+from dfo_apis.search.models.spec.trace import ResolutionTrace
 from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
@@ -49,7 +58,7 @@ from dfo_apis.search.models.terms.grammar import (
     Slot,
     SlotValue,
 )
-from dfo_apis.search.models.terms.statvar import SentenceFacts
+from dfo_apis.search.models.terms.statvar import ResolvedStatVars, SentenceFacts
 from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
 from dfo_apis.search.render.heading import (
     declared_axis_names,
@@ -75,6 +84,8 @@ from search.engine.events import (
 )
 from search.engine.region.sentence_events import response_sentence_events
 from search.engine.withheld_fields import kept_departures, states_data, without_data
+
+logger = logging.getLogger(__name__)
 
 _MESSAGES: Final[Mapping[ObservationsOmissionReason, str]] = {
     OBSERVATIONS_WITHDRAWN: (
@@ -202,6 +213,26 @@ def _answering_specs(part: Part) -> list[Spec]:
     return []
 
 
+def _beside_twins(part: Part, withdrawn: frozenset[str] | None) -> dict[str, object]:
+    """The fields of `part`, whose answering Specs keep their figures, that hold a Spec with a
+    withheld equivalent reading."""
+    if isinstance(part, DefinitePart):
+        return {"spec": _shown_spec(part.spec, withdrawn)}
+    if isinstance(part, CandidatesPart):
+        specs = [_shown_spec(spec, withdrawn) for spec in part.candidates.specs]
+        return {"candidates": part.candidates.model_copy(update={"specs": specs})}
+    if isinstance(part, NoDataPart):
+        near = part.no_data
+        flagged, alternate = (
+            spec and _shown_spec(spec, withdrawn)
+            for spec in (near.flagged_match, near.alternate_match)
+        )
+        nearest = near.nearest_real and [_shown_spec(s, withdrawn) for s in near.nearest_real]
+        update = {"flagged_match": flagged, "alternate_match": alternate, "nearest_real": nearest}
+        return {"no_data": near.model_copy(update=update)}
+    return {}
+
+
 def _candidates(
     part: CandidatesPart, withdrawn: frozenset[str] | None, departures: Sequence[Departure]
 ) -> dict[str, object]:
@@ -265,9 +296,100 @@ def _omission_warning(reason: ObservationsOmissionReason, spec_id: str) -> Warni
     return Warning(code=WITHDRAWAL_CHECK_FAILED, severity="warn", message=message, spec_id=spec_id)
 
 
+def _log_failure(exc: Exception, shown: str) -> None:
+    """Log where `exc` was raised and its class. Its message can quote the answer."""
+    at = traceback.extract_tb(exc.__traceback__)[-1]
+    logger.error(
+        "withholding_failed shown=%s error=%s at=%s:%s",
+        shown,
+        type(exc).__name__,
+        at.name,
+        at.lineno,
+    )
+
+
+def _bare_spec(spec: Spec, reason: ObservationsOmissionReason) -> Spec:
+    """The id, the definition and the shape of `spec`, built without its other facts."""
+    message = _MESSAGES[reason]
+    return Spec(
+        spec_id=spec.spec_id,
+        definition=spec.definition,
+        resolved=ResolvedSpec(
+            shape=spec.resolved.shape,
+            slots=[],
+            stat_vars=ResolvedStatVars(member_count=0, member_count_exact=False),
+            entities=[],
+            coverage=CoverageBare(has_data=spec.resolved.coverage.has_data),
+            trace=ResolutionTrace(resolved_entities=[], resolved_sources=[], slot_filters=[]),
+            observations=withheld_observations(reason),
+            rendered_sentence=message,
+            sentence_plan=[SentenceToken(kind="text", text=message)],
+        ),
+    )
+
+
+def _bare_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
+    """`part` with its status, its question and the definitions it answers with, and nothing
+    else. A Spec outside `withdrawn` loses its figures too, as one that was not checked."""
+    reasons = {
+        spec.spec_id: _reason(spec.spec_id, withdrawn) or WITHDRAWAL_CHECK_FAILED
+        for spec in iter_response_specs([part])
+    }
+
+    def bare(spec: Spec) -> Spec:
+        return _bare_spec(spec, reasons[spec.spec_id])
+
+    question = part.variable_text
+    warnings = [_omission_warning(reasons[s.spec_id], s.spec_id) for s in _answering_specs(part)]
+    message = _MESSAGES[WITHDRAWAL_CHECK_FAILED]
+    plan = [SentenceToken(kind="text", text=message)]
+    shown: Part
+    if isinstance(part, DefinitePart):
+        shown = DefinitePart(
+            status="definite", variable_text=question, warnings=warnings, spec=bare(part.spec)
+        )
+    elif isinstance(part, CandidatesPart):
+        held = part.candidates
+        shown = CandidatesPart(
+            status="candidates",
+            variable_text=question,
+            warnings=warnings,
+            rendered_sentence=message,
+            sentence_plan=plan,
+            candidates=CandidateSet(
+                ordering=held.ordering,
+                max_candidates=held.max_candidates,
+                specs=[bare(spec) for spec in held.specs],
+                truncated=held.truncated,
+            ),
+        )
+    elif isinstance(part, NoDataPart):
+        shown = NoDataPart(
+            status="no_data",
+            variable_text=question,
+            rendered_sentence=message,
+            sentence_plan=plan,
+            no_data=NoData(reason=part.no_data.reason, message=message),
+        )
+    else:
+        shown = UnsupportedPart(
+            status="unsupported", variable_text=question, unsupported=part.unsupported
+        )
+    return Withheld(shown, reasons, frozenset({0}))
+
+
 def withhold_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
     """`part` as it may be shown while the datasets `withdrawn` are withdrawn, or every
-    dataset when it is None. A part that names none of them passes unchanged."""
+    dataset when it is None. A part that names none of them passes unchanged, and one that
+    cannot be rebuilt goes out bare."""
+    try:
+        return _withhold_part(part, withdrawn)
+    except Exception as exc:
+        _log_failure(exc, "bare_part")
+        return _bare_part(part, withdrawn)
+
+
+def _withhold_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part]:
     reasons = {
         spec.spec_id: reason
         for spec in iter_response_specs([part])
@@ -279,13 +401,9 @@ def withhold_part(part: Part, withdrawn: frozenset[str] | None) -> Withheld[Part
         return Withheld(part, reasons, frozenset())
     warned = [_omission_warning(reason, spec_id) for spec_id, reason in reasons.items()]
     if not any(spec.spec_id in reasons for spec in _answering_specs(part)):
-        # Another reading of the answer is withheld, and the answer keeps its figures.
-        assert isinstance(part, DefinitePart), "only a definite part's twins stand beside it"
+        # Equivalent readings alone are withheld, and the answer keeps its figures.
         shown = part.model_copy(
-            update={
-                "spec": _shown_spec(part.spec, withdrawn),
-                "warnings": [*part.warnings, *warned],
-            }
+            update={"warnings": [*part.warnings, *warned], **_beside_twins(part, withdrawn)}
         )
         return Withheld(shown, reasons, frozenset())
     warnings = [*_kept_warnings(part.warnings, reasons), *warned]
@@ -324,25 +442,67 @@ def withhold(
     }
     if all(outcome.shown is part for outcome, part in zip(outcomes, response.parts, strict=True)):
         return Withheld(response, reasons, frozenset())
+    withheld = frozenset(index for index, outcome in enumerate(outcomes) if outcome.parts)
+    parts = [outcome.shown for outcome in outcomes]
+    try:
+        shown = _answer(response, parts, reasons, withheld)
+    except Exception as exc:
+        _log_failure(exc, "bare_answer")
+        shown = _bare_answer(response, parts)
+    return Withheld(shown, reasons, withheld)
+
+
+def _bare_answer(response: Resolution, parts: list[Part]) -> Resolution:
+    """The answer of `parts` with the request's echo, their sentences one after another and no
+    warning of its own."""
+    plan = [
+        token.model_copy(update={"part_index": index})
+        for index, part in enumerate(parts)
+        for token in [
+            *((part.spec.resolved if isinstance(part, DefinitePart) else part).sentence_plan or ()),
+            SentenceToken(kind="text", text=" "),
+        ]
+    ][:-1]
+    held = response.diagnostics
+    return Resolution(
+        query_echo=response.query_echo,
+        diagnostics=Diagnostics(
+            engine_build=held.engine_build,
+            trace_id=held.trace_id,
+            timing_ms=held.timing_ms,
+            timed_out=held.timed_out,
+            warnings=[],
+        ),
+        parts=parts,
+        rendered_sentence=sentence_from_plan(plan),
+        sentence_plan=plan,
+    )
+
+
+def _answer(
+    response: Resolution,
+    parts: list[Part],
+    reasons: Mapping[str, ObservationsOmissionReason],
+    withheld: frozenset[int],
+) -> Resolution:
+    """`response` answering with `parts`, of which `withheld` state no figure."""
     parts = [
-        outcome.shown.model_copy(update={"spec": _renderable(outcome.shown.spec)})
-        if isinstance(outcome.shown, DefinitePart)
-        else outcome.shown
-        for outcome in outcomes
+        part.model_copy(update={"spec": _renderable(part.spec)})
+        if isinstance(part, DefinitePart)
+        else part
+        for part in parts
     ]
     sentence, plan = compose_envelope_sentence(parts) or (None, None)
-    withheld = frozenset(index for index, outcome in enumerate(outcomes) if outcome.parts)
     warnings = _kept_warnings(
         response.diagnostics.warnings, reasons, _clean_warnings(parts, withheld)
     )
-    shown = without_data(
+    return without_data(
         response,
         parts=parts,
         rendered_sentence=sentence,
         sentence_plan=plan,
         diagnostics=without_data(response.diagnostics, warnings=warnings),
     )
-    return Withheld(shown, reasons, withheld)
 
 
 def _clean_warnings(parts: Sequence[Part], withheld: frozenset[int]) -> list[Warning]:
@@ -355,8 +515,36 @@ def _clean_warnings(parts: Sequence[Part], withheld: frozenset[int]) -> list[War
     ]
 
 
-def _trailing(event: Event, answer: Withheld[ResolveResponse]) -> Event:
-    """An event sent after the `response` event of `answer`, without the figures it withholds."""
+def _sentences(response: ResolveResponse) -> list[SentenceEvent]:
+    """The sentence events of `response`, and none when they cannot be built."""
+    try:
+        return response_sentence_events(response)
+    except Exception as exc:
+        _log_failure(exc, "no_sentence_events")
+        return []
+
+
+def _trailing(event: Event, answer: Withheld[ResolveResponse]) -> Event | None:
+    """`event`, sent after the `response` event of `answer`, without the figures it withholds,
+    or None when it cannot be rebuilt. The `done` event then goes without its warnings and late
+    departures, since a stream ends with it."""
+    try:
+        return _trailing_event(event, answer)
+    except Exception as exc:
+        if not isinstance(event, DoneEvent):
+            _log_failure(exc, "no_event")
+            return None
+        _log_failure(exc, "bare_done")
+        return DoneEvent(
+            elapsed_ms=event.elapsed_ms,
+            timed_out=event.timed_out,
+            degraded_leg=event.degraded_leg,
+            trace_id=event.trace_id,
+            telemetry=event.telemetry,
+        )
+
+
+def _trailing_event(event: Event, answer: Withheld[ResolveResponse]) -> Event:
     if isinstance(event, ObservationsEvent):
         reason = answer.reasons.get(event.spec_id)
         return (
@@ -404,14 +592,15 @@ async def withholding(
                 answer = withhold(event.response, await datasets.current())
                 changed = answer.shown is not event.response
                 if changed:
-                    held = response_sentence_events(answer.shown) if held else []
+                    held = _sentences(answer.shown) if held else []
                     event = event.model_copy(update={"response": answer.shown})
             elif answer is not None and changed:
                 event = _trailing(event, answer)
             for sentence in held:
                 yield sentence
             held = []
-            yield event
+            if event is not None:
+                yield event
     for sentence in held:
         yield sentence
 

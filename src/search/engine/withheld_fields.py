@@ -66,7 +66,8 @@ DEPARTURES: Final[Mapping[DepartureCode, bool]] = {
     "scope_limited": True,
 }
 """Whether a part shown without figures keeps a departure of each code: one that says how the
-question was read stays, and one that states a count, a year or the kind of value goes."""
+question was read stays, and one that states a count, a year, the kind of value or what a read of the
+data found goes."""
 
 WARNINGS: Final[Mapping[str, bool]] = {
     "alternates_unevaluated": True,
@@ -76,7 +77,8 @@ WARNINGS: Final[Mapping[str, bool]] = {
     "binding_folded": True,
     "candidates_collapsed_definite": True,
     "candidates_collapsed_no_data": True,
-    "catalogue_index_drift": True,
+    # Counts the variables served.
+    "catalogue_index_drift": False,
     "child_places_clamped": True,
     "conjunction_cross_shape": True,
     "conjunction_part_ambiguous": True,
@@ -91,12 +93,14 @@ WARNINGS: Final[Mapping[str, bool]] = {
     "degenerate_binding_detected": True,
     "denominator_unverified": True,
     "direction_discarded": True,
-    "elected_shape_no_data": True,
+    # Says another series holds data.
+    "elected_shape_no_data": False,
     "entity_label_unresolved": True,
     "entity_role_disabled": True,
     "exchange_rate_currency_unsettled": True,
     "exchange_rate_direction": True,
-    "family_total_absent": True,
+    # Counts the places read.
+    "family_total_absent": False,
     # Counts the series the answer leaves out.
     "members_absent_from_graph": False,
     "membership_unverified": True,
@@ -134,7 +138,8 @@ WARNINGS: Final[Mapping[str, bool]] = {
     "skills_index_incomplete": True,
     "skills_index_unavailable": True,
     "skills_not_matchable": True,
-    "slot_default_not_applied": True,
+    # Says the default holds no data.
+    "slot_default_not_applied": False,
     "slot_defaulted": True,
     "standard_probe_places_clamped": True,
     "starved_axis_binding_restored": True,
@@ -148,7 +153,8 @@ WARNINGS: Final[Mapping[str, bool]] = {
     # States the years another reading has data in.
     "whole_total_available": False,
     "withdrawal_check_failed": True,
-    "withheld_by_registry": True,
+    # Says what a read of the data found.
+    "withheld_by_registry": False,
 }
 """Whether an answer shown without figures keeps a warning of each code, by the rule of
 `DEPARTURES`. A code the table does not list goes."""

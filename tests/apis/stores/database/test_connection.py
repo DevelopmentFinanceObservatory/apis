@@ -421,11 +421,22 @@ def _refused_dial(sqlstate: str) -> DatasetStoreConnectionError:
     [
         *(
             (pg8000.exceptions.DatabaseError({"C": sqlstate}), True)
-            for sqlstate in ("08006", "40001", "40P01", "53300", "55P03", "57014", "57P01")
+            for sqlstate in (
+                "08006",
+                "25006",
+                "25P03",
+                "40001",
+                "40P01",
+                "53300",
+                "55P03",
+                "57014",
+                "57P01",
+                "58030",
+            )
         ),
         *(
             (pg8000.exceptions.DatabaseError({"C": sqlstate}), False)
-            for sqlstate in ("0A000", "21000", "22P02", "23505", "25006", "28000", "3D000")
+            for sqlstate in ("0A000", "21000", "22P02", "23505", "25001", "28000", "3D000")
         ),
         *(
             (pg8000.exceptions.DatabaseError({"C": sqlstate}), False)

@@ -166,7 +166,8 @@ class LiveDatasetStore:
         """Synchronous operation. Async callers run it in a worker thread. The borrow waits
         the configured timeout, cut to what `deadline`, a `time.monotonic` instant, leaves
         (module docstring). With `bound_io`, `deadline` cuts the dial and each socket read and
-        write too, for a caller that would sooner fail than wait for a slow connection.
+        write too, the commit included. It is for reads: a write whose commit the deadline cuts
+        may or may not have been stored.
 
         Raises:
             PoolTimeoutError: no connection freed up in time, or `deadline` has passed.

@@ -50,8 +50,10 @@ def default_is_broken(exc: BaseException) -> bool:
 
 # The SQLSTATEs a later try can clear: a lost connection (08), a transaction rolled back for
 # serialisation or a deadlock (40), exhausted resources (53), a cancelled statement (57014), a
-# server shutting down or starting (57P) and a lock not granted in time (55P03).
-_TRANSIENT_SQLSTATES = ("08", "40", "53", "57014", "57P", "55P03")
+# server shutting down or starting (57P), a lock not granted in time (55P03), a server that is
+# read-only while it fails over (25006), a transaction ended for idling (25P03) and a disk or
+# file fault (58).
+_TRANSIENT_SQLSTATES = ("08", "25006", "25P03", "40", "53", "55P03", "57014", "57P", "58")
 
 # What pg8000 says on a connection that is lost. It raises `InterfaceError` for a misuse of the
 # driver too, and gives neither an SQLSTATE.

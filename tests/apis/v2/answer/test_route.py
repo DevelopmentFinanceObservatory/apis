@@ -19,6 +19,7 @@ import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -29,7 +30,12 @@ from pydantic import ValidationError
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
-from dfo_apis.search.models.doors.response import DefinitePart, Resolution, ResolveResponse
+from dfo_apis.search.models.doors.response import (
+    DefinitePart,
+    NoDataPart,
+    Resolution,
+    ResolveResponse,
+)
 from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -416,6 +422,36 @@ def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its
         # How many members hold data is read from the data.
         assert "members" in before and "members" not in part
         assert part["sentence"] != before["sentence"] or not re.search(r"\d", before["sentence"])
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["withdrawn", "unchecked"])
+def test_a_refusal_whose_near_match_is_withheld_is_answered(known):
+    """The part does not show the match, so no warning names its dataset, whose definition row
+    the answer does not store."""
+    stored = Path(__file__).parents[3] / "fixtures" / "consumer_surface_recordings"
+    recorded = json.loads((stored / "elected-reading-refused.json").read_bytes())["v1"]
+    response = Resolution.model_validate(
+        {key: value for key, value in recorded.items() if key != "status"}
+    )
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart)
+    near = [
+        part.no_data.flagged_match,
+        part.no_data.alternate_match,
+        *(part.no_data.nearest_real or ()),
+    ]
+    ids = [spec.spec_id for spec in near if spec is not None]
+    assert ids
+    definitions = Definitions()
+    with _recorded({"main": response}):
+        cell = _cell(withdrawn=Withdrawn(*ids, known=known))
+        buffered, streamed = _both(_app(_services(definitions, Ledger()), cell), {"question": "q"})
+    assert (buffered.status, streamed.status) == (200, 200)
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    (shown,) = buffered.json()["parts"]
+    assert shown["status"] == "no_data"
+    assert not set(ids) & set(SPEC_ID.findall(json.dumps(shown.get("warnings", []))))
 
 
 @pytest.mark.parametrize("case", ["crs-001", "crs-040", "weo-044", "ids-006", "weo-008"])

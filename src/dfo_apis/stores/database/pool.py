@@ -131,6 +131,9 @@ class ConnectionPool:
 
     def _take_or_create(self, deadline: float | None) -> DBAPIConnection:
         while True:
+            if deadline is not None:
+                # Checked with no connection in hand, so a slow ping costs its own alone.
+                self._left(deadline)
             try:
                 conn, returned_at = self._idle.get_nowait()
             except queue.Empty:
