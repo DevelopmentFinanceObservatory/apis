@@ -241,15 +241,19 @@ def test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_v
     assert "owner" not in read.json()
 
 
-def test_mounted_component_reads_share_the_class_page_capacity(monkeypatch):
+@pytest.mark.parametrize(
+    "path", ["/v2/components/{component_id}", DRAWING_PATH, LEGACY_PATH], ids=str
+)
+def test_mounted_component_reads_share_the_class_page_capacity(legacy_card, monkeypatch, path):
     from contextlib import ExitStack
 
     from dfo_apis.datasets.admission.classes import PAGE_LIMIT, WorkClass
     from dfo_apis.v2.callers import Tier
 
     monkeypatch.setenv("DFO_ADMISSION", "classes")
-    with _client(Store()) as client:
-        path = f"/v2/components/{NOTE}"
+    with _client(legacy_card) as client:
+        path = path.format(component_id=NOTE)
+        client.headers.update(_FIRST_PARTY)
         assert client.get(path).status_code == 200
         classes = client.app.state.class_admission
         with ExitStack() as held:
@@ -662,13 +666,14 @@ def test_mapped_read_preserves_transient_and_permanent_refusals(
         monkeypatch.setattr(LivePresentationStore, "read_revision", refuse)
     else:
         monkeypatch.setattr(component_render, "component_shown_rows", refuse)
-    response = _client(store, legacy_frames=legacy, raise_server_exceptions=False).get(
-        f"/v2/components/{NOTE}"
-    )
-    assert reached
-    assert (response.status_code, response.json()["code"]) == (status, code)
-    if status == 503:
-        assert response.headers["retry-after"] == "1"
+    client = _client(store, legacy_frames=legacy, raise_server_exceptions=False)
+    for path, headers in ((f"/v2/components/{NOTE}", {}), (_drawing(NOTE), _FIRST_PARTY)):
+        reached = False
+        response = client.get(path, headers=headers)
+        assert reached
+        assert (response.status_code, response.json()["code"]) == (status, code)
+        if status == 503:
+            assert response.headers["retry-after"] == "1"
 
 
 # The original card drawing the `legacy_card` projection gives, in the contract's shape.
@@ -782,6 +787,31 @@ def test_the_legacy_drawing_refuses_a_component_with_no_original_drawing(legacy_
     monkeypatch.setattr(components, "current_card_projection", lambda *_: False)
     refused = _client(legacy_card).get(LEGACY_PATH.format(component_id=NOTE), headers=_FIRST_PARTY)
     assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
+
+
+@pytest.mark.parametrize(
+    "code", ["component_withdrawn", "version_expired", "version_replaced", "version_withdrawn"]
+)
+@pytest.mark.parametrize(
+    ("path", "drawn_by"),
+    [(DRAWING_PATH, "attach_drawing"), (LEGACY_PATH, "legacy_card_projection")],
+    ids=["drawing", "legacy"],
+)
+def test_a_first_party_drawing_answers_each_410_its_operation_lists(
+    legacy_card, monkeypatch, path, drawn_by, code
+):
+    """The conformance check on every response refuses a code the operation leaves out."""
+    from dfo_apis.v2 import components
+
+    def refuse(*_, **__):
+        raise ProblemError(code)
+
+    if code == "component_withdrawn":
+        legacy_card.heads[NOTE]["withdrawn_at"] = NOW
+    else:
+        monkeypatch.setattr(components, drawn_by, refuse)
+    gone = _client(legacy_card).get(path.format(component_id=NOTE), headers=_FIRST_PARTY)
+    assert (gone.status_code, gone.json()["code"]) == (410, code)
 
 
 def test_an_owner_gets_a_withdrawal_validator_for_a_response_over_the_size_limit(

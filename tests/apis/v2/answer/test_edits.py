@@ -5,9 +5,11 @@ an edit."""
 from __future__ import annotations
 
 import ast
+import asyncio
 import contextvars
 import logging
 import re
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,10 +20,17 @@ from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope import stored_scope
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2.answer import base as base_route
 from dfo_apis.v2.answer import edits
+from dfo_apis.v2.answer import projection as answer_projection
 from dfo_apis.v2.problems import ProblemError
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphDeadlineExceededError,
+    GraphOmittedDcidsError,
+    GraphReadError,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.scope import test_whole_option as option_fixture
 from tests.apis.search.support._harness import offline_resolve
@@ -315,11 +324,12 @@ def test_a_failed_type_read_fails_the_rest_of_its_scope_without_asking_the_graph
     base = {k: v for k, v in projection._FLOW_BASE.items() if k != "roles"}
     base["roles"] = {"recipient": ["country/KEN"], "provider": [_DEU]}
     calls: list[list[str]] = []
+    unsafe = "https://graph.internal/v2/node"
 
     class _DownGraph:
         def node_arcs_many(self, dcids, *, properties):
             calls.append(list(dcids))
-            raise GraphReadError("down")
+            raise GraphReadError(unsafe, upstream_status=503)
 
     checks = edit_checks.edit_checks(code_index=get_index(), graph=_DownGraph())
     for count in (1, 2):
@@ -336,6 +346,177 @@ def test_a_failed_type_read_fails_the_rest_of_its_scope_without_asking_the_graph
         assert isinstance(scope.failure, GraphReadError)
         warned = [r for r in caplog.records if r.name == edit_checks.__name__]
         assert len(warned) == count
+        # The error's text can name the graph's address, so the line gives its class and status.
+        assert unsafe not in warned[-1].getMessage()
+        assert warned[-1].args[1:] == ("GraphReadError", 503)
+
+
+class _TimedGraph:
+    """A graph that holds every node and records each `typeOf` read's nodes and deadline. It
+    answers after `takes_s` seconds, or, when `slow`, not before the deadline it reads under.
+    It omits the nodes `omits`, failing each read that names one as the graph client does."""
+
+    def __init__(self, *, slow: bool, takes_s: float = 0, omits: tuple[str, ...] = ()) -> None:
+        self.slow = slow
+        self.omits = omits
+        self.takes_s = takes_s
+        self.reads: list[list[str]] = []
+        self.deadlines: list[float | None] = []
+
+    def node_arcs_many(self, dcids, *, properties):
+        self.reads.append(list(dcids))
+        self.deadlines.append(bounded_deadline(None))
+        if self.slow:
+            deadline = self.deadlines[-1]
+            assert deadline is not None, "the read has no deadline to end at"
+            time.sleep(max(0.0, deadline - time.monotonic()))
+            raise GraphDeadlineExceededError("out of time")
+        time.sleep(self.takes_s)
+        if omitted := [dcid for dcid in dcids if dcid in self.omits]:
+            raise GraphReadError("omitted") from GraphOmittedDcidsError("again", dcids=omitted)
+        return {dcid: {"typeOf": ("Provenance",)} for dcid in dcids}
+
+
+def _source(key: str) -> dict:
+    """An offered source of `projection._FLOW_BASE`, read from the provenance `key`."""
+    identity = projection._FLOW_BASE | {"facets": {"provenance": key}}
+    return {"label": key, "key": key, "status": "offered", "identity": identity}
+
+
+_SOURCES = [_source(f"dc/base/Source{n}") for n in range(4)]
+
+
+def _source_rows_by_part(
+    monkeypatch: pytest.MonkeyPatch,
+    graph: _TimedGraph,
+    *,
+    parts: list[list[dict]],
+    request_s: float = 30,
+) -> list[list[dict]]:
+    """The source alternatives of an answer whose parts offer the sources `parts`, projected as
+    route 4 projects it (`project_checked`), over `graph`, `request_s` before the request's
+    deadline."""
+    projection._use_fixture_rules(monkeypatch)
+    monkeypatch.setattr(
+        edits, "public_base", lambda document, *, rules, dataset_id=None: dict(document)
+    )
+    spec = {"spec_id": _BASE_ID, "definition": {"identity": projection._FLOW_BASE}}
+    wire = {"parts": [{"status": "definite", "spec": spec, "sources": s} for s in parts]}
+
+    def project_named(*_: object, **__: object) -> list[list[dict]]:
+        answer: dict = {}
+        answer_projection._resolution(answer, wire, {})
+        return [
+            [row for row in part["alternatives"] if row.get("axis") == "source"]
+            for part in answer["parts"]
+        ]
+
+    monkeypatch.setattr(base_route, "project_named", project_named)
+    checks = edit_checks.edit_checks(code_index=get_index(), graph=graph)
+    with request_deadline(time.monotonic() + request_s):
+        return asyncio.run(
+            base_route.project_checked(None, context=None, named=None, checks=checks)
+        )
+
+
+def _source_rows(
+    monkeypatch: pytest.MonkeyPatch, graph: _TimedGraph, *, request_s: float
+) -> list[dict]:
+    """The source alternatives of a part offering `_SOURCES` (`_source_rows_by_part`)."""
+    (rows,) = _source_rows_by_part(monkeypatch, graph, parts=[_SOURCES], request_s=request_s)
+    return rows
+
+
+@pytest.mark.parametrize(
+    "takes_s", [pytest.param(0, id="quick"), pytest.param(0.1, id="answers-as-its-time-ends")]
+)
+def test_the_source_switches_of_a_part_are_checked_by_one_graph_read(
+    monkeypatch: pytest.MonkeyPatch, takes_s: float
+):
+    """Every source a part can switch to names its own provenance node, and one `typeOf` read
+    names them all; the rows are the switches, in the order the part lists its sources. The
+    checks need no second read, so they stand once the time for reads is over."""
+    if takes_s:
+        monkeypatch.setattr(base_route, "_CHECKS_S", takes_s / 2)
+    graph = _TimedGraph(slow=False, takes_s=takes_s)
+    rows = _source_rows(monkeypatch, graph, request_s=30)
+    keys = [source["key"] for source in _SOURCES]
+    assert [sorted(read) for read in graph.reads] == [keys]
+    assert [row["node"] for row in rows] == keys
+    assert [row["edit"]["set"]["facets"]["provenance"] for row in rows] == keys
+
+
+@pytest.mark.parametrize(
+    ("budget_s", "request_s"),
+    [
+        pytest.param(0.2, 30, id="its-own-budget-ends-it"),
+        pytest.param(30, base_route._REST_OF_ANSWER_S + 0.2, id="the-request-is-near-its-end"),
+        pytest.param(30, base_route._REST_OF_ANSWER_S / 2, id="no-time-left"),
+    ],
+)
+def test_a_slow_edit_check_leaves_the_answer_its_rows_and_time(
+    monkeypatch: pytest.MonkeyPatch, budget_s: float, request_s: float
+):
+    """An edit check the graph is slow to answer ends before the request does, is sent no
+    second time, and leaves every source row in place, each saying its switch could not be
+    checked."""
+    monkeypatch.setattr(base_route, "_CHECKS_S", budget_s)
+    graph = _TimedGraph(slow=True)
+    ends = time.monotonic() + request_s
+    rows = _source_rows(monkeypatch, graph, request_s=request_s)
+    (deadline,) = graph.deadlines
+    assert deadline <= ends - base_route._REST_OF_ANSWER_S + 0.1
+    assert [(row["available"], row["reason"]) for row in rows] == [
+        (False, "service_unavailable")
+    ] * len(_SOURCES)
+
+
+def test_the_source_switches_of_every_part_are_checked_by_one_graph_read(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An answer of five parts asks the graph once, before its first part, so the switches of
+    its last part stand though the time for reads ends with that one read."""
+    monkeypatch.setattr(base_route, "_CHECKS_S", 0.05)
+    parts = [[_source(f"dc/base/Part{p}Source{n}") for n in range(3)] for p in range(5)]
+    graph = _TimedGraph(slow=False, takes_s=0.1)
+    rows = _source_rows_by_part(monkeypatch, graph, parts=parts)
+    assert len(graph.reads) == 1
+    assert [[row["edit"]["set"]["facets"]["provenance"] for row in part] for part in rows] == [
+        [source["key"] for source in part] for part in parts
+    ]
+
+
+def test_switches_to_declared_sources_ask_the_graph_nothing(monkeypatch: pytest.MonkeyPatch):
+    """A provenance the code index declares needs no node, so an answer whose sources are all
+    declared offers every switch with no graph read."""
+    current = projection._FLOW_BASE["facets"]["provenance"]
+    declared = [key for key in sorted(get_index().datasets) if key != current][:3]
+    graph = _TimedGraph(slow=False)
+    (rows,) = _source_rows_by_part(monkeypatch, graph, parts=[[_source(key) for key in declared]])
+    assert len(declared) == 3
+    assert [row["edit"]["set"]["facets"]["provenance"] for row in rows] == declared
+    assert graph.reads == []
+
+
+@pytest.mark.parametrize(
+    ("omits", "offered"),
+    [
+        pytest.param((1,), [True, False, True, True], id="one-node"),
+        pytest.param((0, 1, 2, 3), [False] * 4, id="every-node"),
+    ],
+)
+def test_a_node_the_graph_omits_costs_the_other_sources_nothing(
+    monkeypatch: pytest.MonkeyPatch, omits: tuple[int, ...], offered: list[bool]
+):
+    """A read that fails for the nodes the graph omits is made once more without them, so only
+    the switches to them are missing, and no switch asks the graph alone."""
+    keys = [source["key"] for source in _SOURCES]
+    graph = _TimedGraph(slow=False, omits=tuple(keys[n] for n in omits))
+    rows = _source_rows(monkeypatch, graph, request_s=30)
+    assert [row["available"] for row in rows] == offered
+    assert {row["reason"] for row in rows if not row["available"]} == {"service_unavailable"}
+    readable = [key for key in keys if key not in graph.omits]
+    assert [sorted(read) for read in graph.reads] == [keys, *([readable] if readable else [])]
 
 
 _SWITCH_REFUSED = "On a unit or source switch route 5 refuses, the code it answers: "

@@ -6,9 +6,14 @@ budget as the request deadline."""
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import contextvars
+import importlib
+import inspect
 import logging
+import pkgutil
+import textwrap
 import threading
 import time
 from collections.abc import Callable
@@ -24,7 +29,10 @@ import dfo_apis.search.families.places.place as place
 from dfo_apis.search.families.values import walked_members
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_TIMED_OUT,
+)
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
@@ -59,7 +67,7 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from search.engine.region import convertibility, grounding, related_read
+from search.engine.region import convertibility, grounding, observations, related_read
 from search.engine.region import phase_place_materialise as materialise
 from search.engine.region import state as region_state
 from search.engine.region.availability import read_coverage
@@ -729,7 +737,7 @@ class _NearestRealRecorder:
         self.probe: list[float | None] = []
         self.walk: list[float | None] = []
         self.previews: list[float | None] = []
-        self.attached: list[object] = []
+        self.attached: list[Any] = []
         self._preview_error = preview_error
         self._preview = preview
 
@@ -840,13 +848,13 @@ def _timed_out_preview() -> tuple[object, Warning]:
     ],
 )
 @pytest.mark.parametrize("lost", ["raised", "omitted"])
-def test_a_timed_out_preview_is_dropped_with_its_warning(
+def test_a_timed_out_preview_is_stated_without_its_warning(
     lost: str, budget_s: float, noted: list[str], cut: list[str], monkeypatch
 ) -> None:
     """A preview read that raises past a deadline, or that `_build_observations` omits as
-    `observations_timed_out`, leaves its suggestion without a preview or warning. It is noted
-    lost, or cut when the preview's own budget ran out first, which leaves an answer that is
-    not degraded and that no cache stores."""
+    `observations_timed_out`, leaves its suggestion an omission with that reason and no
+    warning. It is noted lost, or cut when the preview's own budget ran out first, which
+    leaves an answer that is not degraded and that no cache stores."""
     monkeypatch.setattr(settings(), "fail_open_read_budget_s", budget_s)
     recorder = (
         _NearestRealRecorder(preview_error=TimeoutError("the preview ran out"))
@@ -858,5 +866,85 @@ def test_a_timed_out_preview_is_dropped_with_its_warning(
         near = asyncio.run(_nearest_real(monkeypatch, recorder))
 
     assert near is not None and [spec.spec_id for spec in near] == ["near"]
-    assert recorder.attached == []
+    ((observations, warning),) = recorder.attached
+    assert (observations.omitted.reason, warning) == (OBSERVATIONS_TIMED_OUT, None)
     assert (record.reads, record.cut) == (noted, cut)
+
+
+def test_a_failed_preview_is_stated_as_failed(monkeypatch) -> None:
+    """A preview read an upstream failure ends leaves its suggestion an omission that says
+    the read failed, and is noted lost."""
+    recorder = _NearestRealRecorder(preview_error=GraphInfraError("the graph is down"))
+
+    with recording_degraded_reads() as record:
+        asyncio.run(_nearest_real(monkeypatch, recorder))
+
+    ((observations, warning),) = recorder.attached
+    assert (observations.omitted.reason, warning) == (OBSERVATIONS_PROBE_FAILED, None)
+    assert (record.reads, record.cut) == (["nearest-real preview"], [])
+
+
+_DEADLINES = (TimeoutError, GraphDeadlineExceededError)
+
+
+def _names_deadlines_alone(expression: ast.expr | None, names: dict[str, Any]) -> bool:
+    caught = _classes(expression, names)
+    return bool(caught) and all(issubclass(cls, _DEADLINES) for cls in caught)
+
+
+def _classes(expression: ast.expr | None, names: dict[str, Any]) -> tuple[type, ...]:
+    """The exception classes an `except` or an `isinstance` names, under a module's `names`."""
+    if expression is None:
+        return (BaseException,)
+    named = eval(compile(ast.Expression(expression), "<caught>", "eval"), names)
+    return named if isinstance(named, tuple) else (named,)
+
+
+def _tells_a_deadline_apart(function: object) -> bool:
+    if not inspect.isfunction(function):
+        return False
+    return any(
+        isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and call.func.id == "isinstance"
+        and _names_deadlines_alone(call.args[1], function.__globals__)
+        for call in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(function))))
+    )
+
+
+def _hands_on(handler: ast.ExceptHandler, names: dict[str, Any]) -> bool:
+    """Whether `handler` passes its exception to a function that tells a deadline apart."""
+    return any(
+        isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and any(isinstance(arg, ast.Name) and arg.id == handler.name for arg in call.args)
+        and _tells_a_deadline_apart(names.get(call.func.id))
+        for statement in handler.body
+        for call in ast.walk(statement)
+    )
+
+
+def test_a_preview_read_cut_by_a_deadline_is_never_caught_as_a_failed_one() -> None:
+    """A graph deadline is a `GraphReadError` and a `GraphInfraError` too, so an `except` of the
+    observations package that catches either stands after one for the deadline in its `try`, or
+    hands the exception to a function that tells the two apart."""
+    mixed: list[str] = []
+    met = 0
+    for found in pkgutil.iter_modules(observations.__path__, f"{observations.__name__}."):
+        module = importlib.import_module(found.name)
+        names = vars(module)
+        for tried in ast.walk(ast.parse(inspect.getsource(module))):
+            if not isinstance(tried, ast.Try):
+                continue
+            for handler in tried.handlers:
+                if not any(
+                    issubclass(GraphDeadlineFailure, cls) for cls in _classes(handler.type, names)
+                ):
+                    continue
+                met += 1
+                if _names_deadlines_alone(handler.type, names):
+                    break
+                if not _hands_on(handler, names):
+                    mixed.append(f"{found.name.rpartition('.')[2]}.py:{handler.lineno}")
+    assert met, "the package catches no graph read"
+    assert not mixed, mixed

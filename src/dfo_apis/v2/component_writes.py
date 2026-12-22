@@ -303,6 +303,10 @@ def _candidate(
         raise ProblemError(
             "request_invalid", detail="Only charts and tables take a selection.", pointer="/select"
         )
+    if "view" in body and kind not in {"line", "bar"}:
+        raise ProblemError(
+            "request_invalid", detail="Only a line or bar component takes a view.", pointer="/view"
+        )
     published = body.get("published", True)
     listed = body.pop("listed", False)
     if listed and not published:

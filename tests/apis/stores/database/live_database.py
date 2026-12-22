@@ -8,6 +8,10 @@ DSN's role needs CREATEDB and a login on the `postgres` database, and nothing ma
 to the template while a test clones it.
 
 Roles belong to the cluster, not a database, so a test that creates one takes `cluster_lock`.
+
+CI runs the live tests on every run: ci.yml calls migrations.yml, which sets this DSN and
+`DFO_PRESENTATION_STORE_LIVE_DSN`. `tests/ci/test_live_tests_run_in_ci.py` fails when a live
+test file is in none of its steps.
 """
 
 from __future__ import annotations

@@ -71,12 +71,14 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.parts.warning_codes import (
     DENOMINATOR_UNVERIFIED,
     MEMBERSHIP_UNVERIFIED,
+    OBSERVATIONS_PROBE_FAILED,
     OBSERVATIONS_TIMED_OUT,
     SEAM_OFF_INFO_CODE,
     elect_candidate_no_data_reason,
 )
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
+    omitted_observations,
 )
 from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
@@ -140,6 +142,7 @@ from dfo_apis.search.runtime.degraded_reads import (
 )
 from dfo_apis.search.runtime.errors import (
     RATE_TABLE_REFUSALS,
+    READ_DEADLINE_ERRORS,
     DefaultScopeIndexSourcedError,
     EngineInfraError,
     FamilyNotResolvableError,
@@ -2135,7 +2138,7 @@ async def _await_alternates_presence(
     failure leaves them unevaluated and the elected answer stands."""
     try:
         merge_presence(state, await asyncio.wrap_future(read))
-    except (TimeoutError, errors.GraphDeadlineExceededError):
+    except READ_DEADLINE_ERRORS:
         return "timed_out"
     except (
         GraphInfraError,
@@ -3608,8 +3611,8 @@ async def _nearest_real_for(
     (`degraded_reads.fail_open_reads`), so a slow or stalled graph has the no-data answer
     for the budget at most. The probe notes each read it loses and answers without it.
     When the budget runs out first, the answer has no suggestions. Each suggestion's
-    preview runs after the probe, under a separate budget (`_read_preview`), and a lost
-    preview leaves its suggestion without observations.
+    preview runs after the probe, under a separate budget (`_read_preview`), and a suggestion
+    whose preview is lost states the reason in its observations.
     """
     probe: _NearestRealProbe | None = None
     with fail_open_reads("nearest-real suggestions", budget_s=settings().nearest_real_budget_s):
@@ -3718,10 +3721,21 @@ async def _suggestion_previews(
         ]
     )
     return entity_warnings, {
-        index: result
-        for (index, _), result in zip(jobs, results, strict=True)
-        if result is not None
+        index: result for (index, _), result in zip(jobs, results, strict=True)
     }
+
+
+_PREVIEW_TIMED_OUT = omitted_observations(
+    OBSERVATIONS_TIMED_OUT,
+    "the observation fetch for this suggestion did not finish in time; its coverage stands, "
+    "series were not populated.",
+)
+_PREVIEW_READ_FAILED = omitted_observations(
+    OBSERVATIONS_PROBE_FAILED,
+    "the observation fetch for this suggestion failed; its coverage stands, series were not "
+    "populated.",
+)
+"""What a nearest-real suggestion states in place of the preview it lost (`_read_preview`)."""
 
 
 async def _read_preview(
@@ -3729,35 +3743,41 @@ async def _read_preview(
     near_spec: NearestRealSpec,
     near_read: SuggestionRead,
     obs_entities: dict[str, list[str]],
-) -> tuple[SpecObservations, Warning | None] | None:
+) -> tuple[SpecObservations, Warning | None]:
     """`near_spec`'s observations at `obs_entities`, read under their fail-open budget
-    (`fail_open_reads`, `fail_open_read_budget_s`), or `None` when the read is lost: the
-    suggestion stands without its preview. A preview `_build_observations` omits as
-    `observations_timed_out` is lost the same way, with its warning. Its read crossed a
-    deadline, so it is noted as a lost read, or as cut when the budget ran out first
-    (`degraded_reads.scope_budget_ran_out`)."""
-    preview: tuple[SpecObservations, Warning | None] | None = None
+    (`fail_open_reads`, `fail_open_read_budget_s`). When the read is lost the suggestion stands
+    and its observations state why they are missing: `observations_timed_out` for a read that
+    crossed a deadline, `observations_probe_failed` for one that failed. A preview
+    `_build_observations` omits as `observations_timed_out` is lost the same way, with its
+    warning. A lost read is noted, as cut when the budget ran out first
+    (`degraded_reads.scope_budget_ran_out`), so no cache stores the answer."""
+    preview: tuple[SpecObservations, Warning | None] = (_PREVIEW_READ_FAILED, None)
     with fail_open_reads(
         "nearest-real preview",
         budget_s=settings().fail_open_read_budget_s,
         about={"spec_id": near_spec.spec_id, "entities": obs_entities},
     ):
-        read = await asyncio.to_thread(
-            _build_observations,
-            near_read.plan,
-            [sv.ref.ref for sv in near_spec.resolved.members],
-            obs_entities,
-            graph=state.graph,
-            materialise_graph=state.materialise_graph,
-            materialise_sdmx=state.materialise_sdmx,
-            sdmx=state.sdmx,
-            rate_cache=state.rate_cache,
-            coverage=state.coverage,
-            member_facts=near_read.member_facts,
-            party_totals=suggestion_party_totals(state.place.roles.open_axes),
-        )
+        try:
+            read = await asyncio.to_thread(
+                _build_observations,
+                near_read.plan,
+                [sv.ref.ref for sv in near_spec.resolved.members],
+                obs_entities,
+                graph=state.graph,
+                materialise_graph=state.materialise_graph,
+                materialise_sdmx=state.materialise_sdmx,
+                sdmx=state.sdmx,
+                rate_cache=state.rate_cache,
+                coverage=state.coverage,
+                member_facts=near_read.member_facts,
+                party_totals=suggestion_party_totals(state.place.roles.open_axes),
+            )
+        except READ_DEADLINE_ERRORS:
+            preview = _PREVIEW_TIMED_OUT, None
+            raise
         omitted = read[0].omitted
         if omitted is not None and omitted.reason == OBSERVATIONS_TIMED_OUT:
+            preview = _PREVIEW_TIMED_OUT, None
             raise TimeoutError(f"the preview of {near_spec.spec_id} timed out: {omitted.message}")
         preview = read
     return preview
