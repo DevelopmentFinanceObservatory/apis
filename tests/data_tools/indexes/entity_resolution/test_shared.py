@@ -9,6 +9,7 @@ import stat
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -87,12 +88,25 @@ def test_sequential_acquires_build_the_wordings_once_until_an_input_changes(tmp_
 def test_the_wordings_queue_time_excludes_key_hashing_and_is_zero_for_a_cache_hit(
     tmp_path, monkeypatch, caplog
 ):
+    hashed_seconds = 3600.0
+    skew = [0.0]
     real_key = shared_module.wordings_key
 
     def slow_key(entities):
-        time.sleep(0.25)
+        skew[0] += hashed_seconds
         return real_key(entities)
 
+    # The hashing takes an hour on the module's own clock, so a queue time that counts it
+    # stands out from any wait for the worker.
+    monkeypatch.setattr(
+        shared_module,
+        "time",
+        SimpleNamespace(
+            perf_counter=lambda: time.perf_counter() + skew[0],
+            monotonic=time.monotonic,
+            process_time=time.process_time,
+        ),
+    )
     monkeypatch.setattr(shared_module, "wordings_key", slow_key)
     monkeypatch.setattr(shared_module, "cached_wordings", {})
     queues: list[float] = []
@@ -105,7 +119,7 @@ def test_the_wordings_queue_time_excludes_key_hashing_and_is_zero_for_a_cache_hi
             queues.append(fields["build_ms_by_step"]["group_wordings_queue"])
     # The first build misses the cache and queues briefly on an idle worker; the second hits it.
     assert len(queues) == 2
-    assert queues[0] < 100
+    assert queues[0] < hashed_seconds * 1000 / 2
     assert queues[1] == 0
 
 
