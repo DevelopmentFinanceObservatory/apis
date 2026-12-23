@@ -555,15 +555,17 @@ def test_only_a_judged_run_on_dev_saves_its_fingerprint():
     assert save["with"]["key"].startswith("nightly-fingerprint-v2-${{ github.run_id }}")
 
 
-_RECENT_FULL = json.dumps({"full_at": int(time.time() - _DAY)})
+_TIER_NOW = 20_000 * _DAY
+"""The clock the tier step reads, the first second of a UTC day."""
+_RECENT_FULL = json.dumps({"full_at": _TIER_NOW - _DAY})
 
 
 def _tier(
     tmp_path: Path, schedule: str, choice: str = "", *, saved: str | None = _RECENT_FULL
 ) -> tuple[subprocess.CompletedProcess, str]:
     """Run the tier step for ``schedule`` (a cron string, or empty for a dispatch of
-    ``choice``) with ``saved`` as the restored fingerprint's text, or none; return the
-    result and the tier it chose, or "" when it chose none."""
+    ``choice``) at ``_TIER_NOW`` with ``saved`` as the restored fingerprint's text, or none; return
+    the result and the tier it chose, or "" when it chose none."""
     output = tmp_path / "tier-output"
     output.write_text("")
     fingerprint = tmp_path / "nightly-fingerprint.json"
@@ -579,8 +581,12 @@ def _tier(
         "GITHUB_OUTPUT": str(output),
         "GITHUB_STEP_SUMMARY": os.devnull,
     }
+    clock = f"date() {{ echo {_TIER_NOW}; }}\n"
     done = subprocess.run(
-        ["bash", "-c", _step("Pick the tier")["run"]], env=env, capture_output=True, text=True
+        ["bash", "-c", clock + _step("Pick the tier")["run"]],
+        env=env,
+        capture_output=True,
+        text=True,
     )
     chosen = dict(line.split("=", 1) for line in output.read_text().splitlines())
     return done, chosen.get("tier", "")
@@ -600,8 +606,8 @@ def test_each_schedule_runs_one_tier_and_a_dispatch_the_one_it_names(tmp_path):
 @pytest.mark.parametrize(
     ("saved", "tier"),
     [
-        (json.dumps({"full_at": int(time.time() - 6 * _DAY)}), "core"),
-        (json.dumps({"full_at": int(time.time() - 7 * _DAY)}), "full"),
+        (json.dumps({"full_at": _TIER_NOW - 6 * _DAY}), "core"),
+        (json.dumps({"full_at": _TIER_NOW - 7 * _DAY}), "full"),
         (json.dumps({"full_at": None}), "full"),
         ("[]", "full"),
         (None, "full"),
