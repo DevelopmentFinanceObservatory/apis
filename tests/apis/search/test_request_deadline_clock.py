@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 import types
 
 import pytest
@@ -15,7 +17,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitParsedEntry,
 )
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
-from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.runtime.budgets.deadline import await_bounded, await_read
 from search.engine import core as core_mod
 from search.engine import envelope as envelope_mod
 from search.engine.entry import dataset_resubmit as dataset_resubmit_mod
@@ -127,3 +129,85 @@ def test_await_bounded_refuses_an_elapsed_deadline_without_starting_the_awaitabl
 
     assert started == [], "an awaitable past the deadline must never be given a first step"
     assert scheduled == [], "an awaitable past the deadline must never be handed to the loop"
+
+
+def test_await_read_drops_a_read_still_running_at_the_deadline():
+    """The await ends at the deadline with the thread still running, so an answer never waits
+    longer than the read's budget."""
+    release, returned = threading.Event(), threading.Event()
+
+    def _read() -> None:
+        release.wait(30)
+        returned.set()
+
+    async def _drive() -> None:
+        try:
+            with pytest.raises(TimeoutError):
+                await await_read(_read, deadline=time.monotonic() + 0.05)
+            assert not returned.is_set(), "the await waited for the thread"
+        finally:
+            release.set()
+
+    asyncio.run(_drive())
+
+
+def test_await_read_never_starts_a_read_past_its_deadline():
+    started: list[str] = []
+
+    async def _drive() -> None:
+        with pytest.raises(TimeoutError):
+            await await_read(lambda: started.append("started"), deadline=time.monotonic() - 1.0)
+
+    asyncio.run(_drive())
+
+    assert started == []
+
+
+def test_await_read_raises_the_error_of_a_read_that_failed_while_the_loop_was_held(held_loop):
+    error = ValueError("a malformed page")
+
+    def _read() -> None:
+        raise error
+
+    async def _drive() -> None:
+        with pytest.raises(ValueError) as raised:
+            await await_read(_read, deadline=time.monotonic() + 600.0)
+        assert raised.value is error
+
+    asyncio.run(_drive())
+
+
+def test_await_read_takes_no_result_from_a_read_that_raises_cancelled_error(held_loop):
+    """Such a read has no outcome, so the await raises: the error itself, or `TimeoutError`
+    where the held loop runs the timer first."""
+
+    def _read() -> None:
+        raise asyncio.CancelledError
+
+    async def _drive() -> None:
+        with pytest.raises((asyncio.CancelledError, TimeoutError)):
+            await await_read(_read, deadline=time.monotonic() + 600.0)
+
+    asyncio.run(_drive())
+
+
+def test_await_read_cancelled_from_outside_ends_before_its_thread():
+    started, release, returned = threading.Event(), threading.Event(), threading.Event()
+
+    def _read() -> None:
+        started.set()
+        release.wait(30)
+        returned.set()
+
+    async def _drive() -> None:
+        task = asyncio.create_task(await_read(_read, deadline=time.monotonic() + 600.0))
+        try:
+            assert await asyncio.to_thread(started.wait, 30)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert not returned.is_set(), "the cancellation waited for the thread"
+        finally:
+            release.set()
+
+    asyncio.run(_drive())
