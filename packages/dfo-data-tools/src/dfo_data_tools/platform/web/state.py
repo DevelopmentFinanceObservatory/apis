@@ -56,5 +56,5 @@ class StateSlot(Generic[T]):  # noqa: UP046 (see the T TypeVar comment above)
 
 
 STARTUP_BUILD_SLOT: StateSlot[asyncio.Task[None]] = StateSlot("startup_build")
-"""The task that builds the Graph surface's first bodies beside serving, set for the app's
-lifespan. It ends once each build has finished, failed or passed its own wait."""
+"""The task that builds the Graph schema, UN terms and variables while the app serves, set for
+the app's lifespan. It ends once each build has finished, failed or passed its deadline."""

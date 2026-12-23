@@ -556,7 +556,7 @@ class TestWarmUp:
     def test_a_warm_build_past_its_bound_lands_later(
         self, generation, monkeypatch: pytest.MonkeyPatch
     ):
-        monkeypatch.setattr(app_module, "SCHEMA_WARM_TIMEOUT_SECONDS", 0.2)
+        monkeypatch.setattr(app_module, "SCHEMA_FLIGHT_TIMEOUT_SECONDS", 0.2)
         graph = _BlockingReader()
 
         with _live_client(monkeypatch, graph) as client:

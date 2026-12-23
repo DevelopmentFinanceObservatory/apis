@@ -66,7 +66,7 @@ def bounds_raised() -> Iterator[None]:
         graph_app = importlib.import_module("dfo_apis.graph.app")
         with (
             patch.object(config, "SETTINGS", config.SearchSettings()),
-            patch.object(graph_app, "SCHEMA_WARM_TIMEOUT_SECONDS", RAISED_SCHEMA_WARM_SECONDS),
+            patch.object(graph_app, "SCHEMA_FLIGHT_TIMEOUT_SECONDS", RAISED_SCHEMA_WARM_SECONDS),
         ):
             yield
 

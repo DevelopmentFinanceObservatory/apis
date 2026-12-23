@@ -21,6 +21,10 @@ One dedicated thread waits for the rechecks, whatever the number of callers, so 
 executor cannot delay the answer. A call that finds a wait running joins it, and every call
 answers within `REFRESH_TIMEOUT_SECONDS`.
 
+A SIGTERM ends every open call at once with a 200, and leaves the rechecks and builds running
+(`_set_on_sigterm`). uvicorn runs the lifespans' cleanup only once the open requests have ended,
+so a held call would otherwise use up the 10 seconds Cloud Run allows before SIGKILL.
+
 On the Graph surface a release swap pins the catalogue
 (`CatalogueService.hold_for_release_swap`) and fails while a catalogue load is running, so the
 two rechecks never overlap here. While the release's runs, requests start none for the catalogue
@@ -34,9 +38,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import signal
+import threading
 import time
+from collections.abc import AsyncGenerator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, contextmanager, nullcontext
+from types import FrameType
 
 from fastapi import FastAPI, Request, Response
 
@@ -95,10 +103,15 @@ def _remaining(deadline: float) -> float:
 
 
 async def _startup_builds(request: Request) -> None:
-    """Returns once the first attempt of each start-up build this process runs has ended."""
+    """Returns once the first attempt of each start-up build this process runs has ended. A
+    wait that fails is logged."""
     index = skills_serving.singleton.current
     if index is not None:
-        await index.wait_for_first_build_attempt()
+        try:
+            await index.wait_for_first_build_attempt()
+        except RuntimeError:
+            # The index belongs to the event loop of the app that built it.
+            logger.warning("the first refresh does not wait for the skills index", exc_info=True)
     try:
         warming = STARTUP_BUILD_SLOT(request)
     except StateNotSet:
@@ -107,27 +120,77 @@ async def _startup_builds(request: Request) -> None:
     await asyncio.wait({warming})
 
 
+@contextmanager
+def _set_on_sigterm(stopping: asyncio.Event) -> Iterator[None]:
+    """Sets `stopping` on SIGTERM, then runs the handler found, for as long as the block runs.
+    uvicorn installs its handler before the lifespan starts. Installs nothing outside the main
+    thread, where Python allows no handler, or where no Python handler is installed."""
+    found = signal.getsignal(signal.SIGTERM)
+    main = threading.current_thread() is threading.main_thread()
+    # `SIG_DFL` and `SIG_IGN` are integers, and `None` is a handler not set from Python.
+    if not main or found is None or isinstance(found, int):
+        yield
+        return
+    loop = asyncio.get_running_loop()
+
+    def stop(signum: int, frame: FrameType | None) -> None:
+        try:
+            loop.call_soon_threadsafe(stopping.set)
+        finally:
+            found(signum, frame)
+
+    signal.signal(signal.SIGTERM, stop)
+    try:
+        yield
+    finally:
+        # A handler installed since stays.
+        if signal.getsignal(signal.SIGTERM) is stop:
+            signal.signal(signal.SIGTERM, found)
+
+
 def install_serving_refresh(app: FastAPI) -> None:
-    """Adds `GET /internal/refresh` to `app`, outside its OpenAPI document."""
+    """Adds `GET /internal/refresh` to `app`, outside its OpenAPI document, and wraps the app's
+    lifespan to end open calls on SIGTERM."""
     serving = _ServingRefresh()
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="serving-refresh")
     running: asyncio.Future[None] | None = None
     called = False
+    stopping = asyncio.Event()
+    app_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
+        nonlocal stopping
+        # An event belongs to one loop, and an app can start again on another.
+        stopping = asyncio.Event()
+        with _set_on_sigterm(stopping):
+            async with app_lifespan(application):
+                yield
+
+    app.router.lifespan_context = lifespan
+
+    async def settled(rechecks: asyncio.Future[None], request: Request, *, first: bool) -> None:
+        if first:
+            await _startup_builds(request)
+        # `wait` leaves the rechecks others have joined running when this call is cancelled.
+        await asyncio.wait({rechecks})
 
     @app.get(REFRESH_PATH, include_in_schema=False)
     async def refresh(request: Request) -> Response:
         nonlocal running, called
-        first, called = not called, True
-        if running is None or running.done():
-            running = asyncio.get_running_loop().run_in_executor(executor, serving.run)
-        waits: set[asyncio.Future[None]] = {running}
-        builds = asyncio.create_task(_startup_builds(request)) if first else None
-        if builds is not None:
-            waits.add(builds)
-        try:
-            # Neither a timeout nor a caller that goes away cancels the wait others have joined.
-            await asyncio.wait(waits, timeout=REFRESH_TIMEOUT_SECONDS)
-        finally:
-            if builds is not None:
-                builds.cancel()
+        if not stopping.is_set():
+            first, called = not called, True
+            if running is None or running.done():
+                running = asyncio.get_running_loop().run_in_executor(executor, serving.run)
+            waits = {
+                asyncio.create_task(settled(running, request, first=first)),
+                asyncio.create_task(stopping.wait()),
+            }
+            try:
+                await asyncio.wait(
+                    waits, timeout=REFRESH_TIMEOUT_SECONDS, return_when=asyncio.FIRST_COMPLETED
+                )
+            finally:
+                for wait in waits:
+                    wait.cancel()
         return Response(headers={"Cache-Control": "no-store"})

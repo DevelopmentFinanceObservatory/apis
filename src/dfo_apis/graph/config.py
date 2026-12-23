@@ -72,15 +72,9 @@ GRAPH_SCHEMA_CHECK_CONCURRENCY: int = 2
 # The schema build's flight deadline. The build reads nodes in chunks of 12, lists each
 # class's instances in a separate request and lists subclasses in batches. On the dev graph
 # a cold build takes about 3.8 s over about 260 graph requests. Requests wait `GRAPH_NODE_TIMEOUT_SECONDS` each and retry while it
-# runs.
+# runs. The background task that builds the schema, UN terms and variables beside serving
+# (`dfo_apis.graph.app._warm`) waits as long for the schema and the UN terms.
 SCHEMA_FLIGHT_TIMEOUT_SECONDS: float = 60.0
-
-# How long the Graph lifespan waits for the schema build before the instance takes traffic
-# (`dfo_apis.graph.doors.schema.warm_schema`). On the dev graph the build took 3.6 to 6.5 s and an
-# instance start 61 to 90 s (p10 to p90), so 20 s, three times the slowest build, adds at most
-# a fifth to a start and covers a graph that answers slowly. An unfinished build runs on under
-# `SCHEMA_FLIGHT_TIMEOUT_SECONDS`.
-SCHEMA_WARM_TIMEOUT_SECONDS: float = 20.0
 
 
 class GraphSettings(BaseSettings):
