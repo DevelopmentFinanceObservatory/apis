@@ -152,7 +152,7 @@ class TestFlaggedUnavailableStandard:
         assert flagged.resolved.confidence == "low"
         assert flagged.resolved.members, "flagged_match must carry the matched-but-unavailable SV"
         assert inner.no_data.gate == NO_MEMBER_HAS_DATA_AT_PLACE
-        assert inner.rendered_sentence == "No data for Nauru's teachers."
+        assert inner.rendered_sentence == "No data for Nauru's teachers in the indicators checked."
         # On this gate elected_count and flagged_match count the same
         # variable, since no_member_has_data_at_place has no separate
         # alternate to name.

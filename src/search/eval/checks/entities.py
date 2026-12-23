@@ -6,7 +6,9 @@ records that group's node on its role and binds at least one member there. A gro
 ``group_id`` matches a recorded group with the same membership registry ``group_id``. A
 group named by ``label`` matches a recorded group with no node (a null dcid) whose label
 is the same, ignoring case and surrounding space. An unsupported answer has no ``resolved`` half and
-records no group. The members on a group's role are left out of the exact comparison.
+records no group. A group the answer reads as its published total (a recorded ``total``) is
+not read as members, so it fails unless ``or_total`` names that total and it alone is bound
+on the role. The members on a group's role are left out of the exact comparison.
 """
 
 from __future__ import annotations
@@ -36,6 +38,9 @@ def _same_label(a: object, b: str) -> bool:
 
 def _group(entity: ExpectedEntity, answer: Answer, ctx: ScoreContext) -> Result:
     role = str(entity.role)
+    bound = (answer.identity("entities", ctx) or {}).get(role)
+    if entity.or_total is not None and list(bound or ()) == [entity.or_total]:
+        return PASS
     recorded = answer.read("resolved.entity_groups", ctx) if answer.is_spec else None
     group = (recorded or {}).get(role) or {}
     dcid = group.get("ref")
@@ -54,8 +59,14 @@ def _group(entity: ExpectedEntity, answer: Answer, ctx: ScoreContext) -> Result:
         name = str(entity.dcid)
         if dcid != entity.dcid:
             return fail(f"group {name} on {role}: the answer names group {dcid!r}")
-    if not (answer.identity("entities", ctx) or {}).get(role):
+    if not bound:
         return fail(f"group {name} on {role}: no member is bound")
+    total = group.get("total")
+    if total is not None:
+        return fail(
+            f"group {name} on {role}: read as total {total!r} with {list(bound)} bound, "
+            f"accepted total {entity.or_total!r}"
+        )
     return PASS
 
 

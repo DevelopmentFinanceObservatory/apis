@@ -89,7 +89,7 @@ def series_held(
 ) -> bool | None:
     """Whether `coverage` has an observation group of one of `variables` at the places `bound` gives
     each flow axis, serving a year within `window` once the years a read of it excludes
-    are cut (`CoverageIndex.series_years`, under `window`'s opt-in). `None` when no flow
+    are cut (`CoverageIndex.has_series`, under `window`'s opt-in). `None` when no flow
     axis binds a place or the coverage index contains none of `variables`."""
     query = _held_query(coverage, variables, bound)
     if query is None:
@@ -145,6 +145,14 @@ def _elected_members(
     return bound_value_filter_facts(members, bound_values_from_bindings(bindings))
 
 
+def _elected_variables(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> list[str]:
+    """The dcids of `_elected_members`. `bindings` that bind no value contradict no member,
+    so none is read."""
+    if bound_values_from_bindings(bindings):
+        return list(_elected_members(shape, bindings))
+    return _family_variables(shape)
+
+
 def _family_at(
     state: ResolveState,
     shape: ShapeDraft,
@@ -153,7 +161,6 @@ def _family_at(
 ) -> tuple[list[str], dict[RoleAxis, list[str]]]:
     """The variables of role-bearing `shape`'s family `bindings` elect, and the places
     `sets` bind on each flow axis, as `holds_series` and `series_reach` read them."""
-    variables = list(_elected_members(shape, bindings)) if bindings else _family_variables(shape)
     bound = {
         axis: [
             dcid
@@ -163,7 +170,7 @@ def _family_at(
         for axis, placed in sets.items()
         if axis in COVERAGE_ROLE_FOR_AXIS
     }
-    return variables, bound
+    return _elected_variables(shape, bindings), bound
 
 
 def holds_series(

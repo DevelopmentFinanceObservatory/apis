@@ -768,6 +768,7 @@ def test_an_expanding_group_without_a_node_is_named_by_label(families):
         {"group_id": "groups/G20", "label": "G20", "role": "origin", "expands": True},
         {"dcid": "G20", "group_id": "groups/G20", "role": "origin", "expands": True},
         {"dcid": "country/KEN", "group_id": "groups/G20", "role": "destination"},
+        {"dcid": "country/KEN", "role": "destination", "or_total": "Earth"},
     ],
 )
 def test_an_entity_names_itself_once(families, entity):
@@ -806,6 +807,8 @@ def test_the_hash_covers_a_group_id_and_leaves_it_out_when_unset(families):
     assert hashed(by_id) != hashed(by_id | {"group_id": "groups/G7"})
     assert hashed(by_id) != hashed(by_label)
     assert hashed(by_label) == hashed(by_label | {"group_id": None})
+    assert hashed(by_id) != hashed(by_id | {"or_total": "G20Total"})
+    assert hashed(by_id) == hashed(by_id | {"or_total": None})
 
 
 def test_the_hash_covers_a_group_label(families):

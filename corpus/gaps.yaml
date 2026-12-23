@@ -290,7 +290,7 @@
 - id: gap-ida-ethiopia-informed
   tier: core
   query: World Bank IDA disbursements to Ethiopia
-  why: IDA reports its flows to the CRS and DAC2a, so gross disbursements from IDA to Ethiopia answer from either.
+  why: IDA reports its flows to the CRS and DAC2a, so gross disbursements from either answer. IDS matches the CRS only as loans plus grants, so its overlapping and net series do not.
   intent: ida-ethiopia
   tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: [crs, dac2a]}
   # Known failure: search reads "IDA" as DAC1's contributions-to-IDA aid type and refuses qualifier_not_bound.
@@ -440,11 +440,13 @@
 
 - id: gap-debt-sustainable-informed
   query: is Ghana's debt sustainable?
-  why: Whether Ghana's debt is sustainable is a judgement, not a series, so requires_analysis fits.
+  why: Whether Ghana's debt is sustainable is a judgement, so requires_analysis fits; the question also names debt, so a resolution to its debt stock serves the user too.
   intent: debt-sustainable
-  tags: {theme: debt, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
+  intent_delta: The informed wording names debt, so a resolution to Ghana's debt stock answers too.
+  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
   expect:
-    kind: declined
+    kind: [declined, resolution]
+    definite: {measure: {family: ids.debt_stock}, entities: [{dcid: country/GHA, role: destination}]}
     declined: {reason: requires_analysis}
     scope_place: country/GHA
 
