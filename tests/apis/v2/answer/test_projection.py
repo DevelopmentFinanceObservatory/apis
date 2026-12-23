@@ -446,6 +446,21 @@ def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
     assert "No other dataset serves this." not in refusal["detail"]
 
 
+@pytest.mark.parametrize(
+    ("terms", "said"), [(["donors"], False), (["all creditors"], False), (["Kenya"], True)]
+)
+def test_a_set_named_by_a_role_word_claims_nothing_of_other_data(terms, said) -> None:
+    """Its refusal says which places to name, so another question may be answered."""
+    response = _offline(CONGO_CASE)
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    refused = {"reason": "entity_role_not_admitted", "message": "m", "entity_terms": terms}
+    wire["parts"][0]["no_data"] = refused
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    detail = answer["parts"][0]["refusal"]["detail"]
+    assert ("No other dataset serves this." in detail) is said
+
+
 def test_a_re_ask_keeps_the_qualifiers_of_the_question() -> None:
     response = _offline(CONGO_CASE)
     assert isinstance(response, Resolution)

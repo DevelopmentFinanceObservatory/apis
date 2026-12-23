@@ -99,3 +99,18 @@ def test_a_resubmitted_part_reads_as_the_parsed_door_reads_it(door: ResolveReque
     assert parsed["qualifiers"] or parsed["dropped_qualifier_phrases"]
     assert parsed["posted_quantity"] == _PART.quantity
     assert parsed["unit_text_best_effort"] is True
+
+
+@pytest.mark.parametrize(
+    ("phrases", "word"),
+    [
+        (["of every donor"], "donor"),
+        (["by creditor"], "creditor"),
+        (["from all donors"], None),
+        ([], None),
+    ],
+)
+def test_the_word_for_each_giver_reaches_the_election(phrases: list[str], word: str | None) -> None:
+    part = ParsedPart(variable_text="GNI", qualifiers=phrases)
+    inputs, _ = _resolve_variable_inputs(ResolveRequest(input=ParsedInput(parts=[part])))
+    assert inputs["givers_alone"] == word

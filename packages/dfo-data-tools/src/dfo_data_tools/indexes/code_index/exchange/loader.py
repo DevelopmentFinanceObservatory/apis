@@ -498,7 +498,7 @@ def _parse_datasets(
     `_parse_party_words` refuses or a `noted_words` row `_parse_noted_words` refuses (the
     three keys are optional), a `house_default_for`
     (optional) that is not a list of `HouseDefaultCase` values, a `ratio_base_axis`
-    (optional, absent reads as `None`) outside `AXIS_LABELS`, a
+    or `subject_axis` (optional, absent reads as `None`) outside `AXIS_LABELS`, a
     `members_report_overlapping_accounts` (optional, absent reads as false) that is not a
     boolean, or a `id` or `rank` repeated across rows. Each raises
     `IndexFormatError` naming the offending row (or the repeated value)."""
@@ -524,6 +524,7 @@ def _parse_datasets(
                 noted_words=_parse_noted_words(row["id"], row.get("noted_words", ())),
                 house_default_for=tuple(row.get("house_default_for", ())),
                 ratio_base_axis=row.get("ratio_base_axis"),
+                subject_axis=row.get("subject_axis"),
                 members_report_overlapping_accounts=row.get(
                     "members_report_overlapping_accounts", False
                 ),
@@ -573,11 +574,15 @@ def _parse_datasets(
                 f"house_default_for={list(dataset.house_default_for)!r}, outside the "
                 f"vocabulary {sorted(HOUSE_DEFAULT_CASES)!r}"
             )
-        if dataset.ratio_base_axis is not None and dataset.ratio_base_axis not in AXIS_LABELS:
-            raise IndexFormatError(
-                f"datasets row for {dataset.id!r} carries "
-                f"ratio_base_axis={dataset.ratio_base_axis!r}, outside {sorted(AXIS_LABELS)!r}"
-            )
+        for key, axis in (
+            ("ratio_base_axis", dataset.ratio_base_axis),
+            ("subject_axis", dataset.subject_axis),
+        ):
+            if axis is not None and axis not in AXIS_LABELS:
+                raise IndexFormatError(
+                    f"datasets row for {dataset.id!r} carries "
+                    f"{key}={axis!r}, outside {sorted(AXIS_LABELS)!r}"
+                )
         if not dataset.label:
             raise IndexFormatError(f"datasets row for {dataset.id!r} carries no label")
         if not dataset.description:

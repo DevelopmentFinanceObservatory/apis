@@ -1160,6 +1160,8 @@ _SHARED_FIELDS = frozenset(
         "opposite_labels",
         # The quantity the part posts, which no run changes.
         "posted_quantity",
+        # The word it asks for its givers by, as fixed.
+        "givers_alone",
         # Recall's result and the UN leg's reads, which have their clients and running
         # reads.
         "rcl",

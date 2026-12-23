@@ -43,7 +43,7 @@ from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import NEGATION_CUE
-from dfo_apis.search.reading.words.role_sets import giving_role
+from dfo_apis.search.reading.words.role_sets import asks_for_givers
 from dfo_apis.search.reading.words.role_text import (
     breakdown_axis,
 )
@@ -397,7 +397,7 @@ class QualifierReading:
     (`role_text.breakdown_axis`), and `axis_phrases` those phrases; and `negated`, the phrases that open with a negation cue
     (`negated_words`), which leave out what they name and so neither narrow the measure
     nor reach the bind (`parsed_exclusions`); and `givers`, the phrases that ask for donors or
-    creditors ("of every donor", `role_sets.giving_role`) and open no axis, which a part's
+    creditors ("of every donor", `role_sets.asks_for_givers`) and open no axis, which a part's
     restatement states for a series that marks none
     (`interpreted.InterpretedPart.giving_role`). Each leaves `dropped`, as does each phrase an
     operation states (`operations.read_operations`)."""
@@ -476,7 +476,7 @@ def read_qualifiers(
         elif (axis := breakdown_axis(phrase, query=query)) is not None and axis not in bound:
             axes.add(axis)
             axis_phrases.append(phrase)
-        elif "origin" not in bound and giving_role(phrase) is not None:
+        elif "origin" not in bound and asks_for_givers(phrase):
             givers.append(phrase)
         else:
             dropped.append(phrase)

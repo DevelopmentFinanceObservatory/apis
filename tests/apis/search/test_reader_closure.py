@@ -65,9 +65,13 @@ _GAPS = {
     # The words before an entity the query leaves out ("excluding North Africa"); a repost
     # quotes "except North Africa" (`parsed_fields.part_words`). It leaves out the same.
     "excluded entity wording": 8,
-    # The word a lone part's query asks for its givers by where the reader opened no side. An
-    # answer that notes it restates it (`interpreted.finished_region`).
-    "giving_role": 2,
+    # The word a query asks for givers by where the part opens no side for it. An answer that
+    # notes it restates it (`interpreted._restated_givers`).
+    "giving_role": 6,
+    # Whether the query asks for each of them, which that answer restates too.
+    "each_giver": 4,
+    # Whether it asks for its answer giver by giver, which is noted on one total alone.
+    "by_giver": 4,
 }
 
 # Readings in the banks, and those the parsed door reads as a resolution and answers.
@@ -124,7 +128,12 @@ def _read(reader: str, query: str, target: dict) -> InterpretedRequest | None:
             pointer_prefixes=[f"/input/parts/{i}" for i, _ in deduped],
             query=query,
             exclusions=exclusions,
-            reader=ReaderContext(query=query, reader=reader, unclaimed=tuple(reading.unclaimed)),
+            reader=ReaderContext(
+                query=query,
+                reader=reader,
+                unclaimed=tuple(reading.unclaimed),
+                every_place=reading.every_place,
+            ),
             scope_intakes=intakes,
             table_words=alone.table_words if alone is not None else None,
         )
@@ -236,7 +245,14 @@ def _role_note(
         timing_by_step={},
         answered_roles=("observationAbout",),
     )
-    noted = with_dropped_open_roles(region, part.open_axes, giving_role=part.giving_role)
+    noted = with_dropped_open_roles(
+        region,
+        part.open_axes,
+        giving_role=part.giving_role,
+        every_place=part.every_place,
+        each_giver=part.each_giver,
+        by_giver=part.by_giver,
+    )
     note = [
         departure_text(fact, family=None, shows_data=True)
         for fact in noted.departure_facts.values()

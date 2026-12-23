@@ -61,7 +61,14 @@ from dfo_apis.search.reading.words.entity_text import (
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.posted_unit import UnitReading, measure_text, unit_text
-from dfo_apis.search.reading.words.role_sets import GIVING_ROLES, GivingRole, giving_role
+from dfo_apis.search.reading.words.role_sets import (
+    REFUSING_ROLES,
+    GivingRole,
+    asks_for_each,
+    giver_word,
+    lists_givers,
+    names_every_place,
+)
 from dfo_apis.search.reading.words.role_text import (
     ROLE_TEXT_NOT_RECOGNISED,
     DoorRole,
@@ -535,12 +542,14 @@ def interpret_parts(
     part_table_words = table_words if table_words is not None else [None] * len(parts)
     unit_best_effort = any(p.unit is not None for p in parts)
     one_read = parser_query is not None and len(parts) == 1
-    # A lone part's givers are the ones its query asks for, also where the reader opened no
-    # side. A part that names its givers as an entity asks for those.
-    names_givers = one_read and any(
-        role_axis_for_text(e.role_text) == "origin" for e in parts[0].entities or ()
-    )
-    asked_givers = giving_role(exclusions.text) if one_read and not names_givers else None
+    text = exclusions.text if parser_query is not None else None
+    givers = _givers_asked(parts, qualifier_readings, query=text)
+    # A query of several parts names places for each of them only where each asks for givers.
+    places_named = None not in givers and names_every_place(exclusions.text)
+    each = [
+        _asks_for_each_giver(p, reading, query=text, alone=one_read)
+        for p, reading in zip(parts, qualifier_readings, strict=True)
+    ]
     interpreted = tuple(
         InterpretedPart(
             pointer=pointer_prefixes[i],
@@ -558,8 +567,14 @@ def interpret_parts(
             whole_entities=entities[i].whole_entities,
             role_query=role_queries_and_warnings[i][0],
             open_axes=open_axes[i],
-            giving_role=_giving_role(p, qualifier_readings[i]) or asked_givers,
+            giving_role=givers[i],
             giver_phrases=qualifier_readings[i].givers,
+            every_place=reader is not None
+            and givers[i] is not None
+            and (places_named or i in reader.every_place),
+            each_giver=each[i],
+            by_giver=each[i]
+            or lists_givers(text or "", measure=None if one_read else p.variable_text),
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),
@@ -591,14 +606,57 @@ def interpret_parts(
     )
 
 
+def _giver_phrases(part: ParsedPart, reading: QualifierReading) -> list[str]:
+    """The phrases of the part that hold a word for givers and do not leave them out."""
+    asked = [phrase for phrase in part.qualifiers if phrase not in reading.negated]
+    return [phrase for phrase in asked if giver_word(phrase) is not None]
+
+
 def _giving_role(part: ParsedPart, reading: QualifierReading) -> GivingRole | None:
-    """The word by which the part asks for donors or creditors: one of its open roles, or in a
-    phrase `reading` reads as asking for them."""
-    words = {word.casefold() for word in part.open_roles or ()}
-    if role := next((role for role in GIVING_ROLES if role in words), None):
-        return role
-    phrases = (*reading.givers, *reading.axis_phrases)
-    return next((role for phrase in phrases if (role := giving_role(phrase))), None)
+    """The word by which the part itself asks for givers: in one of its phrases, or the open role
+    on their side."""
+    for phrase in _giver_phrases(part, reading):
+        return giver_word(phrase)
+    sides = [word for word in part.open_roles or () if role_axis_for_text(word) == "origin"]
+    return (giver_word(sides[0]) or "origin") if sides else None
+
+
+def _givers_asked(
+    parts: Sequence[ParsedPart], readings: Sequence[QualifierReading], *, query: str | None
+) -> list[GivingRole | None]:
+    """The word each part asks for givers by, which its answer notes where the data does not mark
+    them: its own (`_giving_role`), else the one the `query` a reader read holds
+    (`role_sets.giver_word`). None for a part that names its giver ("aid from France"), and for
+    one that names its places where another part asks itself or names none: "population of Kenya
+    and GDP by donor" asks for donors of the GDP."""
+    own = [_giving_role(p, reading) for p, reading in zip(parts, readings, strict=True)]
+    claims = [role is not None or not p.entities for p, role in zip(parts, own, strict=True)]
+    asked: list[GivingRole | None] = []
+    for part, role, claim in zip(parts, own, claims, strict=True):
+        named = any(role_axis_for_text(e.role_text) == "origin" for e in part.entities or ())
+        if query is None or (role is None and (named or (any(claims) and not claim))):
+            asked.append(role)
+        else:
+            word = giver_word(query, after=part.variable_text)
+            asked.append(word if role in (None, "origin") and word is not None else role)
+    return asked
+
+
+def _asks_for_each_giver(
+    part: ParsedPart, reading: QualifierReading, *, query: str | None, alone: bool
+) -> bool:
+    """Whether the part asks for a figure of each giver (`role_sets.asks_for_each`): in the
+    `query` a reader read it `alone` from, else in the part's own phrases, where the query writes
+    them, or by an open role. A part of several that states neither does not say which one asks."""
+    phrases = _giver_phrases(part, reading)
+    stated = any(giver_word(word) in REFUSING_ROLES for word in part.open_roles or ())
+    if query is not None and (alone or (stated and not phrases)):
+        return asks_for_each(query)
+    if not phrases:
+        return query is None and stated
+    return all(
+        asks_for_each(phrase if query is None else query, phrase=phrase) for phrase in phrases
+    )
 
 
 def _check_phrase_partition(
@@ -1118,7 +1176,11 @@ async def read_request(
         # field claims reach the bind of a one-part request.
         query_reading = read_parser_query(parts, query=exclusions.text)
         posted, parts = parts, query_reading.parts
-        reader = dataclasses.replace(reader, unclaimed=tuple(query_reading.unclaimed))
+        reader = dataclasses.replace(
+            reader,
+            unclaimed=tuple(query_reading.unclaimed),
+            every_place=query_reading.every_place,
+        )
         # Two independent resolver reads. Gather raises a fault in either as itself. A part
         # whose posted sources leave it none answers before any step (`fanout`
         # `empty_scope_result`), so neither read resolves its places.
