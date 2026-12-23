@@ -229,12 +229,17 @@ def imports_to_no_other_id(monkeypatch) -> None:
     )
 
 
+# The commit of the image that runs a takedown and serves.
+_COMMIT = "a" * 40
+
+
 @pytest.fixture
 def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, object]]]]:
     """`takedown_command` over `store` and the buckets each call names, returning its exit
     status and the lines it emitted."""
     lines: list[dict[str, object]] = []
     current: dict[Tier, object] = {}
+    monkeypatch.setenv("DFO_BUILD_COMMIT", _COMMIT)
     monkeypatch.setattr(
         upkeep,
         "MaintenanceSettings",
@@ -260,6 +265,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
         replaced_by: str | None = None,
         *,
         dry_run: bool = False,
+        serving: str = _COMMIT,
         **options: int,
     ) -> tuple[int, list[dict[str, object]]]:
         current.clear()
@@ -279,6 +285,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
             reason="licence withdrawn",
             replaced_by=replaced_by,
             by="ops",
+            serving=serving,
             dry_run=dry_run,
             **options,
         )

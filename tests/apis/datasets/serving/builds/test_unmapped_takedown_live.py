@@ -220,7 +220,9 @@ def test_a_dataset_of_another_family_builds_other_rows_under_the_block(
 
 
 def test_a_standing_version_under_another_familys_id_is_named(store, jobs, buckets, command):
-    """It has files of its own, so it stays up until its own takedown, and the run exits 4."""
+    """It has files of its own, so it stays up until its own takedown, and the run exits 4. The run
+    is on an image other than the one that serves, which its line says and the next command
+    accepts too."""
     dataset, ids = _posted(store, _OPEN), _ids(_OPEN)
     _recorded(store, dataset)
     other = min(ids.possible - ids.imported)
@@ -228,16 +230,27 @@ def test_a_standing_version_under_another_familys_id_is_named(store, jobs, bucke
     version = _cv(other)
     _publish(store, jobs, buckets, other, version)
 
+    serving = "b" * 40
     for dry_run, event in (
         (True, "datasets_takedown_planned"),
         (False, "datasets_version_taken_down"),
     ):
-        status, lines = command(buckets, f"{dataset}@{_V1}", dry_run=dry_run)
+        status, lines = command(
+            buckets,
+            f"{dataset}@{_V1}",
+            dry_run=dry_run,
+            serving=serving,
+            accept_other_image=True,
+        )
         line = _line(lines, event)
         assert (status, line["standing_in_v2"]) == (4, [version])
         assert version not in line["refused_in_v2"]
-    steps = _line(lines, "datasets_takedown_unfinished")["next"]
-    assert any(f"admin takedown {version}" in step for step in steps)
+        assert (line["serving_commit"], line["other_image_accepted"]) == (serving, True)
+        assert line["image_commit"] not in (serving, "unknown")
+    unfinished = _line(lines, "datasets_takedown_unfinished")
+    [step] = [step for step in unfinished["next"] if f"admin takedown {version}" in step]
+    for printed in (step, unfinished["command"]):
+        assert f" --serving {serving} --accept-other-image" in printed
 
     assert command(buckets, version)[0] == 0
     assert command(buckets, f"{dataset}@{_V1}")[0] == 0

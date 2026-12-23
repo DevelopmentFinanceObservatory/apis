@@ -10,6 +10,32 @@ The block covers `/v2` and `/api` alike. A build through `/api` of a blocked dat
 
 While the takedown waits for its locks and writes, new versions wait too, on `/v2` and `/api`. The run has 25 seconds for all of it. Past that it writes nothing, names the last lock it asked for in `waited_on` and exits 1. Run it again. The time grows with the versions withdrawn, so when hundreds are derived from the version give a longer `--time-limit SECONDS`. A write through `/api` waits five seconds, then answers `503 service_unavailable`, which a retry settles once the takedown is done, and a queued build is tried again. With a limit above 30 seconds a waiting write on `/v2` can fail in the same way.
 
+Point the takedown job at the image that serves first. No deploy moves this job, since its account can delete in both dataset buckets, so it keeps the image it last had. `JOB_DATASETS_TAKEDOWN` is `<namespace>-datasets-takedown`, `SERVICE_APIS` the apis service and `API_URL` its address. The image is the digest of the revision that has the traffic: a tag can be moved in the registry, and the service's template can be a staged revision with no traffic. Run this again after any deploy during the incident:
+
+```sh
+unset REVISION IMAGE SERVING
+REVISION=$(gcloud run services describe "$SERVICE_APIS" --project="$PROJECT_ID" --region="$REGION" --format=json |
+  python3 -I -c 'import json, sys; t = [x["revisionName"] for x in json.load(sys.stdin)["status"]["traffic"] if x.get("percent")]; assert len(t) == 1, t; print(t[0])') &&
+IMAGE=$(gcloud run revisions describe "${REVISION:?}" --project="$PROJECT_ID" --region="$REGION" --format='value(status.imageDigest)') &&
+SERVING=$(curl -s -D - -o /dev/null -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$API_URL/v2/openapi.json" |
+  tr -d '\r' | awk 'tolower($1) == "x-dfo-commit:" { print $2 }') &&
+gcloud run jobs update "$JOB_DATASETS_TAKEDOWN" --project="$PROJECT_ID" --region="$REGION" --image="${IMAGE:?}" &&
+echo "serving ${SERVING:?} on $IMAGE"
+```
+
+A read that fails leaves its variable empty, and `:?` then stops each line that needs it. The block stops with an `AssertionError` that names the revisions when two share the traffic. Finish the rollout first, or when that cannot wait, set `REVISION` to the newer one and run the rest.
+
+When the API does not answer, `SERVING` is empty. The revision has no label or variable with the commit, but the image in its spec ends in the commit as its tag. Use that for the commit alone, and keep the digest for the job:
+
+```sh
+SERVING=$(gcloud run revisions describe "${REVISION:?}" --project="$PROJECT_ID" --region="$REGION" --format='value(spec.containers[0].image)') &&
+SERVING=${SERVING##*:} && echo "serving ${SERVING:?}"
+```
+
+Every `admin takedown` takes that commit as `--serving "${SERVING:?}"`, a dry run and a repeat of an earlier command included. The command compares it with the commit of its own image, and exits 1 before it opens a store when they differ, when the value is not a full commit, or when its image does not know its own commit. An image older than the option refuses the command by itself, since it does not know `--serving`. Commands that a run prints carry the option with the commit you gave. Those that `recover` prints carry the commit of the image `recover` ran on, so replace it with the one that serves now. `--accept-other-image` lets a run go on when the two commits differ, for the one case below where no deploy can run. `image_commit`, `serving_commit` and `other_image_accepted` on the run's line record all three.
+
+`roles/run.jobsExecutorWithOverrides`, which operators have on the job, runs it and does not let them change its image. Whoever runs the update needs `run.jobs.get` and `run.jobs.update` on the job and `iam.serviceAccounts.actAs` on its account. The deployer has no `actAs` on that account, so it cannot move the job even where it may update every job of the project. With it, a deploy could run any code as an account that deletes in both buckets. A Terraform apply puts back the image in `datasets_takedown_image`, so run the first block again after one.
+
 Record the incident, operator, environment, dataset, exact version and reason. The `--reason` text is public: `/api` quotes it to anyone who asks for a v1 id of a withdrawn version. Keep names, contracts and other internal details in the incident record. The dry run repeats this in `reason_is_public`. Confirm the replacement version independently for a correction. Run the maintenance image as a dedicated operator that can create, read, list and delete objects in both dataset buckets and has access to both stores. Replacing an object with a tombstone requires create and delete permissions. The takedown account has the custom role `datasetsTakedownObjects` in every environment, which holds those four permissions and no other. Use a separate job with this service account, bind the purge secret there in production, and confirm the execution identity before starting. Leave the scheduled job’s permissions unchanged.
 
 For component coverage, check `DFO_TAKEDOWN_COMPONENTS=true` before starting, and the purge setting of the environment:
@@ -27,12 +53,12 @@ Confirm that the image that serves withholds withdrawn data from shares and from
 git grep -q '^HONOURS = "withdrawn_versions_in_shares"$' "$SERVING" -- src && git grep -q '^HONOURS = "withdrawn_versions_in_components"$' "$SERVING" -- src && git grep -q '^HONOURS = "withdrawn_components_and_inputs_in_shares"$' "$SERVING" -- src && git grep -q '^HONOURS = "withdrawn_inputs_at_computed_addresses"$' "$SERVING" -- src && git grep -q '^HONOURS = "dataset_blocks_in_api"$' "$SERVING" -- src && git grep -q '^HONOURS = "withdrawn_rows_in_api"$' "$SERVING" -- src && echo protected
 ```
 
-Without `protected`, dispatch the deploy of the branch tip first, then take the version down. If that deploy cannot run, take the version down anyway, from a job on the branch tip's image, and remove each share the preview names with `datasets-maintenance take-down-share SHARE_ID`, since the older image goes on serving their stored numbers. An image without the card protection also serves the version's numbers at `/api/presentation/components/{component_id}`, and one without the protection of computed addresses serves each analysis computed from the version at the analysis's own address, until a newer image is deployed. One without the block in `/api` can build the withdrawn figures again under another version. `protected` reads the service's commit, and a build that the previous image started can run for up to 25 minutes more without that check. After the first deploy that prints `protected`, wait 30 minutes before the takedown, or look for a new version of the dataset 30 minutes after that deploy.
+Without `protected`, dispatch the deploy of the branch tip first, then take the version down. If that deploy cannot run, take the version down anyway, from the takedown job on the branch tip's image: set `IMAGE` to that image in the update above, leave `SERVING` at the commit that serves, and add `--accept-other-image` to each takedown command. Then remove each share the preview names with `datasets-maintenance take-down-share SHARE_ID`, since the older image goes on serving their stored numbers. An image without the card protection also serves the version's numbers at `/api/presentation/components/{component_id}`, and one without the protection of computed addresses serves each analysis computed from the version at the analysis's own address, until a newer image is deployed. One without the block in `/api` can build the withdrawn figures again under another version. `protected` reads the service's commit, and a build that the previous image started can run for up to 25 minutes more without that check. After the first deploy that prints `protected`, wait 30 minutes before the takedown, or look for a new version of the dataset 30 minutes after that deploy.
 
 ## Preview the shares
 
 ```sh
-datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON" --dry-run
+datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON" --serving "${SERVING:?}" --dry-run
 ```
 
 The dry run writes nothing to a store. Keep its whole output with the incident before the run: it is the only comparison of the withdrawn rows with other versions that can be repeated at will. The run withdraws the versions first, then reads their rows, and then overwrites their files. Once it is done, the withdrawn version answers 410 and its files are gone, so its values can no longer be compared.
@@ -46,7 +72,7 @@ The run also revokes the versions behind `/api` that hold the withdrawn rows in 
 | `version` | could not be compared, because the row of the withdrawn version is gone and no digest leads to it |
 | `dataset` | is the withdrawn `/v2` version itself: no row names its dataset, so no `/api` version was looked for |
 
-A takedown made by an image without this step left such versions standing. Repeat its command once, and the run revokes them and purges their copies at the edge. Repeat it also when a rebuild has revoked one already, since only the takedown purges: the edge can keep a file of a pinned version for a year, and a browser for an hour. Until then `/api` goes on answering with a version that stands, by the dataset's id too, for up to 14 days after it was built, while each rebuild of the same rows is refused. A repeat revokes only what is still open, which its dry run lists in `would_revoke`, and exits 0 when nothing else is owed.
+A takedown made by an image without this step left such versions standing. Repeat its command once, with `--serving`, and the run revokes them and purges their copies at the edge. Repeat it also when a rebuild has revoked one already, since only the takedown purges: the edge can keep a file of a pinned version for a year, and a browser for an hour. Until then `/api` goes on answering with a version that stands, by the dataset's id too, for up to 14 days after it was built, while each rebuild of the same rows is refused. A repeat revokes only what is still open, which its dry run lists in `would_revoke`, and exits 0 when nothing else is owed.
 
 A new grouping of a version with no digest is not refused after the lift, unless the version itself is revoked. This read lists those of a dataset, under each of its `spec_` ids:
 
@@ -104,7 +130,7 @@ For each version listed, compare its values with the withdrawn ones and choose:
 
 - If it must go, dry-run `admin takedown` on it, then take it down. Its own dry run names what that would reach.
 - If the version is sound but a share still shows the withdrawn values, remove the share with `datasets-maintenance take-down-share SHARE_ID`.
-- `command` on its line is the dry run to start with, with the reason and operator of this run. A version that only `/api` serves is named as `DATASET@VERSION` there, and [closes the same way](#a-version-behind-api). `command` is null for an analysis (`ocv_`), which closes with a version it was computed from, and for a version with no stored row (`named_by_share`), which `admin takedown` refuses. Remove the shares such a version lists, and [withdraw](withdraw.md) its `comp_` components. A `cmp_` id has no v2 component yet, so run `datasets-maintenance admin map-components --drain` first and rerun the dry run for its `comp_` id.
+- `command` on its line is the dry run to start with, with the reason, operator and serving commit of this run. A version that only `/api` serves is named as `DATASET@VERSION` there, and [closes the same way](#a-version-behind-api). `command` is null for an analysis (`ocv_`), which closes with a version it was computed from, and for a version with no stored row (`named_by_share`), which `admin takedown` refuses. Remove the shares such a version lists, and [withdraw](withdraw.md) its `comp_` components. A `cmp_` id has no v2 component yet, so run `datasets-maintenance admin map-components --drain` first and rerun the dry run for its `comp_` id.
 - A line with `other_version` null and `drawn_by` `computed` names shares that show an analysis frame computed from a listed version. The listed version is not withdrawn, so their slots and their stored cards all still answer. Read each one.
 - If it can stay, record the reason with the incident. The exit code does not change for a version left in place.
 
@@ -222,7 +248,7 @@ A version withdrawn with no block on its dataset gets one when its takedown is r
 ## Run and verify
 
 ```sh
-datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON"
+datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON" --serving "${SERVING:?}"
 ```
 
 For a correction add `--replaced-by "$REPLACEMENT"`. Retain the job execution id, arguments and `datasets_version_taken_down` record, with the `blocked_datasets` it names. Check descendants, revoked pairs, failed writes, affected components and pages, purge tags and the dataset tag count. Review any soft-deleted pinned objects under the incident's retention requirements.

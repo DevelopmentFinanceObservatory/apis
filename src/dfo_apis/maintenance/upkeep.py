@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shlex
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
@@ -176,6 +177,7 @@ from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.job_output import (
     JobRefusal,
     failure_text,
@@ -450,8 +452,9 @@ def run_recover(
             overdue=overdue,
             objects=checked.found,
             action=(
-                "run `admin takedown` for each version with its stored --replaced-by, which "
-                "tombstones every registered and listed name and writes the purge row"
+                "run `admin takedown` for each version with its stored --replaced-by and the "
+                "commit that serves as --serving, which tombstones every registered and listed "
+                "name and writes the purge row"
             ),
         )
     unpaired = step(
@@ -478,7 +481,8 @@ def run_recover(
                 "components, queues a failed component pass again and purges the cached copies. "
                 "Let a dataset whose head was withdrawn since build again first: a live share "
                 "slot that waits for its next version is withdrawn for good by a run before "
-                "that. No store keeps the count given to "
+                "that. `--serving` in it is the commit of the image this job ran on: give the one "
+                "the apis service names in `x-dfo-commit` now. No store keeps the count given to "
                 "--accept-unnamed, so the run asks for it again"
             ),
         )
@@ -489,8 +493,8 @@ def run_recover(
             versions=sorted({pair.version_id for pair in unpaired}),
             pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in unpaired],
             action=(
-                "run `admin takedown` for each version, so v2 withdraws the version kept from "
-                "each pair v1 revoked"
+                "run `admin takedown` for each version, with the commit that serves as "
+                "--serving, so v2 withdraws the version kept from each pair v1 revoked"
             ),
         )
     emit(
@@ -592,6 +596,7 @@ def unfinished_takedowns(store: DatasetStore) -> list[UnfinishedTakedown] | None
                 reason=cast(str, withdrawn[root]["reason"]),
                 by=cast(str, withdrawn[root]["withdrawn_by"]),
                 replaced_by=cast("str | None", withdrawn[root]["replaced_by"]),
+                serving=build_commit(),
             ),
         )
         for root, components in sorted(drawn.items())
@@ -1154,6 +1159,51 @@ def _command_line(*words: str, **options: str | int | None) -> str:
     return shlex.join(["datasets-maintenance", *words, *flags])
 
 
+_FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+@dataclass(frozen=True)
+class _RunImage:
+    """The `commit` of the image a takedown runs on, beside `serving`, the commit the operator read
+    from the apis service. `accepted` lets the two differ."""
+
+    commit: str
+    serving: str
+    accepted: bool = False
+
+    @property
+    def refusal(self) -> str | None:
+        if _FULL_COMMIT.fullmatch(self.serving) is None:
+            return (
+                f"--serving takes the full 40-character commit the apis service names in "
+                f"`x-dfo-commit`, and {self.serving!r} is not one"
+            )
+        if _FULL_COMMIT.fullmatch(self.commit) is None:
+            return (
+                f"this image gives its own commit as {self.commit!r}, so it cannot be compared "
+                f"with the serving commit {self.serving}: point the job at the serving image"
+            )
+        if self.commit != self.serving and not self.accepted:
+            return (
+                f"this image is commit {self.commit} and the apis service serves {self.serving}: "
+                "point the job at the serving image, or run on this one with --accept-other-image"
+            )
+        return None
+
+    @property
+    def options(self) -> dict[str, str | bool]:
+        """The options that give the next command the same answer."""
+        return {"serving": self.serving, "accept_other_image": self.accepted}
+
+    @property
+    def fields(self) -> dict[str, object]:
+        return {
+            "image_commit": self.commit,
+            "serving_commit": self.serving,
+            "other_image_accepted": self.accepted,
+        }
+
+
 def _reached_versions(store: DatasetStore, root: str, closure: Iterable[str]) -> list[str]:
     """The versions a takedown of `root` reaches: its `closure`, and every version an earlier
     run withdrew under the same root."""
@@ -1543,10 +1593,12 @@ def _report_api_files(
 
 @dataclass(frozen=True)
 class _NextTakedown:
-    """The dry run that comes next for another version, with the `reason` and `by` of this run."""
+    """The dry run that comes next for another version, with the `reason`, `by` and `image` of
+    this run."""
 
     reason: str
     by: str
+    image: _RunImage
 
     def command(self, version: str, dataset: str | None, *, v2: bool) -> str | None:
         """`None` for a version with no record, and for an analysis, which has no takedown of its
@@ -1558,7 +1610,13 @@ class _NextTakedown:
         else:
             return None
         return _command_line(
-            "admin", "takedown", name, reason=self.reason, by=self.by, dry_run=True
+            "admin",
+            "takedown",
+            name,
+            reason=self.reason,
+            by=self.by,
+            **self.image.options,
+            dry_run=True,
         )
 
 
@@ -2159,6 +2217,7 @@ def _plan_takedown(
         version=version,
         replaced_by=replaced_by,
         dry_run=True,
+        **next_run.image.fields,
         versions=closure,
         would_block=would_block,
         would_revoke=sorted(f"{dataset}@{old}" for dataset, old in would_revoke),
@@ -2322,6 +2381,7 @@ def _take_down_api(
     source_corrected: bool,
     accept_unnamed: int,
     time_limit: int,
+    next_run: _NextTakedown,
 ) -> int:
     """`takedown_command` for the v1 `version`, `DATASET@VERSION` (`builds.takedown.take_down_api`).
     It revokes the version, every version of the dataset with the same rows, and what groups or
@@ -2336,7 +2396,6 @@ def _take_down_api(
     version has is refused with the command that takes that one down."""
     dataset, _, content_version = version.partition("@")
     pair = (dataset, content_version)
-    next_run = _NextTakedown(reason=reason, by=by)
     store = LiveDatasetStore(connections=shared_pool())
     outcome, purged, done = None, 0, []
     try:
@@ -2416,6 +2475,7 @@ def _take_down_api(
             "datasets_takedown_planned",
             severity=severity,
             dry_run=True,
+            **next_run.image.fields,
             would_revoke=sorted("@".join(each) for each in would_revoke),
             would_block=would_block,
             **fields,
@@ -2425,6 +2485,7 @@ def _take_down_api(
             "datasets_version_taken_down",
             severity=severity,
             state="revoked",
+            **next_run.image.fields,
             revoked_pairs=["@".join(each) for each in outcome.revoked],
             already_revoked=["@".join(each) for each in outcome.already],
             withdrawn=outcome.withdrawn,
@@ -2475,6 +2536,7 @@ def _take_down_api(
                     source_corrected=source_corrected,
                     accept_unnamed=accept_unnamed,
                     time_limit=time_limit,
+                    **next_run.image.options,
                 ),
             )
     if failed:
@@ -2490,6 +2552,8 @@ def takedown_command(
     reason: str,
     replaced_by: str | None,
     by: str,
+    serving: str,
+    accept_other_image: bool = False,
     dry_run: bool = False,
     source_corrected: bool = False,
     accept_unnamed: int = 0,
@@ -2532,7 +2596,25 @@ def takedown_command(
     `withdraw_live_slots` accepts it (`_refuses_live_slots`).
 
     A `version` written `DATASET@VERSION` is one behind `/api` (`_take_down_api`). `replaced_by` is
-    refused for it, since a v1 revocation has no place for one."""
+    refused for it, since a v1 revocation has no place for one.
+
+    Deploys do not move the job this runs in, so its image can be older than the one that serves.
+    `serving` is the commit the apis service names in `x-dfo-commit`. A dry run too is refused
+    before a store is opened when it is not a full commit, when this image does not know its own,
+    or when the two differ and `accept_other_image` is not given. The run's line has both commits
+    and `other_image_accepted`."""
+    image = _RunImage(commit=build_commit(), serving=serving, accepted=accept_other_image)
+    if (refusal := image.refusal) is not None:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="takedown",
+            version=version,
+            **image.fields,
+            error=f"nothing was written: {refusal}",
+        )
+        return 1
+    next_run = _NextTakedown(reason=reason, by=by, image=image)
     if "@" in version:
         if replaced_by is not None:
             emit(
@@ -2552,8 +2634,8 @@ def takedown_command(
             source_corrected=source_corrected,
             accept_unnamed=accept_unnamed,
             time_limit=time_limit,
+            next_run=next_run,
         )
-    next_run = _NextTakedown(reason=reason, by=by)
     if dry_run:
         return _plan_takedown(
             version=version,
@@ -2587,6 +2669,7 @@ def takedown_command(
             "replaced_by": replaced_by,
             "accept_unnamed": accept_unnamed,
             "time_limit": None if time_limit == TAKEDOWN_TIME_LIMIT.total_seconds() else time_limit,
+            **image.options,
         }
         if (
             components_on
@@ -2663,7 +2746,7 @@ def takedown_command(
             version=version,
             error=failure_text(exc),
             waited_on=exc.waited_on,
-            action="the run wrote nothing; run `admin takedown` again",
+            action="the run wrote nothing; repeat this command",
         )
         return 1
     except TakedownRefused as exc:
@@ -2698,6 +2781,7 @@ def takedown_command(
         version=outcome.version_id,
         replaced_by=replaced_by,
         state="withdrawing" if outcome.withdrawing else "purged",
+        **image.fields,
         withdrawing=outcome.withdrawing,
         withdrawn=outcome.withdrawn,
         already_withdrawn=outcome.already,

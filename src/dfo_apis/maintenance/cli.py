@@ -31,8 +31,11 @@ lands on the UTC day that spent the unit.
 Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
-`admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME] [--dry-run]
-[--source-corrected] [--accept-unnamed N] [--withdraw-live-slots]` runs by hand. It withdraws the v2 version and every
+`admin takedown cv_... --reason TEXT --serving COMMIT [--accept-other-image] [--replaced-by cv_...]
+[--by NAME] [--dry-run] [--source-corrected] [--accept-unnamed N] [--withdraw-live-slots]` runs by
+hand. `--serving` is the full commit the apis service names in `x-dfo-commit`. The command exits 1
+before it opens a store, in a dry run too, when that is not the commit of its own image, unless
+`--accept-other-image` is given. It withdraws the v2 version and every
 version derived from it, recursively, one transaction per version, with `replaced_by` on the
 named version alone, marks stale each dataset whose latest version it withdrew, ends the
 versions' unkept `hold` rows, and, for a version `admin migrate-pins` kept from a frame v1
@@ -69,9 +72,9 @@ object needs the delete right. Components and pages drawn on the versions, and c
 the edge, are left as they are, as the line says. `--by` names who took it down,
 `datasets-maintenance` when not given.
 
-`admin takedown DATASET@VERSION --reason TEXT` takes down a version behind `/api` that v2 does not
-hold (`takedown.take_down_api`). In one transaction it revokes every version of the dataset with
-its rows and what groups or cuts one, withdraws the ids v2 would give the rows (`refused_in_v2`),
+`admin takedown DATASET@VERSION --reason TEXT --serving COMMIT` takes down a version behind `/api`
+that v2 does not hold (`takedown.take_down_api`). In one transaction it revokes every version of
+the dataset with its rows and what groups or cuts one, withdraws the ids v2 would give the rows (`refused_in_v2`),
 and blocks the dataset, with `--by` as who set it. The v2 ids are those rows bind to the dataset and
 those computed from its v1 definition (`identities.dataset_ids`), and `dataset_ids` lists each with
 whether it is blocked or refuses the rows alone. It refuses `--replaced-by`, and a version whose rows a standing v2 version has, naming in `next` the
@@ -1383,6 +1386,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--reason",
         required=True,
         help="why; `/api` quotes it to anyone who asks for a v1 id of the version",
+    )
+    takedown.add_argument(
+        "--serving",
+        required=True,
+        metavar="COMMIT",
+        help="the full commit the apis service names in `x-dfo-commit`; the run refuses when this "
+        "image is another one",
+    )
+    takedown.add_argument(
+        "--accept-other-image",
+        action="store_true",
+        help="run although this image is not the one that serves",
     )
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
     takedown.add_argument("--by", default="datasets-maintenance")

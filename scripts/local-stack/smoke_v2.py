@@ -374,11 +374,14 @@ def objects_under(version: str) -> list[dict[str, Any]]:
 
 def check_takedown(client: httpx.Client, spec: str, version: str) -> list[str]:
     """`admin takedown` exits 0, withdraws the version, and zeroes every object under it."""
+    # The stack runs from a checkout, which names no commit, so the command gets one to compare.
+    commit = "0" * 40
     done = subprocess.run(
         [
             *(sys.executable, "-m", "dfo_apis.maintenance.cli", "admin", "takedown", version),
-            *("--reason", "smoke-v2", "--by", "smoke-v2"),
+            *("--reason", "smoke-v2", "--by", "smoke-v2", "--serving", commit),
         ],
+        env={**os.environ, "DFO_BUILD_COMMIT": commit},
         capture_output=True,
         text=True,
         check=False,
