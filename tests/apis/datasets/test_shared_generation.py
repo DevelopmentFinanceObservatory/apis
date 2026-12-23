@@ -22,10 +22,12 @@ from dfo_apis.datasets.runtime import generation as generation_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import OperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.stores.database.capped_place_lists import CappedPlaceLists
 from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.place_scope import passed_caps
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.provider import GraphGeneration
 from dfo_data_tools.release.serving.service import get_release_service
@@ -190,7 +192,10 @@ def test_an_injected_graph_acquires_no_generation(events: _Events) -> None:
 def test_the_shared_generation_is_released_when_construction_fails(
     monkeypatch: pytest.MonkeyPatch, events: _Events
 ) -> None:
+    in_use: list[object] = []
+
     def _explode(**_kwargs: object) -> object:
+        in_use.append(passed_caps())
         raise RuntimeError("artifact store exploded")
 
     monkeypatch.setattr(deps_module, "shared_pool", object)
@@ -201,6 +206,9 @@ def test_the_shared_generation_is_released_when_construction_fails(
     with pytest.raises(RuntimeError, match="artifact store exploded"):
         _open_deps(artifact_store=None)
 
+    # A surface with a Datasets store shares the series whose lists passed the cap.
+    assert [type(store) for store in in_use] == [CappedPlaceLists]
+    assert passed_caps() is None
     assert events.log.index("close graph") < events.log.index("release generation")
     assert events.log[-1] == "release generation"
 
@@ -236,9 +244,11 @@ def test_the_worker_builds_its_graph_client_on_the_shared_generation(
     async def _run() -> None:
         async with app.router.lifespan_context(app):
             registered.append(events.generation.registered_names())
+            assert isinstance(passed_caps(), CappedPlaceLists)
 
     asyncio.run(_run())
 
+    assert passed_caps() is None
     assert events.graph_kwargs["generation"] is events.generation
     assert events.graph_kwargs["un_availability"] is not None
     assert _hedging(events) == {

@@ -33,6 +33,7 @@ from dfo_data_tools.materialise.reads.place_scope import (
     PlaceScopeReadError,
     PresenceReader,
     Read,
+    SeriesList,
     check_lists,
     claim_of,
     earth_countries,
@@ -48,6 +49,7 @@ from dfo_data_tools.materialise.reads.place_scope import (
     memoise,
     next_read,
     on_pool,
+    passed_caps,
     past,
     request_waits,
     scope_digest,
@@ -198,6 +200,7 @@ def _read_default_presence(
         sv: MemoKey(stamp_key, reader.source_key(), graph_source, sv, source_scope)
         for sv, reader in readers.items()
     }
+    _recall_passed_caps(keys.values())
     cold_read = set(known.cold_read) if known is not None else set()
     context = detached_context()
 
@@ -314,6 +317,24 @@ def _read_default_presence(
     )
 
 
+def _recall_passed_caps(keys: Iterable[MemoKey]) -> None:
+    """Memoise the definite outcome of each of `keys` the memo lacks whose list the store of
+    passed caps names (`place_scope.PassedCaps`), from one lookup."""
+    if (store := passed_caps()) is None:
+        return
+    with lock:
+        unknown = {
+            SeriesList(key.stat_var, key.availability): key for key in keys if key not in memo
+        }
+    if not unknown:
+        return
+    listed = store.listed(unknown.keys())
+    with lock:
+        for series in listed:
+            if (key := unknown[series]) not in memo:
+                memo[key] = Fallback.DEFINITE
+
+
 def default_place_scope(
     stat_var: str,
     *,
@@ -425,7 +446,8 @@ def _settle(
     definite, resolving `flight`. The flight ends before it resolves, so a later request finds
     the memo or no flight. `flight` resolves outside `lock`, so its waiters' callbacks never
     run under it. A read that ends in an error logs it once, whether or not a request still
-    waits for it."""
+    waits for it. A list that passed a cap goes to the store of passed caps last, once every
+    waiter has its outcome."""
     try:
         with lock:
             claim = claim_of(flight)
@@ -443,10 +465,14 @@ def _settle(
         with contextlib.suppress(InvalidStateError):
             flight.set_exception(exc)
         return
+    if over_cap := outcome is Fallback.OVER_CAP:
+        outcome = Fallback.DEFINITE
     end_flight(key, flight, outcome=outcome)
     # A flight cancelled while its read ran stays cancelled. The outcome is memoised above.
     with contextlib.suppress(InvalidStateError):
         flight.set_result(outcome)
+    if over_cap and (store := passed_caps()) is not None:
+        store.record(SeriesList(key.stat_var, key.availability))
 
 
 def end_flight(key: MemoKey, flight: Future[Outcome], *, outcome: Outcome | None = None) -> None:
@@ -461,8 +487,9 @@ def end_flight(key: MemoKey, flight: Future[Outcome], *, outcome: Outcome | None
 
 
 def every_place(stat_var: str, reader: AvailabilityReader, *, deadline: float) -> Outcome:
-    """The unfiltered read under the caps, `SETTLE_SECONDS` and `deadline`. A cap or a server
-    error answers `DEFINITE`. A gateway status, either time bound, or a `deadline` already past
+    """The unfiltered read under the caps, `SETTLE_SECONDS` and `deadline`. A list past a cap
+    answers `OVER_CAP`. A server error answers `DEFINITE`, as does an error response whose own
+    body passed the byte cap. A gateway status, either time bound, or a `deadline` already past
     before the read answers `TRANSIENT`, as does a GET refused because no call waits on the read
     (`ClaimRefusedError`). Each fallback logs a warning. Any other read failure,
     an error with `upstream_status` or one of `READ_FAILURES`, raises
@@ -479,7 +506,10 @@ def every_place(stat_var: str, reader: AvailabilityReader, *, deadline: float) -
             read_seconds=SETTLE_SECONDS,
         )
     except SdmxCapExceededError as exc:
-        return fallback(stat_var, Fallback.DEFINITE, f"the read passed a cap: {exc}")
+        if exc.error_status is not None:
+            cause = f"the body of an HTTP {exc.error_status} passed a cap: {exc}"
+            return fallback(stat_var, Fallback.DEFINITE, cause)
+        return fallback(stat_var, Fallback.OVER_CAP, f"the read passed a cap: {exc}")
     except ClaimRefusedError as exc:
         return fallback(stat_var, Fallback.TRANSIENT, f"its callers left mid-read: {exc}")
     except TimeoutError as exc:

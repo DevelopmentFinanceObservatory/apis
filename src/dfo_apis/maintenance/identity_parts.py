@@ -231,6 +231,7 @@ CREATED_BY: Mapping[str, str] = MappingProxyType(
         "datasets.collection_member": "0002_spec_registry.sql",
         "datasets.collection_registry": "0002_spec_registry.sql",
         "datasets.component_hold": "1020_v2_component_settlement.sql",
+        "datasets.capped_place_list": "1031_capped_place_list.sql",
         "datasets.component_live_subscription": "1021_v2_live_components.sql",
         "datasets.component_settlement": "1020_v2_component_settlement.sql",
         "datasets.copy_claim": "0045_copy_claim.sql",

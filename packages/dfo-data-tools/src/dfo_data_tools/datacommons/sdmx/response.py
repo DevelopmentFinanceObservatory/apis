@@ -70,13 +70,16 @@ def raise_for_non_success(
     """Read a non-2xx response and raise its typed error.
 
     Error bodies obey `max_bytes` and the absolute deadline. Error mapping
-    consumes the bytes collected by the capped reader.
+    consumes the bytes collected by the capped reader. A body over `max_bytes`
+    raises `SdmxCapExceededError` with the response's status as `error_status`.
     """
     try:
         raw_bytes = CappedByteReader(response, max_bytes=max_bytes, deadline_guard=guard).readall()
     except BaseException as exc:
         if guard is not None:
             guard.raise_if_expired(exc)
+        if isinstance(exc, SdmxCapExceededError):
+            exc.error_status = response.status_code
         raise
     if guard is not None:
         guard.check()
@@ -280,7 +283,13 @@ def rescale_chunk_cap_error(
         assert max_bytes is not None
         cap, observed = max_bytes, bytes_so_far + exc.observed
         message = f"SDMX /data read exceeded the byte cap of {cap} (observed {observed} bytes before aborting)"
-    return SdmxCapExceededError(message, cap_kind=exc.cap_kind, cap=cap, observed=observed)
+    return SdmxCapExceededError(
+        message,
+        cap_kind=exc.cap_kind,
+        cap=cap,
+        observed=observed,
+        error_status=exc.error_status,
+    )
 
 
 def rescale_worker_byte_cap_error(
@@ -296,7 +305,9 @@ def rescale_worker_byte_cap_error(
     cap = exc.cap
     observed = bytes_so_far + exc.observed
     message = f"SDMX /data or /availability read exceeded the byte cap of {cap} (observed {observed} bytes before aborting)"
-    return SdmxCapExceededError(message, cap_kind="bytes", cap=cap, observed=observed)
+    return SdmxCapExceededError(
+        message, cap_kind="bytes", cap=cap, observed=observed, error_status=exc.error_status
+    )
 
 
 class CappedByteReader(io.RawIOBase):

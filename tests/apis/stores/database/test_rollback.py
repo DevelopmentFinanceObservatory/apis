@@ -338,6 +338,7 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
         "1028_reference_gate_pinned_map.sql",
         "1029_v2_dataset_block.sql",
         "1030_v2_head_scope.sql",
+        "1031_capped_place_list.sql",
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):

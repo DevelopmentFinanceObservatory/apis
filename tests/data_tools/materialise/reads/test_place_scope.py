@@ -54,11 +54,13 @@ from dfo_data_tools.materialise.reads.place_scope import (
     DefaultScopeUnknownError,
     PlaceScopeDeadlineError,
     PlaceScopeReadError,
+    SeriesList,
     clear_memo,
     is_worldwide,
     memo_stats,
     scope_of_places,
     scope_places,
+    use_passed_caps,
 )
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.platform.generation.fake import FakeGeneration
@@ -478,15 +480,21 @@ def test_a_new_stamp_misses_the_memo_without_a_clear():
 
 
 @pytest.mark.parametrize(
-    "error",
+    ("error", "logged"),
     [
-        SdmxCapExceededError("values", cap_kind="values", cap=MAX_EVERY_PLACE, observed=9_000),
-        SdmxCapExceededError("bytes", cap_kind="bytes", cap=MAX_EVERY_PLACE_BYTES, observed=1),
-        SdmxHttpError("server error", upstream_status=500),
+        (
+            SdmxCapExceededError("values", cap_kind="values", cap=MAX_EVERY_PLACE, observed=9_000),
+            "over cap",
+        ),
+        (
+            SdmxCapExceededError("bytes", cap_kind="bytes", cap=MAX_EVERY_PLACE_BYTES, observed=1),
+            "over cap",
+        ),
+        (SdmxHttpError("server error", upstream_status=500), "definite"),
     ],
     ids=["value-cap", "byte-cap", "http-500"],
 )
-def test_a_cap_or_server_error_falls_back_to_countries_and_is_memoised(error, caplog):
+def test_a_cap_or_server_error_falls_back_to_countries_and_is_memoised(error, logged, caplog):
     availability = _Availability(errors={"D": error})
     graph = _Graph(admitted=_ADMITTED)
 
@@ -494,7 +502,7 @@ def test_a_cap_or_server_error_falls_back_to_countries_and_is_memoised(error, ca
         graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
     )
 
-    assert _fallback_logs(caplog) == [("D", "definite")]
+    assert _fallback_logs(caplog) == [("D", logged)]
 
     assert presence.scope("D") == _countries_of_d()
     assert presence.countries == _COUNTRIES
@@ -712,6 +720,101 @@ def test_sdmx_clients_share_a_scope_only_on_the_same_api_root(second_root: str, 
 
     assert scope.places == ((_KEN,) if shared else (_UGA,))
     assert second.reads == ([] if shared else [("A",)])
+
+
+# -- the store of passed caps --
+
+
+class _PassedCaps:
+    """A store holding `rows`. `asked` is each lookup."""
+
+    def __init__(self, *rows: SeriesList) -> None:
+        self.rows = set(rows)
+        self.asked: list[set[SeriesList]] = []
+
+    def listed(self, series: Collection[SeriesList]) -> set[SeriesList]:
+        self.asked.append(set(series))
+        return self.rows & set(series)
+
+    def record(self, series: SeriesList) -> None:
+        self.rows.add(series)
+
+
+_D_LIST = SeriesList("D", "fake-availability")
+
+
+def test_a_listed_series_takes_the_scope_of_a_known_passed_cap_without_a_read():
+    cap = SdmxCapExceededError("values", cap_kind="values", cap=MAX_EVERY_PLACE, observed=9_000)
+    graph = _Graph(admitted=_ADMITTED)
+    read = _Availability(errors={"D": cap})
+    default_place_scope("D", graph=graph, availability=read)
+    known = default_place_scope("D", graph=graph, availability=read)
+    clear_memo()
+
+    store = _PassedCaps(_D_LIST)
+    unread = _Availability(data=_EVERY)
+    with use_passed_caps(store):
+        presence, again = (
+            read_default_presence(
+                graph=graph, availability=unread, stat_vars=["A", "D"], consulted=["A", "D"]
+            )
+            for _ in range(2)
+        )
+
+    assert presence.scope("D") == known == _countries_of_d()
+    assert presence.scope("D").settled
+    assert presence.unsettled == frozenset()
+    assert unread.read_stat_vars() == ["A"]
+    # One lookup covers the call, and the memo answers the next call.
+    assert store.asked == [{SeriesList("A", "fake-availability"), _D_LIST}]
+    assert again.scopes == presence.scopes
+
+
+def test_a_row_another_process_added_is_found_at_the_next_need():
+    store = _PassedCaps()
+    availability = _Availability(data=_EVERY)
+    graph = _Graph(admitted=_ADMITTED)
+    with use_passed_caps(store):
+        default_place_scope("A", graph=graph, availability=availability)
+        store.rows.add(_D_LIST)
+        scope = default_place_scope("D", graph=graph, availability=availability)
+
+    assert scope == _countries_of_d()
+    assert availability.read_stat_vars() == ["A"]
+
+
+_LONG_BODY = b" " * (MAX_EVERY_PLACE_BYTES + 1)
+
+
+@pytest.mark.parametrize(
+    ("response", "recorded"),
+    [
+        pytest.param(httpx.Response(200, content=_LONG_BODY), True, id="list-past-the-cap"),
+        pytest.param(httpx.Response(500, json={"message": "internal"}), False, id="http-500"),
+        pytest.param(httpx.Response(500, content=_LONG_BODY), False, id="long-error-body"),
+    ],
+)
+def test_only_a_list_past_the_cap_is_recorded(response: httpx.Response, recorded: bool):
+    client = SdmxClient(
+        base_url="https://sdmx.example.org/core/api",
+        transport=httpx.MockTransport(lambda _: response),
+    )
+    store = _PassedCaps()
+    with use_passed_caps(store):
+        scope = default_place_scope("D", graph=_Graph(admitted=_ADMITTED), availability=client)
+        # The settle pool runs a write after the read's waiters have their outcome.
+        _settle_pool_idle()
+
+    assert scope == _countries_of_d()
+    assert store.rows == ({SeriesList("D", client.source_key())} if recorded else set())
+
+
+def _settle_pool_idle() -> None:
+    """Wait until every task the settle pool has is done."""
+    barrier = threading.Barrier(place_scope.SETTLE_THREADS)
+    wait(
+        [default_presence.pool.submit(barrier.wait, 10) for _ in range(place_scope.SETTLE_THREADS)]
+    )
 
 
 # -- the node check --
