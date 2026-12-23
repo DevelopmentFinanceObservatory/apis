@@ -14,7 +14,7 @@ import contextvars
 from collections.abc import Generator, Hashable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from threading import Lock
+from threading import RLock
 from typing import Final
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -25,9 +25,8 @@ two variable families at every country with every date keeps 37 MiB, so a questi
 breadth fits."""
 
 PROCESS_FACETS_MAX_BYTES: Final[int] = 256 * 1024 * 1024
-"""The bytes of facets all open requests of a process keep together. A Search instance of
-4 GiB has about 1.2 GiB for the memory of its requests, and this is a fifth of it: about
-seven questions of 37 MiB at once."""
+"""The bytes of facets all open requests of a process keep together, about seven questions
+of 37 MiB at once."""
 
 _PAIR_BYTES: Final[int] = 320
 """One pair's key, its table slot and its list."""
@@ -55,11 +54,12 @@ def _pair_bytes(facets: list[Facet]) -> int:
 @dataclass
 class FacetBudget:
     """The bytes every open record of a process holds together, at most `max_bytes`. `lock`
-    guards `held` and each record that draws on it."""
+    guards `held` and each record that draws on it. It is reentrant because the garbage
+    collector can close a record on a thread that already holds it."""
 
     max_bytes: int = PROCESS_FACETS_MAX_BYTES
     held: int = 0
-    lock: Lock = field(default_factory=Lock, repr=False)
+    lock: RLock = field(default_factory=RLock, repr=False)
 
 
 _PROCESS: Final = FacetBudget()

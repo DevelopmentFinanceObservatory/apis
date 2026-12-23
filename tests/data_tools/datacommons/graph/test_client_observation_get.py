@@ -481,12 +481,12 @@ def test_open_requests_share_one_byte_budget_and_give_it_back_once():
 
 def test_a_request_keeps_facets_up_to_its_byte_bound():
     facet = Facet(obs_count=1, earliest_date="2020", latest_date="2020")
-    probe = RequestFacets()
+    probe = RequestFacets(budget=FacetBudget())
     probe.keep("scope", {("sv/A", "country/KEN"): [facet]})
     size = probe.held_bytes
     assert size > 0
 
-    kept = RequestFacets(max_bytes=2 * size)
+    kept = RequestFacets(max_bytes=2 * size, budget=FacetBudget())
     for place in ("country/KEN", "country/GHA", "country/UGA"):
         kept.keep("scope", {("sv/A", place): [facet]})
     assert kept.held_bytes == 2 * size
