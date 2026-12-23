@@ -1105,7 +1105,6 @@ def _status_part(
         unlisted=_unlisted_populations(region),
         entity_groups=_untold_place_terms(region),
         role_axis=region.no_data_role_axis,
-        bound_role_dcids=region.no_data_bound_role_dcids,
         ambiguous_candidates=ambiguous_candidates,
         ambiguous_entities=_ambiguous_entity_groups(region, asked),
         ambiguous_roles=[entity.role for entity in region.ambiguous_entities],

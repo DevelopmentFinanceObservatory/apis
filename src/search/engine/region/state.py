@@ -25,7 +25,7 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.source_code import SeriesCodeMembers, not_held
 from dfo_apis.search.families.places.place import ConsultedPresence, read_default_presence
 from dfo_apis.search.families.series.facts import read_name
-from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing, role_names_by_axis
+from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import (
     RoleClassWalks,
     held_codes,
@@ -97,7 +97,6 @@ from dfo_apis.search.models.terms.statvar import (
 )
 from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
-    EntityRoleKey,
     EntryPath,
     FacetBasis,
     NoDataGate,
@@ -341,24 +340,6 @@ class EngineOptions:
     # window (`fetch._build_observations`). `None` reads the plan's years. A composite's
     # component read sets the years the component serves.
     preview_years: frozenset[int] | None = None
-
-
-def _bound_role_dcids(
-    shape: ShapeDraft, resolved_entities: Mapping[str, Sequence[str]]
-) -> dict[EntityRoleKey, tuple[str, ...]]:
-    """Map each bound wire role to its dcids. Subject-only shapes return `{}`.
-
-    Unlike `open_role_axis`, this records every bound axis, including both
-    origin and destination, so no-data guards can preserve query direction.
-    """
-    if not is_role_bearing(shape):
-        return {}
-    bound: dict[EntityRoleKey, tuple[str, ...]] = {}
-    for axis, name in role_names_by_axis(shape).items():
-        dcids = resolved_entities.get(name)
-        if dcids:
-            bound[axis] = tuple(dcids)
-    return bound
 
 
 def _elected_stat_vars(
@@ -2275,9 +2256,9 @@ class ResolveState:
         fact (`window_gap_fact`), whatever else the answer names. The result includes the
         dataset the run settled on (`settled_dataset`), with or without a flagged match.
 
-        Shape-derived fields (the elected statistical variables, the open role axis and the bound role
-        dcids) describe `candidate` when the candidates door answers with its refusal, else
-        the elected shape.
+        Shape-derived fields (the elected statistical variables and the open role axis)
+        describe `candidate` when the candidates door answers with its refusal, else the
+        elected shape.
 
         A part whose publisher code named its statistical variables (`source_code`) refuses
         ``source_code_not_held`` in place of ``variable_not_resolved``, since the variable is
@@ -2358,11 +2339,6 @@ class ResolveState:
                 open_role_axis(_shape, _place.roles.resolved_entities)
                 if isinstance(_mat_result, NoDataDraft) and _mat_result.reason == "no_observations"
                 else None
-            ),
-            no_data_bound_role_dcids=(
-                _bound_role_dcids(_shape, _place.roles.resolved_entities)
-                if isinstance(_shape, ShapeDraft)
-                else {}
             ),
             refused_answer=(
                 None

@@ -1080,9 +1080,6 @@ def projection(result: RegionResult) -> dict[str, Any]:
         "nearest_real": [spec.spec_id for spec in result.nearest_real or ()],
         "elected_stat_vars": [ref.ref for ref in result.elected_stat_vars or ()],
         "no_data_role_axis": result.no_data_role_axis,
-        "no_data_bound_role_dcids": {
-            role: list(dcids) for role, dcids in result.no_data_bound_role_dcids.items()
-        },
         "warnings": [[w.code, w.severity, w.message, w.spec_id] for w in result.warnings],
     }
 

@@ -25,7 +25,6 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedSource, LeftOut
 from dfo_apis.search.reading.matches.source_scan import SourceScan
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
 from dfo_apis.search.retrieval.units.departures import exclusion_not_applied
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.sources import SourceScope, normalise_source_text
@@ -108,20 +107,12 @@ class OrganisationExclusion:
 def shown_specs(region: RegionResult, *, max_candidates: int) -> tuple[Spec, ...]:
     """The readings the part of `region` shows: a definite part's one, the first
     `max_candidates` of a candidates part's (`assemble.build_candidates_part`), the alternate
-    a no_data part's sentence shows (`assemble.build_no_data_part`), and none for any other
-    refusal."""
+    of a no_data part (`assemble.build_no_data_part`), and none for any other refusal."""
     if region.status == "definite":
         return region.specs[:1]
     if region.status == "candidates":
         return region.specs[:max_candidates]
-    alternate = region.alternate_match
-    if (
-        region.gate == "only_alternate_has_data"
-        and alternate is not None
-        and alternate_preserves_bound_role(alternate, region.no_data_bound_role_dcids)
-    ):
-        return (alternate,)
-    return ()
+    return (region.alternate_match,) if region.alternate_match is not None else ()
 
 
 def left_out_by(scope: SourceScope | None, source: ExcludedSource) -> bool:

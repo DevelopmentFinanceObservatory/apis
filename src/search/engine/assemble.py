@@ -44,7 +44,7 @@ from dfo_apis.search.models.parts.envelope import (
     Timing,
     Warning,
 )
-from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
+from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED, ELECTED_SHAPE_NO_DATA
 from dfo_apis.search.models.spec.scope import (
     PartScope,
 )
@@ -77,7 +77,6 @@ from dfo_apis.search.render.parts.departures import departures_from_facts
 from dfo_apis.search.render.parts.no_data import (
     ScopeSources,
     UnlistedPopulation,
-    alternate_preserves_bound_role,
     no_data_message,
     no_data_sentence_plan,
 )
@@ -675,7 +674,6 @@ def build_no_data_part(
     unlisted: Mapping[str, UnlistedPopulation] | None = None,
     entity_groups: Sequence[Sequence[str]] | None = None,
     role_axis: EntityRoleKey | None = None,
-    bound_role_dcids: Mapping[EntityRoleKey, Sequence[str]] | None = None,
     ambiguous_candidates: list[str] | None = None,
     ambiguous_entities: list[AmbiguousEntityGroup] | None = None,
     ambiguous_roles: Sequence[RoleAxis | None] | None = None,
@@ -717,8 +715,7 @@ def build_no_data_part(
     among them no source lists exactly (`UnlistedPopulation`), and ``entity_groups`` groups a
     ``role_not_resolved`` refusal's terms by the place each names. ``role_axis`` names an open
     origin or destination axis in ``no_observations`` copy, and the side the misdirected populations
-    of a ``role_incompatible`` refusal sit on (`misdirected_sentence`). ``bound_role_dcids`` records
-    query-bound role values for alternate validation, including when both roles are bound.
+    of a ``role_incompatible`` refusal sit on (`misdirected_sentence`).
     ``ambiguous_candidates`` feeds the wording. ``ambiguous_entities`` includes structured
     graph candidates, and ``ambiguous_roles`` names the flow axis of each ambiguous wording
     the sentence marks as a slot, parallel to ``entity_terms``. ``options`` are the ready
@@ -748,12 +745,13 @@ def build_no_data_part(
     when an index is available. ``cause`` is populated for ``rate_coverage_gap``.
     `window_gap_fact` is the `year_unavailable` fact for a selected reading with data
     at the requested place outside the requested years (`departures.window_gap_fact`).
-    The part includes it unless its sentence shows an alternate.
+    The part includes it unless it shows an alternate, and leaves out a `direction_discarded`
+    fact, and the selected reading's `direction_discarded` warning, where the alternate it
+    shows has a provider or a recipient.
     ``departure_facts`` are the raised facts whose warnings appear on the part or envelope,
     stated without the request's words when ``request_words`` is false (a resubmit).
-    An alternate the sentence shows (`alternate_preserves_bound_role`) adds its reading's
-    `closest_match` fact (`_with_closest_match`) and its facts in ``reading_facts``, by
-    `spec_id` (`RegionResult.unpublished_whole_facts`). The part does not show any data, so no departure
+    An alternate adds its reading's `closest_match` fact (`_with_closest_match`) and its
+    facts in ``reading_facts``, by `spec_id` (`RegionResult.unpublished_whole_facts`). The part does not show any data, so no departure
     text claims it shows anything. Where it does not show an alternate it states the flagged match's
     `official_donors_read` for a private provider the request named, which ODA leaves out.
     A check limited to the values the engine chose for the flagged match adds a
@@ -761,18 +759,18 @@ def build_no_data_part(
     A part whose ``reason`` is unresolved (`NoData.category`) ran no check, so it includes
     only `operation_not_applied`, the one departure about Search itself.
     """
-    shown_alternate = (
-        alternate_match
-        if gate == "only_alternate_has_data"
-        and alternate_match is not None
-        and alternate_preserves_bound_role(alternate_match, bound_role_dcids)
-        else None
-    )
-    # The gap only applies to the selected reading. Omit it if the sentence shows an alternate.
-    year_facts = [window_gap_fact] if window_gap_fact and shown_alternate is None else []
+    # The gap only applies to the selected reading. Omit it if the part shows an alternate.
+    year_facts = [window_gap_fact] if window_gap_fact and alternate_match is None else []
+    if alternate_match is not None and any(
+        entity.role != "observationAbout" for entity in alternate_match.resolved.entities
+    ):
+        # "This measure has no recipients" is true of the selected reading, not of an alternate
+        # that reads the place on its side. The selected reading's warning has no `spec_id`.
+        departure_facts = [f for f in departure_facts if f.code != "direction_discarded"]
+        warnings = [w for w in warnings if w.code != DIRECTION_DISCARDED or w.spec_id is not None]
     scope_fact = scope_limited_fact(flagged_match) if flagged_match is not None else None
     alternate_facts = (
-        reading_facts.get(shown_alternate.spec_id, ()) if shown_alternate is not None else ()
+        reading_facts.get(alternate_match.spec_id, ()) if alternate_match is not None else ()
     )
     # A private provider the request named has no ODA, which is why the flagged match has no data.
     named_facts = (
@@ -781,7 +779,7 @@ def build_no_data_part(
             for fact in reading_facts.get(flagged_match.spec_id, ())
             if fact.code == "official_donors_read" and fact.named
         )
-        if flagged_match is not None and shown_alternate is None
+        if flagged_match is not None and alternate_match is None
         else ()
     )
     facts = part_departure_facts(
@@ -800,11 +798,11 @@ def build_no_data_part(
         # out. Only what Search itself does not do departs, and no source limited it.
         facts = tuple(fact for fact in facts if fact.code in _SEARCH_DEPARTURE_CODES)
         scope = None
-    if shown_alternate is not None:
+    if alternate_match is not None:
         facts = _with_closest_match(
             facts,
-            shown_alternate,
-            measure_noun=_heading(shown_alternate).heading.noun.inline_text,
+            alternate_match,
+            measure_noun=_heading(alternate_match).heading.noun.inline_text,
             variable_text=variable_text,
         )
     departures = part_departures(
@@ -837,7 +835,6 @@ def build_no_data_part(
         unlisted=unlisted,
         entity_groups=entity_groups,
         role_axis=role_axis,
-        bound_role_dcids=bound_role_dcids,
         ambiguous_candidates=ambiguous_candidates,
         ambiguous_roles=ambiguous_roles,
         qualifier_terms=qualifier_terms,
