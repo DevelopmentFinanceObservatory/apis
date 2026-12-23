@@ -173,6 +173,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     frame_refs,
     preview_facts,
     preview_rows,
+    read_build_fields,
     read_entity_fields,
     series_entries,
 )
@@ -182,7 +183,7 @@ from dfo_apis.datasets.serving.builds.files import (
     attempt_names,
     write_version_files,
 )
-from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.datasets.serving.builds.keeping import file_location, lost_files
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -205,9 +206,7 @@ from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
-    FileFormat,
     Lineage,
-    RecordedFile,
     Version,
     VersionSource,
 )
@@ -989,11 +988,10 @@ def build_derived(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
-    lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> Publication:
     """Build the version of `job.dataset`, whose canonical derived definition is `definition`,
-    over the input `versions`, and publish it, as the module docstring describes, repairing
-    the row whose files are `lost` (`publication.publish_version`).
+    over the input `versions`, and publish it, as the module docstring describes, replacing
+    the files of a row that lost one (`keeping.lost_files`).
 
     Raises:
         DefinitionNotBuildable: A summed root sums nothing.
@@ -1080,7 +1078,7 @@ def build_derived(
         named = [party for entry in left_out for party in entry.parties]
         if counted_twice is not None:
             named += [ref for ref in (*counted_twice.refs, counted_twice.member) if ref]
-        fields = read_entity_fields(
+        fields = read_build_fields(
             deps.enrichment,
             list(dict.fromkeys([*frame_refs(chunks), *named])),
             deadline=deps.deadline,
@@ -1160,7 +1158,7 @@ def build_derived(
         built=built,
         serving=ServingRelease.of(served),
         copies=services.copies,
-        lost=lost,
+        lost=lost_files(services.store, services.reads, built.version_id),
     )
 
 

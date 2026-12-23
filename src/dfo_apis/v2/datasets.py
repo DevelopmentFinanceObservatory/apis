@@ -42,11 +42,15 @@
   (`drawing_router`) serves the frame view.
 - Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
-  the row groups of the stored Parquet that contain them (`page_table`), each `stat_var` the
-  bare dcid as the CSV states it, in the `short` class, with
+  the row groups of the version's named Parquet that contain them (`page_table`), the CSV's
+  columns and cells with the names they were written with, in the `short` class, with
   a `page_token` bound to the version. A recorded object missing from the bucket answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
-  instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
+  instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. Each format is read
+  from the stored file `v2_versions.STORED_KEYS` names: `parquet` is the named Parquet, and `frame`
+  the canonical frame whose rows the version id is computed from. `parquet`, `json` and `xlsx` of a
+  version with no named Parquet answer `503 service_unavailable` with cause `file_pending`
+  (`v2_versions.names_pending`). A file is signed
   under the name `{cv}.{extension}`, `.zip` for the bundle. A format the version cannot make
   (`v2_versions.can_make`) answers `404 not_found` naming the formats it can. An xlsx or bundle the version can make but has
   not stored is read from its newest file job, and the route writes nothing: publication and
@@ -106,21 +110,19 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
-from dfo_apis.datasets.doors.minting.definition import sdmx_deadline
+from dfo_apis.datasets.serving.builds.files import NAMED_MEDIA_TYPE
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
 from dfo_apis.datasets.serving.operations.jobs import (
-    FILE_KINDS,
     file_restart_at,
     problem_for,
     ready_in,
 )
-from dfo_apis.presentation.components.row_projection import page_rows
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import Version, VersionCursor
+from dfo_apis.stores.database.v2_versions import PublicFormat, Version, VersionCursor
 from dfo_apis.v2.builds import (
     Served,
     end_inline,
@@ -132,7 +134,6 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
-from dfo_apis.v2.frame_rows import page_enrichment
 from dfo_apis.v2.jobs import (
     job_body,
     job_href,
@@ -171,6 +172,7 @@ from dfo_apis.v2.versions import (
     wire_time,
 )
 from dfo_apis.v2.work import blocking, page_handler, wait_slot
+from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.timings import phase
@@ -189,16 +191,23 @@ _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
 _DERIVED_VERSION_ID = r"^ocv_[0-9a-f]{32}$"
 _VERSION_ID = r"^cv_[0-9a-f]{32}$"
-_EXTENSIONS = {"csv": "csv", "parquet": "parquet", "xlsx": "xlsx", "bundle": "zip"}
+_EXTENSIONS = {
+    "csv": "csv",
+    "parquet": "parquet",
+    "frame": "frame.parquet",
+    "xlsx": "xlsx",
+    "bundle": "zip",
+}
 _MEDIA_TYPES = {
     "csv": "text/csv",
-    "parquet": "application/vnd.apache.parquet",
+    "parquet": NAMED_MEDIA_TYPE,
+    "frame": CANONICAL_FRAME_MEDIA_TYPE,
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "bundle": "application/zip",
 }
 
 FileFormat = Literal["csv", "parquet", "xlsx", "bundle"]
-DataFormat = Literal["csv", "parquet", "xlsx", "bundle", "json"]
+DataFormat = Literal["csv", "parquet", "frame", "xlsx", "bundle", "json"]
 
 
 def _dumps(body: object) -> bytes:
@@ -585,14 +594,19 @@ def datasets_router(
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             if format == "bundle":
                 _check_licences(tx, found)
+        if format != "json" and not v2_versions.can_make(
+            found.files, v2_versions.STORED_KEYS[format]
+        ):
+            raise _cannot_make(found, format)
+        if v2_versions.names_pending(found.files, format):
+            raise _file_pending(found, format, FILE_PENDING_RETRY_AFTER_SECONDS)
         if format == "json":
             return _json_rows(runtime, request, found, page_size=page_size, page_token=page_token)
-        if not v2_versions.can_make(found.files, format):
-            raise _cannot_make(found, format)
-        recorded = found.files.get(format)
+        stored_key = v2_versions.STORED_KEYS[format]
+        recorded = found.files.get(stored_key)
         if recorded is None:
             raise _unwritten(runtime, found, format)
-        tier, object_name = file_location(found, format)
+        tier, object_name = file_location(found, stored_key)
         try:
             url = runtime.files.signed_url(
                 tier,
@@ -772,11 +786,14 @@ def _check_licences(tx: Transaction, version: Version) -> None:
         )
 
 
-def _cannot_make(version: Version, file_format: FileFormat) -> ProblemError:
+def _cannot_make(version: Version, file_format: PublicFormat) -> ProblemError:
     """`404 not_found` for a format `version` cannot make (`v2_versions.can_make`), naming
     the formats it can."""
-    formats: tuple[FileFormat, ...] = ("parquet", "csv", "xlsx", "bundle")
-    made = [made for made in formats if v2_versions.can_make(version.files, made)]
+    made = [
+        made
+        for made, stored_key in v2_versions.STORED_KEYS.items()
+        if v2_versions.can_make(version.files, stored_key)
+    ]
     return ProblemError(
         "not_found",
         detail=f"{version.version_id} has no {file_format} file and cannot make one. Its "
@@ -784,16 +801,16 @@ def _cannot_make(version: Version, file_format: FileFormat) -> ProblemError:
     )
 
 
-def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileFormat) -> ProblemError:
-    """The problem of a file `version` has not stored, read from the newest file job of a
-    prepared file (`FILE_KINDS`) and writing nothing. A live job answers `503
+def _unwritten(
+    runtime: DatasetsRuntime, version: Version, file_format: PublicFormat
+) -> ProblemError:
+    """The problem of a prepared file (`FILE_KINDS`) `version` can write and has not stored, read
+    from its newest file job and writing nothing. A live job answers `503
     service_unavailable` with cause `file_pending` and its wait (`jobs.ready_in`). No job
     answers the same with the `recover` period. A failed job that `recover` starts again or
     replaces answers it with the wait until `recover` may (`jobs.file_restart_at`) plus the
     period, so the caller asks again once the file can be ready. A job that failed for good
     answers its problem."""
-    if file_format not in FILE_KINDS:
-        return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
     with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         newest = later_files(tx, version).get(file_format)
     if newest is not None and newest.status in ("queued", "running"):
@@ -823,7 +840,7 @@ def _frame_view(
     from dfo_apis.presentation.components.selection import SelectionRejected
 
     if "parquet" not in version.files:
-        raise _cannot_make(version, "parquet")
+        raise _cannot_make(version, "frame")
     tier, name = file_location(version, "parquet")
     pages = (
         runtime.page_reads.holding() if current_classes() is None else contextlib.nullcontext(True)
@@ -919,24 +936,12 @@ def _json_rows(
     page_size: int,
     page_token: str | None,
 ) -> Response:
-    """A page of the version's rows, read from the row groups of its stored Parquet that contain
-    them. A Parquet object missing from the bucket answers `410 version_expired` with the
-    rebuild request, and a read past the instance's open page reads (`PageReads`) answers
-    `503 capacity_exhausted`. The page's graph read stops at the deadline the definition and
-    options routes take, `definition_timeout_seconds` from the request less the unwind margin
-    (`definition.sdmx_deadline`), and then answers the retryable `503 service_unavailable`
-    and frees its page read."""
-    deadline = sdmx_deadline(runtime.settings.definition_timeout_seconds)
+    """A page of the version's rows, read from the row groups of its named Parquet that contain
+    them, so every page states the names the file has and no page reads the graph. A Parquet
+    object missing from the bucket answers `410 version_expired` with the rebuild request, and a
+    read past the instance's open page reads (`PageReads`) answers `503 capacity_exhausted`."""
     offset = _row_offset(page_token, version)
-    recorded = version.files.get("parquet")
-    if recorded is None:
-        raise ProblemError(
-            "service_unavailable",
-            detail=f"The rows of {version.version_id} are not written yet.",
-            cause="file_pending",
-            retry_after=FILE_PENDING_RETRY_AFTER_SECONDS,
-        )
-    tier, object_name = file_location(version, "parquet")
+    tier, object_name = file_location(version, "data")
     try:
         pages = (
             runtime.page_reads.holding()
@@ -950,11 +955,9 @@ def _json_rows(
                     detail="Every row-page read on this instance is busy.",
                     retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
                 )
-            with runtime.request_scope():
-                with runtime.files.open(tier, object_name) as source:
-                    table, total = page_table(source, offset=offset, page_size=page_size)
-                enrichment = page_enrichment(runtime, table, deadline=deadline)
-                rows = page_rows(table, enrichment) if table.num_rows else []
+            with runtime.request_scope(), runtime.files.open(tier, object_name) as source:
+                table, total = page_table(source, offset=offset, page_size=page_size)
+                rows = table.to_pylist()
     except ObjectMissing:
         raise _expired(version, what="rows") from None
     page: dict[str, Any] = {"items": rows}
@@ -972,7 +975,6 @@ __all__ = [
     "dataset_body",
     "datasets_router",
     "drawing_router",
-    "page_rows",
     "page_table",
     "served_definition",
     "stored_definition",

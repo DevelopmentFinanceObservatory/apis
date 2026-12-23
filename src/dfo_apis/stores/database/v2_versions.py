@@ -28,39 +28,70 @@ from dfo_apis.stores.database import component_live
 from dfo_apis.stores.database.allowance_units import refund_units
 from dfo_apis.stores.database.store import Transaction
 
-type FileFormat = Literal["parquet", "csv", "codes", "xlsx", "bundle"]
+type FileFormat = Literal["parquet", "data", "csv", "codes", "xlsx", "bundle"]
+"""The key a version records a file under. `parquet` is the canonical frame and `data` the named
+Parquet of the same rows (`files.write_version_files`)."""
+type PublicFormat = Literal["parquet", "frame", "csv", "xlsx", "bundle"]
+"""The format a caller names a version's file by."""
 type HolderKind = Literal["component", "component_attempt", "page", "share", "version", "pin"]
 type KnownBy = Literal["release", "refresh_date", "age"]
 type MappingKind = Literal["spec_v1", "ops"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
 type HeldReason = Literal["no_family", "placement_error", "merge_unverified", "pinned_variable"]
 
-# The recorded files each format is written from. A build writes the canonical Parquet, the CSV
-# and the codebook (`files.write_version_files`). A file job writes the xlsx from the CSV and the
-# bundle from the CSV and the codebook (`later_files.write_later_file`).
+STORED_KEYS: Mapping[PublicFormat, FileFormat] = {
+    "parquet": "data",
+    "frame": "parquet",
+    "csv": "csv",
+    "xlsx": "xlsx",
+    "bundle": "bundle",
+}
+"""The recorded file each public format serves: the named Parquet for `parquet` and the canonical
+frame for `frame`. Every reader that takes or answers a public format goes through it. A recorded
+key with no public format here (`codes`) is internal."""
+
+# The recorded files each file is written from. A build writes the canonical Parquet, the named
+# Parquet, the CSV and the codebook (`files.write_version_files`), and the named Parquet of a
+# version that lacks one can be written from its canonical Parquet. A file job writes the xlsx
+# from the named Parquet and the bundle from the CSV and the codebook
+# (`later_files.write_later_file`).
 _WRITTEN_FROM: Mapping[FileFormat, tuple[FileFormat, ...]] = {
     "parquet": ("parquet",),
+    "data": ("parquet",),
     "csv": ("csv",),
     "codes": ("codes",),
-    "xlsx": ("csv",),
+    "xlsx": ("data",),
     "bundle": ("csv", "codes"),
 }
 
-INTERNAL_FORMATS: frozenset[FileFormat] = frozenset({"codes"})
-"""The recorded files no route serves or lists: the codebook a bundle reads."""
-
 
 def can_make(files: Mapping[FileFormat, object], file_format: FileFormat) -> bool:
-    """Whether a version that records `files` can make `file_format`: it records the file, or
-    every file it is written from. Route 10 lists a link for each served format a version can
-    make, route 11 answers `404 not_found` for any other, and the publication and the `recover`
-    task write a file job for no other (`can_make_sql`)."""
-    return file_format in files or all(made in files for made in _WRITTEN_FROM[file_format])
+    """Whether a version that records `files` can make `file_format`: it records the file, or can
+    make every file it is written from. Route 10 lists a link for each public format a version can
+    make, and route 11 answers `404 not_found` for any other. A version with no named Parquet can
+    make one, and so its xlsx, while `can_make_sql` waits for the file itself."""
+    return file_format in files or all(
+        source != file_format and can_make(files, source) for source in _WRITTEN_FROM[file_format]
+    )
+
+
+def names_pending(
+    files: Mapping[FileFormat, object], file_format: PublicFormat | Literal["json"]
+) -> bool:
+    """Whether a version that records `files` has yet to write `file_format`: one of the three
+    formats that state the named Parquet's rows (`parquet`, `json` and `xlsx`), while it records
+    none. An xlsx prepared before the named Parquet was written has other names, so it waits with
+    the other two. Route 10 lists such a format as `pending` and route 11 answers it `503` with
+    cause `file_pending`."""
+    return file_format in ("parquet", "json", "xlsx") and "data" not in files
 
 
 def can_make_sql(files: str, file_format: str) -> str:
-    """`can_make` as an SQL condition over the `jsonb` expression `files`, a version's recorded
-    files, and the text expression `file_format`."""
+    """Whether a file job can write the file the text expression `file_format` names now, as an
+    SQL condition over the `jsonb` expression `files`, a version's recorded files: the version
+    records the file, or records every file it is written from. The publication and the `recover`
+    task write a file job for no other, so a version with no named Parquet has no xlsx job until
+    it records one."""
     written_from = " ".join(
         f"WHEN '{made}' THEN ARRAY[{', '.join(f"'{source}'" for source in sources)}]"
         for made, sources in _WRITTEN_FROM.items()
@@ -164,10 +195,11 @@ class Version:
         `admin migrate-pins` under a directory of the Parquet's content hash
         (`{cv}/kept/{sha}/`), so the token follows the Parquet: it changes with every build
         attempt and every staging of other Parquet bytes, and stays when a file job adds an
-        xlsx or a bundle or a staging changes only the CSV. A finisher that read the row earlier
-        compares the token under the row lock (`lock_built`). Every rewrite of the build columns
-        also fails the version's live file jobs, and a keep's finisher compares the whole
-        `files`."""
+        xlsx or a bundle, a staging changes only the CSV, or `admin write-names` replaces every
+        file but the canonical Parquet. A file job's record compares it under the row lock
+        (`lock_built`), and every rewrite of `files` fails the version's live file jobs, which
+        stops the record of a job that read the old CSV. A reader that needs the same files
+        compares `files`."""
         parquet = self.files.get("parquet")
         return None if parquet is None else parquet.object_name
 
@@ -531,7 +563,7 @@ def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
 
 @dataclass(frozen=True)
 class Moved:
-    """A version row locked by `lock_built` whose build columns another build rewrote since
+    """A version row locked by `lock_built` whose canonical Parquet another build replaced since
     the caller read it: its `build_token` is another. `withdrawal` is the version's, read after
     the lock, `None` when it has none."""
 
@@ -541,10 +573,10 @@ class Moved:
 
 def lock_built(tx: Transaction, version_id: str, token: str | None) -> LockedVersion | Moved:
     """The version row locked as `lock_version` locks it, with its withdrawal, or `Moved` when
-    the row's `build_token` differs from `token`, the one the caller read before it wrote or
-    copied anything. A file job's record (`later_files.record_later_file`) and a keep's last
-    transaction (`keeping._finish`) take the row through it, so a finisher whose build was
-    replaced records, marks or releases nothing for the new one. A row that is gone is a
+    the row's `build_token` differs from `token`, the one the caller read before it wrote
+    anything. A file job's record (`later_files.record_later_file`) takes the row through it, so
+    a job whose build was replaced records nothing for the new one. The other files can have
+    changed under the same token (`Version.build_token`). A row that is gone is a
     `LockedVersion` with no row."""
     locked = lock_version(tx, version_id)
     if locked.row is not None and locked.row.build_token != token:
@@ -581,16 +613,21 @@ def refresh_expired_version(
 def complete_unbuilt_version(tx: Transaction, version: Version) -> bool:
     """Write the build `version` onto the row of the same `cv_` that no release built
     (`release` `None`, a version `admin migrate-pins` kept): every column the build wrote
-    (`_BUILD_COLUMNS`) but `expires_at`. The row keeps its `kept_at`, `released_at`,
-    `cited_at`, `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row
-    with a release stays as it was. The caller replaces the version's sources with the same
-    build's (`record_version_sources`)."""
+    (`_BUILD_COLUMNS`) but `files` and `expires_at`. The row keeps its files, with the sizes and
+    digests its `facts` state for them, its `kept_at`, `released_at`, `cited_at`,
+    `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row with a
+    release stays as it was. The caller replaces the version's sources with the same build's
+    (`record_version_sources`)."""
     columns = _BUILD_COLUMNS.removesuffix(", expires_at")
     values = _build_values(version)[:-1]
+    # `facts` and `files` are the fifth and sixth columns.
+    placeholders = ["%s"] * len(values)
+    placeholders[4] = "jsonb_set(%s::jsonb, '{files}', facts -> 'files')"
+    placeholders[5] = "files"
     row = tx.fetch_one(
-        f"UPDATE datasets.v2_version SET ({columns}) = ROW({', '.join(['%s'] * len(values))}) "
+        f"UPDATE datasets.v2_version SET ({columns}) = ROW({', '.join(placeholders)}) "
         "WHERE id = %s AND release IS NULL RETURNING id",
-        (*values, version.version_id),
+        (*values[:5], *values[6:], version.version_id),
     )
     return row is not None
 
@@ -606,8 +643,9 @@ def replace_build(
     wrote (`_BUILD_COLUMNS`) but `expires_at`, the files whole, so an xlsx or bundle written
     from the old CSV goes with it. The row keeps its `kept_at`, `released_at`, `cited_at`,
     `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row whose
-    `files` moved since stays as it was, and so does an expired one. The caller locks the row first (`lock_version`) and replaces the version's sources with the same
-    build's (`record_version_sources`)."""
+    `files` moved since stays as it was, and so does an expired one. The caller locks the row
+    first (`lock_version`) and replaces the version's sources with the same build's
+    (`record_version_sources`)."""
     columns = _BUILD_COLUMNS.removesuffix(", expires_at")
     values = _build_values(version)[:-1]
     row = tx.fetch_one(
@@ -617,6 +655,35 @@ def replace_build(
         (*values, version.version_id, _files_json(expected), version.built_at),
     )
     return row is not None
+
+
+def unnamed_versions(tx: Transaction, *, after: str, limit: int) -> list[Version]:
+    """Up to `limit` unexpired versions whose `files` record no named Parquet (`data`), in id
+    order from the first id past `after`, withdrawn ones included."""
+    rows = tx.fetch_all(
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version "
+        "WHERE id > %s AND NOT files ? 'data' AND (expires_at IS NULL OR expires_at > now()) "
+        "ORDER BY id LIMIT %s",
+        (after, limit),
+    )
+    return [_version(row) for row in rows]
+
+
+def replace_files(
+    tx: Transaction,
+    version_id: str,
+    files: Mapping[FileFormat, RecordedFile],
+    *,
+    facts: Mapping[str, object],
+) -> None:
+    """Make `files` the whole of the version's `files`, and `facts` the sizes and digests its
+    `facts` state for them (`facts.files_facts`). Every other column stays. The caller locks the
+    row (`lock_version`) and checks the `files` it replaces first."""
+    tx.execute(
+        "UPDATE datasets.v2_version SET files = %s, "
+        "facts = jsonb_set(facts, '{files}', %s::jsonb) WHERE id = %s",
+        (_files_json(files), dict(facts), version_id),
+    )
 
 
 def record_file(

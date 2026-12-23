@@ -129,7 +129,7 @@ def test_build_no_data_part_composes_no_member_has_data_at_place_gate():
 
     assert part.no_data.flagged_match is not None
     assert part.no_data.flagged_match.resolved.rendered_sentence == near_sentence
-    assert _heading(part) == "No data for ETH's ODA Grants for health."
+    assert _heading(part) == "No data for ETH's ODA Grants for health in the indicators checked."
     limits = [
         t.text for t in part.sentence_plan or [] if t.segment == "departure" and t.text != " "
     ]
@@ -155,7 +155,10 @@ def test_build_no_data_part_no_member_has_data_at_place_names_recipient_not_dono
         gate="no_member_has_data_at_place",
     )
 
-    assert _heading(part) == "No data for United States' ODA Grants to Ethiopia for health."
+    assert (
+        _heading(part)
+        == "No data for United States' ODA Grants to Ethiopia for health in the indicators checked."
+    )
 
 
 def test_build_no_data_part_no_member_has_data_at_place_donor_only_falls_back():
@@ -174,7 +177,10 @@ def test_build_no_data_part_no_member_has_data_at_place_donor_only_falls_back():
         gate="no_member_has_data_at_place",
     )
 
-    assert _heading(part) == "No data for United States' ODA Grants for health in ETH."
+    assert (
+        _heading(part)
+        == "No data for United States' ODA Grants for health in ETH in the indicators checked."
+    )
 
 
 @pytest.mark.parametrize(
@@ -334,7 +340,7 @@ def test_build_no_data_part_bare_phrase_when_neither_flagged_match_nor_nearest_r
         warnings=[],
     )
 
-    expected = "No data found for this query. Try a different place, time period, or indicator."
+    expected = "No matching data for this query in the indicators checked. Try a different place, time period, or indicator."
     assert part.no_data.flagged_match is None
     assert part.no_data.nearest_real is None
     assert part.rendered_sentence == expected
@@ -479,13 +485,13 @@ def test_no_data_rejects_unknown_gate():
     [
         pytest.param(
             "destination",
-            "No recipient has data for this query. "
+            "No recipient has matching data for this query in the indicators checked. "
             "Try a different place, time period, or indicator.",
             id="destination",
         ),
         pytest.param(
             None,
-            "No data found for this query. Try a different place, time period, or indicator.",
+            "No matching data for this query in the indicators checked. Try a different place, time period, or indicator.",
             id="none",
         ),
     ],
@@ -540,7 +546,7 @@ def test_a_window_answer_departs_as_year_unavailable_with_no_note(
         ("year_unavailable", "when:", str(year), departure)
     ]
     assert part.rendered_sentence == (
-        f"No data for {label[0].lower()}{label[1:]}. Try a different place, time period, or "
+        f"No matching data for {label[0].lower()}{label[1:]} in the indicators checked. Try a different place, time period, or "
         "indicator. "
         f"{departure}"
     )

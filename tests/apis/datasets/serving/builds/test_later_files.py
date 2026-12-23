@@ -4,6 +4,8 @@ import csv
 import io
 
 import openpyxl
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar.frame import Frame
 
@@ -19,37 +21,22 @@ from dfo_data_tools.materialise.download.bundle_columns import (
     column_docs,
     summary_line,
 )
-from dfo_data_tools.materialise.output.formats import write_canonical_frame
 
 
-def test_an_xlsx_strips_a_header_and_a_unit_ref_a_workbook_cannot_hold():
-    frame = Frame.build(
-        role_keys=["observationAbout"],
-        rows=[
-            {
-                "stat_var": "dcid:Count_Person",
-                "observationAbout": "dcid:country/KEN",
-                "time_period": "2021",
-                "value": 1.0,
-                "unit": "dcid:Per\x01son",
-            }
-        ],
+def test_an_xlsx_strips_a_header_and_a_cell_a_workbook_cannot_hold():
+    named = io.BytesIO()
+    pq.write_table(
+        pa.table({"value": [1.0], "unit": ["Per\x01son"], "recipient\x01_label": ["Kenya"]}), named
     )
-    parquet = io.BytesIO()
-    write_canonical_frame((frame,), sink=parquet)
-    stored_csv = io.StringIO()
-    writer = csv.writer(stored_csv, lineterminator="\n")
-    writer.writerow([*frame.columns, "recipient\x01_label"])
-    for row in frame.rows:
-        writer.writerow([*("" if cell is None else str(cell) for cell in row), "Kenya"])
     sink = io.BytesIO()
 
-    write_xlsx(parquet.getvalue(), stored_csv.getvalue().encode(), sink=sink)
+    write_xlsx(named.getvalue(), sink=sink)
 
     sheet = openpyxl.load_workbook(io.BytesIO(sink.getvalue()))["data"]
-    header, cells = ([cell.value for cell in row] for row in sheet.iter_rows())
-    assert header[-1] == "recipient_label"
-    assert cells[header.index("unit")] == "dcid:Person"
+    assert [[cell.value for cell in row] for row in sheet.iter_rows()] == [
+        ["value", "unit", "recipient_label"],
+        [1.0, "Person", "Kenya"],
+    ]
 
 
 def _frame(rows: int) -> Frame:
@@ -87,7 +74,9 @@ class _CountedReads(io.BytesIO):
 
 
 def test_the_bundle_s_table_schema_comes_from_the_parquet_footer_alone():
-    stored = encode_version_files(lambda: iter((_frame(60_000),)), enrichment=NO_ENRICHMENT)
+    stored = encode_version_files(
+        lambda: iter((_frame(60_000),)), enrichment=NO_ENRICHMENT, formats=("parquet", "csv")
+    )
     parquet = _CountedReads(stored["parquet"])
     header = next(csv.reader(io.StringIO(stored["csv"].decode())))
 
@@ -98,17 +87,20 @@ def test_the_bundle_s_table_schema_comes_from_the_parquet_footer_alone():
     # The CSV writer's types: `value` a number, every other column text, an empty one included.
     assert types["value"] == "number"
     assert types["measurementMethod"] == types["observationAbout_label"] == "string"
+    assert types["unit_label"] == "string"
     assert len(stored["parquet"]) > 300_000
     assert parquet.returned < 100_000
 
 
 def test_the_table_schema_states_the_columns_a_stored_csv_has():
-    """A stored CSV with no `stat_var_label` column has a schema of the columns it has; one
-    whose columns the writer does not write is refused."""
-    stored = encode_version_files(lambda: iter((_frame(10),)), enrichment=NO_ENRICHMENT)
+    """A stored CSV with no `stat_var_label` or `unit_label` column has a schema of the columns it
+    has; one whose columns the writer does not write is refused."""
+    stored = encode_version_files(
+        lambda: iter((_frame(10),)), enrichment=NO_ENRICHMENT, formats=("parquet", "csv")
+    )
     header = next(csv.reader(io.StringIO(stored["csv"].decode())))
-    without = [name for name in header if name != "stat_var_label"]
-    assert len(without) == len(header) - 1
+    without = [name for name in header if name not in ("stat_var_label", "unit_label")]
+    assert len(without) == len(header) - 2
 
     schema = csv_table_schema(io.BytesIO(stored["parquet"]), without)
 

@@ -7,8 +7,9 @@ so no attempt overwrites another's bytes. `record_later_file` then adds it to th
 `files` and marks the job done in one transaction, fenced on the job's attempt, so a lapsed
 attempt that finishes late records nothing and its object is an orphan. The same transaction
 takes the version row only while it records the canonical Parquet the job read
-(`v2_versions.lock_built`): a build that rewrote the row since fails the job with
-`jobs.FILES_REPLACED`, and the build's file job writes the file from the new CSV.
+(`v2_versions.lock_built`). A build or `admin write-names` that replaced the CSV since fails the
+job with `jobs.FILES_REPLACED`, so the attempt records nothing, and a new file job writes the file
+from the new CSV.
 
 A withdrawn version does not get a file. `write_later_file` registers the object's name
 (`write_grants.register`), which reads the withdrawal of the version and its inputs, before it
@@ -20,14 +21,13 @@ or the withdrawal, and records nothing; takedown writes a tombstone over the obj
 under `{cv}/` and over the name the job registered (`takedown.reconcile_withdrawn`). When the
 record commits first, takedown finds the recorded file there and writes a tombstone over it.
 
-The xlsx has the CSV's columns: the canonical Parquet's, read typed, with each `stat_var`
-cell the bare dcid as the CSV states it (`files.served_ids`), then the CSV's
-enrichment columns, the labels, codes, code systems and party kinds the build read and froze
-(`enriched_table`). Every text the workbook receives, each header and each cell's text, loses
-the characters a workbook cannot contain (openpyxl's `ILLEGAL_CHARACTERS_RE`: the control
-characters but tab, line feed and carriage return), as the file contract asks
-(`workbook_chunks`). The writer is v1's (`formats.write_excel`), which then sanitises formula
-triggers and fixes the workbook's timestamps, and so does not find a character to refuse. A version of
+The xlsx has the rows of the version's named Parquet (`files.NAMED_FILE`, stored under `data`):
+the CSV's columns and cells, with the names it was written with, `value` a number and every other
+column text. Every text the workbook receives, each header and each cell, loses the characters a
+workbook cannot contain (openpyxl's `ILLEGAL_CHARACTERS_RE`: the control characters but tab, line
+feed and carriage return), as the file contract asks (`workbook_chunks`). The writer is v1's
+(`formats.write_excel`), which then sanitises formula triggers and fixes the workbook's
+timestamps, and so does not find a character to refuse. A version of
 more than `XLSX_MAX_ROWS` rows has no xlsx: the job fails with `422 too_many_rows`, whose `next`
 is the version's Parquet file, before anything is downloaded (`too_many_rows`).
 
@@ -68,9 +68,7 @@ from typing import BinaryIO, Protocol
 
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
-from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 from dfo_apis.citations import cite_as
@@ -79,8 +77,6 @@ from dfo_apis.datasets.serving.builds.files import (
     attempt_prefix,
     csv_column_types,
     read_codebook,
-    served_ids,
-    served_unit_text,
 )
 from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal, job_withdrawal_problem
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -115,12 +111,9 @@ from dfo_data_tools.materialise.output.formats import (
     ExcelLimitError,
     Rendering,
     WrittenArtifact,
-    iter_rows,
-    read_canonical_frame,
     table_schema_for,
     write_excel,
 )
-from dfo_data_tools.materialise.vocabulary.cell_safety import FORMULA_TRIGGERS
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 XLSX_FILE = "data.xlsx"
@@ -229,63 +222,17 @@ class BundleInputs:
     emit_v2_paths: bool = False
 
 
-def _unsanitised(cell: str | None) -> str | None:
-    """`cell` as it was before the CSV writer escaped it (`formats.sanitize_csv_cell` adds one
-    apostrophe to a cell that, after its leading apostrophes, starts with a formula trigger)."""
-    if cell and cell.startswith("'") and cell.lstrip("'").startswith(FORMULA_TRIGGERS):
-        return cell[1:]
-    return cell
-
-
-def enriched_table(parquet: bytes, csv_bytes: bytes) -> ArrowRows:
-    """The rows of the version's CSV with typed cells: the canonical Parquet's columns as
-    stored but `stat_var`, the bare dcid (`files.served_ids`), then the CSV's enrichment
-    columns as the build wrote them, read back as text.
-
-    Raises:
-        ValueError: The CSV does not start with the Parquet's columns or has other rows.
-    """
-    frame = read_canonical_frame(parquet)
-    header_line = csv_bytes.split(b"\n", 1)[0].decode("utf-8")
-    header = next(csv.reader([header_line]))
-    columns = list(frame.columns)
-    if header[: len(columns)] != columns:
-        raise ValueError("the CSV does not start with the canonical Parquet's columns")
-    enrichment = header[len(columns) :]
-    table = served_ids(frame.table)
-    if enrichment:
-        read = pacsv.read_csv(
-            io.BytesIO(csv_bytes),
-            parse_options=pacsv.ParseOptions(newlines_in_values=True),
-            convert_options=pacsv.ConvertOptions(
-                include_columns=enrichment,
-                column_types=dict.fromkeys(enrichment, pa.string()),
-                null_values=[""],
-                strings_can_be_null=True,
-            ),
-        )
-        if read.num_rows != table.num_rows:
-            raise ValueError(
-                f"the CSV has {read.num_rows} rows and the canonical Parquet {table.num_rows}"
-            )
-        for name in enrichment:
-            cells = [_unsanitised(cell) for cell in read.column(name).to_pylist()]
-            table = table.append_column(name, pa.array(cells, type=pa.string()))
-    return ArrowRows(columns=(*columns, *enrichment), table=table)
-
-
 def parquet_rows(parquet: BinaryIO) -> int:
     """The rows of a canonical Parquet file, read from its footer."""
     return pq.ParquetFile(parquet).metadata.num_rows
 
 
-def write_xlsx(parquet: bytes, csv_bytes: bytes, *, sink: BinaryIO) -> WrittenArtifact:
-    """Write the xlsx of the version whose stored files are `parquet` and `csv_bytes`, every
-    text stripped of the characters a workbook cannot contain (`workbook_chunks`). The caller
-    checks the rows first (`XLSX_MAX_ROWS`)."""
-    return write_excel(
-        workbook_chunks(enriched_table(parquet, csv_bytes)), rendering=_PLAIN, sink=sink
-    )
+def write_xlsx(named: bytes, *, sink: BinaryIO) -> WrittenArtifact:
+    """Write the xlsx of the version whose named Parquet is `named`, every text stripped of the
+    characters a workbook cannot contain (`workbook_chunks`). The caller checks the rows first
+    (`XLSX_MAX_ROWS`)."""
+    table = pq.read_table(io.BytesIO(named))
+    return write_excel(workbook_chunks(table), rendering=_PLAIN, sink=sink)
 
 
 @dataclass(frozen=True)
@@ -297,48 +244,22 @@ class WorkbookRows:
     rows: tuple[tuple[object, ...], ...]
 
 
-def workbook_chunks(rows: ArrowRows) -> Iterator[WorkbookRows]:
-    """`rows` as `write_excel` chunks of `_WORKBOOK_CHUNK_ROWS` rows, with every character
-    openpyxl's `ILLEGAL_CHARACTERS_RE` matches removed from every text the workbook receives,
-    so the writer has none to refuse: each header, each cell of a string column, stripped in
-    Arrow, and the text of each cell of any other column (`_workbook_cell`), such as a `unit`
-    ref. A table with no rows gives one empty chunk, which names the headers."""
-    columns = tuple(_without_illegal(column) for column in rows.columns)
-    table = rows.table
-    stripped: set[str] = set()
+def workbook_chunks(table: pa.Table) -> Iterator[WorkbookRows]:
+    """The rows of a named Parquet's `table` as `write_excel` chunks of `_WORKBOOK_CHUNK_ROWS`
+    rows, with every character openpyxl's `ILLEGAL_CHARACTERS_RE` matches removed from each
+    header and each cell of a text column, so the writer has none to refuse. A table with no rows
+    gives one empty chunk, which names the headers."""
+    columns = tuple(_without_illegal(column) for column in table.column_names)
     for index, field in enumerate(table.schema):
-        if pa.types.is_string(field.type) or pa.types.is_large_string(field.type):
+        if pa.types.is_string(field.type):
             cleaned = pc.replace_substring_regex(
                 table.column(index), pattern=ILLEGAL_CHARACTERS_RE.pattern, replacement=""
             )
             assert isinstance(cleaned, pa.ChunkedArray)
             table = table.set_column(index, field, cleaned)
-            stripped.add(field.name)
-    others = [index for index, column in enumerate(rows.columns) if column not in stripped]
-    chunk: list[tuple[object, ...]] = []
-    for row in iter_rows(ArrowRows(columns=rows.columns, table=table)):
-        if others:
-            cells = list(row)
-            for index in others:
-                cells[index] = _workbook_cell(cells[index])
-            row = tuple(cells)
-        chunk.append(row)
-        if len(chunk) == _WORKBOOK_CHUNK_ROWS:
-            yield WorkbookRows(columns=columns, rows=tuple(chunk))
-            chunk = []
-    if chunk or not table.num_rows:
-        yield WorkbookRows(columns=columns, rows=tuple(chunk))
-
-
-def _workbook_cell(cell: object) -> object:
-    """`cell` as the workbook receives it: a number, a boolean or `None` as it is, and any
-    other cell as text, a converted or composed unit's as the CSV writes it
-    (`files.served_unit_text`) and any other's `str`, stripped (`_without_illegal`)."""
-    if cell is None or isinstance(cell, (bool, int, float)):
-        return cell
-    if isinstance(cell, (UnitRequest, ComposedUnit)):
-        return _without_illegal(served_unit_text(cell) or "")
-    return _without_illegal(str(cell))
+    for start in range(0, table.num_rows or 1, _WORKBOOK_CHUNK_ROWS):
+        cells = [column.to_pylist() for column in table.slice(start, _WORKBOOK_CHUNK_ROWS).columns]
+        yield WorkbookRows(columns=columns, rows=tuple(zip(*cells, strict=True)))
 
 
 def _without_illegal(text: str) -> str:
@@ -563,10 +484,10 @@ def write_later_file(
             raise FileRefused(_withdrawal_problem(tx, grant, version_id=version.version_id))
     try:
         if kind == "xlsx":
-            parquet, csv_bytes = files.read("parquet"), files.read("csv")
+            named = files.read("data")
             try:
                 with objects.create(name, grant=grant, content_type=MEDIA_TYPES["xlsx"]) as sink:
-                    written = write_xlsx(parquet, csv_bytes, sink=sink)  # ty: ignore[invalid-argument-type]
+                    written = write_xlsx(named, sink=sink)  # ty: ignore[invalid-argument-type]
             except ExcelLimitError as refused:
                 raise FileRefused(xlsx_refused(refused)) from refused
         else:
@@ -716,7 +637,6 @@ __all__ = [
     "StoredFiles",
     "WorkbookRows",
     "csv_table_schema",
-    "enriched_table",
     "parquet_rows",
     "record_later_file",
     "reproducing_request",

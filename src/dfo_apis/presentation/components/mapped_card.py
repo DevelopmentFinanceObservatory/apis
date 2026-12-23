@@ -422,7 +422,9 @@ class LiveCardCheck:
                         lambda: live.code_index,
                     ),
                 )
-            served_rows(labels, live.code_index, stored_rows(chart.rows), deadline=None)
+            served_rows(
+                labels, live.code_index, stored_rows(chart.rows), version=version, deadline=None
+            )
         except SelectionRejected as exc:
             raise MappingDeferred(
                 "drawing_refused",

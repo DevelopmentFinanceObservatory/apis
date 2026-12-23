@@ -213,9 +213,9 @@ def party_totals_cut_build(build_charge: int, *, rows: int, ledger: ByteLedger |
     return Price(held, PriceKind.build)
 
 
-# Bytes a v2 file job's xlsx keeps in memory for each byte of the version's Parquet and CSV it reads
-# (`later_files.write_xlsx`): both files whole, the typed table read from them, and a chunk of
-# workbook rows.
+# Bytes a v2 file job's xlsx keeps in memory for each byte of the version's named Parquet, which it
+# reads whole, and of its CSV, whose size stands for the cells decoded from that Parquet
+# (`later_files.write_xlsx`): the file, the table read from it, and a chunk of workbook rows.
 XLSX_BYTES_PER_FILE_BYTE = 3
 
 
@@ -224,7 +224,7 @@ def xlsx_file(
 ) -> Price:
     """A v2 file job's render of a version's xlsx (`doors.worker.v2_jobs.run_file_job`): the
     larger of the build charge (`build`) and `XLSX_BYTES_PER_FILE_BYTE` for each byte of the
-    recorded Parquet and CSV it reads.
+    recorded named Parquet and CSV.
 
     Raises:
         CapacityOverCeiling: `bytes`, past the cap of the caller's class (`class_cap`), so the

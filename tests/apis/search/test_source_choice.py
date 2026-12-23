@@ -691,12 +691,27 @@ def _ids_scope(polarity: Literal["include", "exclude"]) -> SourceScope:
             "exclude",
             "no_observations",
             (),
-            'No data for "debt service". Try a different place, time period, or indicator. '
-            "The search left out International Debt Statistics.",
+            'No matching data for "debt service" in the indicators checked. Try a different place, time '
+            "period, or indicator. The search left out International Debt Statistics.",
+            [],
+        ),
+        (
+            "include",
+            "no_observations",
+            (),
+            'No matching data for "debt service" in the indicators checked. Try leaving out the source, or '
+            "try a different place, time period, or indicator. "
+            "The search read only International Debt Statistics.",
             [],
         ),
     ],
-    ids=["category-under-include", "candidacy-include", "candidacy-exclude", "read-exclude"],
+    ids=[
+        "category-under-include",
+        "candidacy-include",
+        "candidacy-exclude",
+        "read-exclude",
+        "read-include",
+    ],
 )
 def test_a_no_data_outcome_under_a_scope_names_its_sources(
     polarity, reason, terms, message, unbound

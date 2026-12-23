@@ -167,11 +167,6 @@ def cut_hits(
     return tuple(kept[:detect_k])
 
 
-def _family_roles(family: IndexFamily) -> frozenset[str]:
-    """The roles any row of `family` declares."""
-    return frozenset(role for row in family.rows for role in row.observation_properties)
-
-
 @per_index
 def _rows_broadest_first(
     index: CodeIndex,
@@ -339,7 +334,7 @@ def with_rival_families(
         if id(family) not in held:
             recalled.append(family)
         held.add(id(family))
-        present.setdefault(family.five_tuple, set()).add(_family_roles(family))
+        present.setdefault(family.five_tuple, set()).add(family.roles)
         best[family.five_tuple] = max(best.get(family.five_tuple, hit.score), hit.score)
         family_best[id(family)] = max(family_best.get(id(family), hit.score), hit.score)
         if scope_datasets is not None and not scope_datasets.isdisjoint(family.datasets):
@@ -364,7 +359,7 @@ def with_rival_families(
         for family in index.families_by_five_tuple[five_tuple]:
             if id(family) in held:
                 continue
-            roles = _family_roles(family)
+            roles = family.roles
             rival = roles not in covered and any(roles < whole for whole in recalled_roles)
             in_scope = (
                 scope_datasets is not None

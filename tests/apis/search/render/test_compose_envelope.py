@@ -1230,7 +1230,9 @@ def test_no_observations_keeps_its_place_gap_sentence_intact():
         [_definite(_spec(slots=[_what_slot("Total population")])), no_data]
     )
 
-    assert rendered.endswith(" No data for development finance flow to Ethiopia.")
+    assert rendered.endswith(
+        " No data for development finance flow to Ethiopia in the indicators checked."
+    )
     assert rendered.endswith(sentence_from_plan(source_plan))
 
 

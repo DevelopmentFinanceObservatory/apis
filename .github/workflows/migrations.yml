@@ -339,6 +339,7 @@ jobs:
             tests/apis/v2/test_derived_build_live.py \
             tests/apis/v2/limits/test_ledger_live.py \
             tests/apis/maintenance/test_definition_repair_live.py \
+            tests/apis/maintenance/test_named_files_live.py \
             tests/apis/maintenance/test_identity_snapshot_live.py \
             tests/apis/maintenance/test_job_output_live.py \
             tests/apis/maintenance/test_cited_gate_baseline_live.py \

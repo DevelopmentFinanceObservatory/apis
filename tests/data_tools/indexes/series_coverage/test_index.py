@@ -2242,6 +2242,41 @@ def test_series_years_or_each_series_facets(read, expected, kept) -> None:
     assert found.variables == {WINDOW_SV: kept}
 
 
+@pytest.mark.parametrize("include", [frozenset(), frozenset({"projected"})])
+@pytest.mark.parametrize("window", [(None, None), (2020, 2022), (2023, 2024), (2027, 2030)])
+@pytest.mark.parametrize("donor", [FRA, ETH])
+def test_has_series_agrees_with_the_groups_series_years_finds(donor, window, include) -> None:
+    """FRA holds reported values to 2022 and projected ones from 2027, which a read serves
+    only when it opts in. ETH gives nothing."""
+    table, horizon = coverage_table(
+        [
+            (WINDOW_SV, _IDS_REPORTED, FRA, KEN, [2020, 2021, 2022]),
+            (WINDOW_SV, _IDS_ESTIMATED, FRA, KEN, [2027, 2028]),
+        ]
+    )
+    facets = {
+        _IDS_REPORTED: FacetMetadata(provenance_id=_IDS_PROVENANCE, unit="USD"),
+        _IDS_ESTIMATED: FacetMetadata(
+            provenance_id=_IDS_PROVENANCE, measurement_method="Estimated", unit="USD"
+        ),
+    }
+    idx = CoverageIndex(table, _WINDOW_ROLE_NAMES, facets, horizon=horizon)
+    read = {
+        "variables": [WINDOW_SV],
+        "bound": {"donor": frozenset({donor})},
+        "first_year": window[0],
+        "last_year": window[1],
+        "include": include,
+    }
+
+    has = idx.has_series(**read)
+
+    assert has is (idx.series_years(**read) is not None)
+    reported = window in ((None, None), (2020, 2022))
+    projected = window == (2027, 2030) and "projected" in include
+    assert has is (donor == FRA and (reported or projected))
+
+
 def test_a_scoped_read_keeps_the_admitted_provenances_facets_judging_each_provenance_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

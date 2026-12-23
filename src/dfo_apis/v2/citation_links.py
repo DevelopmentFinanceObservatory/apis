@@ -32,7 +32,7 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 _VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
 
-CitedFormat = Literal["csv", "parquet", "xlsx", "bundle", "json"]
+CitedFormat = Literal["csv", "parquet", "frame", "xlsx", "bundle", "json"]
 
 
 def prefers_html(accept: str | None) -> bool:
