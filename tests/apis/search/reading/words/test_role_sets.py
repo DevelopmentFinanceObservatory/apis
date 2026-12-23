@@ -9,6 +9,7 @@ from dfo_apis.search.reading.words.role_sets import (
     asks_for_each,
     asks_for_givers,
     giver_word,
+    listed_receiver,
     lists_givers,
     measure_places,
     names_every_place,
@@ -215,3 +216,39 @@ def test_a_phrase_that_is_a_word_for_givers_names_them(phrase, names):
 )
 def test_every_place_is_named_apart_from_the_givers(query, named):
     assert names_every_place(query) is named
+
+
+@pytest.mark.parametrize(
+    ("query", "asked"),
+    [
+        ("aid by recipient", "recipient"),
+        ("aid per recipient country", "recipient"),
+        ("aid by donor and recipient", "recipient"),
+        ("aid by recipient countries", "recipient"),
+        ("aid in 2022 by recipient countries", "recipient"),
+        ("aid by country and borrower", "recipient"),
+        ("aid to every country", "country"),
+        ("aid by country", "country"),
+        ("aid received by country", "country"),
+        # These ask for a total, or say who received it.
+        ("aid to all recipients", None),
+        ("aid to all countries", None),
+        ("aid received by recipient countries", None),
+        ("aid received by countries", None),
+        ("aid provided annually by countries", None),
+        ("aid across recipients", None),
+        # The noun for places is the givers'.
+        ("aid by donor country", None),
+        ("aid by country of origin", None),
+    ],
+)
+def test_a_lone_measure_is_asked_for_receiver_by_receiver(query, asked):
+    (place,) = measure_places(query, ["aid"])
+    assert listed_receiver(query, place=place, lone=True) == asked
+
+
+def test_only_the_measure_beside_the_words_is_asked_for_receiver_by_receiver():
+    query = "aid by donor and food aid by recipient"
+    places = measure_places(query, ["aid", "food aid"])
+    asked = [listed_receiver(query, place=place, lone=False) for place in places]
+    assert asked == [None, "recipient"]

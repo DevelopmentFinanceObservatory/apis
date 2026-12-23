@@ -31,6 +31,11 @@ type GivingRole = Literal["donor", "provider", "creditor", "lender", "origin"]
 is the giving side a part opens with no such word. Every place of a series of inflows or debt
 receives, so a word for that side asks for no mark."""
 
+type Receiver = Literal["recipient", "country"]
+"""What a question asks for its answer by on the receiving side: a word for that side, or a noun
+for places, which names the recipients only where the part opens that side or the data's places
+receive."""
+
 REFUSING_ROLES: frozenset[GivingRole] = frozenset({"donor", "creditor"})
 """The words by which a part can ask for each giver, so that every place answers none of it."""
 
@@ -73,6 +78,8 @@ _GAVE = frozenset(
         "delivered", "extended", "supplied", "offered", "allocated",
     }
 )  # fmt: skip
+# After one of these, "by countries" names who received ("climate finance received by countries").
+_TOOK = frozenset({"received", "obtained", "borrowed", "raised", "used", "absorbed"})
 _LISTING = _BY | _PER | {"across"}
 _BEFORE_GIVERS = _LISTING | _OF | _THE | _SIDE | _EACH | {"all"}
 _AND = frozenset({"and", "or", "&", "/", ",", "y", "e", "et", "und"})
@@ -216,10 +223,38 @@ def lists_givers(query: str, *, place: MeasurePlace | None, lone: bool) -> bool:
             at = _opener_at(words, i - article)
             lists = at >= 0 and words[at] in _LISTING
             if lists and found.plural and _one_amount(words, i, place):
-                lists = words[at] != "across" and not _gave(words, at)
+                lists = words[at] != "across" and not _did(words, at, _GAVE)
         if lists and (lone or _is_beside(words, i, place)):
             return True
     return False
+
+
+def listed_receiver(query: str, *, place: MeasurePlace | None, lone: bool) -> Receiver | None:
+    """What `query` asks for the answer of the part whose measure stands at `place` receiver by
+    receiver in: a noun after "each", "every", "by" or "per" ("climate finance by recipient",
+    "to each country"). "To all recipients" asks for their total. The plural after a verb
+    of giving or receiving says who did it ("received by countries"), and "country of origin"
+    names no receiver. Only the words straight after the measure ask, but for a `lone` part."""
+    words = _words(query)
+    listed: Receiver | None = None
+    for i, word in enumerate(words):
+        axis = class_noun_axis(word.removesuffix("'s"))
+        if axis not in ("destination", "place"):
+            continue
+        # The noun for places in "recipient countries" says whether the phrase is plural.
+        last = i + (axis == "destination" and not PLACE_NOUNS.isdisjoint(words[i + 1 : i + 2]))
+        plural = words[last].endswith("s")
+        at = _opener_at(words, i)
+        if at < 0 or words[at] not in _BY | _PER | _EACH:
+            continue
+        if plural and (_did(words, at, _GAVE) or _did(words, at, _TOOK)):
+            continue
+        if words[last + 1 : last + 2] == ["of"] or not (lone or _is_beside(words, i, place)):
+            continue
+        if axis == "destination":
+            return "recipient"
+        listed = "country"
+    return listed
 
 
 def _one_amount(words: list[str], i: int, place: MeasurePlace | None) -> bool:
@@ -230,11 +265,11 @@ def _one_amount(words: list[str], i: int, place: MeasurePlace | None) -> bool:
     return "total" in own or any(_stands(own, ["how", "much"], at) for at in range(len(own)))
 
 
-def _gave(words: list[str], by: int) -> bool:
-    """Whether a verb of giving stands before the "by" at token `by`, or before its adverb
-    ("given annually by donors")."""
+def _did(words: list[str], by: int, verbs: frozenset[str]) -> bool:
+    """Whether one of `verbs` stands before the "by" at token `by`, or before its adverb ("given
+    annually by donors")."""
     at = by - 2 if by > 1 and words[by - 1].endswith("ly") else by - 1
-    return at >= 0 and words[at] in _GAVE
+    return at >= 0 and words[at] in verbs
 
 
 def _is_beside(words: list[str], i: int, place: MeasurePlace | None) -> bool:

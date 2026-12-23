@@ -233,8 +233,8 @@ def test_a_whole_set_posted_as_an_entity_opens_its_side(entities, open_roles, ke
 @pytest.mark.parametrize(
     ("query", "members", "entities", "kept", "opened"),
     [
-        ("exports by recipient", ["destination"], [("destination", None)], [], ["destination"]),
-        ("exports by recipient", ["destination"], [("place", "destination")], [], ["destination"]),
+        ("exports by recipient", ["destination"], [("destination", None)], [], ["recipient"]),
+        ("exports by recipient", ["destination"], [("place", "destination")], [], ["recipient"]),
         (
             "aid to Kenya by donor",
             ["origin"],
@@ -247,7 +247,7 @@ def test_a_whole_set_posted_as_an_entity_opens_its_side(entities, open_roles, ke
             ["destination"],
             [("Kenya", None), ("destination", None)],
             ["Kenya", "destination"],
-            ["destination"],
+            ["recipient"],
         ),
         ("exports to a destination", [], [("destination", None)], ["destination"], None),
         (
@@ -255,7 +255,7 @@ def test_a_whole_set_posted_as_an_entity_opens_its_side(entities, open_roles, ke
             ["destination"],
             [("destination", "origin")],
             ["destination"],
-            ["destination"],
+            ["recipient"],
         ),
         (
             "GDP by country of origin and aid of every donor",
@@ -569,7 +569,7 @@ def test_a_side_opened_with_no_word_for_givers_is_noted_in_general_terms() -> No
         ("food_aid_by_donor_and_total_aid", [["origin"], None]),
         (
             "climate_finance_by_donor_and_by_recipient",
-            [["donor", "destination"], ["destination"]],
+            [["donor", "destination"], ["recipient"]],
         ),
         # The first part names its giver.
         ("france_aid_and_gdp_donor", [None, ["origin"]]),
@@ -620,6 +620,45 @@ def test_the_world_total_departs_only_where_it_was_asked_by_donor(
         assert [(f.code, f.places) for f in region.departure_facts.values()] == (
             [("breakdown_not_applied", None)] if departed else []
         )
+
+
+@pytest.mark.parametrize(
+    ("reply", "departs"),
+    [
+        ("climate_finance_by_recipient", [["destination"]]),
+        ("climate_finance_by_country", [["destination"]]),
+        ("climate_finance_by_donor_and_by_recipient", [["origin"], ["destination"]]),
+        # These ask for the total.
+        ("climate_finance_to_all_recipients", [[]]),
+        ("climate_finance_to_all_countries", [[]]),
+    ],
+)
+def test_the_world_total_departs_only_where_it_was_asked_by_recipient(
+    monkeypatch, reply, departs
+) -> None:
+    """Over the parser service's recorded replies, each answered with the World alone by a series
+    of what the places provide. A part posted back asks for what it asked for."""
+    monkeypatch.setattr(result, "places_give", lambda _spec, _role: "all")
+    monkeypatch.setattr(result, "_one_total", lambda _spec: True)
+    recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
+    query = recorded["parsed"]["raw_query"]
+    request = to_parsed(Target.model_validate(recorded["target"]), query=query)
+    parts = read_parser_query(request.parts, query=query).parts
+    read = interpret_parts(
+        parts,
+        pointer_prefixes=[f"/input/parts/{i}" for i in range(len(parts))],
+        query=query,
+        reader=reader_of(query),
+    )
+    answers = [_answered(read, part, role="observationAbout") for part in read.parts]
+    asked = [[fact.over for fact in a.departure_facts.values()] for a in answers]
+    assert asked == departs
+    for answer, sides in zip(answers, departs, strict=True):
+        assert answer.restatement is not None
+        repost = interpret_parts([answer.restatement], pointer_prefixes=["/input/parts/0"])
+        again = _answered(repost, repost.parts[0], role="observationAbout")
+        over = [fact.over for fact in again.departure_facts.values()]
+        assert ("destination" in over) == ("destination" in sides)
 
 
 def _outcome(region: RegionResult) -> str:
@@ -786,6 +825,7 @@ def _answered(
         every_place=part.every_place,
         each_giver=part.each_giver,
         by_giver=part.by_giver,
+        by_receiver=part.by_receiver,
     )
     return finished_region(region, part, request=request)
 
@@ -1129,7 +1169,7 @@ def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) ->
     ("query", "open_roles", "stated"),
     [
         ("government debt by creditor", [["origin"]], [["creditor"]]),
-        ("GDP by donor and recipient", [["destination", "origin"]], [["destination", "donor"]]),
+        ("GDP by donor and recipient", [["destination", "origin"]], [["recipient", "donor"]]),
         ("GDP by country of origin", [["origin"]], [["origin"]]),
         # A side the parser leaves closed opens where the query asks for each giver.
         ("donors' ODA", [None], [["donor"]]),
@@ -1143,8 +1183,6 @@ def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) ->
     ],
     ids=["creditor", "both-sides", "no-role-word", "closed", "closed-total", "two-parts"],
 )
-def test_a_lone_part_states_its_open_giving_side_by_the_word_asked(
-    query, open_roles, stated
-) -> None:
+def test_a_lone_part_states_its_open_sides_by_the_words_asked(query, open_roles, stated) -> None:
     parts = [ParsedPart(variable_text="GDP", open_roles=roles) for roles in open_roles]
     assert [part.open_roles for part in read_parser_query(parts, query=query).parts] == stated

@@ -65,8 +65,10 @@ from dfo_apis.search.reading.words.role_sets import (
     REFUSING_ROLES,
     GivingRole,
     MeasurePlace,
+    Receiver,
     asks_for_each,
     giver_word,
+    listed_receiver,
     lists_givers,
     measure_places,
     names_every_place,
@@ -119,6 +121,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
+from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.conjoin import assemble_region
 from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.dropped_phrases import (
@@ -577,6 +580,11 @@ def interpret_parts(
             and (places_named or i in reader.every_place),
             each_giver=each[i],
             by_giver=each[i] or lists_givers(text or "", place=places[i], lone=one_read),
+            by_receiver=(
+                _posted_receiver(p)
+                if text is None
+                else listed_receiver(text, place=places[i], lone=one_read)
+            ),
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),
@@ -646,6 +654,13 @@ def _givers_asked(
             word = giver_word(query, after=place)
             asked.append(word if role in (None, "origin") and word is not None else role)
     return asked
+
+
+def _posted_receiver(part: ParsedPart) -> Receiver | None:
+    """The receiving side a posted part opens by a word for the places on it ("recipient").
+    "destination", which a reading writes for "to all countries" too, asks for no list."""
+    axes = (class_noun_axis(word) for word in part.open_roles or () if word != "destination")
+    return "recipient" if "destination" in axes else None
 
 
 def _asks_for_each_giver(

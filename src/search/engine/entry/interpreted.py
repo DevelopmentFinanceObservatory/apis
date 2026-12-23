@@ -30,6 +30,7 @@ from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.role_sets import (
     GivingRole,
+    Receiver,
     asks_for_all,
     asks_for_each,
     asks_for_givers,
@@ -112,7 +113,8 @@ class InterpretedPart:
     every place beside them, by its words ("of all countries", `role_sets.names_every_place`) or
     as an entity its reading left out (`ReaderContext.every_place`). `each_giver` is whether it
     asks for a figure of each of them (`role_sets.asks_for_each`), and `by_giver` whether it asks
-    for its answer giver by giver, "per donor" included (`role_sets.lists_givers`).
+    for its answer giver by giver, "per donor" included (`role_sets.lists_givers`). `by_receiver`
+    is what it asks for its answer receiver by receiver in (`role_sets.listed_receiver`).
     `pins` are its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
@@ -173,6 +175,7 @@ class InterpretedPart:
     every_place: bool = False
     each_giver: bool = False
     by_giver: bool = False
+    by_receiver: Receiver | None = None
 
     @property
     def givers_alone(self) -> GivingRole | None:
