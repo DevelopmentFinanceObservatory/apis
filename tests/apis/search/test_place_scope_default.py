@@ -1539,6 +1539,21 @@ def test_only_a_scope_that_did_not_settle_leaves_the_rows_unknown(
     )
 
 
+@pytest.mark.parametrize("settled", [False, True])
+def test_only_a_scope_that_settled_states_the_years_with_data(settled: bool) -> None:
+    """The city's year is earlier than the country's. An answer whose place check failed covers
+    the country alone, so it cannot say when the data begin or which years have none."""
+    graph = make_graph(
+        obs={f"{SV}|country/A1": _one_point("2020"), f"{SV}|{_CITY}": _one_point("2015")},
+        cls=_FailedPlaceCheckGraph,
+    )
+    graph.failing = not settled
+
+    years = run(graph=graph, sdmx=scope_sdmx(graph)).spec.resolved.years_with_data
+
+    assert (years and (years.start_year, years.end_year)) == ((2015, 2020) if settled else None)
+
+
 class _OneFailedAvailability(ScopeAvailability):
     """Times out each availability read of `_U_OVER65`."""
 
