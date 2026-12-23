@@ -134,6 +134,7 @@ from search.engine.region.refs import (
     _where_slot_refs,
     provenance_labels,
 )
+from search.engine.region.scope import scope_unsettled
 from search.engine.spec_build import (
     NamedGroup,
     answer_identity,
@@ -1552,6 +1553,7 @@ def _relaxed_binding_suggestion(
                 stat_vars_member_count_exact=(
                     mat.population.member_count_exact if mat.population is not None else True
                 ),
+                scope_settled=not scope_unsettled(mat),
                 walked=walked,
             )
             spec = apply_declaration_version(spec, relaxed)
