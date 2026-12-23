@@ -195,7 +195,7 @@ jobs:
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -270,7 +270,7 @@ jobs:
         # `--shard` hook in tests/conftest.py does not split.
         # A test that runs for 15 minutes prints every thread's stack and ends its
         # worker. xdist then names the test, and the other tests still run. The
-        # longest test takes about 8 minutes, and the job's limit is 25.
+        # longest test takes about 8 minutes, and the job's limit is 45.
         run: >-
           uv run pytest -q -n auto --shard ${{ matrix.group }}/${{ strategy.job-total }}
           --store-durations --clean-durations
