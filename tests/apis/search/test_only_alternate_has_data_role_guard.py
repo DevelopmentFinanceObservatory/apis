@@ -1,34 +1,30 @@
-"""The reading a refusal offers in place of an elected reading with no data keeps each place
-on the side the question names it (`place_roles.keeps_question_sides`): neither the engine's
-result, the `/api` body nor the `/v2` body offers aid from Kenya to Norway for a question on
-aid from Norway to Kenya."""
+"""Which side a part's readings have each place on.
+
+A question that states a side ("from Norway to Kenya") has it kept by every kind of reading,
+since a role-bearing shape binds a directed place on its stated side alone
+(`place_roles.assign_named_places`). A question that states none ("aid Kenya") can be read
+either way, and a reading on the other side than the elected one answers or is offered."""
 
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 from collections.abc import Mapping, Sequence
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.doors.response import NoDataPart, Resolution
+from dfo_apis.search.families.series import equivalent_series
+from dfo_apis.search.families.series.equivalent_series import EquivalentCluster
+from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.models.parts.warning_codes import ONLY_ALTERNATE_HAS_DATA
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.models.terms.entity import ResolvedEntity
-from dfo_apis.search.models.terms.vocab import EntityRoleKey
-from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.v2.answer.projection import project
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
-from search.engine.region import candidate_collapse
+from search.engine.region import alternate_guard, facets, phase_place_materialise
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.place_roles import keeps_question_sides
-from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.result import RegionResult
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -46,23 +42,20 @@ pytestmark = pytest.mark.usefixtures(
 
 _ELECTED = "TESTFIXTURE/OnlyAlternateHasDataRoleGuard/Flow"
 _FIRST = "TESTFIXTURE/OnlyAlternateHasDataRoleGuard/FlowFirst"
-_SECOND = "TESTFIXTURE/OnlyAlternateHasDataRoleGuard/FlowSecond"
+_UN = "undata/TESTFIXTURE/Flow"
+_ROWS = [2018, 2019, 2020]
 _NOR = "country/NOR"
 _KEN = "country/KEN"
 _NORWAY_TO_KENYA = "aid from Norway to Kenya"
 _BOTH = ("creditor", "debtor")
-_SWAPPED = {"origin": "destination", "destination": "origin"}
 
 
-class _ElectsTheEmptyShape:
-    """Elects the StatVar with no data and nominates every other shape on the menu."""
-
-    def __init__(self, nominees: int):
-        self._nominees = list(range(1, nominees + 1))
+class _ElectsTheFirst:
+    """Elects the first shape on the menu and nominates the second."""
 
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
-        return elected_reply(0, also_plausible=self._nominees), None
+        return elected_reply(0, also_plausible=[1]), None
 
 
 def _run(
@@ -70,14 +63,21 @@ def _run(
     *,
     query: str = _NORWAY_TO_KENYA,
     entities: Sequence[str] = ("Norway", "Kenya"),
-    nominees: Sequence[str] = (_FIRST,),
-    declares: Mapping[str, Sequence[str]] | None = None,
-    series: Sequence[tuple] | None = None,
+    nominee: str = _FIRST,
+    declares: tuple[Sequence[str], Sequence[str]] = (_BOTH, _BOTH),
+    measures: tuple[dict[str, str], dict[str, str]] = (
+        {"measuredProperty": "amount"},
+        {"measuredProperty": "amountAlt"},
+    ),
+    data: Mapping[str, tuple[str, str]] | None = None,
 ) -> RegionResult:
-    """The answer to `query` where the elected StatVar has no data and each of `nominees`
-    has the rows `series` gives it, aid from Norway to Kenya by default. `declares` is the
-    role properties a StatVar declares, creditor and debtor by default."""
-    roles = {sv: (declares or {}).get(sv, _BOTH) for sv in (_ELECTED, *nominees)}
+    """The answer to `query` where the bind elects `_ELECTED` and nominates `nominee`.
+
+    `declares` is the role properties the two declare, and `measures` the arcs their
+    five-tuples differ on. `data` is the (creditor, debtor) pair each StatVar has rows at:
+    by default `nominee` has aid from Norway to Kenya, and `_ELECTED` has none."""
+    roles = dict(zip((_ELECTED, nominee), declares, strict=True))
+    arcs = dict(zip((_ELECTED, nominee), measures, strict=True))
     graph = FakeGraph(
         nodes={
             _NOR: {"label": "Norway", "type": "Country"},
@@ -87,9 +87,9 @@ def _run(
                     "label": f"Test flow {position}",
                     "arcs": {
                         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
-                        "measuredProperty": {"nodes": [{"dcid": f"amount{position}"}]},
                         "statType": {"nodes": [{"dcid": "measuredValue"}]},
                         "observationProperties": {"nodes": [{"dcid": p} for p in declared]},
+                        **{name: {"nodes": [{"dcid": v}]} for name, v in arcs[sv].items()},
                     },
                 }
                 for position, (sv, declared) in enumerate(roles.items())
@@ -98,7 +98,7 @@ def _run(
         detect={
             query: {
                 "svs": list(roles),
-                "cosine_scores": [0.9 - 0.05 * i for i in range(len(roles))],
+                "cosine_scores": [0.9, 0.85],
             }
         },
         resolve={"Norway": _NOR, "Kenya": _KEN},
@@ -106,13 +106,14 @@ def _run(
     )
     coverage = patch_coverage(
         monkeypatch,
-        list(series or [(sv, "f1", _NOR, _KEN, [2018, 2019, 2020]) for sv in nominees]),
+        [(sv, "f1", *pair, _ROWS) for sv, pair in (data or {nominee: (_NOR, _KEN)}).items()],
         role_names={
             sv: RoleNames(
                 donor="creditor" if "creditor" in roles[sv] else None,
                 recipient="debtor" if "debtor" in roles[sv] else None,
             )
-            for sv in nominees
+            for sv in roles
+            if roles[sv]
         },
     )
     return asyncio.run(
@@ -127,7 +128,7 @@ def _run(
             graph=graph,
             resolver=make_resolver(graph),
             binder=ReplyBinder(),
-            llm=_ElectsTheEmptyShape(len(nominees)),
+            llm=_ElectsTheFirst(),
             sdmx=FakeSdmxClient(observations={}),
             base_timing={},
             coverage=FakeCoverageService(coverage).snapshot(),
@@ -135,31 +136,17 @@ def _run(
     )
 
 
-def _swap_sides(monkeypatch: pytest.MonkeyPatch, stat_var: str) -> None:
-    """Ground the reading of `stat_var` with its provider and recipient swapped."""
-    ground = candidate_collapse.ground_candidates
-
-    def swapped(*args: Any, **kwargs: Any) -> Any:
-        grounded = ground(*args, **kwargs)
-        entries = dict(grounded.entries)
-        for spec_id, entry in entries.items():
-            resolved = entry.spec.resolved
-            if [m.ref.ref for m in resolved.members] != [stat_var]:
-                continue
-            entities = [
-                e.model_copy(update={"role": _SWAPPED.get(e.role, e.role)})
-                for e in resolved.entities
-            ]
-            spec = entry.spec.model_copy(
-                update={"resolved": resolved.model_copy(update={"entities": entities})}
-            )
-            entries[spec_id] = dataclasses.replace(entry, spec=spec)
-        return dataclasses.replace(grounded, entries=entries)
-
-    monkeypatch.setattr(candidate_collapse, "ground_candidates", swapped)
+def _as_twins(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Register `_ELECTED` and `_FIRST` as two readings of one series."""
+    twins = EquivalentCluster(
+        members=frozenset({_ELECTED, _FIRST}), note="Test flows.", preferred=None, currency=None
+    )
+    monkeypatch.setattr(equivalent_series, "_CLUSTERS", (twins,))
+    for module in (alternate_guard, facets, phase_place_materialise):
+        monkeypatch.setattr(module, "CLUSTER_BY_MEMBER", dict.fromkeys(twins.members, twins))
 
 
-def _bodies(result: RegionResult, query: str = _NORWAY_TO_KENYA) -> tuple[NoDataPart, dict]:
+def _bodies(result: RegionResult, query: str) -> tuple[Any, dict]:
     """The part `/api` answers with, and the part `/v2` answers with."""
     response = assemble_region(
         result,
@@ -171,124 +158,114 @@ def _bodies(result: RegionResult, query: str = _NORWAY_TO_KENYA) -> tuple[NoData
     )
     assert isinstance(response, Resolution)
     (part,) = response.parts
-    assert isinstance(part, NoDataPart)
     (projected,) = project(response, context=CONTEXT)["parts"]
     return part, projected
 
 
-def _sides(result: RegionResult) -> list[tuple[str, str]]:
-    assert result.alternate_match is not None
-    return sorted((e.role, e.ref) for e in result.alternate_match.resolved.entities)
+def _readings(result: RegionResult) -> list[Spec]:
+    """Every reading the part answers with or offers."""
+    alternate = [result.alternate_match] if result.alternate_match is not None else []
+    return [*result.specs, *alternate]
 
 
-def test_a_reading_on_the_questions_sides_is_offered(monkeypatch: pytest.MonkeyPatch) -> None:
-    result = _run(monkeypatch)
-    assert (result.no_data_reason, result.gate) == ("no_observations", ONLY_ALTERNATE_HAS_DATA)
-    assert _sides(result) == [("destination", _KEN), ("origin", _NOR)]
-    part, _projected = _bodies(result)
-    assert "Data exists for" in (part.rendered_sentence or "")
+def _sides(spec: Spec) -> list[tuple[str, str]]:
+    return sorted((e.role, e.ref) for e in spec.resolved.entities)
 
 
-def test_api_offers_no_reading_with_the_sides_swapped(monkeypatch: pytest.MonkeyPatch) -> None:
-    _swap_sides(monkeypatch, _FIRST)
-    part, _projected = _bodies(_run(monkeypatch))
-    assert part.no_data.reason == "no_observations"
-    assert (part.no_data.gate, part.no_data.alternate_match) == (None, None)
-    assert [w for w in part.warnings if w.spec_id is not None] == []
-    assert part.departures == []
+def _stat_vars(spec: Spec) -> list[str]:
+    return [m.ref.ref for m in spec.resolved.members]
 
 
-def test_v2_offers_no_reading_with_the_sides_swapped(monkeypatch: pytest.MonkeyPatch) -> None:
-    _swap_sides(monkeypatch, _FIRST)
-    _part, projected = _bodies(_run(monkeypatch))
-    assert [a for a in projected.get("alternatives", []) if a["relation"] == "alternate"] == []
-    assert projected["refusal"]["code"] == "no_observations"
-    assert not projected["refusal"].get("next")
-
-
-def test_the_next_reading_on_the_questions_sides_is_offered(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _swap_sides(monkeypatch, _FIRST)
-    result = _run(monkeypatch, nominees=(_FIRST, _SECOND))
-    assert result.gate == ONLY_ALTERNATE_HAS_DATA
-    assert result.alternate_match is not None
-    assert [m.ref.ref for m in result.alternate_match.resolved.members] == [_SECOND]
-    assert _sides(result) == [("destination", _KEN), ("origin", _NOR)]
+_NOMINAL = {"measuredProperty": "amount", "measurementQualifier": "Nominal"}
+_REAL = {"measuredProperty": "amount", "measurementQualifier": "Real"}
+_PAIR = (_NOR, _KEN)
 
 
 @pytest.mark.parametrize(
-    ("elected", "nominee", "row"),
+    ("changes", "twins", "status", "read"),
     [
-        pytest.param("creditor", "debtor", (ABSENT_ENTITY, _KEN), id="elected-reads-a-provider"),
-        pytest.param("debtor", "creditor", (_KEN, ABSENT_ENTITY), id="elected-reads-a-recipient"),
+        pytest.param({"data": {_ELECTED: _PAIR}}, False, "definite", [_ELECTED], id="elected"),
+        pytest.param({}, False, "no_data", [_FIRST], id="nominated"),
+        pytest.param({"nominee": _UN}, False, "no_data", [_UN], id="un-nominated"),
+        pytest.param({"measures": (_NOMINAL, _REAL)}, False, "definite", [_FIRST], id="stand-in"),
+        pytest.param({}, True, "definite", [_FIRST], id="twin"),
+        pytest.param(
+            {"data": {_ELECTED: _PAIR, _FIRST: _PAIR}},
+            False,
+            "candidates",
+            [_ELECTED, _FIRST],
+            id="candidates",
+        ),
     ],
 )
-def test_a_place_named_without_a_direction_keeps_the_elected_readings_side(
-    monkeypatch: pytest.MonkeyPatch, elected: str, nominee: str, row: tuple[str, str]
+def test_every_reading_keeps_the_sides_the_question_states(
+    monkeypatch: pytest.MonkeyPatch, changes: dict[str, Any], twins: bool, status: str, read: list
 ) -> None:
-    """ "aid Kenya" gives no direction. Each shape reads Kenya on the one side it declares, so
-    the nominee reads it on the side opposite to the elected shape's."""
-    result = _run(
+    """Coverage has the pair in the direction asked. Each kind of reading binds Norway as the
+    provider and Kenya as the recipient (`place_roles.assign_named_places`)."""
+    if twins:
+        _as_twins(monkeypatch)
+    result = _run(monkeypatch, **changes)
+    assert result.status == status
+    assert [sv for spec in _readings(result) for sv in _stat_vars(spec)] == read
+    assert {tuple(_sides(spec)) for spec in _readings(result)} == {
+        (("destination", _KEN), ("origin", _NOR))
+    }
+
+
+def test_a_reading_with_data_the_other_way_round_is_not_offered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The nominee has aid from Kenya to Norway alone, which the question does not ask for."""
+    result = _run(monkeypatch, data={_FIRST: (_KEN, _NOR)})
+    assert (result.status, _readings(result)) == ("no_data", [])
+
+
+def _aid_kenya(monkeypatch: pytest.MonkeyPatch) -> RegionResult:
+    """ "aid Kenya" states no side. The elected shape reads Kenya as the provider and has no
+    data. The other shape reads it as the recipient and has data."""
+    return _run(
         monkeypatch,
         query="aid Kenya",
         entities=("Kenya",),
-        declares={_ELECTED: (elected,), _FIRST: (nominee,)},
-        series=[(_FIRST, "f1", *row, [2018, 2019, 2020])],
+        declares=(("creditor",), ("debtor",)),
+        data={_FIRST: (ABSENT_ENTITY, _KEN)},
     )
-    assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
-    assert (result.gate, result.alternate_match) == (None, None)
 
 
-def test_a_reading_on_the_named_side_is_offered_beside_a_subject_only_elected_reading(
+def test_a_twin_on_the_other_side_answers_a_question_that_states_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The elected shape has no recipient, so it reads Kenya as its subject. The nominee
-    reads Kenya as the recipient the question names, so the part offers it, and does not say
-    that the measure has no recipients."""
-    query = "aid to Kenya"
-    result = _run(
-        monkeypatch,
-        query=query,
-        entities=("Kenya",),
-        declares={_ELECTED: ()},
-        series=[(_FIRST, "f1", _NOR, _KEN, [2018, 2019, 2020])],
-    )
-    assert _sides(result) == [("destination", _KEN)]
-    part, _projected = _bodies(result, query)
+    _as_twins(monkeypatch)
+    result = _aid_kenya(monkeypatch)
+    assert result.status == "definite"
+    (spec,) = result.specs
+    assert (_stat_vars(spec), _sides(spec)) == ([_FIRST], [("destination", _KEN)])
+
+
+def test_a_nominee_on_the_other_side_is_offered_on_a_question_that_states_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _aid_kenya(monkeypatch)
+    assert result.alternate_match is not None
+    assert _sides(result.alternate_match) == [("destination", _KEN)]
+    part, projected = _bodies(result, "aid Kenya")
     assert part.no_data.gate == ONLY_ALTERNATE_HAS_DATA
+    assert part.no_data.alternate_match.spec_id == result.alternate_match.spec_id
+    assert "to Kenya" in part.rendered_sentence
+    (alternate,) = [a for a in projected["alternatives"] if a["relation"] == "alternate"]
+    assert projected["refusal"]["next"] == [{"method": "GET", "href": alternate["dataset"]["href"]}]
+
+
+def test_a_nominee_with_the_side_the_elected_shape_lacks_is_offered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The elected shape has no recipient, so it reads Kenya as its subject, and the nominee
+    reads it as the recipient the question states. The part does not say that the measure has
+    no recipients, which is false of the reading it offers."""
+    query = "aid to Kenya"
+    result = _run(monkeypatch, query=query, entities=("Kenya",), declares=((), _BOTH))
+    assert result.alternate_match is not None
+    assert _sides(result.alternate_match) == [("destination", _KEN)]
+    part, _projected = _bodies(result, query)
     assert "direction_discarded" not in {d.code for d in part.departures}
-
-
-@pytest.mark.parametrize(
-    ("role", "ref", "kept"),
-    [
-        pytest.param("destination", "africa", True, id="the-group-on-its-side"),
-        pytest.param("destination", _KEN, True, id="a-member-on-its-side"),
-        pytest.param("origin", _KEN, False, id="a-member-on-the-other-side"),
-        pytest.param("origin", "DACOfficialDonors", True, id="a-total-the-question-leaves-open"),
-        pytest.param("observationAbout", _KEN, True, id="a-subject"),
-    ],
-)
-def test_a_group_gives_its_members_its_side(role: EntityRoleKey, ref: str, kept: bool) -> None:
-    """ "aid to Africa" names a group on the recipient side and leaves the provider open."""
-    africa = PlaceSet(
-        name="Africa",
-        kind="region",
-        node=PlaceNode(dcid="africa", graph_types=("Continent",)),
-        members=(_KEN,),
-    )
-    state = cast(
-        ResolveState,
-        SimpleNamespace(
-            entities=["Africa"],
-            place_sets={"Africa": africa},
-            entity_roles={"Africa": [DoorRole(axis="destination", span="Africa")]},
-            elected_place_roles=None,
-            rcl=None,
-        ),
-    )
-    reading = SimpleNamespace(
-        resolved=SimpleNamespace(entities=[ResolvedEntity(ref=ref, role=role)])
-    )
-    assert keeps_question_sides(state, cast(Spec, reading)) is kept
