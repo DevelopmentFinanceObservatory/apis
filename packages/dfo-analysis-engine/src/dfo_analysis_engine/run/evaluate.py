@@ -287,7 +287,7 @@ def evaluate(
     if "root" in recipe:
         raise ValueError("a recipe tree's top node is derived")
     roots = _admitted_roots(_root_indices(recipe), input_frames)
-    if (memberships := policy.memberships) is not None:
+    if (memberships := policy.memberships) is not None and memberships.check:
         roots = {
             index: replace(
                 root,
@@ -315,6 +315,7 @@ def evaluate(
         counted_twice=None
         if memberships is None
         or memberships.with_result
+        or not memberships.check
         or not may_add(recipe, root_adds=walk.root_adds)
         else _counted_twice(call.amounts, memberships=memberships),
         amounts=call.amounts if memberships is not None and memberships.with_result else None,
@@ -681,6 +682,7 @@ class _Walk:
                 inputs[slot] = call.as_input()
                 pairs[slot] = pair(call.ref)
         op_spec = node["op_spec"]
+        memberships = self.policy.memberships
         parameters: Mapping[str, Any] = op_spec["parameters"]
         if self.periods is not None and isinstance(parameters.get(_ROLLING), Mapping):
             parameters = _anchored(
@@ -702,8 +704,9 @@ class _Walk:
                 total_members=None
                 if self.policy.total_members is None
                 else self.policy.total_members(_data_roots(node)),
-                memberships=self.policy.memberships if self.policy.sums_by_members else None,
-                with_amounts=self.policy.memberships is not None,
+                memberships=memberships if self.policy.sums_by_members else None,
+                with_amounts=memberships is not None and memberships.check,
+                most_amounts=None if memberships is None else memberships.most_rows,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:

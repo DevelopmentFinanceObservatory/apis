@@ -170,12 +170,14 @@ class CountedTwice:
     which is one of the two where the other includes it, and `None` where the members of the two
     are not all known, so that they may or may not share any. `in_some_years` is the one of the two
     that `member` was in for some years only. `period` is the period of an amount both
-    have, or empty. `names` maps each ref to the name the caller gives it, empty until it does."""
+    have, or empty. `taken_away` says that the value takes the amounts of both away, where else it
+    adds them. `names` maps each ref to the name the caller gives it, empty until it does."""
 
     refs: tuple[str, str] | tuple[()] = ()
     member: str | None = None
     in_some_years: str | None = None
     period: str = ""
+    taken_away: bool = False
     names: Mapping[str, str] = field(default_factory=dict)
 
     @property
@@ -194,7 +196,9 @@ class Memberships:
     starts when it is first asked, is over. `stored` gives what the values of a root add up.
     `with_result` asks an evaluation to state what its result adds up
     (`dfo_analysis_engine.run.evaluate.Evaluation.amounts`) in place of the check, for a caller that
-    reads the result as a root of another tree."""
+    reads the result as a root of another tree. With `check` false an evaluation does neither, for
+    a caller that reads the figures alone. `most_rows` is the most amounts the check may hold, and a
+    result that counts more could not be checked, `None` for a caller whose price covers them."""
 
     parties: PartyMembers
     places: PlacesOverlapping
@@ -209,6 +213,8 @@ class Memberships:
     spent: Callable[[], bool] = lambda: False
     stored: StoredAmounts = _own_amounts
     with_result: bool = False
+    check: bool = True
+    most_rows: int | None = None
 
 
 def parties_of(memberships: Memberships | None) -> PartyMembers | None:

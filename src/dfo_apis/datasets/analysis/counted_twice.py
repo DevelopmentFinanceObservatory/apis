@@ -234,6 +234,7 @@ def counted_twice_message(found: CountedTwice) -> str:
         shared=None if found.member is None else shown(found.member),
         in_some_years=None if found.in_some_years is None else shown(found.in_some_years),
         period=found.period,
+        taken_away=found.taken_away,
     )
 
 

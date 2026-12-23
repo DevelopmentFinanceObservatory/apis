@@ -26,7 +26,7 @@ result read as a root those its definition reads when it is computed again (`ont
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 import pyarrow as pa
@@ -122,9 +122,18 @@ def names_its_amounts(frame: Frame, read: Sequence[tuple[Frame, Amounts | None]]
     return all(amounts is None and held.issuperset(amount_columns(each)) for each, amounts in read)
 
 
-def fed(result: pa.Table, feeds: Sequence[Feed], *, divisor: Feed | None = None) -> Amounts:
+def fed(
+    result: pa.Table,
+    feeds: Sequence[Feed],
+    *,
+    divisor: Feed | None = None,
+    most_rows: int | None = None,
+) -> Amounts:
     """The amounts each row of `result` counts, from the rows of `feeds` it matches, and those of
-    the sum of `divisor` rows it is divided by."""
+    the sum of `divisor` rows it is divided by. Not known where they are more than `most_rows`,
+    which is told before any row is matched."""
+    if most_rows is not None and _rows_read((*feeds, divisor)) > most_rows:
+        return NOT_KNOWN
     parts: list[CountedRows] = []
     divisors: list[Divisors] = []
     if divisor is not None:
@@ -209,6 +218,15 @@ def fed(result: pa.Table, feeds: Sequence[Feed], *, divisor: Feed | None = None)
             divisors.append(replace(each, sums=each.sums.take(counted), values=values.take(at)))
             room -= len(counted)
     return Amounts(parts=tuple(parts), divisors=tuple(divisors))
+
+
+def _rows_read(feeds: Iterable[Feed | None]) -> int:
+    """The rows of `feeds`, or the amounts they add up where those are more."""
+    return sum(
+        max(feed.rows.num_rows, 0 if feed.amounts is None else feed.amounts.counted_rows)
+        for feed in feeds
+        if feed is not None
+    )
 
 
 def onto(frame: Frame, computed: Frame, amounts: Amounts | None) -> Amounts | None:
@@ -300,17 +318,19 @@ def _parts(amounts: Amounts | None) -> tuple[CountedRows, ...]:
 def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> CountedTwice | None:
     """What a value of a frame counts twice, the surest found, given what the frame's values add up:
     in its own sum, or in one it was divided by. A row that names its one amount counts none
-    twice. Every sum is checked in the one time `Memberships.spent` allows, and what is left when it
-    is over could not be checked."""
+    twice. What a value takes away twice is found as well, such as Kenya in World less Kenya, less
+    Kenya. Every sum is checked in the one time `Memberships.spent` allows, and what is left when it
+    is over could not be checked, nor can a sum of more amounts than `Memberships.most_rows`."""
     if amounts is None:
         return None
     if amounts.parts is None:
         return CountedTwice()
-    if memberships.spent():
+    most = memberships.most_rows
+    if memberships.spent() or (most is not None and amounts.counted_rows > most):
         return CountedTwice()
-    found = [shared_amount(_added(amounts.parts), memberships=memberships)]
+    found = _both_ways(amounts.parts, memberships=memberships)
     for divisors in amounts.divisors:
-        if found[-1] is not None and not found[-1].doubt:
+        if any(one is not None and not one.doubt for one in found):
             break
         if memberships.spent():
             found.append(CountedTwice())
@@ -320,8 +340,20 @@ def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Count
             _of_rows(part, array_kernel("is_in", part.values, value_set=read))
             for part in divisors.parts
         ]
-        found.append(shared_amount(_added(parts), memberships=memberships))
+        found += _both_ways(parts, memberships=memberships)
     return min((one for one in found if one is not None), key=lambda one: one.doubt, default=None)
+
+
+def _both_ways(
+    parts: Sequence[CountedRows], *, memberships: Memberships
+) -> list[CountedTwice | None]:
+    """What a sum of `parts` adds twice, and unless that is sure what it takes away twice."""
+    found = [shared_amount(_added(parts), memberships=memberships)]
+    if (found[0] is not None and not found[0].doubt) or not any(part.taken for part in parts):
+        return found
+    if memberships.spent():
+        return [*found, CountedTwice()]
+    return [*found, shared_amount(_added(parts), memberships=memberships, taken_away=True)]
 
 
 def _added(parts: Sequence[CountedRows]) -> list[Added]:

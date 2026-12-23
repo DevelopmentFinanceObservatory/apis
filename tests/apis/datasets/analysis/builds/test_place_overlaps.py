@@ -118,7 +118,7 @@ def test_an_input_computed_again_is_priced_beside_those_already_held():
             name: InputVersion(dataset_id=_dataset(name), version_id="cv_" + name * 32)
             for name in names
         }
-        source.read_inputs_again({"steps": [_sum()]}, versions, permit=permit)
+        source.read_inputs_again({"inputs": {}, "steps": [_sum()]}, versions, permit=permit)
         return prices, source
 
     [alone], _ = computed("d")
@@ -138,9 +138,9 @@ def test_two_totals_say_a_member_was_in_one_of_them_only_in_some_years():
     ]
     rows = _in("2020", ("WorldBankLowIncome", 5.0), _NIGERIA)
 
-    _, found = _built(rows, steps=steps, lines=_BY_PLACE)
+    values, found = _built(rows, steps=steps, lines=_BY_PLACE)
 
-    assert found is not None
+    assert values == [9] and found is not None
     assert (found.member, found.in_some_years) == ("country/NGA", "WorldBankLowIncome")
 
 
@@ -522,14 +522,16 @@ _WORLD_AND_KENYA = ("Earth", "country/KEN")
             None,
             id="(W-2K)+K+K",
         ),
-        pytest.param([_less("r", "ws", "ks"), _less("t", "r", "ks")], 94, None, id="(W-K)-K"),
+        pytest.param(
+            [_less("r", "ws", "ks"), _less("t", "r", "ks")], 94, {"country/KEN"}, id="(W-K)-K"
+        ),
         pytest.param(
             [_plus("kk", "ks", "ks"), _plus("t", "kk", "ks")], 9, {"country/KEN"}, id="(K+K)+K"
         ),
         pytest.param(
             [_less("r", "ws", "ks"), _less("t", "r", "es")],
             91,
-            None,
+            {"EasternAfrica", "country/KEN"},
             id="(W-K)-E",
         ),
         pytest.param([_less("r", "ws", "ks"), _less("t", "r", "ns")], 93, None, id="(W-K)-N"),
@@ -645,25 +647,27 @@ def test_a_figure_that_is_no_plain_sum_is_checked_beside_other_places(steps, fig
 
 
 @pytest.mark.parametrize(
-    ("inputs", "steps", "shared"),
+    ("inputs", "steps", "figure", "shared"),
     [
         (
             (_in("2020", _KENYA), _in("2020", _KENYA)),
             [_summed("x", "a"), _summed("y", "b"), _plus("t", "x", "y")],
+            6,
             None,
         ),
         (
             (_in("2020", ("country/KEN", 5.0), ("Earth", 5.0)),),
             [*_KENYA_SUM, *_WORLD_SUM, _plus("t", "ks", "ws")],
+            10,
             {"Earth", "country/KEN"},
         ),
     ],
     ids=["two-datasets", "a-place-and-its-region"],
 )
-def test_two_results_with_equal_figures_are_not_one(inputs, steps, shared):
-    _, found = _built(*inputs, steps=steps, lines=_BY_PLACE)
+def test_two_results_with_equal_figures_are_not_one(inputs, steps, figure, shared):
+    values, found = _built(*inputs, steps=steps, lines=_BY_PLACE)
 
-    assert _refs(found) == shared
+    assert (values, _refs(found)) == ([figure], shared)
 
 
 @pytest.mark.parametrize("sides", [("ws", "c"), ("c", "ws")])
@@ -737,7 +741,7 @@ def test_a_rank_reads_what_its_input_adds_up_only_where_it_sums_periods(period, 
     version = InputVersion(dataset_id=_dataset("c"), version_id="cv_" + "c" * 32)
     ranked = {"as": "r", "op": "rank", "input": "c", "period": period}
 
-    source.read_inputs_again({"steps": [ranked]}, {"c": version})
+    source.read_inputs_again({"inputs": {}, "steps": [ranked]}, {"c": version})
 
     assert (source.computed_again[version.version_id] is not None) is read
 
@@ -775,9 +779,11 @@ def test_two_differences_that_take_one_amount_away_twice_are_not_added():
     ]
     other = _in("2020", ("country/KEN", 1.0), ("Earth", 10.0))
 
-    _, found = _built(_THREE, other, steps=steps, lines=_BY_PLACE, variables={"b": "dcid:Other"})
+    values, found = _built(
+        _THREE, other, steps=steps, lines=_BY_PLACE, variables={"b": "dcid:Other"}
+    )
 
-    assert _refs(found) == {"Earth", "country/KEN"}
+    assert (values, _refs(found)) == ([92], {"Earth", "country/KEN"})
 
 
 def test_a_stored_result_beside_the_dataset_it_was_made_from_counts_an_amount_twice():

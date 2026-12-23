@@ -149,6 +149,7 @@ def call_verb(
     total_members: TotalMembers | None = None,
     memberships: Memberships | None = None,
     with_amounts: bool = False,
+    most_amounts: int | None = None,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
     `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
@@ -161,7 +162,8 @@ def call_verb(
     totals or leaves them out (`kernel.party_totals`), and places of any level are added up.
     `None` reads the frame's party and place-type columns alone, and refuses what they do not
     tell apart (`kernel.common`). `with_amounts` states what each value of the result adds up,
-    for the check of the last step's values (`run.amounts.counted_twice`).
+    for the check of the last step's values (`run.amounts.counted_twice`), where that takes no
+    more than `most_amounts` rows.
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -228,6 +230,7 @@ def call_verb(
         overlapping=overlapping_reporters,
         total_members=total_members,
         with_amounts=with_amounts,
+        most_amounts=most_amounts,
     )
 
 
@@ -241,6 +244,7 @@ def _finished(
     overlapping: frozenset[str] = frozenset(),
     total_members: TotalMembers | None = None,
     with_amounts: bool = False,
+    most_amounts: int | None = None,
 ) -> VerbCall:
     """The `VerbCall` of `outcome`, with the shape's `move_facts` read under the coverage
     floor `facts_floor`, or left out when it is None, and the members of `overlapping` its
@@ -317,21 +321,21 @@ def _finished(
             inputs=inputs,
             total_members=total_members,
         ),
-        amounts=_amounts(outcome, inputs) if with_amounts else None,
+        amounts=_amounts(outcome, inputs, most=most_amounts) if with_amounts else None,
     )
 
 
-def _amounts(outcome: Outcome, inputs: Sequence[Input]) -> Amounts | None:
+def _amounts(outcome: Outcome, inputs: Sequence[Input], *, most: int | None) -> Amounts | None:
     """What each row of the call's result adds up, `None` where the row still names it, and not
-    known, logged, where it cannot be read: it warns of a result and never refuses one, so no
-    error of it leaves here."""
+    known where it would take more than `most` rows, or, logged, where it cannot be read: it warns
+    of a result and never refuses one, so no error of it leaves here."""
     try:
         frame = with_reporter_cells(outcome.result.frame, outcome.result.reporter_cells)
         if outcome.names_rows and names_its_amounts(
             frame, [(read.frame, read.amounts) for read in inputs]
         ):
             return None
-        return fed(frame.table, outcome.feeds, divisor=outcome.divisor)
+        return fed(frame.table, outcome.feeds, divisor=outcome.divisor, most_rows=most)
     except Exception:
         logger.warning("What a result adds up could not be read", exc_info=True)
         return FAILED

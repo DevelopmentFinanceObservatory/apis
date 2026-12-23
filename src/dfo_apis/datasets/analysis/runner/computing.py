@@ -376,6 +376,13 @@ def step_call(node: Mapping[str, Any]) -> StepCall | None:
     return None if op_spec is None else (op_spec["verb"], op_spec["parameters"])
 
 
+UNPRICED_AMOUNT_ROWS = pricing.ANALYSIS_BASE_BYTES // pricing.AMOUNT_BYTES_PER_ROW
+"""The amounts a run whose price counts none may hold for the check of what its values count twice,
+beside its root rows once, which the engine term covers: 78,033 rows at 1,290 bytes in the 96 MiB
+the run reserves to store its output, which the check ends before. Above the two together the check
+is not made, and the answer says so."""
+
+
 def amount_rows(
     working: Mapping[str, Any], located: Sequence[LocatedRoot], *, memberships: Memberships | None
 ) -> int:
@@ -385,7 +392,7 @@ def amount_rows(
     (`pricing.REDUCER_BYTES_PER_ROW`). Each root counts once for each place the tree reads it at,
     with the rows its own rows add up, and twice under a join, which gives a value the amounts of
     two rows."""
-    if memberships is None:
+    if memberships is None or not memberships.check:
         return 0
     combines = False
 
@@ -658,8 +665,9 @@ def _evaluated_tree(
     overlap_reads = None
     if memberships is None and codes is not None and enrichment is not None:
         overlap_reads = OverlapReads(enrichment=enrichment)
-        memberships = run_memberships(
-            codes=codes, reads=overlap_reads, roots=ordered, frames=inputs
+        memberships = replace(
+            run_memberships(codes=codes, reads=overlap_reads, roots=ordered, frames=inputs),
+            most_rows=UNPRICED_AMOUNT_ROWS + sum(frame.num_rows for frame in frames),
         )
     try:
         evaluation = evaluate(
@@ -972,11 +980,12 @@ def compute_analysis(
 # is written again under the new stamp.
 ANSWER_FORMAT = "analysis_answer/15"
 
-OVERLAP_CHECK_FORMAT = 1
+OVERLAP_CHECK_FORMAT = 2
 """The format of what an answer states of the amounts its sums count twice
 (`dfo_apis.datasets.analysis.counted_twice`). It is a member of the request key of a tree whose
 values may add two amounts (`dfo_analysis_engine.run.evaluate.may_add`) and of no other, so raising
-it computes those answers again and leaves the rest stored."""
+it computes those answers again and leaves the rest stored. Format 2 states the amounts taken away
+twice."""
 
 
 def matched_root_variables(

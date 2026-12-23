@@ -313,6 +313,36 @@ def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role
     assert start == "2000"
 
 
+def test_a_growth_start_is_priced_for_no_amounts(monkeypatch):
+    """The start is one period read from the values, and what they add up is the main run's."""
+    prices: list[int] = []
+
+    def permit(price: Any) -> Any:
+        prices.append(price.bytes)
+        return nullcontext()
+
+    monkeypatch.setattr(build, "derived_permit", lambda deps: permit)
+    flows: list[_Row] = [("country/DEU", year, 3.0) for year in ("2019", "2020")]
+    summed = _sum("provider", name="s")
+    grown = {"as": "g", "op": "growth", "input": "s", "period": {"to": "latest"}}
+    definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [summed, grown]}
+
+    def start() -> str:
+        return build._start(
+            definition,
+            "s",
+            versions={"a": _A},
+            lines=_lines(_PROVIDER),
+            source=flow_source(_PROVIDER, flows).reading(definition),
+            deps=cast(Any, SimpleNamespace(materialise_ledger=None)),
+        )
+
+    assert start() == "2019"
+    monkeypatch.setattr(build.pricing, "AMOUNT_BYTES_PER_ROW", 0)
+    start()
+    assert prices[0] == prices[1]
+
+
 _WORDS = {
     "financingExtender": "financingExtender",
     "financingProvider": "provider",
@@ -678,12 +708,13 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
 
 
 @pytest.mark.parametrize(
-    ("roles", "flows", "steps", "named"),
+    ("roles", "flows", "steps", "values", "named"),
     [
         (
             _PROVIDER,
             _in_2020(DACOfficialDonors=30.0, country_DEU=3.0),
             [_sum()],
+            [33],
             {"DACOfficialDonors", "country/DEU"},
         ),
         # The index declares no members of the EU total.
@@ -691,12 +722,14 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
             _PROVIDER,
             _in_2020(DACEUMembers=30.0, country_DEU=3.0),
             [_sum()],
+            [33],
             {"DACEUMembers", "country/DEU"},
         ),
         (
             _PROVIDER,
             _in_2020(DACCountriesTotal=100.0, country_DEU=3.0, country_FRA=1.0),
             [_sum(operation="mean")],
+            [104 / 3],
             {"DACCountriesTotal", "country/DEU"},
         ),
         # Neither of the others is in the DAC total, and a max or a min takes one row alone.
@@ -709,9 +742,10 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
                     ("ArcusFoundation", "country/NGA", "2020", 3.0),
                 ],
                 [_sum("recipient", operation=operation)],
+                [value],
                 None,
             )
-            for operation in ("mean", "max", "min")
+            for operation, value in (("mean", 41), ("max", 100), ("min", 3))
         ),
         # The total is of aid to Nigeria, and Germany's figure of aid to Kenya.
         (
@@ -721,12 +755,14 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
                 ("country/DEU", "country/KEN", "2020", 3.0),
             ],
             [_sum(operation="mean")],
+            [6.5],
             None,
         ),
         (
             _PROVIDER,
             _in_2020(DACCountriesTotal=10.0, country_ROU=4.0),
             [_sum()],
+            [14],
             {"DACCountriesTotal", "country/ROU"},
         ),
         (
@@ -736,6 +772,7 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
                 ("country/DEU", "DACAfrica", "2020", 4.0),
             ],
             [_sum()],
+            [14],
             {"DACCountriesTotal", "country/DEU"},
         ),
         *(
@@ -746,6 +783,7 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
                     (extender, "country/DEU", "DACAfrica", "2020", 4.0),
                 ],
                 [_sum()],
+                [14],
                 {"DACCountriesTotal", party},
             )
             for extender, party in (
@@ -761,6 +799,7 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
                 ("country/DEU", "country/NGA", "2020", 4.0),
             ],
             [_sum("recipient"), _top("t")],
+            [4, 33],
             {"DACOfficialDonors", "country/DEU"},
         ),
     ],
@@ -780,9 +819,13 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
     ],
 )
 def test_a_step_adds_a_total_beside_other_parties_and_names_one_it_includes(
-    roles, flows, steps, named
+    roles, flows, steps, values, named
 ):
-    assert _counted_twice(roles, flows, *steps) == named
+    evaluation, _ = _evaluated(roles, flows, *steps)
+    found = evaluation.counted_twice
+
+    assert sorted(evaluation.frame.table.column("value").to_pylist()) == pytest.approx(values)
+    assert (found and set(found.refs)) == named
 
 
 def test_a_step_refuses_a_party_of_no_known_kind():
@@ -845,7 +888,11 @@ def test_a_total_left_out_of_an_of_input_is_named_with_the_filter_that_keeps_it(
 def test_a_regional_body_beside_the_total_that_counts_it_is_named(total, body):
     flows = [(total, "1990", 10.0), (body, "1990", 4.0)]
 
-    assert _counted_twice(_RECIPIENT, flows, _sum()) == {total, body}
+    evaluation, _ = _evaluated(_RECIPIENT, flows, _sum())
+    found = evaluation.counted_twice
+
+    assert evaluation.frame.table.column("value").to_pylist() == [14]
+    assert found is not None and set(found.refs) == {total, body}
 
 
 def test_every_country_a_dac_table_publishes_is_in_a_total_that_can_count_it():

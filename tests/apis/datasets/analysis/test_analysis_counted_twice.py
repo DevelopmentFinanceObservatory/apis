@@ -21,7 +21,7 @@ from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis import counted_twice, place_overlaps
 from dfo_apis.datasets.analysis.derived import served_run_warnings
 from dfo_apis.datasets.analysis.recipes.store import RunWarnings
-from dfo_apis.datasets.analysis.runner import answers
+from dfo_apis.datasets.analysis.runner import answers, computing
 from dfo_apis.datasets.analysis.runner.answers import (
     prepare_analysis,
     request_key,
@@ -835,6 +835,25 @@ def test_the_check_of_a_large_frame_takes_less_memory_than_a_reducer_reserves(mo
     assert _MEASURED.max_memory() < rows * pricing.LOW_CARDINALITY_REDUCER_BYTES_PER_ROW / 2
 
 
+@pytest.mark.parametrize(("spare", "checked"), [(3, True), (2, False)])
+def test_a_run_compares_no_amounts_past_those_its_reservation_holds(spare, checked, monkeypatch):
+    """The two sums read three rows each, and the run counts its root's rows once."""
+    compared = []
+
+    def coded(*args: Any, **kwargs: Any) -> Any:
+        compared.append(1)
+        return shared_amounts_coded(*args, **kwargs)
+
+    shared_amounts_coded = shared_amounts._coded
+    monkeypatch.setattr(shared_amounts, "_coded", coded)
+    monkeypatch.setattr(computing, "UNPRICED_AMOUNT_ROWS", spare)
+    tree = _both(_total(_root()), _total(_root(), "mean"))
+    _, result = _run(tree, _places((_WORLD, 9.0), (_KENYA, 1.0), (_NIGERIA, 2.0)))
+
+    [warning] = _warnings(result)
+    assert (_WORLD in warning["message"], bool(compared)) == (checked, checked)
+
+
 @pytest.mark.parametrize("summed_first", [False, True])
 def test_a_place_that_was_in_a_group_in_some_years_only_may_be_counted_twice(summed_first):
     """Nigeria was a low income country until 2008."""
@@ -995,7 +1014,7 @@ _EAST, _WEST, _POOR = "EasternAfrica", "WesternAfrica", _LOW_INCOME
         (_less(_both(_only(_W), _only(_K)), _only(_K)), None),
         (_less(_both(_only(_W), _only(_K)), _only(_A)), None),
         (_less(_both(_only(_W), _only(_K)), _only(_N)), (_W, _K)),
-        (_less(_less(_only(_W), _only(_A)), _only(_K)), None),
+        (_less(_less(_only(_W), _only(_A)), _only(_K)), ("takes away", _A, _K)),
         (_less(_only(_N), _less(_only(_K), _only(_W))), (_W, _N)),
         (_both(_only(_K, _N), _only(_K, _N)), None),
         (_both(_only(_K, _N), _only(_K)), (_K,)),
@@ -1085,7 +1104,7 @@ _YEARS = _places((_WORLD, 9.0, "2020"), (_KENYA, 1.0, "2020"), (_KENYA, 2.0, "20
             ),
             False,
         ),
-        (step("growth", _total(_root()), window_start="2020", window_end="2021"), False),
+        (step("growth", _total(_root()), window_start="2020", window_end="2021"), True),
         (
             _both(
                 _kept(_root(), "observationAbout", _WORLD),

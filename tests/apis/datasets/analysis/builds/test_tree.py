@@ -34,12 +34,15 @@ from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.frames.test_groupby import _profile
 
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit")
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _B = InputVersion(dataset_id="spec_" + "b" * 32, version_id="cv_" + "b" * 32)
+_C = InputVersion(dataset_id="spec_" + "c" * 32, version_id="cv_" + "c" * 32)
+_FRANCE = "country/FRA"
 _BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
 
 
@@ -591,6 +594,92 @@ def test_a_price_counts_what_the_values_add_up_only_where_a_step_compares_them()
     assert one == one_plain
 
 
+@dataclass(kw_only=True)
+class _Again(StoredVersions):
+    """`StoredVersions` over `frames` by version id, that of `_B` computed from `_C` by `steps`."""
+
+    frames: Mapping[str, Frame]
+    steps: list[dict]
+
+    def version(self, version_id: str):
+        row = self.versions[version_id] = SimpleNamespace(
+            dataset_id=version_id.replace("cv_", "spec_"),
+            version_id=version_id,
+            facts={"coverage": {"rows": self.frames[version_id].num_rows}},
+            inputs={"c": _C.version_id} if version_id == _B.version_id else {},
+            manifest=None,
+            resolved_periods=None,
+        )
+        return row
+
+    def stored_frame(self, version) -> Frame:
+        return self.frames[version.version_id]
+
+    def recorded_definition(self, version, versions):
+        inputs = {"c": _C.dataset_id}
+        return {"identity_version": 2, "inputs": inputs, "steps": self.steps}, {"c": _RECIPIENTS}
+
+
+def test_a_summed_input_less_a_stored_difference_names_what_both_add():
+    """France's aid to Kenya by sector, less a stored Ghana less Kenya, counts the aid to Kenya
+    twice. The finding names it by its first role, the provider."""
+    from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
+
+    france = [row for row in fixture._base().rows.values() if row["financingProvider"] == _FRANCE]
+    by_sector = {"op": "aggregate", "by": ["crsPurpose", "period"], "operation": "sum"}
+
+    def of(name: str, recipient: str) -> list[dict]:
+        where = {"column": "recipient", "in": [recipient]}
+        return [
+            {"as": f"only_{name}", "op": "filter", "input": "c", "where": where},
+            {**by_sector, "as": name, "input": f"only_{name}"},
+        ]
+
+    less = {"op": "compare", "operation": "difference"}
+    steps = [
+        *of("ghana", "country/GHA"),
+        *of("kenya", "country/KEN"),
+        {**less, "as": "d", "input": "ghana", "of": "kenya"},
+    ]
+    everyone = Frame.build(role_keys=fixture._ROLES, rows=france)
+    index = fixture._index(extra=(), bare=False, absent_zero=False)
+    index.parties = get_index().parties
+    source = _Again(
+        store=None,  # ty: ignore[invalid-argument-type]
+        reads={},
+        enrichment=None,  # ty: ignore[invalid-argument-type]
+        groupby_index=index,
+        frames={_A.version_id: _sectors("201", "202"), _C.version_id: everyone},
+        steps=steps,
+    )
+    recorded, lines = source.recorded_definition(None, {})
+    stored = compute_analysis(
+        derived_request(recorded, versions={"c": _C}, lines=lines),
+        source=source.reading(recorded),
+        memberships=source.memberships,
+    ).evaluation.frame
+    source.frames = {**source.frames, _B.version_id: stored}
+    versions = {"a": _A, "b": _B}
+    definition = {
+        "identity_version": 2,
+        "inputs": {name: version.dataset_id for name, version in versions.items()},
+        "steps": [{**less, "as": "t", "input": "a", "of": "b"}],
+    }
+    reading = source.reading(definition)
+    reading.read_inputs_again(definition, versions)
+    request = derived_request(
+        definition,
+        versions=versions,
+        lines={"a": _SLOTTED, "b": Lines(keys=frozenset({"crsPurpose"}))},
+    )
+
+    found = compute_analysis(
+        request, source=reading, memberships=reading.memberships
+    ).evaluation.counted_twice
+
+    assert found is not None and set(found.refs) == {_FRANCE}
+
+
 def _summed_by_level_and_slot() -> tuple[dict, Frame, object]:
     """A definition that reads one version through two groupbys, a level's and a slot's, its
     frame and the code index they sum by."""
@@ -621,6 +710,9 @@ def _summed_by_level_and_slot() -> tuple[dict, Frame, object]:
     return definition, frame, index
 
 
+_RECIPIENTS = Lines(
+    keys=frozenset({"crsPurpose", "recipient"}), slots=frozenset({"crsPurpose"}), base=True
+)
 _SLOTTED = Lines(keys=frozenset({"crsPurpose"}), slots=frozenset({"crsPurpose"}), base=True)
 
 

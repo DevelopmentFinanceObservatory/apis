@@ -235,6 +235,48 @@ def test_a_place_is_counted_as_often_as_it_is_added_less_what_is_taken_away(tree
     assert (found and set(found.refs)) == named
 
 
+_WORLD_LESS_KENYA = _less(_only(_W), _only(_K))
+
+
+@pytest.mark.parametrize(
+    ("tree", "named"),
+    [
+        (_less(_WORLD_LESS_KENYA, _only(_K)), {_K}),
+        (_less(_WORLD_LESS_KENYA, _only(_EAST)), {_K, _EAST}),
+        (_less(_only(_W), _only(_K, _EAST)), {_K, _EAST}),
+        (_less(_WORLD_LESS_KENYA, _only(_N)), None),
+        (_less(_less(_both(_only(_A), _only(_EAST)), _only(_K, _U)), _only(_K, _U)), None),
+        (
+            _less(
+                _less(_both(_only(_A), _only(_A, root=_SECOND)), _only(_EAST, _N)),
+                _only(_EAST, _N, root=_SECOND),
+            ),
+            None,
+        ),
+        (_less(_less(_only(_A), _only(_K)), _less(_only(_EAST), _only(_K))), None),
+        (_less(_only(_W), _both(_only(_K), _only(_K))), None),
+        (_less(_only(_K), _only(_N)), None),
+    ],
+    ids=[
+        "a-place-twice",
+        "a-place-and-its-region",
+        "both-in-one-sum",
+        "two-countries",
+        "added-twice-too",
+        "one-region-added-twice",
+        "two-differences-from-one-place",
+        "a-figure-and-itself",
+        "a-difference",
+    ],
+)
+def test_a_place_taken_away_twice_is_named_unless_it_is_added_as_often(tree, named):
+    places = (*_TREE_PLACES, _U)
+    data = _places(*((place, float(at + 1)) for at, place in enumerate(places)))
+    found = _run(tree, data, data).counted_twice
+
+    assert (found and (set(found.refs), found.taken_away)) == (named and (named, True))
+
+
 _YEARS = _places((_W, 9.0, "2020"), (_K, 1.0, "2020"), (_K, 2.0, "2021"))
 _SHARE = _step("share_of", _kept(_ROOT, "observationAbout", _K), _total(_ROOT))
 

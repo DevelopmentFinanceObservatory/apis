@@ -300,7 +300,7 @@ def _computed_digest(request: AnalysisRequest, source: RootSource) -> str:
     computed = compute_analysis(
         request,
         source=source,
-        memberships=replace(source.memberships, with_result=True)
+        memberships=replace(source.memberships, check=False)
         if isinstance(source, StoredVersions)
         else None,
     )

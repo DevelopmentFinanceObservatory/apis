@@ -491,6 +491,8 @@ class StoredVersions:
             any(step["op"] == "compare" for step in steps)
             and any(map(self._subtracts, versions.values()))
         ):
+            # A difference from a difference adds, so it compares the amounts of its two roots.
+            self.compares = self.compares or reads_two_roots(definition)
             self._read_again(versions, permit=permit, ledger=ledger)
             return
         # No step adds, and what one takes away holds no difference, so nothing is checked.
@@ -1242,11 +1244,11 @@ def _start(
         try:
             start = compute_analysis(
                 request,
-                source=source,
+                source=replace(source, compares=False),
                 permit=permit,
                 ledger=deps.materialise_ledger,
                 # The check is of the version's own values, which the main run makes.
-                memberships=replace(source.memberships, with_result=True),
+                memberships=replace(source.memberships, check=False),
                 beside=source.held_bytes,
                 then=lambda computed: start_of(computed.evaluation.frame),
             )
