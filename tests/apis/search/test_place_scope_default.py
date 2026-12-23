@@ -48,6 +48,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.reads.place_scope import SeriesList, use_passed_caps
+from search.engine.core import ResolveRecord
 from search.engine.events import ResponseEvent
 from search.engine.region.pipeline import (
     resolve_variable,
@@ -1569,8 +1570,10 @@ def test_a_settled_countries_answer_is_whole_and_its_repeat_is_a_cache_hit(
         cls=_ServerErrorPresenceGraph,
     )
     cache = ResponseCache()
+    records: list[ResolveRecord] = []
 
     def ask() -> ResolveResponse:
+        records.append(ResolveRecord())
         (response,) = (
             event.response
             for event in offline_events(
@@ -1580,6 +1583,7 @@ def test_a_settled_countries_answer_is_whole_and_its_repeat_is_a_cache_hit(
                 sdmx=scope_sdmx(graph),
                 materialise_graph=member_walk_reader(graph),
                 response_cache=cache,
+                record=records[-1],
             )
             if isinstance(event, ResponseEvent)
         )
@@ -1610,6 +1614,7 @@ def test_a_settled_countries_answer_is_whole_and_its_repeat_is_a_cache_hit(
         if not listed:
             assert stated(first) == (True, True, None, None, "every country with data")
             assert cache.stats().entries == 0
+            assert records.pop().not_stored == "degraded_leg"
             wait(list(place_scope.flights.values()))
             first = ask()
         assert stated(first) == (False, False, 1, 1, "every country with data")
@@ -1618,6 +1623,7 @@ def test_a_settled_countries_answer_is_whole_and_its_repeat_is_a_cache_hit(
         repeat = ask()
 
     assert cache.stats().hits == 1
+    assert [(r.cache, r.not_stored) for r in records] == [("miss", None), ("hit layer1", None)]
     assert repeat.parts == first.parts
     assert len(availability.reads) == (0 if listed else 1)
 
