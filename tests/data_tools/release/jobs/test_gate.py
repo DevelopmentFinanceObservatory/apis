@@ -862,14 +862,15 @@ def test_an_origin_view_the_service_cannot_build_fails_the_gate(tmp_path):
 
 class _ReverseReads:
     """A `FamilyReader` over `edges`' visible arcs and the arcs of the `extra` variables. Its
-    reverse reads stop at the ceiling when `truncated`, and every read raises `error`."""
+    reverse reads stop at the ceiling when `family_size` is past it, and every read raises
+    `error`."""
 
     def __init__(
         self,
         edges: pa.Table,
         *,
         extra: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
-        truncated: bool = False,
+        family_size: int = 0,
         error: Exception | None = None,
     ) -> None:
         self.arcs: dict[str, dict[str, list[str]]] = {}
@@ -879,7 +880,7 @@ class _ReverseReads:
             )
         for variable, arcs in (extra or {}).items():
             self.arcs[variable] = {prop: list(values) for prop, values in arcs.items()}
-        self.truncated = truncated
+        self.family_size = family_size
         self.error = error
 
     def node_subjects(self, dcid, *, property, filters=None, max_results):
@@ -888,7 +889,10 @@ class _ReverseReads:
         subjects = self._holding(property, dcid)
         for name, value in (filters or {}).items():
             subjects &= self._holding(name, value)
-        return SubjectPage(dcids=tuple(sorted(subjects)), truncated=self.truncated)
+        return SubjectPage(
+            dcids=tuple(sorted(subjects)),
+            truncated=self.family_size > max_results,
+        )
 
     def node_arcs_many(self, dcids, *, properties):
         if self.error is not None:
@@ -939,7 +943,7 @@ def test_a_blind_spot_in_a_release_family_fails_the_gate(parts, blind_spot):
     if blind_spot == "unobserved":
         parts = _copy_of(parts, min(origin.arcs), as_variable="Unobserved_Copy")
     else:
-        graph.truncated = True
+        graph.family_size = 50_001
 
     result = check_blind_spots(origin, parts=parts, graph=graph)
 
@@ -952,6 +956,15 @@ def test_a_blind_spot_in_a_release_family_fails_the_gate(parts, blind_spot):
     }[blind_spot]
     if blind_spot == "unobserved":
         assert result.findings[0].examples == ("Unobserved_Copy",)
+
+
+def test_a_release_family_at_the_gates_ceiling_is_read_whole(parts):
+    graph = _ReverseReads(parts.edges, family_size=50_000)
+
+    result = check_blind_spots(_origin(parts), parts=parts, graph=graph)
+
+    assert result.passed, result.summary()
+    assert result.reports["blind_spots"]["unread"] == 0
 
 
 def test_a_mixer_variable_sharing_a_release_five_tuple_is_reported_and_passes(parts):
