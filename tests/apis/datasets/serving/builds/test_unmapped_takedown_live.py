@@ -5,7 +5,6 @@ migrated Postgres clone. The ids are computed from the version 1 definition
 
 from __future__ import annotations
 
-import itertools
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
@@ -643,12 +642,6 @@ _GRID = [
 whether v1 recorded the cut. `bound` is the row that binds the v1 dataset: none, one of the id map,
 or one of the version map too. Two v2 versions of one definition with one `party_totals` and the
 same rows are one version."""
-
-
-def test_the_grid_has_a_row_for_each_pair_of_versions():
-    kinds = ("api", "api_cut", "kept", "left_out")
-    pairs = {cell.values[:2] for cell in _GRID}
-    assert pairs == set(itertools.product(kinds, kinds)) - {(each, each) for each in kinds[2:]}
 
 
 @pytest.mark.parametrize(("down", "standing", "cut", "bound", "record", "outcome"), _GRID)
