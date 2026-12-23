@@ -20,6 +20,26 @@
       "url": "https://unstats.un.org/unsd/methodology/m49/",
       "read": "2026-12-22"
     },
+    "mfa_latvia_dac": {
+      "name": "Ministry of Foreign Affairs of Latvia, Latvia joins the OECD Development Assistance Committee, on 19 March 2025",
+      "url": "https://www.mfa.gov.lv/en/article/latvias-importance-development-cooperation-increasing-latvia-joins-oecd-development-assistance-committee",
+      "read": "2026-12-23"
+    },
+    "oecd_dac_60": {
+      "name": "OECD, DAC 60 Highlights, 2021, DAC members by year of membership, with the year Portugal joined again, as the Ministry of Foreign Affairs of the Czech Republic publishes it",
+      "url": "https://mzv.gov.cz/file/4440613/DAC_60_Highlights.pdf",
+      "read": "2026-12-23"
+    },
+    "oecd_dac_estonia": {
+      "name": "OECD, Estonia joins the OECD Development Assistance Committee, July 2023, read through a search engine's extract",
+      "url": "https://www.oecd.org/en/about/news/press-releases/2023/07/estonia-joins-the-oecd-development-assistance-committee-dac.html",
+      "read": "2026-12-23"
+    },
+    "oecd_dac_lithuania": {
+      "name": "OECD, Lithuania joins the OECD Development Assistance Committee, November 2022, read through a search engine's extract",
+      "url": "https://www.oecd.org/en/about/news/press-releases/2022/11/lithuania-joins-the-oecd-development-assistance-committee-dac.html",
+      "read": "2026-12-23"
+    },
     "oecd_dac_recipients": {
       "name": "OECD DAC recipient codes, as the DFO pipelines hold them. A code's number has the region the country was in when it was given, which is the region it is in today",
       "url": null,
@@ -60,10 +80,10 @@
       "url": "https://en.wikipedia.org/wiki/Member_states_of_the_Commonwealth_of_Nations",
       "read": "2026-12-22"
     },
-    "wikipedia_dac": {
-      "name": "Development Assistance Committee, its members, with no departure recorded and the Republic of Korea joining in 2010, as Wikipedia has it (a secondary source)",
-      "url": "https://en.wikipedia.org/wiki/Development_Assistance_Committee",
-      "read": "2026-12-22"
+    "wikipedia_east_germany": {
+      "name": "East Germany, the day it became part of the Federal Republic of Germany, as Wikipedia has it (a secondary source)",
+      "url": "https://en.wikipedia.org/wiki/East_Germany",
+      "read": "2026-12-23"
     },
     "wikipedia_eurozone": {
       "name": "Eurozone, its members, none of which has left, as Wikipedia lists them (a secondary source)",
@@ -110,10 +130,25 @@
       "url": "https://en.wikipedia.org/wiki/OPEC",
       "read": "2026-12-22"
     },
+    "wikipedia_panama_canal_zone": {
+      "name": "Panama Canal Zone, the day it was abolished as a zone of the United States, as Wikipedia has it (a secondary source)",
+      "url": "https://en.wikipedia.org/wiki/Panama_Canal_Zone",
+      "read": "2026-12-23"
+    },
     "wikipedia_schengen": {
       "name": "Schengen Area, its members with the date each joined, with no departure recorded, as Wikipedia has it (a secondary source)",
       "url": "https://en.wikipedia.org/wiki/Schengen_Area",
       "read": "2026-12-22"
+    },
+    "wikipedia_sikkim": {
+      "name": "Sikkim, the day it became a state of India, as Wikipedia has it (a secondary source)",
+      "url": "https://en.wikipedia.org/wiki/Sikkim",
+      "read": "2026-12-23"
+    },
+    "wikipedia_south_yemen": {
+      "name": "South Yemen, the day it united with the Yemen Arab Republic, as Wikipedia has it (a secondary source)",
+      "url": "https://en.wikipedia.org/wiki/South_Yemen",
+      "read": "2026-12-23"
     },
     "wikipedia_un": {
       "name": "United Nations, its former members, as Wikipedia has it (a secondary source)",
@@ -692,16 +727,19 @@
     "undata-geo/G00406200": {
       "name": "OECD: Europe",
       "sources": ["resolvekit", "who"],
+      "join_days_of": "undata-geo/G00406000",
       "members": ["country/AUT", "country/BEL", "country/CHE", "country/CZE", "country/DEU", "country/DNK", "country/ESP", "country/EST", "country/FIN", "country/FRA", "country/GBR", "country/GRC", "country/HUN", "country/IRL", "country/ISL", "country/ISR", "country/ITA", "country/LTU", "country/LUX", "country/LVA", "country/NLD", "country/NOR", "country/POL", "country/PRT", "country/SVK", "country/SVN", "country/SWE", "country/TUR"]
     },
     "undata-geo/G00406300": {
       "name": "OECD: Americas",
       "sources": ["resolvekit", "who"],
+      "join_days_of": "undata-geo/G00406000",
       "members": ["country/CAN", "country/CHL", "country/COL", "country/CRI", "country/MEX", "country/USA"]
     },
     "undata-geo/G00406500": {
       "name": "OECD: Western Pacific",
       "sources": ["resolvekit", "who"],
+      "join_days_of": "undata-geo/G00406000",
       "members": ["country/AUS", "country/JPN", "country/KOR", "country/NZL"]
     },
     "undata-geo/G00407100": {
@@ -742,31 +780,37 @@
     "undata-geo/G00500090": {
       "name": "Association of Southeast Asian Nations (ASEAN)",
       "sources": ["resolvekit"],
+      "join_days_of": "groups/ASEAN",
       "members": ["country/BRN", "country/IDN", "country/KHM", "country/LAO", "country/MMR", "country/MYS", "country/PHL", "country/SGP", "country/THA", "country/TLS", "country/VNM"]
     },
     "undata-geo/G00500120": {
       "name": "Brazil, Russian Federation, India, China and South Africa (BRICS)",
       "sources": ["own_name"],
+      "join_days_of": "groups/BRICS",
       "members": ["country/BRA", "country/CHN", "country/IND", "country/RUS", "country/ZAF"]
     },
     "undata-geo/G00500270": {
       "name": "Euro Area",
       "sources": ["resolvekit"],
+      "join_days_of": "groups/Eurozone",
       "members": ["country/AUT", "country/BEL", "country/BGR", "country/CYP", "country/DEU", "country/ESP", "country/EST", "country/FIN", "country/FRA", "country/GRC", "country/HRV", "country/IRL", "country/ITA", "country/LTU", "country/LUX", "country/LVA", "country/MLT", "country/NLD", "country/PRT", "country/SVK", "country/SVN"]
     },
     "undata-geo/G00500390": {
       "name": "Group of 20 (G20)",
       "sources": ["resolvekit"],
+      "join_days_of": "groups/G20",
       "members": ["country/ARG", "country/AUS", "country/BRA", "country/CAN", "country/CHN", "country/DEU", "country/FRA", "country/GBR", "country/IDN", "country/IND", "country/ITA", "country/JPN", "country/KOR", "country/MEX", "country/RUS", "country/SAU", "country/TUR", "country/USA", "country/ZAF"]
     },
     "undata-geo/G00500470": {
       "name": "Organization of the Petroleum Exporting Countries (OPEC)",
       "sources": ["resolvekit"],
+      "join_days_of": "groups/OPEC",
       "members": ["country/COG", "country/DZA", "country/GAB", "country/GNQ", "country/IRN", "country/IRQ", "country/KWT", "country/LBY", "country/NGA", "country/SAU", "country/VEN"]
     },
     "undata-geo/G00500540": {
       "name": "Southern Common Market (MERCOSUR)",
       "sources": ["resolvekit"],
+      "join_days_of": "groups/MERCOSUR",
       "members": ["country/ARG", "country/BOL", "country/BRA", "country/PRY", "country/URY"]
     },
     "undata-geo/G00800130": {
@@ -998,7 +1042,7 @@
     },
     "groups/OECD.DAC": {
       "name": "Development Assistance Committee",
-      "sources": ["wikipedia_dac"],
+      "sources": ["oecd_dac_60"],
       "members": []
     },
     "groups/OECD.DAC.Region.America": {
@@ -1058,7 +1102,7 @@
     },
     "groups/OECD.NonDAC": {
       "name": "Donors outside the Development Assistance Committee",
-      "sources": ["wikipedia_dac"],
+      "sources": ["oecd_dac_60"],
       "members": ["country/KOR"]
     },
     "groups/OPEC": {
@@ -1399,6 +1443,46 @@
       ["groups/OECD.NonDAC"]
     ]
   },
+  "join_years": {
+    "groups/OECD.DAC": {
+      "name": "Development Assistance Committee",
+      "sources": ["mfa_latvia_dac", "oecd_dac_60", "oecd_dac_estonia", "oecd_dac_lithuania"],
+      "members": {
+        "country/AUS": 1966,
+        "country/AUT": 1965,
+        "country/BEL": 1960,
+        "country/CAN": 1960,
+        "country/CHE": 1968,
+        "country/CZE": 2013,
+        "country/DEU": 1960,
+        "country/DNK": 1963,
+        "country/ESP": 1991,
+        "country/EST": 2023,
+        "country/FIN": 1975,
+        "country/FRA": 1960,
+        "country/GBR": 1960,
+        "country/GRC": 1999,
+        "country/HUN": 2016,
+        "country/IRL": 1985,
+        "country/ISL": 2013,
+        "country/ITA": 1960,
+        "country/JPN": 1960,
+        "country/KOR": 2010,
+        "country/LTU": 2022,
+        "country/LUX": 1992,
+        "country/LVA": 2025,
+        "country/NLD": 1960,
+        "country/NOR": 1962,
+        "country/NZL": 1973,
+        "country/POL": 2013,
+        "country/PRT": 1991,
+        "country/SVK": 2013,
+        "country/SVN": 2013,
+        "country/SWE": 1965,
+        "country/USA": 1960
+      }
+    }
+  },
   "parts": {
     "country/ATN": {
       "name": "Dronning Maud Land",
@@ -1410,7 +1494,9 @@
     },
     "country/DDR": {
       "name": "German Democratic Republic",
-      "in": "country/DEU"
+      "in": "country/DEU",
+      "since": "1990-10-03",
+      "sources": ["wikipedia_east_germany"]
     },
     "country/FXX": {
       "name": "Metropolitan France",
@@ -1426,7 +1512,9 @@
     },
     "country/PCZ": {
       "name": "Panama Canal Zone",
-      "in": "country/PAN"
+      "in": "country/PAN",
+      "since": "1979-10-01",
+      "sources": ["wikipedia_panama_canal_zone"]
     },
     "country/PUS": {
       "name": "United States Miscellaneous Pacific Islands",
@@ -1434,7 +1522,9 @@
     },
     "country/SKM": {
       "name": "Sikkim",
-      "in": "country/IND"
+      "in": "country/IND",
+      "since": "1975-05-16",
+      "sources": ["wikipedia_sikkim"]
     },
     "country/VDR": {
       "name": "Democratic Republic of Viet-Nam",
@@ -1446,7 +1536,9 @@
     },
     "country/YMD": {
       "name": "Democratic Yemen",
-      "in": "country/YEM"
+      "in": "country/YEM",
+      "since": "1990-05-22",
+      "sources": ["wikipedia_south_yemen"]
     },
     "undata-geo/G00000160": {
       "name": "Ascension",

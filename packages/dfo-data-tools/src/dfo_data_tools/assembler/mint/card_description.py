@@ -12,8 +12,9 @@ computed version whose rows name no source was computed from the inputs its vari
 computed from (`dfo_data_tools.description.text.blocks.drawn_inputs`): the card's description lists the sources
 those inputs' records credit (`ResolvedFrame.input_records`) and then those inputs as sources,
 its citation line names those sources, and the observation group names the first input whose id
-appears in the record. The version's caveats reach it through its record. The card adds caveats only for facts
-about its selection: the observation group a rolling card leaves out make `coverage_gap` caveats on its
+appears in the record. The version's caveats reach it through its record, and the manifest warnings the record does
+not state become caveats of their own (`warning_caveats`). The card adds other caveats only for
+facts about its selection: the observation group a rolling card leaves out make `coverage_gap` caveats on its
 `select` step, at the period they have no value at, one per set of entities they are about,
 naming those entities and the variables left out for them, which the composer words. A caveat
 leaves its variables unnamed when they are every variable the card draws. an observation group known by
@@ -65,6 +66,7 @@ from dfo_data_tools.assembler.mint.provenance import (
     citation_sources_by_ref,
     drawn_partial_entries,
     lineage_only,
+    warning_caveats,
 )
 from dfo_data_tools.assembler.mint.selection import selection_facts
 from dfo_data_tools.assembler.mint.source_refs import renamed_source_refs, source_dcids, source_refs
@@ -195,6 +197,7 @@ def with_card_description(
                 ),
                 *_change_left_out_caveats(minted),
             ],
+            warnings=warning_caveats(minted.provenance),
             inputs=resolved_frame.input_records,
             marked=marked,
         )

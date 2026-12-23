@@ -293,7 +293,18 @@ def test_the_worker_writes_each_file_and_records_it(store, jobs, objects, servic
 def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
     store, jobs, objects, services
 ):
+    """The README also has the version's warnings about its figures, and no other."""
     dataset, version_id = _published(store, jobs, services)
+    warnings = [
+        {"code": "places_or_donors_overlap", "severity": "warn", "detail": "Kenya counts twice."},
+        {"code": "origin_catalogue_stale", "severity": "warn", "detail": "An old catalogue."},
+    ]
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{warnings}', %s::jsonb) "
+        "WHERE id = %s",
+        json.dumps(warnings),
+        version_id,
+    )
     _run_file(jobs, store, services, _file_jobs(dataset, version_id)["bundle"][0])
 
     version = _version(store, version_id)
@@ -316,6 +327,7 @@ def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
         package = json.loads(bundle.read("datapackage.json"))
     link = f"{_SITE}/v/{version_id}"
     assert link in readme
+    assert "- Kenya counts twice.\n" in readme and "An old catalogue." not in readme
     assert package["id"] == link
     rows = pq.read_table(objects.root / version.files["parquet"].object_name).to_pylist()
     used = {row[column] for row in rows for column in ("recipient", "stat_var", "provenance")}

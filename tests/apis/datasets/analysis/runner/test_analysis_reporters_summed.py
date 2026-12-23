@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import json
+import zipfile
 from dataclasses import replace
 from itertools import pairwise
 from typing import Any
@@ -798,6 +799,11 @@ def test_a_served_sum_of_one_stat_var_two_members_file_warns_on_the_body_and_the
     warned = _COUNTED if overlapping else []
     assert response.json()["warnings"] == warned
     assert client.get(path).json()["warnings"] == warned
+    bundle = client.get(f"{path}/file")
+    assert bundle.status_code == 200, bundle.text
+    readme = zipfile.ZipFile(io.BytesIO(bundle.content)).read("README.md").decode()
+    assert ("## Before you use the figures" in readme) is overlapping
+    assert all(warning["message"] in readme for warning in warned)
 
 
 def test_a_release_declaring_the_overlap_reruns_a_stored_answer_and_warns() -> None:
@@ -1231,6 +1237,29 @@ def test_a_manifest_under_no_row_of_its_own_policy_reads_the_newest_qualifying_r
 
     assert frame_warnings(rows, serving_policy=frozenset({_A, _B, _C})) == [
         {**_WARNED[0], "message": "Newer."}
+    ]
+
+
+def test_an_overlap_warning_is_served_where_its_row_s_reporter_warning_is_not() -> None:
+    """`places_or_donors_overlap` reads no reporter policy, and a run that raised it alone leaves
+    an earlier run's reporter warning standing."""
+    overlap = {"code": "places_or_donors_overlap", "severity": "warn", "message": "Both."}
+
+    def row(*warnings: dict[str, Any], policy: set[str], summed: set[str]) -> RunWarnings:
+        return RunWarnings(
+            policy_key=overlap_policy_key(policy),
+            overlapping_reporters=frozenset(policy),
+            summed_reporters=frozenset({frozenset(summed)} if summed else ()),
+            warnings=warnings,
+        )
+
+    both = row(_WARNED[0], overlap, policy={_A, _B}, summed={_A, _B})
+    alone = row(overlap, policy={_A, _B, _C}, summed=set())
+
+    assert frame_warnings([both], serving_policy=frozenset({_A})) == [overlap]
+    assert frame_warnings([both, alone], serving_policy=frozenset({_A, _B, _C})) == [
+        _WARNED[0],
+        overlap,
     ]
 
 

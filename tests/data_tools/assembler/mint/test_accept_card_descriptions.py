@@ -2240,6 +2240,42 @@ def test_a_rolling_cards_left_out_series_are_a_caveat_on_its_selection(
     ]
 
 
+def test_a_described_card_states_the_version_warnings_its_record_does_not(
+    frame_store, revision_store, release_registry
+):
+    """A described card has no `provenance.warnings`. What the record states as a step or a
+    caveat stays there, and a warning about the version's coverage is the version's alone."""
+    frame = malaria_frame()
+    stated = {
+        "places_or_donors_overlap": "A figure here adds up World and Kenya.",
+        "official_donors_read": "2 private donors are left out.",
+    }
+    warnings = [
+        {"code": code, "severity": "warn", "message": message}
+        for code, message in {
+            "coverage_below_scope": "Less asked.",
+            "reporters_summed": "Counted twice.",
+            **stated,
+        }.items()
+    ]
+    frame = dataclasses.replace(frame, manifest={**frame.manifest, "warnings": warnings})
+    frame_store.put(resolved_frame=described_frame(frame))
+
+    created = write(
+        member_intent(frame, "line_chart", title="Malaria grants to Ethiopia"),
+        vocabulary=todays_vocabulary(),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+
+    payload = created.resolved_payload
+    assert "warnings" not in cast("dict", payload["provenance"])
+    assert _description(payload)["caveats"] == [
+        {"kind": code, "text": message} for code, message in stated.items()
+    ]
+
+
 def _selection_step_id(description: dict[str, Any]) -> str:
     (selection,) = [step["id"] for step in description["steps"] if step["op"] == "select"]
     return selection

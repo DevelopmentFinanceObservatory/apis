@@ -10,6 +10,8 @@ a group-by collapse summing rows of several reporting organisations raises `repo
 and a frame whose rows set those of two or more of them side by side with no value adding two
 raises `reporters_combined`, counted once over the frame's rows as the mint or collapse writes
 them (`dfo_apis.datasets.render.reporter_counts`, `dfo_apis.datasets.frames.reporter_checks.ReporterCheck`).
+An Analysis run whose sum or mean adds two places or parties that include the same amounts, or may,
+raises `places_or_donors_overlap` (`dfo_apis.datasets.analysis.counted_twice`).
 `origin_catalogue_stale` goes to the manifest's `diagnostics`. `facet_default_selected`,
 `stat_vars_summed` and `deflator_projected` are steps and caveats of the version's description
 record (`dfo_apis.datasets.versions.manifests.description_record`), and nothing raises `revision_unavailable`. Those
@@ -102,6 +104,66 @@ def reporters_combined_message(count: int) -> str:
     )
 
 
+PLACES_OR_DONORS_OVERLAP = "places_or_donors_overlap"
+"""The warning an Analysis run raises when a sum or a mean adds two places or parties that include
+the same amounts, such as Kenya and the World, or when it could not be checked whether they do."""
+
+
+def places_or_donors_overlap_message(
+    named: Sequence[str],
+    *,
+    shared: str | None,
+    in_some_years: str | None,
+    period: str,
+    taken_away: bool = False,
+) -> str:
+    """The `PLACES_OR_DONORS_OVERLAP` message for the two places or donors `named`, `shared` a place
+    or donor inside both, which is one of the two where the other includes it, and `None` where it
+    is not known whether they share one. `in_some_years` is the one of the two that `shared` was in
+    for some years only, or may have been where no source dates it. `taken_away` says that the
+    figure takes both away, where else it adds them. `named` is empty where the check could not be
+    made."""
+    if not named:
+        return (
+            "It could not be checked whether the places or donors combined here include the same "
+            "amounts, so the figure may count some amounts twice."
+        )
+    one, other = named
+    does = "takes away" if taken_away else "adds up or averages"
+    twice = "take some amounts away" if taken_away else "count some amounts"
+    if shared is None:
+        return (
+            f"A figure here {does} {one} and {other}. It could not be checked whether "
+            f"they include the same amounts, so the figure may {twice} twice."
+        )
+    when = f" for {period}" if period else ""
+    if one == other and taken_away:
+        return (
+            f"A figure here takes {one}{when} away more than once, because two of the figures it "
+            "takes away include it."
+        )
+    if one == other:
+        return (
+            f"A figure here counts {one}{when} more than once, because two of the figures it adds "
+            "up or averages include it."
+        )
+    if in_some_years is not None:
+        return (
+            f"A figure here {does} {one} and {other}{when}. "
+            f"{in_some_years} may include {shared} in some years only, so the figure may {twice} "
+            "twice."
+        )
+    if shared in named:
+        whole = other if shared == one else one
+        inside = f"{whole} includes {shared}"
+    else:
+        inside = f"both include {shared}"
+    return (
+        f"A figure here {does} {one} and {other}{when}. The two overlap: {inside}, so "
+        f"the same amounts are {'taken away' if taken_away else 'counted'} twice."
+    )
+
+
 DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
     "revision_unavailable": (
         "Revision Unavailable",
@@ -170,6 +232,14 @@ DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
         "The frame sets figures from two or more reporting organisations side by side whose "
         "accounts overlap, so money one organisation passes to another can appear in the "
         "figures of both, and adding the figures together can count it twice.",
+        "warn",
+    ),
+    PLACES_OR_DONORS_OVERLAP: (
+        "Places Or Donors Overlap",
+        "The figure adds up, averages or takes away two places or donors that include the same "
+        "amounts, such as a country and a region it is in, so those amounts are counted or taken "
+        "away twice, or it may do so: one was in the other in some years only, or it could not be "
+        "checked.",
         "warn",
     ),
     "official_donors_read": (

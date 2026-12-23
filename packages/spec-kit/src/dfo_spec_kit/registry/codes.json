@@ -6381,6 +6381,31 @@
       "lifecycle": "active"
     },
     {
+      "code": "places_or_donors_overlap",
+      "classification": "warning",
+      "definition": "The figure adds up, averages or takes away two places or donors that include the same amounts, such as a country and a region it is in, so those amounts are counted or taken away twice, or it may do so: one was in the other in some years only, or it could not be checked.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "datasets.analysis",
+          "operations": [
+            "POST /api/datasets/analysis"
+          ],
+          "channel": "manifest_warning"
+        },
+        {
+          "endpoint": "datasets.snapshot",
+          "operations": [
+            "GET /api/datasets/derived/{id}/{content_version}"
+          ],
+          "channel": "manifest_warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "population_empty",
       "classification": "refusal",
       "definition": "The identity's own shape resolves to no StatVar population at all, from either the packaged code index or a graph enumeration.",

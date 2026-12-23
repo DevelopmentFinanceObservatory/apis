@@ -54,7 +54,7 @@ from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
 from dfo_apis.datasets.runtime.config import Frame1DecodeSettings
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.wire.models.publish import Recipe
-from dfo_apis.datasets.wire.warnings import REPORTERS_COMBINED
+from dfo_apis.datasets.wire.warnings import PLACES_OR_DONORS_OVERLAP, REPORTERS_COMBINED
 from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotNotFound,
     StoredArtifactLocation,
@@ -540,15 +540,34 @@ def _log_left_unlinked(stored: StoredFrame, *, answered: FrameRef, artifact_dige
 
 def computed_run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
     """The warnings of `computed` under the overlap policy it evaluated with, or `None` when it
-    raised none.
+    raised none and settles none. A run that checked what its sums count twice settles
+    `places_or_donors_overlap` for its frame. Any other run leaves the one stored
+    (`RunWarnings.undecided`). Where none is, it stores its own if that names a member two places or
+    parties are known to share, which no read that failed can change, and else its warning is of
+    its answer alone.
 
     Raises:
         RunWarningsRefused: The warnings break a bound of a stored warning row
             (`recipe_store.run_warnings_breach`), checked here so the run stores nothing.
     """
     warnings = analysis_warnings(computed.evaluation, computed.roots)
+    overlap = frozenset({PLACES_OR_DONORS_OVERLAP})
+    checked = computed.overlap_check == "made"
+    settled, undecided = (overlap, frozenset()) if checked else (frozenset(), overlap)
+    if not checked and ((found := computed.evaluation.counted_twice) is None or not found.member):
+        warnings = [warning for warning in warnings if warning.code != PLACES_OR_DONORS_OVERLAP]
     if not warnings:
-        return None
+        return (
+            RunWarnings(
+                policy_key=overlap_policy_key(computed.overlapping),
+                overlapping_reporters=computed.overlapping,
+                summed_reporters=frozenset(),
+                warnings=(),
+                settled=settled,
+            )
+            if settled
+            else None
+        )
     dumped = tuple(warning.model_dump(mode="json") for warning in warnings)
     if (constraint := run_warnings_breach(dumped)) is not None:
         ref = computed.evaluation.ref
@@ -567,6 +586,8 @@ def computed_run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | N
         overlapping_reporters=computed.overlapping,
         summed_reporters=stored_summed_reporters(evidence),
         warnings=dumped,
+        settled=settled,
+        undecided=undecided,
     )
 
 

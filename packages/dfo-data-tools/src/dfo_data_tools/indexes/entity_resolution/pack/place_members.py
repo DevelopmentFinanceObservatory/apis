@@ -9,8 +9,12 @@ counts is inside it. `past_members` are the countries that have left a group, wh
 still count in it, for years when they were members. `income_levels` are the levels a World Bank
 income group covers. A country has one level a year, so two such groups with no level in common
 share no country in any year, whatever their lists have in common. Nor do two groups in different
-cells of one of the `partitions`, such as two WHO regions. `parts` names the place that
-includes a part of a country, such as England, or the country a former state merged into.
+cells of one of the `partitions`, such as two WHO regions. `join_days_of` names the group of the
+membership policy whose days of joining are a region's too, such as OPEC under the id UN data gives
+it, or the OECD for its European members. `join_years` has the year each member joined a group that
+the policy has no days for, without the members no source read dates. `parts` names the place that
+includes a part of a country, such as England, or the country a former state merged into, with the
+day it did in `since` where that country had joined a group with days before.
 `countries` are the ones no continent includes. Any other group takes the membership policy's
 members.
 
@@ -48,7 +52,10 @@ class PlaceMembers:
     an income group to the levels it covers. `past` maps a region or a group to the countries that
     have left it, which `regions` leaves out, and `may_lack` are the groups that may have had
     others, `within` the groups that hold every country one of those has had, where it is stated.
-    `partitions` are sets of groups in cells, where a country is in one cell a year."""
+    `partitions` are sets of groups in cells, where a country is in one cell a year.
+    `join_days_of` maps a region to the policy group whose days it has, `join_years` a group to
+    the years its members joined it, and `part_since` a part that was once apart from its
+    country to the day it joined it."""
 
     regions: Mapping[str, frozenset[str]]
     parts: Mapping[str, str]
@@ -58,6 +65,9 @@ class PlaceMembers:
     may_lack: frozenset[str]
     within: Mapping[str, tuple[str, ...]]
     partitions: tuple[tuple[frozenset[str], ...], ...]
+    join_days_of: Mapping[str, str]
+    join_years: Mapping[str, Mapping[str, int]]
+    part_since: Mapping[str, str]
 
     def apart(self, one: str, other: str) -> bool:
         """Whether no country is in both groups in any one year, by their income levels or by a
@@ -103,6 +113,11 @@ def place_members() -> PlaceMembers:
         partitions=tuple(
             tuple(frozenset(cell) for cell in cells) for cells in raw["partitions"].values()
         ),
+        join_days_of={
+            ref: row["join_days_of"] for ref, row in raw["regions"].items() if "join_days_of" in row
+        },
+        join_years={ref: row["members"] for ref, row in raw["join_years"].items()},
+        part_since={ref: row["since"] for ref, row in raw["parts"].items() if "since" in row},
     )
 
 
@@ -138,3 +153,24 @@ def past_countries(policy: MembershipPolicy, ref: str) -> frozenset[str]:
     )
     left = ended | place_members().past.get(ref, frozenset())
     return left - (declared_countries(policy, ref) or frozenset())
+
+
+def join_days(policy: MembershipPolicy, ref: str) -> Mapping[str, str] | None:
+    """The day each present member of the group `ref` joined, an ISO date, without the members the
+    policy has no day for. `None` where it dates no member of `ref`. A region has the days of the
+    group its row names (`PlaceMembers.join_days_of`). A member whose year alone is known
+    (`PlaceMembers.join_years`) has the last day of it."""
+    known = place_members()
+    ref = known.join_days_of.get(ref, ref)
+    if years := known.join_years.get(ref):
+        return {member: f"{year}-12-31" for member, year in years.items()}
+    if ref not in policy:
+        return None
+    rows = policy.get(ref).rows
+    if all(row.valid_from is None for row in rows):
+        return None
+    return {
+        row.member: row.valid_from.isoformat()
+        for row in rows
+        if row.valid_from is not None and row.valid_until is None
+    }
