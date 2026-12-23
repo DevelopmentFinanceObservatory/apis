@@ -7,6 +7,7 @@ import json
 import time
 from dataclasses import replace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -34,10 +35,17 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.reading.words.dates import DateRequest
-from dfo_apis.search.retrieval.materialise.standard import standard_option_coverage
+from dfo_apis.search.retrieval.materialise.standard import (
+    facets_at_own_places,
+    standard_option_coverage,
+)
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.request_facets import keeping_request_facets
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
+from search.engine.region.option_coverage import _observed_facets
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     materialise_double_from_obs,
@@ -90,6 +98,46 @@ def _by_dcid(options: list[SlotOption]) -> dict[str, SlotOption]:
         assert opt.value.ref is not None
         result[opt.value.ref.ref] = opt
     return result
+
+
+def test_the_menu_reads_no_pair_the_family_read_held():
+    """The family's read holds the elected variable's pairs, more than the client's cache
+    keeps, so the menu's facets come from it with no second request."""
+    asked: list[list[str]] = []
+    places = ["country/KEN", "country/GHA", "country/UGA"]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        variables, entities = payload["variable"]["dcids"], payload["entity"]["dcids"]
+        asked.append(variables)
+        observation = {"date": "2020", "value": 1.0}
+        block = {"facetId": "f", "obsCount": 1, "observations": [observation]}
+        by_entity = {"byEntity": {place: {"orderedFacets": [block]} for place in entities}}
+        body = {
+            "byVariable": dict.fromkeys(variables, by_entity),
+            "facets": {"f": {"provenanceId": "dc/base/WDI"}},
+        }
+        return httpx.Response(200, json=body)
+
+    graph = GraphClient(
+        base_url="https://graph.example.org/core/api",
+        transport=httpx.MockTransport(handler),
+        obs_cache_size=2,
+    )
+    with keeping_request_facets():
+        facets_at_own_places(
+            graph, dict.fromkeys(["sv/elected", "sv/sibling"], places), needs_dates=True
+        )
+        observed = _observed_facets(
+            ["sv/elected"],
+            {"observationAbout": places},
+            years=None,
+            graph=graph,
+            coverage=empty_coverage_snapshot().index,
+        )
+
+    assert [facet.dates for facet in observed.by_sv["sv/elected"]] == [("2020",)] * 3
+    assert asked == [["sv/elected", "sv/sibling"]]
 
 
 # ---------------------------------------------------------------------------

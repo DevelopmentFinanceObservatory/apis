@@ -8,6 +8,7 @@ import cachetools
 import httpx
 
 from dfo_data_tools.datacommons.graph.reads.caches import CacheCounters, stamped_cache
+from dfo_data_tools.datacommons.graph.request_facets import request_facets
 from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused, GraphTransport
 from dfo_data_tools.datacommons.graph.wire.facets import Facet, parse_ordered_facets
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
@@ -74,12 +75,21 @@ class ObservationReads:
         One read covers the statistical variables and entities of the missed pairs. `max_bytes` caps that
         read's response bytes and raises the cap error while reading, and `deadline` bounds it
         as `post` does. A cache hit is returned whatever the cap and deadline.
+
+        Within a request that binds a `RequestFacets`, every pair returned is kept there too,
+        a cache hit included, since this read's other pairs can evict it from the cache. A
+        pair the cache lost is served from there and cached again, as rereading it would. A
+        read with a `max_bytes` goes to the graph for it, so the cap judges the same reply.
+        A read that raises keeps none of its pairs.
         """
         if not stat_vars or not entities:
             return {}
         stamp = self._generation.stamp()
         result: dict[str, dict[str, list[Facet]]] = {sv: {} for sv in stat_vars}
         miss_pairs: list[tuple[str, str]] = []
+        kept = request_facets()
+        scope = (self, stamp.key, needs_dates, domains)
+        cached: dict[tuple[str, str], list[Facet]] = {}
         for sv in stat_vars:
             for entity in entities:
                 cache_key = (stamp.key, sv, entity, needs_dates, domains)
@@ -87,11 +97,21 @@ class ObservationReads:
                     with self._cache_lock:
                         if cache_key in self._obs_cache:
                             self._obs_counters.hits += 1
-                            result[sv][entity] = self._obs_cache[cache_key]
+                            result[sv][entity] = cached[sv, entity] = self._obs_cache[cache_key]
                             continue
                         self._obs_counters.misses += 1
+                if kept is not None and max_bytes is None:
+                    held = kept.get(scope, (sv, entity))
+                    if held is not None:
+                        result[sv][entity] = held
+                        if self._obs_cache is not None:
+                            with self._cache_lock:
+                                self._obs_cache[cache_key] = held
+                        continue
                 result[sv][entity] = []
                 miss_pairs.append((sv, entity))
+        if kept is not None:
+            kept.keep(scope, cached)
         if not miss_pairs:
             return result
 
@@ -116,6 +136,11 @@ class ObservationReads:
                             continue
                         self._obs_cache[cache_key] = facets
                 result[sv][entity] = facets
+        if kept is not None:
+            kept.keep(
+                scope,
+                {(sv, entity): result[sv][entity] for sv in miss_svs for entity in miss_entities},
+            )
         return result
 
     def observation_read_groups(

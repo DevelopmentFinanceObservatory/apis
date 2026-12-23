@@ -15,6 +15,10 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphReadError,
 )
+from dfo_data_tools.datacommons.graph.request_facets import (
+    RequestFacets,
+    keeping_request_facets,
+)
 from dfo_data_tools.datacommons.graph.wire.facets import (
     Facet,
 )
@@ -349,6 +353,82 @@ def test_the_observation_cache_keys_on_the_domain_filter():
 
     sent = [json.loads(r.content).get("filter") for r in server.observation_requests()]
     assert sent == [None, {"domains": ["oecd.org"]}]
+
+
+def test_a_request_reads_a_pair_once_and_the_next_request_reads_it_again():
+    """The cache holds one pair, so it evicts the first read's pairs before the second asks."""
+    server = _ObservationServer(get_only=False)
+    client = _client(server, budget=None, obs_cache_size=1)
+    places = ["country/KEN", "country/GHA"]
+
+    with keeping_request_facets():
+        first = client.observation_facets_batch(["sv/A", "sv/B"], places, needs_dates=True)
+        again = client.observation_facets_batch(["sv/A"], places, needs_dates=True)
+        assert again["sv/A"] == first["sv/A"]
+        assert len(server.observation_requests()) == 1
+
+        # Each of these changes the reply, so it is another read.
+        client.observation_facets_batch(["sv/A"], places)
+        client.observation_facets_batch(["sv/A"], places, needs_dates=True, domains=("oecd.org",))
+        _client(server, budget=None).observation_facets_batch(["sv/A"], places, needs_dates=True)
+        assert len(server.observation_requests()) == 4
+
+    with keeping_request_facets():
+        client.observation_facets_batch(["sv/A"], places, needs_dates=True)
+    assert len(server.observation_requests()) == 5
+
+
+def test_a_request_keeps_a_pair_the_cache_served_and_then_evicted():
+    """A pair an earlier request cached is a hit of this request's first read, whose other
+    pairs evict it before the second read."""
+    server = _ObservationServer(get_only=False)
+    client = _client(server, budget=None, obs_cache_size=1)
+    client.observation_facets_batch(["sv/A"], ["country/KEN"])
+
+    with keeping_request_facets():
+        client.observation_facets_batch(["sv/A", "sv/B"], ["country/KEN"])
+        client.observation_facets_batch(["sv/A"], ["country/KEN"])
+
+    named = [json.loads(r.content)["variable"]["dcids"] for r in server.observation_requests()]
+    assert named == [["sv/A"], ["sv/B"]]
+
+
+def test_a_request_reads_again_after_a_failed_read_and_under_a_byte_cap():
+    server = _ObservationServer(get_only=False)
+    down = [True]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if down[0]:
+            return httpx.Response(503, json={})
+        return server.handler(request)
+
+    client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler), max_attempts=1)
+    with keeping_request_facets() as kept:
+        with pytest.raises(GraphReadError):
+            client.observation_facets_batch(["sv/A"], ["country/KEN"])
+        assert kept.held_bytes == 0
+
+        down[0] = False
+        read = client.observation_facets_batch(["sv/A"], ["country/KEN"])
+        assert read["sv/A"]["country/KEN"][0].obs_count == 2
+
+        with pytest.raises(GraphCapExceededError):
+            client.observation_facets_batch(["sv/A"], ["country/KEN"], max_bytes=1)
+
+
+def test_a_request_keeps_facets_up_to_its_byte_bound():
+    facet = Facet(obs_count=1, earliest_date="2020", latest_date="2020")
+    probe = RequestFacets()
+    probe.keep("scope", {("sv/A", "country/KEN"): [facet]})
+    size = probe.held_bytes
+    assert size > 0
+
+    kept = RequestFacets(max_bytes=2 * size)
+    for place in ("country/KEN", "country/GHA", "country/UGA"):
+        kept.keep("scope", {("sv/A", place): [facet]})
+    assert kept.held_bytes == 2 * size
+    assert kept.get("scope", ("sv/A", "country/GHA")) == [facet]
+    assert kept.get("scope", ("sv/A", "country/UGA")) is None
 
 
 # The UN front door's refusal page, as served for a GET naming `country/GRC`.
