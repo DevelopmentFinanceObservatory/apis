@@ -560,7 +560,15 @@ Each part goes to a new `gs://` object that its job's account can create, or to 
 
 - apis: `JOB_DATASETS_MAINTENANCE` runs as the apis runtime account, which can create objects in the working bucket, `DATASETS_ARTIFACT_BUCKET_WORKING`. That bucket's 30-day lifecycle rule removes the part. The collector also reads `ai`'s frame bucket, `$PROJECT_ID-ai-materialisation-store`, which needs `datasets_backfill_reads_ai_frames` set to `true` in the environment's apis stack ([Cited frames](#cited-frames)). It is `false` by default and no environment sets it.
 - `ai`: no job of its own is defined. The `$SERVICE_AI-cited-frames-export` job runs `python` as `ai`'s runtime account with `ai`'s database settings, and that account can create objects in the frame bucket. Its arguments can name this module, once the job is on an image that has it. [Cited frames](#cited-frames) shows how to point the job at an image.
-- website: the Library share check job runs as the website's runtime account. dfo-infra's v2 branch defines it for v2 as `dfo-v2-website-library-share-check`, and there the account can create objects under `website-identity-references/` in the working bucket and nowhere else (`infra/dfo-v2/website/reference_parts.tf`). The bucket's 30-day lifecycle rule removes the part. Both need that root applied, which `gcloud run jobs describe` shows for the job. No deploy moves the v2 job's image, so point it at the website service's image before the run, as the root's `README.md` shows under "Stored-reference collector". The v2 deploy leaves `LIBRARY_SHARE_CHECK_JOB_WEBSITE` unset, so set it to the job's name. No other environment grants the account a bucket. There, first grant it `roles/storage.objectCreator` on one, and set `WEBSITE_PARTS` below to a prefix in it.
+- website: the Library share check job runs as the website's runtime account. In v2 that is `dfo-v2-website-library-share-check`, which `gcloud run jobs describe` finds once dfo-infra's v2 website root is applied. `reference_parts.tf` in an environment's website root lets the account create objects under `website-identity-references/` in the working bucket and nowhere else. The bucket's 30-day lifecycle rule removes the part. The environment has that grant when the check below prints the prefix. When it prints nothing, apply a website root that has the file before the run. Add no grant by hand: without the prefix condition, the public website's account could create objects anywhere in the bucket. The job's image must have `dist/collect-identity-references.cjs`. No deploy moves the v2 job's image, so point it at the website service's image before the run, as the root's `README.md` shows under "Stored-reference collector". The v2 deploy leaves `LIBRARY_SHARE_CHECK_JOB_WEBSITE` unset, so set it to the job's name.
+
+Check the website's grant:
+
+```sh
+gcloud storage buckets get-iam-policy "gs://$DATASETS_ARTIFACT_BUCKET_WORKING" --format=json | grep website-identity-references
+```
+
+Then run the three collectors:
 
 ```sh
 AI_BUCKET="$PROJECT_ID-ai-materialisation-store"
