@@ -452,7 +452,7 @@ def held_facets(
     summary = coverage.facet_summary.variable(stat_var)
     return HeldFacets(
         profile=profile,
-        facets=_coverage_facets(summary, catalogue) if summary is not None else (),
+        facets=_coverage_facets(stat_var, summary, catalogue) if summary is not None else (),
         role_names=role_names,
         summary=summary,
     )
@@ -480,8 +480,10 @@ def _profile_facets(profile: FacetProfile) -> tuple[_Held, ...]:
     return tuple(sorted(held, key=lambda h: h.facet_id))
 
 
-def _coverage_facets(summary: VariableSummary, catalogue: Catalogue) -> tuple[_Held, ...]:
-    """The summary's facets whose provenance `catalogue` admits, in facet id order."""
+def _coverage_facets(
+    stat_var: str, summary: VariableSummary, catalogue: Catalogue
+) -> tuple[_Held, ...]:
+    """The facets of `stat_var`'s summary that `catalogue` admits, in facet id order."""
     return tuple(
         _Held(
             facet_id=facet.facet_id,
@@ -497,7 +499,7 @@ def _coverage_facets(summary: VariableSummary, catalogue: Catalogue) -> tuple[_H
         )
         for facet in summary.facets
         if (provenance := facet.metadata.provenance_id) is not None
-        and provenance in catalogue.admit_series([provenance]).admitted
+        and provenance in catalogue.admit_series(stat_var, [provenance]).admitted
     )
 
 

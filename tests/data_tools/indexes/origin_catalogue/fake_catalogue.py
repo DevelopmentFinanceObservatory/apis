@@ -35,6 +35,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     entry_ref,
     release_held_arcs,
     release_held_family,
+    without_series,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitHold
@@ -189,7 +190,7 @@ class FakeCatalogue:
     def admits_in_scope(self, provenance_id: str) -> bool:
         return self.scope is None or provenance_id in self.scope
 
-    def admit_series(self, provenance_ids: Iterable[str]) -> SeriesAdmission:
+    def admit_series(self, variable: str, provenance_ids: Iterable[str]) -> SeriesAdmission:
         present = dict.fromkeys(provenance_ids)
         return SeriesAdmission(
             admitted=tuple(pid for pid in present if self.admits_in_scope(pid)),
@@ -300,6 +301,7 @@ def restrictive_catalogue(
     dfo_variables: Iterable[str] = (),
     base_variables: Mapping[str, tuple[Iterable[str], Iterable[str]]] | None = None,
     withheld_variables: Iterable[str] = (),
+    excluded_series: Mapping[str, Iterable[str]] | None = None,
     topics: Mapping[str, Iterable[str]] | None = None,
     scan_places: Iterable[str] = (),
     un_blocked_places: Iterable[str] = (),
@@ -317,7 +319,9 @@ def restrictive_catalogue(
     maps a variable to its admitted base provenances and the scan places
     holding it, and each provenance holds data at every place of every
     variable naming it. A base candidate it does not list is admitted unless
-    `withheld_variables` names it. A UN candidate is admitted when `un_mirror`
+    `withheld_variables` names it. `excluded_series` maps a variable to the provenances the
+    registry excludes it under, taken out of the tables as the loader takes them out
+    (`without_series`). A UN candidate is admitted when `un_mirror`
     holds it. `arcs` are its arc tables, whose `dfo` nodes with arcs must be listed in
     `dfo_variables`, and its family tables are those of `arcs` and `un_mirror`. `successors` maps a superseded variable, which must be
     withheld, to the UN variable standing for it, or to `None`. `dataset_facts` defaults to empty facts
@@ -368,9 +372,11 @@ def restrictive_catalogue(
         files={},
         ingestion=ingestion,
     )
+    excluded = {variable: frozenset(held) for variable, held in (excluded_series or {}).items()}
     return CatalogueSnapshot(
         manifest=manifest,
-        tables=tables,
+        tables=without_series(tables, excluded),
+        excluded_series=excluded,
         un=UnTables(mirror=un_mirror),
         arcs=arcs,
         families=family_tables(dfo=arcs.dfo, base=arcs.base, un=un_mirror),

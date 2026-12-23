@@ -14,6 +14,12 @@ Admission works on provenance ids:
 - a UN agency provenance is admitted when the table lists it and the UN
   origin is enabled.
 
+The registry may exclude single series of an admitted base provenance. An exclusion is a
+pair of a variable and a provenance (`CatalogueSnapshot.excluded_series`), so
+`Catalogue.admit_series`, which admits every facet a figure is read from, takes the variable
+with the provenances. `without_series` takes the same pairs out of a build's tables, which
+withholds a variable no other admitted provenance has.
+
 A UN candidate is admitted when the UN tables have it: a variable of a
 registered agency whose indicator the registry does not exclude, or a topic
 reaching one. `UnTables` has those tables with the lookups request code
@@ -620,20 +626,25 @@ class Catalogue(Protocol):
         unchanged."""
         ...
 
-    def is_admitted(self, provenance_id: str) -> bool: ...
-
-    def admits_in_scope(self, provenance_id: str) -> bool:
-        """Whether `admit_series` admits `provenance_id`: it lies in `scope` and is admitted
-        (`is_admitted`). The answer is the provenance's alone, whatever other provenances a
-        indicator includes."""
+    def is_admitted(self, provenance_id: str) -> bool:
+        """Whether the provenance is admitted at all. A figure needs `admit_series`, which
+        also knows the series excluded under an admitted provenance."""
         ...
 
-    def admit_series(self, provenance_ids: Iterable[str]) -> SeriesAdmission:
-        """Admission for the facets of one variable at one place: every admitted provenance
-        (`is_admitted`) in `scope`, whichever origin it comes from. The facet election chooses
+    def admits_in_scope(self, provenance_id: str) -> bool:
+        """Whether `provenance_id` lies in `scope` and is admitted (`is_admitted`). The answer
+        is the provenance's alone, so it decides a figure only for DFO's provenances, which
+        have no excluded series, as the coverage index's rows are read. `admit_series` decides
+        any other."""
+        ...
+
+    def admit_series(self, variable: str, provenance_ids: Iterable[str]) -> SeriesAdmission:
+        """Admission for the facets of `variable` at one place: every admitted provenance
+        (`is_admitted`) in `scope`, whichever origin it comes from, less those the registry
+        excludes `variable` under. The facet election chooses
         between DFO and base (`dfo_data_tools.materialise.facets.facets.dfo_precedence`). A provenance outside
-        `scope` is left out of both `admitted` and `withheld`. `admitted` contains exactly the
-        provenances `admits_in_scope` admits, each judged alone."""
+        `scope` is left out of both `admitted` and `withheld`. Each provenance is judged
+        alone."""
         ...
 
     def admit_candidate(self, dcid: str) -> DataCommons | None:
@@ -796,7 +807,9 @@ class CatalogueSnapshot:
     candidate is admitted and the UN tables answer nothing.
     `scope` narrows `admit_series` to a request's allowed provenances (`scoped`), and
     `unit_hold` restricts admitted facets to an indicator code's unit pin (`holding_unit`).
-    `arc_answers` keeps the `->*` answer its tables give each dcid read (`arc_answer`)."""
+    `arc_answers` keeps the `->*` answer its tables give each dcid read (`arc_answer`).
+    `excluded_series` maps each variable the registry excludes under an admitted provenance to
+    those provenances. `tables` and `base_families` are given without them (`without_series`)."""
 
     manifest: CatalogueManifest
     tables: CatalogueTables
@@ -808,6 +821,7 @@ class CatalogueSnapshot:
     scope: frozenset[str] | None = None
     unit_hold: UnitHold | None = None
     base_families: Mapping[FamilyKey, FamilySummary] = field(default_factory=dict)
+    excluded_series: Mapping[str, frozenset[str]] = field(default_factory=dict)
     # `scoped` copies share it, so every request of the build reads one memo.
     arc_answers: ArcAnswers = field(default_factory=ArcAnswers, compare=False, repr=False)
 
@@ -871,11 +885,12 @@ class CatalogueSnapshot:
             provenance_id
         )
 
-    def admit_series(self, provenance_ids: Iterable[str]) -> SeriesAdmission:
+    def admit_series(self, variable: str, provenance_ids: Iterable[str]) -> SeriesAdmission:
         present = tuple(dict.fromkeys(provenance_ids))
         if self.scope is not None:
             present = tuple(pid for pid in present if pid in self.scope)
-        admitted = [pid for pid in present if self.admits_in_scope(pid)]
+        excluded = self.excluded_series.get(variable, frozenset())
+        admitted = [pid for pid in present if pid not in excluded and self.admits_in_scope(pid)]
         kept = set(admitted)
         return SeriesAdmission(
             admitted=tuple(admitted), withheld=tuple(pid for pid in present if pid not in kept)
@@ -1020,12 +1035,14 @@ class CatalogueSnapshot:
 
     def _is_admitted_base(self, dcid: str) -> bool:
         """A variable the base table lists, or one no table places: not DFO's,
-        not withheld, not a topic and not recorded as absent (`_is_recorded_absent`)."""
+        not withheld, not a topic, not excluded under a provenance (`excluded_series`) and not
+        recorded as absent (`_is_recorded_absent`)."""
         tables = self.tables
         return dcid in tables.base_variables or not (
             dcid in tables.dfo_variables
             or dcid in tables.withheld_variables
             or dcid in tables.topics
+            or dcid in self.excluded_series
             or self._is_recorded_absent(dcid)
         )
 
@@ -1040,6 +1057,50 @@ class CatalogueSnapshot:
         """A variable or topic the UN tables have. They have no variable of
         an excluded indicator and no dcid outside the registered agencies."""
         return self.un_system_enabled and self.un.is_candidate(dcid)
+
+
+def without_series(
+    tables: CatalogueTables, excluded: Mapping[str, frozenset[str]]
+) -> CatalogueTables:
+    """`tables` with no base variable listed under a provenance `excluded` maps it to.
+
+    A variable left with no provenance is withheld. One that keeps a provenance keeps the
+    places that provenance has data at, since the tables do not say which of a variable's
+    provenances has it where. A provenance keeps the places its remaining variables have.
+    Tables a build enumerated under the same registry come back unchanged."""
+    base = dict(tables.base_variables)
+    withheld: set[str] = set()
+    narrowed: set[str] = set()
+    for variable, provenances in excluded.items():
+        entry = base.get(variable)
+        if entry is None or provenances.isdisjoint(entry.provenances):
+            continue
+        narrowed.update(provenances.intersection(entry.provenances))
+        kept = tuple(pid for pid in entry.provenances if pid not in provenances)
+        if not kept:
+            del base[variable]
+            withheld.add(variable)
+            continue
+        reach = 0
+        for pid in kept:
+            reach |= tables.provenance_places.get(pid, 0)
+        base[variable] = BaseVariable(provenances=kept, places=entry.places & reach)
+    if not narrowed:
+        return tables
+    places = dict(tables.provenance_places)
+    for pid in narrowed:
+        held_at = 0
+        for variable in tables.variables_by_provenance[pid]:
+            if (entry := base.get(variable)) is not None and pid in entry.provenances:
+                held_at |= entry.places
+        if left := places.pop(pid, 0) & held_at:
+            places[pid] = left
+    return replace(
+        tables,
+        base_variables=base,
+        provenance_places=places,
+        withheld_variables=tables.withheld_variables | withheld,
+    )
 
 
 def release_held_arcs(arcs: ArcTables, dcid: str) -> tuple[UnArc, ...] | None:
@@ -1170,4 +1231,5 @@ __all__ = [
     "release_held_arcs",
     "release_held_family",
     "release_walk_current",
+    "without_series",
 ]

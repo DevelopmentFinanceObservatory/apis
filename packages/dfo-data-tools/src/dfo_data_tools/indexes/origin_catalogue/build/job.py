@@ -474,13 +474,16 @@ def build_provenance_table(
             if PROVENANCE_TYPE in (arcs.get(dcid) or {}).get("typeOf", ())
         ]
         excluded = {exclusion.provenance for exclusion in entry.exclusions or ()}
+        named = excluded | {exclusion.provenance for exclusion in entry.series_exclusions}
         refusals.extend(
             Refusal(
                 kind="exclusion_not_held",
                 subject=provenance,
-                detail=f"{entry.source} excludes {provenance}, which it does not hold",
+                detail=(
+                    f"{entry.source} excludes {provenance} or series of it, which it does not hold"
+                ),
             )
-            for provenance in sorted(excluded - set(held))
+            for provenance in sorted(named - set(held))
         )
         admitted: list[str] = []
         for provenance in held:

@@ -120,7 +120,7 @@ def test_the_un_origin_is_on_by_default() -> None:
 
 
 def test_admit_series_withholds_unadmitted_provenances_in_order() -> None:
-    admission = _snapshot().admit_series([_NOT_ADMITTED, WDI, UN_WHO, WDI, EUROSTAT_GDP])
+    admission = _snapshot().admit_series(GDP, [_NOT_ADMITTED, WDI, UN_WHO, WDI, EUROSTAT_GDP])
     assert admission == SeriesAdmission(
         admitted=(WDI, EUROSTAT_GDP), withheld=(_NOT_ADMITTED, UN_WHO)
     )
@@ -128,12 +128,42 @@ def test_admit_series_withholds_unadmitted_provenances_in_order() -> None:
 
 def test_admit_series_keeps_every_origin_at_a_place_dfo_covers() -> None:
     """The facet election, not admission, chooses between DFO and base (#1271)."""
-    admission = _snapshot(un_system_enabled=True).admit_series([WDI, CRS, UN_WHO, _NOT_ADMITTED])
+    admission = _snapshot(un_system_enabled=True).admit_series(
+        GDP, [WDI, CRS, UN_WHO, _NOT_ADMITTED]
+    )
     assert admission == SeriesAdmission(admitted=(WDI, CRS, UN_WHO), withheld=(_NOT_ADMITTED,))
 
 
 def test_admit_series_with_no_facets_admits_nothing() -> None:
-    assert _snapshot().admit_series([]) == SeriesAdmission(admitted=(), withheld=())
+    assert _snapshot().admit_series(GDP, []) == SeriesAdmission(admitted=(), withheld=())
+
+
+def test_an_excluded_series_is_withheld_under_its_provenance_alone() -> None:
+    """`Doubled` is listed under WDI alone and `Shared` under WDI and Eurostat, which has data
+    in Kenya only. The registry excludes both under WDI, which keeps `GDP`."""
+    snapshot = restrictive_catalogue(
+        provenances=[provenance_row(WDI, BASE), provenance_row(EUROSTAT_GDP, BASE)],
+        base_variables={
+            "Doubled": ([WDI], ["country/KEN"]),
+            "Shared": ([WDI, EUROSTAT_GDP], ["country/KEN"]),
+            GDP: ([WDI], ["country/USA"]),
+        },
+        scan_places=["country/KEN", "country/USA"],
+        excluded_series={"Doubled": [WDI], "Shared": [WDI], "Unlisted": [WDI]},
+    )
+
+    assert snapshot.admit_series("Doubled", [WDI]) == SeriesAdmission((), (WDI,))
+    assert snapshot.admit_series("Shared", [WDI, EUROSTAT_GDP]) == SeriesAdmission(
+        (EUROSTAT_GDP,), (WDI,)
+    )
+    assert snapshot.admit_series(GDP, [WDI]) == SeriesAdmission((WDI,), ())
+    candidates = {v: snapshot.admit_candidate(v) for v in ("Doubled", "Shared", GDP, "Unlisted")}
+    assert candidates == {"Doubled": None, "Shared": BASE, GDP: BASE, "Unlisted": None}
+    assert snapshot.provenance_variables(WDI) == (GDP,)
+    assert snapshot.provenance_variables(EUROSTAT_GDP) == ("Shared",)
+    # Each provenance keeps the places its remaining variables have data at.
+    assert snapshot.tables.provenance_places == {EUROSTAT_GDP: 0b01, WDI: 0b10}
+    assert snapshot.tables.withheld_variables == {"Doubled"}
 
 
 @pytest.mark.parametrize(
@@ -156,7 +186,7 @@ def test_admit_series_filters_by_scope_before_admission(
     """A series admits exactly the provenances `admits_in_scope` admits, each judged alone."""
     scoped = _snapshot(un_system_enabled=True).scoped(frozenset(allowed))
     provenances = [WDI, CRS, UN_WHO, _NOT_ADMITTED]
-    assert scoped.admit_series(provenances) == admission
+    assert scoped.admit_series(GDP, provenances) == admission
     assert tuple(p for p in provenances if scoped.admits_in_scope(p)) == admission.admitted
 
 

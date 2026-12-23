@@ -2194,11 +2194,22 @@ def test_refuses_a_registered_source_with_no_admitted_variables(tmp_path, capsys
     _assert_unpublished(tmp_path)
 
 
-def test_refuses_an_exclusion_its_source_does_not_hold(tmp_path, capsys):
+@pytest.mark.parametrize("of_series", [False, True])
+def test_refuses_an_exclusion_its_source_does_not_hold(tmp_path, capsys, of_series):
     graph = mixer()
     graph.subjects[WORLD_BANK] = (WDI, IDS)
+    whole = f'exclusions = [{{ provenance = "{WB_IDS}", reason = "superseded_by_dfo" }}]'
+    series = f"""exclusions = []
+[[base.series_exclusions]]
+provenance = "{WB_IDS}"
+reason = "archive_copies_summed"
+series = ["worldBank/A"]"""
+    assert whole in REGISTRY
+    registry = REGISTRY.replace(whole, series) if of_series else REGISTRY
 
-    assert _refused(tmp_path, capsys, graph=graph) == [("exclusion_not_held", WB_IDS)]
+    refused = _refused(tmp_path, capsys, graph=graph, registry=registry)
+
+    assert refused == [("exclusion_not_held", WB_IDS)]
     _assert_unpublished(tmp_path)
 
 

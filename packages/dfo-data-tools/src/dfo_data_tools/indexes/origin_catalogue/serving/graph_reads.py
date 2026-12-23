@@ -512,7 +512,8 @@ def admit_facets(
     (`context.note_unit_emptied`)."""
     admitted = set(
         catalogue.admit_series(
-            facet.provenance_id for facet in facets if facet.provenance_id is not None
+            stat_var,
+            (facet.provenance_id for facet in facets if facet.provenance_id is not None),
         ).admitted
     )
     kept = [facet for facet in facets if facet.provenance_id in admitted]

@@ -736,7 +736,10 @@ class OriginGraphClient:
                     if (provenance_id := facet.provenance_id) is not None
                     and (scope is None or provenance_id in scope)
                 ]
-                if variable in excluded or not catalogue.admit_series(provenances).admitted:
+                if (
+                    variable in excluded
+                    or not catalogue.admit_series(variable, provenances).admitted
+                ):
                     held.update(dict.fromkeys(provenances))
             if held:
                 withheld[entity] = tuple(held)
