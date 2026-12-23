@@ -20,7 +20,14 @@ import search.engine.region.candidate_collapse as candidate_collapse
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.doors.request import (
+    DatasetResubmitInput,
+    ParsedInput,
+    ParsedPart,
+    ResolveRequest,
+    ResubmitIdentityEntry,
+    ResubmitIdentityPayload,
+)
 from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
@@ -36,12 +43,13 @@ from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from search.engine.enrichment import _stream_slot_options
-from search.engine.events import SlotOptionsEvent
+from search.engine.events import ResponseEvent, SlotOptionsEvent
 from search.engine.region.pipeline import (
     resolve_variable,
 )
@@ -50,6 +58,7 @@ from search.engine.region.result import (
     RegionResult,
 )
 from search.engine.region.state import EngineOptions
+from search.engine.response_cache_memo import PartMemo
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -57,6 +66,7 @@ from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     materialise_double_from_obs,
     member_walk_reader,
+    offline_events,
     with_member_arcs,
 )
 from tests.apis.search.support._replies import NO_RATING
@@ -1538,14 +1548,9 @@ class _OneFailedAvailability(ScopeAvailability):
         return super().availability_values(variables=variables, **kwargs)
 
 
-@pytest.mark.parametrize("fell_back", [False, True])
-@pytest.mark.parametrize("other_place", ["country/A2", "wikidataId/Q64"])
-def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_rows(
-    other_place: str, fell_back: bool
-) -> None:
-    """One member is listed at a country and a city. The other's read failed, so the part
-    covers no more than countries for it, and says so of the whole, including when that
-    member's one place is a city and it has no row in the answer."""
+def _two_members(other_place: str, *, fell_back: bool) -> dict[str, Any]:
+    """The clients of a run over two members. `_U_FEMALE` is listed at a country and a city and
+    `_U_OVER65` at `other_place`, whose availability read times out when `fell_back`."""
     obs = {
         f"{_U_FEMALE}|country/A1": _one_point("2020"),
         f"{_U_FEMALE}|{_CITY}": _one_point("2020"),
@@ -1565,17 +1570,27 @@ def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_ro
     )
     availability = _OneFailedAvailability if fell_back else ScopeAvailability
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
-
-    result = run(
-        graph=graph,
-        sdmx=FakeSdmxClient(
+    return {
+        "graph": graph,
+        "sdmx": FakeSdmxClient(
             observations={},
             availability={},
             scope_availability=availability(data=graph.scope_availability.pairs),
         ),
-        materialise_graph=with_member_arcs(materialise_graph, graph),
-        materialise_sdmx=materialise_sdmx,
-    )
+        "materialise_graph": with_member_arcs(materialise_graph, graph),
+        "materialise_sdmx": materialise_sdmx,
+    }
+
+
+@pytest.mark.parametrize("fell_back", [False, True])
+@pytest.mark.parametrize("other_place", ["country/A2", "wikidataId/Q64"])
+def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_rows(
+    other_place: str, fell_back: bool
+) -> None:
+    """One member is listed at a country and a city. The other's read failed, so the part
+    covers no more than countries for it, and says so of the whole, including when that
+    member's one place is a city and it has no row in the answer."""
+    result = run(**_two_members(other_place, fell_back=fell_back))
 
     # The served places are counted under the label of the served members' own scope.
     dimension = "countries" if other_place == "country/A2" else "places"
@@ -1588,6 +1603,38 @@ def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_ro
     assert ("the countries with data" in scope_warning.message) is fell_back
     scope = result.spec.resolved.scope
     assert scope is not None and _CITY in [member.ref for member in scope.members]
+
+
+@pytest.mark.parametrize("fell_back", [False, True])
+@pytest.mark.parametrize("store", ["response", "bundle", "part_memo"])
+def test_no_cache_stores_an_answer_that_lost_a_member_to_a_fallback(
+    store: str, fell_back: bool
+) -> None:
+    """A member whose place read timed out and whose one place is a city has no row, so the
+    answer does not name it. A later request can, so the response cache, the event bundle and
+    the part memo keep nothing."""
+    city = "wikidataId/Q64"
+    cache = PartMemo() if store == "part_memo" else ResponseCache()
+    request = ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=DETECT_QUERY)]))
+    if store == "part_memo":
+        spec = run(**_two_members(city, fell_back=False)).spec
+        entry = ResubmitIdentityEntry(variable_text=DETECT_QUERY, identity=spec.definition.identity)
+        request = ResolveRequest(input=DatasetResubmitInput(entries=[entry]))
+
+    events = offline_events(
+        request,
+        llm=FixedBindLLM(),
+        stream_slot_options=store == "bundle",
+        **{"part_memo" if store == "part_memo" else "response_cache": cache},
+        **_two_members(city, fell_back=fell_back),
+    )
+
+    (response,) = (e.response for e in events if isinstance(e, ResponseEvent))
+    members = [sv.ref.ref for sv in response.parts[0].spec.resolved.members]
+    assert members == ([_U_FEMALE] if fell_back else [_U_FEMALE, _U_OVER65])
+    stats = cache.stats()
+    entries = stats["entries"] if isinstance(stats, dict) else stats.entries
+    assert (not entries) is fell_back
 
 
 async def _menus(resolving: Coroutine[Any, Any, RegionResult], *, streamed: bool) -> list:
