@@ -100,7 +100,8 @@ so the Datasets doors and Search's walk enumerate under one cap."""
 DEFAULT_SUBJECT_CEILING = 20_000
 """Subjects a full read takes when the first page truncates without proof. It covers the
 measured deep-root sets (13,820 and 13,566 for Person/count by gender) and every dfo
-five-tuple (largest 13,614). Search's resubmit and the Datasets mint both default to it.
+five-tuple but the nominal amounts of `FinancialFlow` (20,069 on dev), whose full read
+stops at it. Search's resubmit and the Datasets mint both default to it.
 `subject_ceiling` is part of the `MemberEnumerator` cache key, so one value lets them
 share cached groups."""
 
