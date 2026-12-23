@@ -1285,7 +1285,10 @@ def test_each_candidate_counts_the_places_of_its_own_scope(monkeypatch, fell_bac
     by_stat_var = {spec.resolved.members[0].ref.ref: spec for spec in result.specs}
     assert {sv: _stated(spec) for sv, spec in by_stat_var.items()} == {
         _SV_A: _WHOLE,
-        _SV_B: (*_FELL_BACK[:2], ("breadth", "places")) if fell_back else _WHOLE,
+        # The scope lists the city and Earth, so the words of a cut check name no countries.
+        _SV_B: ("every place that could be checked", _FELL_BACK[1], ("breadth", "places"))
+        if fell_back
+        else _WHOLE,
     }
     if not fell_back:
         counts = {spec.resolved.coverage.observation_count for spec in result.specs}

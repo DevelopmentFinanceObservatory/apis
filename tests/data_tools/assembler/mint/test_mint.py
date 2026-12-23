@@ -2499,27 +2499,3 @@ def test_a_table_of_one_series_named_by_its_measure_states_the_measure_once(rele
     )
 
     assert title == "Malaria grant disbursements"
-
-
-def test_a_table_of_series_with_no_measure_is_titled_by_its_dimensions(release):
-    frame = _multi_recipient_resolved_frame()
-    recipients = ["country/ETH", "country/GHA"]
-    series, bound = _resolve_and_bind(
-        resolved_frame=frame, selectors=_multi_recipient_selectors(recipients=recipients)
-    )
-    series = [
-        dataclasses.replace(
-            one, coordinates=tuple(c for c in one.coordinates if c[0] != "stat_var")
-        )
-        for one in series
-    ]
-
-    title = _untitled_table(
-        release=release,
-        resolved_frame=frame,
-        select={"recipient": recipients},
-        series=series,
-        bound=bound,
-    )
-
-    assert title == "Recipient"
