@@ -87,22 +87,27 @@ def _nearest_real(spec: Spec, *, dropped_property: str) -> NearestRealSpec:
         pytest.param(
             [_where_place_slot("country/KEN", "Kenya")],
             [_entity_subject("country/KEN", "Kenya")],
-            "No data for Kenya's development finance flow.",
+            "No data for Kenya's development finance flow in the indicators checked.",
             id="subject-place",
         ),
         pytest.param(
             [],
             [_entity_from("country/USA", "United States"), _entity_to("country/ETH", "Ethiopia")],
-            "No data for United States' development finance flow to Ethiopia.",
+            "No data for United States' development finance flow to Ethiopia in the indicators checked.",
             id="donor-and-recipient",
         ),
         pytest.param(
             [],
             [_entity_from("country/USA", "United States")],
-            "No data for United States' development finance flow.",
+            "No data for United States' development finance flow in the indicators checked.",
             id="donor-only",
         ),
-        pytest.param([], None, "No data for development finance flow.", id="no-entity"),
+        pytest.param(
+            [],
+            None,
+            "No data for development finance flow in the indicators checked.",
+            id="no-entity",
+        ),
     ],
 )
 def test_no_data_sentence_plan_no_member_has_data_at_place(slots, entities, expected: str):
@@ -142,7 +147,7 @@ def test_a_no_data_plan_ends_with_its_departures():
         ],
     )
     assert sentence_from_plan(plan) == (
-        "No data for Gates Foundation's development finance flow to Nigeria. "
+        "No data for Gates Foundation's development finance flow to Nigeria in the indicators checked. "
         "This check covered only the education sector and ODA. "
         "These values are modelled estimates."
     )
@@ -268,11 +273,12 @@ def test_no_data_sentence_plan_only_alternate_has_data_names_elected_concept_fir
         ],
     )
     assert sentence_from_plan(plan) == (
-        "No data for total climate-specific financial support provided. Data exists for "
+        "No matching data for total climate-specific financial support provided in the indicators checked. Data exists for "
         "development finance flow. Check that it measures what you asked for."
     )
     assert plan[0] == SentenceToken(
-        kind="text", text="No data for total climate-specific financial support provided."
+        kind="text",
+        text="No matching data for total climate-specific financial support provided in the indicators checked.",
     )
 
 
@@ -286,7 +292,7 @@ def test_no_data_sentence_plan_bare_phrase_names_elected_concept_when_confirmed(
         SentenceToken(
             kind="text",
             text=(
-                "No data for total population. Try a different place, time period, or indicator."
+                "No matching data for total population in the indicators checked. Try a different place, time period, or indicator."
             ),
         )
     ]
@@ -423,7 +429,7 @@ def test_no_data_sentence_plan_bare_phrase_when_no_near_match():
     assert plan == [
         SentenceToken(
             kind="text",
-            text="No data found for this query. Try a different place, time period, or indicator.",
+            text="No matching data for this query in the indicators checked. Try a different place, time period, or indicator.",
         )
     ]
 
@@ -475,7 +481,7 @@ def _stating_nothing() -> Spec:
             "no_observations",
             "no_member_has_data_at_place",
             False,
-            'No data for "net ODA received". Try a different place, time period, or indicator.',
+            'No matching data for "net ODA received" in the indicators checked. Try a different place, time period, or indicator.',
             id="place-gap-claim",
         ),
         pytest.param(
@@ -490,7 +496,7 @@ def _stating_nothing() -> Spec:
             "no_observations",
             None,
             False,
-            'No data for "net ODA received". Try a different place, time period, or indicator.',
+            'No matching data for "net ODA received" in the indicators checked. Try a different place, time period, or indicator.',
             id="nearest-series",
         ),
     ],
@@ -648,7 +654,7 @@ def test_mls_020_quotes_the_users_words_and_never_a_stat_var_dcid():
         departures=[Departure(code="year_unavailable", binding_ref="when:", text=year)],
     )
     assert sentence_from_plan(plan) == (
-        'No data for "imputed multilateral ODA". Try a different place, time period, or '
+        'No matching data for "imputed multilateral ODA" in the indicators checked. Try a different place, time period, or '
         f"indicator. {year}"
     )
 
@@ -677,7 +683,7 @@ def test_crs_020_names_the_series_with_data_in_claim_form():
         variable_term="aid",
     )
     assert sentence_from_plan(plan) == (
-        "No data for official development assistance grants for poverty reduction. Data "
+        "No matching data for official development assistance grants for poverty reduction in the indicators checked. Data "
         "exists for Sub-Saharan Africa's development finance flow, 2000 to 2022. Check "
         "that it measures what you asked for."
     )

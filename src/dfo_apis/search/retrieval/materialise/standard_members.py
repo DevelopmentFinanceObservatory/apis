@@ -450,6 +450,27 @@ def admit_standard_members(
     )
 
 
+class StandardAdmissions:
+    """`admit_standard_members` of one shape under one set of role keys, read once for each
+    distinct list of bindings. The rules that settle a part read the same family one after
+    another, and most leave the bindings as they found them. It lives for one settling, and
+    its readers write to nothing it returns."""
+
+    def __init__(self, shape: ShapeDraft, role_keys: Collection[str]) -> None:
+        self._shape = shape
+        self._role_keys = role_keys
+        self._read: list[tuple[list[SlotBindingDraft], NoDataDraft | AdmittedStandardMembers]] = []
+
+    def under(self, bindings: Sequence[SlotBindingDraft]) -> NoDataDraft | AdmittedStandardMembers:
+        asked = list(bindings)
+        for read, admitted in self._read:
+            if read == asked:
+                return admitted
+        admitted = admit_standard_members(self._shape, asked, self._role_keys)
+        self._read.append((asked, admitted))
+        return admitted
+
+
 def _recalled_partition_values(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], admitted: AdmittedStandardMembers
 ) -> dict[str, str]:
@@ -503,18 +524,24 @@ def _partition_properties(
 
 
 def served_under(
-    shape: ShapeDraft, bindings: list[SlotBindingDraft], role_keys: RoleKeys
+    shape: ShapeDraft,
+    bindings: list[SlotBindingDraft],
+    role_keys: RoleKeys,
+    *,
+    admissions: StandardAdmissions | None = None,
 ) -> dict[str, MemberFacts]:
     """The members a part over `shape` would serve under `bindings` and `role_keys`, read
     from the population available before a graph walk. A role-bearing shape serves
     the members a role-bearing answer lists (`role_resolve.role_members_served`) of the
     population `shape_member_facts` gives, the read `_admit_population` makes. Any other
-    serves from the family `admit_standard_members` admits. Empty for a role-bearing
+    serves from the family `admit_standard_members` admits, read through `admissions`, those
+    of `shape` under `role_keys`, when given. Empty for a role-bearing
     population the code index decides, whose rows have no name, and for bindings that
     admit no family."""
 
     if not is_role_bearing(shape):
-        admitted = admit_standard_members(shape, bindings, role_keys.bound)
+        admissions = admissions or StandardAdmissions(shape, role_keys.bound)
+        admitted = admissions.under(bindings)
         if not isinstance(admitted, AdmittedStandardMembers):
             return {}
         return {sv: admitted.member_facts[sv] for sv in admitted.family.members}
@@ -534,6 +561,7 @@ def _without_spanning_sets(
     role_keys: RoleKeys,
     *,
     operation_slots: Collection[str],
+    admissions: StandardAdmissions,
 ) -> list[SlotBindingDraft]:
     """`bindings` without each `set` binding that narrows nothing: one whose values every
     member the part would serve without it (`served_under`) states on its property. Such
@@ -547,7 +575,7 @@ def _without_spanning_sets(
         if binding.kind != "set" or prop is None or prop in operation_slots:
             continue
         without = [b for b in kept if b is not binding]
-        served = served_under(shape, without, role_keys)
+        served = served_under(shape, without, role_keys, admissions=admissions)
         values = bound_values_from_bindings([binding]).get(prop, ())
         if served and all(
             member.read_constraints().get(prop) in values for member in served.values()
@@ -564,6 +592,7 @@ def bind_named_member_values(
     variable: str,
     written: str | None = None,
     operation_slots: Collection[str] = (),
+    admissions: StandardAdmissions | None = None,
 ) -> tuple[list[SlotBindingDraft], list[SlotBindingDraft]]:
     """Bind each open slot that partitions the members a part would serve to the value of
     the one served member the variable phrase names.
@@ -604,11 +633,12 @@ def bind_named_member_values(
     asked = normalised_key(variable)
     written_key = normalised_key(written or "")
     axis_of = {slot.property_dcid: slot.axis for slot in shape.slot_keys}
+    admissions = admissions or StandardAdmissions(shape, role_keys.bound)
     while asked:
         unnarrowed = _without_spanning_sets(
-            shape, bound, role_keys, operation_slots=operation_slots
+            shape, bound, role_keys, operation_slots=operation_slots, admissions=admissions
         )
-        served = served_under(shape, unnarrowed, role_keys)
+        served = served_under(shape, unnarrowed, role_keys, admissions=admissions)
         constraints = {sv: member.read_constraints() for sv, member in served.items()}
         partitions = _partition_properties(
             shape, unnarrowed, list(constraints.values()), operation_slots=operation_slots
@@ -641,7 +671,11 @@ def bind_named_member_values(
 
 
 def bind_partition_values(
-    shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], role_keys: Collection[str]
+    shape: ShapeDraft,
+    bindings: Sequence[SlotBindingDraft],
+    role_keys: Collection[str],
+    *,
+    admissions: StandardAdmissions | None = None,
 ) -> tuple[list[SlotBindingDraft], list[SlotBindingDraft]]:
     """Bind each open slot that partitions a standard shape's family to the value recall
     evidences on it.
@@ -676,8 +710,9 @@ def bind_partition_values(
     if shape.held_family is None or is_role_bearing(shape):
         return bound, added
     axis_of = {slot.property_dcid: slot.axis for slot in shape.slot_keys}
+    admissions = admissions or StandardAdmissions(shape, role_keys)
     while True:
-        admitted = admit_standard_members(shape, bound, role_keys)
+        admitted = admissions.under(bound)
         if not isinstance(admitted, AdmittedStandardMembers):
             return bound, added
         values = _recalled_partition_values(shape, bound, admitted)
@@ -737,7 +772,11 @@ type BreakdownDecision = Keep | Narrow | Candidates
 
 
 def breakdown_decision(
-    shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], role_keys: Collection[str]
+    shape: ShapeDraft,
+    bindings: Sequence[SlotBindingDraft],
+    role_keys: Collection[str],
+    *,
+    admissions: StandardAdmissions | None = None,
 ) -> BreakdownDecision:
     """Which what and how slots the identity of a part over `shape` includes under its settled
     `bindings`, with its places bound under `role_keys`.
@@ -761,7 +800,8 @@ def breakdown_decision(
     constraints are unknown has no signature, since the mint drops it."""
     if is_role_bearing(shape):
         return Keep()
-    admitted = admit_standard_members(shape, list(bindings), role_keys)
+    admissions = admissions or StandardAdmissions(shape, role_keys)
+    admitted = admissions.under(bindings)
     if not isinstance(admitted, AdmittedStandardMembers) or not (
         admitted.exact or shape.held_family is not None
     ):

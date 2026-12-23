@@ -530,7 +530,8 @@ def test_the_walk_narrows_exactly_the_sets_grounding_leaves_as_written(
     (`_narrow_to_walked`) and on an alternate (`_alternate_on_walked`). A family the index
     carries whose taxonomy was not read from the index's rows is no whole taxonomy, so
     grounding leaves the set and the walk narrows it."""
-    monkeypatch.setattr(bind_module, "identity_member_facts", lambda _shape: ({}, index_rows))
+    rows = (object(),) if index_rows else ()
+    monkeypatch.setattr(bind_module, "identity_index_rows", lambda _shape: rows)
     monkeypatch.setattr(bind_module, "held_family_exact", lambda _shape: False)
     shape = dataclasses.replace(_age_shape(), slot_taxonomy_index_sourced=taxonomy_from_index)
     drafted = SlotBindingDraft(
@@ -843,10 +844,11 @@ def _population_kind(monkeypatch: pytest.MonkeyPatch, kind: str) -> ShapeDraft:
         pop_type="Person", meas_prop="count", stat_type="measuredValue", label="f", gender="Female"
     )
     population = {"Count_Person_Female": ArcsMemberFacts(arcs=female)}
-    for module in (bind_module, phase_election_module):
-        monkeypatch.setattr(
-            module, "identity_member_facts", lambda _shape: (population, index_rows)
-        )
+    rows = (object(),) if index_rows else ()
+    monkeypatch.setattr(bind_module, "identity_index_rows", lambda _shape: rows)
+    monkeypatch.setattr(
+        phase_election_module, "identity_member_facts", lambda _shape: (population, index_rows)
+    )
     monkeypatch.setattr(bind_module, "held_family_exact", lambda _shape: exact)
     monkeypatch.setattr(bind_module, "holds_family_members", lambda _shape: holds)
     return dataclasses.replace(_age_shape(), slot_taxonomy_index_sourced=taxonomy_from_index)

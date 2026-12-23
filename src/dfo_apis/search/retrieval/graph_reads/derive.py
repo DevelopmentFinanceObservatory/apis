@@ -28,7 +28,7 @@ import dataclasses
 import logging
 import time
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -48,16 +48,17 @@ from dfo_apis.search.families.series.reading_coverage import ReadingCoverage, ob
 from dfo_apis.search.families.shape import (
     STANDARD_SHAPE_LABEL,
     ShapeDraft,
+    SlotKeyDraft,
     UpstreamSource,
     identity_shape_for,
     is_role_bearing,
     shape_draft_from,
 )
 from dfo_apis.search.families.values.bound_values import (
-    five_tuple_member_facts,
     held_members,
 )
 from dfo_apis.search.families.values.group_ids import group_shape_id
+from dfo_apis.search.families.values.measure_families import shape_family
 from dfo_apis.search.families.values.walked_members import (
     five_tuple_families,
     member_family,
@@ -655,6 +656,17 @@ def _group_roles(
     return group_roles(group_arc_facts)
 
 
+def _slot_values(
+    slot_keys: Sequence[SlotKeyDraft], values: Mapping[str, Sequence[str]]
+) -> dict[str, list[str]]:
+    """The slot taxonomy of `slot_keys` over each property's `values`, each value once."""
+    return {
+        f"{slot.axis}:{slot.property_dcid}": list(dict.fromkeys(observed))
+        for slot in slot_keys
+        if slot.property_dcid is not None and (observed := values.get(slot.property_dcid))
+    }
+
+
 def _build_group_shape(
     five_tuple: FiveTuple,
     group_svs: list[str],
@@ -875,21 +887,14 @@ def _build_group_shape(
 
     # Read every index row of the five-tuple, across datasets, so the slot keys
     # stay those of the whole five-tuple. No taxonomy is scoped to the probed place.
-    member_facts, index_sourced = five_tuple_member_facts(shape)
-    if not index_sourced:
-        member_facts = {sv: ArcsMemberFacts(arcs=arcs) for sv, arcs in group_arc_facts.items()}
-    else:
+    index_family = shape_family(shape)
+    if index_family is not None:
         # The index may add properties missed by the confirm sample. Append them
         # in index row order.
-        index_prop_values: dict[str, list[str]] = defaultdict(list)
-        for member in member_facts.values():
-            for prop_dcid, value_dcid in member.read_constraints().items():
-                if value_dcid not in index_prop_values[prop_dcid]:
-                    index_prop_values[prop_dcid].append(value_dcid)
-        new_props = [p for p in index_prop_values if p not in prop_observed_values]
+        new_props = [p for p in index_family.values if p not in prop_observed_values]
         if new_props:
             for prop_dcid in new_props:
-                prop_observed_values[prop_dcid] = index_prop_values[prop_dcid]
+                prop_observed_values[prop_dcid] = list(index_family.values[prop_dcid])
             constraint_props = constraint_props + new_props
             prop_labels = {p: prop_labels_raw.get(p, p) for p in constraint_props}
             shape = _shape_draft_for_group(
@@ -912,16 +917,15 @@ def _build_group_shape(
                 value_labels=value_labels,
             )
 
-    taxonomy = (
-        {
-            f"{slot.axis}:{slot.property_dcid}": list(dict.fromkeys(observed))
-            for slot in shape.slot_keys
-            if slot.property_dcid is not None
-            and (observed := prop_observed_values.get(slot.property_dcid))
-        }
-        if (held is not None or ratio is not None) and not index_sourced
-        else read_slot_taxonomy(slot_keys=shape.slot_keys, member_facts=member_facts)
-    )
+    if index_family is not None:
+        taxonomy = _slot_values(shape.slot_keys, index_family.values)
+    elif held is not None or ratio is not None:
+        taxonomy = _slot_values(shape.slot_keys, prop_observed_values)
+    else:
+        taxonomy = read_slot_taxonomy(
+            slot_keys=shape.slot_keys,
+            member_facts={sv: ArcsMemberFacts(arcs=arcs) for sv, arcs in group_arc_facts.items()},
+        )
     # The probe reads facets per place, not per role tuple, so a role-bearing member's
     # coverage is unknown.
     member_coverage = (
@@ -932,7 +936,7 @@ def _build_group_shape(
     shape = dataclasses.replace(
         shape,
         slot_taxonomy=taxonomy,
-        slot_taxonomy_index_sourced=index_sourced,
+        slot_taxonomy_index_sourced=index_family is not None,
         member_coverage=member_coverage,
         availability_places=place_probe.places if place_probe is not None else frozenset(),
         scored_members=frozenset(sv for sv in group_svs if sv in recall_svs),

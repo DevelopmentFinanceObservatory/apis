@@ -152,6 +152,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
     from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.types import StatVarRow
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from dfo_data_tools.indexes.statvar_members.member_groups import MemberGroup
     from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -263,6 +264,15 @@ def five_tuple_member_facts(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], 
     return {sv: ArcsMemberFacts(arcs=a) for sv, a in shape_population_arcs(shape).items()}, False
 
 
+def identity_index_rows(shape: ShapeDraft) -> tuple[StatVarRow, ...]:
+    """The code index rows of the family `shape`'s identity denotes, which
+    `identity_member_facts` reads. Empty for a shape the index does not include."""
+    index = get_index()
+    if shape.named_dataset is not None:
+        return part_member_rows(shape, index)
+    return index_member_rows(shape, index)
+
+
 def identity_member_facts(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bool]:
     """The members of the family `shape`'s identity denotes, in the form
     `five_tuple_member_facts` returns. A part naming a dataset (`ShapeDraft.named_dataset`)
@@ -276,12 +286,7 @@ def identity_member_facts(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bo
     judge one read it. The menu the binder sees stays narrowed to the part's datasets
     (`shape_for_part`), so a slot the menu offers one code for stays open when a row of an
     excluded dataset contains another."""
-    index = get_index()
-    rows = (
-        part_member_rows(shape, index)
-        if shape.named_dataset is not None
-        else index_member_rows(shape, index)
-    )
+    rows = identity_index_rows(shape)
     if rows:
         return {row.dcid: IndexMemberFacts(row=row) for row in rows}, True
     return {sv: ArcsMemberFacts(arcs=a) for sv, a in shape_population_arcs(shape).items()}, False
@@ -1139,6 +1144,8 @@ def elect_five_tuple_family(
             and phrases_within(read(shape, other), read(other, shape))
             and phrases_within(read(other, shape), read(shape, other))
         ]
+        if not alike:
+            return False
         if holds_series(shape) is False and any(holds_series(other) is True for other in alike):
             return True
         return ties is not None and ties(shape) and any(not ties(other) for other in alike)

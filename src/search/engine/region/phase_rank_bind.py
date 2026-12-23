@@ -249,7 +249,13 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatedWord,
     StatVarRow,
 )
-from dfo_data_tools.indexes.code_index.tokens import Token, singular, tokenize, word_tokens
+from dfo_data_tools.indexes.code_index.tokens import (
+    Token,
+    singular,
+    tokenize,
+    word_tokens,
+    words_of,
+)
 from dfo_data_tools.indexes.code_index.views.labels import without_property_suffix
 from dfo_data_tools.indexes.code_index.views.members import (
     ProvenanceScope,
@@ -5156,17 +5162,18 @@ def _label_words(label: str) -> frozenset[str]:
     """The words of `label`, folded as the code index folds words (`fold_word`), with the
     initials of each run of two or more of its content words (`_initialisms`), so "GDP" is
     among the words of "Nominal gross domestic product"."""
-    return frozenset(fold_word(word.text) for word in word_tokens(label)) | _initialisms(label)
+    words = words_of(label)
+    return frozenset(map(fold_word, words)) | _initialisms(words)
 
 
-def _initialisms(name: str) -> frozenset[str]:
-    """The casefolded initials of each run of two or more adjacent content words of `name`,
-    less `FUNCTION_WORDS`: "gdp" and "dp" in "Gross Domestic Product", "oda" in "Official
-    Development Assistance"."""
+def _initialisms(words: Sequence[str]) -> frozenset[str]:
+    """The casefolded initials of each run of two or more adjacent content words of a name
+    split into `words`, less `FUNCTION_WORDS`: "gdp" and "dp" in "Gross Domestic Product",
+    "oda" in "Official Development Assistance"."""
     initials = [
-        word.text[0].casefold()
-        for word in word_tokens(name)
-        if word.text.casefold() not in FUNCTION_WORDS and word.text[0].isalpha()
+        word[0].casefold()
+        for word in words
+        if word.casefold() not in FUNCTION_WORDS and word[0].isalpha()
     ]
     return frozenset(
         "".join(initials[first:last])
@@ -6422,7 +6429,11 @@ class _HousePolicyStep:
         measuring = (*kept, *variants, *joined)
         choice = apply_house_policies(
             self._facts_of(measuring),
-            PolicyPool(measuring=measuring, election=beside(pool.election)),
+            PolicyPool(
+                measuring=measuring,
+                election=beside(pool.election),
+                measures=beside(pool.measures),
+            ),
             self._context(measuring),
             chosen=pick,
             ratings=beside(ratings),
@@ -8174,35 +8185,42 @@ def _named_value_bindings(shape: ShapeDraft, variable: str) -> list[SlotBindingD
     every member because they do not narrow the population. The measure election binds slots
     on measure axes (`MeasureIndex.axes`). Return an empty list if no member matches all
     bindings together."""
+    measure_axes = {axis.axis for axis in get_measure_index().axes}
+    slots = [
+        (slot.axis, prop)
+        for slot in shape.slot_keys
+        if (prop := slot.property_dcid) is not None and prop not in measure_axes
+    ]
+    if not slots:
+        return []
     labels = shape.value_labels or {}
     population = shape_population_arcs(shape)
-    names = _member_names(shape)
-    measure_axes = {axis.axis for axis in get_measure_index().axes}
+    constraints = {dcid: read_constraints(member) for dcid, member in population.items()}
+    # Read for the first label the phrase names. Most phrases name none.
+    names: dict[str, frozenset[str]] | None = None
     bindings: list[SlotBindingDraft] = []
-    for slot in shape.slot_keys:
-        prop = slot.property_dcid
-        if prop is None or prop in measure_axes:
-            continue
-        held = [read_constraints(member).get(prop) for member in population.values()]
+    for axis, prop in slots:
+        held = [stated.get(prop) for stated in constraints.values()]
         values = dict.fromkeys(value for value in held if value)
         if len(values) == 1 and all(held):
             continue
-        named = [
-            value
-            for value in values
-            if label_named_in_text(label := humanize_ref(value, labels.get(value)), variable)
-            and not label_negated_in_text(label, variable)
-            and all(
-                read_constraints(population[dcid]).get(prop) == value
+        named: list[str] = []
+        for value in values:
+            label = humanize_ref(value, labels.get(value))
+            if not label_named_in_text(label, variable) or label_negated_in_text(label, variable):
+                continue
+            if names is None:
+                names = _member_names(shape)
+            label_words = {fold_word(word.text) for word in word_tokens(label)}
+            if all(
+                constraints[dcid].get(prop) == value
                 for dcid, words in names.items()
-                if {fold_word(word.text) for word in word_tokens(label)} <= words
-            )
-        ]
+                if label_words <= words
+            ):
+                named.append(value)
         if len(named) == 1:
             bindings.append(
-                SlotBindingDraft(
-                    axis=slot.axis, property_dcid=prop, kind="value", value_dcids=named
-                )
+                SlotBindingDraft(axis=axis, property_dcid=prop, kind="value", value_dcids=named)
             )
     if bindings and not bound_realizable_members(
         list(population), population, bound_values_from_bindings(bindings)

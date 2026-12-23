@@ -17,7 +17,8 @@ from dfo_apis.search.families.series.facts import (
     read_name,
     read_unresolved_constraints,
 )
-from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.statvar_members.member_groups import Member
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFiveTuple
@@ -34,6 +35,13 @@ class MemberFacts(Protocol):
     def read_unresolved_constraints(self) -> frozenset[str]: ...
     def read_declared_roles(self) -> tuple[str, ...]: ...
     def read_dataset(self) -> ElectedDataset | None: ...
+
+
+@per_index
+def _elections(_index: CodeIndex) -> dict[tuple[str, tuple[str, ...]], ElectedDataset]:
+    """The elected datasets read so far (`IndexMemberFacts.read_dataset`), by elected dataset
+    and the datasets a row is recorded under. The rows of an index share a few of each."""
+    return {}
 
 
 def asserted_constraint_properties(facts: MemberFacts) -> frozenset[str] | None:
@@ -157,6 +165,11 @@ class IndexMemberFacts:
         provenances read from the bound code index (`dfo_data_tools.indexes.code_index.model.shared.get_index`)."""
         if self.dataset is None:
             return None
-        return ElectedDataset.of(
-            self.dataset, recorded=self.row.datasets, provenances_of=get_index().provenances_of
-        )
+        index = get_index()
+        elections = _elections(index)
+        key = (self.dataset, self.row.datasets)
+        if (elected := elections.get(key)) is None:
+            elected = elections[key] = ElectedDataset.of(
+                self.dataset, recorded=self.row.datasets, provenances_of=index.provenances_of
+            )
+        return elected
