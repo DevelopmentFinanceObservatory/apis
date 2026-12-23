@@ -60,7 +60,6 @@ from dfo_apis.datasets.serving.builds.takedown import (
     reconcile_withdrawn,
     take_down,
     take_down_api,
-    unsearched_beside,
     unwithdrawn_revocations,
 )
 from dfo_apis.datasets.serving.operations.dispatch import (
@@ -1521,15 +1520,6 @@ def _report_old_cards(
     )
 
 
-def _unsearched_fields(unsearched: Mapping[str, str]) -> dict[str, object]:
-    """The versions behind `/api` still served that the run could not compare with the rows
-    withdrawn, each with why, and their count. 0 says that every one was compared."""
-    return {
-        "api_versions_unsearched": len(unsearched),
-        "api_versions_unsearched_named": dict(unsearched),
-    }
-
-
 def _report_uncovered(version: str, uncovered: Mapping[str, str]) -> dict[str, object]:
     """Name each v1 id of `uncovered`, whose v2 id cannot be worked out, on a
     `datasets_takedown_not_covered` line, and return the field of the takedown's own line."""
@@ -1564,8 +1554,8 @@ def _id_effects(family: pinned_map.ApiFamily, *, blocks: bool) -> dict[str, str]
 @dataclass(frozen=True)
 class _StandingReport:
     """The versions a takedown leaves that can hold its figures, each with how
-    (`pinned_map.standing_versions`). `owed` are those not `accepted`. Only one with the other party
-    totals can be, since each other one holds the figures, or has nothing that says it does not."""
+    (`pinned_map.standing_versions`). `owed` are those not `accepted`. One is `_acceptable` when it
+    can be sound."""
 
     fields: Mapping[str, object]
     owed: Sequence[str]
@@ -1573,28 +1563,43 @@ class _StandingReport:
     steps: Sequence[str]
 
 
+def _acceptable(how: pinned_map.Relation) -> bool:
+    """Whether a version can be sound: nothing recorded says that it has the figures, or it is
+    another source's, which can rightly have equal rows."""
+    return how in ("other_party_totals", "other_source") or how.startswith("not_compared:")
+
+
 def _standing_report(
     standing: Mapping[str, pinned_map.Relation], accepted: Collection[str], next_run: _NextTakedown
 ) -> _StandingReport:
-    taken = sorted(
-        each for each, how in standing.items() if each in accepted and how == "other_party_totals"
-    )
+    taken = sorted(each for each, how in standing.items() if each in accepted and _acceptable(how))
     owed = sorted(standing.keys() - set(taken))
+
+    def step(name: str) -> str:
+        how = standing[name]
+        if how == "not_compared:dataset":
+            return (
+                f"no row names the dataset of {name}, so look for its /api versions by hand, then "
+                f"accept that with `--accept-standing {name}`"
+            )
+        accept = f", or accept it with `--accept-standing {name}` once you have read it"
+        return f"take down {name} as well ({how}): `{next_run.command_for(name)}`" + (
+            accept if _acceptable(how) else ""
+        )
+
     return _StandingReport(
-        {"standing_versions": dict(standing), "standing_accepted": taken},
+        {
+            "standing_versions": dict(standing),
+            "standing_accepted": taken,
+            "versions_not_compared": sum(
+                how.startswith("not_compared:") for how in standing.values()
+            ),
+        },
         owed=owed,
         not_done=[f"{len(owed)} versions that can hold the figures are still served"]
         if owed
         else [],
-        steps=[
-            f"take down {each} as well ({standing[each]}): `{next_run.command_for(each)}`"
-            + (
-                f", or accept it with `--accept-standing {each}` once you have read it"
-                if standing[each] == "other_party_totals"
-                else ""
-            )
-            for each in owed
-        ],
+        steps=[step(each) for each in owed],
     )
 
 
@@ -2204,7 +2209,6 @@ def _plan_takedown(
             )
             pairs = set().union(*(each.pairs for each in api.values()))
             would_revoke = pairs - pinned_map.revoked_pairs(tx, pairs)
-            unsearched = pinned_map.versions_unsearched(tx, api)
             refused_in_v2, found = pinned_map.standing_versions(tx, api, linked=dataset_ids)
         standing = _standing_report(found, accept_standing, next_run)
         uncovered = {spec: why for each in api.values() for spec, why in each.uncovered.items()}
@@ -2254,7 +2258,6 @@ def _plan_takedown(
         or standing.owed
         or uncovered
         or others.check
-        or unsearched
         or cards.left
         or unscheduled
         or slots["live_slots_lost"]
@@ -2270,7 +2273,6 @@ def _plan_takedown(
         refused_in_v2=refused_in_v2,
         **standing.fields,
         **_report_uncovered(version, uncovered),
-        **_unsearched_fields(unsearched),
         block_limits=_BLOCK_LIMITS,
         reason_is_public=_REASON_IS_PUBLIC,
         undo=_NO_UNDO,
@@ -2466,7 +2468,6 @@ def _take_down_api(
             done = [f"{len(family.reached.pairs)} versions behind /api are revoked"]
         with store.transaction() as tx:
             would_revoke = family.reached.pairs - pinned_map.revoked_pairs(tx, family.reached.pairs)
-            unsearched = unsearched_beside(tx, family)
             would_block = (
                 []
                 if source_corrected or not dry_run
@@ -2502,6 +2503,7 @@ def _take_down_api(
     fields = {
         "version": version,
         "base_version": "@".join(family.root),
+        "base_rows_sha256": family.reached.rows_sha256,
         "reason_is_public": _REASON_IS_PUBLIC,
         "undo": _NO_UNDO,
         "block_limits": _BLOCK_LIMITS,
@@ -2509,14 +2511,13 @@ def _take_down_api(
         **standing.fields,
         "dataset_ids": _id_effects(family, blocks=not source_corrected),
         **_report_uncovered(version, family.reached.uncovered),
-        **_unsearched_fields(unsearched),
         **cards.fields,
         **shares.fields,
         **files,
         **others.fields,
     }
     owed = bool(shares.owed or standing.owed or family.reached.uncovered)
-    check = owed or others.check or unsearched
+    check = owed or others.check or family.reached.rows_sha256 is None
     severity = "ERROR" if failed else "WARNING" if check else "INFO"
     if outcome is None:
         emit(
@@ -2823,7 +2824,6 @@ def takedown_command(
         or outcome.uncovered_in_v2
         or shares.owed
         or others.check
-        or outcome.unsearched
         or cards.left
         or blocks["versions_without_dataset"]
         or waiting["live_slots_waiting"] != []
@@ -2840,7 +2840,6 @@ def takedown_command(
         refused_in_v2=outcome.refused_in_v2,
         **standing.fields,
         **_report_uncovered(version, outcome.uncovered_in_v2),
-        **_unsearched_fields(outcome.unsearched),
         tombstoned_objects=len(outcome.tombstoned),
         failed_writes=outcome.failed,
         soft_deleted_pinned=outcome.soft_deleted,

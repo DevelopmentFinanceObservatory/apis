@@ -58,8 +58,8 @@ both buckets. It exits 1 when a listing or a write failed, which a second run re
 version is `withdrawing`, 4 once all are `purged` while `DFO_TAKEDOWN_COMPONENTS` is off and
 live components or pages still draw on the versions it reached, or that count could not be read,
 or shares are left for a person to settle, or a version of either store that can hold the
-figures stands (`standing_versions`), which needs its own takedown or, when it is the dataset's with
-the other party totals, `--accept-standing` with its id, or the v2 id of a v1 definition
+figures stands (`standing_versions`), which needs its own takedown or, when it can be sound,
+`--accept-standing` with its id, or the v2 id of a v1 definition
 cannot be worked out (`uncovered_in_v2`), which no step clears, and 0 once all are `purged`
 with nothing owed. A second run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
 landed under its versions' prefixes since the first. A run for a withdrawn `cv_` whose version
@@ -153,7 +153,8 @@ refuses their builds, and `versions_without_dataset`, whose dataset no row names
 line is a `WARNING`, and says in `block_limits` what a block does not cover. The dry run names the
 datasets it `would_block`, and in `would_revoke` the v1 versions of the same datasets that hold the
 withdrawn rows, which the run revokes with their groupings (`pinned_map.api_versions`) and names in
-`revoked_pairs`. `api_versions_unsearched` counts those that could not be compared, and `api_versions_unsearched_named` says why. A rerun leaves every block as it is, a lifted one included. `/api` quotes
+`revoked_pairs`. `versions_not_compared` counts those of `standing_versions` that could not be
+compared. A rerun leaves every block as it is, a lifted one included. `/api` quotes
 the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in
 `reason_is_public`.
 
@@ -1422,8 +1423,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         type=_taken_version,
         metavar="cv_... | DATASET@VERSION",
-        help="a version of the dataset with the other party totals that you have read and leave up; "
-        "repeat it for each",
+        help="a version of `standing_versions` that you have read and leave up, by the id the run "
+        "prints; repeat it for each. One that holds the figures for certain is not accepted",
     )
     takedown.add_argument(
         "--withdraw-live-slots",

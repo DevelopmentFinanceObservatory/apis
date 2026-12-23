@@ -285,6 +285,8 @@ def test_a_standing_version_under_another_familys_id_is_named(store, jobs, bucke
     for printed in (step, unfinished["command"]):
         assert f" --serving {serving} --accept-other-image" in printed
 
+    # Another publisher can rightly have equal rows.
+    assert command(buckets, f"{dataset}@{_V1}", accept_standing=[version])[0] == 0
     assert command(buckets, version)[0] == 0
     assert command(buckets, f"{dataset}@{_V1}")[0] == 0
 
@@ -377,7 +379,7 @@ def test_a_version_with_no_digest_blocks_the_ids_of_the_import(store, jobs, buck
     _, lines = command(buckets, f"{dataset}@{_V1}")
 
     taken = _line(lines, "datasets_version_taken_down")
-    assert taken["api_versions_unsearched_named"] == {f"{dataset}@{_V1}": "digest"}
+    assert (taken["base_rows_sha256"], taken["standing_versions"]) == (None, {})
     assert taken["blocked_datasets"] == sorted({dataset, *ids.imported})
     assert isinstance(_v2_build(store, jobs, min(ids.imported), _CORRECTED), Refused)
 
@@ -502,10 +504,14 @@ _GRID = [
     cell
     for row in (
         _cells("api", "api", False, "none", "closed", "closed", "closed", "not found"),
-        _cells("api", "api", False, "id_map", "closed", "closed", "closed", "unsearched"),
+        _cells("api", "api", False, "id_map", "closed", "closed", "closed", "not_compared:digest"),
         _cells("api", "api_cut", True, "none", "closed"),
-        _cells("api", "kept", False, "none", "refused", "refused", "refused", "not_compared"),
-        _cells("api", "kept", False, "id_map", "refused", "refused", "refused", "not_compared"),
+        _cells(
+            "api", "kept", False, "none", "refused", "refused", "refused", "not_compared:digest"
+        ),
+        _cells(
+            "api", "kept", False, "id_map", "refused", "refused", "refused", "not_compared:digest"
+        ),
         _cells("api", "kept", False, "map", "refused", "refused", "refused", "refused"),
         _cells("api", "left_out", False, "none", *["other_party_totals"] * 4),
         _cells("api", "left_out", True, "none", "cut"),
@@ -515,7 +521,7 @@ _GRID = [
         _cells("api_cut", "left_out", True, "none", "cut"),
         _cells("api_cut", "left_out", True, "map", "cut", "cut", "cut", "cut"),
         _cells("kept", "api", False, "none", "closed", "closed", "closed", "not found"),
-        _cells("kept", "api", False, "id_map", "closed", "closed", "closed", "unsearched"),
+        _cells("kept", "api", False, "id_map", "closed", "closed", "closed", "not_compared:digest"),
         _cells("kept", "api", False, "map", *["closed"] * 4),
         _cells("kept", "api_cut", True, "none", *["closed"] * 4),
         _cells("kept", "left_out", False, "none", "other_party_totals"),
@@ -612,11 +618,7 @@ def test_a_takedown_closes_or_names_each_version_with_the_figures(
         assert status == (4 if named else 0)
         if name in named:
             seen.append(named[name])
-        elif name in line["would_revoke" if event == "planned" else "revoked_pairs"]:
-            seen.append("closed")
-        elif name in line["api_versions_unsearched_named"]:
-            seen.append("unsearched")
-        elif _sql(
+        elif name in line["would_revoke" if event == "planned" else "revoked_pairs"] or _sql(
             "SELECT 1 FROM datasets.version_revocation WHERE subject_id = %s "
             "AND content_version = %s",
             *name.split("@"),

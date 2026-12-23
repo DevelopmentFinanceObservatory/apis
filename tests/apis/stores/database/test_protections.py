@@ -127,7 +127,6 @@ _BY_STATEMENT = {
             "api_family",
             "revoke_api_versions",
             "revoke_pairs",
-            "standing_unjudged",
             "standing_versions",
         },
         "datasets/serving/reads/serve.py": {"write_version"},

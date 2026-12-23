@@ -180,8 +180,7 @@ class Reconciled:
 class Takedown:
     """What one takedown did. `withdrawn` lists the versions of the closure this run withdrew,
     `already` those withdrawn before, `stale` the datasets it marked stale, `revoked` the v1
-    pairs it revoked, `unsearched` the v1 versions still served that it could not compare
-    with the rows withdrawn, with why (`pinned_map.versions_unsearched`), `refused_in_v2` the ids
+    pairs it revoked, `refused_in_v2` the ids
     that v2 refuses to build the rows under, and `standing` the versions that can hold the figures
     and stay served until each is taken down, with why (`pinned_map.standing_versions`),
     `uncovered_in_v2` the v1 ids whose v2 id cannot be
@@ -200,7 +199,6 @@ class Takedown:
     already: list[str] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)
     revoked: list[pinned_map.PinnedPair] = field(default_factory=list)
-    unsearched: dict[str, str] = field(default_factory=dict)
     refused_in_v2: list[str] = field(default_factory=list)
     standing: dict[str, pinned_map.Relation] = field(default_factory=dict)
     uncovered_in_v2: dict[str, str] = field(default_factory=dict)
@@ -298,7 +296,7 @@ class ApiTakedown:
     """What a takedown of a v1 version did. `revoked` are the pairs of the `family` this run
     revoked, `already` those revoked before, `withdrawn` the v2 ids of the rows it withdrew,
     `withdrawing` those of the family's with no purge row yet, `failed` each listing or write
-    of theirs that failed, and `unsearched`, `blocks` and `blocked_datasets` are
+    of theirs that failed, and `blocks` and `blocked_datasets` are
     `Takedown`'s."""
 
     family: pinned_map.ApiFamily
@@ -307,7 +305,6 @@ class ApiTakedown:
     withdrawn: Sequence[str]
     withdrawing: Sequence[str]
     failed: Sequence[str]
-    unsearched: Mapping[str, str]
     blocks: Sequence[DatasetBlock]
     blocked_datasets: frozenset[str]
 
@@ -331,14 +328,6 @@ def planned_api_takedown(store: DatasetStore, pair: tuple[str, str]) -> pinned_m
     """
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         return _api_family(tx, pair)
-
-
-def unsearched_beside(tx: Transaction, family: pinned_map.ApiFamily) -> dict[str, str]:
-    """The v1 versions still served that a takedown of `family` could not compare with its rows,
-    with why (`pinned_map.Unjudged`), and the named version itself when its digest is not known,
-    since no v2 withdrawal can then cover the rows."""
-    named: dict[str, str] = {} if family.reached.rows_sha256 else {"@".join(family.root): "digest"}
-    return named | pinned_map.standing_unjudged(tx, family.reached.unjudged)
 
 
 def take_down_api(
@@ -389,7 +378,6 @@ def take_down_api(
             revoked = pinned_map.revoke_pairs(
                 tx, [(*each, reason) for each in family.reached.pairs]
             )
-            unsearched = unsearched_beside(tx, family)
             blocks = dataset_blocks.set_blocks(
                 tx, family.blocked, set_by=withdrawn_by, source_corrected=source_corrected
             )
@@ -410,7 +398,6 @@ def take_down_api(
         failed=reconciled.failed,
         revoked=sorted(revoked),
         already=sorted(family.reached.pairs - revoked),
-        unsearched=unsearched,
         blocks=blocks,
         blocked_datasets=blocked,
     )
@@ -561,7 +548,6 @@ def _withdraw_closure(
         waits.append("the dataset rows whose latest version the closure has")
         outcome.stale = v2_versions.mark_stale_where_latest(tx, outcome.withdrawn)
     waits.append("the hold, v1 version and file job rows of the closure")
-    outcome.unsearched = pinned_map.versions_unsearched(tx, found)
     reasons = {row.version_id: row.reason for row in v2_versions.withdrawals_of(tx, closure)}
     outcome.revoked = pinned_map.revoke_api_versions(tx, reasons, found=found)
     for version_id in closure:
@@ -879,6 +865,5 @@ __all__ = [
     "reconcile_withdrawn",
     "take_down",
     "take_down_api",
-    "unsearched_beside",
     "unwithdrawn_revocations",
 ]

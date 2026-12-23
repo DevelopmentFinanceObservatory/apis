@@ -195,18 +195,23 @@ type Relation = Literal[
     "uncut_base",
     "other_source",
     "not_importable",
-    "not_compared",
     "other_party_totals",
+    "not_compared:digest",
+    "not_compared:base",
+    "not_compared:version",
+    "not_compared:dataset",
 ]
 """How a version that stands can hold the figures of one taken down. `same_rows`: it has its rows,
 under an id of the dataset. `cut`: it has the rows of a recorded cut or grouping of it.
 `uncut_base`: it is the version the one taken down leaves the party totals out of. `other_source`:
 it has the rows under an id the definition would have in another family. `not_importable`: a v1
 version with the rows, whose definition has no v2 form, so nothing says whether it is the same
-dataset. `not_compared`: a v2 version of the dataset, where no digest of the rows taken down is
-known. `other_party_totals`: a version of the dataset whose definition differs in its party totals
+dataset. `other_party_totals`: a version of the dataset whose definition differs in its party totals
 alone. It has the same figures by country under another digest, so nothing recorded says whether
-they are those taken down."""
+they are those taken down. `not_compared`: a version of the dataset that could not be compared, with
+why (`Unjudged`). For a v2 one, `digest` says that the v1 version taken down has none. `dataset`
+stands for the version taken down itself: no row names its dataset, so no v1 version was looked
+for."""
 
 _RELATIONS: tuple[Relation, ...] = get_args(Relation.__value__)
 
@@ -351,29 +356,6 @@ def _unjudged(
             elif top is None or top["frame_sha256"] is None:
                 found[dataset, version] = "digest" if top is row else "base"
     return found
-
-
-def versions_unsearched(tx: Transaction, found: Mapping[str, ApiVersions]) -> dict[str, str]:
-    """What a takedown of the v2 versions of `found` could not compare with the rows it withdraws:
-    each v1 record still served, as `DATASET@VERSION`, with why (`Unjudged`), and each v2 version
-    whose dataset no row names (`dataset`), so that no record was looked for. It is empty when
-    every record was compared."""
-    missed: dict[str, str] = {version: "dataset" for version, api in found.items() if not api.ids}
-    taken = set().union(*(api.pairs for api in found.values()))
-    unjudged = {pair: why for api in found.values() for pair, why in api.unjudged.items()}
-    return missed | standing_unjudged(tx, unjudged, taken=taken)
-
-
-def standing_unjudged(
-    tx: Transaction,
-    unjudged: Mapping[tuple[str, str], Unjudged],
-    *,
-    taken: Set[tuple[str, str]] = frozenset(),
-) -> dict[str, str]:
-    """Those of `unjudged` that are not revoked and not `taken`, by `DATASET@VERSION`."""
-    left = unjudged.keys() - taken
-    left -= revoked_pairs(tx, left)
-    return {"@".join(pair): unjudged[pair] for pair in sorted(left)}
 
 
 @dataclass(frozen=True)
@@ -646,7 +628,13 @@ def standing_versions(
         )
         for key in left_out
     }
-    records = _records(tx, set().union(*v1_ids.values()))
+    unjudged = {dataset for api in found.values() for dataset, _ in api.unjudged}
+    records = _records(tx, unjudged.union(*v1_ids.values()))
+    recorded_at = {
+        (dataset, row["content_version"]): row["recorded_at"]
+        for dataset, stored in records.items()
+        for row in stored
+    }
     relations: list[tuple[str, Relation]] = []
     v1: list[tuple[tuple[str, str], Relation]] = []
     for key, api in found.items():
@@ -669,11 +657,18 @@ def standing_versions(
                 if totals == ("kept" if key in left_out else "left_out"):
                     relation = "other_party_totals"
                 elif api.rows_sha256 is None and key in {each for _, each in api.bases}:
-                    relation = "not_compared"
+                    relation = "not_compared:digest"
             if relation is not None:
                 relations.append((version, relation))
         v1 += [(pair, "uncut_base") for pair in api.uncut]
         v1 += [(pair, "not_importable") for pair in api.unplaced]
+        v1 += [
+            (pair, cast(Relation, f"not_compared:{why}"))
+            for pair, why in api.unjudged.items()
+            if not corrected(recorded_at[pair])
+        ]
+        if not api.ids:
+            relations.append((key, "not_compared:dataset"))
         v1 += [
             ((dataset, cast(str, row["content_version"])), "other_party_totals")
             for dataset in v1_ids.get(key, ())
@@ -842,7 +837,5 @@ __all__ = [
     "revoke_pinned_pairs",
     "revoked_pairs",
     "revoked_unwithdrawn",
-    "standing_unjudged",
     "standing_versions",
-    "versions_unsearched",
 ]

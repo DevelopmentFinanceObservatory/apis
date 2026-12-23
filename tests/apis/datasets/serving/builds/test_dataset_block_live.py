@@ -700,7 +700,10 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
     no_digest, its_grouping = "cv_" + "a" * 32, "cv_" + "b" * 32
     writer.record_version(_v1_record(old, no_digest))
     writer.record_version(_v1_record(old, its_grouping, base=no_digest))
-    unsearched = {f"{old}@{no_digest}": "digest", f"{old}@{its_grouping}": "base"}
+    standing = {
+        f"{old}@{no_digest}": "not_compared:digest",
+        f"{old}@{its_grouping}": "not_compared:base",
+    }
     held = {(old, minted), (old, _V1_GROUPED), (old, twice), (posted, minted)}
     _publish(store, jobs, buckets, dataset, version)
     if row == "stands":
@@ -720,14 +723,18 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
         _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
         _sql("DELETE FROM datasets.operation WHERE result_version = %s", version)
         _sql("DELETE FROM datasets.v2_version WHERE id = %s", version)
-        unsearched[f"{dataset}@{minted}"] = "digest"
+        standing[f"{dataset}@{minted}"] = "not_compared:digest"
     named = sorted(f"{subject}@{each}" for subject, each in held)
 
-    _, lines = command(buckets, version, dry_run=True)
+    assert command(buckets, version, dry_run=True)[0] == 4
+    status, lines = command(buckets, version, dry_run=True, accept_standing=list(standing))
     planned = next(line for line in lines if line["event"] == "datasets_takedown_planned")
-    assert planned["would_revoke"] == named
-    assert planned["api_versions_unsearched_named"] == unsearched
-    assert planned["api_versions_unsearched"] == len(unsearched)
+    assert (status, planned["would_revoke"]) == (0, named)
+    assert planned["standing_versions"] == standing
+    assert (planned["versions_not_compared"], set(planned["standing_accepted"])) == (
+        len(standing),
+        set(standing),
+    )
     assert planned["refused_in_v2"] == sorted(
         base_version_id(dataset_id=each, rows_sha256=rows) for each in (old, posted)
     )
@@ -737,7 +744,7 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
 
     assert sorted(f"{pair.subject_id}@{pair.content_version}" for pair in outcome.revoked) == named
     assert set(_sql("SELECT subject_id, content_version FROM datasets.version_revocation")) == held
-    assert outcome.unsearched == unsearched
+    assert outcome.standing == standing
 
     # A version recorded since, as by an earlier image, is all that a repeated run revokes.
     late = "cv_" + "c" * 32
@@ -749,11 +756,11 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
         late,
         rows,
     )
-    status, lines = command(buckets, version, dry_run=True)
+    status, lines = command(buckets, version, dry_run=True, accept_standing=list(standing))
     planned = next(line for line in lines if line["event"] == "datasets_takedown_planned")
     assert (status, planned["would_revoke"], planned["would_block"]) == (0, [f"{old}@{late}"], [])
     for revoked in ([f"{old}@{late}"], []):
-        status, lines = command(buckets, version)
+        status, lines = command(buckets, version, accept_standing=list(standing))
         taken = next(line for line in lines if line["event"] == "datasets_version_taken_down")
         assert (status, taken["revoked_pairs"], taken["withdrawn"]) == (0, revoked, [])
     # A run purges the edge copies of every version with the rows, one revoked before it included.
@@ -905,7 +912,7 @@ def test_a_takedown_of_an_api_version_closes_the_rows_of_its_dataset(
         base_version_id(dataset_id=each, rows_sha256=rows) for each in (dataset, posted)
     )
     assert planned["refused_in_v2"] == taken["withdrawn"] == v2_ids
-    assert (taken["withdrawing"], taken["api_versions_unsearched"]) == ([], 0)
+    assert (taken["withdrawing"], taken["versions_not_compared"]) == ([], 0)
     # An answer computed from the grouping before the takedown is published after it.
     late = replace(
         _v1_record("ops_" + "e" * 32, "ocv_" + "e" * 32),
@@ -938,9 +945,7 @@ def test_rows_taken_down_behind_api_are_refused_in_v2_after_the_lift(
     status, lines = command(buckets, f"{dataset}@{old}")
     taken = next(line for line in lines if line["event"] == "datasets_version_taken_down")
     assert status == 0
-    assert taken["api_versions_unsearched_named"] == (
-        {} if digest == "recorded" else {f"{dataset}@{old}": "digest"}
-    )
+    assert taken["base_rows_sha256"] == (rows if digest == "recorded" else None)
     with store.transaction() as tx:
         dataset_blocks.lift(tx, dataset, lifted_by="ops", reason="corrected")
 
