@@ -1126,11 +1126,11 @@ type GivingPlaces = Literal["all", "some", "none"]
 
 def places_give(spec: Spec, role: GivingRole) -> GivingPlaces:
     """How much of `spec`, whose series declare no flow role, is about places that are `role`s.
-    Only donors, or providers, are declared so: by each dataset it is served from
-    (`DatasetDeclaration.subject_axis`: DAC1's GNI is the donors'), by its UN series
-    (`declared_side`: climate finance provided), or by a group it reads that a dataset
-    publishes as a provider ("DAC countries")."""
-    if role not in ("donor", "provider"):
+    Only donors, or providers, are declared so, and "origin" asks for no other giver. They are
+    declared by each dataset it is served from (`DatasetDeclaration.subject_axis`: DAC1's GNI is
+    the donors'), by its UN series (`declared_side`: climate finance provided), or by a group it
+    reads that a dataset publishes as a provider ("DAC countries")."""
+    if role not in ("donor", "provider", "origin"):
         return "none"
     index = get_index()
     groups = (spec.resolved.entity_groups or {}).values()

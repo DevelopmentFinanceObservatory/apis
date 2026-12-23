@@ -338,6 +338,24 @@ def test_one_total_departs_where_it_was_asked_receiver_by_receiver(
     ]
 
 
+@pytest.mark.parametrize("role", ["donor", "provider", "origin"])
+@pytest.mark.parametrize(("series", "marked"), [(_PROVIDED, True), (_RECEIVED, False)])
+def test_each_word_for_the_giving_side_reads_the_places_of_a_series_alike(series, marked, role):
+    """`/v2` posts a side opened for providers as "origin"."""
+    region = _country_region({})
+    (spec,) = region.specs
+    identity = spec.definition.identity
+    shape = identity.shape.model_copy(update={"population_type": f"undata/sdg/SERIES-{series}"})
+    definition = spec.definition.model_copy(
+        update={"identity": identity.model_copy(update={"shape": shape})}
+    )
+    region = dataclasses.replace(
+        region, specs=(spec.model_copy(update={"definition": definition}),)
+    )
+    answer = with_dropped_open_roles(region, {"origin"}, giving_role=role)
+    assert any("mark which places" in w.message for w in answer.warnings) is not marked
+
+
 @pytest.mark.parametrize(
     ("served", "query", "status", "noted"),
     [
