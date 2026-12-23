@@ -1553,14 +1553,16 @@ def _report_uncovered(version: str, uncovered: Mapping[str, str]) -> dict[str, o
 def _id_effects(family: takedown_closure.ApiFamily, *, blocks: bool) -> dict[str, str]:
     """What a takedown of `family` does under each id the dataset has or can have in v2. It
     `blocks` those that name the dataset, and refuses the withdrawn rows alone under one of
-    another family, which can be a sound dataset of another source. For a version with no row
-    there is no such id, since every empty frame has the same digest."""
+    another family, which can be a sound dataset of another source. It leaves that one
+    open when no record says what the rows are (`withdrawals.has_figures`)."""
     return {
         dataset: "blocked"
         if blocks and dataset in family.reached.ids
         else "open: the rows have no digest"
         if family.reached.rows_sha256 is None
         else "rows refused"
+        if family.reached.figures
+        else "open: no record says that the rows are figures of one source"
         for dataset in sorted(family.reached.possible)
     }
 
@@ -1995,7 +1997,7 @@ def _find_overlaps(
     if not known:
         with store.transaction() as tx:
             known = takedown_closure.version_references(tx, reached, linked=dataset_ids)
-        known |= api.references if api is not None else set()
+        known |= api.reached.references() if api is not None else set()
     unrecorded: dict[str, set[str]] = {}
     for other, by_kind in same.others:
         if other.why == "named_by_share":
@@ -2410,9 +2412,8 @@ def _takedown_impact(
 ) -> tuple[TakedownImpact, int, bool]:
     with store.transaction() as tx:
         # The gateway caches both v2 version URLs and their v1 aliases.
-        file_tags = sorted(
-            {*versions, *takedown_closure.legacy_content_versions(tx, versions, linked=dataset_ids)}
-        )
+        named = takedown_closure.version_references(tx, versions, linked=dataset_ids)
+        file_tags = sorted({each if isinstance(each, str) else each[1] for each in named})
 
     impact = TakedownImpact(tuple(versions))
     failed = False
@@ -2509,8 +2510,8 @@ def _take_down_api(
                 else dataset_blocks.would_block(tx, family.blocked)
             )
         withdrawn = overlaps.read_withdrawn(store, artifacts, [family.root])
-        cards = _report_old_cards(store, version, family.references)
-        shares = _report_shares(store, version, family.references, accept_unnamed)
+        cards = _report_old_cards(store, version, family.reached.references())
+        shares = _report_shares(store, version, family.reached.references(), accept_unnamed)
         files, files_read = _report_api_files(store, version, family.reached.pairs)
         others = _report_other_versions(
             store, version, [], artifacts, withdrawn, shares, next_run=next_run, api=family

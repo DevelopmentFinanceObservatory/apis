@@ -123,19 +123,12 @@ def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> lis
     `version_id`, and return the pairs this call revoked. A pair revoked before keeps its row.
     Another v1 dataset's record of the same old `cv_` stays unrevoked."""
     rows = tx.fetch_all(
-        "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
-        "revoked_at) SELECT r.subject_id, r.content_version, %s, now() "
-        "FROM datasets.version_record r JOIN datasets.pinned_version_map m "
-        "ON m.old_dataset = r.subject_id AND m.old_version = r.content_version "
-        "WHERE m.new_version = %s "
-        "ON CONFLICT (subject_id, content_version) DO NOTHING "
-        "RETURNING subject_id, content_version",
-        (reason, version_id),
+        "SELECT old_dataset, old_version FROM datasets.pinned_version_map WHERE new_version = %s",
+        (version_id,),
     )
-    return sorted(
-        PinnedPair(cast(str, row["subject_id"]), cast(str, row["content_version"]), version_id)
-        for row in rows
-    )
+    pairs = [(cast(str, row["old_dataset"]), cast(str, row["old_version"])) for row in rows]
+    new = revoke_pairs(tx, [(*pair, reason) for pair in pairs])
+    return sorted(PinnedPair(*pair, version_id) for pair in new)
 
 
 def revoke_pairs(tx: Transaction, pairs: Sequence[tuple[str, str, str]]) -> set[tuple[str, str]]:

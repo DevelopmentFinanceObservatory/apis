@@ -3418,11 +3418,16 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         for name, payload in payloads.items():
             assert read(ids[name]).json()["payload"] == payload
 
+        # The old records closed have no digest, which gives exit 4 by itself.
+        [planned] = [each for each in lines if each["event"] == "datasets_takedown_planned"]
+        assert set(planned["standing_versions"].values()) == {"not_searched:digest"}
+        not_searched = list(planned["standing_versions"])
+
         # Only the exact counts settle the shares no run can clear.
         for accepted, exit_code in (
             ({}, 4),
             ({"accept_unnamed": 3}, 4),
-            ({"accept_unnamed": 4}, 0),
+            ({"accept_unnamed": 4, "accept_standing": not_searched}, 0),
         ):
             status, lines = run(**accepted)
             assert status == exit_code
@@ -3655,7 +3660,7 @@ def test_a_takedown_names_the_other_versions_of_its_data_and_what_draws_on_them(
         # The versions with the digest of the rows are for a person to read.
         assert (status, line["standing_versions"]) == (
             4,
-            {_OTHER: "same_rows", twin: "equal_digest"},
+            {_OTHER: "equal_digest", twin: "equal_digest"},
         )
         assert tuple(found) == expected
         counts = ("other_versions", "other_versions_listed", "other_versions_drawn_on")
@@ -3755,7 +3760,7 @@ def test_a_takedown_names_v1_versions_however_their_record_is_kept(
         (None, "computed"): {computed},
     }
     assert (status, line["other_versions"]) == (4, 6)
-    # Neither record gives its number of rows, and each has a digest that ties it to the rows.
+    # Neither record says what its rows are, and each has a digest that ties it to them.
     assert {f"{foreign}@{twin}", f"{summing}@{twin}"} <= line["standing_versions"].keys()
     assert set(line["standing_versions"].values()) == {"equal_digest"}
     assert typed not in json.dumps(lines)

@@ -155,7 +155,7 @@ def find_same_data(
     with store.transaction() as tx:
         references = takedown_closure.references_by_version(tx, [*taken, *found], linked=linked)
         own = set().union(*(references[version] for version in taken))
-        own |= api.references if api is not None else set()
+        own |= api.reached.references() if api is not None else set()
         known = own.union(*references.values())
         v1_versions = _v1_versions(tx, [*records, *equal_frames], datasets, known=known)
     others = [

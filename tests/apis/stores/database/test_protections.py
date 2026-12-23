@@ -125,7 +125,6 @@ _BY_STATEMENT = {
         "datasets/serving/builds/keeping.py": {"withdrawn_references"},
         "datasets/serving/builds/takedown.py": {
             "api_family",
-            "revoke_api_versions",
             "revoke_pairs",
             "standing_versions",
         },

@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import cast
 
+from dfo_frame_grammar import mint_content_version
+
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.dataset_blocks import DatasetIds
 from dfo_apis.stores.database.store import Transaction
@@ -69,32 +71,38 @@ def base_version_ids(datasets: Collection[str], rows_sha256: str) -> list[str]:
     ]
 
 
+def has_figures(coverage: str, trace: str) -> str:
+    """The SQL condition that what is stored of a version says that it has a row and that its rows
+    name their provenance, given the SQL of its `coverage` and its `trace`. It is false when either
+    is not known. Equal digests of base versions prove equal figures of one source only then: every
+    empty frame with the same columns has one digest."""
+    return (
+        f"(COALESCE({coverage} @? '$.rows ? (@ > 0)', false) AND COALESCE({trace} @? "
+        """'$.facets[*] ? (@.axis == "provenance" && @.ref != null)', false))"""
+    )
+
+
 def withdrawal_of_rows(
-    tx: Transaction, ids: DatasetIds, rows_sha256: str, *, rows: int | None
+    tx: Transaction, ids: DatasetIds, rows_sha256: str
 ) -> v2_versions.Withdrawal | None:
-    """The withdrawal that refuses a base version with the digest `rows_sha256` and `rows` rows to
-    the dataset with `ids`: that of the same rows under any id its definition can have
-    (`DatasetIds.possible`), or, when neither `rows` nor a stored version says that there is a row,
-    under an id of its own (`DatasetIds.own`). Every empty frame has the same digest, whichever
-    source it is of."""
+    """The withdrawal that refuses a base version with the digest `rows_sha256` to the dataset with
+    `ids`: that of the same rows under any id its definition can have (`DatasetIds.possible`), or
+    under one of its own (`DatasetIds.own`) when no stored version with the digest `has_figures`."""
     found = v2_versions.withdrawals_of(tx, base_version_ids(ids.possible, rows_sha256))
     own = {*base_version_ids(ids.own, rows_sha256)}
     for each in found:
         if each.version_id in own:
             return each
-    if found and (rows or _has_a_row(tx, rows_sha256)):
-        return found[0]
-    return None
-
-
-def _has_a_row(tx: Transaction, rows_sha256: str) -> bool:
-    """Whether a stored v2 version with the digest `rows_sha256` is recorded to have a row."""
+    if not found:
+        return None
     row = tx.fetch_one(
-        "SELECT 1 FROM datasets.v2_version WHERE facts ->> 'rows_sha256' = %s "
-        "AND facts @? '$.coverage.rows ? (@ > 0)' LIMIT 1",
-        (rows_sha256,),
+        "SELECT EXISTS (SELECT 1 FROM datasets.version_record WHERE content_version = %s "
+        f"AND frame_sha256 = %s AND {has_figures('coverage', 'trace')}) "
+        "OR EXISTS (SELECT 1 FROM datasets.v2_version WHERE facts ->> 'rows_sha256' = %s "
+        f"AND {has_figures("(facts -> 'coverage')", "(manifest -> 'trace')")}) AS known",
+        (mint_content_version(frame_sha256=rows_sha256), rows_sha256, rows_sha256),
     )
-    return row is not None
+    return found[0] if row is not None and row["known"] else None
 
 
 def purged_within(tx: Transaction, within: timedelta) -> list[str]:
@@ -182,6 +190,7 @@ __all__ = [
     "api_objects",
     "base_version_ids",
     "database_clock",
+    "has_figures",
     "insert_purge",
     "purged_within",
     "unpurged",

@@ -687,8 +687,10 @@ def test_a_takedown_after_the_keep_and_before_the_map_row_revokes_the_pair(
 @pytest.mark.parametrize("withdrawn", ["version", "lineage"])
 def test_a_pin_of_a_withdrawn_version_revokes_its_old_pair(store, tmp_path: Path, withdrawn: str):
     """The version a pin maps to is withdrawn before the migration reads it, itself or as a
-    version derived from one a takedown named. The migration keeps nothing, writes the map
-    row and the v1 revocation of the pair, so v1 serves no pair built from withdrawn data."""
+    version derived from one a takedown named. The takedown of a base version revokes the pair
+    itself, since the id map binds its dataset and it has the rows. Equal rows of a derived one
+    prove nothing, so the migration writes the map row and the v1 revocation of the pair. Either
+    way v1 serves no pair built from withdrawn data, and nothing is kept."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=rig.dataset)
     root = "cv_" + "3" * 32
@@ -702,13 +704,14 @@ def test_a_pin_of_a_withdrawn_version_revokes_its_old_pair(store, tmp_path: Path
     dry_revocations = _sql("SELECT count(*) FROM datasets.version_revocation")
     migration = _migrate(store, rig)
 
-    assert _counts(dry) == _counts(migration) == {"withdrawn": 1}
-    assert dry_revocations == [(0,)]
+    revoked = withdrawn == "version"
+    assert _counts(dry) == _counts(migration) == ({"revoked": 1} if revoked else {"withdrawn": 1})
+    assert dry_revocations == [(1 if revoked else 0,)]
     assert migration.failed == 0
     with store.transaction() as tx:
         mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
         assert v2.live_holds(tx, kept) == []
-    assert mapping is not None and mapping.new_version == kept
+    assert (None if mapping is None else mapping.new_version) == (None if revoked else kept)
     assert _sql("SELECT subject_id, content_version, reason FROM datasets.version_revocation") == [
         (_OLD, old, "licence")
     ]

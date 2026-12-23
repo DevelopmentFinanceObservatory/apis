@@ -7,7 +7,7 @@ versions still answer with a country row of the frame taken down. It knows which
 was filled with, and nothing of how the takedown looks for them.
 
 A second set of stores adds what equal digests do not settle: a derived version over each base, two
-bases with one sum, frames with no row, an analysis id mapped to a derived dataset, cuts whose
+bases with one sum, frames with no row, a cut that leaves none, a grouping that selects one variable, an analysis id mapped to a derived dataset, cuts whose
 record does not say that they are cuts, and a repeat of the takedown after the daily delete.
 
 Every version has the digest of its rows. Records with no digest or an older id and rows of the
@@ -43,6 +43,7 @@ from dfo_apis.stores.database.version_id import (
     derived_version_id,
     party_totals,
 )
+from tests.apis.datasets.serving.builds.test_dataset_block_live import _TRACE
 from tests.apis.datasets.serving.builds.test_takedown_live import (
     buckets,  # noqa: F401 (fixture)
     store,  # noqa: F401 (fixture)
@@ -75,6 +76,10 @@ _FRAMES = {
     "U": {"KEN 5", "total 5"},
     # Corrected rows with the sum of `R` and `C`.
     "S": {"KEN 2", "UGA 1"},
+    # The rows of one variable of `R`, which a grouping by code can select.
+    "K": {"KEN 1"},
+    # A total alone, whose cut has no row.
+    "T": {"total 9"},
     "none": set[str](),
 }
 """The rows of each frame. `C` is what `R` and `R2` are once their party totals are left out."""
@@ -84,7 +89,7 @@ _DIGESTS = {frame: str(place) * 64 for place, frame in enumerate(_FRAMES, 1)}
 @dataclass(frozen=True)
 class _Item:
     """A dataset and the frames of its versions. The second frame is a cut of the first, which its
-    record says when `recorded`, without saying that it is no grouping when `unsure`. `bound` says that
+    record says when `recorded`, and `says` is its `frame_summed`. `bound` says that
     a row binds the v1 dataset to the v2 one of its own family. `summed` adds a version that sums the
     countries of each: a grouping of a v1 one, and a derived version of a v2 one."""
 
@@ -92,7 +97,7 @@ class _Item:
     frames: tuple[str, ...]
     bound: bool = False
     recorded: bool = True
-    unsure: bool = False
+    says: bool | None = False
     summed: bool = False
 
     @property
@@ -214,6 +219,7 @@ def _filled(tx: Transaction, items: tuple[_Item, ...], ids: Mapping[str, str]) -
                     facts={"rows_sha256": digest, "coverage": {"rows": len(_FRAMES[frame])}},
                     files={},
                     inputs={},
+                    manifest={"trace": _TRACE},
                 )
                 v2_versions.insert_version(tx, version)
                 held.append(_Held(version.version_id, item, frame))
@@ -235,9 +241,7 @@ def _filled(tx: Transaction, items: tuple[_Item, ...], ids: Mapping[str, str]) -
                     held.append(_Held(derived.version_id, item, frame, of=version.version_id))
                 continue
             version = mint_content_version(frame_sha256=digest)
-            _record(
-                tx, dataset, digest, base, None if item.unsure or base is None else False, frame
-            )
+            _record(tx, dataset, digest, base, None if base is None else item.says, frame)
             held.append(_Held(f"{dataset}@{version}", item, frame))
             total = _sum_digest(frame)
             grouping = f"{dataset}@{mint_content_version(frame_sha256=total)}"
@@ -266,8 +270,8 @@ def _record(
         (
             dataset,
             mint_content_version(frame_sha256=digest),
-            # The store fills the coverage column from the body.
-            json.dumps({"coverage": {"rows": len(_FRAMES[frame])}}),
+            # The store fills the coverage and trace columns from the body.
+            json.dumps({"coverage": {"rows": len(_FRAMES[frame])}, "trace": _TRACE}),
             digest,
             base,
             summed,
@@ -324,8 +328,8 @@ def _wrong(
     tx: Transaction, buckets, down: _Held, versions: list[_Held], items: tuple[_Item, ...]
 ) -> Iterator[str]:
     """What the takedown of `down` gets wrong: a version it closes that has other rows, one it
-    leaves unnamed with a country row or the digest of a closed one, and one of the same question
-    that it lets a person accept although a record ties the rows. A repeat after the daily delete
+    leaves unnamed with a country row or the digest of a closed one, and one that it
+    lets a person accept although it has the rows or a record ties them. A repeat after the daily delete
     has to give the same answer."""
     outcome = _taken_down(tx, buckets, down)
     if outcome is None:
@@ -355,8 +359,8 @@ def _wrong(
         elif each.name in standing:
             if (
                 not alone
-                and each.item.question == down.item.question
                 and each.countries
+                and each.frame in _figures(items)
                 and _tied(down.frame, each.frame, items)
                 and _acceptable(standing[each.name].relation)
             ):
@@ -368,7 +372,11 @@ def _wrong(
             and _cannot_be_found(down, each, items) is None
         ):
             yield f"left unnamed: {pair}"
-        if each.name not in closed | standing.keys() and each.digest in digests:
+        if (
+            each.name not in closed | standing.keys()
+            and each.digest in digests
+            and (each.frame != "none" or (each.of is None and _one_dataset(down, each)))
+        ):
             yield f"left unnamed with a digest withdrawn: {pair}"
     tx.execute("UPDATE datasets.v2_dataset SET last_used_at = now() - interval '2 years'")
     for row in tx.fetch_all(
@@ -385,20 +393,33 @@ def _own(down: _Held, other: _Held) -> bool:
     return other.item.question == down.item.question
 
 
-def _tied(frame: str, other: str, items: tuple[_Item, ...]) -> bool:
-    """Whether the frames are one, or the cuts the store records lead from one to the other."""
-    # A record that does not say whether it is a cut is one when a base frame has its rows.
-    frames = {
+def _one_dataset(down: _Held, other: _Held) -> bool:
+    """Whether an id of the one is an id of the other."""
+    return {down.item.dataset, other.item.dataset} <= {"a", "b", "own kept"}
+
+
+def _figures(items: tuple[_Item, ...]) -> set[str]:
+    """The frames that a base version or a recorded cut has. A digest that groupings alone have can
+    be that of one sum of two frames."""
+    return {
         frame
         for each in items
         for place, frame in enumerate(each.frames)
-        if place == 0 or not (each.recorded and each.unsure)
+        if place == 0 or not each.recorded or each.says is False
     }
+
+
+def _tied(frame: str, other: str, items: tuple[_Item, ...]) -> bool:
+    """Whether the frames are one, or the cuts the store records lead from one to the other."""
+    # A record that does not say that it is a cut has rows of its base when a base frame has the
+    # same. No record ties a frame to an empty one, which every dataset can have.
     reached = {frame}
     cuts = [
         {*each.frames}
         for each in items
-        if each.recorded and (not each.unsure or each.frames[-1] in frames)
+        if each.recorded
+        and each.frames[-1] != "none"
+        and (each.says is False or each.frames[-1] in _figures(items))
     ]
     while more := {each for cut in cuts if cut & reached for each in cut} - reached:
         reached |= more
@@ -429,11 +450,14 @@ _RECORDER = _Item("other", ("R", "C"))
 
 _DOUBTFUL = [
     *(
-        _Item(dataset, frames, unsure=len(frames) > 1, summed=True)
+        _Item(dataset, frames, says=None, summed=True)
         for dataset in ("a", "b")
         for frames in (("R",), ("R", "C"), ("S",), ("none",))
     ),
-    *(_Item("other", frames, unsure=True) for frames in (("R", "C"), ("none",))),
+    *(_Item(dataset, ("T", "none")) for dataset in ("a", "b", "other")),
+    *(_Item(dataset, ("R", "K"), says=True) for dataset in ("a", "other")),
+    *(_Item(dataset, ("K",)) for dataset in ("b", "own left_out", "foreign")),
+    *(_Item("other", frames, says=None) for frames in (("R", "C"), ("none",))),
     *(
         _Item(dataset, (frame,), summed=True)
         for dataset in ("own kept", "second kept")
@@ -456,7 +480,7 @@ def _stores(all_items: list[_Item], recorder: _Item | None = None) -> Iterator[t
 
 @pytest.mark.parametrize(
     ("items", "recorder", "least"),
-    [(_ITEMS, _RECORDER, 500), (_DOUBTFUL, replace(_RECORDER, unsure=True), 300)],
+    [(_ITEMS, _RECORDER, 500), (_DOUBTFUL, replace(_RECORDER, says=None), 300)],
     ids=["rows", "doubtful"],
 )
 def test_a_takedown_closes_only_the_rows_and_names_each_version_that_still_has_one(

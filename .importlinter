@@ -974,3 +974,15 @@ ignore_imports =
     # Route 7 shares route 4's projection, whose query writes a part's member phrases as the
     # parsed door reads them (`PURPOSE_PHRASE`).
     dfo_apis.v2.answer.part_ask -> search.engine.entry.parsed_fields
+
+[importlinter:contract:takedown-closure-layers]
+name = dfo_apis.stores.database: what a takedown closes reads the version map and never the reverse
+type = layers
+containers = dfo_apis.stores.database
+layers =
+    same_data
+    takedown_closure
+    ops_proofs
+    pinned_map
+    withdrawals
+    dataset_blocks

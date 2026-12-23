@@ -37,6 +37,7 @@ from tests.apis.datasets.serving.builds.test_build_live import (
 )
 from tests.apis.datasets.serving.builds.test_dataset_block_live import (
     _count_rows,
+    _describe,
     _v1_record,
     lift,  # noqa: F401 (fixture)
 )
@@ -277,7 +278,7 @@ def test_a_standing_version_under_another_familys_id_is_named(store, jobs, bucke
             accept_other_image=True,
         )
         line = _line(lines, event)
-        assert (status, line["standing_versions"]) == (4, {version: "other_source"})
+        assert (status, line["standing_versions"]) == (4, {version: "same_rows"})
         assert version not in line["refused_in_v2"]
         assert (line["serving_commit"], line["other_image_accepted"]) == (serving, True)
         assert line["image_commit"] not in (serving, "unknown")
@@ -286,8 +287,8 @@ def test_a_standing_version_under_another_familys_id_is_named(store, jobs, bucke
     for printed in (step, unfinished["command"]):
         assert f" --serving {serving} --accept-other-image" in printed
 
-    # Another publisher can rightly have equal rows.
-    assert command(buckets, f"{dataset}@{_V1}", accept_standing=[version])[0] == 0
+    # Each row names its source, so equal rows are the same figures.
+    assert command(buckets, f"{dataset}@{_V1}", accept_standing=[version])[0] == 4
     assert command(buckets, version)[0] == 0
     assert command(buckets, f"{dataset}@{_V1}")[0] == 0
 
@@ -312,14 +313,14 @@ def test_a_takedown_in_v2_closes_the_api_dataset_that_imports_to_it(
     _publish(store, jobs, buckets, v2_dataset, version)
     closed = [f"{dataset}@{_V1}"] if posted == "before" else []
 
-    status, lines = command(buckets, version, dry_run=True, accept_standing=[other])
+    status, lines = command(buckets, version, dry_run=True)
     planned = _line(lines, "datasets_takedown_planned")
-    assert (status, planned["would_revoke"]) == (0, closed)
-    assert planned["standing_versions"] == {f"{other}@{_V1}": "other_source"}
-    status, lines = command(buckets, version, accept_standing=[other])
+    assert (status, planned["would_revoke"]) == (4, closed)
+    assert planned["standing_versions"] == {f"{other}@{_V1}": "same_rows"}
+    status, lines = command(buckets, version)
 
     taken = _line(lines, "datasets_version_taken_down")
-    assert (status, taken["revoked_pairs"]) == (0, closed)
+    assert (status, taken["revoked_pairs"]) == (4, closed)
     blocked = {v2_dataset, *([dataset] if posted == "before" else [])}
     assert planned["would_block"] == taken["blocked_datasets"] == sorted(blocked)
     with store.transaction() as tx:
@@ -338,7 +339,7 @@ def test_a_takedown_in_v2_closes_the_api_dataset_that_imports_to_it(
     assert lift(dataset if lifted_by == "v1" else v2_dataset, "--apply")[0] == 0
     assert _sql("SELECT 1 FROM datasets.dataset_block WHERE lifted_at IS NULL") == []
     # A repeat after the lift sets no new block.
-    assert command(buckets, version, accept_standing=[other])[0] == 0
+    assert command(buckets, version)[0] == 4
     assert _sql("SELECT 1 FROM datasets.dataset_block WHERE lifted_at IS NULL") == []
     assert _api_build(store, dataset, _ROWS).state.revocation is not None
     assert _api_build(store, dataset, _CORRECTED).state.revocation is None
@@ -497,10 +498,10 @@ def test_a_dataset_id_accepts_the_doubtful_versions_of_it_that_the_run_names(
 
 
 @pytest.mark.parametrize("taken", ["kept", "api"])
-def test_equal_rows_of_another_dataset_are_named_until_accepted(
+def test_equal_rows_of_another_dataset_are_named_until_they_are_taken_down(
     store, jobs, buckets, command, taken
 ):
-    """They can be sound, so an operator who read them can accept them, in either store."""
+    """Each row names its source, so they are the same figures and nobody can accept them."""
     datasets, dataset = _both_totals(_OPEN), _posted(store, _OPEN)
     _recorded(store, dataset)
     named = f"{dataset}@{_V1}"
@@ -511,7 +512,7 @@ def test_equal_rows_of_another_dataset_are_named_until_accepted(
     _recorded(store, api)
     _v2_dataset(v2)
     _publish(store, jobs, buckets, v2, _cv(v2))
-    standing = {f"{api}@{_V1}": "other_source", _cv(v2): "other_source"}
+    standing = {f"{api}@{_V1}": "same_rows", _cv(v2): "same_rows"}
 
     for dry_run, event in (
         (True, "datasets_takedown_planned"),
@@ -521,7 +522,9 @@ def test_equal_rows_of_another_dataset_are_named_until_accepted(
         assert (status, _line(lines, event)["standing_versions"]) == (4, standing)
     status, lines = command(buckets, named, accept_standing=[api, v2])
     line = _line(lines, "datasets_version_taken_down")
-    assert (status, line["standing_accepted"]) == (0, sorted(standing))
+    assert (status, line["standing_versions"], line["standing_accepted"]) == (4, standing, [])
+    assert [command(buckets, each)[0] for each in standing] == [4, 0]
+    assert command(buckets, named)[0] == 0
 
 
 @pytest.mark.parametrize("why", ["version", "dataset"])
@@ -713,7 +716,8 @@ def test_a_takedown_closes_or_names_each_version_with_the_figures(
         line = _line(lines, f"datasets_{'takedown' if event == 'planned' else 'version'}_{event}")
         named = line["standing_versions"]
         assert status == (4 if named else 0)
-        if name in named:
+        # A version closed is named too when no digest says who else has its rows.
+        if name in named and named[name] != "not_searched:digest":
             seen.append(named[name])
         elif name in line["would_revoke" if event == "planned" else "revoked_pairs"] or _sql(
             "SELECT 1 FROM datasets.version_revocation WHERE subject_id = %s "
@@ -735,6 +739,7 @@ def test_api_refuses_rows_withdrawn_under_the_id_of_another_family(store, jobs, 
     other = min(ids.possible - ids.imported)
     _v2_dataset(other)
     _publish(store, jobs, buckets, other, _cv(other))
+    _describe(_cv(other))
     assert command(buckets, _cv(other))[0] == 0
 
     assert _api_build(store, dataset, _ROWS).state.revocation is not None

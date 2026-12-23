@@ -19,6 +19,7 @@ from dfo_apis.stores.dataset_records.snapshot import FrameLineage
 from tests.apis.datasets.serving.builds.test_build_live import _built_facts, _sql
 from tests.apis.datasets.serving.builds.test_dataset_block_live import (
     _count_rows,
+    _describe,
     _v1_record,
 )
 from tests.apis.datasets.serving.builds.test_takedown_live import (
@@ -77,6 +78,7 @@ def publish(store, jobs, buckets) -> Callable[..., str]:
         facts = _built_facts()
         facts |= {"rows_sha256": rows, "coverage": {**facts["coverage"], "rows": count}}
         _publish(store, jobs, buckets, dataset, version, facts=facts)
+        _describe(version)
         if of is not None:
             _sql(
                 "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
@@ -176,9 +178,7 @@ def test_an_empty_frame_closes_no_version_of_another_source(
     if rows:
         assert (status, taken["standing_versions"], _revoked()) == (0, {}, {name})
     else:
-        standing = {name: "equal_digest"}
-        assert (status, taken["standing_versions"], _revoked()) == (4, standing, set())
-        assert command(buckets, version, accept_standing=[name])[0] == 0
+        assert (status, taken["standing_versions"], _revoked()) == (0, {}, set())
     # A build after the takedown is judged in the same way.
     later = _api_build(store, _posted(store, _OPEN_TWICE), _ROWS)
     assert (later.state.revocation is not None) == bool(rows)
@@ -324,8 +324,82 @@ def test_a_cut_whose_record_does_not_say_so_ties_the_versions_with_its_rows(
     status, lines = command(buckets, root, accept_standing=[twin, other])
 
     taken = _line(lines, "datasets_version_taken_down")
-    assert (status, taken["standing_versions"]) == (4, {twin: "cut", other: "other_source"})
-    assert list(taken["standing_accepted"]) == [other]
+    assert (status, taken["standing_versions"]) == (4, {twin: "cut", other: "cut"})
+    assert taken["standing_accepted"] == []
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_rows_that_no_record_describes_close_nothing_by_their_digest(
+    store, buckets, command, publish, known
+):
+    """A record keeps the tie between a cut and its base, and equal rows elsewhere can be accepted."""
+    datasets, dataset = _both_totals(_OPEN), _posted(store, _OPEN)
+    _bind(dataset, datasets["kept"])
+    base = _record(store, dataset, _ROWS)
+    _record(store, dataset, _CUT_ROWS, base=_V1, frame_summed=False)
+    other = _record(store, _posted(store, _PINNED), _CUT_ROWS)
+    down = publish(datasets["left_out"], _CUT_ROWS)
+    if not known:
+        _sql("UPDATE datasets.version_record SET coverage = NULL, trace = NULL")
+        _sql("UPDATE datasets.v2_version SET manifest = NULL")
+
+    status, lines = command(buckets, down, accept_standing=[base, other])
+
+    taken = _line(lines, "datasets_version_taken_down")
+    assert (status, taken["standing_versions"]) == (
+        4,
+        {base: "uncut_base", other: "same_rows" if known else "equal_digest"},
+    )
+    assert taken["standing_accepted"] == ([] if known else [other])
+
+
+def test_a_closed_version_with_no_digest_says_what_was_not_searched(
+    store, buckets, command, publish
+):
+    datasets, dataset = _both_totals(_OPEN), _posted(store, _OPEN)
+    _record(store, dataset, _ROWS)
+    cut = _record(store, dataset, _CUT_ROWS, base=_V1, frame_summed=False)
+    _sql(
+        "UPDATE datasets.version_record SET frame_sha256 = NULL WHERE base_content_version = %s",
+        _V1,
+    )
+    hidden = publish("spec_" + "7" * 32, _CUT_ROWS)
+
+    status, lines = command(buckets, publish(datasets["kept"], _ROWS))
+
+    taken = _line(lines, "datasets_version_taken_down")
+    assert (status, taken["standing_versions"]) == (4, {cut: "not_searched:digest"})
+    assert (cut in _revoked(), _withdrawn(hidden)) == (True, False)
+
+
+def test_a_grouping_that_selects_one_variable_ties_the_version_it_was_made_of(
+    store, buckets, command, publish
+):
+    """It keeps the rows of its base as they are, which shows once a base version has its digest."""
+    wide = _posted(store, _PINNED)
+    base = _record(store, wide, _ROWS)
+    selected = _record(store, wide, _CUT_ROWS, base=_V1, frame_summed=True)
+    down = publish("spec_" + "7" * 32, _CUT_ROWS)
+
+    status, lines = command(buckets, down, accept_standing=[wide])
+
+    taken = _line(lines, "datasets_version_taken_down")
+    assert (status, taken["standing_versions"][base]) == (4, "uncut_base")
+    assert selected in taken["standing_versions"]
+    assert base not in taken["standing_accepted"]
+
+
+def test_a_pair_that_two_versions_close_is_listed_once(store, buckets, command, publish):
+    datasets, dataset = _both_totals(_OPEN), _posted(store, _OPEN)
+    base = _record(store, dataset, _ROWS)
+    root = publish(datasets["kept"], _ROWS)
+    derived = publish(_SUMS, _SUM, version=_FIRST, of=root)
+    _pin(base, _SUMS, derived)
+
+    status, lines = command(buckets, root)
+
+    taken = _line(lines, "datasets_version_taken_down")
+    assert (status, taken["revoked_pairs"]) == (0, [base])
 
 
 def test_a_derived_version_adds_none_of_another_question(

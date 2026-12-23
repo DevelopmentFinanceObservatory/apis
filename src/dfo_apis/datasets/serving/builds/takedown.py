@@ -317,7 +317,8 @@ def _api_family(tx: Transaction, pair: tuple[str, str]) -> takedown_closure.ApiF
     held = [
         each
         for each, how in family.standing.items()
-        if how.relation == "same_rows" and "@" not in each
+        # The takedown of a v2 version of another dataset does not close the pair.
+        if how.relation == "same_rows" and "@" not in each and how.dataset in family.reached.ids
     ]
     if held:
         raise HeldByV2(pair, held)
@@ -554,7 +555,7 @@ def _withdraw_closure(
         outcome.stale = v2_versions.mark_stale_where_latest(tx, outcome.withdrawn)
     waits.append("the hold, v1 version and file job rows of the closure")
     reasons = {row.version_id: row.reason for row in v2_versions.withdrawals_of(tx, closure)}
-    outcome.revoked = takedown_closure.revoke_api_versions(tx, reasons, found=found)
+    outcome.revoked = _revoke_api_versions(tx, reasons, found=found)
     for version_id in closure:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         assert withdrawal is not None
@@ -565,6 +566,24 @@ def _withdraw_closure(
             problem=job_withdrawal_problem(tx, withdrawal, subject=version_id),
         )
     return closure
+
+
+def _revoke_api_versions(
+    tx: Transaction,
+    reasons: Mapping[str, str],
+    *,
+    found: Mapping[str, takedown_closure.ApiVersions],
+) -> list[pinned_map.PinnedPair]:
+    """Write the v1 revocation of every pair of `found` (`takedown_closure.api_versions`), with the
+    reason `reasons` gives for the v2 version it belongs to, and return the pairs this call revoked. A pair
+    revoked before keeps its row."""
+    # Two versions can close one pair, which goes to the first.
+    owner = {
+        pair: withdrawn for withdrawn in sorted(found)[::-1] for pair in found[withdrawn].pairs
+    }
+    pairs = sorted(pinned_map.PinnedPair(*pair, withdrawn) for pair, withdrawn in owner.items())
+    new = pinned_map.revoke_pairs(tx, [(*pair[:2], reasons[pair.version_id]) for pair in pairs])
+    return [pair for pair in pairs if pair[:2] in new]
 
 
 def blocked_pairs(
