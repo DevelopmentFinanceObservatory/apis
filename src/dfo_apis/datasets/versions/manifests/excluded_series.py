@@ -34,8 +34,14 @@ def serves_excluded_series(trace: object) -> bool:
     provenance selection is judged excluded: one rebuild records the provenance, where serving
     could repeat a refused figure. A selection with a null provenance is a recorded one, and no
     exclusion names it. A trace that names no variable has nothing to compare."""
+    return bool(excluded_pairs(trace))
+
+
+def excluded_pairs(trace: object) -> frozenset[tuple[str, str | None]]:
+    """The pairs `serves_excluded_series` judges `trace` by: each excluded variable it has rows
+    of, with the provenance it is excluded under, `None` when the trace records none."""
     if not isinstance(trace, Mapping):
-        return False
+        return frozenset()
     recorded = cast("Mapping[str, object]", trace)
     excluded = registry_exclusions()
     served = {
@@ -46,21 +52,26 @@ def serves_excluded_series(trace: object) -> bool:
         and entry.get("observation_count") != 0
     }
     if not served:
-        return False
+        return frozenset()
     components = list(_entries(recorded, "components"))
     if components:
-        return any(
-            _bare(component.get("provenance")) in excluded[variable]
+        return frozenset(
+            (variable, provenance)
             for component in components
             for variable in map(_bare, cast("list[object]", component.get("stat_vars") or ()))
             if variable in served
+            and (provenance := _bare(component.get("provenance"))) in excluded[variable]
         )
     selected = [
         _bare(facet.get("ref"))
         for facet in _entries(recorded, "facets")
         if facet.get("axis") == "provenance"
     ]
-    return not selected or any(ref in excluded[variable] for variable in served for ref in selected)
+    if not selected:
+        return frozenset((variable, None) for variable in served)
+    return frozenset(
+        (variable, ref) for variable in served for ref in selected if ref in excluded[variable]
+    )
 
 
 def _entries(trace: Mapping[str, object], member: str) -> Iterator[Mapping[str, object]]:
@@ -73,4 +84,4 @@ def _bare(ref: object) -> str | None:
     return ref.removeprefix(_DCID) if isinstance(ref, str) else None
 
 
-__all__ = ["registry_exclusions", "serves_excluded_series"]
+__all__ = ["excluded_pairs", "registry_exclusions", "serves_excluded_series"]
