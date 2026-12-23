@@ -725,8 +725,7 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
     writer.record_version(_v1_record(old, its_grouping, base=no_digest))
     _count_rows()
     standing = {
-        f"{old}@{_V1_GROUPED}": "not_searched:digest",
-        f"{old}@{twice}": "not_searched:digest",
+        f"{old}@{min(_V1_GROUPED, twice)}": "not_searched:digest",
         f"{old}@{no_digest}": "not_compared:digest",
         f"{old}@{its_grouping}": "not_compared:base",
         f"{other}@{minted}": "same_rows",
@@ -755,6 +754,7 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
     planned = next(line for line in lines if line["event"] == "datasets_takedown_planned")
     assert (status, planned["would_revoke"]) == (4, named)
     assert planned["standing_versions"] == standing
+    assert planned["versions_not_searched"] == {f"{old}@{min(_V1_GROUPED, twice)}": 2}
     assert (planned["versions_not_compared"], set(planned["standing_accepted"])) == (
         2,
         standing.keys() - {f"{other}@{minted}"},

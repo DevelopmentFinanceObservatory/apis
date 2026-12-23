@@ -60,8 +60,9 @@ type Relation = Literal[
   version taken down, has no digest of its rows. `base`: the version it groups or cuts has none, or
   no record. `version`: the digest of the rows withdrawn is not known. `dataset` stands for the
   version taken down itself: no row names its dataset, so no v1 version was looked for.
-- `not_searched:digest` stands for a version closed: no digest of its rows is recorded, so equal rows
-  of another dataset could not be looked for.
+- `not_searched:digest` stands for the versions of one dataset that are closed and have no digest of
+  their rows on record, so equal rows of another dataset could not be looked for. It is named by one
+  of them, the version taken down if that is one.
 
 The last three are given by the comparison of stored rows (`maintenance.overlaps`), and no digest
 or record leads to them.
@@ -77,10 +78,12 @@ TO_BE_TAKEN_DOWN: frozenset[Relation] = frozenset({"same_rows", "cut", "uncut_ba
 
 
 class Standing(NamedTuple):
-    """How a version that stands is related to one taken down, and its `dataset` when a row has it."""
+    """How a version that stands is related to one taken down, and its `dataset` when a row has it.
+    `versions` is how many a `not_searched:digest` stands for."""
 
     relation: Relation
     dataset: str | None
+    versions: int = 1
 
 
 @dataclass(frozen=True)
@@ -618,6 +621,7 @@ def standing_versions(
             break
     closed = set().union(*(api.pairs for api in found.values()))
     relations: list[tuple[str, Standing]] = []
+    without: dict[str, set[Pair]] = {}
     for key, api in found.items():
         for row in stored.api.values():
             if row.pair in closed or row.refused:
@@ -637,14 +641,16 @@ def standing_versions(
                 relations.append((row.name, Standing(relation, row.dataset)))
         if not api.ids:
             relations.append((key, Standing("not_compared:dataset", None)))
+        elif api.rows_sha256 is None and api.api and api.dataset:
+            without.setdefault(api.dataset, set()).add((api.dataset, key))
         elif api.rows_sha256 is None:
-            name = f"{api.dataset}@{key}" if api.api else key
-            relations.append((name, Standing("not_searched:digest", api.dataset)))
-        relations += [
-            (row.name, Standing("not_searched:digest", row.dataset))
-            for row in stored.api.values()
-            if row.pair in api.pairs and row.token not in stored.digests
-        ]
+            relations.append((key, Standing("not_searched:digest", api.dataset)))
+    for pair in closed:
+        if (row := stored.api.get(pair)) is not None and row.token not in stored.digests:
+            without.setdefault(row.dataset, set()).add(pair)
+    for dataset, pairs in without.items():
+        first = min(pairs, key=lambda pair: (pair[1] not in found, pair))
+        relations.append(("@".join(first), Standing("not_searched:digest", dataset, len(pairs))))
     # The first relation of a version is the surest one.
     relations.sort(key=lambda each: (_RELATIONS.index(each[1].relation), each[0]))
     standing: dict[str, Standing] = {}

@@ -5,6 +5,7 @@ an analysis, a cut whose record does not say that it is one, and a repeat after 
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
@@ -445,3 +446,24 @@ def test_a_block_written_lifted_is_lifted_when_it_is_written(store, publish):
         dataset_blocks.set_blocks(tx, [(_SUMS, version)], set_by="ops", source_corrected=True)
         row = tx.fetch_one("SELECT lifted_at > now() AS later FROM datasets.dataset_block")
     assert row == {"later": True}
+
+
+def test_old_versions_with_no_digest_need_one_acceptance_for_what_was_not_searched(
+    store, buckets, command
+):
+    dataset, writer = _posted(store, _OPEN), LiveVersionRecordWriter(store=store)
+    bases = ["cv_" + each * 32 for each in "12"]
+    for base in bases:
+        writer.record_version(_v1_record(dataset, base))
+        for part in "abcd":
+            writer.record_version(_v1_record(dataset, base[:-1] + part, base=base))
+    named = f"{dataset}@{bases[0]}"
+
+    status, lines = command(buckets, named)
+
+    taken = _line(lines, "datasets_version_taken_down")
+    kinds = Counter(taken["standing_versions"].values())
+    assert (status, kinds) == (4, {"not_searched:digest": 1, "not_compared:version": 5})
+    assert taken["versions_not_searched"] == {named: 5}
+    # The id of the dataset accepts them all.
+    assert command(buckets, named, accept_standing=[dataset])[0] == 0

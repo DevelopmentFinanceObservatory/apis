@@ -78,7 +78,7 @@ The run also revokes the versions behind `/api` that hold the withdrawn rows in 
 | `not_compared:base` | groups or cuts a version with no digest, or with no record |
 | `not_compared:version` | is of the same dataset, but the row of the withdrawn version is gone and no digest leads to it |
 | `not_compared:dataset` | is the withdrawn `/v2` version itself: no row names its dataset, so no `/api` version was looked for |
-| `not_searched:digest` | is one the run closes: no digest of its rows is recorded, so other datasets with equal rows could not be looked for |
+| `not_searched:digest` | is one the run closes: no digest of its rows is recorded, so other datasets with equal rows could not be looked for. One entry stands for every such version of its dataset, and `versions_not_searched` counts them |
 | `some_rows` | has at least one of the withdrawn rows among its own. A rebuild of the same dataset usually has most of them |
 | `not_compared:rows` | is of the same dataset, has equal rows, or is public and can have some of them, but its rows or the withdrawn ones could not be read. A repeat finds the withdrawn files overwritten, so it names every such version here |
 | `not_compared:record` | is named by something public, and no store has a record of it |

@@ -1594,8 +1594,8 @@ def _standing_report(
     standing = {name: how.relation for name, how in found.items()}
     taken = sorted(
         name
-        for name, (how, dataset) in found.items()
-        if _acceptable(how) and (name in accepted or dataset in accepted)
+        for name, how in found.items()
+        if _acceptable(how.relation) and (name in accepted or how.dataset in accepted)
     )
     owed = sorted(standing.keys() - set(taken))
     unread = [name for name in owed if _acceptable(standing[name])]
@@ -1608,8 +1608,10 @@ def _standing_report(
                 f"accept that with `--accept-standing {name}`"
             )
         if how == "not_searched:digest":
+            count = found[name].versions
+            whose = name if count == 1 else f"{count} versions of its dataset, {name} among them,"
             return (
-                f"no digest of the rows of {name} is recorded, so look for other datasets with its "
+                f"no digest of the rows of {whose} is recorded, so look for other datasets with its "
                 f"figures by hand, then accept that with `--accept-standing {name}`"
             )
         if how == "not_compared:record":
@@ -1632,6 +1634,11 @@ def _standing_report(
         {
             "standing_versions": standing,
             "standing_accepted": taken,
+            "versions_not_searched": {
+                name: how.versions
+                for name, how in found.items()
+                if how.relation == "not_searched:digest"
+            },
             "versions_not_compared": sum(
                 how.startswith("not_compared:") for how in standing.values()
             ),
