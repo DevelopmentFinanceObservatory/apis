@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
-from collections.abc import Iterator
+import time
+from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 
+import httpx
 import pytest
+import uvloop
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -17,6 +21,8 @@ from dfo_apis.serving_refresh import install_serving_refresh
 from dfo_data_tools.indexes.origin_catalogue.serving import service as catalogue_serving
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
+from dfo_data_tools.indexes.skills_index import shared as skills_serving
+from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
 from dfo_data_tools.release.serving import service as release_serving
 from dfo_data_tools.release.serving.service import ReleaseService
 from tests.apis.app.test_warm_before_ready import skills as skills
@@ -49,7 +55,11 @@ class _Service:
 
 @pytest.fixture
 def nothing_served() -> Iterator[None]:
-    with release_serving.singleton.isolated(), catalogue_serving.singleton.isolated():
+    with (
+        release_serving.singleton.isolated(),
+        catalogue_serving.singleton.isolated(),
+        skills_serving.singleton.isolated(),
+    ):
         yield
 
 
@@ -223,3 +233,110 @@ def test_a_release_swaps_beside_a_due_catalogue_under_the_graph_guard(client, tm
         assert client.get(PATH).status_code == 200
     assert release.snapshot().release_id != old
     assert catalogue.loaded_build_id() == "build-b"
+
+
+class _Starting:
+    """An app whose skills index and Graph builds run beside serving until the test ends them.
+    The index's build fails, as it does while the graph is down."""
+
+    def __init__(self) -> None:
+        self.skills, self.graph = threading.Event(), threading.Event()
+        self.warming: asyncio.Task[None] | None = None
+        self.app = FastAPI(lifespan=self._lifespan)
+        install_serving_refresh(self.app)
+
+    def node_subjects_many(self, *_args: object, **_kwargs: object) -> None:
+        self.skills.wait(20)
+        raise RuntimeError("the graph is down")
+
+    async def _graph_builds(self) -> None:
+        while not self.graph.is_set():
+            await asyncio.sleep(0.01)
+
+    @asynccontextmanager
+    async def _lifespan(self, app: FastAPI) -> AsyncIterator[None]:
+        index = await skills_serving.acquire_shared_index(graph=self, wait_for_first_build=False)
+        self.warming = asyncio.create_task(self._graph_builds())
+        STARTUP_BUILD_SLOT.set(app, self.warming)
+        try:
+            yield
+        finally:
+            STARTUP_BUILD_SLOT.clear(app)
+            self.warming.cancel()
+            await skills_serving.release_shared_index(index)
+
+
+@pytest.fixture(params=[False, True], ids=["asyncio", "uvloop"])
+def starting(request, nothing_served) -> Iterator[tuple[_Starting, TestClient]]:
+    builds = _Starting()
+    try:
+        yield builds, TestClient(builds.app, backend_options={"use_uvloop": request.param})
+    finally:
+        builds.skills.set()
+        builds.graph.set()
+
+
+@pytest.mark.parametrize("last", ["skills", "graph"])
+def test_the_first_call_alone_stays_open_for_the_startup_builds(starting, last) -> None:
+    builds, client = starting
+    log: list[str] = []
+    ends = {"skills": builds.skills, "graph": builds.graph}
+    with (
+        client,
+        release_serving.singleton.poisoned_for_test(_Service("release", log)),
+        ThreadPoolExecutor(1) as pool,
+    ):
+        first = pool.submit(client.get, PATH)
+        while not log:
+            time.sleep(0.01)
+        # The rechecks run beside the builds, and a later call waits for the rechecks alone.
+        assert client.get(PATH).status_code == 200
+        assert log == ["release", "release"]
+        ends.pop(last).set()
+        time.sleep(0.2)
+        assert not first.done()
+        ends.popitem()[1].set()
+        assert first.result(5).status_code == 200
+
+
+def test_the_first_call_answers_at_the_cap_and_leaves_the_builds_running(
+    starting, monkeypatch
+) -> None:
+    monkeypatch.setattr(serving_refresh, "REFRESH_TIMEOUT_SECONDS", 0.1)
+    builds, client = starting
+    proceed = threading.Event()
+
+    class Stuck:
+        def refresh(self, *, timeout: float) -> bool:
+            return proceed.wait(5)
+
+    with client, release_serving.singleton.poisoned_for_test(Stuck()):
+        started = time.monotonic()
+        try:
+            assert client.get(PATH).status_code == 200
+            # One cap covers a stuck swap and the builds together.
+            assert 0.1 <= time.monotonic() - started + 0.01 < 2
+        finally:
+            proceed.set()
+        assert builds.warming is not None and not builds.warming.done()
+
+
+@pytest.mark.parametrize("new_loop", [asyncio.new_event_loop, uvloop.new_event_loop])
+def test_a_shutdown_ends_the_held_call(nothing_served, new_loop) -> None:
+    builds = _Starting()
+
+    async def shut_down_while_held() -> int:
+        transport = httpx.ASGITransport(builds.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            async with builds.app.router.lifespan_context(builds.app):
+                held = asyncio.create_task(client.get(PATH))
+                await asyncio.sleep(0.1)
+                assert not held.done()
+            async with asyncio.timeout(5):
+                return (await held).status_code
+
+    with asyncio.Runner(loop_factory=new_loop) as runner:
+        try:
+            assert runner.run(shut_down_while_held()) == 200
+        finally:
+            builds.skills.set()

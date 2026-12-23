@@ -190,6 +190,7 @@ from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
+from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
 from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
 from dfo_data_tools.release.format import Manifest
 from dfo_data_tools.release.serving.service import Release, ReleaseService, get_release_service
@@ -801,11 +802,13 @@ def graph_surface(
                         _warm(deps, timeout_s=SCHEMA_WARM_TIMEOUT_SECONDS),
                         name="graph-schema-warm",
                     )
+                STARTUP_BUILD_SLOT.set(_app, warming)
             yield
         finally:
             stop_preparing.close()
             NODE_MEMBERSHIP_SLOT.clear(_app)
             GRAPH_DEPS_SLOT.clear(_app)
+            STARTUP_BUILD_SLOT.clear(_app)
             if deps_cell is not None:
                 deps_cell.clear()
             if hasattr(_app.state, NODE_ADMISSION_STATE):

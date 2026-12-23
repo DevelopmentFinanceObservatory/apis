@@ -59,7 +59,8 @@ class SharedSkillsIndex:
     `wait_for_build_attempt` observes one additional attempt, successful or not.
     `first_build_deadline` is the event-loop time at which acquirers stop waiting for the
     first build, `SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS` after construction.
-    `_close` cancels and awaits the refresh task. A running worker thread may finish
+    `_close` cancels and awaits the refresh task, and ends every wait for the first build. A
+    running worker thread may finish
     after cancellation. The cancelled awaiter discards the result. The application shuts down
     the executor with `wait=False` and `cancel_futures=True`.
     """
@@ -102,7 +103,8 @@ class SharedSkillsIndex:
             self._build_attempted.clear()
 
     async def wait_for_first_build_attempt(self) -> None:
-        """Await the first build attempt, successful or not. Later calls return at once."""
+        """Await the first build attempt, successful or not, or the index's close. Later calls
+        return at once."""
         await self._first_build_attempted.wait()
 
     async def ready(self, *, timeout_s: float) -> SkillsIndex | None:
@@ -176,6 +178,7 @@ class SharedSkillsIndex:
         self._task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await self._task
+        self._first_build_attempted.set()
 
 
 def _build(
