@@ -128,6 +128,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.spec.scope import (
     Entry,
 )
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
     TraceDefaultReading,
@@ -1197,6 +1198,7 @@ _COPIED_FIELDS = frozenset(
         "date_request",
         "detect_query",
         "role_query",
+        "bind_query",
         "entity_roles",
         "member_entities",
         "whole_entities",
@@ -6062,6 +6064,34 @@ def _breakdown_property(
     return named[0] if most and len(named) == 1 else None
 
 
+def listed_breakdown_phrases(specs: Sequence[Spec], phrases: Iterable[str]) -> frozenset[str]:
+    """The `phrases`, normalised, that ask for a breakdown every one of `specs` lists: "by
+    purpose" on an answer whose series have more than one CRS purpose
+    (`ResolvedSpec.open_axis_facts`). An open property with one value splits nothing. Each word of the phrase names that
+    property (`_property_name_words`) and no other property of the answer as well
+    (`_breakdown_property`), so "by colour" and "by private sector" are none."""
+    properties = {slot.property for spec in specs for slot in spec.definition.identity.slots}
+    names = {prop: _property_name_words(prop) for prop in properties}
+    split = [
+        {fact.property for fact in spec.resolved.open_axis_facts or () if fact.distinct_count > 1}
+        for spec in specs
+    ]
+    listed: set[str] = set()
+    for phrase in phrases:
+        spans = breakdown_spans(phrase, connectives=_ASKED_BREAKDOWN_CONNECTIVES)
+        words = _content_words(phrase)
+        if len(spans) != 1 or label_negated_in_text(spans[0].phrase, phrase):
+            continue
+        prop = _breakdown_property(words, names)
+        if (
+            prop is not None
+            and all(_has_word(word, names[prop]) for word in words)
+            and all(prop in listed_by_spec for listed_by_spec in split)
+        ):
+            listed.add(normalize(phrase))
+    return frozenset(listed)
+
+
 def _asks_unplaced_split(
     state: ResolveState, pick: ShapeDraft, added: ShapeDraft, *, query_text: str | None
 ) -> bool:
@@ -6790,7 +6820,7 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         frame=state.frame,
         refused=state.interpretations.refused_on_pinned,
         availability=availability,
-        query_text=state.query_text or state.role_query,
+        query_text=state.query_text or state.bind_query or state.role_query,
         apply_policies=policies,
         policy_chooses_on=policies.chooses_on,
         part=state.variable_index,

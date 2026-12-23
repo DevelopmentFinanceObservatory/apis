@@ -177,7 +177,7 @@ def test_a_v1_menu_count_does_not_wait_for_the_scope_decision(monkeypatch: pytes
     setup: Any = SimpleNamespace(
         served_filter=served_filter, counts_pinned=False, facet_bindings=None
     )
-    materialised: Any = SimpleNamespace(member_facts={})
+    materialised: Any = SimpleNamespace(member_facts={}, sv_dcids=[])
 
     async def run() -> None:
         undecided = asyncio.get_running_loop().create_future()

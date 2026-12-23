@@ -807,6 +807,12 @@ class _BreadthReads:
         with self._lock:
             return [self._read[sv] for sv in stat_vars]
 
+    def known(self, stat_vars: Sequence[str]) -> list[ReadBreadth]:
+        """`stat_vars`' breadths in order, `UNREAD` for one no election has read. Reads
+        nothing."""
+        with self._lock:
+            return [self._read.get(sv, BreadthUnread.UNREAD) for sv in stat_vars]
+
     def _outcome(self, found: Mapping[str, int] | BreadthUnread | None) -> ReadBreadth:
         if isinstance(found, Mapping):
             return found
@@ -832,6 +838,12 @@ class PendingBreadth:
         """The breadth summed across `stat_vars`, read once per variable per binding. A
         `BreadthUnread` when any variable's read failed, `DEFECT` ahead of `UNREAD`."""
         return _summed_breadth(self.reads.read(self.stat_vars, deadline=self.deadline))
+
+    def known(self) -> Mapping[str, int] | Literal[BreadthUnread.UNREAD]:
+        """The breadth summed across `stat_vars` where an earlier election read each, else
+        `UNREAD`, a failed read included. Reads nothing."""
+        found = _summed_breadth(self.reads.known(self.stat_vars))
+        return found if isinstance(found, Mapping) else BreadthUnread.UNREAD
 
 
 def _summed_breadth(found: Sequence[ReadBreadth]) -> ReadBreadth:

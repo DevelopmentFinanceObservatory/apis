@@ -133,6 +133,9 @@ class ShapeDraft:
     # comes from recall-sampled sv_arc_facts. Bind display and SlotOptions.truncated
     # depend on this distinction. Directly built drafts default to False.
     slot_taxonomy_index_sourced: bool = field(default=False, compare=False)
+    # The keys of slot_taxonomy whose values are those of the whole five-tuple family
+    # though the taxonomy is not index-sourced, so their menus are not truncated.
+    whole_taxonomy_keys: frozenset[str] = field(default=frozenset(), compare=False)
     # By bound property and option value, the members the mint resolves for a pick of the
     # value, or None for a value whose members are undecided. A resubmit that counts its
     # options sets it (`bound_options.read_bound_options`). None on every other shape.

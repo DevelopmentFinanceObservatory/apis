@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import dataclasses
-import heapq
 import json
 import logging
 from collections.abc import Mapping, Sequence
+from typing import NamedTuple
 
 from dfo_apis.search.families.series.facts import (
     FiveTuple,
@@ -20,6 +20,7 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.families.values.measure_election import (
     identity_query,
+    listed_axis_values,
 )
 from dfo_apis.search.families.values.walked_members import (
     walked_family_label,
@@ -37,13 +38,10 @@ from dfo_apis.search.runtime.errors import (
     RoleSignatureError,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.views.members import five_tuple_row_index
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.statvar_members.logged import logged_five_tuple
 from dfo_data_tools.indexes.statvar_members.reverse import five_tuple_reverse_filters
 from dfo_data_tools.indexes.statvar_members.role_elections import five_tuple_arcs_match
-from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from search.engine.envelope import now_ms
 from search.engine.region.arcs import declared_props_from_arcs
@@ -107,74 +105,30 @@ def _reads_slot_taxonomy(shape: ShapeDraft) -> bool:
     return not shape.slot_taxonomy_index_sourced
 
 
-def _listed_family_page(ft: FiveTuple, *, max_results: int) -> tuple[str, ...] | None:
-    """The first `max_results` dcids of `ft`'s family read from the code index, in the dcid
-    order the graph returns them, or None when the index does not list the five-tuple whole.
-
-    Only a five-tuple with a listed row is whole: the export refuses unless every `StatVar`
-    of it is an index row or a listed row (`_verify_listed_five_tuples` in
-    `code_index/exchange/export.py`). A five-tuple with index rows alone can have variables
-    the index leaves out.
-
-    The rows are those `five_tuple_reverse_filters` selects: a qualifier or denominator `ft`
-    lacks is not filtered on, so variables that state one take a place on the page too."""
-    index = get_index()
-    listed = index.listed_by_five_tuple
-    if ft not in listed:
+def _listed_axis_values(state: _PromoteState, axes: Sequence[str]) -> dict[str, list[str]] | None:
+    """The values of `axes` across the shape's whole five-tuple family
+    (`measure_election.listed_axis_values`, whose rows are those the filters of
+    `_family_axis_sample` read, in the order a graph sample gives), or None where the code
+    index does not list it whole. A family with an unresolved qualifier can have variables
+    the index leaves out, since its five-tuple does not state it."""
+    if state.family_measurement_qualifiers != {state.ft.measurement_qualifier}:
         return None
-    rows = five_tuple_row_index(index).rows
-
-    def selected(five_tuple: FiveTuple) -> bool:
-        return five_tuple.measured_property == ft.measured_property and all(
-            asked is None or asked == held
-            for asked, held in (
-                (ft.population_type, five_tuple.population_type),
-                (ft.stat_type, five_tuple.stat_type),
-                (ft.measurement_qualifier, five_tuple.measurement_qualifier),
-                (ft.measurement_denominator, five_tuple.measurement_denominator),
-            )
-        )
-
-    return tuple(
-        heapq.nsmallest(
-            max_results,
-            (
-                row.dcid
-                for five_tuple in {*rows, *listed}
-                if selected(five_tuple)
-                for row in (*rows.get(five_tuple, ()), *listed.get(five_tuple, ()))
-            ),
-        )
-    )
+    return listed_axis_values(state.ft, axes)
 
 
-def _family_page(state: _PromoteState, graph: GraphReader) -> tuple[str, ...]:
-    """The first `resubmit_axis_sample` dcids of the shape's five-tuple family, from the code
-    index when it lists the five-tuple whole (`_listed_family_page`) and from one
-    `node_subjects` read otherwise. The graph has no page size, so that read returns the
-    whole family, 20,069 variables for nominal financial flows on the dev graph."""
-    max_results = settings().resubmit_axis_sample
-    listed = _listed_family_page(state.ft, max_results=max_results)
-    if listed is not None:
-        return listed
-    return graph.node_subjects(
-        (state.ft.measured_property or ""),
-        property="measuredProperty",
-        filters=five_tuple_reverse_filters(
-            population_type=(state.ft.population_type or ""),
-            stat_type=(state.ft.stat_type or ""),
-            measurement_qualifier=state.ft.measurement_qualifier,
-            measurement_denominator=state.ft.measurement_denominator,
-        ),
-        max_results=max_results,
-        deadline=state.deadline,
-    ).dcids
+class _FamilyAxisValues(NamedTuple):
+    """Values by axis, and whether they are those of the whole five-tuple family."""
+
+    by_axis: dict[str, list[str]]
+    whole: bool
 
 
-def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, list[str]]:
-    """Sample the values of `axes` across the shape's five-tuple family with one
-    `node_arcs_many` read of its first variables (`_family_page`), returning the confirmed
-    non-empty ones (`_confirm_axes_against_family`). The batch read follows `nextToken` and
+def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> _FamilyAxisValues:
+    """The non-empty values of `axes` across the shape's five-tuple family: those of the whole
+    family when the code index lists it (`_listed_axis_values`), else those its first
+    `resubmit_axis_sample` variables confirm (`_confirm_axes_against_family`), read with one
+    `node_subjects` and one `node_arcs_many` call. The graph has no page size, so the reverse
+    read returns the whole family. The batch read follows `nextToken` and
     EngineGraphClient's batch read does not. A failed read fails the request, so it waits up
     to the request deadline. A missing materialise client raises `EngineInfraError`."""
     if state.materialise_graph is None:
@@ -193,8 +147,23 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, 
             separators=(",", ":"),
         ),
     )
+    listed = _listed_axis_values(state, axes)
+    if listed is not None:
+        return _FamilyAxisValues(listed, whole=True)
+    page = state.materialise_graph.node_subjects(
+        (state.ft.measured_property or ""),
+        property="measuredProperty",
+        filters=five_tuple_reverse_filters(
+            population_type=(state.ft.population_type or ""),
+            stat_type=(state.ft.stat_type or ""),
+            measurement_qualifier=state.ft.measurement_qualifier,
+            measurement_denominator=state.ft.measurement_denominator,
+        ),
+        max_results=settings().resubmit_axis_sample,
+        deadline=state.deadline,
+    )
     family_arcs = state.materialise_graph.node_arcs_many(
-        _family_page(state, state.materialise_graph),
+        page.dcids,
         properties=(
             "constraintProperties",
             "populationType",
@@ -210,7 +179,9 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, 
         ft=state.ft,
         measurement_qualifiers=state.family_measurement_qualifiers,
     )
-    return {prop: values for prop, values in confirmed.items() if values}
+    return _FamilyAxisValues(
+        {prop: values for prop, values in confirmed.items() if values}, whole=False
+    )
 
 
 def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
@@ -370,13 +341,13 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
 
         # Grounding reads slot taxonomy only for a shape the code index does not include, so
         # only such a shape pays for the family sample of its unconfirmed axes.
-        axis_taxonomy_additions: dict[str, list[str]] = {}
+        family_axes = _FamilyAxisValues({}, whole=False)
         if (
             unconfirmed_axes
             and state.ft.measured_property
             and _reads_slot_taxonomy(state.shape_draft)
         ):
-            axis_taxonomy_additions = _family_axis_sample(state, unconfirmed_axes)
+            family_axes = _family_axis_sample(state, unconfirmed_axes)
 
         # The mint serves the antichain-minimal members of the family its walk resolves, so
         # the shape has that family.
@@ -408,14 +379,16 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
         state.resolved_arcs = {**(served.value.sv_arc_facts or {}), **state.resolved_arcs}
 
         # Merge family samples for axes absent from the resolved members into slot taxonomy.
-        if axis_taxonomy_additions:
-            merged_taxonomy = dict(state.shape_draft.slot_taxonomy or {})
-            for slot_key in state.shape_draft.slot_keys:
-                values = axis_taxonomy_additions.get(slot_key.property_dcid or "")
-                if values:
-                    merged_taxonomy[f"{slot_key.axis}:{slot_key.property_dcid}"] = values
+        if family_axes.by_axis:
+            additions = {
+                f"{slot_key.axis}:{slot_key.property_dcid}": values
+                for slot_key in state.shape_draft.slot_keys
+                if (values := family_axes.by_axis.get(slot_key.property_dcid or ""))
+            }
             state.shape_draft = dataclasses.replace(
-                state.shape_draft, slot_taxonomy=merged_taxonomy
+                state.shape_draft,
+                slot_taxonomy={**(state.shape_draft.slot_taxonomy or {}), **additions},
+                whole_taxonomy_keys=frozenset(additions) if family_axes.whole else frozenset(),
             )
 
         # The resolved members include only the value a slot is bound to. Its other values

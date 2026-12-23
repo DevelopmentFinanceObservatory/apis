@@ -3666,8 +3666,9 @@ components:
           type: array
           maxItems: 2
           uniqueItems: true
-          description: The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role.
-          items: { type: string, enum: [provider, recipient] }
+          description: The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role. Name creditor and debtor for debt, and provider and recipient for everything else. provider and creditor open one side, as recipient and debtor do, and two words for one side answer 400 request_invalid. Answers and definitions keep provider and recipient.
+          items: { type: string, enum: [provider, recipient, creditor, debtor] }
+          not: { enum: [[provider, creditor], [creditor, provider], [recipient, debtor], [debtor, recipient]] }
         entities:
           type: array
           maxItems: 16
@@ -5320,7 +5321,7 @@ components:
           description: The code's parent node in its hierarchy.
         edit:
           $ref: "#/components/schemas/Edit"
-          description: The edit that binds the slot to this code (set.slots), ready to post to route 5. Absent when route 5 refuses it.
+          description: The edit that binds the slot to this code (set.slots), ready to post to route 5. Absent when route 5 refuses it, and on an option with no counted rows, whose edit route 5 may still accept.
 
     OptionCurrency:
       type: object
@@ -6369,6 +6370,7 @@ components:
       properties:
         items:
           type: array
+          description: Empty with partial false when the axis has nothing to pick; for a constraint slot, no code found for it gives rows for the dataset's entities and years.
           items: { $ref: "#/components/schemas/OptionItem" }
         partial:
           type: boolean

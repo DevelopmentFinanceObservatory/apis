@@ -140,6 +140,7 @@ from search.engine.entry.parsed_fields import (
     ParsedExclusions,
     QualifierReading,
     extracted_dates,
+    parsed_bind_query,
     parsed_exclusions,
     qualifier_phrases,
     read_qualifiers,
@@ -572,6 +573,7 @@ def interpret_parts(
             member_entities=entities[i].member_entities,
             whole_entities=entities[i].whole_entities,
             role_query=role_queries_and_warnings[i][0],
+            bind_query=parsed_bind_query(p),
             open_axes=open_axes[i],
             giving_role=givers[i],
             giver_phrases=qualifier_readings[i].givers,
@@ -579,7 +581,15 @@ def interpret_parts(
             and givers[i] is not None
             and (places_named or i in reader.every_place),
             each_giver=each[i],
-            by_giver=each[i] or lists_givers(text or "", place=places[i], lone=one_read),
+            by_giver=each[i]
+            or (
+                any(
+                    lists_givers(phrase, place=None, lone=True)
+                    for phrase in qualifier_readings[i].givers
+                )
+                if text is None
+                else lists_givers(text, place=places[i], lone=one_read)
+            ),
             by_receiver=(
                 _posted_receiver(p)
                 if text is None

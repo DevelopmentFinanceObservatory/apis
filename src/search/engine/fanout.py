@@ -350,6 +350,7 @@ async def _stream_one_variable(
             operations=operations,
             measure_words=lambda text: measure_text(text, reading),
             open_axes=asked_open_axes(open_axes, operations),
+            bind_query=without_scope_phrases(part.bind_query, scope_intake) or part.bind_query,
             query_text=query_text and (without_scope_phrases(query_text, scope_intake) or None),
             unclaimed=request.unclaimed,
             qualifiers=part.coded_qualifiers,
