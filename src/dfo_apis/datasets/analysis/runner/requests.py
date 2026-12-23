@@ -231,6 +231,7 @@ from dfo_analysis_engine.spec.recipe import (
 )
 from dfo_analysis_engine.spec.steps import TotalMembers
 from dfo_apis.datasets.admission.ledger import ByteLedger
+from dfo_apis.datasets.analysis.counted_twice import counted_twice_message
 from dfo_apis.datasets.analysis.recipes.forms import (
     RECIPE_FORM,
 )
@@ -270,7 +271,6 @@ from dfo_apis.datasets.wire.warnings import (
     PLACES_OR_DONORS_OVERLAP,
     REPORTERS_COMBINED,
     REPORTERS_SUMMED,
-    places_or_donors_overlap_message,
     reporters_combined_message,
     reporters_summed_message,
 )
@@ -1593,24 +1593,14 @@ def _reporter_warnings(
 def _overlap_warnings(evaluation: Evaluation | EvaluationFacts) -> list[WarningModel]:
     """One `places_or_donors_overlap` warning for what the values of `evaluation` count twice
     (`Evaluation.counted_twice`), none where they count no amount twice."""
-    if (first := evaluation.counted_twice) is None:
+    if (found := evaluation.counted_twice) is None:
         return []
-
-    def shown(ref: str) -> str:
-        name = first.names.get(ref, ref)
-        return ref if name == ref else f"{name} ({ref})"
-
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[PLACES_OR_DONORS_OVERLAP]
     return [
         WarningModel(
             code=PLACES_OR_DONORS_OVERLAP,
             severity=severity,
-            message=places_or_donors_overlap_message(
-                [shown(ref) for ref in first.refs],
-                shared=None if first.member is None else shown(first.member),
-                in_some_years=None if first.in_some_years is None else shown(first.in_some_years),
-                period=first.period,
-            ),
+            message=counted_twice_message(found),
         )
     ]
 

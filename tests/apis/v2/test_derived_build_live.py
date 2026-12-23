@@ -23,6 +23,7 @@ from httpx import Response
 
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
+from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
@@ -383,6 +384,21 @@ def test_a_sum_of_the_same_data_under_two_ids_is_built(rig):
 
     assert created.status_code == 201, created.text
     assert _values_of(rig, created.json()["id"]) == [2000, 6000]
+    # Two sides that add exactly the same amounts double them on purpose.
+    assert "warnings" not in created.json()
+
+
+def _overlap(rig, created) -> dict:
+    """The one warning of the version route 8 `created`, that it counts an amount twice, which its
+    row stores as it is served."""
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts)
+    [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["id"])
+    assert not schema_errors("StoredVersionFacts", stored)
+    [warning] = facts["warnings"]
+    assert stored["warnings"] == [warning]
+    assert (warning["code"], warning["severity"]) == ("places_or_donors_overlap", "warn")
+    return warning
 
 
 def _values_of(rig, version_id: str) -> list[float]:
@@ -470,6 +486,21 @@ def test_a_sum_adds_a_total_its_members_do_not_add_up_to(rig, ranked):
 
     assert created.status_code == 201, created.text
     assert _values_of(rig, created.json()["id"]) == [13000]
+    params = _overlap(rig, created)["params"]
+    assert "DACAfrica" in [member["id"] for member in params["members"]]
+    assert params["shared"]["id"] in ("country/GHA", "country/KEN")
+
+
+def test_a_version_whose_check_could_not_be_made_says_so(rig, monkeypatch: pytest.MonkeyPatch):
+    """The time of the check is over before it compares two places."""
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "DACAfrica": 9000})
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+    monkeypatch.setattr(counted_twice, "CHECK_BUDGET_S", 0.0)
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    assert "params" not in _overlap(rig, created)
 
 
 def test_a_step_call_the_engine_finds_invalid_is_a_server_fault(rig, monkeypatch, caplog):
@@ -488,31 +519,17 @@ def test_a_step_call_the_engine_finds_invalid_is_a_server_fault(rig, monkeypatch
     assert any(record.levelname == "ERROR" and record.exc_info for record in caplog.records)
 
 
-@pytest.mark.parametrize(
-    "extra_types, expected_status, chained",
-    [
-        (("Country", "Place"), 201, False),
-        (("City", "Place"), 422, False),
-        ((), 422, False),
-        (("Country", "Place"), 201, True),
-        (("City", "Place"), 422, True),
-    ],
-    ids=["countries", "mixed", "unknown", "compared-countries", "compared-mixed"],
-)
-def test_population_rank_checks_graph_place_types(rig, extra_types, expected_status, chained):
+def _population(rig, values: dict[str, float], places: dict[str, dict]) -> str:
+    """Register the version 2 dataset of the population of each place of `values` in 2016, served by
+    `rig` over a graph with the arcs of `places`. Return its id."""
     stat_var = "Count_Person"
-    extra = "country/ZZZ"
-    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
     graph = FakeMintGraphReader(
         arcs={
             stat_var: {"typeOf": ("StatisticalVariable",), "measuredProperty": ("count",)},
             "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
             "USD": {"typeOf": ("UnitOfMeasure",)},
             "GrantEquivalent": {"typeOf": ("MeasurementMethod",)},
-            **{
-                place: {"typeOf": extra_types if place == extra else ("Country", "Place")}
-                for place in values
-            },
+            **places,
         },
         facets={(stat_var, place): [_FACET] for place in values},
     )
@@ -568,7 +585,29 @@ def test_population_rank_checks_graph_place_types(rig, extra_types, expected_sta
     rig.deps.registry.register_definition(
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
-    built = _build(rig, base.spec_id)
+    return base.spec_id
+
+
+@pytest.mark.parametrize(
+    "extra_types, expected_status, chained",
+    [
+        (("Country", "Place"), 201, False),
+        (("City", "Place"), 422, False),
+        ((), 422, False),
+        (("Country", "Place"), 201, True),
+        (("City", "Place"), 422, True),
+    ],
+    ids=["countries", "mixed", "unknown", "compared-countries", "compared-mixed"],
+)
+def test_population_rank_checks_graph_place_types(rig, extra_types, expected_status, chained):
+    extra = "country/ZZZ"
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
+    places = {
+        place: {"typeOf": extra_types if place == extra else ("Country", "Place")}
+        for place in values
+    }
+    base_id = _population(rig, values, places)
+    built = _build(rig, base_id)
     assert built.status_code == 201, built.text
     base_version_id = built.json()["id"]
     with rig.store.transaction() as tx:
@@ -579,11 +618,11 @@ def test_population_rank_checks_graph_place_types(rig, extra_types, expected_sta
     assert "observationAbout_type" not in frame.columns
     assert {row["observationAbout"]: row["value"] for row in frame.table.to_pylist()} == values
 
-    inputs = {"population": base.spec_id}
+    inputs = {"population": base_id}
     steps = []
     rank_input = "population"
     if chained:
-        inputs["peer"] = base.spec_id
+        inputs["peer"] = base_id
         rank_input = "combined"
         steps.append(
             {
@@ -1440,6 +1479,45 @@ def test_a_derived_build_whose_label_read_fails_fails_for_a_retry_and_publishes_
     assert _sql("SELECT count(*) FROM datasets.v2_version WHERE dataset_id = %s", following) == [
         (0,)
     ]
+
+
+class _NoContainers(EnrichmentLookup):
+    """An `EnrichmentLookup` that cannot read which places a place is inside."""
+
+    def containers(self, refs, *, deadline=None):
+        raise GraphReadError("the graph answered 503")
+
+
+def test_a_build_that_cannot_read_which_places_overlap_fails_for_a_retry(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """California is inside the United States by the graph alone."""
+    state, country = "geoId/06", "country/USA"
+    base = _population(
+        rig,
+        {state: 39, country: 330},
+        {
+            state: {"typeOf": ("AdministrativeArea1",), "containedInPlace": (country,)},
+            country: {"typeOf": ("Country",)},
+        },
+    )
+    assert _build(rig, base).status_code == 201
+    total = {"as": "total", "op": "aggregate", "input": "all", "by": "period", "operation": "sum"}
+    derived = _derived(rig, {"inputs": {"all": base}, "steps": [total]})
+    job = _queued(rig, derived, "user:" + "c" * 32)
+    with monkeypatch.context() as patched:
+        patched.setattr(rig.deps, "enrichment", _NoContainers(rig.deps.graph))
+
+        final = _deliver(rig, job.id)
+
+    assert final.problem is not None
+    assert (final.status, final.problem["action"]) == ("failed", "retry")
+    assert _sql("SELECT count(*) FROM datasets.v2_version WHERE dataset_id = %s", derived) == [(0,)]
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    assert _overlap(rig, created)["params"]["shared"]["id"] == state
 
 
 def test_a_derived_job_deferred_past_the_attempt_cap_still_retries_a_lapse_and_builds(rig):

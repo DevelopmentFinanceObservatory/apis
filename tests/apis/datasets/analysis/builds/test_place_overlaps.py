@@ -12,10 +12,16 @@ import pytest
 
 from dfo_analysis_engine.kernel.memberships import CountedTwice
 from dfo_apis.datasets.admission.pricing import Price
-from dfo_apis.datasets.analysis.builds.build import InputUnreadable, StoredVersions
+from dfo_apis.datasets.analysis import counted_twice
+from dfo_apis.datasets.analysis.builds.build import (
+    InputUnreadable,
+    StoredVersions,
+    overlap_warning,
+)
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._frame_chunks import frame_of_rows
@@ -780,3 +786,111 @@ def test_a_stored_result_beside_the_dataset_it_was_made_from_counts_an_amount_tw
     values, found = _built(_THREE, steps=steps, lines=_BY_PLACE, derived={"c": ("a", _KENYA_SUM)})
 
     assert (values, _refs(found)) == ([103], {"Earth", "country/KEN"})
+
+
+def test_the_places_named_do_not_depend_on_the_order_of_the_rows():
+    """The check names the first two it meets, and a frame has its rows in one order."""
+    places = ("country/KEN", "country/NGA", "EasternAfrica", "WesternAfrica", _NO_LIST, "Earth")
+    rows = _in("2020", *((place, 1.0) for place in places))
+
+    found = [
+        _built(ordered, steps=[_sum()], lines=_BY_PLACE)[1]
+        for ordered in (rows, rows[::-1], rows[3:] + rows[:3])
+    ]
+
+    assert found[0] is not None and len(found[0].refs) == 2
+    assert found[1:] == [found[0]] * 2
+
+
+_LABELS = {"country/KEN": {"label": "Kenya"}, "Earth": {"label": "World"}}
+_KENYA_NODE = {"id": "country/KEN", "label": "Kenya"}
+_WORLD_NODE = {"id": "Earth", "label": "World"}
+
+
+@pytest.mark.parametrize(
+    ("found", "params"),
+    [
+        (
+            CountedTwice(refs=("Earth", "country/KEN"), member="country/KEN", period="2020"),
+            {"members": [_WORLD_NODE, _KENYA_NODE], "shared": _KENYA_NODE, "period": "2020"},
+        ),
+        (
+            CountedTwice(refs=("country/KEN", "country/KEN"), member="country/KEN"),
+            {"members": [_KENYA_NODE], "shared": _KENYA_NODE},
+        ),
+        (
+            CountedTwice(
+                refs=("WorldBankLowIncome", "country/KEN"),
+                member="country/KEN",
+                in_some_years="WorldBankLowIncome",
+            ),
+            {
+                "members": [
+                    {"id": "WorldBankLowIncome", "label": "WorldBankLowIncome"},
+                    _KENYA_NODE,
+                ],
+                "shared": _KENYA_NODE,
+                "in_some_years_of": "WorldBankLowIncome",
+            },
+        ),
+        (
+            CountedTwice(refs=(_NO_LIST, "country/KEN")),
+            {"members": [{"id": _NO_LIST, "label": _NO_LIST}, _KENYA_NODE]},
+        ),
+        (CountedTwice(), None),
+    ],
+    ids=["includes", "one-place-twice", "some-years", "not-known", "not-checked"],
+)
+def test_the_warning_of_a_version_names_what_is_counted_twice(found, params):
+    warning = overlap_warning(found, fields=_LABELS)
+
+    assert (warning["code"], warning["severity"]) == ("places_or_donors_overlap", "warn")
+    assert warning.get("params") == params
+
+
+class _Slow:
+    """An enrichment whose reads take 60 seconds each of `clock`, and fail where told to."""
+
+    def __init__(self, clock: list[float], error: Exception | None = None) -> None:
+        self.clock, self.error, self.asked = clock, error, list[float | None]()
+
+    def lookup(self, refs: Any, *, deadline: float | None) -> dict[str, dict[str, str]]:
+        self.asked.append(deadline)
+        self.clock[0] += 60
+        if self.error is not None:
+            raise self.error
+        return {}
+
+
+def test_a_builds_reads_have_the_time_of_the_build_and_take_none_of_the_check(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(counted_twice, "monotonic", lambda: clock[0])
+    slow = _Slow(clock)
+    reads = counted_twice.BuildReads(enrichment=cast(Any, slow), deadline=1000.0)
+
+    reads.lookup(["geoId/06"])
+    reads.lookup(["geoId/48"])
+
+    assert (slow.asked, reads.spent()) == ([1000.0, 1000.0], False)
+    clock[0] += counted_twice.CHECK_BUDGET_S
+    assert reads.spent()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        GraphReadError("the graph answered 503"),
+        GraphCapExceededError("too big", cap_kind="bytes", observed=10, cap=1),
+    ],
+    ids=["upstream", "past-the-cap"],
+)
+def test_a_builds_reads_keep_the_first_that_fails_and_read_no_more(error):
+    slow = _Slow([0.0], error)
+    reads = counted_twice.BuildReads(enrichment=cast(Any, slow))
+
+    for _ in range(2):
+        with pytest.raises(GraphReadError):
+            reads.lookup(["geoId/06"])
+
+    assert isinstance(reads.unread, GraphReadError)
+    assert len(slow.asked) == 1

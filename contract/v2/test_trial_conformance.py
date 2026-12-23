@@ -1816,6 +1816,26 @@ def test_a_warning_that_names_members_carries_them():
         assert schema_errors({**bare, "params": {"members": []}}, "Warning"), code
 
 
+def test_an_overlap_names_its_members_or_carries_no_params():
+    bare = {"code": "places_or_donors_overlap", "severity": "warn"}
+    world, kenya = ({"id": "Earth", "label": "World"}, {"id": "country/KEN", "label": "Kenya"})
+    known = {"members": [world, kenya], "shared": kenya, "period": "2020"}
+    assert schema_errors(bare, "Warning") == []
+    assert schema_errors({**bare, "params": known}, "Warning") == []
+    assert schema_errors({**bare, "params": {**known, "members": [kenya]}}, "Warning") == []
+    assert (
+        schema_errors({**bare, "params": {**known, "in_some_years_of": "Earth"}}, "Warning") == []
+    )
+    for wrong in (
+        {"shared": kenya},
+        {**known, "members": []},
+        {**known, "members": [world, kenya, world]},
+        {**known, "shared": "country/KEN"},
+        {"members": [world, kenya], "in_some_years_of": "Earth"},
+    ):
+        assert schema_errors({**bare, "params": wrong}, "Warning"), wrong
+
+
 def test_a_unit_per_series_warning_counts_the_variables_past_the_twentieth():
     members = [{"id": f"dc/{i}", "label": f"Variable {i}"} for i in range(21)]
     warning = {"code": "unit_per_series", "severity": "info"}

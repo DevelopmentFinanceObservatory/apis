@@ -61,14 +61,20 @@ index and the membership policy. The facts name each party a step left out, with
 No column says which places include one another either, so the evaluation asks
 `counted_twice.run_memberships` for two places or parties a value of the result counts twice, such
 as World beside Kenya (`dfo_analysis_engine.run.evaluate.Evaluation.counted_twice`). It reads the
-graph only for the places the declared lists do not tell apart.
+graph only for the places the declared lists do not tell apart. The facts state what it finds as one
+`places_or_donors_overlap` warning (`overlap_warning`), whose params name the two, the member both
+include, the group it was in for some years only, and the period, or as one with no params where the
+check could not be made. A graph read of the check that fails ends the build for a retry, as a
+failed read of the labels does, unless the finding is certain without it: a stored version keeps its
+facts, so the build stores no doubt that another attempt can settle (`counted_twice.BuildReads`).
 
 Each step states what its values add up, by which the evaluation tells what the last one counts
 twice (`dfo_analysis_engine.run.amounts`). A derived version stores no such statement, so before a
 tree that adds values is priced, each derived input is computed once more from its own definition
 and recorded inputs, under a reservation of its own (`StoredVersions.read_inputs_again`). Where that
 cannot be done, what the input's values add up is not known, and the evaluation says that it could
-not be checked.
+not be checked. A tree that adds nothing is not checked: a filter over an input that itself counts
+an amount twice gives a version with no warning, though the input's version has one.
 
 A root read summed over statistical variables, an input whose lines keep a slot or an
 `aggregate` by a role at a level, is its version's canonical frame summed as v1 renders the
@@ -93,7 +99,7 @@ import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, build_frame_from_arrow, stream_frame_sha256
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 
-from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
+from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
 from dfo_analysis_engine.run.evaluate import EvaluatedStep
@@ -125,7 +131,11 @@ from dfo_apis.datasets.analysis.builds.tree import (
     subtree_request,
     takes_from_a_difference,
 )
-from dfo_apis.datasets.analysis.counted_twice import OverlapReads, run_memberships
+from dfo_apis.datasets.analysis.counted_twice import (
+    BuildReads,
+    counted_twice_message,
+    run_memberships,
+)
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
 from dfo_apis.datasets.analysis.runner.computing import (
     DEFAULT_BOUNDS,
@@ -185,6 +195,10 @@ from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
+from dfo_apis.datasets.wire.warnings import (
+    DATASETS_WARNING_CATALOGUE,
+    PLACES_OR_DONORS_OVERLAP,
+)
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions, write_grants
@@ -424,6 +438,11 @@ class StoredVersions:
         )
 
     @functools.cached_property
+    def overlap_reads(self) -> BuildReads:
+        """The graph reads of the check of what the run counts twice (`memberships`)."""
+        return BuildReads(enrichment=self.enrichment, deadline=self.deadline)
+
+    @functools.cached_property
     def memberships(self) -> Memberships:
         """What the places and parties of a run include (`counted_twice.run_memberships`), and what
         the rows of a derived input add up (`read_inputs_again`).
@@ -435,7 +454,7 @@ class StoredVersions:
             raise InputUnreadable("the members of the party totals need the code index")
         known = run_memberships(
             codes=self.groupby_index,
-            reads=OverlapReads(enrichment=self.enrichment),
+            reads=self.overlap_reads,
             roots=(),
             frames={},
         )
@@ -971,6 +990,7 @@ def build_derived(
 
     Raises:
         DefinitionNotBuildable: A summed root sums nothing.
+        GraphReadError: The graph failed the check of what the values count twice, or the labels.
         InputUnreadable: An input version cannot be read.
         As `compute_analysis` and the publication.
     """
@@ -1007,6 +1027,11 @@ def build_derived(
 
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
+        counted_twice = computed.evaluation.counted_twice
+        if (unread := source.overlap_reads.unread) is not None and (
+            counted_twice is None or counted_twice.doubt
+        ):
+            raise unread
         frame = computed.evaluation.frame
         # The columns the source supplied belong to the analysis, outside the stored grain.
         frame = without_columns(
@@ -1046,6 +1071,8 @@ def build_derived(
         if isinstance(grant, v2_versions.Withdrawal):
             return _Withdrawn(version_id=version_id, sources=sources)
         named = [party for entry in left_out for party in entry.parties]
+        if counted_twice is not None:
+            named += [ref for ref in (*counted_twice.refs, counted_twice.member) if ref]
         fields = read_entity_fields(
             deps.enrichment,
             list(dict.fromkeys([*frame_refs(chunks), *named])),
@@ -1075,8 +1102,11 @@ def build_derived(
             resolved=resolved,
             continuing=continuing,
         )
-        if left_out:
-            facts["warnings"] = left_out_warnings(left_out, definition=definition, fields=fields)
+        warnings = left_out_warnings(left_out, definition=definition, fields=fields)
+        if counted_twice is not None:
+            warnings.append(overlap_warning(counted_twice, fields=fields))
+        if warnings:
+            facts["warnings"] = warnings
         return BuiltVersion(
             dataset_id=job.dataset,
             version_id=version_id,
@@ -1389,6 +1419,39 @@ def left_out_warnings(
     return warnings
 
 
+def overlap_warning(
+    found: CountedTwice, *, fields: Mapping[str, Mapping[str, str]]
+) -> dict[str, object]:
+    """The `places_or_donors_overlap` warning for the two places or parties `found` names, with
+    their labels: one member where a value counts one place more than once, and no params where the
+    check could not be made."""
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[PLACES_OR_DONORS_OVERLAP]
+    names = {
+        ref: label
+        for ref in (*found.refs, found.member)
+        if ref and (label := fields.get(ref, {}).get("label"))
+    }
+
+    def node(ref: str) -> dict[str, str]:
+        return {"id": ref, "label": names.get(ref, ref)}
+
+    params: dict[str, object] = {}
+    if found.refs:
+        params["members"] = [node(ref) for ref in dict.fromkeys(found.refs)]
+    if found.member is not None:
+        params["shared"] = node(found.member)
+    if found.in_some_years is not None:
+        params["in_some_years_of"] = found.in_some_years
+    if found.period:
+        params["period"] = found.period
+    return {
+        "code": PLACES_OR_DONORS_OVERLAP,
+        "severity": severity,
+        "detail": counted_twice_message(replace(found, names=names)),
+        **({"params": params} if params else {}),
+    }
+
+
 def derived_facts(
     chunks: Callable[[], Iterator[Frame]],
     *,
@@ -1457,6 +1520,7 @@ __all__ = [
     "input_continuations",
     "input_lines",
     "left_out_warnings",
+    "overlap_warning",
     "parties_left_out",
     "read_version_frame",
     "resolution",

@@ -11,6 +11,10 @@ fails. What a failed read or the end of the time leaves unknown the warning says
 `OverlapReads.failed` marks the stored answer, which a request 15 minutes later computes and checks
 again (`runner.answers.UNCHECKED_FOR`). The names of what is found are read last, in the time left
 (`named_overlaps`).
+
+A derived build of `/v2` stores what it finds with the version, for as long as the version lasts, so
+its reads are `BuildReads`: one that fails ends the build for a retry, unless the finding is certain
+without it (`builds.build.build_derived`).
 """
 
 from __future__ import annotations
@@ -25,7 +29,12 @@ from typing import TYPE_CHECKING, Literal
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
 
 from dfo_analysis_engine.kernel.columnar import distinct
-from dfo_analysis_engine.kernel.memberships import Memberships, PlaceOverlap, PlacesNotTold
+from dfo_analysis_engine.kernel.memberships import (
+    CountedTwice,
+    Memberships,
+    PlaceOverlap,
+    PlacesNotTold,
+)
 from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.run.evaluate import Evaluation, RootFrame
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
@@ -36,7 +45,8 @@ from dfo_apis.datasets.analysis.place_overlaps import (
     in_all_from,
     overlap_from,
 )
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_apis.datasets.wire.warnings import places_or_donors_overlap_message
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.declarations import PARTIES_COUNTED_IN_TOTALS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.reads.enrichment import (
@@ -121,7 +131,7 @@ class OverlapReads:
             logger.warning("The names of some places could not be read", exc_info=True)
             return {}
 
-    def _read[T](self, read: Callable[[float], T]) -> T:
+    def _read[T](self, read: Callable[[float | None], T]) -> T:
         """What `read` gives by the deadline it is passed.
 
         Raises:
@@ -135,6 +145,34 @@ class OverlapReads:
         except Exception:
             self._stopped = True
             raise
+
+
+@dataclass(kw_only=True)
+class BuildReads(OverlapReads):
+    """The check of a run that starts again where the graph fails. Each read has until `deadline`,
+    the run's own, and takes none of `CHECK_BUDGET_S`, so that a slow graph is no reason to leave an
+    overlap unknown. `unread` is the first error of a read, one past its byte cap included, after
+    which the run reads no more."""
+
+    deadline: float | None = None
+    unread: GraphReadError | None = None
+
+    def _read[T](self, read: Callable[[float | None], T]) -> T:
+        """What `read` gives by the run's deadline.
+
+        Raises:
+            GraphReadError: This read or an earlier one of the run failed.
+        """
+        if self.unread is not None:
+            raise self.unread
+        ends_at, started = self._end(), monotonic()
+        try:
+            return read(self.deadline)
+        except (GraphReadError, GraphCapExceededError) as exc:
+            self.unread = GraphReadError(f"what the sums count twice: {exc}")
+            raise self.unread from exc
+        finally:
+            self._ends_at = ends_at + monotonic() - started
 
 
 def run_memberships(
@@ -181,6 +219,22 @@ def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapRe
     }
     names |= reads.names([ref for ref in refs if ref not in names])
     return replace(evaluation, counted_twice=replace(found, names=names)) if names else evaluation
+
+
+def counted_twice_message(found: CountedTwice) -> str:
+    """The words of the `places_or_donors_overlap` warning for `found`, each place or donor by its
+    name with its ref, or its ref alone where `found` has no name for it."""
+
+    def shown(ref: str) -> str:
+        name = found.names.get(ref, ref)
+        return ref if name == ref else f"{name} ({ref})"
+
+    return places_or_donors_overlap_message(
+        [shown(ref) for ref in found.refs],
+        shared=None if found.member is None else shown(found.member),
+        in_some_years=None if found.in_some_years is None else shown(found.in_some_years),
+        period=found.period,
+    )
 
 
 def total_members(codes: CodeIndex, total: str) -> frozenset[str] | None:
