@@ -573,6 +573,54 @@ def test_an_answer_naming_one_member_reads_the_family_only_until_its_election_se
     )
 
 
+def test_a_plan_whose_first_read_is_the_first_member_alone_sends_it_once(monkeypatch) -> None:
+    """A read holds one StatVar under this bound, so the plan already starts with the first
+    alone. It has no data, and `FakeGraph` keeps no record that would answer a second read."""
+    monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 2)
+    graph = _BatchRecordingGraph(_at(_MALE, _KEN))
+
+    facets_at_own_places(
+        graph,
+        dict.fromkeys([_FEMALE, _MALE, _OTHER], (_KEN, _TZA)),
+        needs_dates=False,
+        settled=lambda read: any(read.get(_MALE, {}).values()),
+    )
+
+    assert [stat_vars for stat_vars, _places in graph.batches] == [[_FEMALE], [_MALE]]
+
+
+def test_a_first_member_with_data_only_outside_the_years_asked_settles_no_election(
+    monkeypatch,
+) -> None:
+    """Three members state no constraint, so each is the family's total, the mint keeps all
+    three, and the first in order with a point in the years answers. The first member's data
+    ends before those years, so the plan runs after its read, and the second answers."""
+    monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 4)
+    members = [_FEMALE, _MALE, _OTHER]
+    graph = _BatchRecordingGraph(
+        {
+            **_at(_FEMALE, _KEN, _TZA, start="1990", end="1999"),
+            **_at(_MALE, _KEN, _TZA),
+            **_at(_OTHER, _KEN, _TZA),
+        }
+    )
+    shape = dataclasses.replace(
+        _shape(*members, complete=True), sv_arc_facts=dict.fromkeys(members, _arcs(None))
+    )
+
+    mat = _resolve(
+        shape,
+        graph,
+        _presence(dict.fromkeys(members, (_KEN, _TZA))),
+        date_request=DateRequest(window=TimeWindow(start_year=2015, end_year=2022), latest=False),
+    )
+
+    assert [stat_vars for stat_vars, _places in graph.batches[:2]] == [[_FEMALE], [_FEMALE, _MALE]]
+    assert mat.sv_dcids == [_MALE]
+    assert mat.population is not None
+    assert (mat.population.confirmed, mat.population.member_count_exact) == (1, False)
+
+
 @pytest.mark.parametrize("deployment", ["ours", "un"])
 @pytest.mark.parametrize("first_has_data", [True, False])
 def test_the_rest_of_a_plan_follows_a_first_member_that_settles_nothing(

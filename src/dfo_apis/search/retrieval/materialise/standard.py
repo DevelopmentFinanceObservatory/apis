@@ -109,8 +109,10 @@ def facets_at_own_places(
     request: the UN System Data Commons reads by GET, about 70 statistical variables to a
     request, and a read of a 2,896-member family at one place is 40 of them. A plan of several
     reads starts with the first `StatVar` alone, at its places, and runs in full where that does
-    not settle the caller; the request's record serves the `StatVar` to the read that names it
-    again (`request_facets.RequestFacets`). A plan of one read holds every `StatVar`.
+    not settle the caller. The read that names the `StatVar` again takes it from the request's
+    record (`request_facets.RequestFacets`) where the client has an observation cache, the
+    record had room for it and that read is at the same places; otherwise it asks for it again.
+    A plan of one read holds every `StatVar`.
     """
     by_places: dict[tuple[str, ...], list[str]] = {}
     for sv, places in places_of.items():
