@@ -5070,6 +5070,16 @@
               }
             }
           },
+          "404": {
+            "description": "not_found: no such component or revision, or the component was withdrawn by its owner or an operator. frame_unavailable: with cause revoked, the data the card shows was withdrawn; with cause unknown, there is no record of what its analysis was computed from.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "default": {
             "description": "any non-2xx response uses this envelope",
             "content": {
@@ -5718,7 +5728,7 @@
           "Presentation"
         ],
         "summary": "Create Share",
-        "description": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share.",
+        "description": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share. A payload that shows withdrawn data refuses frame_unavailable with cause revoked, and stores, pins and spends nothing. Its issues point at each stored card at fault, with the card's id as member, and at /payload when something outside those cards is at fault.",
         "operationId": "presentation_create_share",
         "requestBody": {
           "content": {
@@ -5752,6 +5762,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SharedResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: a card or revision that does not exist or was withdrawn, or a write_token whose share was taken down. frame_unavailable: with cause revoked and issues, a payload that shows withdrawn data; otherwise a card's frame, or an answer's dataset or version, that cannot be served or kept, with the reason as its cause.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -6395,7 +6415,7 @@
           "Presentation"
         ],
         "summary": "Read Share Slot Card",
-        "description": "Read the card a share's slot shows, drawn on the frame the slot serves. That is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes, as the slot's data route chooses it. With spec_id and content_version, the card is drawn on that frame, current while it is the slot's newest in the history and stale after, cached for five minutes. With component_id and revision too, the frame is served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention.",
+        "description": "Read the card a share's slot shows, drawn on the frame the slot serves. That is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes, as the slot's data route chooses it. With spec_id and content_version, the card is drawn on that frame, current while it is the slot's newest in the history and stale after. With component_id and revision too, the frame is served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention, and 404 frame_unavailable with cause revoked once the frame was withdrawn.",
         "operationId": "presentation_read_share_slot_card",
         "parameters": [
           {
@@ -6557,6 +6577,26 @@
           "304": {
             "description": "The If-None-Match ETag still names this card."
           },
+          "404": {
+            "description": "not_found: no such share or slot, or a slot that shows no card. frame_not_served: the slot never served its card on the frame named, or holds another card than the one named. frame_unavailable: with cause revoked, the data of the frame named or shown was withdrawn; otherwise the frame cannot be loaded, with the reason as its cause.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "frame_expired: the frame named is past the share route's retention.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "default": {
             "description": "any non-2xx response uses this envelope",
             "content": {
@@ -6586,7 +6626,7 @@
           "Presentation"
         ],
         "summary": "Read Share Slot Data",
-        "description": "Read the rows a share's slot serves. The frame is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes. With spec_id and content_version, the rows are that frame's, current while it is the slot's newest in the history and stale after, cached for five minutes. With component_id and revision too, the rows are served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention.",
+        "description": "Read the rows a share's slot serves. The frame is a snapshot's recorded frame, or a live slot's newest data, checked at most every 15 minutes. With spec_id and content_version, the rows are that frame's, current while it is the slot's newest in the history and stale after. With component_id and revision too, the rows are served only while the slot holds that card. 404 frame_not_served when the share's history never recorded the slot's current card on it or the slot no longer holds the named card, 410 frame_expired once the frame is past the share route's retention, and 404 frame_unavailable with cause revoked once the frame was withdrawn.",
         "operationId": "presentation_read_share_slot_data",
         "parameters": [
           {
@@ -6782,6 +6822,26 @@
           },
           "304": {
             "description": "The If-None-Match ETag still names these rows."
+          },
+          "404": {
+            "description": "not_found: no such share or slot, or a slot that shows no card. frame_not_served: the slot never served its card on the frame named, or holds another card than the one named. frame_unavailable: with cause revoked, the data of the frame named or shown was withdrawn; otherwise the frame cannot be loaded, with the reason as its cause.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "frame_expired: the frame named is past the share route's retention.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           },
           "default": {
             "description": "any non-2xx response uses this envelope",
@@ -8500,7 +8560,7 @@
             "maxLength": 200,
             "minLength": 1,
             "title": "Text",
-            "description": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country', 'every place' or 'the world as a whole' for the place scope, as its members are typed"
+            "description": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country with data', 'every place' or 'the world as a whole' for the place scope, as its members are"
           },
           "refs": {
             "items": {
@@ -12301,7 +12361,7 @@
           },
           "payload": {
             "$ref": "#/components/schemas/JsonValue",
-            "description": "website-owned JSON stored with the share as given and read back on GET without what shows a withdrawn version, at most 10485760 bytes as compact UTF-8"
+            "description": "website-owned JSON stored with the share as given and read back on GET without what shows a withdrawn version, at most 10485760 bytes as compact UTF-8, each number counted as a plain decimal"
           },
           "write_token": {
             "anyOf": [
@@ -13697,7 +13757,7 @@
               "scope_limited"
             ],
             "title": "Code",
-            "description": "what kind of departure this is. 'closest_match': the answer shows the nearest measure the graph holds, not the one asked; a client draws a muted 'Closest match:' lead before the heading, and on a candidates part, whose readings stand in for a measure with no data, once before the first reading. 'measure_not_applied': a named measure qualifier was not applied, or, beside 'dataset_defaulted', the dataset that answers reads another measure than the default datasets read; shown then names the measure shown, and the text names it and the measure the default datasets read. 'codes_summed': a how slot binds a parent code whose figures add its children, and the data holds a child other than the one the parent's name means; shown joins the children the figures add, and the text names each with its code, and, when one child stands alone, the child the parent's name means that the data does not hold (IATI 'disbursements' read from expenditure, transaction type 4, alone). 'operation_not_applied': an operation the request named (a share, a ranking) was not run, so the amounts behind it are shown. 'breakdown_not_applied': a breakdown the request named was not applied, so the total is shown. 'entity_unavailable': an entity the request named holds no values in the series the answer reads, one departure per role; for a role the request named as a group, asked is the request's words for the group and the text counts the members without values; the text names any source holding values there that Search does not read. 'member_unavailable': a variable of the answer holds no values under the source, unit and method a reading reads, so it shows none; asked names those variables and shown the source read, and the text names that source and its unit, so each reading of a candidates part states its own; editing the source or the set binding that names the variables clears it. 'year_unavailable': a named year or range falls outside the years served. 'modelled_values': the served values are modelled or estimated. 'group_read_as_members': a named group was read as its member entities; on a flow role the text names the amounts the group's published total counts that no member holds, and, for a group whose published total is not its members' sum, says the source publishes its own figure for the group. 'whole_total_read': a flow side is read as its whole population, the total its source publishes for every party of that side (official donors (DAC) for 'official donors', 'all donors', or a donor side the request named nothing on or summed over); the text says what the total holds and how to list the side's members: in the question's words ('by donor') on the raw_text door, with open_roles on the others. 'whole_total_unpublished': the request named a whole population ('all donors', 'all recipients') on a side whose dataset publishes no total of it and holds no party outside it, so the side is left unnamed and the answer covers every party the dataset holds there; asked is the request's words, and the text names the dataset. 'official_donors_read': ODA counts official finance, so the donor side of an ODA measure holds the official donors alone where its dataset also lists private donors; asked is the request's words for a population it read as the official donors ('all donors'), or a private donor it named, which has no ODA; the text counts the private donors left out and points to private development finance. 'direction_discarded': a flow direction the request's own words named was not applied. 'organisation_read_as_source': an organisation the request named as a party to a flow, on an answer whose series has flow roles, is read as the source of the data, since the data that best matches the question does not list it as a party to a flow; asked is the request's words for it; search no longer emits it. 'direction_inferred': a place the request named without a direction is read on one direction, which over names, for one of four reasons: an operation runs over the other direction, a place the request named with a direction stands on the other and data holds the place on this one, only this direction holds data in the years asked, or a dataset lists the place among its providers, which the text names. 'organisation_read_as_party': an organisation the request named is read as a party to the flow, because the request named it as a party where it could also be the source, because another source the request named lists it as a party, because its words name no single source, or because none of the data it publishes measures what the request asked; asked is the request's words for it, and the text says which reason; search no longer emits it. 'core_contribution_read': the answer names a multilateral organisation as the recipient, so its figures are the donor's core contributions to it, which total ODA counts and a bilateral reading leaves out; shown is the organisation's name. 'dataset_defaulted': the request named no dataset and its years start after the last year the default dataset publishes, so the answer comes from a dataset that publishes those years; shown is that dataset's name, and the text names both datasets and the default's last year. The answering dataset can read the measure on another basis (gross disbursements where the default reads net ODA); the part then also carries 'measure_not_applied' naming the measure shown and the one the default datasets read. 'scope_limited': a no_data answer's check covered only values the engine chose, which the request did not name; its text names only what the check covered ('This check covered only ODA.')"
+            "description": "what kind of departure this is. 'closest_match': the answer shows the nearest measure the graph holds, not the one asked; a client draws a muted 'Closest match:' lead before the heading, and on a candidates part, whose readings stand in for a measure with no data, once before the first reading. 'measure_not_applied': a named measure qualifier was not applied, or, beside 'dataset_defaulted', the dataset that answers reads another measure than the default datasets read; shown then names the measure shown, and the text names it and the measure the default datasets read. 'codes_summed': a how slot binds a parent code whose figures add its children, and the data holds a child other than the one the parent's name means; shown joins the children the figures add, and the text names each with its code, and, when one child stands alone, the child the parent's name means that the data does not hold (IATI 'disbursements' read from expenditure, transaction type 4, alone). 'operation_not_applied': an operation the request named (a share, a ranking) was not run, so the amounts behind it are shown. 'breakdown_not_applied': a breakdown the request named was not applied. The answer shows the total or, where the series does not mark which places have the role asked for, the places it covers. 'entity_unavailable': an entity the request named holds no values in the series the answer reads, one departure per role; for a role the request named as a group, asked is the request's words for the group and the text counts the members without values; the text names any source holding values there that Search does not read. 'member_unavailable': a variable of the answer holds no values under the source, unit and method a reading reads, so it shows none; asked names those variables and shown the source read, and the text names that source and its unit, so each reading of a candidates part states its own; editing the source or the set binding that names the variables clears it. 'year_unavailable': a named year or range falls outside the years served. 'modelled_values': the served values are modelled or estimated. 'group_read_as_members': a named group was read as its member entities; on a flow role the text names the amounts the group's published total counts that no member holds, and, for a group whose published total is not its members' sum, says the source publishes its own figure for the group. 'whole_total_read': a flow side is read as its whole population, the total its source publishes for every party of that side (official donors (DAC) for 'official donors', 'all donors', or a donor side the request named nothing on or summed over); the text says what the total holds and how to list the side's members: in the question's words ('by donor') on the raw_text door, with open_roles on the others. 'whole_total_unpublished': the request named a whole population ('all donors', 'all recipients') on a side whose dataset publishes no total of it and holds no party outside it, so the side is left unnamed and the answer covers every party the dataset holds there; asked is the request's words, and the text names the dataset. 'official_donors_read': ODA counts official finance, so the donor side of an ODA measure holds the official donors alone where its dataset also lists private donors; asked is the request's words for a population it read as the official donors ('all donors'), or a private donor it named, which has no ODA; the text counts the private donors left out and points to private development finance. 'direction_discarded': a flow direction the request's own words named was not applied. 'organisation_read_as_source': an organisation the request named as a party to a flow, on an answer whose series has flow roles, is read as the source of the data, since the data that best matches the question does not list it as a party to a flow; asked is the request's words for it; search no longer emits it. 'direction_inferred': a place the request named without a direction is read on one direction, which over names, for one of four reasons: an operation runs over the other direction, a place the request named with a direction stands on the other and data holds the place on this one, only this direction holds data in the years asked, or a dataset lists the place among its providers, which the text names. 'organisation_read_as_party': an organisation the request named is read as a party to the flow, because the request named it as a party where it could also be the source, because another source the request named lists it as a party, because its words name no single source, or because none of the data it publishes measures what the request asked; asked is the request's words for it, and the text says which reason; search no longer emits it. 'core_contribution_read': the answer names a multilateral organisation as the recipient, so its figures are the donor's core contributions to it, which total ODA counts and a bilateral reading leaves out; shown is the organisation's name. 'dataset_defaulted': the request named no dataset and its years start after the last year the default dataset publishes, so the answer comes from a dataset that publishes those years; shown is that dataset's name, and the text names both datasets and the default's last year. The answering dataset can read the measure on another basis (gross disbursements where the default reads net ODA); the part then also carries 'measure_not_applied' naming the measure shown and the one the default datasets read. 'scope_limited': a no_data answer's check covered only values the engine chose, which the request did not name; its text names only what the check covered ('This check covered only ODA.')"
           },
           "binding_ref": {
             "anyOf": [
@@ -14474,7 +14534,7 @@
               }
             ],
             "title": "Rows",
-            "description": "the rows the definition's series serve: one per series and date, totals included. A long-layout CSV or XLSX keeps the rows where a role the Datasets options document lists in long_layout_totals holds a total out of its main table, so that table can hold fewer. Null when it could understate: a served member the coverage artifact does not hold"
+            "description": "the rows the definition's series serve: one per series and date, totals included. A long-layout CSV or XLSX keeps the rows where a role the Datasets options document lists in long_layout_totals holds a total out of its main table, so that table can hold fewer. Null when it could understate: a served member the coverage artifact does not hold, or an answer that covers the countries with data because the check of its other places did not finish"
           },
           "rows_exact": {
             "type": "boolean",
@@ -18790,7 +18850,7 @@
               "timed_out"
             ],
             "title": "Reason",
-            "description": "why nothing could be returned, in contract resolution order. \"entity_not_resolved\" means a named entity could not be resolved to a graph node; \"entity_ambiguous\" means a named entity matched more than one graph candidate and none could be preferred over the others, distinct from \"entity_not_resolved\", where no node matched at all; \"entity_role_not_admitted\" means a named entity resolved to exactly one graph node, but no role any candidate shape declares admits that node's graph type -- the entity is real, just not the kind of thing this query's data is reported for; \"entity_set_too_large\" means every named entity resolved, but the places the request names, counting the members of each group or region among them and summed over the roles they sit on, exceed what the engine binds in one request -- distinct from every other entity_* reason, where one entity, not the size of the set, is what failed; \"variable_not_resolved\" means no StatVar matched the variable text (e.g. an absent posted stat_var_dcid or entity, or no measure match at all); \"role_not_resolved\" means the query names a role the engine could not resolve; \"unit_not_resolved\" means the unit binder could not classify a token in the requested unit phrase against its lexicons; \"no_matching_slice\" means the measure matched fine, but the requested combination has no corresponding data series -- the constructed/derived variable does not exist in the graph at all. Covers an identity resubmit refine edit with no confirmable sibling StatVar for the edited slice, and a dev-finance scheme x purpose x recipient combination that was never published as a series, on raw-text and resubmit alike; \"binding_mismatch\" means the variable resolved and graph-confirmed StatVars exist, but none satisfies the requested slot bindings, either because a resolved value on a bound property mismatched or because the StatVar's value on a bound property is present but could not be read (an unresolvable dcid); distinct from \"no_matching_slice\" (the combination was never published at all) and \"variable_not_resolved\" (no StatVar matched at all); \"denominator_not_available\" means the query asks for a normalised form (per person, per area, a rate or a share) or names a denominator, and the matched series is not in that form or divides by another base; \"no_observations\" means a StatVar WAS confirmed to exist but has no observation at the resolved entity (it exists, but not data here); \"facet_not_available\" means observations exist at the entity, none under the requested facet values; \"role_incompatible\" means the role is real, and the StatVar does not declare it; \"role_signature_incompatible\" means the resolved StatVars carry incompatible role signatures and no partition into candidates was possible; \"source_code_not_held\" means no variable held under the part's source_code by a source search serves can answer the part: no served source holds the code, the part's sources exclude every source that does, the code's variables cannot answer the part as asked, or the part states a unit other than the one the code names; \"source_code_ambiguous\" means two of the part's sources hold its source_code; \"source_code_shares_variable\" means the source_code's variables answer other codes of its source too, and the codes do not each name a different unit, so search cannot serve the code alone; \"qualifier_not_bound\" means the variable resolved to a series family, but a narrowing term the request's text named bound no constraint slot: no code system in the packaged index carries it, or its registered rows landed in no binding; \"timed_out\" means the request reached its time limit before this part was answered (diagnostics.timed_out is true); the question may hold data, so asking it again, alone or narrower, can answer it"
+            "description": "why nothing could be returned, in contract resolution order. \"entity_not_resolved\" means a named entity could not be resolved to a graph node; \"entity_ambiguous\" means a named entity matched more than one graph candidate and none could be preferred over the others, distinct from \"entity_not_resolved\", where no node matched at all; \"entity_role_not_admitted\" means a named entity resolved to exactly one graph node, but no role any candidate shape declares admits that node's graph type -- the entity is real, just not the kind of thing this query's data is reported for; \"entity_set_too_large\" means every named entity resolved, but the places the request names, counting the members of each group or region among them and summed over the roles they sit on, exceed what the engine binds in one request -- distinct from every other entity_* reason, where one entity, not the size of the set, is what failed; \"variable_not_resolved\" means no StatVar matched the variable text (e.g. an absent posted stat_var_dcid or entity, or no measure match at all); \"role_not_resolved\" means the query names a role the engine could not resolve; \"unit_not_resolved\" means the unit binder could not classify a token in the requested unit phrase against its lexicons; \"no_matching_slice\" means the measure matched fine, but the requested combination has no corresponding data series -- the constructed/derived variable does not exist in the graph at all. Covers an identity resubmit refine edit with no confirmable sibling StatVar for the edited slice, and a dev-finance scheme x purpose x recipient combination that was never published as a series, on raw-text and resubmit alike; \"binding_mismatch\" means the variable resolved and graph-confirmed StatVars exist, but none satisfies the requested slot bindings, either because a resolved value on a bound property mismatched or because the StatVar's value on a bound property is present but could not be read (an unresolvable dcid); distinct from \"no_matching_slice\" (the combination was never published at all) and \"variable_not_resolved\" (no StatVar matched at all); \"denominator_not_available\" means the query asks for a normalised form (per person, per area, a rate or a share) or names a denominator, and the matched series is not in that form or divides by another base; \"no_observations\" means a StatVar WAS confirmed to exist but has no observation at the resolved entity (it exists, but not data here); \"facet_not_available\" means observations exist at the entity, none under the requested facet values; \"role_incompatible\" means the role is real, and the StatVar does not declare it; \"role_signature_incompatible\" means the resolved StatVars carry incompatible role signatures and no partition into candidates was possible; \"source_code_not_held\" means no variable held under the part's source_code by a source search serves can answer the part: no served source holds the code, the part's sources exclude every source that does, the code's variables cannot answer the part as asked, or the part states a unit other than the one the code names; \"source_code_ambiguous\" means two of the part's sources hold its source_code; \"source_code_shares_variable\" means the source_code's variables answer other codes of its source too, and the codes do not each name a different unit, so search cannot serve the code alone; \"qualifier_not_bound\" means the variable resolved to a series family, but a narrowing term the request's text named bound no constraint slot: no code system in the packaged index carries it, or its registered rows landed in no binding; \"timed_out\" means the search for this part did not finish: the request reached its time limit (diagnostics.timed_out is true), or a data source that might hold the answer did not answer in time (diagnostics.timed_out is false); the question may hold data, so asking it again, alone or narrower, can answer it"
           },
           "cause": {
             "anyOf": [
@@ -18889,7 +18949,7 @@
               }
             ],
             "title": "Elected Count",
-            "description": "optional; how many StatVars the request actually elected. Present whenever the elected shape's variable identity was graph-confirmed, whatever no_data reason or gate the outcome ultimately carries. None when the outcome stops short of a graph-confirmed identity altogether (variable_not_resolved, role_not_resolved, role_signature_incompatible, and binding_mismatch all resolve no StatVar to count). Counts the SAME variable as flagged_match whenever flagged_match is present. On gate=only_alternate_has_data, where flagged_match is absent, elected_count still counts the variable the request elected, distinct from alternate_match's different variable."
+            "description": "optional; how many StatVars the request actually elected. Present whenever the elected shape's variable identity was graph-confirmed, whatever no_data reason or gate the outcome ultimately carries. None when the outcome stops short of a graph-confirmed identity altogether (variable_not_resolved, role_not_resolved, role_signature_incompatible, and binding_mismatch all resolve no StatVar to count). Counts the SAME variable as flagged_match whenever flagged_match is present. On gate=only_alternate_has_data, where flagged_match is absent, elected_count still counts the variable the request elected, distinct from alternate_match's different variable. 0 on a part shown without its figures, which states that a reading was elected and not how many StatVars it has."
           },
           "entity_terms": {
             "items": {
@@ -19578,7 +19638,9 @@
               "observations_preview_too_large",
               "observations_nothing_to_probe",
               "observations_clients_unavailable",
-              "observations_no_points"
+              "observations_no_points",
+              "observations_withdrawn",
+              "withdrawal_check_failed"
             ],
             "title": "Reason",
             "description": "machine-readable cause, equal to the accompanying Warning's code when one fires"
@@ -24874,7 +24936,7 @@
             },
             "type": "array",
             "title": "Slot Options",
-            "description": "the candidate set each bound slot was chosen from, one entry per slot with a non-empty taxonomy; omits when/source and any slot with no observed or seeded values. spec_id does not depend on this field, so it never affects permalinks or dedup."
+            "description": "the candidate set each bound slot was chosen from, one entry per slot with a non-empty taxonomy; omits when/source, any slot with no observed or seeded values, and any slot whose every option was counted at zero, since a pick of each would have no data. spec_id does not depend on this field, so it never affects permalinks or dedup."
           },
           "entity_options": {
             "items": {
@@ -29124,6 +29186,37 @@
         "title": "SideBinding",
         "description": "An option that sets what one flow side of the identity names: the parties as posted,\nor the side's whole, its published total or, with no total, the side left open."
       },
+      "SideTotal": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Role",
+            "description": "the identity's role key on the side"
+          },
+          "refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Refs",
+            "description": "the dcids of the total, as an identity names the side"
+          },
+          "year": {
+            "type": "integer",
+            "title": "Year",
+            "description": "the last year of the total, or its first"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "refs",
+          "year"
+        ],
+        "title": "SideTotal",
+        "description": "A published total of one side of the flow, and the year its data stops."
+      },
       "SimpleUnit": {
         "properties": {
           "ref": {
@@ -29830,7 +29923,7 @@
               }
             ],
             "title": "Served Rows",
-            "description": "the rows this answer's file would hold if this option were bound instead of the current value, in the terms of ResolvedSpec.download.rows: one per series and year with a point inside the requested window, or under 'latest' one per series holding its StatVar's latest year. A series is a served StatVar carrying the option or one of its code-index descendants (the widening the binder applies to a bound value) at one entity, or donor and recipient pair. An unbound slot counts the answer's own family; a bound slot counts the family with that slot left unbound and every other binding kept. An option this answer would serve nothing for is omitted from the menu, except the slot's current value. None where the option is not counted: on entity_options, facet_options and the options door, and on a bound slot whose family needs graph reads to count, where a trailing slot_options event can supply it. A StatVar the coverage artifact does not hold adds no rows: the count covers the pick's other StatVars, and an option all of whose StatVars are missing from the artifact is omitted"
+            "description": "the rows this answer's file would hold if this option were bound instead of the current value, in the terms of ResolvedSpec.download.rows: one per series and year with a point inside the requested window, or under 'latest' one per series holding the one year a 'latest' read of the pick's own StatVars serves, which can differ from the answer's year. A series is a served StatVar carrying the option or one of its code-index descendants (the widening the binder applies to a bound value) at one entity, or donor and recipient pair. An unbound slot counts the answer's own family; a bound slot counts the family with that slot left unbound and every other binding kept. An option this answer would serve nothing for is omitted from the menu, except the slot's current value. None where the option is not counted: on entity_options, facet_options and the options door; on a bound slot whose family needs graph reads to count, where a trailing slot_options event can supply it; on an option whose StatVars the index leaves undecided; on an option whose own facet groups tie, which only a graph read settles; and on an option of an answer merged from several whose parts serve it in different years under 'latest'. A StatVar the coverage artifact does not hold adds no rows: the count covers the pick's other StatVars, and an option all of whose StatVars are missing from the artifact is omitted"
           },
           "served_rows_exact": {
             "anyOf": [

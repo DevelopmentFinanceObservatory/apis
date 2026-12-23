@@ -804,6 +804,7 @@ test = [
     { name = "pytest-split" },
     { name = "pytest-testmon" },
     { name = "pytest-xdist" },
+    { name = "uvloop" },
 ]
 typecheck = [
     { name = "dfo-analysis-engine" },
@@ -871,6 +872,7 @@ test = [
     { name = "pytest-split", specifier = ">=0.10.0" },
     { name = "pytest-testmon", specifier = ">=2.4.1" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
+    { name = "uvloop", specifier = ">=0.22.1" },
 ]
 typecheck = [
     { name = "dfo-analysis-engine", editable = "packages/dfo-analysis-engine" },

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import datetime
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from functools import cache
 from types import MappingProxyType
@@ -77,6 +77,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     SourceCodeRow,
     StatVarRow,
 )
+from dfo_data_tools.platform.runtime.config import emits_v2_paths
 from tests.data_tools.description._kit import validate_description
 
 _SPEC_ID = "spec_91d7345eec81a029629938b3d0ffd775"
@@ -691,10 +692,20 @@ def test_worked_example_serves_the_designs_description(path: str) -> None:
     assert _cut(_at(served, path), _at(expected, path)) == _at(expected, path)
 
 
+@pytest.fixture
+def _emission_reread() -> Iterator[None]:
+    """Leaves no reading of `DFO_EMIT_V2_PATHS` the test made to a later one."""
+    yield
+    emits_v2_paths.cache_clear()
+
+
+@pytest.mark.usefixtures("_emission_reread")
 def test_description_switch_keeps_unproven_data_links(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DFO_EMIT_V2_PATHS", raising=False)
+    emits_v2_paths.cache_clear()
     legacy = checked_version_description(_worked_example(), todays_words())
     monkeypatch.setenv("DFO_EMIT_V2_PATHS", "true")
+    emits_v2_paths.cache_clear()
 
     switched = checked_version_description(_worked_example(), todays_words())
 

@@ -149,6 +149,7 @@ from dfo_apis.datasets.wire.models.publish import MAX_ROWS as _MATERIALISE_RAW_F
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
+from dfo_apis.stores.database.capped_place_lists import open_capped_place_lists
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
@@ -176,7 +177,10 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
-from dfo_data_tools.platform.runtime.config import request_metrics_enabled
+from dfo_data_tools.platform.runtime.config import (
+    env_validation_error_message,
+    request_metrics_enabled,
+)
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.web.request_metrics import RequestMetricsMiddleware
@@ -303,7 +307,9 @@ class WorkerSettings(BaseSettings):
         try:
             return cls()
         except ValidationError as exc:
-            raise DatasetsConfigError(str(exc)) from exc
+            raise DatasetsConfigError(
+                env_validation_error_message(exc, env_prefix="", settings=cls)
+            ) from None
 
 
 class RetryQueueSettings(BaseSettings):
@@ -322,7 +328,9 @@ class RetryQueueSettings(BaseSettings):
         try:
             return cls()
         except ValidationError as exc:
-            raise DatasetsConfigError(str(exc)) from exc
+            raise DatasetsConfigError(
+                env_validation_error_message(exc, env_prefix="", settings=cls)
+            ) from None
 
 
 def _live_build_services(
@@ -544,6 +552,7 @@ def build_worker_app(
                         graph_base_url=live_settings.graph_base_url,
                     )
                     register_place_scope_memo(stack, generation, name=WORKER_PLACE_SCOPE_MEMO_NAME)
+                    stack.enter_context(open_capped_place_lists())
                     graph = build_graph_client(
                         base_url=live_settings.graph_base_url,
                         token=_settings.graph_token,

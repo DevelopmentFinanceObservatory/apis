@@ -345,7 +345,10 @@ def _unmarked_ids(value: object, into: set[tuple[str, str]], found: set[str]) ->
     field, and to `found` every id-shaped string anywhere in `value`."""
     if isinstance(value, BaseModel):
         marked = marked_fields(type(value))
-        for name in type(value).model_fields:
+        for name, info in type(value).model_fields.items():
+            if info.exclude:
+                # No answer sends it.
+                continue
             member = getattr(value, name)
             strings: set[str] = set()
             _strings(member, strings)

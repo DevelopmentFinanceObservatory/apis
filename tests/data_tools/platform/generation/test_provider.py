@@ -375,13 +375,19 @@ def test_refresh_if_stale_joins_a_refresh_started_by_stamp() -> None:
     assert source.started.wait(timeout=5.0)
     assert source.read_calls == 1
 
-    started = time.monotonic()
-    asyncio.run(provider.refresh_if_stale(timeout_s=0.2))
-    elapsed = time.monotonic() - started
-    assert elapsed >= 0.2
-    assert source.read_calls == 1  # The call joined stamp()'s refresh.
+    async def scenario() -> None:
+        # The held refresh outlasts this caller's time, so the call returns without it.
+        await provider.refresh_if_stale(timeout_s=0.2)
 
-    source.release.set()  # Finish the worker before the test ends.
+        joined = asyncio.create_task(provider.refresh_if_stale(timeout_s=5.0))
+        await asyncio.sleep(0.05)
+        assert not joined.done(), "the caller must wait for stamp()'s refresh"
+        source.release.set()
+        await joined
+
+    asyncio.run(scenario())
+    assert source.read_calls == 1  # Both calls joined stamp()'s refresh.
+    assert provider.stamp().token == "rev-a"
 
 
 def test_refresh_if_stale_does_not_retry_a_too_recent_failed_attempt() -> None:

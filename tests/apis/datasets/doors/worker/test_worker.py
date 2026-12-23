@@ -489,19 +489,31 @@ def test_run_operation_takes_one_coverage_snapshot_and_forwards_its_stamp_and_in
 
 
 @pytest.mark.parametrize(
-    ("failure", "code"),
+    ("failure", "code", "resets"),
     [
-        pytest.param(lambda: SpecNotFound(id=_SUBJECT_ID), "spec_not_found", id="spec-not-found"),
+        pytest.param(
+            lambda: SpecNotFound(id=_SUBJECT_ID), "spec_not_found", False, id="spec-not-found"
+        ),
+        # The dataset can have another version once its source is corrected.
+        pytest.param(
+            lambda: SnapshotRevoked(
+                id=_SUBJECT_ID, content_version="cv_" + "a" * 32, reason="licence"
+            ),
+            "snapshot_revoked",
+            True,
+            id="version-withdrawn",
+        ),
         # A single-place tie whose whole-variable breadth failed to build for a defect: a
         # retry would fail alike.
         pytest.param(
             lambda: VariableBreadthUnreadError(["fEUR", "fUSD"], transient=False),
             "internal_error",
+            False,
             id="breadth-defect",
         ),
     ],
 )
-def test_deterministic_failure_fails_regardless_of_final_attempt(failure, code):
+def test_deterministic_failure_fails_regardless_of_final_attempt(failure, code, resets):
     """A deterministic (non-retryable) classification fails the operation
     the same way whether or not this is the last Cloud Tasks attempt.
     `is_final_attempt` only changes the TRANSIENT branch.
@@ -525,8 +537,8 @@ def test_deterministic_failure_fails_regardless_of_final_attempt(failure, code):
     assert stored is not None
     assert stored.state == "failed"
     assert stored.refusal_code == code
-    # Resubmitting the identical request repeats this deterministic failure.
-    assert stored.retryable is False
+    # Whether resubmitting the identical request runs it again.
+    assert stored.retryable is resets
     # The row stores the refusal the synchronous door classifies for the same exception, its
     # wire fields alone: the line a classification names is logged, not stored.
     classified = classify_definition_exception(failure())
@@ -966,6 +978,7 @@ def test_a_run_whose_attempt_is_reclaimed_after_its_version_write_leaves_the_hea
         content_version="cv_stub",
         trace=SimpleNamespace(family_statement=UNKNOWN_FAMILY),
         inventory=(),
+        dependencies=SimpleNamespace(scope_unsettled=False),
     )
     monkeypatch.setattr(serve_module, "build_version", lambda **_: built)
     monkeypatch.setattr(

@@ -1,0 +1,44 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "government debt by creditor",
+  "user_message": "government debt by creditor",
+  "parts": [
+   {
+    "variable_text": "government debt",
+    "open_roles": [
+     "origin"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "government debt",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 21.76441700430587,
+  "generate": 21.423958001832943
+ }
+}

@@ -7,6 +7,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 
 import pg8000.exceptions
 import pytest
@@ -401,6 +402,128 @@ def test_a_withdrawal_is_recorded_once_and_kept(store):
         ):
             with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
                 tx.execute(statement)
+
+
+def test_the_withdrawn_datasets_are_those_whose_latest_version_is_withdrawn(store):
+    """An earlier withdrawn version leaves its dataset out. Every other id of a withdrawn
+    dataset is in, through the id map and the served ids, except one whose own latest version
+    is clean."""
+    old_id, posted_id = "spec_" + "f" * 32, "spec_" + "c" * 32
+    with store.transaction() as tx:
+        for dataset_id, versions in ((_DATASET, (1,)), (_OTHER, (2, 3))):
+            _dataset(tx, dataset_id)
+            for n in versions:
+                v2.insert_version(tx, _version(n, read_at=_T0, dataset_id=dataset_id))
+            tx.execute(
+                "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+                (_cv(versions[-1]), dataset_id),
+            )
+        tx.execute(
+            "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+            "VALUES (%s, %s, 'spec_v1', 'single')",
+            (old_id, _DATASET),
+        )
+        _dataset(tx, posted_id)
+        for served in (_DATASET, _OTHER):
+            tx.execute(
+                "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+                (posted_id, served),
+            )
+        before = v2.withdrawn_dataset_ids(tx)
+        for n in (1, 2):
+            v2.insert_withdrawal(tx, version_id=_cv(n), withdrawn_by="ops", reason="takedown")
+        after = v2.withdrawn_dataset_ids(tx)
+
+    assert (before, after) == (frozenset(), frozenset({_DATASET, old_id, posted_id}))
+
+
+def _blocked(store: LiveDatasetStore, *blocks: tuple[int, str, bool]) -> frozenset[str]:
+    """The withdrawn datasets once each block of `blocks`, a version's number, the dataset it is
+    set on and whether it is lifted, is written, where there were none before."""
+    with store.transaction() as tx:
+        assert v2.withdrawn_dataset_ids(tx) == frozenset()
+        for n, dataset_id, lifted in blocks:
+            tx.execute(
+                "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+                "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+                (dataset_id, _cv(n)),
+            )
+            if lifted:
+                tx.execute(
+                    "UPDATE datasets.dataset_block "
+                    "SET lifted_at = now(), lifted_by = 'ops', lift_reason = 'corrected' "
+                    "WHERE dataset_id = %s AND version_id = %s",
+                    (dataset_id, _cv(n)),
+                )
+        return v2.withdrawn_dataset_ids(tx)
+
+
+def _alias(tx: Transaction, posted_id: str, served_id: str) -> None:
+    tx.execute(
+        "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+        (posted_id, served_id),
+    )
+
+
+def test_a_standing_block_keeps_a_dataset_whose_rows_are_deleted_in_the_withdrawn_ones(store):
+    """The daily delete removes the version and the dataset's row and leaves the block. A lifted
+    block names nothing, and neither does one on a dataset with a clean latest version. A
+    dataset with one block lifted and another standing stays in."""
+    gone, posted_id, lifted, twice = ("spec_" + digit * 32 for digit in "1c23")
+    with store.transaction() as tx:
+        _dataset(tx)
+        v2.insert_version(tx, _version(1, read_at=_T0))
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (_cv(1), _DATASET),
+        )
+        _dataset(tx, posted_id)
+        # The registry keeps the deleted dataset's row.
+        _dataset(tx, gone)
+        tx.execute("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", (gone,))
+        _alias(tx, posted_id, gone)
+
+    found = _blocked(
+        store,
+        (1, gone, False),
+        (2, lifted, True),
+        (3, _DATASET, False),
+        (4, twice, True),
+        (5, twice, False),
+    )
+
+    assert found == frozenset({gone, posted_id, twice})
+
+
+@pytest.mark.parametrize("pair", ["id_map", "spec_alias"])
+@pytest.mark.parametrize("on", [0, 1], ids=["first-id", "second-id"])
+def test_a_block_on_either_id_of_a_dataset_names_both(store, pair: str, on: int):
+    """The old and the new id of a dataset, or its posted and its served one."""
+    ids = ("spec_" + "1" * 32, _DATASET)
+    with store.transaction() as tx:
+        for dataset_id in ids:
+            _dataset(tx, dataset_id)
+        if pair == "id_map":
+            mapping = v2.IdMapping(old_id=ids[0], new_id=ids[1], kind="spec_v1", support="single")
+            assert v2.insert_id_mapping(tx, mapping)
+        else:
+            _alias(tx, *ids)
+
+    assert _blocked(store, (1, ids[on], False)) == frozenset(ids)
+
+
+@pytest.mark.parametrize("looped", [False, True], ids=["chain", "loop"])
+def test_a_block_reaches_every_id_of_a_chain_of_aliases_and_ends_on_a_loop(store, looped: bool):
+    ids = ["spec_" + digit * 32 for digit in "1234"]
+    with store.transaction() as tx:
+        for dataset_id in ids:
+            _dataset(tx, dataset_id)
+        for posted_id, served_id in pairwise(ids):
+            _alias(tx, posted_id, served_id)
+        if looped:
+            _alias(tx, ids[-1], ids[0])
+
+    assert _blocked(store, (1, ids[1], False)) == frozenset(ids)
 
 
 def test_a_lock_waiting_on_a_withdrawal_returns_it(store):

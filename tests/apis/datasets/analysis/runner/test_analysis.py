@@ -390,6 +390,28 @@ def test_a_revoked_output_refuses_its_stored_answer_and_a_run_that_reuses_it() -
         assert (spec.code, spec.status) == ("snapshot_revoked", 410)
 
 
+def test_a_withdrawn_input_refuses_the_stored_answer_computed_from_it() -> None:
+    stores = Stores()
+    roots = source(stores)
+    request = AnalysisRequest.model_validate({"tree": _PER_PERSON})
+    first = run_analysis(request, source=roots, stores=stores.analysis())
+    prepared = prepare_analysis(request, source=roots)
+    assert stored_answer(prepared, stores=stores.analysis()) == first.body()
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, withdrawn_at) "
+            "VALUES (%s, 'operator', 'wrong', %s)",
+            (AID_V1, stores.now.isoformat()),
+        )
+
+    with pytest.raises(SnapshotRevoked) as refused:
+        stored_answer(prepared, stores=stores.analysis())
+
+    spec = classify_analysis_exception(refused.value)
+    assert spec is not None
+    assert (spec.code, spec.status) == ("snapshot_revoked", 410)
+
+
 def test_columns_listed_in_another_order_name_the_same_frame_and_recipe() -> None:
     """The frame pair sorts a root's columns, so its record and normal form must as well, or the
     second run's recipe diverges from the one stored under the same pair."""

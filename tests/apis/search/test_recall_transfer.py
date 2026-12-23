@@ -20,6 +20,7 @@ from dfo_apis.search.retrieval.clients.graph import (
     standing_dcid,
 )
 from dfo_apis.search.retrieval.graph_reads.topics import expand_topics
+from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from search.engine.region import phase_intake
@@ -36,6 +37,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     un_mirror,
     un_variable,
 )
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -306,6 +308,35 @@ def test_a_candidate_refused_for_another_reason_leaves_its_slot() -> None:
     admitted = admit_candidates(pool, catalogue=_catalogue(), detect_k=2)
 
     assert [c.dcid for c in admitted] == [OURS, _WHO]
+
+
+def test_a_live_hit_under_a_full_cut_takes_the_place_of_a_dropped_variable(
+    bind_catalogue,
+) -> None:
+    """Our index answers a whole cut of variables that an import dropped from the graph, which
+    the catalogue build recorded as absent, ahead of the one live hit."""
+    dropped = [f"Dropped_{n}" for n in range(settings().detect_k)]
+    bind_catalogue(
+        dataclasses.replace(
+            _catalogue(),
+            arcs=build_arc_tables(dfo=dict.fromkeys(dropped), base={}, schema={}),
+        )
+    )
+    graph = FakeGraph(
+        nodes=_NODES,
+        obs={f"{OURS}|{KEN}": [FACET]},
+        detect={
+            QUERY: {
+                "svs": [*dropped, OURS],
+                "cosine_scores": [0.9] * len(dropped) + [0.8],
+                "types": dict.fromkeys([*dropped, OURS], "StatisticalVariable"),
+            }
+        },
+        un_detect={QUERY: _leg()},
+        resolve={"Kenya": KEN},
+    )
+
+    assert elected(resolve(graph)) == [OURS]
 
 
 def test_a_topic_of_superseded_leaves_yields_their_successors(bind_catalogue) -> None:

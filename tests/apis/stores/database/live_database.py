@@ -8,11 +8,17 @@ DSN's role needs CREATEDB and a login on the `postgres` database, and nothing ma
 to the template while a test clones it.
 
 Roles belong to the cluster, not a database, so a test that creates one takes `cluster_lock`.
+
+CI runs the live tests on every run: ci.yml calls migrations.yml, which sets this DSN and
+`DFO_PRESENTATION_STORE_LIVE_DSN`. `tests/ci/test_live_tests_run_in_ci.py` fails when a live
+test file is in none of its steps.
 """
 
 from __future__ import annotations
 
 import os
+import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import cast
@@ -133,3 +139,28 @@ def live_database() -> Iterator[str]:
         _active = None
         with cluster_lock() as admin:
             admin.run(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def wait_for_a_lock(waiter: threading.Thread) -> None:
+    """Returns once `waiter` has ended or a session of the test's database waits on a lock,
+    and fails the test when neither happens within ten seconds."""
+    connection = connect_live()
+    # A transaction reads one snapshot of `pg_stat_activity`, so each read takes its own.
+    connection.autocommit = True
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if not waiter.is_alive():
+                return
+            cursor = connection.cursor()
+            cursor.execute(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            )
+            (waiting,) = cursor.fetchone()
+            if waiting:
+                return
+            time.sleep(0.02)
+    finally:
+        connection.close()
+    pytest.fail("the thread neither ended nor waited on a lock")

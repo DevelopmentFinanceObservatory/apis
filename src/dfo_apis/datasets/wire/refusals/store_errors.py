@@ -13,6 +13,9 @@ A Datasets reader takes a version's stored frame through `read_stored_frame`, it
 through `stored_frame_rows`, or one column's distinct cells through `stored_frame_distinct`
 (after `stored_frame_row_count` has bounded them), and each refuses a stored frame that does not read as one with
 `StoredFrameUnreadable`.
+
+A read that decides whether a stored version may be served runs under `store_answering`, so a
+store that cannot answer refuses the request.
 """
 
 from __future__ import annotations
@@ -20,15 +23,18 @@ from __future__ import annotations
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 
+import pg8000.exceptions
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from dfo_frame_grammar import STATUS_COLUMN, Frame
 
+from dfo_apis.stores.database.connection import default_is_broken
+from dfo_apis.stores.database.errors import DatasetStoreError
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_data_tools.materialise.output import formats
 from dfo_data_tools.platform.wire.problem import ProblemSpec
-from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
 
 
 class DatasetsStoreUnavailable(Exception):
@@ -48,6 +54,23 @@ class DatasetsStoreUnavailable(Exception):
         self.sqlstate = sqlstate
         self.connection_broken = connection_broken
         super().__init__(message)
+
+
+@contextmanager
+def store_answering(action: str) -> Generator[None]:
+    """Raise a failure of the store inside the block as `DatasetsStoreUnavailable`, which names
+    `action` and leaves the driver's text out. Any other exception propagates."""
+    try:
+        yield
+    except (DatasetStoreError, pg8000.exceptions.Error, OSError) as exc:
+        failed = DatasetsStoreUnavailable(
+            f"{action} failed",
+            sqlstate=extract_sqlstate(exc),
+            connection_broken=default_is_broken(exc),
+        )
+    else:
+        return
+    raise failed
 
 
 class StoredFrameUnreadable(Exception):

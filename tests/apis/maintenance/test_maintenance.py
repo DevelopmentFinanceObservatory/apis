@@ -14,7 +14,10 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, get_args
+from unittest.mock import MagicMock
 
 import pytest
 from dfo_frame_grammar import frame_sha256
@@ -48,14 +51,15 @@ from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance import (
+    capped_place_lists,
     descriptions,
     frame1_backfill,
     frame_facts_backfills,
     render_ahead,
     upkeep,
 )
+from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance import references as maintenance_references
 from dfo_apis.maintenance.recipes import restore
 from dfo_apis.maintenance.reconciliation import sweep_tier
@@ -72,6 +76,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     StoredArtifactLocation,
 )
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_release_or_none
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
@@ -85,6 +90,8 @@ from dfo_data_tools.platform.wire.caller import (
     CALLER_KEY_PREFIXES,
     CallerKind,
 )
+from dfo_data_tools.release.serving.service import Release, get_release_service
+from dfo_data_tools.release.serving.service import singleton as release_singleton
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
@@ -432,6 +439,7 @@ _JOB_ENV = {
     "DATASET_STORE_INSTANCE_CONNECTION_NAME": "project:region:instance",
     "DATASET_STORE_RUNTIME_DB_USER": "runtime@project.iam",
     "DATASETS_OPERATION_DEADLINE_SECONDS": "36000",
+    "DATASETS_SDMX_BASE_URL": "http://sdmx.test",
     "DFO_PUBLIC_SITE_URL": "https://site.example",
 }
 
@@ -479,6 +487,7 @@ def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys)
     monkeypatch.setattr(
         upkeep, "delete_aged_daily_counts", lambda *, store: cleaned.append(store) or 0
     )
+    monkeypatch.setattr(capped_place_lists, "due_series", lambda tx, **_: [])
     try:
         assert maintenance.main(["age-operations"]) == 0
     finally:
@@ -524,6 +533,7 @@ def test_age_operations_counts_the_operations_it_aged_when_the_refusal_delete_fa
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "delete_aged_sum_refusals", failing)
     monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: 0)
+    monkeypatch.setattr(upkeep, "run_recheck_place_lists", lambda *, store: None)
     try:
         assert maintenance.main(["age-operations"]) == 1
     finally:
@@ -558,7 +568,7 @@ class _V2TablesStore:
         yield _Transaction()
 
 
-def test_a_failed_v2_retention_step_logs_its_message_and_traceback(monkeypatch, capsys):
+def test_a_failed_v2_retention_step_logs_its_type_and_frames(monkeypatch, capsys):
     def failing(store: object) -> int:
         raise RuntimeError("the mark lost its connection")
 
@@ -571,7 +581,7 @@ def test_a_failed_v2_retention_step_logs_its_message_and_traceback(monkeypatch, 
         "event": "datasets_maintenance_failed",
         "severity": "ERROR",
         "step": "mark_expired",
-        "error": "the mark lost its connection",
+        "error": "RuntimeError: the mark lost its connection",
         "error_type": "RuntimeError",
     }
     assert line["stack_trace"].startswith("Traceback")
@@ -750,10 +760,11 @@ def test_rewrite_warnings_runs_from_the_job_environment_alone(monkeypatch, capsy
     monkeypatch.setattr(upkeep, "rewrite_old_formats", partial(pages, fail=False))
     assert maintenance.main(["rewrite-warnings"]) == 0
     monkeypatch.setattr(upkeep, "rewrite_old_formats", partial(pages, fail=True))
-    with pytest.raises(RuntimeError, match="lock timeout"):
-        maintenance.main(["rewrite-warnings"])
+    assert maintenance.main(["rewrite-warnings"]) == 1
 
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    out, err = capsys.readouterr()
+    assert json.loads(err)["error"] == "RuntimeError step='rewrite-warnings': lock timeout"
+    lines = [json.loads(line) for line in out.splitlines()]
     assert [
         (line["severity"], line["rewritten_warning_rows"])
         for line in lines
@@ -2057,6 +2068,87 @@ def test_a_cited_frames_run_with_no_storage_credentials_refuses_before_a_store_o
         "unreadable",
     )
     assert "DefaultCredentialsError" in failed["error"]
+
+
+def _pin_command(monkeypatch: pytest.MonkeyPatch, task: str, run: Callable[..., object]) -> int:
+    """Run `task` through its command, a dry run over stand-in stores, with `run` in place of
+    the move and its export unread."""
+    from dfo_apis.maintenance import cited_frames, pin_migration
+
+    module = cited_frames if task == "backfill-cited-frames" else pin_migration
+    settings = SimpleNamespace(artifact_bucket_working="working", artifact_bucket_pinned="pinned")
+    monkeypatch.setattr(module, "MaintenanceSettings", lambda: settings)
+    monkeypatch.setattr(module, "mint_version", lambda: 2)
+    monkeypatch.setattr(module, "LiveArtifactStore", MagicMock())
+    monkeypatch.setattr("dfo_apis.presentation.store.provider.shared_pool", MagicMock())
+    if module is pin_migration:
+        monkeypatch.setattr(module, "migrate_pins", run)
+        monkeypatch.setattr(module, "report_migration", lambda *_, **__: 0)
+        return pin_migration.migrate_pins_command(dry_run=True)
+    monkeypatch.setattr(cited_frames.TaskClientSettings, "from_env", MagicMock())
+    monkeypatch.setattr(module, "build_live_task_client", MagicMock())
+    monkeypatch.setattr(module, "bucket_reads", MagicMock())
+    monkeypatch.setattr(module, "read_conversation_export", MagicMock())
+    monkeypatch.setattr(module, "backfill_cited_frames", run)
+    monkeypatch.setattr(module, "report_backfill", lambda *_, **__: 0)
+    return cited_frames.backfill_cited_frames_command(
+        ai_bucket="ai-frames",
+        conversation_export="e.jsonl",
+        sha256="0" * 64,
+        dry_run=True,
+        inventory=lambda *_: (),
+    )
+
+
+_PIN_COMMANDS = pytest.mark.parametrize("task", ["migrate-pins", "backfill-cited-frames"])
+
+
+@pytest.mark.unbound_release
+@_PIN_COMMANDS
+def test_a_pin_command_runs_under_the_served_release_and_leaves_none_bound(
+    monkeypatch: pytest.MonkeyPatch, task: str
+):
+    from dfo_apis.maintenance import cited_frames, pin_migration
+
+    for module in (cited_frames, pin_migration):
+        monkeypatch.setattr(module, "shared_pool", MagicMock())
+    bound: list[Release | None] = []
+
+    assert (
+        _pin_command(monkeypatch, task, lambda *_, **__: bound.append(bound_release_or_none())) == 0
+    )
+
+    assert bound == [get_release_service().snapshot()]
+    assert bound_release_or_none() is None
+
+
+@pytest.mark.unbound_release
+@_PIN_COMMANDS
+def test_a_pin_command_with_no_release_to_open_stops_before_a_store_opens(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    task: str,
+):
+    from dfo_apis.maintenance import cited_frames, pin_migration
+
+    def unopened(*_: object, **__: object) -> None:
+        raise AssertionError("the run went on with no release")
+
+    for module in (cited_frames, pin_migration):
+        monkeypatch.setattr(module, "shared_pool", unopened)
+    monkeypatch.setenv(URI_ENV_VAR, tmp_path.as_uri())
+
+    with release_singleton.isolated():
+        assert _pin_command(monkeypatch, task, unopened) == 1
+
+    [failed] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (failed["event"], failed["severity"], failed["task"], failed["reason"]) == (
+        "datasets_maintenance_failed",
+        "ERROR",
+        task,
+        "graph_release_unavailable",
+    )
 
 
 @pytest.mark.parametrize(

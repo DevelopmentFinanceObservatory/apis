@@ -6,9 +6,11 @@ import csv
 import io
 import time
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import pg8000.exceptions
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -34,6 +36,7 @@ from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
 from tests.apis.v2.support import schema_errors
@@ -124,6 +127,9 @@ class Store:
         ]
 
     def fetch_all(self, sql, args=()):
+        if "v2_component_map" in sql or "presentation.component_revision" in sql:
+            # No v1 card here has a map row or a stored revision.
+            return []
         if "RECURSIVE" in sql:
             pages, items, _ = args
             return [
@@ -241,15 +247,19 @@ def test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_v
     assert "owner" not in read.json()
 
 
-def test_mounted_component_reads_share_the_class_page_capacity(monkeypatch):
+@pytest.mark.parametrize(
+    "path", ["/v2/components/{component_id}", DRAWING_PATH, LEGACY_PATH], ids=str
+)
+def test_mounted_component_reads_share_the_class_page_capacity(legacy_card, monkeypatch, path):
     from contextlib import ExitStack
 
     from dfo_apis.datasets.admission.classes import PAGE_LIMIT, WorkClass
     from dfo_apis.v2.callers import Tier
 
     monkeypatch.setenv("DFO_ADMISSION", "classes")
-    with _client(Store()) as client:
-        path = f"/v2/components/{NOTE}"
+    with _client(legacy_card) as client:
+        path = path.format(component_id=NOTE)
+        client.headers.update(_FIRST_PARTY)
         assert client.get(path).status_code == 200
         classes = client.app.state.class_admission
         with ExitStack() as held:
@@ -453,6 +463,61 @@ def mapped_component(monkeypatch):
     return store, legacy
 
 
+@pytest.mark.parametrize("sqlstate", [None, "42501"], ids=["no-connection", "permanent"])
+def test_a_saved_card_whose_version_read_fails_answers_for_a_retry_and_keeps_its_owners_tag(
+    mapped_component, tmp_path, monkeypatch, sqlstate
+):
+    """Only the version read fails, below the frame store the route draws from."""
+    from dfo_apis.presentation.frames.frame_store import LiveFrameStore
+    from dfo_apis.presentation.store.revisions import LivePresentationStore
+    from dfo_apis.stores.database.errors import PoolTimeoutError
+
+    store, legacy = mapped_component
+    frame = {"spec_id": "spec_example", "content_version": "version_example"}
+    record = SimpleNamespace(
+        stored_intent={"frame_ref": frame},
+        resolved_payload={
+            "component": {
+                "type": "bar_chart",
+                "series": [
+                    {"id": "s1", "label": "Kenya", "points": [{"period": "2021", "value": 1}]}
+                ],
+            }
+        },
+        series_coordinates=[{"id": "s1", "coordinates": {}}],
+        created_at=NOW,
+    )
+    monkeypatch.setattr(LivePresentationStore, "read_revision", lambda *_, **__: record)
+    asked = []
+
+    def unread(*args, **_):
+        asked.append(args)
+        if sqlstate is None:
+            raise PoolTimeoutError("no free connection")
+        raise pg8000.exceptions.ProgrammingError({"C": sqlstate})
+
+    frames = LiveFrameStore(
+        snapshots=SimpleNamespace(read_version_state=unread),
+        artifacts=SimpleNamespace(),
+        graph=None,
+        reference_writer=SimpleNamespace(),
+        allowances=None,
+    )
+    client = _client(
+        store, legacy_frames=replace(legacy, store=frames), raise_server_exceptions=False
+    )
+    owner = install_signer(tmp_path, monkeypatch)()
+
+    shared, own = (client.get(f"/v2/components/{NOTE}", headers=each) for each in ({}, owner))
+
+    assert asked == [tuple(frame.values())] * 2
+    expected = (503, "service_unavailable") if sqlstate is None else (500, "internal_error")
+    assert {(reply.status_code, reply.json()["code"]) for reply in (shared, own)} == {expected}
+    if sqlstate is None:
+        assert own.headers["etag"] == own.json()["current"]
+        assert "etag" not in shared.headers
+
+
 def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_component, monkeypatch):
     from dfo_apis.v2 import component_render
 
@@ -614,7 +679,9 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
             version=None,
             deadline=None,
         )
-        assert logged == [(NOTE, 3, envelope_bytes(projected), ROW_ENVELOPE_BYTES)]
+        assert logged == [
+            (key_digest("component", NOTE), 3, envelope_bytes(projected), ROW_ENVELOPE_BYTES)
+        ]
         assert envelope_bytes(projected) > ROW_ENVELOPE_BYTES
     else:
         assert logged == []
@@ -667,13 +734,14 @@ def test_mapped_read_preserves_transient_and_permanent_refusals(
         monkeypatch.setattr(LivePresentationStore, "read_revision", refuse)
     else:
         monkeypatch.setattr(component_render, "component_shown_rows", refuse)
-    response = _client(store, legacy_frames=legacy, raise_server_exceptions=False).get(
-        f"/v2/components/{NOTE}"
-    )
-    assert reached
-    assert (response.status_code, response.json()["code"]) == (status, code)
-    if status == 503:
-        assert response.headers["retry-after"] == "1"
+    client = _client(store, legacy_frames=legacy, raise_server_exceptions=False)
+    for path, headers in ((f"/v2/components/{NOTE}", {}), (_drawing(NOTE), _FIRST_PARTY)):
+        reached = False
+        response = client.get(path, headers=headers)
+        assert reached
+        assert (response.status_code, response.json()["code"]) == (status, code)
+        if status == 503:
+            assert response.headers["retry-after"] == "1"
 
 
 # The original card drawing the `legacy_card` projection gives, in the contract's shape.
@@ -787,6 +855,31 @@ def test_the_legacy_drawing_refuses_a_component_with_no_original_drawing(legacy_
     monkeypatch.setattr(components, "current_card_projection", lambda *_: False)
     refused = _client(legacy_card).get(LEGACY_PATH.format(component_id=NOTE), headers=_FIRST_PARTY)
     assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
+
+
+@pytest.mark.parametrize(
+    "code", ["component_withdrawn", "version_expired", "version_replaced", "version_withdrawn"]
+)
+@pytest.mark.parametrize(
+    ("path", "drawn_by"),
+    [(DRAWING_PATH, "attach_drawing"), (LEGACY_PATH, "legacy_card_projection")],
+    ids=["drawing", "legacy"],
+)
+def test_a_first_party_drawing_answers_each_410_its_operation_lists(
+    legacy_card, monkeypatch, path, drawn_by, code
+):
+    """The conformance check on every response refuses a code the operation leaves out."""
+    from dfo_apis.v2 import components
+
+    def refuse(*_, **__):
+        raise ProblemError(code)
+
+    if code == "component_withdrawn":
+        legacy_card.heads[NOTE]["withdrawn_at"] = NOW
+    else:
+        monkeypatch.setattr(components, drawn_by, refuse)
+    gone = _client(legacy_card).get(path.format(component_id=NOTE), headers=_FIRST_PARTY)
+    assert (gone.status_code, gone.json()["code"]) == (410, code)
 
 
 def test_an_owner_gets_a_withdrawal_validator_for_a_response_over_the_size_limit(

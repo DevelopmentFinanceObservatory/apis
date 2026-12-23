@@ -23,11 +23,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from types import MappingProxyType
-from typing import Final
+from typing import Final, Literal, TypedDict
 
 from dfo_apis.search.models.parts.departure import (
     UNIT_REF,
     Departure,
+    SideTotal,
 )
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
@@ -84,6 +85,7 @@ def departures_from_facts(
             asked=fact.asked,
             shown=fact.shown,
             text=departure_text(fact, family=family, shows_data=shows_data),
+            **_other_dataset(fact, shows_data=shows_data),
         )
         for fact in ordered_facts(facts)
     ]
@@ -103,6 +105,24 @@ def no_data_limit_text(limits: Sequence[str]) -> str:
     if not limits:
         raise ValueError("a no-data limit names at least one value")
     return f"This check covered only {join_labels(list(limits))}."
+
+
+class _OtherDataset(TypedDict, total=False):
+    undated: str
+    total: SideTotal | None
+
+
+def _other_dataset(fact: DepartureFact, *, shows_data: bool) -> _OtherDataset:
+    """What a departure holds for the engine where its text states a year of another dataset
+    than the part's, as the year at which a side's total stops is the total's own: the text
+    without the year, and the total. Empty where it states none."""
+    if fact.limited_by != "whole_total" or (stop := _total_stop(fact)) is None:
+        return {}
+    text = _asked_years(fact) + _whole_total_years(fact, shows_data=shows_data, dated=False)
+    if not fact.total or fact.over is None:
+        return {"undated": text}
+    total = SideTotal(role=fact.over, refs=sorted(fact.total), year=stop[1])
+    return {"undated": text, "total": total}
 
 
 def departure_tokens(texts: Sequence[str], *, after_text: bool) -> list[SentenceToken]:
@@ -214,9 +234,34 @@ def _operation_not_applied(
 def _breakdown_not_applied(fact: DepartureFact, family: FlowFamily | None, shows_data: bool) -> str:
     if fact.over is None:
         raise ValueError("breakdown_not_applied needs the flow axis it is over")
+    if fact.places is not None:
+        return _givers_not_marked(fact, shows_data)
     noun = role_wording(family).noun(fact.over).singular
     total = "This is the total" if shows_data else "This checked the total"
-    return f"You asked for a breakdown by {noun}. {total}; name a {noun} to see one."
+    # A fact that names no slot has no edit that gives the breakdown.
+    offer = f"; name a {noun} to see one" if fact.binding_ref is not None else ""
+    return f"You asked for a breakdown by {noun}. {total}{offer}."
+
+
+def givers_not_marked_text(fact: DepartureFact) -> str:
+    """What the answer's series does not record of the donors or creditors `fact` was asked
+    for."""
+    return f"You asked for {fact.asked}. This data doesn't mark which places are {fact.asked}."
+
+
+def _givers_not_marked(fact: DepartureFact, shows_data: bool) -> str:
+    """`givers_not_marked_text`, and what the figures cover. An answer whose question names no
+    place states its places in its assumptions ("Assumed: every country with data." or "every
+    place"), so here it says nothing of them, and an asker who named donors is offered a group to
+    name."""
+    text = givers_not_marked_text(fact)
+    if fact.places != "none":
+        figures = "The figures cover" if shows_data else "The check covers"
+        noun = "place" if fact.places == "one" else "places"
+        return f"{text} {figures} the {noun} in the question."
+    if fact.asked == "donors":
+        text += ' For donors alone, name a group such as "DAC countries".'
+    return text
 
 
 def _entity_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_data: bool) -> str:
@@ -307,7 +352,7 @@ def _year_unavailable(fact: DepartureFact, _family: FlowFamily | None, shows_dat
     data in the requested years, explain the total's available years (`_whole_total_years`)."""
     if fact.omitted_years or fact.omitted_unnamed or fact.omission_undecided:
         return _omitted_years(fact)
-    lead = f"You asked for {_asked(fact)}. " if fact.asked is not None else ""
+    lead = _asked_years(fact)
     if fact.covered_years:
         return lead + _scope_years(fact)
     if fact.limited_by == "whole_total":
@@ -380,7 +425,26 @@ def _conversion_years(fact: DepartureFact) -> str:
     return f"{table} {bound}, so this shows {fact.shown}."
 
 
-def _whole_total_years(fact: DepartureFact, *, shows_data: bool) -> str:
+def _asked_years(fact: DepartureFact) -> str:
+    """The sentence repeating the years the request's words ask for, empty without any."""
+    return f"You asked for {_asked(fact)}. " if fact.asked is not None else ""
+
+
+def _total_stop(fact: DepartureFact) -> tuple[Literal["ends", "starts"], int] | None:
+    """Whether the total of `fact` ends before the years asked or starts after them, and the
+    year it does. None where they fall in a gap of its years."""
+    if fact.data_years is None or fact.requested_years is None:
+        raise ValueError("year_unavailable on a side's total needs both spans")
+    first, last = fact.data_years
+    start, end = fact.requested_years
+    if start is not None and start > last:
+        return "ends", last
+    if end is not None and end < first:
+        return "starts", first
+    return None
+
+
+def _whole_total_years(fact: DepartureFact, *, shows_data: bool, dated: bool = True) -> str:
     """The sentence saying where the years of the total the side would read stop, on the
     side of the years asked, and that the answer reads the side's members in its place:
     `"The source's total for every official donor ends in 2024, so this covers each donor
@@ -388,17 +452,17 @@ def _whole_total_years(fact: DepartureFact, *, shows_data: bool) -> str:
     asked, so those fall after its span, before it, or inside it where the total skips
     years: `"... holds no figure for that year, so ..."`. Where the members' data misses
     some of the years asked too (`departures.merged_year_facts`), it adds the years the
-    answer shows: `"..., so this covers each donor with data and shows 2025"`."""
-    if fact.over is None or fact.data_years is None or fact.requested_years is None:
-        raise ValueError("year_unavailable on a side's total needs the side and both spans")
-    first, last = fact.data_years
-    start, end = fact.requested_years
-    if start is not None and start > last:
-        bound = f"ends in {last}"
-    elif end is not None and end < first:
-        bound = f"starts in {first}"
-    else:
+    answer shows: `"..., so this covers each donor with data and shows 2025"`. Not `dated`,
+    it leaves out the total's year: `"... ends earlier, so ..."`."""
+    if fact.over is None:
+        raise ValueError("year_unavailable on a side's total needs the side")
+    stop = _total_stop(fact)
+    if stop is None:
         bound = f"holds no figure for {_those_years(fact)}"
+    elif dated:
+        bound = f"{stop[0]} in {stop[1]}"
+    else:
+        bound = "ends earlier" if stop[0] == "ends" else "starts later"
     every = whole_population_text(fact.over, fact.whole_of)
     noun = WHOLE_MEMBER_NOUNS.get(fact.over, "member")
     shown = f" and shows {fact.shown}" if shows_data and fact.shown is not None else ""

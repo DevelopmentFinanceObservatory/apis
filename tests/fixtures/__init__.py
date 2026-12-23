@@ -232,7 +232,7 @@ def detect_legs_to_json(legs: DetectLegs) -> dict:
     `null` when it failed."""
     return {
         "ours": detect_leg_to_json(legs.ours),
-        "un": None if legs.un is None else detect_leg_to_json(legs.un),
+        "un": detect_leg_to_json(legs.un) if isinstance(legs.un, tuple) else None,
     }
 
 
@@ -493,7 +493,7 @@ class _RaiseOnAny:
         raise GraphInfraError("FakeGraph(raise=True): simulated transport error")
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
-        raise GraphInfraError("FakeGraph(raise=True): simulated transport error")
+        raise GraphReadFailure("FakeGraph(raise=True): simulated transport error")
 
     def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
         raise GraphInfraError("FakeGraph(raise=True): simulated transport error")
@@ -781,6 +781,8 @@ class FakeGraph:
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
         """`node_arcs_many`'s values, each node target carrying the label and type this fake
         holds for it, as the mixer answers beside an arc's targets."""
+        if self._impl is not None:
+            return self._impl.node_arc_targets_many(dcids, properties=properties)
         arcs = self.node_arcs_many(dcids, properties=properties, deadline=deadline)
         result: dict[str, dict[str, tuple[ArcTarget, ...]] | None] = {}
         for dcid, entry in arcs.items():
@@ -860,7 +862,7 @@ class FakeGraph:
         if not current_catalogue().un_system_enabled:
             return DetectLegs(ours=ours, un=())
         un = self._un_detect.get(query, {})
-        return DetectLegs(ours=ours, un=None if un is None else detect_leg_from_json(un))
+        return DetectLegs(ours=ours, un=detect_leg_from_json(un) if isinstance(un, dict) else un)
 
     def observation_facets(
         self, *, stat_var: str, entity: str, needs_dates: bool = False

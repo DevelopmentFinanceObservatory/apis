@@ -1,0 +1,44 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "aid by donor chart",
+  "user_message": "aid by donor chart",
+  "parts": [
+   {
+    "variable_text": "aid",
+    "qualifiers": [
+     "donor chart"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "donor chart"
+    ],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 21.217375004198402,
+  "generate": 20.931209000991657
+ }
+}

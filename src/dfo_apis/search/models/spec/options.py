@@ -8,6 +8,7 @@ from pydantic import (
     SerializerFunctionWrapHandler,
     model_serializer,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from dfo_apis.search.models.spec.coverage import Coverage
 from dfo_apis.search.models.terms.base import StrictModel
@@ -69,7 +70,8 @@ class SlotOption(StrictModel):
             "the rows this answer's file would hold if this option were bound instead of "
             "the current value, in the terms of ResolvedSpec.download.rows: one per "
             "series and year with a point inside the requested window, or under 'latest' "
-            "one per series holding its StatVar's latest year. A series is a served StatVar "
+            "one per series holding the one year a 'latest' read of the pick's own "
+            "StatVars serves, which can differ from the answer's year. A series is a served StatVar "
             "carrying the option or one of "
             "its code-index descendants (the widening the binder applies to a bound "
             "value) at one entity, or donor and recipient pair. An unbound slot counts "
@@ -77,8 +79,11 @@ class SlotOption(StrictModel):
             "unbound and every other binding kept. An option this answer would serve "
             "nothing for is omitted from the menu, except the slot's current value. None "
             "where the option is not counted: on entity_options, facet_options and the "
-            "options door, and on a bound slot whose family needs graph reads to count, "
-            "where a trailing slot_options event can supply it. A StatVar the coverage artifact "
+            "options door; on a bound slot whose family needs graph reads to count, "
+            "where a trailing slot_options event can supply it; on an option whose StatVars "
+            "the index leaves undecided; on an option whose own facet groups tie, which only a "
+            "graph read settles; and on an option of an answer merged from several "
+            "whose parts serve it in different years under 'latest'. A StatVar the coverage artifact "
             "does not hold adds no rows: the count covers the pick's other StatVars, and an "
             "option all of whose StatVars are missing from the artifact is omitted"
         ),
@@ -97,6 +102,15 @@ class SlotOption(StrictModel):
             "the answer does not serve, or whose options the coverage probe counts (a "
             "bound slot of a subject-place family, a candidates reading); or a series "
             "whose facets carry no complete date list. Null exactly when served_rows is null"
+        ),
+    )
+    counted: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether a pick of this option was counted with rows that served_rows leaves out, "
+            "since the answer's place check did not settle. Only the engine sets it, and no "
+            "dump carries it"
         ),
     )
     party_kind: PartyKind | None = Field(

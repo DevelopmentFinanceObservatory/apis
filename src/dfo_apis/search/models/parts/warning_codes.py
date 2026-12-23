@@ -48,6 +48,11 @@ OBSERVATIONS_CLIENTS_UNAVAILABLE = "observations_clients_unavailable"
 # the omission. Coverage may report observations for the same selection, so
 # an empty preview can coexist with a non-empty data slice.
 OBSERVATIONS_NO_POINTS = "observations_no_points"
+# The dataset's current stored version is withdrawn, so the answer shows no figure from it
+# (`engine.withheld_figures`).
+OBSERVATIONS_WITHDRAWN = "observations_withdrawn"
+# The answer could not learn which datasets are withdrawn, so it shows no figure from any.
+WITHDRAWAL_CHECK_FAILED = "withdrawal_check_failed"
 # The availability read over the menu at the places a part names failed, so whether each
 # reading has data there stays unknown (`availability.read_menu_availability`).
 AVAILABILITY_PROBE_FAILED = "availability_probe_failed"
@@ -190,6 +195,33 @@ EXCHANGE_RATE_DIRECTION = "exchange_rate_direction"
 # Its params name the cause and, for a shared word, the word and the currencies.
 EXCHANGE_RATE_CURRENCY_UNSETTLED = "exchange_rate_currency_unsettled"
 
+
+# Warnings that mark an answer a dependency could not complete: the skills index not yet
+# built (an index that may omit published skills is judged by its state,
+# `response_cache_keys.is_storable`), a UN System Data Commons read that failed
+# (`response_cache_keys._is_unstorable_warning`), the member walk that settles a role-bearing
+# answer's members, the role declarations a population re-reads, the conversion catalogue its
+# unit conversion offer reads, the presence read of an alternate, and the option-coverage,
+# availability and observation reads that failed or ran past the deadline. An elected member
+# the graph read did not return (`members_absent_from_graph`) can be a transient drop, so that
+# answer counts too. No cache stores such an answer.
+INCOMPLETE_READ_CODES = frozenset(
+    {
+        "skills_index_unavailable",
+        UN_SYSTEM_UNAVAILABLE,
+        ALTERNATES_UNEVALUATED,
+        MEMBERSHIP_UNVERIFIED,
+        MEMBERS_ABSENT_FROM_GRAPH,
+        ROLE_DECLARATION_UNVERIFIED,
+        UNIT_CONVERSION_UNAVAILABLE,
+        OPTION_COVERAGE_PROBE_FAILED,
+        OPTION_COVERAGE_TIMED_OUT,
+        AVAILABILITY_PROBE_FAILED,
+        OBSERVATIONS_PROBE_FAILED,
+        OBSERVATIONS_TIMED_OUT,
+        OBSERVATIONS_BULK_FETCH_FAILED,
+    }
+)
 
 # A grounded near-match Spec disproves entity- or variable-level failure for
 # the response, whether it is same-variable/place or alternate-variable.

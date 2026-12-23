@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -41,8 +42,10 @@ from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_MAX_CONCURRENCY
 from dfo_apis.presentation.reads.live import LiveFrames
 from dfo_apis.presentation.shares import door as shares_door
 from dfo_apis.presentation.shares.door import MAX_SHARE_PAYLOAD_BYTES, build_shares_door
+from dfo_apis.presentation.store import shares as shares_store
 from dfo_apis.presentation.store.ids import mint_share_id
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareRecord
+from dfo_apis.presentation.store.store_errors import PresentationStoreUnavailable
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.core.write_token import (
@@ -64,7 +67,7 @@ from dfo_data_tools.platform.wire.codes import bound_registry_endpoint, register
 from dfo_data_tools.platform.wire.problem import ProblemDetails, Refusal
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.presentation.store.conftest import FakePresentationStore
+from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
 
 _SITE = "https://site.example"
 _HMAC_KEY = "share-door-test-key"
@@ -194,6 +197,14 @@ class _Door:
         }
 
 
+class _NothingWithdrawn:
+    """A dataset store with no row, so no version it is asked about is withdrawn."""
+
+    @contextmanager
+    def transaction(self, *, deadline: float | None = None):
+        yield SimpleNamespace(fetch_all=lambda *_: [], fetch_one=lambda *_: None)
+
+
 def _client(
     release_registry: FakeReleaseRegistry,
     frame_store: FakeFrameStore,
@@ -208,9 +219,11 @@ def _client(
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=share_store,
+        check_frame=none_withdrawn,
         allowances=allowances,
         caller_settings=caller_settings,
         principals=principals,
+        dataset_store=_NothingWithdrawn(),
     )
     return TestClient(create_app([surface]), raise_server_exceptions=False)
 
@@ -668,6 +681,28 @@ def test_a_create_stores_its_kind_and_payload_and_reads_them_back(
 
 
 _GONE = "cv_" + "d" * 32
+_KEPT = "cv_" + "e" * 32
+
+
+def _checked_by(door: _Door, monkeypatch: pytest.MonkeyPatch, store: str) -> Any:
+    """Withdraw `_GONE`, and give the door a dataset store to read that from: none, one that
+    `fails` or one that `reads`."""
+
+    def withdrawn(tx, references):
+        if store == "fails":
+            raise ConnectionError("the datasets database is down")
+        return references & {_GONE, ("spec_" + "a" * 32, "ocv_" + "d" * 32)}
+
+    monkeypatch.setattr(shares_door, "withdrawn_among", withdrawn)
+    state, slot = door.client.app.state, shares_door.SHARES_DEPS_SLOT.name
+    dataset_store = None if store == "none" else _CountingDatasetStore()
+    setattr(state, slot, replace(getattr(state, slot), dataset_store=dataset_store))
+    return dataset_store
+
+
+def _post_payload(door: _Door, payload: object, *, kind: str = "conversation", **members: object):
+    body = {"cards": [], "latest": kind == "search", "kind": kind, "payload": payload}
+    return door.client.post("/api/presentation/shares", json=body | members, headers=_HEADERS)
 
 
 @pytest.mark.parametrize(
@@ -690,20 +725,10 @@ def test_a_read_of_a_payload_naming_a_withdrawn_version_is_served_only_once_chec
     store: str,
     status: int,
 ):
-    def withdrawn(tx, references):
-        if store == "fails":
-            raise ConnectionError("the datasets database is down")
-        return references & {_GONE}
-
-    monkeypatch.setattr(shares_door, "withdrawn_references", withdrawn)
-    share_id = door.client.post(
-        "/api/presentation/shares",
-        json={"cards": [], "latest": kind == "search", "kind": kind, "payload": payload},
-        headers=_HEADERS,
-    ).json()["id"]
-    state, slot = door.client.app.state, shares_door.SHARES_DEPS_SLOT.name
-    dataset_store = None if store == "none" else _CountingDatasetStore()
-    setattr(state, slot, replace(getattr(state, slot), dataset_store=dataset_store))
+    with pytest.MonkeyPatch.context() as before:
+        before.setattr(shares_door, "_require_unwithdrawn", lambda *_, **__: None)
+        share_id = _post_payload(door, payload, kind=kind).json()["id"]
+    dataset_store = _checked_by(door, monkeypatch, store)
 
     resp = door.read(share_id)
 
@@ -719,6 +744,153 @@ def test_a_read_of_a_payload_naming_a_withdrawn_version_is_served_only_once_chec
         assert resp.json()["payload"] == payload
     else:
         assert _GONE not in resp.text
+
+
+def _stored_card(card_id: object, version: str = _KEPT, **members: object) -> dict[str, object]:
+    frame = {"spec_id": "spec_" + "a" * 32, "content_version": version}
+    return {"id": card_id, "kind": "chart", "frame": frame, "rows": [1]} | members
+
+
+_SAID = [{"role": "bot", "text": "Aid rose."}]
+_CLEAN = _stored_card("clean", ref={"component_id": "cmp_clean", "revision": 1})
+_REPLACED = _CLEAN | {"replaced": ["cmp_drew"]}
+
+
+@pytest.mark.parametrize(
+    ("payload", "issues"),
+    [
+        (
+            {"widgets": [_CLEAN, _stored_card("w1", _GONE), _stored_card(7, _GONE)]},
+            [{"pointer": "/payload/widgets/1", "member": "w1"}, {"pointer": "/payload/widgets/2"}],
+        ),
+        (
+            {
+                "widgets": [
+                    _stored_card("w1", frame=None, ref={"component_id": "cmp_drew", "revision": 1}),
+                    _stored_card("w2", frame=None, ref={"component_id": "cmp_drew", "revision": 2}),
+                ]
+            },
+            [{"pointer": "/payload/widgets/1", "member": "w2"}],
+        ),
+        ({"widgets": [_REPLACED], "messages": _SAID}, [{"pointer": "/payload"}]),
+        (
+            {
+                "widgets": [_CLEAN],
+                "messages": _SAID,
+                "activity": [{"tools": [{"widgetId": "cmp_drew"}]}],
+            },
+            [{"pointer": "/payload"}],
+        ),
+        ({"widgets": [_CLEAN], "drafts": [{"version": _GONE}]}, [{"pointer": "/payload"}]),
+        (
+            {"widgets": [_stored_card("w1", _GONE)], "drafts": [{"version": _GONE}]},
+            [{"pointer": "/payload/widgets/0", "member": "w1"}, {"pointer": "/payload"}],
+        ),
+        # Each is one card's fault, whatever its version.
+        (
+            {
+                "widgets": [
+                    _CLEAN,
+                    _stored_card("w1", ref={"component_id": "cmp_removed"}),
+                    _stored_card("w2", "ocv_" + "d" * 32),
+                ]
+            },
+            [
+                {"pointer": "/payload/widgets/1", "member": "w1"},
+                {"pointer": "/payload/widgets/2", "member": "w2"},
+            ],
+        ),
+        # Without the assistant's words, nothing the page once showed is left in it.
+        ({"widgets": [_REPLACED]}, None),
+        ({"widgets": [_CLEAN], "messages": _SAID}, None),
+    ],
+    ids=[
+        "frame",
+        "component-revision",
+        "replaced",
+        "made-by-a-step",
+        "loose",
+        "card-and-loose",
+        "component-removed-and-computed-frame",
+        "replaced-without-words",
+        "clean",
+    ],
+)
+def test_a_create_refuses_a_payload_showing_withdrawn_data_and_points_at_it(
+    door: _Door, monkeypatch: pytest.MonkeyPatch, payload: object, issues: list[dict] | None
+):
+    """The second revision of `cmp_drew` drew `_GONE`, and an operator withdrew `cmp_removed`."""
+
+    def drawn(self, cards):
+        return {card: {_GONE} for card in cards if card in {("cmp_drew", 2), ("cmp_drew", None)}}
+
+    def removed(self, component_ids):
+        return component_ids & {"cmp_removed"}
+
+    monkeypatch.setattr(LiveShareStore, "card_versions", drawn)
+    monkeypatch.setattr(LiveShareStore, "removed_components", removed)
+    _checked_by(door, monkeypatch, "reads")
+
+    resp = _post_payload(door, payload)
+
+    if issues is None:
+        assert resp.status_code == 201, resp.json()
+        return
+    body = _assert_refused(resp, status=404, code="frame_unavailable")
+    assert (body["cause"]["code"], body["retryable"]) == ("revoked", False)
+    assert body["retry_mode"] == "do_not_retry"
+    assert body["issues"] == issues
+
+
+@pytest.mark.parametrize(
+    ("store", "status", "code"),
+    [
+        ("reads", 404, "frame_unavailable"),
+        ("fails", 503, "service_unavailable"),
+        ("none", 503, "service_unavailable"),
+        ("components-fail", 503, "service_unavailable"),
+    ],
+)
+def test_a_create_refused_over_withdrawn_data_stores_pins_and_spends_nothing(
+    door: _Door, monkeypatch: pytest.MonkeyPatch, store: str, status: int, code: str
+):
+    card = _stored_card("w1", _GONE)
+    if store == "components-fail":
+        card = _stored_card("w1", frame=None, ref={"component_id": "cmp_drew", "revision": 2})
+
+        def fail(self, cards):
+            raise PresentationStoreUnavailable("the presentation database is down")
+
+        monkeypatch.setattr(LiveShareStore, "card_versions", fail)
+    _checked_by(door, monkeypatch, store)
+    monkeypatch.setattr(LiveShareStore, "create_share", lambda *_, **__: pytest.fail("stored"))
+    before = (door.frame_store.pins, list(door.allowances.held))
+    slotted = [{"component_id": door.cards["cmp_a"], "revision": 1}]
+
+    resp = _post_payload(door, {"widgets": [card]}, cards=slotted)
+
+    body = _assert_refused(resp, status=status, code=code)
+    assert body["retryable"] is (status == 503)
+    assert (door.frame_store.pins, door.allowances.held) == before
+
+
+def test_a_replayed_create_answers_its_share_after_its_data_was_withdrawn(
+    door: _Door, monkeypatch: pytest.MonkeyPatch
+):
+    token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
+    payload = {"widgets": [_stored_card("w1", _GONE)]}
+    dataset_store = _checked_by(door, monkeypatch, "reads")
+    with pytest.MonkeyPatch.context() as before:
+        before.setattr(shares_door, "withdrawn_among", lambda tx, references: set())
+        first = _post_payload(door, payload, write_token=token)
+    reads = dataset_store.transactions
+
+    again = _post_payload(door, payload, write_token=token)
+
+    assert (first.status_code, again.status_code) == (201, 201)
+    assert again.json() == first.json()
+    assert dataset_store.transactions == reads == 1
+    _assert_refused(_post_payload(door, payload), status=404, code="frame_unavailable")
 
 
 def test_a_conversation_snapshot_with_cards_pins_each_frame_and_serves_each_slot(
@@ -815,6 +987,7 @@ def test_replacing_a_share_with_new_cards_spends_a_pin_unit_per_copy_until_refus
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=LiveShareStore(store=FakePresentationStore()),
+        check_frame=none_withdrawn,
         allowances=Allowances(limit=50),
         caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
     )
@@ -1017,6 +1190,7 @@ def test_a_card_write_under_the_publish_principal_spends_nothing(
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=LiveShareStore(store=FakePresentationStore()),
+        check_frame=none_withdrawn,
         allowances=allowances,
         caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
         principals=Principals(
@@ -1072,8 +1246,15 @@ def test_a_malformed_create_refuses_request_invalid_and_spends_nothing(door: _Do
     assert door.allowances.spent == []
 
 
-def test_an_oversize_payload_refuses_payload_too_large_and_spends_nothing(door: _Door):
-    body = {"latest": False, "kind": "search", "payload": "x" * MAX_SHARE_PAYLOAD_BYTES}
+@pytest.mark.parametrize(
+    "payload",
+    ["x" * MAX_SHARE_PAYLOAD_BYTES, [0.00001, "x" * (MAX_SHARE_PAYLOAD_BYTES - len('[1e-05,""]'))]],
+    ids=["text", "number-at-its-stored-length"],
+)
+def test_an_oversize_payload_refuses_payload_too_large_and_spends_nothing(
+    door: _Door, payload: object
+):
+    body = {"latest": False, "kind": "search", "payload": payload}
     resp = door.client.post("/api/presentation/shares", json=body, headers=_HEADERS)
 
     _assert_refused(resp, status=413, code="payload_too_large")
@@ -1447,6 +1628,7 @@ def test_a_frame_store_the_door_builds_pins_through_the_door_s_ledger(
     monkeypatch.setattr(shares_door.PresentationSettings, "from_env", classmethod(lambda cls: None))
     door = build_shares_door(
         share_store=LiveShareStore(store=FakePresentationStore()),
+        check_frame=none_withdrawn,
         revision_store=FakeRevisionStore(),
         dataset_store=_CountingDatasetStore(),
         allowances=allowances,
@@ -1502,6 +1684,7 @@ def gated(release_registry: FakeReleaseRegistry, frame_store: FakeFrameStore) ->
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=share_store,
+        check_frame=none_withdrawn,
         allowances=Allowances(limit=50),
         caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
     )
@@ -1641,11 +1824,15 @@ def _record_releases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     return released
 
 
-def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, latest: dict[str, str]) -> None:
+def _install_answer_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    latest: dict[str, str],
+    withdrawn: frozenset[str] = frozenset(),
+) -> None:
     """Fake the registry and v2 version reads `search_parts` makes: every answer dataset is
     registered as a spec1 identity, each has the versions in `_DRAWN` and `_NEWER`, and those
-    in `latest` have that version as their latest."""
-    from types import SimpleNamespace
+    in `latest` have that version as their latest. The versions in `withdrawn` are taken down."""
 
     from dfo_apis.presentation.shares import search_parts
     from dfo_apis.stores.database import v2_versions
@@ -1688,7 +1875,7 @@ def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, latest: dict[str, 
         SimpleNamespace(
             get_head=get_head,
             get_version=get_version,
-            get_withdrawal=lambda tx, version_id: None,
+            get_withdrawal=lambda tx, version_id: version_id if version_id in withdrawn else None,
             database_now=lambda tx: _DAY,
         ),
     )
@@ -1718,6 +1905,7 @@ def _answer_door(
             revision_store=FakeRevisionStore(),
             release_registry=release_registry,
             share_store=share_store,
+            check_frame=none_withdrawn,
             allowances=allowances,
             caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
             principals=_PRINCIPALS,
@@ -1761,6 +1949,22 @@ def test_an_answer_share_past_the_allowance_refuses_before_any_keep(
     assert (datasets.transactions, pins.kept) == (1, [])
 
 
+def test_an_answer_share_with_a_payload_over_the_bound_keeps_and_spends_nothing(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    monkeypatch.setattr(shares_store, "MAX_SHARE_PAYLOAD_BYTES", 100)
+    _install_answer_reads(monkeypatch, latest=_DRAWN)
+    with _answer_door(release_registry, frame_store, limit=1) as (door, _, pins):
+        for _ in range(2):  # A spent unit would refuse the second one on the allowance.
+            resp = _post_answer(door, _answer_body(latest=False))
+            _assert_refused(resp, status=413, code="payload_too_large")
+
+    assert pins.kept == []
+
+
 def test_a_live_answer_share_keeps_nothing_and_points_the_v1_parts_at_the_current_version(
     release_registry: FakeReleaseRegistry,
     frame_store: FakeFrameStore,
@@ -1789,6 +1993,22 @@ def test_a_live_answer_share_keeps_nothing_and_points_the_v1_parts_at_the_curren
         (p["part_index"], p["spec_id"], p["content_version"], p["artifact_digest"])
         for p in payload["parts"]
     ] == [(i, _ANSWER_DATASETS[0], current, f"sha256:{_CSV_SHA[current]}") for i in (0, 2)]
+
+
+def test_a_live_answer_share_over_a_withdrawn_latest_version_is_refused(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    latest = _NEWER[_ANSWER_DATASETS[0]]
+    _install_answer_reads(
+        monkeypatch, latest={_ANSWER_DATASETS[0]: latest}, withdrawn=frozenset({latest})
+    )
+    with _answer_door(release_registry, frame_store, limit=5) as (door, _, pins):
+        resp = _post_answer(door, _answer_body(latest=True, versions={}))
+
+    body = _assert_refused(resp, status=404, code="frame_unavailable")
+    assert (body["cause"]["code"], pins.kept) == ("revoked", [])
 
 
 def test_a_live_answer_share_points_the_v1_parts_at_the_versions_its_parts_name(

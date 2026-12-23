@@ -64,6 +64,7 @@ def submit_over_budget(
     async_max_rows: int,
     async_max_requests: int,
     members: Sequence[str],
+    reset_spacing: timedelta | None = None,
 ) -> None:
     """Returns when the caller's sync-budget decision allows inline work.
 
@@ -72,7 +73,9 @@ def submit_over_budget(
     so the row the submission records reads pending or running, or failed for a deterministic
     failure. `OperationSubmitted` includes that row. The task create can run the operation to
     completion before it returns, so the row `dispatch_if_due` returns may read done, and the
-    202 never reads it.
+    202 never reads it. With `reset_spacing` a row that ended or was abandoned is joined as it
+    stands until that long after its last start (`OperationStore.create_or_join`), so work that
+    keeps killing the worker is not queued again by every caller.
 
     Otherwise, async row or request limits raise `OverCeilingError` before a row or task exists.
     `OperationBacklogFull` also propagates, and for a background mint
@@ -99,6 +102,7 @@ def submit_over_budget(
             origin_catalogue_build_id=catalogue_build_id(),
             estimate=estimate,
             headroom=admission_headroom(),
+            reset_spacing=reset_spacing,
         )
     with phase("dispatch"):
         # The submission that wrote the row creates its task. A row another submission wrote is

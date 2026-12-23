@@ -27,6 +27,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NO_MATCHING_SOURCE,
     OBSERVATIONS_NO_POINTS,
     OBSERVATIONS_SCOPE_PARTIAL,
+    OBSERVATIONS_TIMED_OUT,
 )
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
@@ -38,8 +39,12 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.degraded_reads import note_degraded_read
-from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
+from dfo_apis.search.runtime.degraded_reads import note_lost_read
+from dfo_apis.search.runtime.errors import (
+    READ_DEADLINE_ERRORS,
+    UPSTREAM_READ_ERRORS,
+    GraphInfraError,
+)
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
@@ -195,8 +200,9 @@ def _bulk_scope_series(
     `OBSERVATIONS_NO_DISPATCHABLE_FACET`; both omit observations and issue no read. Otherwise
     read the latest points (`_latest_scope_points`).
 
-    `GraphInfraError`, `SdmxCapExceededError` and `GraphCapExceededError` return
-    `OBSERVATIONS_BULK_FETCH_FAILED` with a warning. Coverage stands, and the code avoids
+    A read that crosses the deadline (`READ_DEADLINE_ERRORS`) returns `OBSERVATIONS_TIMED_OUT`
+    with a warning. Any other `GraphInfraError`, `SdmxCapExceededError` and
+    `GraphCapExceededError` return `OBSERVATIONS_BULK_FETCH_FAILED` with a warning. Coverage stands, and the code avoids
     probe-failure escalation to 503. An empty fetch returns `OBSERVATIONS_NO_POINTS` without a
     warning. Every path returns a `SpecObservations` payload. LATEST supplies one point per
     entity, and `assemble_scope_bulk` sets `truncated` when that hides a point. A fetched row
@@ -245,6 +251,22 @@ def _bulk_scope_series(
     try:
         points_by_variable = _latest_scope_points(
             sv_dcids, entity_dcids, scope=scope, graph=graph, facet_id=facet_id
+        )
+    except READ_DEADLINE_ERRORS:
+        logger.warning(
+            "bulk scope-defaulted observations fetch for sv_dcids=%r facet_id=%r crossed the "
+            "request deadline; delivering coverage without series",
+            sv_dcids,
+            facet_id,
+            exc_info=True,
+        )
+        _message = (
+            "the bulk observation fetch for a defaulted place scope did not finish before "
+            "the request deadline; coverage stands, series were not populated."
+        )
+        return (
+            omitted_observations(OBSERVATIONS_TIMED_OUT, _message),
+            Warning(code=OBSERVATIONS_TIMED_OUT, severity="warn", message=_message),
         )
     except (GraphInfraError, SdmxCapExceededError, GraphCapExceededError):
         logger.warning(
@@ -348,7 +370,7 @@ def _bulk_scope_series(
     observations = assemble_scope_bulk(
         reads,
         label_source=graph,
-        on_names_unread=partial(note_degraded_read, "provenance names"),
+        on_names_unread=partial(note_lost_read, "preview names"),
         index=get_index(),
         member_constraints=member_constraints or {},
         stated_units=stated_units,

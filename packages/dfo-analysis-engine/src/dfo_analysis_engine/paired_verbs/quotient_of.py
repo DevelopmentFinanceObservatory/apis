@@ -89,6 +89,7 @@ from dfo_analysis_engine.kernel.common import (
     frame_keeping_role_types,
     require_single_stat_var,
 )
+from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.paired_verbs.two_sided import (
     Cells,
     Key,
@@ -98,6 +99,7 @@ from dfo_analysis_engine.paired_verbs.two_sided import (
     ResultCoverage,
     Side,
     SideSums,
+    SummedRows,
     denominator_key_columns,
     divide_cell,
     key_sample,
@@ -110,6 +112,7 @@ from dfo_analysis_engine.paired_verbs.two_sided import (
     result_coverage,
     split_keys,
     sum_side,
+    totals_only_one_side_keeps,
 )
 from dfo_analysis_engine.verbs.aggregate import ComposedUnitSumError
 
@@ -133,6 +136,7 @@ class QuotientOfNoKeyMatchedError(Exception):
     each side's sample of keys (`dfo_analysis_engine.paired_verbs.two_sided.key_sample`),
     each as `(column, value)` pairs under that side's column names.
     `numerator_key_count`/`denominator_key_count` are how many keys each side contains.
+    `totals_left_out` are the numerator's group totals that the denominator left out.
     """
 
     def __init__(
@@ -142,11 +146,13 @@ class QuotientOfNoKeyMatchedError(Exception):
         denominator_keys: Sequence[KeyPairs],
         numerator_key_count: int,
         denominator_key_count: int,
+        totals_left_out: Sequence[str] = (),
     ) -> None:
         self.numerator_keys = tuple(numerator_keys)
         self.denominator_keys = tuple(denominator_keys)
         self.numerator_key_count = numerator_key_count
         self.denominator_key_count = denominator_key_count
+        self.totals_left_out = tuple(totals_left_out)
         super().__init__(
             f"none of the numerator's {numerator_key_count} key(s) matches any of the "
             f"denominator's {denominator_key_count}"
@@ -316,6 +322,8 @@ def _sum_side(
     by: Sequence[str],
     pinned_unit: UnitCell | None,
     numerator_by: Sequence[str] = (),
+    memberships: Memberships | None = None,
+    summed: SummedRows | None = None,
 ) -> SideSums:
     """`sum_side` for `side`. A composed side refuses as `_unit_part`
     refuses it (`QuotientOfSideUnitUnsupportedError`) whether its cells have
@@ -328,6 +336,8 @@ def _sum_side(
             by=by,
             pinned_unit=pinned_unit,
             numerator_by=numerator_by,
+            memberships=memberships,
+            summed=summed,
         )
     except ComposedUnitSumError as exc:
         raise QuotientOfSideUnitUnsupportedError(
@@ -347,6 +357,8 @@ def run_quotient_of(
     numerator_pinned_unit: UnitCell | None = None,
     denominator_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    memberships: Memberships | None = None,
+    summed: SummedRows | None = None,
 ) -> QuotientOfResult:
     """Divide `numerator_frame`'s (narrowed by `numerator_entity`) sum by
     `denominator_frame`'s (narrowed by `denominator_entity`) per matched
@@ -359,7 +371,8 @@ def run_quotient_of(
     column out raises `DenominatorByPartialError`, which
     `QuotientOfOpSpec` refuses first.
     `overlapping_reporters` names the member provenances whose accounts overlap,
-    which the result's `reporters_summed` counts.
+    which the result's `reporters_summed` counts. `memberships` is
+    `without_party_totals`'s `members`, for both sides. `summed` is told the rows of each side.
     """
     numerator_by = tuple(numerator_by)
     denominator_columns = denominator_key_columns(
@@ -371,6 +384,8 @@ def run_quotient_of(
         entity=numerator_entity,
         by=numerator_by,
         pinned_unit=numerator_pinned_unit,
+        memberships=memberships,
+        summed=summed,
     )
     denominator = _sum_side(
         denominator_frame,
@@ -379,6 +394,8 @@ def run_quotient_of(
         by=denominator_columns,
         pinned_unit=denominator_pinned_unit,
         numerator_by=numerator_by,
+        memberships=memberships,
+        summed=summed,
     )
     refuse_untyped_key_matches(
         numerator_frame,
@@ -416,6 +433,11 @@ def run_quotient_of(
             denominator_keys=key_sample(denominator.cells.keys, denominator_columns),
             numerator_key_count=len(numerator.cells.keys),
             denominator_key_count=len(denominator.cells.keys),
+            totals_left_out=()
+            if memberships is None
+            else totals_only_one_side_keeps(
+                numerator.cells.keys, numerator_by, denominator.exclusions, denominator_columns
+            ),
         )
     pairing = pair_periods(
         numerator.cells,

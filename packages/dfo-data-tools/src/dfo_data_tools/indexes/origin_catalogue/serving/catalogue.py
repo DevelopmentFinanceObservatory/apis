@@ -640,7 +640,9 @@ class Catalogue(Protocol):
         """The origin that admits a search candidate, or `None` when none does.
         A base candidate in `withheld_variables` and outside `dfo_variables`
         is refused: its data at the scan places sits under provenances the
-        catalogue does not admit."""
+        catalogue does not admit. A candidate no table lists is refused when the
+        build recorded that the graph has no node for it and the bound graph
+        release does not hold it."""
         ...
 
     def data_commons(self, variable: str) -> tuple[DataCommons, ...]:
@@ -1018,13 +1020,21 @@ class CatalogueSnapshot:
 
     def _is_admitted_base(self, dcid: str) -> bool:
         """A variable the base table lists, or one no table places: not DFO's,
-        not withheld and not a topic."""
+        not withheld, not a topic and not recorded as absent (`_is_recorded_absent`)."""
         tables = self.tables
         return dcid in tables.base_variables or not (
             dcid in tables.dfo_variables
             or dcid in tables.withheld_variables
             or dcid in tables.topics
+            or self._is_recorded_absent(dcid)
         )
+
+    def _is_recorded_absent(self, dcid: str) -> bool:
+        """Whether the arc tables hold `dcid` with no arcs, as the build records a subject of a
+        resolver index that the graph has no node for, and the bound graph release does not hold
+        it (`release_held_arcs`). A listed base variable can have such a row too, since our mixer
+        has no node for some, and `_is_admitted_base` admits it first."""
+        return self.arcs.arcs(dcid) == () and not release_held_arcs(self.arcs, dcid)
 
     def _is_admitted_un_candidate(self, dcid: str) -> bool:
         """A variable or topic the UN tables have. They have no variable of

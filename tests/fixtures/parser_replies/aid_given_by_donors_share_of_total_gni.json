@@ -1,0 +1,52 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "aid given by donors as a percentage of total GNI",
+  "user_message": "aid given by donors as a percentage of total GNI",
+  "parts": [
+   {
+    "variable_text": "aid as a percentage of total GNI",
+    "quantity": {
+     "form": "share",
+     "base": "GNI"
+    },
+    "qualifiers": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "aid as a percentage of total GNI",
+    "code": null,
+    "unit": null,
+    "quantity": {
+     "form": "share",
+     "base": "GNI",
+     "scale": null
+    },
+    "sources": [],
+    "qualifiers": [
+     "total"
+    ],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 50.923707996844314,
+  "generate": 50.56191699986812
+ }
+}

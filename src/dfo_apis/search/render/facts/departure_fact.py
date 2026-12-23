@@ -104,6 +104,9 @@ class DepartureFact:
           `whole_total_read`): the flow axis the request broke the answer down by, named the
           place on, the axis the answer reads a place named without a direction on, or the side
           the answer reads as its whole population.
+        - `places` (`breakdown_not_applied`): how many places the answer names, where its
+          series declares no role and so does not mark which are the givers `asked` for
+          ("donors", "creditors"). None where the answer is the total over `over`.
         - `read_by` (`direction_inferred`): why the answer reads the place on `over`.
         - `listed_by` (`direction_inferred`): where `read_by` is `declaration`, the name of the
           dataset that lists the place among its providers, which the text names and which
@@ -185,6 +188,7 @@ class DepartureFact:
         - `limited_by` `whole_total`, `over` and `whole_of` (`year_unavailable`): on an answer
           that lists the members of a side because the source's total of the side, covering the
           `whole_of` classes, has no point in the requested years, though the members do.
+          `total` is the parties the side binds to read that total.
     `data_years` is then the years covered by the total.
         - `limited_by` `passed_over` (`year_unavailable`): on an answer to a span counted back
           from now that shows fewer years than the span counts, since a range reaching further
@@ -228,6 +232,7 @@ class DepartureFact:
     verb: OperationVerb | None = None
     party_reason: PartyReason | None = None
     over: RoleAxis | None = None
+    places: Literal["none", "one", "many"] | None = None
     entities: tuple[str, ...] = ()
     sets: tuple[UnservedMembers, ...] = ()
     members: tuple[str, ...] = ()
@@ -241,6 +246,7 @@ class DepartureFact:
     parties: tuple[str, ...] = ()
     party_noun: str | None = None
     whole_of: tuple[PartyClass, ...] = ()
+    total: tuple[str, ...] = ()
     side_classes: tuple[PartyClass, ...] = ()
     inferred: bool = False
     members_in_words: bool = False

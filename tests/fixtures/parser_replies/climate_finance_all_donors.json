@@ -1,0 +1,49 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "climate finance from all donors",
+  "user_message": "climate finance from all donors",
+  "parts": [
+   {
+    "variable_text": "climate finance",
+    "open_roles": [
+     "origin"
+    ],
+    "qualifiers": [
+     "all donors"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "climate finance",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "all donors"
+    ],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 87.82741599861765,
+  "generate": 52.367541000421625
+ }
+}

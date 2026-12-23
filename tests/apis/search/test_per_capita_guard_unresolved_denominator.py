@@ -13,28 +13,50 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from collections.abc import Collection, Sequence
 
 import pytest
 
+from dfo_apis.datasets.identities.adapter import (
+    MemberReadBounds,
+    check_reproducible,
+    resolve_definition_members,
+)
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-from dfo_apis.search.models.doors.request import ParsedQuantity
-from dfo_apis.search.models.doors.response import NoDataPart
+from dfo_apis.search.models.doors.request import ParsedQuantity, ResubmitIdentityPayload
+from dfo_apis.search.models.doors.response import NoDataPart, Resolution
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import QuantityOutput, posted_quantity_answer
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.v2.answer.projection import project_named
+from dfo_apis.v2.edit_checks import unchecked
+from dfo_apis.v2.naming import Named
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.conjoin import assemble_region
+from search.engine.envelope import now_ms
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import RatingBinder, elected_reply
-from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_coverage import (
+    FakeCoverageService,
+    build_coverage_index,
+    empty_coverage_snapshot,
+)
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._replies import NO_RATING
+from tests.apis.v2.answer.conftest import CONTEXT
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -243,6 +265,7 @@ def _resolve(
     graph_cls: type[_ArcsSpyGraph] = _ArcsSpyGraph,
     roles: list[DoorRole] | None = None,
     unstated: Collection[str] = (),
+    coverage: CoverageSnapshot | None = None,
 ):
     """Resolve `query` over `svs`, ranked in that order, with bind electing the first shape
     on its menu, or as `llm` reads it, and the part's quantity as `llm` states it, and every shape materialising with data unless its
@@ -290,7 +313,7 @@ def _resolve(
             llm=llm,
             base_timing={},
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            coverage=empty_coverage_snapshot(),
+            coverage=coverage or empty_coverage_snapshot(),
             entity_roles={name: roles} if roles else None,
             binder=RatingBinder(GeminiBinder(), dict.fromkeys(unstated, 0.0)),
         )
@@ -925,6 +948,141 @@ def test_ghana_debt_to_gdp_flags_the_share_of_gni_with_the_debt_stock_nearest(mo
     assert result.denominator is not None
     assert result.denominator.asked is not None and result.denominator.asked.ref == _GDP_REAL
     assert result.denominator.found is not None and result.denominator.found.ref == _GNI_REAL
+
+
+_CREDITOR_AND_DEBTOR = RoleNames(donor="creditor", recipient="debtor")
+_CREDITOR = RoleNames(donor="creditor", recipient=None)
+_OWED_BY_GHANA = ("country/NOR", "country/GHA")
+_OWED_TO_GHANA = ("country/GHA", ABSENT_ENTITY)
+
+
+def _debt_share_question(words, side, roles, rows, monkeypatch):
+    """The answer to "debt as a share of GDP" with `words` naming Ghana on `side`, the graph
+    it read and its coverage. The share of GNI has no flow role. The stock has `roles`, and
+    rows at the (creditor, debtor) pair `rows`."""
+    stock = _GHANA_DEBT_NODES[_IDS_STOCK]
+    declared = [{"dcid": role} for role in (roles.donor, roles.recipient) if role]
+    flows = {"observationProperties": {"nodes": declared}}
+    index = build_coverage_index(
+        [(_IDS_STOCK, "f1", *rows, [2019, 2020, 2021])],
+        role_names={_IDS_STOCK: roles},
+    )
+    coverage = FakeCoverageService(index).snapshot()
+    result, graph, _ = _resolve(
+        f"debt as a share of GDP {words}",
+        nodes={
+            **_GHANA_DEBT_NODES,
+            "country/NOR": {"label": "Norway", "type": "Country"},
+            _IDS_STOCK: {**stock, "arcs": {**stock["arcs"], **flows}},
+        },
+        svs=[_IDS_STOCK, _IDS_SHARE_OF_GNI, _MILITARY_SHARE_OF_GDP],
+        place=_GHANA,
+        monkeypatch=monkeypatch,
+        llm=_ReadingLLM("Outstanding external debt (% of GNI)", base_words="GDP"),
+        roles=None if side is None else [DoorRole(axis=side, span=words)],
+        coverage=coverage,
+    )
+    return result, graph, coverage
+
+
+@pytest.mark.parametrize(
+    ("words", "side", "roles", "rows", "offered"),
+    [
+        pytest.param(
+            "from Ghana", "origin", _CREDITOR_AND_DEBTOR, _OWED_BY_GHANA, None, id="from-debtor"
+        ),
+        pytest.param("from Ghana", "origin", _CREDITOR, _OWED_TO_GHANA, "origin", id="from"),
+        pytest.param("to Ghana", "destination", _CREDITOR, _OWED_TO_GHANA, None, id="to-creditor"),
+        pytest.param(
+            "to Ghana",
+            "destination",
+            _CREDITOR_AND_DEBTOR,
+            _OWED_BY_GHANA,
+            "destination",
+            id="to",
+        ),
+        pytest.param(
+            "Ghana", None, _CREDITOR_AND_DEBTOR, _OWED_BY_GHANA, "destination", id="no-side"
+        ),
+    ],
+)
+def test_a_level_reads_the_place_on_the_side_the_question_states(
+    words, side, roles, rows, offered, monkeypatch
+):
+    """The share of GNI has no flow role and reads Ghana as its subject. The stock has a
+    creditor, a debtor or both, so it is offered with Ghana on the side the question states
+    alone. Where the question states none it is offered for the debt Ghana owes, and names
+    Ghana as the recipient."""
+    result, _, _ = _debt_share_question(words, side, roles, rows, monkeypatch)
+    assert result.no_data_reason == "denominator_not_available"
+    assert [_members(spec) for spec in result.flagged_match or ()] == [[_IDS_SHARE_OF_GNI]]
+    assert [
+        (_members(spec), [(e.role, e.ref) for e in spec.resolved.entities])
+        for spec in result.nearest_real or ()
+    ] == ([] if offered is None else [([_IDS_STOCK], [(offered, "country/GHA")])])
+
+
+@pytest.mark.parametrize(("words", "side"), [("of Ghana", None), ("to Ghana", "destination")])
+def test_an_offered_level_answers_when_a_client_posts_it_back(words, side, monkeypatch):
+    """`/api` clients post the offered identity, and `/v2` clients follow the offer's link, whose
+    definition the dataset build resolves (`resolve_definition_members`). Both read the stock with
+    Ghana as the debtor, as the offer's sentence says."""
+    result, graph, coverage = _debt_share_question(
+        words, side, _CREDITOR_AND_DEBTOR, _OWED_BY_GHANA, monkeypatch
+    )
+    response = assemble_region(
+        result,
+        extra_warnings=[],
+        start_ms=now_ms(),
+        engine_build="test",
+        max_candidates=10,
+        query=f"debt as a share of GDP {words}",
+    )
+    assert isinstance(response, Resolution)
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart)
+    (level,) = part.no_data.nearest_real or ()
+    assert level.resolved.rendered_sentence == (
+        "Ghana's outstanding external debt owed to all creditors, 2019 to 2021."
+    )
+    reader = FakeGraphReader(
+        arcs={
+            sv: {
+                name: tuple(node.get("dcid") or node["value"] for node in arc["nodes"])
+                for name, arc in graph.node_arcs_batch([sv])[sv].items()
+            }
+            for sv in (_IDS_STOCK, _IDS_SHARE_OF_GNI)
+        }
+    )
+
+    back = resolve_spec_resubmit(
+        inp=ResubmitIdentityPayload(identity=level.definition.identity),
+        graph=graph,
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+        coverage=coverage,
+        options=EngineOptions(materialise_graph=reader),
+    )
+    assert (back.status, back.no_data_reason) == ("definite", None)
+    (answered,) = back.specs
+    assert answered.resolved.entities == level.resolved.entities
+    assert answered.spec_id == level.spec_id
+
+    named = Named()
+    with unchecked():
+        (projected,) = project_named(response, context=CONTEXT, named=named).answer["parts"]
+    (link,) = [a["dataset"] for a in projected["alternatives"] if a["relation"] == "nearest"]
+    assert projected["refusal"]["next"] == [{"method": "GET", "href": link["href"]}]
+    definition = named.unwritten(projected)[link["id"]].definition
+    shapes = resolve_definition_members(
+        definition,
+        spec_id=link["id"],
+        graph=reader,
+        enumerator=MemberEnumerator(),
+        code_index=get_index(),
+        bounds=MemberReadBounds(subject_ceiling=20_000, deadline=time.monotonic() + 60),
+    ).shapes
+    check_reproducible(definition, spec_id=link["id"], shape=shapes[0])
+    assert [shape.stat_var for shape in shapes] == [f"dcid:{_IDS_STOCK}"]
 
 
 @pytest.mark.parametrize(

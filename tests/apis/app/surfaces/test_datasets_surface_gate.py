@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.app as dfo_apis_app
 from dfo_apis.app import all_surfaces, create_app, deployed_surfaces
+from dfo_apis.stores.database.capped_place_lists import CappedPlaceLists
+from dfo_data_tools.materialise.reads.place_scope import passed_caps
 from search.engine.app import search_surface
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
@@ -186,7 +188,10 @@ def test_flags_unset_never_import_optional_surface_dependencies(
         sys.modules.update(removed)
 
 
-def test_flag_unset_app_starts_without_dataset_store_runtime_env(monkeypatch: pytest.MonkeyPatch):
+def test_flag_unset_app_starts_without_dataset_store_runtime_env(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """It says once, at start, that no answer is checked for a withdrawn dataset."""
     monkeypatch.delenv("DFO_DATASETS_SURFACE", raising=False)
     monkeypatch.delenv("DATASET_STORE_RUNTIME_DB_USER", raising=False)
 
@@ -194,8 +199,21 @@ def test_flag_unset_app_starts_without_dataset_store_runtime_env(monkeypatch: py
     with TestClient(app) as client:
         resp = client.get("/api/search/healthz")
         assert resp.status_code == 200
+    unchecked = [m for m in caplog.messages if m.startswith("withdrawn_datasets_unchecked")]
+    assert len(unchecked) == 1
 
     assert "/api/datasets/register" not in app.openapi()["paths"]
+
+
+def test_search_shares_the_series_whose_lists_passed_the_cap_where_it_has_a_store(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.delenv("DFO_DATASETS_SURFACE", raising=False)
+    monkeypatch.setenv("DATASET_STORE_RUNTIME_DB_USER", "runtime")
+
+    with TestClient(create_app()):
+        assert isinstance(passed_caps(), CappedPlaceLists)
+    assert passed_caps() is None
 
 
 def test_flag_set_mounts_the_register_door_route(monkeypatch: pytest.MonkeyPatch):

@@ -9,6 +9,7 @@ from typing import Any, cast
 from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
+from dfo_apis.presentation.reads.withdrawn import draws_withdrawn
 from dfo_apis.presentation.store.revisions import read_revision_under
 from dfo_apis.presentation.store.v2_component_reads import ComponentRevision
 from dfo_apis.stores.database.pinned_map import pinned_version_under
@@ -16,7 +17,7 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.versions import available_version
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.errors import ReleaseMismatch
-from dfo_data_tools.assembler.core.ports import RevisionRecord
+from dfo_data_tools.assembler.core.ports import FrameRef, RevisionRecord
 from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.describe_component import describe_revision
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -29,6 +30,7 @@ def _envelope_validator() -> Validator:
 
 
 def _same_frame(datasets: DatasetStore, selected: ComponentRevision, stored_frame: object) -> bool:
+    """Whether `selected` draws `stored_frame`, and that frame is not withdrawn."""
     state = selected.editing_state
     spec_id, version_id = (
         state.get("legacy_frame_spec_id"),
@@ -55,7 +57,7 @@ def _same_frame(datasets: DatasetStore, selected: ComponentRevision, stored_fram
         ):
             return False
         available_version(tx, dataset_id=dataset, version_id=version)
-    return True
+        return not draws_withdrawn(tx, FrameRef(spec_id, version_id))
 
 
 def read_legacy_card_record(tx: Transaction, selected: ComponentRevision) -> RevisionRecord | None:
@@ -83,6 +85,8 @@ def legacy_card_projection(
         or envelope.get("catalog_version") != record.catalog_version
         or state.get("title") != stored.get("title")
         or state.get("text") != stored.get("text")
+        # The card is drawn as its kind, so any other view is a change to it.
+        or state.get("view", selected.kind) != selected.kind
         or not _same_frame(datasets, selected, frame)
         or not _envelope_validator().is_valid(envelope)
     ):

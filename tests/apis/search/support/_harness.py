@@ -1177,6 +1177,7 @@ def offline_events(
     close_after: str | None = None,
     binder: Binder | None = None,
     part_memo: PartMemo | None = None,
+    record: ResolveRecord | None = None,
 ) -> list[Event]:
     """Every event `resolve_events` streams for `request`, in order, under the shared fakes
     and the pinned extraction date `offline_resolve` runs with. `graph` and `llm` replace
@@ -1184,7 +1185,8 @@ def offline_events(
     streams the trailing events as the SSE route does; `response_cache` and
     `place_options_pool` are the app's shared ones.
     `close_after` names an event kind: the stream is closed after the first such event, as
-    when a client disconnects. Pass `part_memo` to serve resubmitted identities from it."""
+    when a client disconnects. Pass `part_memo` to serve resubmitted identities from it,
+    and `record` to read what the request's log line would report."""
     graph = FAKE_GRAPH if graph is None else graph
 
     async def collect() -> list[Event]:
@@ -1202,6 +1204,7 @@ def offline_events(
             place_options_pool=place_options_pool,
             binder=binder,
             part_memo=part_memo,
+            record=record,
         )
         async with aclosing(stream):
             async for event in stream:

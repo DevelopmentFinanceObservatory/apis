@@ -48,7 +48,7 @@ from dfo_data_tools.assembler.mint.card_description import DescribedRevision
 from dfo_data_tools.assembler.mint.dispatch import MintedComponent, stamp_envelope
 from dfo_data_tools.assembler.mint.provenance import refreshed_provenance
 from dfo_data_tools.assembler.pipeline.candidate import build_candidate, check_envelope_size
-from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
+from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision, without_title
 from dfo_data_tools.assembler.pipeline.write import (
     require_release_not_behind,
     series_coordinates_for_storage,
@@ -170,6 +170,7 @@ def render_component(
     revision_store: RevisionStore,
     release_registry: ReleaseRegistry,
     vocabulary_source: VocabularySource | None = None,
+    untitled: bool = False,
     clock: Callable[[], datetime.datetime] = utc_now,
 ) -> WriteReply:
     """Render revision `revision` of `component_id` on `target_frame`, appending no revision.
@@ -178,7 +179,8 @@ def render_component(
     envelope includes `revision`, `provenance.inputs` names `target_frame`, and
     `provenance.refreshed_from` is `revision`. `changed` is empty and no write token is
     returned. The envelope and fact summary are minted under this deployment's release. The
-    envelope's description is worded from `vocabulary_source` (`render_on_frame`).
+    envelope's description is worded from `vocabulary_source` (`render_on_frame`). With
+    `untitled`, the stored title is left out (`without_title`).
 
     `target_frame` must already be accepted. This function binds the stored intent to
     whatever frame it is given, and does not compare that frame's dataset, rendering, or
@@ -196,7 +198,7 @@ def render_component(
         component_id=component_id, revision=revision, revision_store=revision_store
     )
     rendering = render_on_frame(
-        record=record,
+        record=without_title(record) if untitled else record,
         target_frame=target_frame,
         frame_store=frame_store,
         release_registry=release_registry,

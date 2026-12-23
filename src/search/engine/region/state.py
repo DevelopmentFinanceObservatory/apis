@@ -25,7 +25,7 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.source_code import SeriesCodeMembers, not_held
 from dfo_apis.search.families.places.place import ConsultedPresence, read_default_presence
 from dfo_apis.search.families.series.facts import read_name
-from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing, role_names_by_axis
+from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import (
     RoleClassWalks,
     held_codes,
@@ -97,7 +97,6 @@ from dfo_apis.search.models.terms.statvar import (
 )
 from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
-    EntityRoleKey,
     EntryPath,
     FacetBasis,
     NoDataGate,
@@ -130,6 +129,7 @@ from dfo_apis.search.reading.matches.quantity import (
 )
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.role_sets import GivingRole
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest, RequestBasis
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, UndirectedReading
@@ -342,24 +342,6 @@ class EngineOptions:
     preview_years: frozenset[int] | None = None
 
 
-def _bound_role_dcids(
-    shape: ShapeDraft, resolved_entities: Mapping[str, Sequence[str]]
-) -> dict[EntityRoleKey, tuple[str, ...]]:
-    """Map each bound wire role to its dcids. Subject-only shapes return `{}`.
-
-    Unlike `open_role_axis`, this records every bound axis, including both
-    origin and destination, so no-data guards can preserve query direction.
-    """
-    if not is_role_bearing(shape):
-        return {}
-    bound: dict[EntityRoleKey, tuple[str, ...]] = {}
-    for axis, name in role_names_by_axis(shape).items():
-        dcids = resolved_entities.get(name)
-        if dcids:
-            bound[axis] = tuple(dcids)
-    return bound
-
-
 def _elected_stat_vars(
     mat_result: Materialised | MaterialisedCandidates | NoDataDraft | UnsupportedDraft | None,
     shape_draft: ShapeDraft,
@@ -421,59 +403,40 @@ def served_stat_vars(
     )
 
 
-@dataclass(frozen=True)
-class TakerStatVars:
-    """The statistical variables of a shape taking a default scope under its bindings: those a mint serves
-    for it (`served_stat_vars`), which its place context takes the scopes of, and those its
-    presence read covers (`presence_stat_vars`)."""
-
-    served: tuple[str, ...]
-    covered: tuple[str, ...]
-
-
 def taker_stat_vars(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], role_keys: RoleKeys
-) -> TakerStatVars:
-    """`shape`'s served and covered statistical variables under `bindings` and `role_keys`, electing its
-    served members once for both. For a shape representing a catalogue family, that
-    election reads the whole population, so the phases make it off the event loop."""
-    served = tuple(served_stat_vars(shape, bindings, role_keys))
-    return TakerStatVars(served, tuple(_covered(shape, served)))
+) -> tuple[str, ...]:
+    """The statistical variables a default-scope presence read covers for `shape`, a shape taking a
+    default scope under `bindings` with its places bound under `role_keys`: those a mint serves
+    for it (`served_stat_vars`). They are every one whose scope the answer reads
+    (`standard_members.default_scope_members`): the place context takes their union, the
+    resolve reads each at its scope, and the facet prewarm (`candidates._prewarm_places`) warms
+    them there. The members of `shape` beyond them have a scope no decision reads, so no
+    availability read or node check is made for them. A reader that changes the bindings, as
+    unbinding does, tops the presence up for the new ones (`presence_covering`).
+
+    An index-sourced shape is refused (`default_scope_stat_vars`). For a shape representing a
+    catalogue family the election reads the whole population, so the phases make it off the
+    event loop."""
+    if shape.walk_seeds is None:
+        default_scope_stat_vars([shape])
+    return tuple(served_stat_vars(shape, bindings, role_keys))
 
 
-def presence_stat_vars(
+def resubmit_stat_vars(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], role_keys: RoleKeys
 ) -> list[str]:
-    """The statistical variables a default-scope presence read covers for `shape` answered under
-    `bindings` with its places bound under `role_keys`. Every reader of that presence for
-    the shape reads within them: the read itself (`phase_place_materialise._group_stat_vars`),
-    the facet prewarm (`candidates._prewarm_places`), the place context and the resolve.
-
-    For a shape that stands for members past its recall they are first the members a mint
-    serves for it under `bindings` (`served_stat_vars`): a shape with a catalogue family
-    (`ShapeDraft.held_family`) and one narrowed from a family's members
-    (`ShapeDraft.walk_seeds`), whose members are not read. Those are the members
-    `standard_resolve` reads at their scope under `bindings`, whose scopes the answer
-    takes, so they come first, and a caller that consults them also passes them as `consulted`
-    (`place.read_default_presence`). A reader that changes the bindings, as unbinding does,
-    tops the presence up over the shape's statistical variables for the new ones (`presence_covering`).
-    Then come the members included when the shape itself is recalled (`default_scope_stat_vars`,
-    which refuses an index-sourced shape), which the availability check probes. A role-bearing
-    shape does not take any default scope and covers none."""
-    if is_role_bearing(shape):
-        return []
-    past_recall = shape.held_family is not None or shape.walk_seeds is not None
-    return _covered(shape, served_stat_vars(shape, bindings, role_keys) if past_recall else ())
-
-
-def _covered(shape: ShapeDraft, served: Sequence[str]) -> list[str]:
-    """What `presence_stat_vars` returns for `shape`, given the statistical variables a mint serves for it
-    under its bindings."""
-    if is_role_bearing(shape):
-        return []
+    """The statistical variables the presence read of a resubmitted subject-only `shape` covers: those
+    a mint serves for it under `bindings` (`served_stat_vars`) where it stands for members past
+    its recall, a shape with a catalogue family (`ShapeDraft.held_family`) or one narrowed from
+    a family's members (`ShapeDraft.walk_seeds`), then its own members
+    (`default_scope_stat_vars`, which refuses an index-sourced shape). A resubmit reads its
+    presence once, so the read covers what the resolve reads under any bindings unbinding
+    leaves."""
     recalled = default_scope_stat_vars([shape]) if shape.walk_seeds is None else []
     past_recall = shape.held_family is not None or shape.walk_seeds is not None
-    return list(dict.fromkeys([*(served if past_recall else ()), *recalled]))
+    served = served_stat_vars(shape, bindings, role_keys) if past_recall else []
+    return list(dict.fromkeys([*served, *recalled]))
 
 
 def presence_covering(
@@ -488,23 +451,18 @@ def presence_covering(
 ) -> ConsultedPresence:
     """`presence` topped up, in one presence read (`place.read_default_presence`), with the
     statistical variables a resolve of `shape` under `bindings` reads at their default scope that it
-    lacks (`presence_stat_vars`), for a reader that resolves `shape` under bindings the read
+    lacks (`taker_stat_vars`), for a reader that resolves `shape` under bindings the read
     was not made for, as unbinding values that match no member together does. `presence`
-    itself when it covers them and contains none it consults unsettled
-    (`ConsultedPresence.lacks`). The read consults the members a mint serves under `bindings`,
-    whose scopes the resolve takes, and probes the rest. Raises what the presence read
-    raises."""
-    stat_vars = taker_stat_vars(shape, bindings, role_keys)
-    served = frozenset(stat_vars.served)
-    missing = [sv for sv in stat_vars.covered if presence.lacks(sv, consulted=sv in served)]
-    consulted = [sv for sv in stat_vars.served if presence.lacks(sv, consulted=True)]
-    if not missing and not consulted:
+    itself when it covers them and contains none of them unsettled
+    (`ConsultedPresence.lacks`). Raises what the presence read raises."""
+    missing = [sv for sv in taker_stat_vars(shape, bindings, role_keys) if presence.lacks(sv)]
+    if not missing:
         return presence
     return read_default_presence(
         graph=graph,
         sdmx=sdmx,
         stat_vars=missing,
-        consulted=consulted,
+        consulted=missing,
         known=presence,
         deadline=deadline,
     )
@@ -883,10 +841,13 @@ class UnPool:
     not serve, the UN places they named that the UN front door refuses and their failed UN
     reads (`unserved`), and the reads they swallowed (`lost`). Those reads describe the UN
     pool alone, so they join the part's records only when the pool reaches a menu: on the
-    UN pass (`pipeline._fill_gap`), or merged onto ours (`phase_intake._merge_un_pool`)."""
+    UN pass (`pipeline._fill_gap`), or merged onto ours (`phase_intake._merge_un_pool`).
+    `refused` says that the failure `missed` names meets the same words each time they are
+    asked (`errors.may_answer_later`)."""
 
     shapes: list[ShapeDraft]
     missed: str | None = None
+    refused: bool = False
     unserved: UnUnserved = field(default_factory=UnUnserved)
     lost: DegradedReads = field(default_factory=DegradedReads)
 
@@ -1104,6 +1065,8 @@ class ResolveState:
     # Verbatim query for qualifier matching. Set only for a single-variable
     # raw-text request, where query-level phrases have an unambiguous owner.
     query_text: str | None = None
+    # What the bind reads where there is no `query_text`, `role_query` where it is None.
+    bind_query: str | None = None
     # The stretches of `query_text` no field of the reader's reading claims, set with it
     # by the raw-text door (`source_spans.unclaimed_stretches`). The part names the measure values
     # they name as it names those of its variable (`phase_rank_bind._phase_bind`), so
@@ -1147,6 +1110,9 @@ class ResolveState:
     # The quantity the part posts: its form and base (`ParsedPart.quantity`). None reads as
     # a plain amount or count (`quantity.posted_quantity_answer`).
     posted_quantity: ParsedQuantity | None = None
+    # The word a part that asks for each of its givers, and names no class of places beside
+    # them, asks by (`InterpretedPart.givers_alone`): "donor" for "GDP by donor".
+    givers_alone: GivingRole | None = None
     # Whether `sources_alone` names none of the measure the election settled, read once its
     # shape is installed, whether or not the install refuses the part
     # (`phase_election._phase_settle`). A copy settled on a stand-in records its reading, which
@@ -1751,12 +1717,12 @@ class ResolveState:
     # failure, by capped-shape index, each with its reason. The result of the pass states
     # them (`pipeline._stating_unevaluated`).
     unevaluated_alternates: dict[int, AlternateUnevaluatedReason] = field(default_factory=dict)
-    # Each default-scope taker's served and covered statistical variables (`taker_stat_vars`), elected off
-    # the event loop once per shape, bindings and role keys
+    # Each default-scope taker's statistical variables (`taker_stat_vars`), elected off the
+    # event loop once per shape, bindings and role keys
     # (`phase_place_materialise._read_taker_stat_vars`). Each entry has its shape, so no
     # other shape takes its id while the state lives.
     taker_stat_vars: dict[
-        tuple[int, tuple[str, ...], RoleKeys], tuple[ShapeDraft, TakerStatVars]
+        tuple[int, tuple[str, ...], RoleKeys], tuple[ShapeDraft, tuple[str, ...]]
     ] = field(default_factory=dict)
     # The siblings zero-observation re-election materialised with data and offered beside
     # the elected shape, by capped-shape index. Candidate admission takes each from here,
@@ -2290,9 +2256,9 @@ class ResolveState:
         fact (`window_gap_fact`), whatever else the answer names. The result includes the
         dataset the run settled on (`settled_dataset`), with or without a flagged match.
 
-        Shape-derived fields (the elected statistical variables, the open role axis and the bound role
-        dcids) describe `candidate` when the candidates door answers with its refusal, else
-        the elected shape.
+        Shape-derived fields (the elected statistical variables and the open role axis)
+        describe `candidate` when the candidates door answers with its refusal, else the
+        elected shape.
 
         A part whose publisher code named its statistical variables (`source_code`) refuses
         ``source_code_not_held`` in place of ``variable_not_resolved``, since the variable is
@@ -2373,11 +2339,6 @@ class ResolveState:
                 open_role_axis(_shape, _place.roles.resolved_entities)
                 if isinstance(_mat_result, NoDataDraft) and _mat_result.reason == "no_observations"
                 else None
-            ),
-            no_data_bound_role_dcids=(
-                _bound_role_dcids(_shape, _place.roles.resolved_entities)
-                if isinstance(_shape, ShapeDraft)
-                else {}
             ),
             refused_answer=(
                 None

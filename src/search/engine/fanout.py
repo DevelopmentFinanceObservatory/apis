@@ -273,7 +273,9 @@ async def _stream_one_variable(
     the flow axes its operations run over are the axes resolution leaves open
     (`asked_open_axes`); place binding drops an axis a place binds, and the part warns for
     each axis the answer drops, including each a whole population asked member by member
-    opens (`RegionResult.listed_axes`, `with_dropped_open_roles`). `pre_resolved` are the
+    opens (`RegionResult.listed_axes`, `with_dropped_open_roles`). A part that asks for donors
+    or creditors alone of a series that marks none refuses there, before any leg's sentence is
+    sent (`sentence_events.answer_events`). `pre_resolved` are the
     leg's resolved entities, pins included. The final region is appended to `landed`
     before its terminal marker is queued. `phase` records the step the leg is in
     (`dfo_apis.search.runtime.budgets.leg_phase`). `hold` buffers the leg's first `frame`
@@ -348,6 +350,7 @@ async def _stream_one_variable(
             operations=operations,
             measure_words=lambda text: measure_text(text, reading),
             open_axes=asked_open_axes(open_axes, operations),
+            bind_query=without_scope_phrases(part.bind_query, scope_intake) or part.bind_query,
             query_text=query_text and (without_scope_phrases(query_text, scope_intake) or None),
             unclaimed=request.unclaimed,
             qualifiers=part.coded_qualifiers,
@@ -369,6 +372,7 @@ async def _stream_one_variable(
             scope_intake=scope_intake,
             sources_alone=part.table_words,
             posted_quantity=part.quantity,
+            givers_alone=part.givers_alone,
             options=EngineOptions(
                 deadline=policy.deadline,
                 include_option_coverage=policy.include_option_coverage,
@@ -404,10 +408,18 @@ async def _stream_one_variable(
             return
         region = _unanswered_leg(part, i, reason="variable_not_resolved", degraded=True)
     else:
-        region = dataclasses.replace(region, variable_text=texts(own)[1], separate=separate)
+        answered = dataclasses.replace(region, variable_text=texts(own)[1], separate=separate)
         region = with_dropped_open_roles(
-            with_runnable_operations(region, operations), open_axes | region.listed_axes
+            with_runnable_operations(answered, operations),
+            open_axes | answered.listed_axes,
+            giving_role=part.giving_role,
+            every_place=part.every_place,
+            each_giver=part.each_giver,
+            by_giver=part.by_giver,
+            by_receiver=part.by_receiver,
         )
+        if region.unmarked_givers is not None:
+            await cancel_trailing_tasks([answered])
     region = finished_region(region, part, request=request, max_candidates=policy.max_candidates)
     # Release the buffered events ahead of the marker when the final region's words name
     # what it elected, so the request cannot answer as a catalogue on this part's account.

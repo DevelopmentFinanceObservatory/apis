@@ -7,10 +7,12 @@ import dataclasses
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from dfo_apis.search.binding.source_code import SourceCodeRefusal
+from dfo_apis.search.families.places.place import is_worldwide_scope
 from dfo_apis.search.families.series.member_facts import MemberFacts
+from dfo_apis.search.families.series_declarations import declared_side
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.measure_election import (
     OptionServedFact,
@@ -40,12 +42,16 @@ from dfo_apis.search.models.parts.asked import (
 from dfo_apis.search.models.parts.assumption import (
     Assumption,
 )
+from dfo_apis.search.models.parts.departure import WHERE_REF
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import (
     ALTERNATES_UNEVALUATED,
+    ELECTED_SHAPE_NO_DATA,
+    INCOMPLETE_READ_CODES,
     QUERY_QUALIFIER_DROPPED,
+    UN_SYSTEM_UNAVAILABLE,
 )
 from dfo_apis.search.models.spec.options import (
     SlotOptions,
@@ -63,6 +69,7 @@ from dfo_apis.search.models.spec.trace import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.models.terms.identity import IdentityShapeSchema
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     NoDataGate,
@@ -70,9 +77,11 @@ from dfo_apis.search.models.terms.vocab import (
     Ordering,
     StatusLiteral,
 )
+from dfo_apis.search.reading.words.role_sets import GivingRole, Receiver, givers_noun
 from dfo_apis.search.reading.words.role_text import every_member_axis, every_member_breakdown
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.parts.assumptions import NameCorrection
+from dfo_apis.search.render.parts.departures import givers_not_marked_text
 from dfo_apis.search.render.parts.no_data import (
     OtherPartyRatio,
     UnfilteredRatio,
@@ -82,11 +91,16 @@ from dfo_apis.search.retrieval.materialise.results import MemberPopulation
 from dfo_apis.search.retrieval.units.departures import (
     NO_ENTITY_WORDS,
     FactsByWarning,
+    WarningKey,
     breakdown_not_applied,
+    givers_not_marked,
+    served_datasets,
     warning_key,
 )
 from dfo_apis.search.scope.sources import AmbiguousSource, SourceRefusal, SourceScope
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -105,6 +119,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.retrieval.plans.coverage import CoverageForm
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+    from dfo_apis.search.runtime.degraded_reads import DegradedReads
     from search.engine.region.observations.dispatch import PreviewRead
     from search.engine.region.option_coverage import RoleServedFilter
     from search.engine.region.promote_relaunch import PromoteRelaunch
@@ -167,6 +182,12 @@ class RoleNotAdmittedEntity:
     # A whole population asked member by member that no shape lists exactly
     # (`phase_intake._prune_shapes_by_listing`): its side and the classes it leaves out.
     unlisted: UnlistedPopulation | None = None
+
+
+_NO_DATA_REASONS: Final[frozenset[NoDataReason]] = frozenset(
+    {"no_observations", "no_matching_slice"}
+)
+"""The reasons that say a matched series has no data for the question."""
 
 
 @dataclass(frozen=True)
@@ -256,6 +277,26 @@ class RegionResult:
     # shape elected and then refused, and every result built outside those exits leave it
     # unset.
     no_measure_matched: bool = False
+    # Whether a later pass that could have given the part another answer did not finish: the
+    # UN pass (`pipeline._fill_gap`), on a part with no data or one whose answer its binder
+    # doubted, or the pass over the later datasets (`pipeline._default_after_others`), on a
+    # part with no data. It ran out of time, or lost its pool or a read to a failure that may
+    # pass (`errors.may_answer_later`). `pipeline.resolve_variable` answers a part with no data
+    # through `unfinished_search_result`. Also set on a refusal read at the places of an
+    # unsettled default scope (`stating_lost_reads`), whose reason stands.
+    search_unfinished: bool = False
+    # Whether our binder and the UN binder both rated "none of the shapes" above their pick
+    # (`BindResult.none_first`), so an answer is only the closest measure found. Assembly states
+    # it as the part's `closest_match` (`assemble.closest_only_fact`), from the Spec the part
+    # shows, so a part whose Spec a same-shape merge widened keeps its own doubt.
+    closest_only: bool = False
+    # Whether the part has no data and a later pass that could have answered it failed,
+    # whatever the failure, so no answer may say that no other dataset serves the part.
+    source_unsearched: bool = False
+    # Whether a `timed_out` refusal rests on a data source that did not answer
+    # (`source_unanswered_result`), which its sentence says. False on a part the request's
+    # own time limit cut short.
+    source_unanswered: bool = False
     # Whether the part, on a text naming sources alone (`ResolveState.sources_alone`), rests
     # only on measures the request's words for its tables do not name
     # (`phase_election.elected_measure_unnamed`), whatever its outcome: "Kenya census"
@@ -268,19 +309,18 @@ class RegionResult:
     # clears `no_measure_matched`.
     elected_measure_unnamed: bool = False
     # Resolved entities without an admitted role in resolution order, populated
-    # only for `entity_role_not_admitted`.
+    # only for `entity_role_not_admitted`, less the givers of `unmarked_givers`.
     role_not_admitted_entities: tuple[RoleNotAdmittedEntity, ...] = ()
+    # The givers the part asks for by a role word ("donors"), naming no place, on a series
+    # that declares no role (`with_dropped_open_roles`). Set only for
+    # `entity_role_not_admitted`.
+    unmarked_givers: str | None = None
     # Open wire role (`origin` or `destination`) on `no_observations` outcomes
     # from role-bearing shapes, even when scope discovery did not find any members, and on a
     # `role_incompatible` refusal of misdirected whole populations the side they sit on
     # (`phase_intake._misdirected_side`). The renderer names this axis. Subject-only shapes
     # and other outcomes use `None`.
     no_data_role_axis: EntityRoleKey | None = None
-    # Bound role -> entity DCIDs, used to ensure an alternate preserves the
-    # query's directional binding when `only_alternate_has_data` fires.
-    # Computed from resolved entities after shape construction. `{}` for
-    # subject-only shapes or earlier no-data outcomes. This read does not make any graph call.
-    no_data_bound_role_dcids: Mapping[EntityRoleKey, tuple[str, ...]] = field(default_factory=dict)
     # The answer a refusal raised on behalf of a candidate is about, as its shape, its
     # bindings and the records of the words it leaves unread (`_Candidate.uncovered`): the
     # candidates door answers with that candidate's refusal. `None` for a refusal about the
@@ -338,8 +378,8 @@ class RegionResult:
     # years (`departures.window_gap_fact`). It records the requested and available spans.
     # It sits outside `departure_facts` because it has no associated warning.
     window_gap_fact: DepartureFact | None = None
-    # The departures of a definite answer that no warning discloses: the direction it reads
-    # a place named without one on, the one direction that contains data
+    # The departures of an answer that no warning discloses: the direction a definite one
+    # reads a place named without one on, the one direction that contains data
     # (`departures.direction_inferred`).
     inferred_facts: tuple[DepartureFact, ...] = ()
     # The `whole_total_unpublished` and `official_donors_read` facts of each Spec, by
@@ -590,7 +630,8 @@ class RegionResult:
     # less than it would have read (`degraded_reads`): a member walk that settled nothing, a
     # named group dropped, the dates the unit gate could not read, the withheld-registry
     # re-read, a decision that consulted an unsettled default scope
-    # (`place.ConsultedPresence`), or an alternate's presence read. Also set on the `no_data` placeholder of a leg whose error the
+    # (`place.ConsultedPresence`), an alternate's presence read, or a UN pass that did not
+    # finish on a part without data (`unfinished_search_result`). Also set on the `no_data` placeholder of a leg whose error the
     # fan-out swallowed, which reads as a real miss. Every door reports such a leg as degraded
     # (`DoneEvent.degraded_leg`), so neither cache layer stores the response, and the part
     # memo stores no such region.
@@ -701,6 +742,99 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
         name_corrections=region.name_corrections,
         origin=region.origin,
         posted_entry=region.posted_entry,
+        degraded=True,
+    )
+
+
+def offers_next_step(region: RegionResult) -> bool:
+    """Whether the `no_data` answer `region` gives the reader something to act on: a choice
+    (the direction of a place, a currency, what is held in place of a ratio), a reading with
+    data (`alternate_match`, `nearest_real`, other years of the matched series), or a matched
+    series refused for a reason other than its having no data (`_NO_DATA_REASONS`)."""
+    return bool(
+        region.untold_groups
+        or region.unit_alternatives
+        or region.held_instead
+        or region.alternate_match
+        or region.nearest_real
+        or region.window_gap_fact
+        or (region.flagged_match and region.no_data_reason not in _NO_DATA_REASONS)
+    )
+
+
+# The refusals that rest on what the graph has at the places of a default scope, so a scope with
+# more places can answer the part: no data there, no facet there that serves the bound ones, and no
+# rate for the currencies of the facets there. Every other reason is decided on the request's
+# words, the shapes' properties, or a recipe or denominator the graph declares.
+_READ_AT_PLACES: frozenset[NoDataReason] = frozenset(
+    {"no_observations", "facet_not_available", "rate_coverage_gap"}
+)
+
+
+def stating_lost_reads(region: RegionResult, lost: DegradedReads) -> RegionResult:
+    """`region` marked `degraded` when its record `lost` is. A refusal read at the places of a
+    default scope (`_READ_AT_PLACES`) that fell back to countries for this request alone
+    (`DegradedReads.unsettled`) is marked `search_unfinished` too, since a later request may
+    answer from the places the fallback left out."""
+    if not lost.degraded:
+        return region
+    unfinished = (
+        bool(lost.unsettled)
+        and region.status == "no_data"
+        and region.no_data_reason in _READ_AT_PLACES
+    )
+    return dataclasses.replace(
+        region, degraded=True, search_unfinished=region.search_unfinished or unfinished
+    )
+
+
+def unfinished_search_result(region: RegionResult, *, later_years: bool = False) -> RegionResult:
+    """The answer of a part whose `no_data` answer `region` an unfinished pass might have
+    filled (`RegionResult.search_unfinished`). A refusal the reader can act on
+    (`offers_next_step`) stands with its reason and warnings, marked `degraded`, and any
+    other answers `source_unanswered_result`. `later_years` says that the unfinished pass
+    was over datasets that publish the years the matched series lacks. The series' other
+    years are then no reason for the refusal to stand, and one that stands still states
+    them."""
+    offered = dataclasses.replace(region, window_gap_fact=None) if later_years else region
+    if offers_next_step(offered):
+        return dataclasses.replace(region, degraded=True)
+    return source_unanswered_result(region)
+
+
+def source_unanswered_result(region: RegionResult) -> RegionResult:
+    """The `timed_out` answer that replaces `region`, a `no_data` answer that a data source
+    which did not answer might have filled (`RegionResult.search_unfinished`).
+
+    It includes none of `region`'s refusal: its reason, its match without data and the
+    warnings about that match would tell the reader to change a question that the same words
+    may answer when asked again. It is marked `degraded`, so every door reports a degraded leg and no
+    cache stores it. The caller cancels `region`'s trailing tasks
+    (`deadline.cancel_trailing_tasks`)."""
+    return RegionResult(
+        variable_text=region.variable_text,
+        status="no_data",
+        specs=(),
+        no_data_reason="timed_out",
+        warnings=tuple(
+            warning
+            for warning in region.warnings
+            if warning.spec_id is None and warning.code != ELECTED_SHAPE_NO_DATA
+        ),
+        timing_by_step=dict(region.timing_by_step),
+        earliest_index=region.earliest_index,
+        llm_usage=region.llm_usage,
+        operations=region.operations,
+        separate=region.separate,
+        entity_words=region.entity_words,
+        entity_readings=region.entity_readings,
+        entity_surfaces=region.entity_surfaces,
+        entity_refs=region.entity_refs,
+        name_corrections=region.name_corrections,
+        admitted_qualifier_phrases=region.admitted_qualifier_phrases,
+        unapplied_qualifier_warnings=region.unapplied_qualifier_warnings,
+        whole_named=region.whole_named,
+        source_unanswered=True,
         degraded=True,
     )
 
@@ -857,7 +991,23 @@ def with_runnable_operations(region: RegionResult, operations: Sequence[Operatio
     )
 
 
-def with_dropped_open_roles(region: RegionResult, open_axes: Collection[RoleAxis]) -> RegionResult:
+def marks_no_side(region: RegionResult) -> bool:
+    """Whether every reading `region` answers with declares no flow role, only the place its
+    figures are about."""
+    answers = region.candidate_answered_roles or (region.answered_roles or (),)
+    return bool(region.specs) and all(answer == ("observationAbout",) for answer in answers)
+
+
+def with_dropped_open_roles(
+    region: RegionResult,
+    open_axes: Collection[RoleAxis],
+    *,
+    giving_role: GivingRole | None = None,
+    every_place: bool = False,
+    each_giver: bool = False,
+    by_giver: bool = False,
+    by_receiver: Receiver | None = None,
+) -> RegionResult:
     """Return `region` warning `query_qualifier_dropped` for each of `open_axes`, the part's
     open roles and the sides opened by a whole population requested member by member
     (`RegionResult.listed_axes`), that its answer drops.
@@ -868,9 +1018,23 @@ def with_dropped_open_roles(region: RegionResult, open_axes: Collection[RoleAxis
     declares no role on an open axis (`RegionResult.answered_roles`) is the total over it,
     as for an operation over that axis (`with_runnable_operations`): the part warns and
     records a `breakdown_not_applied` departure, once per axis, so an axis a dropped
-    operation already departs on raises nothing more. A subject-only answer, and a result
-    that answers nothing, warn only for a bound axis. An axis every Spec binding it reads as
-    a group's members (`_reads_members`) delivers the requested breakdown without a warning.
+    operation already departs on raises nothing more. A subject-only answer declares no role
+    on any axis. Where the part asks for givers (`giving_role`, `InterpretedPart.giving_role`),
+    that answer covers places that are none of them, so it warns and departs for the word: "GDP
+    of the donors", "government debt of Kenya by creditor". It refuses (`_givers_refusal`) where
+    the part asks for each of them (`each_giver`, "GDP by donor") and names no place, its own or
+    `every_place` (`InterpretedPart.every_place`), unless the index declares no table's subjects
+    (`_declares_subjects`) or the places of some of what `region` reads are the givers
+    (`places_give`). An answer whose places all are does neither, and one that is a single
+    total over them (`_one_total`) warns as a dropped open role where the part asks giver by
+    giver (`by_giver`), since the total answers "climate finance from all donors". So does one
+    total asked for receiver by receiver (`by_receiver`, "climate finance by recipient"), by
+    "country" only where the part opens that side or the places receive (`_places_sit_on`). A side opened for recipients
+    raises nothing else there: the places of "which countries receive the most remittances" are
+    the ones asked for. A candidate set departs or refuses only where every
+    candidate declares no role. A result that answers nothing warns only for a bound axis. An
+    axis every Spec binding it reads as a group's members (`_reads_members`) delivers the
+    requested breakdown without a warning.
     """
     bound = {key for spec in region.specs for key in spec.definition.identity.entities}
     bound_alone = {
@@ -897,7 +1061,163 @@ def with_dropped_open_roles(region: RegionResult, open_axes: Collection[RoleAxis
             warning = _undeclared_open_role_warning(axis)
             warnings.append(warning)
             departure_facts[warning_key(warning)] = breakdown_not_applied(axis, asked=None)
+    giving: set[GivingPlaces] = (
+        {places_give(spec, giving_role) for spec in region.specs}
+        if giving_role is not None and marks_no_side(region)
+        else set()
+    )
+    if giving_role is not None and giving - {"all"}:
+        places = {
+            dcid
+            for spec in region.specs
+            for dcids in spec.definition.identity.entities.values()
+            for dcid in dcids
+        }
+        alone = each_giver and not places and not every_place
+        if alone and giving == {"none"} and _declares_subjects():
+            return _givers_refusal(region, giving_role)
+        # Every place is several, though the Spec lists none.
+        fact = givers_not_marked(giving_role, places=len(places) or (2 if every_place else 0))
+        warning = Warning(
+            code=QUERY_QUALIFIER_DROPPED, severity="degraded", message=givers_not_marked_text(fact)
+        )
+        warnings.append(warning)
+        departure_facts[warning_key(warning)] = fact
+    elif by_giver and giving and all(map(_one_total, region.specs)):
+        _note_one_total(region, "origin", warnings=warnings, facts=departure_facts)
+    if (
+        by_receiver is not None
+        and "destination" not in departed
+        and marks_no_side(region)
+        and all(map(_one_total, region.specs))
+        and (
+            by_receiver == "recipient"
+            or "destination" in open_axes
+            or _all_sit_on(region, "destination")
+        )
+    ):
+        _note_one_total(region, "destination", warnings=warnings, facts=departure_facts)
     return dataclasses.replace(region, warnings=tuple(warnings), departure_facts=departure_facts)
+
+
+def _note_one_total(
+    region: RegionResult,
+    axis: RoleAxis,
+    *,
+    warnings: list[Warning],
+    facts: dict[WarningKey, DepartureFact],
+) -> None:
+    """Add to `warnings` and `facts` that `region`, whose series declare no flow role, answers
+    with a total where its part asked for a breakdown over `axis`. The place slot clears the
+    departure where a group's total answers and the series' places are on that side. A series
+    read for the World by default has no other place (`place_scope.DefaultPlaceScope`), one asked
+    for the World by name may have none, and the places of another side break nothing down, so
+    there no edit clears it."""
+    nameable = all(map(_group_total, region.specs)) and (
+        axis == "origin" or _all_sit_on(region, axis)
+    )
+    warning = _undeclared_open_role_warning(axis, nameable=nameable)
+    warnings.append(warning)
+    facts[warning_key(warning)] = dataclasses.replace(
+        breakdown_not_applied(axis, asked=None), binding_ref=WHERE_REF if nameable else None
+    )
+
+
+def _group_total(spec: Spec) -> bool:
+    """Whether `spec` reads a group's published total."""
+    return any(group.total is not None for group in (spec.resolved.entity_groups or {}).values())
+
+
+def _one_total(spec: Spec) -> bool:
+    """Whether `spec`, whose series declare no flow role, answers with one figure over many
+    places: the World's or a group's published total."""
+    if _group_total(spec):
+        return True
+    scope = spec.resolved.scope
+    named = [dcid for dcids in spec.definition.identity.entities.values() for dcid in dcids]
+    return is_worldwide_scope([member.ref for member in scope.members] if scope else named)
+
+
+def _declares_subjects() -> bool:
+    """Whether the bound index was exported with `DatasetDeclaration.subject_axis`. Without it
+    no table says that its places give, so a refusal would withhold DAC1's GNI of the donors."""
+    return any(row.subject_axis is not None for row in get_index().datasets.values())
+
+
+type GivingPlaces = Literal["all", "some", "none"]
+
+
+def places_give(spec: Spec, role: GivingRole) -> GivingPlaces:
+    """How much of `spec`, whose series declare no flow role, is about places that are `role`s.
+    Only donors, or providers, are declared so, and "origin" asks for no other giver. They are
+    declared by each dataset it is served from (`DatasetDeclaration.subject_axis`: DAC1's GNI is
+    the donors'), by its UN series (`declared_side`: climate finance provided), or by a group it
+    reads that a dataset publishes as a provider ("DAC countries")."""
+    if role not in ("donor", "provider", "origin"):
+        return "none"
+    index = get_index()
+    groups = (spec.resolved.entity_groups or {}).values()
+    totals = [index.totals_by_group.get(group.ref or group.group_id or "") for group in groups]
+    if totals and all(
+        total is not None and total.publishes("origin", ANY_DATASET) for total in totals
+    ):
+        return "all"
+    return _places_sit_on(spec, "origin")
+
+
+def _all_sit_on(region: RegionResult, axis: RoleAxis) -> bool:
+    return all(_places_sit_on(spec, axis) == "all" for spec in region.specs)
+
+
+def _places_sit_on(spec: Spec, axis: RoleAxis) -> GivingPlaces:
+    """How much of `spec`, whose series declare no flow role, is about places its UN series or
+    the datasets it is served from declare on `axis`."""
+    index = get_index()
+    shape = spec.definition.identity.shape
+    if isinstance(shape, IdentityShapeSchema) and declared_side(shape.population_type) == axis:
+        return "all"
+    served = [index.datasets.get(dataset) for dataset in served_datasets(spec)]
+    sitting = [row is not None and row.subject_axis == axis for row in served]
+    return "none" if not any(sitting) else "all" if all(sitting) else "some"
+
+
+_UNFINISHED_SEARCH_MESSAGE = (
+    "a read behind this search did not finish, so trying again may find data for the question."
+)
+
+
+def _givers_refusal(region: RegionResult, giving_role: GivingRole) -> RegionResult:
+    """The refusal of a part that asks for `giving_role` alone, in place of `region`, whose
+    series does not mark which places are. It keeps what `region` says of a read that did not
+    finish, so no cache stores it and no door says that nothing else serves the part. The caller
+    cancels `region`'s trailing tasks (`deadline.cancel_trailing_tasks`). Each kept warning says
+    so of the search, since the answer its own words describe is gone; a failed UN read names
+    what it did not read."""
+    return RegionResult(
+        variable_text=region.variable_text,
+        status="no_data",
+        specs=(),
+        no_data_reason="entity_role_not_admitted",
+        warnings=tuple(
+            warning.model_copy(
+                update={"spec_id": None}
+                if warning.code == UN_SYSTEM_UNAVAILABLE
+                else {"spec_id": None, "message": _UNFINISHED_SEARCH_MESSAGE}
+            )
+            for warning in region.warnings
+            if warning.code in INCOMPLETE_READ_CODES
+        ),
+        search_unfinished=region.search_unfinished,
+        source_unsearched=region.source_unsearched,
+        admitted_qualifier_phrases=region.admitted_qualifier_phrases,
+        timing_by_step=region.timing_by_step,
+        earliest_index=region.earliest_index,
+        operations=region.operations,
+        separate=region.separate,
+        degraded=region.degraded or region.search_unfinished,
+        llm_usage=region.llm_usage,
+        unmarked_givers=givers_noun(giving_role),
+    )
 
 
 def _reads_members(spec: Spec, role: str) -> bool:
@@ -955,16 +1275,17 @@ def _bound_open_role_warning(axis: RoleAxis) -> Warning:
     )
 
 
-def _undeclared_open_role_warning(axis: RoleAxis) -> Warning:
+def _undeclared_open_role_warning(axis: RoleAxis, *, nameable: bool = True) -> Warning:
     """The `query_qualifier_dropped` warning for an open role the answer declares no role
-    on."""
+    on. `nameable` is whether a place named on that side gives a breakdown."""
     noun = axis_noun(axis)
+    offer = f", and a breakdown by {noun} needs a named {noun}" if nameable else ""
     return Warning(
         code=QUERY_QUALIFIER_DROPPED,
         severity="degraded",
         message=(
             f"The requested breakdown over every {noun} was not applied: the answer is the "
-            f"total over every {noun}, and a breakdown by {noun} needs a named {noun}."
+            f"total over every {noun}{offer}."
         ),
     )
 

@@ -3,23 +3,28 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import copy
+import dataclasses
 import functools
 import sys
 from collections.abc import Callable
 from concurrent.futures import Future
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
+import uvloop
 
 from dfo_apis.search.families.values import walked_members
+from dfo_apis.search.runtime.budgets import deadline as deadline_mod
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
+from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.platform.telemetry import trace as _trace_mod
-from search.engine.region import grounding, related_read
+from search.engine.region import grounding
 from tests import fixtures
+from tests.apis._inline_reads import settled
+from tests.apis.search.support._held_loop import HeldLoop
 from tests.apis.search.support._reading import COMMON_READINGS, script_readings
 from tests.apis.search.support._request_log import checked_requests
 from tests.fixtures import PINNED_DATE, PinnedDatetime
@@ -96,6 +101,14 @@ def declare_regions(
 
 
 @pytest.fixture
+def subjects_declared(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Serve the fixture code index as an export with `DatasetDeclaration.subject_axis`."""
+    datasets = cast(dict, code_index_shared.get_index().datasets)
+    declared = dataclasses.replace(datasets[DAC1], subject_axis="origin")
+    monkeypatch.setitem(datasets, DAC1, declared)
+
+
+@pytest.fixture
 def unlisted_index(monkeypatch: pytest.MonkeyPatch):
     """Serve the fixture code index without its listed rows (`CodeIndex.listed_statvars`), so
     a test's fake graph decides an IDS family through the member walk."""
@@ -116,30 +129,11 @@ def request_log(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch)
     yield from checked_requests(request, monkeypatch)
 
 
-class _InlineReads:
-    """Runs each related read on the thread that starts it, under a copy of its context, and
-    returns it settled."""
-
-    def start(self, read: Callable[[], Any]) -> asyncio.Future[Any]:
-        return _settled(asyncio.get_running_loop().create_future(), read)
-
-    def submit(self, read: Callable[[], Any]) -> Future[Any]:
-        return _settled(Future(), read)
-
-
-def _settled[F: Future | asyncio.Future](future: F, read: Callable[[], Any]) -> F:
-    try:
-        future.set_result(contextvars.copy_context().run(read))
-    except Exception as exc:
-        future.set_exception(exc)
-    return future
-
-
 class _InlinePool:
     """Runs each job on the thread that submits it and returns it settled."""
 
     def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
-        return _settled(Future(), functools.partial(fn, *args, **kwargs))
+        return settled(Future(), functools.partial(fn, *args, **kwargs))
 
 
 @pytest.fixture
@@ -149,12 +143,15 @@ def _label_reads_inline(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(grounding, "_LABEL_POOL", _InlinePool())
 
 
-@pytest.fixture
-def _related_reads_inline(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
-    """Run each related-measures read on the thread that starts it, so it has ended when the
-    answer takes it and the answer states it however long the machine stalls. On its own
-    thread a read the doubles serve in milliseconds can miss its 1 s wall-clock deadline when
-    a garbage collection pauses the worker. A test marked `related_read_threads` keeps the
-    threads, as one of the deadline or of the wait for the read does."""
-    if request.node.get_closest_marker("related_read_threads") is None:
-        monkeypatch.setattr(related_read, "read_runner", _InlineReads())
+@pytest.fixture(params=["asyncio", "uvloop"])
+def held_loop(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> HeldLoop:
+    """The loop held in every `await_read` of the test, on the standard event loop and on
+    uvloop, which uvicorn runs the service on and which runs due timers before queued
+    callbacks. `asyncio.run` starts the loop named."""
+    held = HeldLoop()
+    monkeypatch.setattr(deadline_mod, "asyncio", held)
+    monkeypatch.setattr(asyncio, "to_thread", held.to_thread)
+    if request.param == "uvloop":
+        run = functools.partial(asyncio.run, loop_factory=uvloop.new_event_loop)
+        monkeypatch.setattr(asyncio, "run", run)
+    return held

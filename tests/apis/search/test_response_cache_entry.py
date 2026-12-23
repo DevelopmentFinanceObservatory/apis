@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any, cast
 
 import pytest
 
@@ -18,12 +19,23 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.v2.answer import projection
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
+from search.engine import response_cache_flow
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
-from search.engine.response_cache_keys import from_entry, is_storable, to_entry
+from search.engine.region.unshown_reads import leaving_unshown_out
+from search.engine.response_cache_keys import (
+    from_bundle,
+    from_entry,
+    is_storable,
+    to_bundle,
+    to_entry,
+)
 from tests.apis.search.support._harness import make_request, member_walk_reader, offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
@@ -74,6 +86,43 @@ def test_round_trip_preserves_parts_sentence_and_warnings():
     assert restored.parts == base.parts
     assert restored.rendered_sentence == base.rendered_sentence
     assert restored.diagnostics.warnings == base.diagnostics.warnings
+
+
+@pytest.mark.parametrize("stored", ["entry", "bundle"])
+def test_a_stored_answer_keeps_the_variables_of_its_unit_per_series_warning(stored: str) -> None:
+    """An answer without its preview names them from its plan, so a hit warns as the answer it
+    stored did, in a process whose `/v2` routes read it."""
+    with leaving_unshown_out():
+        base = _base_response()
+    (part,) = cast(Any, base).parts
+    resolved = part.spec.resolved
+    members = [GraphRef(ref="Count_Person", label="Population")]
+    per_series = resolved.model_copy(
+        update={
+            "facets": {"unit": ResolvedFacet(selection="per_series", basis="fallback")},
+            "observations": None,
+            "stat_vars": resolved.stat_vars.model_copy(update={"per_series_members": members}),
+        }
+    )
+    part = part.model_copy(update={"spec": part.spec.model_copy(update={"resolved": per_series})})
+    answer = base.model_copy(update={"parts": [part]})
+    if stored == "entry":
+        restored: Any = from_entry(
+            to_entry(answer, row_identities=True)[0],
+            query=None,
+            extract_skipped=False,
+            start_ms=now_ms(),
+            llm_usage=None,
+        )
+    else:
+        events = response_cache_flow._terminal_events(answer, start_ms=now_ms(), degraded_leg=False)
+        restored = from_bundle(to_bundle(events, row_identities=True)[0]).response.response
+
+    document = restored.model_dump(mode="json", context=ROW_IDENTITY_CONTEXT)
+    warnings = projection._member_warnings(document["parts"][0]["spec"]["resolved"])
+    assert [w["params"] for w in warnings if w["code"] == "unit_per_series"] == [
+        {"members": [{"id": "Count_Person", "label": "Population"}]}
+    ]
 
 
 def test_restore_replaces_query_echo_with_the_new_wording():
@@ -198,7 +247,7 @@ def test_round_trip_restores_a_resolution_as_a_resolution():
     )
 
     assert restored.kind == "resolution"
-    assert json.loads(entry)["kind"] == "resolution"
+    assert json.loads(entry.split(b"\n")[0])["kind"] == "resolution"
 
 
 def test_to_entry_reported_size_is_the_real_retained_length():
@@ -212,11 +261,11 @@ def test_to_entry_reported_size_is_the_real_retained_length():
     assert size == len(entry)
 
 
-def test_to_entry_output_round_trips_through_json_loads():
+def test_an_entrys_first_line_is_the_response():
     base = _base_response()
     entry, _ = to_entry(base)
 
-    assert json.loads(entry) == base.model_dump(mode="json")
+    assert json.loads(entry.split(b"\n")[0]) == base.model_dump(mode="json")
 
 
 # ---------------------------------------------------------------------------

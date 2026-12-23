@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import pyarrow as pa
@@ -48,6 +48,8 @@ from pydantic import TypeAdapter, ValidationError
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
+from dfo_analysis_engine.kernel.common import Exclusions
+from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.run.artifact import Exclusion
@@ -79,6 +81,7 @@ from dfo_analysis_engine.spec.op_spec import (
     Populations,
     RelativeYear,
     RollingRef,
+    Verb,
     WindowRolling,
 )
 from dfo_analysis_engine.spec.recipe import check_rolling_place, derived_nodes, pair, rolling_places
@@ -131,13 +134,44 @@ class Policy:
     whose rows a call reads (`_data_roots`), gives the members of each party total those
     roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
     the totals it leaves out that it does not rank, and the totals with no declared group
-    (`steps.unranked_counts`). `None` counts none."""
+    (`steps.unranked_counts`). `None` counts none. `memberships` gives the parties inside each
+    total, by which every sum over a flow role treats its totals, and the places no sum adds up
+    (`checked_calls.call_verb`)."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
     overlapping_reporters: frozenset[str] = frozenset()
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
+    memberships: Memberships | None = None
+
+
+# The verbs that add values of their inputs, which refuse two that share an amount
+# (`run.amounts`).
+_ADDING_VERBS = frozenset({Verb.AGGREGATE, Verb.SUM_OF, Verb.SHARE_OF, Verb.QUOTIENT_OF})
+
+
+def verb_of(node: Mapping[str, Any]) -> Verb:
+    return Verb(node["step"].verb if "step" in node else node["op_spec"]["verb"])
+
+
+def reads_amounts(node: Mapping[str, Any], *, stated: Callable[[int], bool]) -> bool:
+    """Whether the verb of `node` checks what its inputs' values add up (`run.amounts`): one that
+    adds them, or a `compare` that takes away a difference or a growth, or takes from one, so that
+    an amount can be taken away twice or added back. `stated` tells of each root whether its values
+    are sums of amounts, or not known, which may be such a difference."""
+
+    def differs(child: Mapping[str, Any]) -> bool:
+        if "root" in child:
+            return stated(child["root"])
+        return verb_of(child) in (Verb.COMPARE, Verb.GROWTH) or any(
+            map(differs, child["inputs"].values())
+        )
+
+    verb = verb_of(node)
+    return verb in _ADDING_VERBS or (
+        verb is Verb.COMPARE and any(map(differs, node["inputs"].values()))
+    )
 
 
 _EXACT = Policy()
@@ -156,7 +190,8 @@ class EvaluatedStep:
     (`calls.VerbCall.summed_reporters`). A value adding two or more rows counts the reporters
     those rows read in every step below it, so a sum over an earlier sum counts the reporters
     both read (`calls.VerbCall.as_input`). `framed_reporters` are the overlapping reporters its
-    result's rows set side by side (`calls.VerbCall.framed_reporters`)."""
+    result's rows set side by side (`calls.VerbCall.framed_reporters`). `exclusions` are the rows
+    its call left out, each record naming every flow party it left out."""
 
     node: int
     verb: str
@@ -166,6 +201,7 @@ class EvaluatedStep:
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     framed_reporters: frozenset[str] = frozenset()
+    exclusions: Exclusions = field(default_factory=Exclusions, repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -184,7 +220,9 @@ class Evaluation:
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
     `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in `calls.call_verb`'s
-    order, `frame_ref` first, and each root node as `{"root": i}`."""
+    order, `frame_ref` first, and each root node as `{"root": i}`. `amounts` is what each row of
+    `frame` adds up, where the policy's `Memberships.with_result` asks and a row does not name it
+    itself."""
 
     ref: FrameRef
     frame: Frame
@@ -196,6 +234,7 @@ class Evaluation:
     tree: dict[str, Any] = field(repr=False)
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
     carry: dict[str, Any] = field(default_factory=dict, repr=False)
+    amounts: Amounts | None = field(default=None, repr=False)
 
 
 def evaluate(
@@ -218,9 +257,22 @@ def evaluate(
     if "root" in recipe:
         raise ValueError("a recipe tree's top node is derived")
     roots = _admitted_roots(_root_indices(recipe), input_frames)
+    if (memberships := policy.memberships) is not None:
+        roots = {
+            index: replace(
+                root,
+                input=replace(
+                    root.input,
+                    amounts=memberships.stored(root.ref.content_version, root.input.frame),
+                ),
+            )
+            for index, root in roots.items()
+        }
     periods = _latest_period(recipe, roots)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
-    call, tree, carried = walk.derived(recipe)
+    call, tree, carried = walk.derived(
+        recipe, with_amounts=memberships is not None and memberships.with_result
+    )
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -232,6 +284,7 @@ def evaluate(
         tree=tree,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
+        amounts=call.amounts,
     )
 
 
@@ -539,16 +592,25 @@ class _Walk:
     steps: list[EvaluatedStep] = field(default_factory=list)
     reached: int = 0
 
-    def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
+    def _stated(self, root: int) -> bool:
+        """Whether the values of `root` may count amounts its rows do not name."""
+        amounts = self.roots[root].input.amounts
+        return amounts is not None and (amounts.cells is not None or not amounts.own)
+
+    def derived(
+        self, node: Mapping[str, Any], *, with_amounts: bool
+    ) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
         """`node` computed, its computed tree, and how its facts were copied from its roots'
         (`Evaluation.carry`). Nodes are numbered as they are reached, before their inputs,
-        which is `recipe.derived_nodes` order."""
+        which is `recipe.derived_nodes` order. `with_amounts` says that a step above reads what
+        the node's values add up, so its call states it."""
         index = self.reached
         self.reached += 1
         inputs: dict[str, Input] = {}
         pairs: dict[str, dict[str, str]] = {}
         trees: dict[str, dict[str, Any]] = {}
         carries: dict[str, dict[str, Any]] = {}
+        reads = self.policy.memberships is not None and reads_amounts(node, stated=self._stated)
         for slot, child in node["inputs"].items():
             if "root" in child:
                 root = self.roots[child["root"]]
@@ -557,7 +619,14 @@ class _Walk:
                 trees[slot] = {"frame": pair(root.ref), "root": child["root"]}
                 carries[slot] = {"root": child["root"]}
             else:
-                call, trees[slot], carries[slot] = self.derived(child)
+                try:
+                    call, trees[slot], carries[slot] = self.derived(
+                        child, with_amounts=with_amounts or reads
+                    )
+                except AnalysisRefused as refused:
+                    if refused.path is not None:
+                        refused.path = (slot, *refused.path)
+                    raise
                 inputs[slot] = call.as_input()
                 pairs[slot] = pair(call.ref)
         op_spec = node["op_spec"]
@@ -582,10 +651,14 @@ class _Walk:
                 total_members=None
                 if self.policy.total_members is None
                 else self.policy.total_members(_data_roots(node)),
+                memberships=self.policy.memberships,
+                with_amounts=with_amounts,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:
                 refused.roots = tuple(sorted(set(_root_indices(node))))
+                refused.verb = str(op_spec["verb"])
+                refused.path = ()
             raise
         tree = {"frame": pair(call.ref), "op_spec": call.canonical_op_spec, "inputs": trees}
         if anchors := node.get(_ANCHOR_ROOTS):
@@ -603,6 +676,7 @@ class _Walk:
                 reporters_summed=call.reporters_summed,
                 summed_reporters=call.summed_reporters,
                 framed_reporters=call.framed_reporters,
+                exclusions=call.result.exclusions,
             )
         )
         rule = call.carry_rule

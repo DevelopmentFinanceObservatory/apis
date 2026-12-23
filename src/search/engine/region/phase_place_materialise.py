@@ -71,12 +71,14 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.parts.warning_codes import (
     DENOMINATOR_UNVERIFIED,
     MEMBERSHIP_UNVERIFIED,
+    OBSERVATIONS_PROBE_FAILED,
     OBSERVATIONS_TIMED_OUT,
     SEAM_OFF_INFO_CODE,
     elect_candidate_no_data_reason,
 )
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
+    omitted_observations,
 )
 from dfo_apis.search.models.spec.spec import (
     NearestRealSpec,
@@ -140,6 +142,7 @@ from dfo_apis.search.runtime.degraded_reads import (
 )
 from dfo_apis.search.runtime.errors import (
     RATE_TABLE_REFUSALS,
+    READ_DEADLINE_ERRORS,
     DefaultScopeIndexSourcedError,
     EngineInfraError,
     FamilyNotResolvableError,
@@ -232,6 +235,7 @@ from search.engine.region.place_context import (
     settle_sets,
     settled_shape,
     stamp_offered_place_warnings,
+    subject_as_destination,
     takes_default_scope,
     with_where,
 )
@@ -240,6 +244,7 @@ from search.engine.region.place_roles import (
     PlacedRoles,
     PlaceRoleRefusal,
     bind_alternate_place_roles,
+    bind_place_roles,
     bound_after_election,
     direction_assignments,
     first_spellings,
@@ -263,7 +268,6 @@ from search.engine.region.state import (
     AlternateUnevaluatedReason,
     CountriesListings,
     ResolveState,
-    TakerStatVars,
     for_shape,
     named_members,
     presence_covering,
@@ -279,6 +283,7 @@ from search.engine.region.status_rule import (
     shares_role_class,
 )
 from search.engine.region.unrealisable import unbind_unrealisable
+from search.engine.region.unshown_reads import leaves_unshown_out
 from search.engine.region.value_labels import held_value_labels, named_values
 
 logger = logging.getLogger(__name__)
@@ -1077,43 +1082,18 @@ bindings and places it is answered under."""
 def _group_stat_vars(
     state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> list[str]:
-    """The statistical variables a default-scope presence read covers for `takers`, each answered under
-    its bindings (`presence_stat_vars`, as `_read_taker_stat_vars` elected it), then for
-    the capped shapes at `group`'s indices, whose bindings are not yet known
-    (`default_scope_stat_vars`). For a taker assigned a catalogue family beyond recall, use
-    the members a mint would serve under its bindings. The full family would cost
-    one availability read per member. `takers` contains shapes returned by the role-class election, which the capped
-    menu does not."""
+    """The statistical variables a default-scope presence read covers for `takers` and the capped
+    shapes at `group`'s indices, in order. Each has a scope a decision of the request can read:
+    the members a mint serves for each taker under its bindings (`taker_stat_vars`, as
+    `_read_taker_stat_vars` elected them), which its place context and resolve take, then the
+    group's recalled members (`default_scope_stat_vars`), whose bindings are not yet known,
+    which the status rule reads D over (`_plan_status`, `availability.has_data_where_asked`)
+    and which become a shape's once it is answered. `takers` contains shapes returned by the
+    role-class election, which the capped menu does not."""
     return list(
         dict.fromkeys(
             [
-                *(sv for taker in takers for sv in _stat_vars_of(state, taker).covered),
-                *default_scope_stat_vars(
-                    [
-                        state.capped_shapes[i]
-                        for i in dict.fromkeys(group)
-                        if 0 <= i < len(state.capped_shapes)
-                    ]
-                ),
-            ]
-        )
-    )
-
-
-def _consulted_stat_vars(
-    state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
-) -> list[str]:
-    """The statistical variables of a presence read for `takers` and the capped shapes at `group`'s
-    indices (`_group_stat_vars`) whose scopes a decision of the request can read, in order:
-    the members a mint serves for each taker (`TakerStatVars.served`), which its place context
-    and resolve take, then the group's recalled members (`default_scope_stat_vars`), which
-    the status rule reads D over (`_plan_status`, `availability.has_data_where_asked`) and
-    which become a shape's once it is answered. A taker's recalled members it does not
-    serve are read by no decision, so the read probes them."""
-    return list(
-        dict.fromkeys(
-            [
-                *(sv for taker in takers for sv in _stat_vars_of(state, taker).served),
+                *(sv for taker in takers for sv in _stat_vars_of(state, taker)),
                 *default_scope_stat_vars(
                     [
                         state.capped_shapes[i]
@@ -1134,7 +1114,7 @@ def _taker_key(taker: _Taker) -> tuple[int, tuple[str, ...], RoleKeys]:
 
 
 async def _read_taker_stat_vars(state: ResolveState, takers: Iterable[_Taker]) -> None:
-    """Elect, off the event loop, the served and covered statistical variables (`taker_stat_vars`) of
+    """Elect, off the event loop, the statistical variables (`taker_stat_vars`) of
     each of `takers` that takes a default scope and that `state.taker_stat_vars` has not
     recorded it yet. For `shape` representing a catalogue family beyond its recalled members,
     the election reads the whole population, about 90 ms for a family of 9,641, so every reader on the event loop
@@ -1156,8 +1136,8 @@ async def _read_taker_stat_vars(state: ResolveState, takers: Iterable[_Taker]) -
         )
 
 
-def _stat_vars_of(state: ResolveState, taker: _Taker) -> TakerStatVars:
-    """`taker`'s served and covered statistical variables as `_read_taker_stat_vars` elected them. A taker
+def _stat_vars_of(state: ResolveState, taker: _Taker) -> tuple[str, ...]:
+    """`taker`'s statistical variables as `_read_taker_stat_vars` elected them. A taker
     it has not read is elected here."""
     key = _taker_key(taker)
     if key not in state.taker_stat_vars:
@@ -1170,17 +1150,10 @@ def _lacks_presence(
     state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> bool:
     """Whether `state.default_presence` lacks a `StatVar` the presence read covers for
-    `takers` or the capped shapes at `group`'s indices (`_group_stat_vars`), or has one it
-    consults (`_consulted_stat_vars`) unsettled (`ConsultedPresence.lacks`)."""
+    `takers` or the capped shapes at `group`'s indices (`_group_stat_vars`), or has one
+    unsettled (`ConsultedPresence.lacks`)."""
     known = state.default_presence
-    if known is None:
-        return True
-    consulted = _consulted_stat_vars(state, group, takers)
-    deciding = frozenset(consulted)
-    return any(
-        known.lacks(sv, consulted=sv in deciding)
-        for sv in dict.fromkeys([*consulted, *_group_stat_vars(state, group, takers)])
-    )
+    return known is None or any(known.lacks(sv) for sv in _group_stat_vars(state, group, takers))
 
 
 async def _unsettled_places(
@@ -1204,7 +1177,7 @@ async def _unsettled_places(
             shape,
             roles,
             index,
-            stat_vars=_stat_vars_of(state, (shape, bindings, roles)).served
+            stat_vars=_stat_vars_of(state, (shape, bindings, roles))
             if takes_default_scope(shape, roles)
             else (),
             presence=presence,
@@ -1240,10 +1213,8 @@ async def _place_contexts(
     read covers each of them that takes a default scope whatever the capped menu has at
     its index. When one does and `state.default_presence` still lacks one of their
     statistical variables or of the group's, one presence read off-thread adds those it lacks
-    (`read_default_presence`), and the result becomes `state.default_presence`. The read
-    consults the statistical variables a decision can read (`_consulted_stat_vars`) and probes the rest
-    of `_group_stat_vars`. Graph errors propagate as
-    retryable failures.
+    (`read_default_presence`), and the result becomes `state.default_presence`. Graph errors
+    propagate as retryable failures.
     """
     takers = [taker for taker in shapes if takes_default_scope(taker[0], taker[2])]
     await _read_taker_stat_vars(state, takers)
@@ -1251,12 +1222,13 @@ async def _place_contexts(
         listing, state.countries_listing = state.countries_listing, None
         if state.default_presence is None and listing is not None:
             state.default_presence = await listing
+        stat_vars = _group_stat_vars(state, group, takers)
         state.default_presence = await asyncio.to_thread(
             read_default_presence,
             graph=state.graph,
             sdmx=state.sdmx,
-            stat_vars=_group_stat_vars(state, group, takers),
-            consulted=_consulted_stat_vars(state, group, takers),
+            stat_vars=stat_vars,
+            consulted=stat_vars,
             known=state.default_presence,
             deadline=state.deadline,
         )
@@ -2115,7 +2087,6 @@ def _presence_after_listing(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: list[str],
-    consulted: list[str],
     known: ConsultedPresence | None,
     deadline: float | None,
 ) -> ConsultedPresence:
@@ -2128,7 +2099,7 @@ def _presence_after_listing(
         graph=graph,
         sdmx=sdmx,
         stat_vars=stat_vars,
-        consulted=consulted,
+        consulted=stat_vars,
         known=known,
         deadline=deadline,
     )
@@ -2138,9 +2109,8 @@ def _submit_alternates_presence_read(
     state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> Future[ConsultedPresence] | None:
     """Submit the presence read of `takers` and the capped shapes at `group`'s indices
-    (`_presence_after_listing`, over `_group_stat_vars` and consulting
-    `_consulted_stat_vars`) on `_ALTERNATES_POOL` (`_submit_alternates_read`), or return
-    `None` when none is free. The listing of Earth's countries started on that pool beside
+    (`_presence_after_listing`, over `_group_stat_vars`) on `_ALTERNATES_POOL`
+    (`_submit_alternates_read`), or return `None` when none is free. The listing of Earth's countries started on that pool beside
     the elected shape's walk (`state.alternates_listing`) gives its countries."""
     return _submit_alternates_read(
         _presence_after_listing,
@@ -2148,7 +2118,6 @@ def _submit_alternates_presence_read(
         graph=state.graph,
         sdmx=state.sdmx,
         stat_vars=_group_stat_vars(state, group, takers),
-        consulted=_consulted_stat_vars(state, group, takers),
         known=state.default_presence,
         deadline=state.deadline,
     )
@@ -2172,7 +2141,7 @@ async def _await_alternates_presence(
     failure leaves them unevaluated and the elected answer stands."""
     try:
         merge_presence(state, await asyncio.wrap_future(read))
-    except (TimeoutError, errors.GraphDeadlineExceededError):
+    except READ_DEADLINE_ERRORS:
         return "timed_out"
     except (
         GraphInfraError,
@@ -3628,15 +3597,50 @@ class _NearestRealProbe:
     presence: ConsultedPresence | None
 
 
+@dataclass(frozen=True, slots=True)
+class _RelaxedFrom:
+    """What the nearest-real probe relaxes: a shape with its bindings and its places, settled
+    and before its place sets settle."""
+
+    shape: ShapeDraft
+    bindings: list[SlotBindingDraft]
+    place: PlaceContext
+    unsettled: UnsettledPlace | None
+
+
+async def _relaxed_from(state: ResolveState, level: ShapeDraft | None) -> _RelaxedFrom | None:
+    """The reading the probe relaxes, the elected shape's as the state has it.
+
+    An elected shape with no flow role reads each place as its subject and drops the side the
+    question states for it. A `level` with flow roles has that side, so the question's places
+    are assigned to the level itself (`bind_place_roles`), as an alternate's are. `None` when
+    the level cannot bind them there. Where the question states no side the level reads each
+    place as its destination, and names it there (`subject_as_destination`)."""
+    if level is None or not is_role_bearing(level) or not state.place.roles.discarded_directions:
+        place = state.place if level is None else subject_as_destination(level, state.place)
+        return _RelaxedFrom(state.shape_draft, state.bindings, place, state.unsettled_place)
+    assignment = bind_place_roles(state, level)
+    if not isinstance(assignment, PlaceAssignment):
+        return None
+    (unsettled,) = await _unsettled_places(
+        state, [(level, state.bindings, assignment)], state.default_presence
+    )
+    try:
+        place = unsettled.unread()
+    except PlaceSetRefusedError:
+        return None
+    return _RelaxedFrom(level, with_where(state.bindings, place), place, unsettled)
+
+
 async def _nearest_real_for(
     state: ResolveState, *, level: tuple[ShapeDraft, Relaxation] | None = None
 ) -> tuple[NearestRealSpec, ...] | None:
     """Probe one-binding relaxations, with a limit of 2 suggestions, or, with `level`, the
     one level reading of the elected shape (`_level_relaxation`).
 
-    Each relaxation is probed in the original answer's place context and each suggestion is
-    read over that place (`SuggestionRead.place`): the preview binds the places the
-    suggestion's statistical variables settle on. If the shape in play lacks the
+    Each relaxation is probed in the original answer's place context, or a level's own
+    (`_relaxed_from`), and each suggestion is read over that place (`SuggestionRead.place`):
+    the preview binds the places the suggestion's statistical variables settle on. If the shape in play lacks the
     suggestion's scope warning, include that warning stamped with the suggestion's
     `spec_id`. Fetch observations for survivors
     only on the buffered path. Return ``None`` when no relaxation finds data.
@@ -3645,13 +3649,16 @@ async def _nearest_real_for(
     (`degraded_reads.fail_open_reads`), so a slow or stalled graph has the no-data answer
     for the budget at most. The probe notes each read it loses and answers without it.
     When the budget runs out first, the answer has no suggestions. Each suggestion's
-    preview runs after the probe, under a separate budget (`_read_preview`), and a lost
-    preview leaves its suggestion without observations.
+    preview runs after the probe, under a separate budget (`_read_preview`), and a suggestion
+    whose preview is lost states the reason in its observations.
     """
+    source: _RelaxedFrom | None = None
     probe: _NearestRealProbe | None = None
     with fail_open_reads("nearest-real suggestions", budget_s=settings().nearest_real_budget_s):
-        probe = await _probe_nearest_real(state, level=level)
-    if probe is None:
+        source = await _relaxed_from(state, None if level is None else level[0])
+        if source is not None:
+            probe = await _probe_nearest_real(state, source, level=level)
+    if source is None or probe is None:
         return None
     if probe.presence is not None:
         known = state.default_presence
@@ -3670,7 +3677,7 @@ async def _nearest_real_for(
         [(spec.spec_id, probe.reads[spec.spec_id].place) for spec in near_specs],
         departure_facts=state.departure_facts,
     )
-    entity_warnings, previews = await _suggestion_previews(state, near_specs, probe.reads)
+    entity_warnings, previews = await _suggestion_previews(state, source, near_specs, probe.reads)
     for warning in entity_warnings:
         if warning not in state.warnings:
             state.warnings.append(warning)
@@ -3682,17 +3689,17 @@ async def _nearest_real_for(
 
 
 async def _probe_nearest_real(
-    state: ResolveState, *, level: tuple[ShapeDraft, Relaxation] | None
+    state: ResolveState, source: _RelaxedFrom, *, level: tuple[ShapeDraft, Relaxation] | None
 ) -> _NearestRealProbe:
-    """`_nearest_real_for`'s probe: the relaxed specs, each reconfirmed against the graph,
-    with their warnings and the reads that found them."""
+    """`_nearest_real_for`'s probe of `source`: the relaxed specs, each reconfirmed
+    against the graph, with their warnings and the reads that found them."""
     near_specs, near_warnings, near_reads, near_presence = await asyncio.to_thread(
         _suggest_nearest_real,
         graph=state.graph,
         sdmx=state.sdmx,
-        shape_draft=state.shape_draft,
-        bindings=state.bindings,
-        place=state.place,
+        shape_draft=source.shape,
+        bindings=source.bindings,
+        place=source.place,
         presence=state.default_presence,
         date_request=state.date_request,
         deadline=state.deadline,
@@ -3705,9 +3712,9 @@ async def _probe_nearest_real(
         grouped_properties=state.grouped_properties,
         measure_elected_properties=state.measure_elected_properties,
         defaulted_properties=state.defaulted_properties,
-        named_groups=request_named_groups(state, state.place.roles),
+        named_groups=request_named_groups(state, source.place.roles),
         coverage=state.coverage,
-        unsettled=state.unsettled_place,
+        unsettled=source.unsettled,
         pin_scope=state.pin_scope,
         level=level,
         scope_selection=state.scope_selection,
@@ -3722,6 +3729,7 @@ async def _probe_nearest_real(
 
 async def _suggestion_previews(
     state: ResolveState,
+    source: _RelaxedFrom,
     near_specs: Sequence[NearestRealSpec],
     near_reads: Mapping[str, SuggestionRead],
 ) -> tuple[list[Warning], dict[int, tuple[SpecObservations, Warning | None]]]:
@@ -3729,17 +3737,19 @@ async def _suggestion_previews(
     and the observations each previewed suggestion reads, by index in `near_specs`. Only a
     buffered request previews: nearest-real suggestions have no SSE observation event. A
     suggestion minted as a composite has none (`SuggestionRead.composite`), since the rows
-    read belong to the table, not the composite."""
-    if not state.include_observations or state.stream_observations:
+    read belong to the table, not the composite. An answer that leaves the unshown out
+    previews none (`unshown_reads.leaves_unshown_out`)."""
+    if not state.include_observations or state.stream_observations or leaves_unshown_out():
         return [], {}
     entity_warnings: list[Warning] = []
     jobs: list[tuple[int, dict[str, list[str]]]] = []
     for index, near_spec in enumerate(near_specs):
         if near_reads[near_spec.spec_id].composite:
             continue
-        place = near_reads[near_spec.spec_id].place
+        near_read = near_reads[near_spec.spec_id]
+        place = near_read.place
         obs_entities, obs_entities_warn = _observation_entities(
-            state.shape_draft,
+            near_read.shape,
             destination_dcids=place.probe_places,
             destination_dcid=place.roles.obs_destination_dcid,
             origin_dcids=place.roles.origin_dcids,
@@ -3750,51 +3760,71 @@ async def _suggestion_previews(
             jobs.append((index, obs_entities))
     results = await asyncio.gather(
         *[
-            _read_preview(state, near_specs[index], near_reads[near_specs[index].spec_id], entities)
+            _read_preview(
+                state, source, near_specs[index], near_reads[near_specs[index].spec_id], entities
+            )
             for index, entities in jobs
         ]
     )
     return entity_warnings, {
-        index: result
-        for (index, _), result in zip(jobs, results, strict=True)
-        if result is not None
+        index: result for (index, _), result in zip(jobs, results, strict=True)
     }
+
+
+_PREVIEW_TIMED_OUT = omitted_observations(
+    OBSERVATIONS_TIMED_OUT,
+    "the observation fetch for this suggestion did not finish in time; its coverage stands, "
+    "series were not populated.",
+)
+_PREVIEW_READ_FAILED = omitted_observations(
+    OBSERVATIONS_PROBE_FAILED,
+    "the observation fetch for this suggestion failed; its coverage stands, series were not "
+    "populated.",
+)
+"""What a nearest-real suggestion states in place of the preview it lost (`_read_preview`)."""
 
 
 async def _read_preview(
     state: ResolveState,
+    source: _RelaxedFrom,
     near_spec: NearestRealSpec,
     near_read: SuggestionRead,
     obs_entities: dict[str, list[str]],
-) -> tuple[SpecObservations, Warning | None] | None:
+) -> tuple[SpecObservations, Warning | None]:
     """`near_spec`'s observations at `obs_entities`, read under their fail-open budget
-    (`fail_open_reads`, `fail_open_read_budget_s`), or `None` when the read is lost: the
-    suggestion stands without its preview. A preview `_build_observations` omits as
-    `observations_timed_out` is lost the same way, with its warning. Its read crossed a
-    deadline, so it is noted as a lost read, or as cut when the budget ran out first
-    (`degraded_reads.scope_budget_ran_out`)."""
-    preview: tuple[SpecObservations, Warning | None] | None = None
+    (`fail_open_reads`, `fail_open_read_budget_s`). When the read is lost the suggestion stands
+    and its observations state why they are missing: `observations_timed_out` for a read that
+    crossed a deadline, `observations_probe_failed` for one that failed. A preview
+    `_build_observations` omits as `observations_timed_out` is lost the same way, with its
+    warning. A lost read is noted, as cut when the budget ran out first
+    (`degraded_reads.scope_budget_ran_out`), so no cache stores the answer."""
+    preview: tuple[SpecObservations, Warning | None] = (_PREVIEW_READ_FAILED, None)
     with fail_open_reads(
         "nearest-real preview",
         budget_s=settings().fail_open_read_budget_s,
         about={"spec_id": near_spec.spec_id, "entities": obs_entities},
     ):
-        read = await asyncio.to_thread(
-            _build_observations,
-            near_read.plan,
-            [sv.ref.ref for sv in near_spec.resolved.members],
-            obs_entities,
-            graph=state.graph,
-            materialise_graph=state.materialise_graph,
-            materialise_sdmx=state.materialise_sdmx,
-            sdmx=state.sdmx,
-            rate_cache=state.rate_cache,
-            coverage=state.coverage,
-            member_facts=near_read.member_facts,
-            party_totals=suggestion_party_totals(state.place.roles.open_axes),
-        )
+        try:
+            read = await asyncio.to_thread(
+                _build_observations,
+                near_read.plan,
+                [sv.ref.ref for sv in near_spec.resolved.members],
+                obs_entities,
+                graph=state.graph,
+                materialise_graph=state.materialise_graph,
+                materialise_sdmx=state.materialise_sdmx,
+                sdmx=state.sdmx,
+                rate_cache=state.rate_cache,
+                coverage=state.coverage,
+                member_facts=near_read.member_facts,
+                party_totals=suggestion_party_totals(source.place.roles.open_axes),
+            )
+        except READ_DEADLINE_ERRORS:
+            preview = _PREVIEW_TIMED_OUT, None
+            raise
         omitted = read[0].omitted
         if omitted is not None and omitted.reason == OBSERVATIONS_TIMED_OUT:
+            preview = _PREVIEW_TIMED_OUT, None
             raise TimeoutError(f"the preview of {near_spec.spec_id} timed out: {omitted.message}")
         preview = read
     return preview

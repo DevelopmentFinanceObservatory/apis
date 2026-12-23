@@ -201,6 +201,7 @@ from search.engine.region.scope import (
     build_scope,
     fetch_scope_members,
     scope_axis,
+    scope_unsettled,
     stated_scope_members,
 )
 from search.engine.region.scope_decision import (
@@ -218,6 +219,11 @@ from search.engine.region.state import (
 )
 from search.engine.region.trailing import SettledTrailing, passed_over_departure, settle_trailing
 from search.engine.region.un_system import member_labels
+from search.engine.region.unshown_reads import (
+    leaves_unshown_out,
+    reads_preview_early,
+    shows_preview,
+)
 from search.engine.spec_build import (
     AnswerIdentity,
     RoleAxisFactInput,
@@ -1019,8 +1025,9 @@ async def _count_minted_options(
     """The answer's counted menus (`counted_slot_options`). Where the request's answers leave
     party totals out (`leaves_party_totals_out`), the count waits for the scope and takes the
     cut of the definition the answer is minted as (`_minted_setup`). Any other count runs
-    beside the scope decision."""
-    if leaves_party_totals_out():
+    beside the scope decision, as does one of an answer that leaves the unshown out, which
+    counts nothing (`counted_slot_options`)."""
+    if leaves_party_totals_out() and not leaves_unshown_out():
         setup = _minted_setup(setup, (await scope).answer)
     return await asyncio.to_thread(
         counted_slot_options,
@@ -1102,12 +1109,13 @@ async def _gather_definite_coverage(
     facet and observation reads. The slot probe starts from its counted menus once it
     ends. `decision_task` decides the answer's scope (`_decide_answer_scope`), which the
     preview read waits on. An answer whose scope compiles a composite reads no preview
-    here, buffered or streamed, and the decision and the composite it mints are kept for
-    the finished answer's check (`finished_scope`, `_DefiniteCoverage.decision` and
-    `.minted`). A decision that mints no composite for rows read within one answers
-    `failed_closed` back to `mark`. Unit refusals return a terminal result before slot
-    and facet probes launch. Record option probe timing and return the coverage bundle
-    otherwise.
+    here, buffered or streamed, nor does one whose preview waits for its Spec's count of
+    series (`unshown_reads.reads_preview_early`), and the decision and the composite it
+    mints are kept for the finished answer's check (`finished_scope`,
+    `_DefiniteCoverage.decision` and `.minted`). A decision that mints no composite for rows
+    read within one answers `failed_closed` back to `mark`. Unit refusals return a terminal
+    result before slot and facet probes launch. Record option probe timing and return the
+    coverage bundle otherwise.
     """
     # A known carve-out guarantees no definite result, so the part reads no preview and
     # runs no option probe.
@@ -1145,7 +1153,12 @@ async def _gather_definite_coverage(
             )
         )
     obs_fetch_task: asyncio.Task[tuple[SpecObservations, Warning | None] | None] | None = None
-    if state.include_observations and not state.stream_observations and not refuses:
+    if (
+        state.include_observations
+        and not state.stream_observations
+        and not refuses
+        and reads_preview_early(setup.preview)
+    ):
         obs_fetch_task = asyncio.create_task(_preview_unless_composite(decision_task, setup, state))
     facet_options: list[FacetOptions] = []
     obs_result: tuple[SpecObservations, Warning | None] | None = None
@@ -1291,7 +1304,13 @@ def _build_definite_spec(
     scope_member_dcids = stated_scope_members(mat_result, state.elected_plan)
     if scope_member_dcids is not None:
         scope_labels, scope_types = fetch_scope_members(scope_member_dcids, graph=state.graph)
-        scope = build_scope(scope_axis(mat_result), scope_member_dcids, scope_labels, scope_types)
+        scope = build_scope(
+            scope_axis(mat_result),
+            scope_member_dcids,
+            scope_labels,
+            scope_types,
+            unsettled=scope_unsettled(mat_result),
+        )
 
     # Assemble the Spec from the expanded slots (`_assemble_definite_answer`).
     # Grounding reads the family before assembly starts.
@@ -1578,9 +1597,13 @@ async def _finalize_definite_result(
         # A bound-unit check fetches observations whether or not a preview is asked for.
         # Without one the answer states nothing from that fetch, as its resubmit, which
         # fetches only for a preview, states nothing. A preview the early decision skipped
-        # as a composite's is read here.
-        observations = coverage.obs_result or await _fetch_definite_observations(setup, state)
-        spec = _attach_observations(spec, observations, state.warnings)
+        # as a composite's is read here, as is one that waited for the Spec's count of series,
+        # where the answer shows it.
+        observations = coverage.obs_result
+        if observations is None and shows_preview(setup.preview, spec):
+            observations = await _fetch_definite_observations(setup, state)
+        if observations is not None:
+            spec = _attach_observations(spec, observations, state.warnings)
     # Include facet data on the immediate SSE response, including for unbound axes.
     if state.stream_observations and coverage.eager_obs_availability is not None:
         spec = _attach_observations(

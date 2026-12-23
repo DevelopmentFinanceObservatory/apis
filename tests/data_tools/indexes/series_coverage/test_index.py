@@ -714,6 +714,15 @@ def _elected(
         year = idx.elected_family_year(selections=[selection], admits=admits, include=include)
         if year is not None:
             elected[variable] = year
+    if not include:
+        # Each variable, and all of them, as reads that share one coverage read.
+        pooled = SeriesSelection(
+            variables=variables, bound=dict(bound or {}), served=served, excluded=excluded
+        )
+        together = idx.elected_family_year(selections=[pooled], admits=admits)
+        assert idx.elected_years(
+            selections=[pooled], reads=[*([v] for v in variables), variables, []], admits=admits
+        ) == [*(elected.get(v) for v in variables), together, None]
     return elected
 
 

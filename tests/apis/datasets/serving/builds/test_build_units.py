@@ -515,6 +515,7 @@ def test_a_deferred_failure_names_the_alias_of_the_failed_version(
         recorded=None if recorded is None else SimpleNamespace(inputs=recorded),  # ty: ignore[invalid-argument-type]
         job_store=jobs,  # ty: ignore[invalid-argument-type]
         services=None,  # ty: ignore[invalid-argument-type]
+        stop=None,
     )
 
     (problem,) = jobs.problems
@@ -558,6 +559,7 @@ def test_a_waited_input_failed_at_its_callers_queue_cap_fails_the_derived_job_as
         recorded=None,
         job_store=jobs,  # ty: ignore[invalid-argument-type]
         services=None,  # ty: ignore[invalid-argument-type]
+        stop=None,
     )
 
     (problem,) = jobs.problems

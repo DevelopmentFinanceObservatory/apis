@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import zlib
 from collections.abc import AsyncGenerator, Callable, Iterable, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, replace
@@ -48,6 +49,7 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION, GraphGeneration
 from search.engine.definition_rows import definition_rows_enabled
 from search.engine.enrichment import stream_place_options
+from search.engine.entry.parsed_fields import parsed_bind_query
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
 from search.engine.memo_keys import memo_scope
@@ -56,6 +58,7 @@ from search.engine.region.observations.party_totals import leaves_party_totals_o
 from search.engine.region.result import RegionResult, without_relaunches
 from search.engine.region.state import EngineOptions
 from search.engine.region.unread_base import warns_unread_bases
+from search.engine.region.unshown_reads import leaves_unshown_out
 from search.engine.response_cache_keys import (
     StoredBundle,
     from_bundle,
@@ -86,6 +89,17 @@ type ReplayedPlaceOptions = Callable[
 (`place_options.replayed_place_options`, with the request's clients bound)."""
 
 
+MAX_PLAIN_ENTRY_BYTES = 8 * 1024 * 1024
+"""The largest answer the response cache stores, in bytes before compression: what one hit
+loads into memory at once. The cache's own caps count the compressed bytes it keeps."""
+
+# zlib's fastest level. An answer repeats its keys and names, so it packs well at any level.
+_COMPRESSION_LEVEL = 1
+
+type NotStored = Literal["timed_out", "degraded_leg", "read_cut", "size", "not_cacheable"]
+"""Why the response cache did not store an answer (`CacheScope.not_stored`)."""
+
+
 # What a hit spends: no model call runs.
 _NO_USAGE = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
 
@@ -93,11 +107,12 @@ _NO_USAGE = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
 @dataclass(frozen=True)
 class _Final:
     """A request's cache entry once its bytes are final, and the verdict both layers publish
-    it under (`CacheScope._finalise`): whether it may be stored, and the timeout and degraded-leg status of this run or the leader it followed."""
+    it under (`CacheScope._finalise`): why it may not be stored, None when it may, and the
+    timeout and degraded-leg status of this run or the leader it followed."""
 
     # The response, or a bundle's recorded events from `response` to `done`.
     entry: ResolveResponse | tuple[Event, ...]
-    storable: bool
+    refused: NotStored | None
     timed_out: bool
     degraded_leg: bool
     # Whether the bytes keep the source rows' identities (`ResponseCache.row_identities`).
@@ -105,10 +120,23 @@ class _Final:
 
     @cached_property
     def encoded(self) -> tuple[bytes, int]:
-        """The entry's bytes and size, encoded once for both layers."""
+        """The entry's bytes and size, encoded once for both layers. The durable memo stores
+        these bytes."""
         if isinstance(self.entry, tuple):
             return to_bundle(self.entry, row_identities=self.row_identities)
         return to_entry(self.entry, row_identities=self.row_identities)
+
+    @cached_property
+    def compressed(self) -> bytes:
+        """The bytes the response cache keeps and hands to followers, compressed once, so both
+        layers publish one object and the cache charges it once. It runs on the event loop,
+        as the encoding does, and takes a fraction of its time."""
+        return zlib.compress(self.encoded[0], _COMPRESSION_LEVEL)
+
+    @property
+    def fits(self) -> bool:
+        """Whether the entry's plain size is within `MAX_PLAIN_ENTRY_BYTES`."""
+        return self.encoded[1] <= MAX_PLAIN_ENTRY_BYTES
 
 
 # How long a durable memo check waits for a mixer poll when the last read is over one poll
@@ -143,10 +171,18 @@ def _held_texts(texts: Iterable[str], stated_scopes: Sequence[ScopeIntake]) -> f
 
 def _parsed_texts(parsed: ParsedInput, stated_scopes: Sequence[ScopeIntake]) -> frozenset[str]:
     """The texts in a parsed request's layer-2 key (`parsed_key`): each part's role
-    query (`role_text.parsed_role_query`) as `_held_texts` reads it. The key leaves out
+    query (`role_text.parsed_role_query`) and bind query (`parsed_fields.parsed_bind_query`) as
+    `_held_texts` reads them. The key leaves out
     the user's message and the included entries, so a text read from them is none of
     these."""
-    return _held_texts((parsed_role_query(part) for part in parsed.parts), stated_scopes)
+    return _held_texts(
+        (
+            text
+            for part in parsed.parts
+            for text in (parsed_role_query(part), parsed_bind_query(part))
+        ),
+        stated_scopes,
+    )
 
 
 class CacheScope:
@@ -169,11 +205,11 @@ class CacheScope:
     `binder` is the binder the request was routed to. Its name and model join the key,
     so answers two binders give never share one. Each layer-2 key tracks the text versions
     it covers, before and after removing stated provider phrases (`_held_texts`): a
-    parsed request tracks each part's role query (`_parsed_texts`). Its key excludes the
-    user's message and included entries apart from their stated scope.
+    parsed request tracks each part's role and bind queries (`_parsed_texts`). Its key excludes
+    the user's message and included entries apart from their stated scope.
     An answer that reads text absent from its key abandons its layer-2 lease.
     `degraded_reads.note_words_read` records this when a house move reads a part's
-    `query_text` or `role_query`, or when a catalogue answer for several parts uses their
+    `query_text` or `bind_query`, or when a catalogue answer for several parts uses their
     places and sources from the full text. Neither the key nor a follower of another wording
     then takes an answer that wording would not give
     (`_publish`). A follower of the same wording joined the leader on layer 1, which a
@@ -294,6 +330,7 @@ class CacheScope:
                 bundle=trailing,
                 studio_routing=studio_routing,
                 party_totals_left_out=leaves_party_totals_out(),
+                unshown_left_out=leaves_unshown_out(),
                 counts_bound_options=counts_bound_options(),
                 row_identities=self._row_identities,
                 unread_base_warned=warns_unread_bases(),
@@ -342,6 +379,8 @@ class CacheScope:
         # The entry both layers publish and its verdict, taken once its bytes are final
         # (`_finalise`).
         self._final: _Final | None = None
+        # Whether the cache refused the answer for its size.
+        self._oversized = False
         self._outcome: str = "inactive" if not self.active else "miss"
 
     @property
@@ -352,8 +391,25 @@ class CacheScope:
         """
         return self._outcome
 
+    @property
+    def not_stored(self) -> NotStored | None:
+        """Why this process's response cache keeps no entry of a `miss`'s answer: the answer's
+        own verdict (`_finalise`), else `size` when the cache refused its size, plain or
+        compressed. The verdict is `timed_out`, `degraded_leg`, `read_cut` (a read lost to the
+        fail-open budget) or `not_cacheable`, any other failed check, such as an unstorable
+        warning.
+
+        None when the cache keeps the answer, a cache served it, this cache is off or the run
+        ended before its answer was final. None too for an answer that passed its checks and
+        that this request could not store, such as one without a lease or one that ended
+        before `done`."""
+        if not self._local or self._outcome != "miss" or self._final is None:
+            return None
+        return self._final.refused or ("size" if self._oversized else None)
+
     async def _acquire(self, key: str) -> tuple[bytes | None, Lease | None]:
-        """Return `key`'s value, or `None` with the leader lease it acquired.
+        """Return `key`'s value, compressed (`_Final.compressed`), or `None` with the leader
+        lease it acquired.
 
         A follower waits for its leader within this request's deadline and takes the
         leader's verdict with its value. If the deadline expires, the caller proceeds
@@ -438,7 +494,7 @@ class CacheScope:
         value, self._layer1_lease = await self._acquire(
             layer1_key(query=query, reader=reader, scope=self._scope)
         )
-        return self._hit(value, query=query) if value is not None else None
+        return self._hit(zlib.decompress(value), query=query) if value is not None else None
 
     async def note_reader(self, reader: str) -> None:
         """Record the reader that read the query. One other than the reader layer 1 was
@@ -456,6 +512,10 @@ class CacheScope:
             logger.exception("response cache abandon failed")
 
     def _hit(self, value: bytes, *, query: str) -> ResolveResponse:
+        """Restore a plain entry, as the durable memo stores it and as layer 1's decompresses.
+
+        A lookup expands and loads its entry in one step on the event loop, so the process
+        holds one expanded entry at a time, however many hits arrive together."""
         self._outcome = "hit layer1"
         return self._restore(
             value,
@@ -509,7 +569,7 @@ class CacheScope:
         (`interpreted_key`). A hit keeps the stored answer and
         echoes this request's `query`, the one place the answer quotes it whole; it
         reports `llm_usage`, the tokens the read spent. The texts the key contains are each
-        part's measure and role query and the request's query text and unclaimed
+        part's measure, role query and bind query and the request's query text and unclaimed
         stretches, so an answer whose model call read any other words of the query is not
         stored. The first miss owns the layer-2 lease (`_acquire`). A request under
         reduced cache layers looks up nothing here (`ResponseCache.reduced_layers`)."""
@@ -520,7 +580,11 @@ class CacheScope:
             return None
         self._keyed_texts = _held_texts(
             (
-                *(text for part in request.parts for text in (part.variable_text, part.role_query)),
+                *(
+                    text
+                    for part in request.parts
+                    for text in (part.variable_text, part.role_query, part.bind_query)
+                ),
                 *((request.query_text,) if request.query_text else ()),
                 *request.unclaimed,
             ),
@@ -545,7 +609,7 @@ class CacheScope:
     ) -> ResolveResponse:
         self._outcome = "hit layer2"
         return self._restore(
-            value,
+            zlib.decompress(value),
             query=query,
             extract_skipped=False,
             llm_usage=llm_usage,
@@ -627,11 +691,13 @@ class CacheScope:
         that allows it where it served a hit, and passes the entry's checks
         (`is_storable`, `is_bundle_storable`). A check that raises is logged and stores nothing. An
         inactive scope judges nothing."""
+        timed_out = self._timed_out or self._served_timed_out
+        degraded_leg = self._degraded_leg or self._served_degraded_leg
         final = _Final(
             entry,
-            storable=False,
-            timed_out=self._timed_out or self._served_timed_out,
-            degraded_leg=self._degraded_leg or self._served_degraded_leg,
+            refused="not_cacheable",
+            timed_out=timed_out,
+            degraded_leg=degraded_leg,
             row_identities=self._row_identities,
         )
         if not self.active:
@@ -646,7 +712,14 @@ class CacheScope:
         except Exception:
             logger.exception("response cache verdict failed; serving the fresh answer uncached")
             return final
-        return replace(final, storable=storable)
+        if storable:
+            return replace(final, refused=None)
+        done = entry[-1] if isinstance(entry, tuple) else None
+        if timed_out or (isinstance(done, DoneEvent) and done.timed_out):
+            return replace(final, refused="timed_out")
+        if degraded_leg:
+            return replace(final, refused="degraded_leg")
+        return replace(final, refused="read_cut") if self._request_reads.cut else final
 
     def _storable(self, entry: ResolveResponse | tuple[Event, ...]) -> bool:
         """Whether `entry` may be stored (`is_bundle_storable`, `is_storable`)."""
@@ -685,7 +758,8 @@ class CacheScope:
         (`note_reader`) and the run had no model sample refused
         (`MemoRequest.sample_refused`). Such an answer is not stored on layer 2 either, where
         a later request would take it without the mark. Followers waiting there still get it,
-        with the verdict that it is not storable.
+        with the verdict that it is not storable. An answer whose plain size is over
+        `MAX_PLAIN_ENTRY_BYTES` reaches followers under its own verdict and is not stored.
         Layer 2 abandons its lease when the answer used request text absent
         from the key (`_unkeyed_words`). Entry lifetime comes from the generation stamp
         captured before lookup.
@@ -702,7 +776,7 @@ class CacheScope:
                 self._read_by is not None
                 and self._read_by == self._layer1_reader
                 and not self.durable.sample_refused
-                and final.storable
+                and final.refused is None
                 and not self._catalogue_drift
                 and not self._request_reads.cut
                 and not self._fallbacks.reasons
@@ -728,29 +802,32 @@ class CacheScope:
                 self._layer2_lease = None
                 await self._cache.abandon(lease)
                 return
-            entry, size = final.encoded
-            if self._recovery_key is not None and answer is not None:
+            entry = final.compressed
+            if self._recovery_key is not None and answer is not None and final.fits:
                 assert self.durable is not None
                 generation, key = self._recovery_key
                 if self.durable.memo.last_generation == generation:
                     await self._cache.retain_for_recovery(
-                        key, answer, size, max_age_s=self._stamp.max_age_s
+                        key, entry, len(entry), max_age_s=self._stamp.max_age_s
                     )
-            storable = final.storable
+            storable = final.refused is None
             if self.durable is not None:
                 # Without a purge generation we can only serve current waiters.
                 storable = storable and not self.durable.unavailable
                 if layer == 2:
                     storable = storable and not self.durable.sample_refused
-            await self._cache.publish(
+            kept = await self._cache.publish(
                 lease,
                 entry,
-                size,
+                len(entry),
                 storable=storable,
+                oversized=not final.fits,
                 timed_out=final.timed_out,
                 degraded_leg=final.degraded_leg,
                 max_age_s=self._stamp.max_age_s,
             )
+            if storable and not kept:
+                self._oversized = True
             if layer == 1:
                 self._layer1_lease = None
             else:
@@ -948,6 +1025,7 @@ class PartMemoScope:
             un_system_enabled=self._un_system_enabled,
             today=self._today,
             party_totals_left_out=leaves_party_totals_out(),
+            unshown_left_out=leaves_unshown_out(),
             counts_bound_options=counts_bound_options(),
         )
 

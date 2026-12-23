@@ -1,6 +1,7 @@
 """Suite-wide fixtures: response contracts, offline clients, coverage, catalogue, graph
 release, resolvekit, and a memory limit no test reads from its machine."""
 
+import asyncio
 import contextlib
 import gc
 import importlib
@@ -19,6 +20,7 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+import uvloop
 
 import dfo_data_tools.indexes.binding.release as release_context_module
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
@@ -78,10 +80,23 @@ _session_services = ExitStack()
 _session_release: Release | None = None
 
 
+def _use_the_chosen_event_loop() -> None:
+    """Sets the event loop policy `DFO_TEST_LOOP` names: `uvloop`, the default and the
+    loop the server runs, or `asyncio`. `asyncio.run` and anyio, so `TestClient` too, take
+    their loop from the policy. A call with its own `loop_factory` keeps that loop, as the
+    loops the service opens beside the server's do."""
+    chosen = os.environ.get("DFO_TEST_LOOP", "uvloop")
+    if chosen == "uvloop":
+        asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
+    elif chosen != "asyncio":
+        raise pytest.UsageError(f"DFO_TEST_LOOP is {chosen!r}; it takes 'asyncio' or 'uvloop'")
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Publishes the session release (`build_session_release`), opens it through
     `get_release_service()` as a surface does, and binds the release that service serves: the
     fixture code index, the recorded coverage slice and the recorded DFO variables."""
+    _use_the_chosen_event_loop()
     config.addinivalue_line(
         "markers",
         "unbound_release: runs with no graph release bound, opting out of "
@@ -364,6 +379,24 @@ def _release_heap() -> None:
 
 
 @pytest.fixture(autouse=True)
+def _release_route_functions() -> Iterator[None]:
+    """End each test with FastAPI's classification caches empty. They key on the route function,
+    whose closure holds the app's dependencies, so each app a test starts would stay in memory
+    with its graph double, about 100 MB, until the worker ends."""
+    yield
+    if importlib.util.find_spec("fastapi") is None:
+        return
+    import fastapi.dependencies.models as fastapi_models
+
+    for cached in (
+        fastapi_models._is_gen_callable_cached,
+        fastapi_models._is_async_gen_callable_cached,
+        fastapi_models._is_coroutine_callable_cached,
+    ):
+        cached.cache_clear()
+
+
+@pytest.fixture(autouse=True)
 def _fresh_default_scope_memo() -> Iterator[None]:
     """Start and end each test with no default place scope memoised and no availability read
     in flight (`dfo_data_tools.materialise.reads.place_scope`), so no test reads a scope another test settled."""
@@ -526,6 +559,23 @@ def _shared_resolvekit_pack(
     yield shared
     release_shared(shared)
     monkeypatch.undo()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _loaded_identity_rules() -> None:
+    """Load the identity rules before any test, as the v2 surface does at startup.
+
+    The load takes over a second and runs once a process, so without this the first test to
+    need the rules spends it, inside whatever time bound that test sets. A reduced install
+    without the service has no rules to load.
+    """
+    try:
+        from dfo_apis.stores.specs.runtime import runtime_rules
+    except ModuleNotFoundError as exc:
+        if exc.name != "dfo_apis":
+            raise
+        return
+    runtime_rules()
 
 
 def minimal_spec(spec_id: str = "s1") -> dict:

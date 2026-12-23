@@ -7,9 +7,8 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
-import time
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -67,6 +66,8 @@ from dfo_data_tools.assembler.testing.fakes import (
     FakeReleaseRegistry,
     FakeRevisionStore,
 )
+from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
@@ -84,10 +85,12 @@ from tests.apis.presentation.shares.test_share_data_door import (
     serve_door,
     stated,
 )
+from tests.apis.presentation.store.conftest import SqlstateExplodingFakePresentationStore
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
     live_database,  # noqa: F401 (fixture)
+    wait_for_a_lock,
 )
 
 _PRESENTATION_DSN = os.environ.get("DFO_PRESENTATION_STORE_LIVE_DSN")
@@ -456,7 +459,7 @@ def test_a_b_switch_paused_while_the_head_returns_to_a_leaves_the_slot_on_a(
     else:
         passing = threading.Thread(target=lambda: runs.append(world.run(pass_a_again)))
         passing.start()
-        _waits_on_a_row_lock(passing)
+        wait_for_a_lock(passing)
         go.set()
         passing.join(timeout=10)
     switching.join(timeout=10)
@@ -512,7 +515,7 @@ def test_a_publication_racing_the_switchs_write_waits_for_it_and_its_pass_moves_
     def write_while_publishing(**kwargs):
         if not waited:
             publishing.start()
-            _waits_on_a_row_lock(publishing)
+            wait_for_a_lock(publishing)
             waited.append(publishing.is_alive())
         return real(**kwargs)
 
@@ -527,31 +530,6 @@ def test_a_publication_racing_the_switchs_write_waits_for_it_and_its_pass_moves_
     assert outcome.pass_job is not None
     assert world.run(outcome.pass_job).completed
     _all_on(world, _C)
-
-
-def _waits_on_a_row_lock(settling: threading.Thread) -> None:
-    """Returns once `settling` has ended or a session of the test's database waits on a lock,
-    and fails the test when neither happens within ten seconds."""
-    connection = connect_live()
-    # A transaction reads one snapshot of `pg_stat_activity`, so each read takes its own.
-    connection.autocommit = True
-    try:
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            if not settling.is_alive():
-                return
-            cursor = connection.cursor()
-            cursor.execute(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE datname = current_database() AND wait_event_type = 'Lock'"
-            )
-            (waiting,) = cursor.fetchone()
-            if waiting:
-                return
-            time.sleep(0.02)
-    finally:
-        connection.close()
-    pytest.fail("the settle neither ended nor waited on a lock")
 
 
 def test_a_slot_settled_as_the_pass_finishes_reaches_the_target(world, monkeypatch):
@@ -580,7 +558,7 @@ def test_a_slot_settled_as_the_pass_finishes_reaches_the_target(world, monkeypat
         batch = real(*args, **kwargs)
         if not batch and settling.ident is None:
             settling.start()
-            _waits_on_a_row_lock(settling)
+            wait_for_a_lock(settling)
         return batch
 
     monkeypatch.setattr(slot_pass, "pass_batch", pausing)
@@ -700,6 +678,55 @@ def reads(release_registry: FakeReleaseRegistry, monkeypatch) -> Iterator[Door]:
             yield door
     finally:
         datasets.close_all()
+
+
+def test_a_block_ends_the_pass_and_leaves_each_slot_on_its_version(world: World):
+    """The head is taken down with a pass to it queued, which blocks the dataset. The pass ends
+    with every slot still on the version it showed, and that version still held."""
+    holders = world.live_slots(2)
+    published = world.publish(_A, minutes=1)
+    assert published.pass_job is not None
+    _take_down_head(world.store, _A)
+
+    world.run(published.pass_job)
+
+    job = world.jobs.get(published.pass_job.id)
+    assert job is not None and job.status == "succeeded"
+    assert world.holds() == {holder: [_O] for holder in holders}
+    assert {check[0] for check in world.checks().values() if check} == {_O}
+
+
+def test_a_blocked_dataset_leaves_a_share_s_card_slot_and_rows_as_they_were(reads):
+    store = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name).slot_pass.keeping.store
+    _insert_version(store, dataset_id=_DATASET, version_id=_O)
+    share_id = reads.share(reads.card(), latest=True)["id"]
+
+    def answers() -> list[tuple[int, dict]]:
+        shown = (
+            reads.client.get(f"/api/presentation/shares/{share_id}"),
+            reads.slot_card(share_id),
+            reads.data(share_id),
+        )
+        return [(answer.status_code, answer.json()) for answer in shown]
+
+    before = answers()
+    assert [status for status, _ in before] == [200] * 3
+    _take_down_head(store, _A)
+
+    assert answers() == before
+
+
+def _take_down_head(store: LiveDatasetStore, version_id: str) -> None:
+    """What a takedown of `version_id` writes in its transaction: the withdrawal, the block and
+    the stale mark."""
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=version_id, reason="licence", withdrawn_by="ops")
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+            (_DATASET, version_id),
+        )
+        v2.mark_stale(tx, _DATASET)
 
 
 def _insert_version(store: LiveDatasetStore, *, dataset_id: str, version_id: str) -> None:
@@ -937,6 +964,36 @@ def test_reconcile_with_the_setting_off_leaves_a_slots_holds_whose_pin_fails(wor
 
     assert done.failed == 1
     assert world.holds() == {holder: [_O]}
+
+
+def test_a_failed_share_read_logs_the_shares_digest_and_not_its_id(
+    world, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+):
+    """The answer-keep release and the slot pass, each over a share whose read Postgres
+    refuses."""
+    [holder] = world.live_slots(1)
+    slot_share = holder.partition(":")[0]
+    answer_share = "MADEUPshareid0000"
+    with world.store.transaction() as tx:
+        v2.insert_hold(
+            tx, version_id=_O, holder_kind="pin", holder_id=answer_holder(answer_share).id
+        )
+        tx.execute("UPDATE datasets.hold SET created_at = now() - interval '1 day'")
+    job = world.publish(_A, minutes=1).pass_job
+    assert job is not None
+    refused = cast("LiveDatasetStore", SqlstateExplodingFakePresentationStore(sqlstate="57014"))
+    slots = replace(world.deps.slots, share_store=LiveShareStore(store=refused))
+    world.deps = replace(world.deps, slots=slots)
+    caplog.handler.setFormatter(JsonFormatter(project=None))
+
+    assert slot_holds._release_orphaned_answer_keeps(world.store, refused) == (0, 1)
+    assert world.run(job).outcomes[Switch.FAILED] == 1
+
+    released, passed = capsys.readouterr().out, caplog.text
+    for output, share_id in ((released, answer_share), (passed, slot_share)):
+        assert key_digest("share", share_id) in output
+        assert "sqlstate=57014" in output
+        assert share_id not in output
 
 
 def test_reconcile_ends_the_answer_keeps_of_a_share_that_is_gone_and_past_the_grace(world):
@@ -1454,7 +1511,7 @@ def test_a_settle_racing_a_create_leaves_the_new_share_its_hold(reads, slot_pins
         thread = threading.Thread(target=lambda: settle_slot(share_id, 1, deps.slot_pass))
         settling.append(thread)
         thread.start()
-        _waits_on_a_row_lock(thread)
+        wait_for_a_lock(thread)
         written = real(**kwargs)
         # The kept write runs this inside its fence transaction on the keeping store.
         beside = LiveDatasetStore(connections=deps.slot_pass.keeping.store.connections)
@@ -1490,7 +1547,7 @@ def test_a_switch_racing_a_rollback_reconcile_leaves_the_slots_version_held(worl
             pinned = super().pin(**kwargs)
             if switching.ident is None:
                 switching.start()
-                _waits_on_a_row_lock(switching)
+                wait_for_a_lock(switching)
             return pinned
 
     # A reconcile that releases the slot's lock between the pin and the settle settles through

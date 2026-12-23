@@ -109,8 +109,11 @@ from dfo_apis.search.retrieval.plans.read_plan import (
     served_latest,
 )
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.degraded_reads import note_degraded_read
-from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
+from dfo_apis.search.runtime.degraded_reads import note_lost_read
+from dfo_apis.search.runtime.errors import (
+    READ_DEADLINE_ERRORS,
+    UPSTREAM_READ_ERRORS,
+)
 from dfo_apis.search.runtime.observation_settings import (
     observation_settings,
 )
@@ -1322,8 +1325,10 @@ def _collect_pair_results(
       `UpstreamVersionChangedError` propagate because they invalidate shared recipe tables.
       `MaterialisationUsageError` propagates as a code error.
     - `UPSTREAM_READ_ERRORS` (`GraphReadError`, `SdmxClientError`, `UpstreamResponseError`)
-      count as hard failures and identify the failing read. `TimeoutError` has a separate count for upstream
-      deadline expiry. Engine checkpoints occur outside the worker and propagate.
+      count as hard failures and identify the failing read. `TimeoutError` and
+      `GraphDeadlineExceededError`, the `GraphReadError` of a read that ran out of time,
+      have a separate count for upstream deadline expiry. Engine checkpoints occur outside
+      the worker and propagate.
 
     Materialise elects among the member's planned group alone, with or without a unit
     request. A result whose selections dispatched a facet outside that group is a plan
@@ -1415,6 +1420,15 @@ def _collect_pair_results(
                 exc.unit,
             )
             continue
+        except READ_DEADLINE_ERRORS:
+            logger.warning(
+                "observation preview read sv=%r role_tuple=%r crossed the request deadline",
+                sv,
+                bound,
+                exc_info=True,
+            )
+            timed_out_pairs += count
+            continue
         except UPSTREAM_READ_ERRORS as exc:
             logger.warning(
                 "observation preview read sv=%r role_tuple=%r failed",
@@ -1424,15 +1438,6 @@ def _collect_pair_results(
             )
             hard_failed_pairs += count
             hard_failed_reads.add(_read_named_by(exc))
-            continue
-        except TimeoutError:
-            logger.warning(
-                "observation preview read sv=%r role_tuple=%r crossed the request deadline",
-                sv,
-                bound,
-                exc_info=True,
-            )
-            timed_out_pairs += count
             continue
         if dispatch.years == "latest":
             assert isinstance(result, PreparedPreview)
@@ -1502,12 +1507,12 @@ def _collect_pair_results(
                 conversion_rejected_pairs += count
                 conversion_rejected_cause = f"facet_binding_unsupported:{exc.unit}"
                 continue
+            except READ_DEADLINE_ERRORS:
+                timed_out_pairs += count
+                continue
             except UPSTREAM_READ_ERRORS:
                 hard_failed_pairs += count
                 hard_failed_reads.add(_READ_UPSTREAM_RESPONSE)
-                continue
-            except TimeoutError:
-                timed_out_pairs += count
                 continue
             if not _dispatched_facet_ids(result) <= dispatch.group_ids:
                 plan_mismatched_pairs += count
@@ -1652,12 +1657,7 @@ def _no_pairs_succeeded_omission(
             "coverage stands, series were not populated."
         )
         return (
-            omitted_observations(
-                OBSERVATIONS_TIMED_OUT,
-                _message,
-                dispatched=requested,
-                hard_failed=outcome.hard_failed_pairs or None,
-            ),
+            omitted_observations(OBSERVATIONS_TIMED_OUT, _message, dispatched=requested),
             Warning(code=OBSERVATIONS_TIMED_OUT, severity="warn", message=_message),
         )
     if (facet_filter or elected_mode) and (
@@ -1727,8 +1727,6 @@ def _series_read(read: _SeriesRead) -> SeriesRead:
 def _assemble_pair_series(
     outcome: _PairFetchOutcome,
     requested: int,
-    sv_dcids: list[str],
-    obs_entities: Mapping[str, Sequence[str]],
     *,
     member_constraints: Mapping[str, Mapping[str, str]],
     graph: EngineGraphClient,
@@ -1741,9 +1739,8 @@ def _assemble_pair_series(
     """Build observation groups from successful pairs (`dfo_apis.search.render.observations.assemble_per_series`) and
     add any partial-result warning.
 
-    A `GraphInfraError` from the label batch returns `OBSERVATIONS_PROBE_FAILED` rather than
-    failing the resolved answer. Warning priority is hard failure, timeout, then rejected
-    filter/conversion when other pairs succeeded. `left_out` leaves the group totals of the
+    A lost label read leaves the figures under their dcids. Warning priority is hard failure,
+    timeout, then rejected filter/conversion when other pairs succeeded. `left_out` leaves the group totals of the
     read's open party roles out of the groups before they are assembled
     (`party_totals.without_party_totals`), cutting their frame when every group has all its
     rows. When a row limit cut one, it keeps the years the build's cut keeps where coverage
@@ -1764,27 +1761,14 @@ def _assemble_pair_series(
                 for key, read in reads.items()
                 if (points := kept.points(*key, read.points)) is not None
             }
-    try:
-        observations = assemble_per_series(
-            reads,
-            label_source=graph,
-            on_names_unread=partial(note_degraded_read, "provenance names"),
-            index=get_index(),
-            member_constraints=member_constraints,
-            target_currency_ref=target_currency_ref,
-        )
-    except GraphInfraError:
-        logger.warning(
-            "observations fetch failed for sv_dcids=%r entities=%r; returning no observations",
-            sv_dcids,
-            obs_entities,
-            exc_info=True,
-        )
-        _message = "observations fetch failed; Spec.resolved.observations was not populated."
-        return (
-            omitted_observations(OBSERVATIONS_PROBE_FAILED, _message),
-            Warning(code=OBSERVATIONS_PROBE_FAILED, severity="warn", message=_message),
-        )
+    observations = assemble_per_series(
+        reads,
+        label_source=graph,
+        on_names_unread=partial(note_lost_read, "preview names"),
+        index=get_index(),
+        member_constraints=member_constraints,
+        target_currency_ref=target_currency_ref,
+    )
 
     if unserved := outcome.hard_failed_pairs + outcome.short_of_latest_pairs:
         # Covers upstream failures, pairs with no dispatchable facet and groups a
@@ -2049,8 +2033,6 @@ def _fetch_pair_observations(
     observations, warning = _assemble_pair_series(
         outcome,
         requested,
-        sv_dcids,
-        obs_entities,
         member_constraints=member_constraints,
         graph=graph,
         target_currency_ref=target_currency_ref,

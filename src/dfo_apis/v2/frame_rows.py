@@ -21,6 +21,7 @@ from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
 
@@ -68,8 +69,8 @@ def served_rows(
     except SelectionRejected as exc:
         if component is not None:
             logger.warning(
-                "component_rows_over_bound component=%s rows=%d bytes=%d bound=%d",
-                component,
+                "component_rows_over_bound component_digest=%s rows=%d bytes=%d bound=%d",
+                key_digest("component", component),
                 len(projected),
                 envelope_bytes(projected),
                 ROW_ENVELOPE_BYTES,

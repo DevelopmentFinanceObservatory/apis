@@ -6,6 +6,7 @@ both versions, whose entries then hold what route 4 reads."""
 from __future__ import annotations
 
 import asyncio
+import zlib
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -96,7 +97,7 @@ def test_a_cached_v1_answer_stores_the_bytes_of_its_wire_response():
 
     encoded, size = to_entry(response)
 
-    assert encoded == response.model_dump_json().encode("utf-8")
+    assert encoded.split(b"\n")[0] == response.model_dump_json().encode("utf-8")
     assert size == len(encoded)
     events = response_cache_flow._terminal_events(response, start_ms=now_ms(), degraded_leg=False)
     assert to_bundle(events)[1] < to_bundle(events, row_identities=True)[1]
@@ -104,7 +105,8 @@ def test_a_cached_v1_answer_stores_the_bytes_of_its_wire_response():
     _oda_to_kenya(cache)
     stored = {entry.value for entry in cache._store.values()}
     assert len(stored) == 1
-    restored = RESOLVE_RESPONSE_ADAPTER.validate_json(stored.pop())
+    body = zlib.decompress(stored.pop()).split(b"\n")[0]
+    restored = RESOLVE_RESPONSE_ADAPTER.validate_json(body)
     assert not any(_row_identities(restored))
 
 
@@ -175,7 +177,7 @@ def test_a_v1_menu_count_does_not_wait_for_the_scope_decision(monkeypatch: pytes
     setup: Any = SimpleNamespace(
         served_filter=served_filter, counts_pinned=False, facet_bindings=None
     )
-    materialised: Any = SimpleNamespace(member_facts={})
+    materialised: Any = SimpleNamespace(member_facts={}, sv_dcids=[])
 
     async def run() -> None:
         undecided = asyncio.get_running_loop().create_future()

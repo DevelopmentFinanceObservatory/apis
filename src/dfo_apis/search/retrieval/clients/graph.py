@@ -15,8 +15,8 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from concurrent.futures import Future
 from dataclasses import dataclass
-from enum import StrEnum
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from enum import Enum, StrEnum
+from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 import pydantic
 
@@ -83,17 +83,32 @@ class DetectedSV:
     basis_of: frozenset[str] = frozenset()
 
 
+class UnRefused(Enum):
+    """The type of `UN_REFUSED`."""
+
+    refused = "refused"
+
+
+UN_REFUSED: Final = UnRefused.refused
+"""The UN resolve of a text failed as it will each time the text is asked
+(`errors.may_answer_later`)."""
+
+type UnResolve = tuple[DetectedSV, ...] | UnRefused | None
+"""What the UN System Data Commons' resolve gave: its candidates, `UN_REFUSED`, or ``None``
+when it failed or timed out and may answer when asked again."""
+
+
 @dataclass(frozen=True, slots=True)
 class DetectLegs:
     """The two resolves behind one recall, as each deployment answered them.
 
     `ours` is our mixer's resolve under ``SEARCH_RESOLVE_TARGET``. `un` is the UN System Data
     Commons' ``custom_only`` resolve: empty when the request's catalogue has the UN origin off,
-    and ``None`` when the resolve failed or timed out.
+    and `UN_REFUSED` or ``None`` when the resolve failed (`UnResolve`).
     """
 
     ours: tuple[DetectedSV, ...]
-    un: tuple[DetectedSV, ...] | None
+    un: UnResolve
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,14 +116,14 @@ class Detection:
     """Recall's candidates per resolve, each admitted, in descending score and capped at
     ``SEARCH_DETECT_K``, ours with the rival-family rows `recall_hits` adds past the cap.
     `candidates` come from our resolve. `un` settles to the UN System Data
-    Commons' candidates, or to ``None`` when that resolve failed; it may still be running when
+    Commons' candidates, or to its failure (`UnResolve`); it may still be running when
     the detection returns. When scope allows, derive UN shapes alongside DFO shapes.
     Only a part whose DFO pass returns `no_data` or answers on a pick its binder doubted (`region.pipeline._fill_gap`) waits for them, at most
     ``SEARCH_UN_FIRST_PASS_WAIT_S`` from the start of derivation
     (`region.phase_intake.un_pool_shapes`)."""
 
     candidates: tuple[DetectedSV, ...]
-    un: Future[tuple[DetectedSV, ...] | None]
+    un: Future[UnResolve]
     # Our resolve's hits inside the cut, under their dcids, superseded ones included
     # (`cut_hits`), and the rival rows past it. Derivation confirms the hits inside the cut
     # and the rival rows in one arc read (`derive.derive_shapes`). `None` reads as
@@ -723,21 +738,19 @@ def admit_candidates(
     return stand_candidates(hits, catalogue=catalogue)
 
 
-def admit_un_candidates(
-    un: Iterable[DetectedSV] | None, *, catalogue: Catalogue, detect_k: int
-) -> tuple[DetectedSV, ...] | None:
+def admit_un_candidates(un: UnResolve, *, catalogue: Catalogue, detect_k: int) -> UnResolve:
     """The UN resolve's admitted ``undata/`` candidates, the ones the origin client reads from
-    the UN deployment (`admit_candidates`), or ``None`` for a failed resolve."""
-    if un is None:
-        return None
+    the UN deployment (`admit_candidates`), or a failed resolve's failure."""
+    if not isinstance(un, tuple):
+        return un
     return admit_candidates(
         (c for c in un if c.dcid.startswith(UN_ID_PREFIX)), catalogue=catalogue, detect_k=detect_k
     )
 
 
-def settled_un(un: tuple[DetectedSV, ...] | None) -> Future[tuple[DetectedSV, ...] | None]:
+def settled_un(un: UnResolve) -> Future[UnResolve]:
     """A completed `Detection.un` future with result `un`."""
-    future: Future[tuple[DetectedSV, ...] | None] = Future()
+    future: Future[UnResolve] = Future()
     future.set_result(un)
     return future
 
@@ -948,7 +961,7 @@ class EngineGraphClient(Protocol):
         The graph applies no relevance floor. Later stages handle weak or non-SV candidates,
         and the engine confirms each `StatVar` with ``node_arcs`` before using it. The UN
         resolve may still be running on return. A failed one settles `Detection.un` to
-        ``None``. A failed resolve on our mixer raises.
+        its failure (`UnResolve`). A failed resolve on our mixer raises.
         """
         ...
 

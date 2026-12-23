@@ -25,6 +25,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from dfo_apis.search.binding.binders.base import BindRequest
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     ParsedEntity,
@@ -58,7 +59,7 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMe
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.region import scope_decision, whole_totals
+from search.engine.region import phase_rank_bind, scope_decision, whole_totals
 from search.engine.region.whole_totals import containing_reading, with_containing_total
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.support._fake_coverage import patch_coverage
@@ -165,6 +166,25 @@ def _answer(
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
     return part
+
+
+def test_the_bind_of_a_posted_part_reads_the_word_for_the_side_it_opens(monkeypatch) -> None:
+    """A posted part has no query, so its election would else read the measure alone."""
+    read: list[str | None] = []
+
+    def spy(**fields):
+        read.append(fields["query_text"])
+        return BindRequest(**fields)
+
+    monkeypatch.setattr(phase_rank_bind, "BindRequest", spy)
+    part = ParsedPart(variable_text="health aid", open_roles=["donor"])
+    offline_resolve(
+        ResolveRequest(input=ParsedInput(parts=[part])),
+        graph=_graph("health aid"),
+        llm=basis._PickingLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    assert set(read) == {"health aid by donor"}
 
 
 def _resubmit(

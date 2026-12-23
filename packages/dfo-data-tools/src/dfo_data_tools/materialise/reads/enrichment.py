@@ -67,6 +67,7 @@ returns, and `party_kind`, which the code index fills per column (`party_cell`).
 
 _NAME_PROPERTY = "name"
 _TYPE_PROPERTY = "typeOf"
+_CONTAINER_PROPERTY = "containedInPlace"
 
 PROPERTIES = tuple(ENRICHMENT_PROPERTIES.values())
 _FIELDS_BY_PROPERTY = {property_: field for field, property_ in ENRICHMENT_PROPERTIES.items()}
@@ -150,6 +151,20 @@ class EnrichmentLookup:
             if (node := fetched.get(ref)) is not None
             and (label := label_or_self_name(node.get(_NAME_PROPERTY, ()), ref))
         }
+
+    def containers(
+        self, refs: Iterable[str], *, deadline: float | None = None
+    ) -> dict[str, tuple[str, ...]]:
+        """The places each of `refs` is directly inside by the graph's `containedInPlace` arcs,
+        none for a ref the graph lacks. Read in one batch and not cached."""
+        requested = list(dict.fromkeys(refs))
+        nodes = self._graph.node_arcs_many(
+            requested,
+            properties=(_CONTAINER_PROPERTY,),
+            individual_probe_budget=INDIVIDUAL_PROBE_BUDGET,
+            deadline=deadline,
+        )
+        return {ref: (nodes.get(ref) or {}).get(_CONTAINER_PROPERTY, ()) for ref in requested}
 
     def _scope(self) -> tuple[str, str]:
         """The graph's generation stamp key and the bound release's content key, read once per

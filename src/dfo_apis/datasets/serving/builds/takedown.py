@@ -6,9 +6,11 @@ takedown`), and proving a version's objects are tombstones (`recover`).
 1. The closure, one transaction. It takes the retention lock exclusive
    (`v2_versions.lock_retention`), which every transaction that commits a fact assuming a
    version is available takes shared: a publication, a name registration, a pinned map row.
-   Each lock the transaction waits for, this one and every one after it, it waits for at most
-   `TAKEDOWN_LOCK_TIMEOUT`; a longer wait fails the run with `TakedownLockTimeout`, writing
-   nothing, and a rerun goes on. Under the lock it reads the closure: the named
+   The v1 writes behind `/api` that record a version or move a head take it shared too, and
+   while the transaction waits for the lock or holds it, all of them wait. So the whole
+   transaction, every lock wait and statement together, has `TAKEDOWN_TIME_LIMIT` unless the
+   operator gives another; past it the run fails with `TakedownLockTimeout`, writing nothing,
+   and a rerun goes on. Under the lock it reads the closure: the named
    version and every version with a row derived from it, directly or through others
    (`v2_versions.derived_closure`). A derived publication that committed first is in it, and
    one that comes later reads the withdrawal of its direct input, which this transaction
@@ -43,6 +45,13 @@ takedown`), and proving a version's objects are tombstones (`recover`).
    is refused and clears the mark (`publication.publish_version`), unless the refusal is for
    an inherited withdrawal, which leaves the head. Whether a version is kept or permanent
    plays no part.
+
+   It also blocks the dataset of each version in the closure (`dataset_blocks.set_blocks`),
+   since the source's next change gives the withdrawn figures another `cv_`. While the block
+   stands no build of the dataset, or of one derived from it, publishes, and route 8 answers
+   the `410` with no build. `lift_block` ends it. With `source_corrected` the row is written
+   lifted, and refuses only a build that began reading before it. A replacement sends readers
+   on and says nothing of the source, so it changes neither.
 2. The objects (`reconcile_withdrawn`). For every version in the closure, each name
    registered for it, or for a derived build that named it as an input
    (`write_grants.registered_writes`), and each name a listing of those versions' `{cv}/`
@@ -53,7 +62,9 @@ takedown`), and proving a version's objects are tombstones (`recover`).
    `purged`, with a `withdrawal_purge` row, once a second pass finds every registered and
    listed name a tombstone in both buckets. That stays true once true, so no clock is read.
    A listing or a tombstone write that fails is listed in `failed`, and a second run writes
-   what is left. Writing over an object in the pinned bucket leaves its old generation in
+   what is left. A run killed before this part leaves the versions withdrawn and their files
+   in place: `recover` names them and overwrites nothing, and a rerun writes the tombstones.
+   Writing over an object in the pinned bucket leaves its old generation in
    soft delete; `Takedown.soft_deleted` names those, which the operator removes.
 
 Purge needs both buckets: `take_down` and `reconcile_withdrawn` refuse a bucket map without
@@ -73,17 +84,26 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Literal
 
 from google.api_core.exceptions import GoogleAPICallError
 
 from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
 from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import pinned_map, v2_versions, withdrawals, write_grants
+from dfo_apis.stores.database import (
+    dataset_blocks,
+    pinned_map,
+    v2_versions,
+    withdrawals,
+    write_grants,
+)
+from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
@@ -92,13 +112,16 @@ logger = logging.getLogger(__name__)
 
 VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
 
-# The SQLSTATE of a lock wait past `lock_timeout`.
-_LOCK_NOT_AVAILABLE = "55P03"
+# The SQLSTATE of a statement past `statement_timeout`.
+_QUERY_CANCELED = "57014"
 
-# How long the takedown's transaction waits for any one lock, the retention lock and every row
-# and advisory lock after it, before it fails, writing nothing. A publication, registration or
-# pinned map row holds the retention lock shared for one transaction of database work.
-TAKEDOWN_LOCK_TIMEOUT = timedelta(seconds=30)
+# How long the takedown's transaction may take in all, from its wait for the retention lock to
+# its last statement, before it fails, writing nothing. Every publication, registration, pinned
+# map row and v1 write waits that long at most. The time grows with the versions withdrawn, by
+# about six statements each, so the operator can allow more (`--time-limit`). It is shorter than
+# the 30 s a store waits for the reply to a statement (`bounds.CONNECT_TIMEOUT_SECONDS`), so none
+# of them breaks its connection. A v1 write gives up sooner (`version_store.WRITE_LOCK_WAIT`).
+TAKEDOWN_TIME_LIMIT = timedelta(seconds=25)
 
 # How long `recover` lists a purged version's prefixes again, to detect a write by an instance
 # of an image older than the write grants during a deploy. Detection only: a purge row never
@@ -111,14 +134,15 @@ class TakedownRefused(ValueError):
 
 
 class TakedownLockTimeout(TakedownRefused):
-    """The takedown's transaction waited more than `TAKEDOWN_LOCK_TIMEOUT` for a lock, named
-    in `waited_on`, and rolled back, writing nothing. A rerun goes on."""
+    """The takedown's transaction passed its `time_limit` and rolled back, writing nothing.
+    `waited_on` names the last lock it asked for. A rerun goes on."""
 
-    def __init__(self, version_id: str, waited_on: str) -> None:
+    def __init__(self, version_id: str, waited_on: str, time_limit: timedelta) -> None:
         super().__init__(
-            f"the takedown of {version_id} waited more than "
-            f"{int(TAKEDOWN_LOCK_TIMEOUT.total_seconds())} s on {waited_on} and wrote "
-            "nothing; run it again"
+            f"the takedown of {version_id} took more than "
+            f"{int(time_limit.total_seconds())} s, the last lock it asked for being "
+            f"{waited_on}, and wrote nothing; run it again, with a longer --time-limit when many "
+            "versions are derived from it"
         )
         self.waited_on = waited_on
 
@@ -148,7 +172,10 @@ class Takedown:
     pairs it revoked, `tombstoned` the tombstones it wrote as `tier:name`, `soft_deleted` the
     pinned objects a tombstone replaced, whose old generation the operator removes, and
     `failed` each listing, read or write that failed. `withdrawing` lists the versions of the
-    closure that have no purge row. The rest are `purged`."""
+    closure that have no purge row. The rest are `purged`. `blocks` has the block of each version
+    of the closure as it stands after the run, one from an earlier run or one lifted since
+    included, and `blocked_datasets` those of their datasets that a standing block refuses, under
+    whichever of the dataset's ids it was set."""
 
     version_id: str
     replaced_by: str | None = None
@@ -160,6 +187,8 @@ class Takedown:
     soft_deleted: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
     withdrawing: list[str] = field(default_factory=list)
+    blocks: list[DatasetBlock] = field(default_factory=list)
+    blocked_datasets: frozenset[str] = frozenset()
 
 
 def take_down(
@@ -170,16 +199,24 @@ def take_down(
     reason: str,
     withdrawn_by: str,
     replaced_by: str | None = None,
+    source_corrected: bool = False,
+    before_files: Callable[[Sequence[str]], None] | None = None,
+    time_limit: timedelta = TAKEDOWN_TIME_LIMIT,
 ) -> Takedown:
-    """Withdraw `version_id` and every version derived from it, and tombstone their objects in
-    `buckets`, as the module docstring describes.
+    """Withdraw `version_id` and every version derived from it, block their datasets, and
+    tombstone their objects in `buckets`, as the module docstring describes. `source_corrected`
+    says that the source no longer has the withdrawn figures, so the datasets stay open to
+    builds that begin after it. `before_files` gets the closure once its withdrawal and blocks
+    are committed and before any file is overwritten, the last time a run can read those files.
+    An error it raises is logged, and the files are overwritten all the same. `time_limit`
+    bounds the withdrawing transaction as a whole, and no later step.
 
     Raises:
         ValueError: `version_id` or `replaced_by` is not a `cv_` id, they are the same id,
             `reason` or `withdrawn_by` is empty, `withdrawn_by` starts with
             `v2_versions.LINEAGE_PREFIX`, or `buckets` lacks a tier.
         TakedownRefused: the named version's transaction refused the run, and wrote nothing.
-        TakedownLockTimeout: the transaction waited too long for a lock, and wrote nothing.
+        TakedownLockTimeout: the transaction passed its time limit, and wrote nothing.
     """
     _check_ids(version_id, replaced_by)
     if not reason.strip() or not withdrawn_by.strip():
@@ -192,12 +229,23 @@ def take_down(
     try:
         with store.transaction(deadline=bounded_deadline(None)) as tx:
             reached = _withdraw_closure(
-                tx, outcome, reason=reason, withdrawn_by=withdrawn_by, waits=waits
+                v2_versions.TimeLimited(tx, time_limit),
+                outcome,
+                reason=reason,
+                withdrawn_by=withdrawn_by,
+                source_corrected=source_corrected,
+                waits=waits,
             )
     except Exception as exc:
-        if extract_sqlstate(exc) == _LOCK_NOT_AVAILABLE:
-            raise TakedownLockTimeout(version_id, waits[-1]) from exc
+        if isinstance(exc, v2_versions.TimeLimitPassed) or extract_sqlstate(exc) == _QUERY_CANCELED:
+            raise TakedownLockTimeout(version_id, waits[-1], time_limit) from exc
         raise
+    if before_files is not None:
+        try:
+            before_files(reached)
+        except Exception as exc:
+            # A driver's message can quote a row, so the line has the error's type alone.
+            logger.error("reading the files of %s failed: %s", version_id, type(exc).__name__)
     reconciled = reconcile_withdrawn(
         store, buckets, tombstone=True, verified_by="admin takedown", versions=reached
     )
@@ -249,13 +297,18 @@ def planned_closure(
 
 
 def _withdraw_closure(
-    tx: Transaction, outcome: Takedown, *, reason: str, withdrawn_by: str, waits: list[str]
+    tx: Transaction,
+    outcome: Takedown,
+    *,
+    reason: str,
+    withdrawn_by: str,
+    source_corrected: bool,
+    waits: list[str],
 ) -> list[str]:
     """Run the module docstring's first part in `tx`, recording into `outcome`, and return the
     closure, the named version first. Each lock it is about to wait for is appended to
     `waits`, so the last entry names the one a timeout met."""
     root = outcome.version_id
-    v2_versions.limit_lock_waits(tx, TAKEDOWN_LOCK_TIMEOUT)
     waits.append("the retention lock")
     v2_versions.lock_retention(tx, exclusive=True)
     derived = v2_versions.derived_closure(tx, root)
@@ -288,6 +341,15 @@ def _withdraw_closure(
         )
     outcome.withdrawn = [version_id for version_id in closure if inserted_by_version[version_id]]
     outcome.already = [version_id for version_id in closure if not inserted_by_version[version_id]]
+    outcome.blocks = dataset_blocks.set_blocks(
+        tx,
+        dataset_blocks.v2_pairs(tx, closure),
+        set_by=withdrawn_by,
+        source_corrected=source_corrected,
+    )
+    outcome.blocked_datasets = dataset_blocks.blocked_datasets(
+        tx, [block.dataset_id for block in outcome.blocks]
+    )
     if outcome.withdrawn:
         waits.append("the dataset rows whose latest version the closure has")
         outcome.stale = v2_versions.mark_stale_where_latest(tx, outcome.withdrawn)
@@ -337,6 +399,96 @@ def _decide(
         raise TakedownRefused(f"replacement {replaced_by} has no version row")
     if v2_versions.get_withdrawal(tx, replaced_by) is not None:
         raise TakedownRefused(f"replacement {replaced_by} is withdrawn")
+
+
+class NotBlocked(ValueError):
+    """The dataset has no block to lift."""
+
+
+type NextBuild = Literal["same_withdrawn_version", "source_changed", "not_known"]
+"""What the recorded sources say of a build after the lift. `same_withdrawn_version`: the served
+release gives every source the revision the withdrawn version read, so a build makes that
+version again and is refused. `source_changed`: it gives one another revision, which does not
+prove that the withdrawn figures are gone. `not_known`: no release was read, the version's row
+is gone, or a source is known by its refresh date or its age."""
+
+
+@dataclass(frozen=True)
+class LiftedBlock:
+    """What a lift ended, or would end: the dataset's own `blocks`, the blocks of `derived`
+    datasets that a takedown of one of its versions set, and `next_build` by withdrawn version
+    of its own. `still_refused_by` is a block that refuses the dataset's builds all the same,
+    on a dataset it is derived from."""
+
+    blocks: list[DatasetBlock]
+    derived: list[DatasetBlock]
+    next_build: Mapping[str, NextBuild]
+    still_refused_by: DatasetBlock | None
+
+
+class _DryRun(Exception):
+    """Rolls a dry run's transaction back."""
+
+
+def lift_block(
+    store: DatasetStore,
+    dataset_id: str,
+    *,
+    lifted_by: str,
+    reason: str,
+    serving: ServingRelease | None,
+    apply: bool,
+) -> LiftedBlock:
+    """Lift the block of `dataset_id` and those its takedowns put on datasets derived from it
+    (`dataset_blocks.lift`), so their next request builds: each one whose latest version is
+    withdrawn is marked stale. Without `apply` the same statements run and are rolled back. The
+    withdrawals stay. `serving` is the release `next_build` compares with, `None` when it could
+    not be read.
+
+    Raises:
+        ValueError: `lifted_by` or `reason` is empty.
+        NotBlocked: the dataset has no block, or its blocks were lifted before.
+    """
+    if not lifted_by.strip() or not reason.strip():
+        raise ValueError("a lift needs a reason and who lifts the block")
+    lifted: LiftedBlock | None = None
+    try:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
+            own, derived = dataset_blocks.lift(tx, dataset_id, lifted_by=lifted_by, reason=reason)
+            if not own:
+                earlier = dataset_blocks.blocks_of(tx, dataset_id)
+                raise NotBlocked(
+                    f"{dataset_id} has no block"
+                    if not earlier
+                    else f"the block of {dataset_id} was lifted at {earlier[-1].lifted_at}"
+                )
+            versions = [block.version_id for block in (*own, *derived)]
+            v2_versions.mark_stale_where_latest(tx, versions)
+            lifted = LiftedBlock(
+                blocks=own,
+                derived=derived,
+                next_build={
+                    block.version_id: _next_build(tx, block.version_id, serving) for block in own
+                },
+                still_refused_by=dataset_blocks.refusing_block(tx, dataset_id),
+            )
+            if not apply:
+                raise _DryRun
+    except _DryRun:
+        pass
+    assert lifted is not None
+    return lifted
+
+
+def _next_build(tx: Transaction, version_id: str, serving: ServingRelease | None) -> NextBuild:
+    version = v2_versions.get_version(tx, version_id)
+    sources = v2_versions.version_sources(tx, version_id)
+    if serving is None or version is None or version.inputs or not sources:
+        return "not_known"
+    by_release = [source for source in sources if source.known_by == "release"]
+    if any(source.revision != serving.revision(source.source) for source in by_release):
+        return "source_changed"
+    return "same_withdrawn_version" if len(by_release) == len(sources) else "not_known"
 
 
 def reconcile_withdrawn(
@@ -469,12 +621,16 @@ def unwithdrawn_revocations(store: DatasetStore) -> list[pinned_map.PinnedPair]:
 
 __all__ = [
     "RELIST_AFTER_PURGE",
-    "TAKEDOWN_LOCK_TIMEOUT",
+    "TAKEDOWN_TIME_LIMIT",
     "VERSION_ID",
+    "LiftedBlock",
+    "NextBuild",
+    "NotBlocked",
     "Reconciled",
     "Takedown",
     "TakedownLockTimeout",
     "TakedownRefused",
+    "lift_block",
     "planned_closure",
     "reconcile_withdrawn",
     "take_down",

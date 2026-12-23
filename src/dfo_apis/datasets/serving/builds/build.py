@@ -337,7 +337,9 @@ def build_and_publish(
             job=job,
             dataset_id=job.dataset,
             version_id=built.version_id,
-            observation=release_observation(release, read_at=read_at),
+            observation=release_observation(
+                release, read_at=read_at, scope_unsettled=built.scope_unsettled
+            ),
             sources=built.sources,
             inputs=list(_recorded_inputs(job).values()),
         )
@@ -377,10 +379,12 @@ def build_charge(
 
 @dataclass(frozen=True)
 class _Withdrawn:
-    """A build whose `cv_` is withdrawn: it uploads nothing and publication refuses it."""
+    """A build whose `cv_` is withdrawn: it uploads nothing and publication refuses it.
+    `scope_unsettled` is `BuiltVersion.scope_unsettled`."""
 
     version_id: str
     sources: tuple[VersionSource, ...]
+    scope_unsettled: bool
 
 
 def _build_version(
@@ -433,7 +437,11 @@ def _build_version(
             inputs=inputs,
         )
     if isinstance(grant, v2_versions.Withdrawal):
-        return _Withdrawn(version_id=version_id, sources=sources)
+        return _Withdrawn(
+            version_id=version_id,
+            sources=sources,
+            scope_unsettled=result.dependencies.scope_unsettled,
+        )
     left_out_refs = _left_out_refs(left_out or ())
     fields = read_build_fields(
         deps.enrichment, [*frame_refs(result.frame_chunks), *left_out_refs], deadline=deps.deadline
@@ -459,7 +467,11 @@ def _build_version(
     except ObjectNameTaken:
         if fenced_withdrawal(services.store, version_id, inputs=inputs) is None:
             raise
-        return _Withdrawn(version_id=version_id, sources=sources)
+        return _Withdrawn(
+            version_id=version_id,
+            sources=sources,
+            scope_unsettled=result.dependencies.scope_unsettled,
+        )
     preview = preview_rows(result.frame_chunks)
     years = year_members(result, requests=requests, index=snapshot.index)
     if progress is not None:
@@ -509,6 +521,7 @@ def _build_version(
         ),
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
+        scope_unsettled=dependencies.scope_unsettled,
     )
 
 
@@ -677,14 +690,18 @@ def release_read_time(release: Release) -> datetime:
     return datetime.fromisoformat(release.manifest.read_timestamp).astimezone(UTC)
 
 
-def release_observation(release: Release, *, read_at: datetime) -> v2_versions.Observation:
+def release_observation(
+    release: Release, *, read_at: datetime, scope_unsettled: bool = False
+) -> v2_versions.Observation:
     """A build's observation for the dataset's head: the activation of the pointer that named
     `release` (`Release.activation`), then `read_at`, when the build began reading its
-    sources."""
+    sources, and whether it took the countries for the full list of places
+    (`Dependencies.scope_unsettled`)."""
     return v2_versions.Observation(
         activation=release.activation,
         read_at=read_at,
         release_read_at=release_read_time(release),
+        scope_unsettled=scope_unsettled,
     )
 
 

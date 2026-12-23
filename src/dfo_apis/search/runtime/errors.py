@@ -14,11 +14,12 @@ from __future__ import annotations
 import logging
 from typing import TypeGuard
 
+import httpx
 from fastapi.exceptions import RequestValidationError
 
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph import errors as graph_errors
-from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
+from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError, SdmxTransportError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import (
     UpstreamResponseError,
@@ -101,6 +102,12 @@ inadmissible table or base year (501 `capability_unavailable`) or a table versio
 that moved mid-load (503, retryable). `classify_refusal` maps them, and a
 degrading fan-out re-raises them as it does `EngineInfraError`."""
 
+READ_DEADLINE_ERRORS = (TimeoutError, graph_errors.GraphDeadlineExceededError)
+"""A read that ran out of time: `TimeoutError` for SDMX and the request's own deadline, and
+`GraphDeadlineExceededError` for the graph, `GraphDeadlineFailure` among them. A graph
+deadline is also a `GraphReadError`, and often a `GraphInfraError`, so code that states why
+it lost a read tests for these before it catches either."""
+
 UPSTREAM_READ_ERRORS = (
     UpstreamResponseError,
     graph_errors.GraphReadError,
@@ -110,7 +117,8 @@ UPSTREAM_READ_ERRORS = (
 graph read, a deadline the graph read crossed among them (`GraphDeadlineExceededError`),
 an SDMX read, or an upstream answer materialise could not use. A preview read counts them
 as failed reads and omits what they leave unread, beside `TimeoutError` for the shared
-SDMX deadline (`observations.fetch`, `observations.bulk_conversion`)."""
+SDMX deadline (`observations.fetch`, `observations.bulk_conversion`). A crossed
+deadline is stated as one (`READ_DEADLINE_ERRORS`)."""
 
 
 def classify_refusal(exc: BaseException) -> ProblemSpec | None:
@@ -259,11 +267,12 @@ class GraphDeadlineFailure(GraphInfraError, graph_errors.GraphDeadlineExceededEr
 
     @classmethod
     def from_cut(cls, exc: graph_errors.GraphDeadlineExceededError) -> GraphDeadlineFailure:
-        """Report a data-tools read cut as a Search infrastructure failure."""
+        """Report a data-tools deadline failure as a Search infrastructure failure, cut where
+        `exc` is."""
         if isinstance(exc, cls):
             return exc
         failure = cls(str(exc), upstream_status=exc.upstream_status)
-        failure.read_budget_exhausted = True
+        failure.read_budget_exhausted = exc.read_budget_exhausted
         failure.__cause__ = exc
         return failure
 
@@ -271,6 +280,24 @@ class GraphDeadlineFailure(GraphInfraError, graph_errors.GraphDeadlineExceededEr
 def graph_read_cut(exc: BaseException) -> TypeGuard[graph_errors.GraphDeadlineExceededError]:
     """Whether the transport cut the read before the caller's deadline."""
     return isinstance(exc, graph_errors.GraphDeadlineExceededError) and exc.read_budget_exhausted
+
+
+def may_answer_later(exc: BaseException) -> bool:
+    """Whether the read that failed with `exc` may answer when the same question is asked
+    again: it ran out of time, got no response, or got a 429 or a 5xx. The cause chain is read
+    to the first link that says which, since a wrapper can leave out the status. Every other
+    failure, such as another 4xx, the front door's 403, a size cap or a malformed body, meets
+    the same words each time."""
+    link: BaseException | None = exc
+    while link is not None:
+        if isinstance(link, (*READ_DEADLINE_ERRORS, httpx.RequestError, SdmxTransportError)):
+            return True
+        # A Gemini error has its HTTP status as `code`.
+        status = getattr(link, "upstream_status", None) or getattr(link, "code", None)
+        if isinstance(status, int):
+            return status == 429 or status >= 500
+        link = link.__cause__
+    return False
 
 
 class RoleNotDeclaredError(Exception):

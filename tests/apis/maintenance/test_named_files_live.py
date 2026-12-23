@@ -441,8 +441,7 @@ def test_the_command_runs_on_the_settings_the_maintenance_job_has(
     for name, value in {
         "shared_pool": lambda: store.connections,
         "close_shared_pool": lambda: None,
-        "get_release_service": lambda: None,
-        "bound_served_release": lambda _: nullcontext(),
+        "bind_served_release": lambda *_, **__: True,
         "get_catalogue_service": lambda: SimpleNamespace(snapshot=lambda: None),
         "bound_catalogue": lambda _: nullcontext(),
         "build_graph_client": lambda **_: SimpleNamespace(close=lambda: None),

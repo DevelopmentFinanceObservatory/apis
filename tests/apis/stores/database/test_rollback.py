@@ -334,10 +334,17 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
         "1018_daily_count.sql",
         "1019_held_id.sql",
         "1024_v2_version_unmarked_facts.sql",
+        "1025_v2_version_rows_digest.sql",
+        "1028_reference_gate_pinned_map.sql",
+        "1029_v2_dataset_block.sql",
+        "1030_v2_head_scope.sql",
+        "1031_capped_place_list.sql",
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):
-    assert _rollback_across(tmp_path, name) == []
+    # The state check of 1029 reads the table; no block stands.
+    setup = "CREATE TABLE datasets.dataset_block (lifted_at text);"
+    assert _rollback_across(tmp_path, name, setup) == []
 
 
 def test_identical_store_is_read_only(run_image):
@@ -378,12 +385,12 @@ def test_component_rollback_requires_drained_work(tmp_path, name, schema, live, 
 
 _PRESENTATION = """
 CREATE TABLE presentation.v2_component (id TEXT, withdrawn_at TEXT);
-CREATE TABLE presentation.v2_component_map (comp_id TEXT, authority TEXT);
+CREATE TABLE presentation.v2_component_map (comp_id TEXT, kind TEXT, authority TEXT);
 CREATE TABLE presentation.component_write (state TEXT);
 CREATE TABLE presentation.component_subject (state TEXT);
 CREATE TABLE presentation.component_withdrawal (component_id TEXT, released_at TEXT, withdrawn_by TEXT, cause TEXT);
 INSERT INTO presentation.v2_component VALUES ('mapped', NULL);
-INSERT INTO presentation.v2_component_map VALUES ('mapped', 'v1');
+INSERT INTO presentation.v2_component_map VALUES ('mapped', 'component', 'v1');
 """
 
 

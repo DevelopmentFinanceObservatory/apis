@@ -36,6 +36,7 @@ from dfo_apis.presentation.components.write import (
     write_component,
     write_components,
 )
+from dfo_apis.presentation.shares.mapped_titles import closed_with_card
 from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
     OwnerKind,
@@ -84,6 +85,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import available_version, rebuild_request, version_problem
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
@@ -267,6 +269,8 @@ def _visible_members(
         ):
             raise ProblemError("not_found", detail="A page item is unavailable.", pointer="/items")
         items.append(item)
+    if closed_with_card(tx, items):
+        raise ProblemError("not_found", detail="A page item is unavailable.", pointer="/items")
     return tuple(items)
 
 
@@ -302,6 +306,10 @@ def _candidate(
     if "select" in body and kind not in {"line", "bar", "key_number", "table"}:
         raise ProblemError(
             "request_invalid", detail="Only charts and tables take a selection.", pointer="/select"
+        )
+    if "view" in body and kind not in {"line", "bar"}:
+        raise ProblemError(
+            "request_invalid", detail="Only a line or bar component takes a view.", pointer="/view"
         )
     published = body.get("published", True)
     listed = body.pop("listed", False)
@@ -474,8 +482,8 @@ async def _answer_write(
         if answer is None:
             raise
         logger.warning(
-            "component_write_answered_undrawn component=%s cause=%s",
-            component_id,
+            "component_write_answered_undrawn component_digest=%s cause=%s",
+            key_digest("component", component_id),
             exc.code if isinstance(exc, ProblemError) else type(exc).__name__,
             exc_info=not isinstance(exc, ProblemError),
         )
@@ -515,13 +523,18 @@ def _conflict(component_id: str, current: str | None) -> ProblemError:
     )
 
 
-def _existing(store: DatasetStore, component_id: str) -> ComponentRevision:
+def _existing(store: DatasetStore, component_id: str, *, shown: bool = False) -> ComponentRevision:
+    """The current revision of the component. With `shown`, one a read answers 404 for because its
+    v1 card was withdrawn (`closed_with_card`) is missing here too."""
     if not _COMPONENT_ID.fullmatch(component_id):
         raise _missing()
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         component = component_revision(tx, component_id)
-    if component is None:
-        raise _missing()
+        if component is None:
+            raise _missing()
+        # A withdrawn component answers 410, as on a read.
+        if shown and component.withdrawn_at is None and closed_with_card(tx, [component]):
+            raise _missing()
     return component
 
 
@@ -952,6 +965,7 @@ def _fix_items(
         originals = {
             item.id: component_revision(tx, item.id) for item in refs if item.revision is None
         }
+        closed = closed_with_card(tx, [each for each in originals.values() if each is not None])
     edits: list[Edit] = []
     frozen: dict[str, PageItem] = {}
     kept: set[str] = set()
@@ -961,6 +975,7 @@ def _fix_items(
             item.revision is not None
             or existing is None
             or existing.withdrawn_at
+            or (existing.id, existing.revision) in closed
             or not _owns(caller, existing)
         ):
             continue
@@ -1038,7 +1053,7 @@ def _edit_batch(
                 and isinstance(legacy_share, str)
                 and current_alias(tx, legacy_share) != component.id
             ):
-                raise LegacyOutOfDate(legacy_share)
+                raise LegacyOutOfDate
             refs = saved_refs = _saved_items(tx, component)
             if "items" in patch:
                 refs = _edited_items(tx, caller, component.id, refs, patch["items"])
@@ -1128,7 +1143,7 @@ def _revise(
     curates = patch.keys() == {"listed"}
     if not curates:
         _required_owner(caller)
-    component = _existing(presentation, component_id)
+    component = _existing(presentation, component_id, shown=True)
     curator = curates and component.public
     if not curator:
         _authorized_edit(component, caller)
@@ -1209,7 +1224,10 @@ def _revise(
     assert deadline is not None  # `_run_read` binds one
     draw_by = deadline - _DRAW_MARGIN_SECONDS
     if draw_by <= time.monotonic():
-        logger.warning("component_write_answered_undrawn component=%s cause=no_time", component_id)
+        logger.warning(
+            "component_write_answered_undrawn component_digest=%s cause=no_time",
+            key_digest("component", component_id),
+        )
         return answer
     access = ReadAccess()
     with request_deadline(draw_by):

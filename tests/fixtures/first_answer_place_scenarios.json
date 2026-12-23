@@ -5,7 +5,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -466,7 +465,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -586,7 +585,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -1229,7 +1227,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -1521,7 +1519,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -1647,7 +1645,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -2154,7 +2151,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -2412,7 +2409,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -2495,14 +2492,6 @@
     }
    ],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {
-    "destination": [
-     "country/GHA"
-    ],
-    "origin": [
-     "country/NOR"
-    ]
-   },
    "no_data_reason": "no_observations",
    "no_data_role_axis": null,
    "observation_entities": [
@@ -2951,7 +2940,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -3034,14 +3023,6 @@
     }
    ],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {
-    "destination": [
-     "country/GHA"
-    ],
-    "origin": [
-     "country/NOR"
-    ]
-   },
    "no_data_reason": "no_observations",
    "no_data_role_axis": null,
    "observation_entities": [
@@ -3553,7 +3534,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -3632,11 +3613,6 @@
     }
    ],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {
-    "destination": [
-     "country/GHA"
-    ]
-   },
    "no_data_reason": "no_observations",
    "no_data_role_axis": null,
    "observation_entities": [
@@ -3934,7 +3910,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -4538,7 +4513,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -4835,7 +4810,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -4948,7 +4923,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -5583,7 +5557,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -5904,7 +5878,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -6032,7 +6006,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -6587,7 +6560,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -6921,7 +6894,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -7034,7 +7007,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -7435,7 +7407,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -7530,7 +7502,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -8042,7 +8013,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -8150,7 +8121,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -8693,7 +8663,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -8948,7 +8918,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -9147,7 +9117,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -9208,7 +9178,6 @@
     }
    ],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": "no_observations",
    "no_data_role_axis": null,
    "observation_entities": [
@@ -9436,7 +9405,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": "entity_set_too_large",
    "no_data_role_axis": null,
    "observation_entities": [],
@@ -9608,7 +9576,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -10112,7 +10079,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -10214,7 +10181,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -10733,7 +10699,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -10835,7 +10801,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -11461,7 +11426,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -11716,7 +11681,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -11818,7 +11783,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -12330,7 +12294,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -12441,7 +12405,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -12974,7 +12937,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -13093,7 +13056,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -13749,7 +13711,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -13867,7 +13829,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -14295,7 +14256,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -14502,7 +14463,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -14563,7 +14524,6 @@
     }
    ],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": "no_observations",
    "no_data_role_axis": null,
    "observation_entities": [
@@ -14832,7 +14792,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -15038,7 +14997,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -15208,7 +15167,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -15300,7 +15259,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -15581,7 +15539,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -15751,7 +15709,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -15843,7 +15801,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -16054,7 +16011,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Mortality event count across 2 places, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Mortality event count across 2 places, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -16231,7 +16188,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -16323,7 +16280,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -16698,7 +16654,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -16790,7 +16746,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -17178,7 +17133,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -17270,7 +17225,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -17499,7 +17453,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Mortality event count across 2 places, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Mortality event count across 2 places, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -17691,7 +17645,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -17783,7 +17737,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -17988,7 +17941,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -18158,7 +18111,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -18387,7 +18340,7 @@
       "served_count": 1
      },
      "trace": {
-      "capability_version": "cap_a6ad8cf67663bd15",
+      "capability_version": "cap_374d1998a403b7bc",
       "conversion": null,
       "default_reading": {
        "applied": true,
@@ -18460,7 +18413,6 @@
    ],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": "no_observations",
    "no_data_role_axis": null,
    "observation_entities": [
@@ -18777,7 +18729,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -19126,7 +19077,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "2 readings. Mortality event count. Scenario fixture \u00b7 2015 to 2022. Mortality count of an unrelated topic. Scenario fixture \u00b7 2015 to 2022. Assumed: every country."
+    "rendered_sentence": "2 readings. Mortality event count. Scenario fixture \u00b7 2015 to 2022. Mortality count of an unrelated topic. Scenario fixture \u00b7 2015 to 2022. Assumed: every country with data."
    },
    "specs": [
     {
@@ -19296,7 +19247,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -19531,7 +19482,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -19623,7 +19574,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -19972,7 +19922,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "2 readings. Mortality event count. Scenario fixture \u00b7 2015 to 2022. Mortality count of an unrelated topic. Scenario fixture \u00b7 2015 to 2022. Assumed: every country."
+    "rendered_sentence": "2 readings. Mortality event count. Scenario fixture \u00b7 2015 to 2022. Mortality count of an unrelated topic. Scenario fixture \u00b7 2015 to 2022. Assumed: every country with data."
    },
    "specs": [
     {
@@ -20142,7 +20092,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -20377,7 +20327,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -20469,7 +20419,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -20751,7 +20700,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -20921,7 +20870,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -21013,7 +20962,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -21220,7 +21168,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -21390,7 +21338,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -21482,7 +21430,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -21689,7 +21636,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -21859,7 +21806,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -22037,7 +21984,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -22088,7 +22035,6 @@
     }
    ],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": "no_observations",
    "no_data_role_axis": null,
    "observation_entities": [
@@ -22263,7 +22209,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -22594,7 +22539,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Estimated mortality event count across 2 places, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Estimated mortality event count across 2 places, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -22771,7 +22716,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -22869,7 +22814,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -23363,7 +23307,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -23461,7 +23405,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -23810,7 +23753,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Estimated mortality event count across 2 places, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Estimated mortality event count across 2 places, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -24002,7 +23945,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -24100,7 +24043,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -24717,7 +24659,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -24952,7 +24894,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -25056,7 +24998,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -25535,7 +25476,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "2 readings. Estimated mortality event count across 2 places. Scenario fixture \u00b7 2015 to 2022. Mortality count of an unrelated topic. Scenario fixture \u00b7 2015 to 2022. Assumed: every country."
+    "rendered_sentence": "2 readings. Estimated mortality event count across 2 places. Scenario fixture \u00b7 2015 to 2022. Mortality count of an unrelated topic. Scenario fixture \u00b7 2015 to 2022. Assumed: every country with data."
    },
    "specs": [
     {
@@ -25712,7 +25653,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -25947,7 +25888,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -26045,7 +25986,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -26457,7 +26397,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Estimated mortality event count across 2 places, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Estimated mortality event count across 2 places, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -26634,7 +26574,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -26732,7 +26672,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -27215,7 +27154,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "2 readings. Estimated mortality event count across 2 places. Scenario fixture \u00b7 2015 to 2022. Mortality count of an unrelated topic across 2 places. Scenario fixture \u00b7 2015 to 2022. Assumed: every country."
+    "rendered_sentence": "2 readings. Estimated mortality event count across 2 places. Scenario fixture \u00b7 2015 to 2022. Mortality count of an unrelated topic across 2 places. Scenario fixture \u00b7 2015 to 2022. Assumed: every country with data."
    },
    "specs": [
     {
@@ -27392,7 +27331,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -27634,7 +27573,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -27818,7 +27757,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -27869,7 +27808,6 @@
     }
    ],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": "no_observations",
    "no_data_role_axis": null,
    "observation_entities": [
@@ -28045,7 +27983,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -28570,7 +28507,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "2 readings. Estimated mortality event count. Scenario fixture \u00b7 2015 to 2022. Projected mortality event count. Scenario fixture \u00b7 2015 to 2022. Assumed: every country."
+    "rendered_sentence": "2 readings. Estimated mortality event count. Scenario fixture \u00b7 2015 to 2022. Projected mortality event count. Scenario fixture \u00b7 2015 to 2022. Assumed: every country with data."
    },
    "specs": [
     {
@@ -28740,7 +28677,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -28975,7 +28912,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -29073,7 +29010,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -29583,7 +29519,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "2 readings. Estimated mortality event count. Scenario fixture \u00b7 2015 to 2022. Projected mortality event count. Scenario fixture \u00b7 2015 to 2022. Assumed: every country."
+    "rendered_sentence": "2 readings. Estimated mortality event count. Scenario fixture \u00b7 2015 to 2022. Projected mortality event count. Scenario fixture \u00b7 2015 to 2022. Assumed: every country with data."
    },
    "specs": [
     {
@@ -29753,7 +29689,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -29988,7 +29924,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -30172,7 +30108,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -30223,7 +30159,6 @@
     }
    ],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": "no_observations",
    "no_data_role_axis": null,
    "observation_entities": [
@@ -30483,7 +30418,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -30892,7 +30826,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "Estimated mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country."
+    "rendered_sentence": "Estimated mortality event count, 2015 to 2022. Scenario fixture. Assumed: every country with data."
    },
    "specs": [
     {
@@ -31062,7 +30996,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -31270,7 +31204,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -31339,7 +31273,6 @@
     }
    ],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": "no_observations",
    "no_data_role_axis": null,
    "observation_entities": [
@@ -31583,7 +31516,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -32204,7 +32136,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -32520,7 +32452,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -32636,7 +32568,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -33257,7 +33188,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -33573,7 +33504,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -33689,7 +33620,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -34107,7 +34037,7 @@
       "You asked for gross national income. This shows gross national income based on purchasing power parity, the closest measure the data holds."
      ]
     ],
-    "rendered_sentence": "Gross national income based on purchasing power parity across 2 places, 2015 to 2022. Scenario fixture. You asked for gross national income. This shows gross national income based on purchasing power parity, the closest measure the data holds. Assumed: every country."
+    "rendered_sentence": "Gross national income based on purchasing power parity across 2 places, 2015 to 2022. Scenario fixture. You asked for gross national income. This shows gross national income based on purchasing power parity, the closest measure the data holds. Assumed: every country with data."
    },
    "specs": [
     {
@@ -34308,7 +34238,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -34424,7 +34354,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -34878,7 +34807,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "2 readings. Estimated mortality event count across 2 places. Scenario fixture \u00b7 2015 to 2022. Projected mortality event count. Scenario fixture \u00b7 2015 to 2022. Assumed: every country."
+    "rendered_sentence": "2 readings. Estimated mortality event count across 2 places. Scenario fixture \u00b7 2015 to 2022. Projected mortality event count. Scenario fixture \u00b7 2015 to 2022. Assumed: every country with data."
    },
    "specs": [
     {
@@ -35055,7 +34984,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -35290,7 +35219,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -35388,7 +35317,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -35842,7 +35770,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "2 readings. Estimated mortality event count across 2 places. Scenario fixture \u00b7 2015 to 2022. Projected mortality event count. Scenario fixture \u00b7 2015 to 2022. Assumed: every country."
+    "rendered_sentence": "2 readings. Estimated mortality event count across 2 places. Scenario fixture \u00b7 2015 to 2022. Projected mortality event count. Scenario fixture \u00b7 2015 to 2022. Assumed: every country with data."
    },
    "specs": [
     {
@@ -36019,7 +35947,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -36254,7 +36182,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -36352,7 +36280,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -36785,7 +36712,7 @@
    ],
    "sentence": {
     "departures": [],
-    "rendered_sentence": "2 readings. Estimated mortality event count. Scenario fixture \u00b7 2015 to 2022. Projected mortality event count. Scenario fixture \u00b7 2015 to 2022. Assumed: every country."
+    "rendered_sentence": "2 readings. Estimated mortality event count. Scenario fixture \u00b7 2015 to 2022. Projected mortality event count. Scenario fixture \u00b7 2015 to 2022. Assumed: every country with data."
    },
    "specs": [
     {
@@ -36955,7 +36882,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -37190,7 +37117,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -37288,7 +37215,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -37670,7 +37596,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -37780,7 +37706,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -38332,7 +38257,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -38609,7 +38534,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -38725,7 +38650,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -39275,7 +39199,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -39552,7 +39476,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -39668,7 +39592,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": "no_observations",
    "no_data_role_axis": "destination",
    "observation_entities": [],
@@ -39976,7 +39899,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -40615,7 +40537,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -40892,7 +40814,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -41008,7 +40930,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -41509,7 +41430,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -41825,7 +41746,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -41935,7 +41856,6 @@
    "elected_stat_vars": [],
    "flagged_match": [],
    "nearest_real": [],
-   "no_data_bound_role_dcids": {},
    "no_data_reason": null,
    "no_data_role_axis": null,
    "observation_entities": [
@@ -42454,7 +42374,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,
@@ -42689,7 +42609,7 @@
        "served_count": 1
       },
       "trace": {
-       "capability_version": "cap_a6ad8cf67663bd15",
+       "capability_version": "cap_374d1998a403b7bc",
        "conversion": null,
        "default_reading": {
         "applied": true,

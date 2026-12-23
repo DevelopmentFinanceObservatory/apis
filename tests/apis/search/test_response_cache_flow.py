@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
+import zlib
 from collections.abc import Callable
 from typing import Any
 
@@ -60,6 +61,7 @@ from tests.apis.search.support._harness import (
     member_walk_reader,
     observe_answer,
     offline_resolve,
+    wire_parts,
 )
 from tests.apis.search.support._reading import ReadingLLM, target
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
@@ -795,7 +797,8 @@ def test_the_verdict_is_taken_where_the_entrys_bytes_are_final(
 
 def test_an_unstreamed_response_is_encoded_once_for_both_layers(monkeypatch):
     """A request holding both leases publishes layer 2 at `response` and layer 1 at `done`
-    from one encoding of its response."""
+    from one encoding of its response. The cache keeps it compressed, and charges the
+    compressed bytes once for both keys."""
     encoded: list[ResolveResponse] = []
 
     def counting(response: ResolveResponse, **flags: bool) -> tuple[bytes, int]:
@@ -812,10 +815,117 @@ def test_an_unstreamed_response_is_encoded_once_for_both_layers(monkeypatch):
         assert await scope.lookup_raw(query, reader=READER) is None
         assert await scope.lookup_parsed_input(_READING) is None
         await observe_answer(scope, base)
+        plain, plain_size = to_entry(encoded[0])
+        entries = [entry.value for entry in cache._store.values()]
+        assert [zlib.decompress(entry) for entry in entries] == [plain] * 2
+        assert cache.stats().total_bytes == len(entries[0]) < plain_size
         return scope._layer1_lease is None, scope._layer2_lease is None
 
     assert asyncio.run(run()) == (True, True)
     assert len(encoded) == 1
+
+
+def _padded(base: ResolveResponse, size: int) -> ResolveResponse:
+    """`base` with a warning that brings its plain entry to at least `size` bytes."""
+    padding = Warning(code="shape_collapsed", severity="info", message="x" * size)
+    diagnostics = base.diagnostics.model_copy(
+        update={"warnings": [*base.diagnostics.warnings, padding]}
+    )
+    return base.model_copy(update={"diagnostics": diagnostics})
+
+
+@pytest.mark.parametrize("bundle", [False, True], ids=["unstreamed", "bundle"])
+@pytest.mark.parametrize(
+    ("plain_size", "max_entry_bytes", "stored"),
+    [
+        pytest.param(3 * 1024 * 1024, None, True, id="over-the-entry-cap-plain"),
+        pytest.param(response_cache_flow.MAX_PLAIN_ENTRY_BYTES, None, False, id="over-the-bound"),
+        pytest.param(0, 100, False, id="over-the-entry-cap-compressed"),
+    ],
+)
+def test_the_entry_cap_counts_compressed_bytes_and_a_constant_bounds_the_plain_ones(
+    plain_size: int, max_entry_bytes: int | None, stored: bool, bundle: bool
+):
+    """An answer over 2 MiB plain is stored and served at the default caps, one over
+    `MAX_PLAIN_ENTRY_BYTES` is not, and neither is one whose compressed bytes are over the
+    entry cap. A follower gets the leader's answer, and its verdict, either way."""
+    answer = _padded(_base_response(), plain_size)
+    options = ResolveOptions(include_observations=True) if bundle else None
+    request = ResolveRequest(input=RawTextInput(query="q"), response_options=options)
+
+    async def run() -> None:
+        cache = ResponseCache(max_entry_bytes=max_entry_bytes)
+        leader, follower, later = (
+            make_scope(cache, request=request, trailing=bundle) for _ in range(3)
+        )
+        assert await leader.lookup_raw("q", reader=READER) is None
+        waiting = asyncio.ensure_future(follower.lookup_raw("q", reader=READER))
+        await asyncio.sleep(0)
+        await observe_answer(leader, answer)
+        shared = await waiting
+        hit = await later.lookup_raw("q", reader=READER)
+        await later.release()
+
+        assert shared is not None and wire_parts(shared) == wire_parts(answer)
+        assert shared.diagnostics.warnings == answer.diagnostics.warnings
+        assert not follower.served_unstored
+        assert (hit is not None) is stored
+        assert leader.not_stored == (None if stored else "size")
+        assert (later.not_stored, follower.not_stored) == (None, None)
+        if hit is not None:
+            untimed = {"diagnostics"}
+            assert hit.model_dump_json(exclude=untimed) == shared.model_dump_json(exclude=untimed)
+            assert hit.diagnostics.warnings == answer.diagnostics.warnings
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("reason", "ends"),
+    [
+        *[
+            pytest.param(reason, "done", id=str(reason))
+            for reason in ("timed_out", "degraded_leg", "read_cut", "not_cacheable", None)
+        ],
+        pytest.param("timed_out", "unleased", id="timed_out-after-waiting-for-a-leader"),
+        pytest.param(None, "response", id="ended-before-done"),
+    ],
+)
+def test_a_miss_says_why_its_answer_was_not_stored(reason: str | None, ends: str):
+    """The request's `resolve` line logs `not_stored`, the answer's own verdict whether or not
+    the request holds a lease. An unstorable warning reads `not_cacheable`. An answer that
+    passed its checks reads None when the request ends before it can store it."""
+    base = _base_response()
+    if reason == "not_cacheable":
+        base.diagnostics.warnings.append(
+            Warning(code="membership_unverified", severity="warn", message="x")
+        )
+
+    async def run() -> str | None:
+        reads = DegradedReads()
+        if reason == "read_cut":
+            reads.cut.append("place options")
+        cache = _new_cache()
+        leader = make_scope(cache)
+        if ends == "unleased":
+            assert await leader.lookup_raw("q", reader=READER) is None
+        deadline = time.monotonic() + 0.05 if ends == "unleased" else None
+        scope = make_scope(cache, request_reads=reads, deadline=deadline)
+        assert await scope.lookup_raw("q", reader=READER) is None
+        assert (scope._layer1_lease is None) == (ends == "unleased")
+        scope.note_health(
+            timed_out=reason == "timed_out", degraded_leg=reason in ("timed_out", "degraded_leg")
+        )
+        assert scope.not_stored is None
+        if ends == "response":
+            await scope.observe(_terminal_events(base, start_ms=now_ms(), degraded_leg=False)[0])
+        else:
+            await observe_answer(scope, base)
+        await scope.release()
+        await leader.release()
+        return scope.not_stored
+
+    assert asyncio.run(run()) == reason
 
 
 @pytest.mark.parametrize("rows", [False, True], ids=["rows-off", "rows-on"])
@@ -1214,6 +1324,10 @@ _PARSED_ODA_SCOPED = ParsedInput(
     parts=[ParsedPart(variable_text="ODA to Kenya including imputed multilateral")]
 )
 
+_PARSED_ODA_BY_DONOR = ParsedInput(
+    parts=[ParsedPart(variable_text="ODA to Kenya", open_roles=["donor"])]
+)
+
 
 async def _parsed_lookup(
     scope: CacheScope, parsed: ParsedInput = _PARSED_GDP
@@ -1232,6 +1346,7 @@ async def _parsed_lookup(
     ("door", "read", "kept"),
     [
         pytest.param("parsed", "gdp  of india", True, id="a-parsed-part-s-role-query"),
+        pytest.param("parsed-sides", "ODA to Kenya by donor", True, id="a-part-s-bind-query"),
         pytest.param("parsed", "gdp of india in 2020", False, id="a-text-no-parsed-part-holds"),
         pytest.param(
             "parsed-message",
@@ -1247,15 +1362,17 @@ def test_layer_2_keeps_an_answer_that_read_only_words_its_key_holds(
     door: str, read: str, kept: bool
 ) -> None:
     """Each layer-2 key records the request texts it holds as it is built, each part's role
-    query as posted and less the provider phrases its stated scope reads
+    and bind queries as posted and less the provider phrases its stated scope reads
     (`CacheScope._unkeyed_words`). A parsed request's key leaves out the user's message,
     which states only the scope it keys. An answer whose model calls read only words its
     key holds is stored, so an exact repeat hits layer 2; one that read a text its key
     lacks is not."""
     base = _base_response()
-    parsed = {"parsed-message": _PARSED_ODA, "parsed-scoped": _PARSED_ODA_SCOPED}.get(
-        door, _PARSED_GDP
-    )
+    parsed = {
+        "parsed-message": _PARSED_ODA,
+        "parsed-scoped": _PARSED_ODA_SCOPED,
+        "parsed-sides": _PARSED_ODA_BY_DONOR,
+    }.get(door, _PARSED_GDP)
     request = ResolveRequest(input=parsed)
 
     async def lookup(scope: CacheScope) -> ResolveResponse | None:

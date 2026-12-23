@@ -129,7 +129,7 @@ from search.engine.region.requirements import (
     settle_candidate_set,
     settle_flagged,
 )
-from search.engine.region.result import RegionResult
+from search.engine.region.result import RegionResult, places_give
 from search.engine.region.state import (
     AnswerMark,
     MintedComposite,
@@ -142,6 +142,7 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.un_system import member_labels
+from search.engine.region.unshown_reads import leaves_unshown_out, shows_preview
 from search.engine.region.value_labels import draft_value_labels, named_values
 
 
@@ -763,7 +764,7 @@ async def _assemble_definite(
     elif state.stream_observations:
         _obs_relaunch = _reader.relaunch(member_labels((_survivor_spec,)))
         _obs_task = _obs_relaunch(_survivor_spec.spec_id)
-    elif state.include_observations:
+    elif state.include_observations and shows_preview(_preview, _survivor_spec):
         _survivor_spec = _attach_observations(
             _survivor_spec, await asyncio.to_thread(_reader.observations), state.warnings
         )
@@ -993,7 +994,12 @@ async def _assemble_candidate_set(
             *(_attach_candidate_slot_options(state, grounded, s) for s in unique_specs)
         )
     )
-    _candidate_specs = await _attach_candidate_facet_options(state, grounded, unique_specs)
+    # Nothing of a set of candidates reads the provenance menu a definite answer's sources do.
+    _candidate_specs = (
+        unique_specs
+        if leaves_unshown_out()
+        else await _attach_candidate_facet_options(state, grounded, unique_specs)
+    )
     for spec in _candidate_specs:
         note_denominator_unverified(
             state, grounded[spec.spec_id].candidate.shape, spec_id=spec.spec_id
@@ -1063,6 +1069,30 @@ def _decision_warnings(
             if warning not in stated and warning not in found:
                 found.append(warning)
     return found
+
+
+def _about_givers(
+    state: ResolveState, specs: list[Spec], grounded: _GroundedCandidates
+) -> list[Spec]:
+    """`specs` whose places are the donors the part asks for alone (`ResolveState.givers_alone`),
+    where one of them reads the elected measure and no candidate declares a flow role: a DAC1
+    reading beside its twin over every country. All of them where none does, since DAC1's GNI is
+    no answer to "GDP by donor" alone, or where the part names a place. It chooses among
+    candidates, and leaves the other sources of one reading to the source list."""
+    role = state.givers_alone
+    if role is None or any(
+        spec.definition.identity.entities
+        or grounded[spec.spec_id].answered_roles != ("observationAbout",)
+        for spec in specs
+    ):
+        return specs
+    giving = [spec for spec in specs if places_give(spec, role) == "all"]
+    reads_the_measure = any(
+        grounded[spec.spec_id].is_elected
+        or answers_for_the_elected_reading(grounded[spec.spec_id].candidate.basis)
+        for spec in giving
+    )
+    return giving if reads_the_measure else specs
 
 
 async def assemble_candidates(
@@ -1192,6 +1222,7 @@ async def assemble_candidates(
         ]
         if not unique_specs:
             return await refuse_unserved_quantity(state)
+    unique_specs = _about_givers(state, unique_specs, grounded)
     unique_specs, _served_twin = _apply_twin_diversion(state, unique_specs, grounded)
     _settled = _handle_sparse_survivors(state, unique_specs, grounded, _served_twin)
     if isinstance(_settled, RegionResult):

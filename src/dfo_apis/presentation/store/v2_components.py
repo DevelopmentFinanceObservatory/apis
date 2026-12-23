@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from datetime import datetime
 from typing import Literal, cast
 
@@ -27,9 +27,15 @@ class Owner(BaseModel):
 class SubjectInactive(Exception):
     """The subject was deleted or moved while a write was pending."""
 
+    def __init__(self) -> None:
+        super().__init__("the subject was deleted or moved while a write was pending")
+
 
 class LegacyOutOfDate(Exception):
     """The legacy row changed since it was mapped."""
+
+    def __init__(self) -> None:
+        super().__init__("the legacy row changed since it was mapped")
 
 
 def owner_of(row: Row) -> Owner | None:
@@ -85,7 +91,7 @@ def fence_subject(tx: Transaction, owner: Owner, *, moved_to: Owner | None = Non
         if target["state"] != "active" or (
             row["state"] != "active" and row["moved_to"] != moved_to.subject
         ):
-            raise SubjectInactive(owner.subject)
+            raise SubjectInactive
     tx.execute(
         "UPDATE presentation.component_subject SET state = %s, moved_to = %s "
         "WHERE owner_kind = %s AND owner = %s",
@@ -169,7 +175,7 @@ def claim_legacy_authority(tx: Transaction, component_ids: Sequence[str]) -> Non
             mapped["legacy_owner"],
             mapped["legacy_deleted_at"],
         ):
-            raise LegacyOutOfDate(old_id)
+            raise LegacyOutOfDate
         tx.execute(
             "UPDATE presentation.v2_component_map SET authority = 'v2' WHERE old_id = %s",
             (old_id,),
@@ -328,6 +334,86 @@ def can_replace_withdrawn_slot(cause: object) -> bool:
     return isinstance(cause, str) and (cause == "legacy_slot_empty" or _is_takedown(cause))
 
 
+STILL_DRAWS = """(
+    c.source_version IS NOT NULL OR c.drawn_on IS NULL OR c.drawn_on = v.version_id
+    OR NOT EXISTS (
+        SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = c.id AND m.kind = 'slot'
+    )
+)"""
+"""Whether a takedown of the version of the `v2_component_version` row `v` withdraws its component
+`c`. A live share slot counts by the version it shows now: one that showed `v` before and shows
+another version stays up. Every other component counts by every version it ever drew."""
+
+LEGACY_LIVE_SLOT = """(
+    c.source_version IS NULL AND c.drawn_on = v.version_id AND EXISTS (
+        SELECT 1 FROM presentation.v2_component_map m
+        WHERE m.comp_id = c.id AND m.kind = 'slot' AND m.authority = 'v1'
+    )
+)"""
+"""Whether the component `c` of the `v2_component_version` row `v` is a live slot of a v1 share
+that shows `v` now. The component pass moves it when its dataset has a newer version, so a
+takedown can leave it to that pass (`component_retention.moving_components`)."""
+
+
+OPERATOR_CAUSE = "admin:"
+"""What the cause of a withdrawal by an operator (`admin withdraw`) starts with."""
+
+
+def raise_to_operator(tx: Transaction, component_id: str, *, reason: str, by: str) -> bool:
+    """Make the withdrawal of `component_id` the operator `by`'s, and return whether it was
+    another's until now. The row keeps the earlier cause and who made it
+    (`1008_operator_withdrawal.sql`)."""
+    row = tx.fetch_one(
+        "SELECT presentation.raise_withdrawal_to_operator(%s, %s, %s) AS raised",
+        (component_id, reason, by),
+    )
+    return row is not None and bool(row["raised"])
+
+
+def removed_by_operator(tx: Transaction, component_ids: Set[str]) -> set[str]:
+    """The `component_ids`, each a v2 component or a v1 card, that an operator withdrew."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
+        is None
+    ):
+        return set()
+    ids = sorted(component_ids)
+    rows = tx.fetch_all(
+        """
+        SELECT named.id FROM unnest(%s::text[]) AS named(id)
+        JOIN presentation.component_withdrawal w ON w.component_id = named.id
+        WHERE starts_with(w.cause, %s)
+        UNION
+        SELECT m.old_id FROM presentation.v2_component_map m
+        JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id
+        WHERE m.old_id = ANY(%s) AND m.kind = 'component' AND starts_with(w.cause, %s)
+        """,
+        (ids, OPERATOR_CAUSE, ids, OPERATOR_CAUSE),
+    )
+    return {cast(str, row["id"]) for row in rows}
+
+
+def slots_removed_by_operator(tx: Transaction, share_ids: Set[str]) -> set[tuple[str, int]]:
+    """The slots of the shares, by share id and number, whose own component, the one the slot maps
+    to, an operator withdrew. The card such a slot shows can stand in another slot or share."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
+        is None
+    ):
+        return set()
+    rows = tx.fetch_all(
+        """
+        SELECT DISTINCT sl.share_id, sl.slot FROM presentation.share_slot sl
+        JOIN presentation.v2_component_map m
+            ON m.old_id = sl.share_id || ':' || sl.slot AND m.kind = 'slot'
+        JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id
+        WHERE sl.share_id = ANY(%s) AND starts_with(w.cause, %s)
+        """,
+        (sorted(share_ids), OPERATOR_CAUSE),
+    )
+    return {(cast(str, row["share_id"]), cast(int, row["slot"])) for row in rows}
+
+
 def hides_v1_drawing(cause: str) -> bool:
     """Whether a withdrawal of a card, or of a slot's component, closes the v1 slots showing it.
 
@@ -340,6 +426,34 @@ def hides_v1_drawing(cause: str) -> bool:
         "legacy_slot_empty",
         "legacy_share_snapshotted",
     }
+
+
+def closed_cards(tx: Transaction, card_ids: Set[str]) -> set[str]:
+    """The v1 cards among `card_ids` whose component was withdrawn for a cause that closes the v1
+    slots showing them (`hides_v1_drawing`)."""
+    if not card_ids:
+        return set()
+    rows = tx.fetch_all(
+        "SELECT m.old_id, w.cause FROM presentation.v2_component_map m "
+        "JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id "
+        "WHERE m.old_id = ANY(%s) AND m.kind = 'component'",
+        (sorted(card_ids),),
+    )
+    return {cast(str, row["old_id"]) for row in rows if hides_v1_drawing(cast(str, row["cause"]))}
+
+
+def slots_given_card(tx: Transaction, component_id: str) -> list[str]:
+    """The components of the v1 slots that were ever given the card `component_id` was mapped
+    from."""
+    rows = tx.fetch_all(
+        "SELECT DISTINCT slot.comp_id FROM presentation.v2_component_map card "
+        "JOIN presentation.share_slot sl ON sl.component_id = card.old_id "
+        "JOIN presentation.v2_component_map slot "
+        "ON slot.old_id = sl.share_id || ':' || sl.slot AND slot.kind = 'slot' "
+        "WHERE card.comp_id = %s AND card.kind = 'component' ORDER BY slot.comp_id",
+        (component_id,),
+    )
+    return [cast(str, row["comp_id"]) for row in rows]
 
 
 def legacy_withdrawals(tx: Transaction, old_ids: Sequence[str]) -> tuple[str, ...]:

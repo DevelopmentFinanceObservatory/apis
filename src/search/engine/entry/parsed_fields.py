@@ -43,8 +43,10 @@ from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import NEGATION_CUE
+from dfo_apis.search.reading.words.role_sets import asks_for_givers, giver_word
 from dfo_apis.search.reading.words.role_text import (
     breakdown_axis,
+    parsed_role_query,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_text import (
@@ -63,6 +65,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
 from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
+from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.entry.exclusions import (
     OrganisationExclusion,
     judged_exclusions,
@@ -141,6 +144,26 @@ def negated_words(phrase: str) -> str | None:
     phrase = phrase.strip()
     cue = NEGATION_CUE.match(phrase)
     return None if cue is None else phrase[cue.end() :].strip(" ,;:")
+
+
+# "Provider", the word `/v2` has for every giver but a creditor, names a provider of care in health.
+_PROVIDER_WORDS = "provider or donor"
+
+
+def parsed_bind_query(part: ParsedPart) -> str:
+    """What the bind reads in place of a query for a part posted without one, or one of several:
+    its role query (`role_text.parsed_role_query`) and "by" with the word for each side it opens,
+    so "health spending" by "donor" elects a table with donors as the question does. "Provider"
+    reads with "donor" (`_PROVIDER_WORDS`). "Origin" and "destination" are no words of a
+    question. A phrase for the givers ("from all donors") adds nothing, since a restatement can
+    hold one its question's part was bound without (`interpreted._restated_givers`)."""
+    sides = [
+        f"by {_PROVIDER_WORDS if giver_word(role) == 'provider' else role}"
+        for role in part.open_roles or ()
+        if giver_word(role) is not None
+        or (role != "destination" and class_noun_axis(role) == "destination")
+    ]
+    return " ".join([parsed_role_query(part), *sides])
 
 
 def _labelled_measure(
@@ -395,7 +418,10 @@ class QualifierReading:
     `open_axes`, the flow axes a breakdown phrase among them asks one value per member of
     (`role_text.breakdown_axis`), and `axis_phrases` those phrases; and `negated`, the phrases that open with a negation cue
     (`negated_words`), which leave out what they name and so neither narrow the measure
-    nor reach the bind (`parsed_exclusions`). Both leave `dropped`, as does each phrase an
+    nor reach the bind (`parsed_exclusions`); and `givers`, the phrases that ask for donors or
+    creditors ("of every donor", `role_sets.asks_for_givers`) and open no axis, which a part's
+    restatement states for a series that marks none
+    (`interpreted.InterpretedPart.giving_role`). Each leaves `dropped`, as does each phrase an
     operation states (`operations.read_operations`)."""
 
     coded: tuple[CodedQualifier, ...] = ()
@@ -403,6 +429,7 @@ class QualifierReading:
     open_axes: frozenset[RoleAxis] = frozenset()
     axis_phrases: tuple[str, ...] = ()
     negated: tuple[str, ...] = ()
+    givers: tuple[str, ...] = ()
 
 
 # The code system a posted purpose code (`ParsedPart.purpose_codes`) reads in, and the
@@ -449,7 +476,8 @@ def read_qualifiers(
     A phrase an operation states (`consumed`, `operations.read_operations`) is that
     operation's wording and none of these. A breakdown phrase opens its axis where no
     entity of the part binds that side through role text, as `open_roles` may not. A
-    negated phrase is none of these (`QualifierReading.negated`). Each posted purpose code
+    negated phrase is none of these (`QualifierReading.negated`), nor is one that asks for
+    givers (`QualifierReading.givers`). Each posted purpose code
     reads as its `crsPurpose` code (`purpose_qualifier`), and one crsPurpose lacks
     as the dropped phrase "purpose code <number>", which warns."""
     bound = {role_axis_for_text(entity.role_text) for entity in part.entities or ()}
@@ -458,6 +486,7 @@ def read_qualifiers(
     axes: set[RoleAxis] = set()
     axis_phrases: list[str] = []
     negated: list[str] = []
+    givers: list[str] = []
     for phrase in qualifier_phrases(part):
         if phrase in consumed:
             continue
@@ -469,6 +498,8 @@ def read_qualifiers(
         elif (axis := breakdown_axis(phrase, query=query)) is not None and axis not in bound:
             axes.add(axis)
             axis_phrases.append(phrase)
+        elif "origin" not in bound and asks_for_givers(phrase):
+            givers.append(phrase)
         else:
             dropped.append(phrase)
     for code in dict.fromkeys(part.purpose_codes):
@@ -482,4 +513,5 @@ def read_qualifiers(
         open_axes=frozenset(axes),
         axis_phrases=tuple(axis_phrases),
         negated=tuple(negated),
+        givers=tuple(givers),
     )

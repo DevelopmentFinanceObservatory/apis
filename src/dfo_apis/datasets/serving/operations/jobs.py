@@ -32,7 +32,8 @@ A lapsed lease is lost progress of unknown cause. `settle_lapsed` counts the lap
 A claim whose derived build finds an input's job live in another caller's hands returns the
 job to `pending` (`defer`) and runs no attempt. Its claim still increments `attempt_count`,
 the fencing token every write checks, so no two claims share a token. `deferrals` counts those
-returns and route 8's hand-offs of an inline build to the worker (`hand_off`), and the cap
+returns, those of a build or file job that a graph release swap refused its bytes, which waits
+on no job (`v2_jobs`), and route 8's hand-offs of an inline build to the worker (`hand_off`), and the cap
 reads `attempt_count - deferrals`, the attempts that ran. The deferred job records the input's
 job in `waiting_on`, which the next claim keeps and `record_inputs` clears.
 When that job publishes, fails or completes, its runner dispatches each `pending` job that
@@ -43,13 +44,16 @@ of a queued job stays the fallback.
 A worker job counts against v1's backlog cap (`DATASETS_OPERATION_BACKLOG_MAX`): its insert takes
 the v1 backlog lock and counts every live row, v1 and v2, and every v2 row, inline ones
 included, is a live row in the counts v1 takes. An inline insert is not refused on the worker
-backlog, since it runs in the API. A worker insert for a caller is also refused
-(`CallerQueueFull`) once the caller has `CALLER_QUEUED_MAX` queued jobs, counted under the same
-lock. Only an insert counts against either cap: a request that joins a live job is never refused
-by them, and a worker request reads its key again once it has the lock, so one that lost the
-race to a same-key insert joins that job. The hand-off of an inline job to the worker
-(`hand_off`) meets both caps as a worker insert does, and fails the job at its attempt when it
-is over one. The caller cap is the starting caller's, so a job failed at it reads as that
+backlog, since it runs in the API. A worker insert for a caller also meets two limits on the
+caller's queued jobs (`CallerQueueFull`), counted under the same lock (`_caller_queue_full`):
+`CALLER_QUEUED_MAX` on those the new build does not wait on, and `CALLER_QUEUED_TOTAL_MAX` on
+all of them. The first leaves out the live jobs of the build's own inputs (`needs`), and any
+those wait on in turn (`_queued_jobs`), since the build cannot run without them. The backlog
+count leaves out none. Only an insert meets the caps: a request that joins a live job is never
+refused by them, and a worker request reads its key again once it has the lock, so one that
+lost the race to a same-key insert joins that job. The hand-off of an inline job to the worker
+(`hand_off`) meets the same caps by the same counts, and fails the job at its attempt when it
+is over one. The caller's limits are the starting caller's, so a job failed at it reads as that
 caller's `429` to that caller alone, and as a retryable `503` to any caller that joined it
 (`problem_for`). A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
 `foreground` priority.
@@ -115,7 +119,7 @@ import time
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Literal, Protocol, cast
+from typing import Any, Literal, Protocol, cast
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import (
@@ -186,13 +190,23 @@ QUEUED_REDISPATCH_AFTER = timedelta(minutes=10)
 # finishes the keep (`dfo_apis.datasets.serving.builds.keeping.recover_keeps`).
 KEEP_RETRY_AFTER = timedelta(minutes=10)
 
-# Queued jobs one caller may have.
+# Queued jobs one caller may have, besides those a new build of the caller's waits on.
 CALLER_QUEUED_MAX = 4
+
+# The most inputs a derived definition may name, the contract's `derive_inputs` bound
+# (`x-input-bounds`), which route 6 checks.
+DERIVE_INPUTS_MAX = 8
+
+# Queued jobs one caller may have in all, those a new build waits on included: a derived build
+# and the most inputs it may name. A deeper tree whose builds are all asked for can need more,
+# and its last build is then refused until some have started.
+CALLER_QUEUED_TOTAL_MAX = DERIVE_INPUTS_MAX + 1
 
 
 class CallerQueueFull(Exception):
-    """Raised when a worker job would be inserted for a caller who already has
-    `CALLER_QUEUED_MAX` queued jobs. A request that joins a live job never raises it."""
+    """Raised when a worker job would be inserted for a caller at `CALLER_QUEUED_MAX` or
+    `CALLER_QUEUED_TOTAL_MAX`, `limit` being the one met by `queued` jobs. A request that joins
+    a live job never raises it."""
 
     def __init__(self, *, queued: int, limit: int) -> None:
         super().__init__(f"the caller has {queued} queued jobs, at the limit of {limit}")
@@ -237,7 +251,8 @@ CALLER_QUEUE_FULL: Mapping[str, object] = {
     "code": "rate_limited",
     "cause": "caller_queue_full",
     "action": "retry",
-    "detail": f"A caller may have {CALLER_QUEUED_MAX} queued builds.",
+    "detail": f"A caller may have {CALLER_QUEUED_MAX} queued builds besides those a new build "
+    f"waits on, and {CALLER_QUEUED_TOTAL_MAX} in all. Ask again once one has started.",
     "retry_after": 60,
 }
 # The problem of a job failed with `CALLER_QUEUE_FULL` as any caller other than the job's own
@@ -269,7 +284,8 @@ _COLUMNS = (
     "id, kind, dataset, fingerprint, request_identity, state, estimate_rows, estimate_requests, "
     "rows_written, memory_fraction, attempt_count, oom_attempts, claimed_at, lease_seconds, "
     "final_delivery, submission_count, dispatched_at, submitted_at, priority, caller, inputs, "
-    "problem, result_version, created_at, updated_at, deferrals, waiting_on, options"
+    "problem, result_version, created_at, updated_at, deferrals, waiting_on, options, "
+    "resume_state"
 )
 
 # Selects only v2 rows, so no statement here reads or writes a v1 operation.
@@ -313,6 +329,14 @@ _RETRIES = f"(NOT {_OUT_OF_MEMORY} AND {_ATTEMPTS_RUN} < {JOB_MAX_ATTEMPTS})"
 
 _NON_TERMINAL = "state IN ('pending', 'running')"
 _JOIN_KEY = f"fingerprint IS NOT NULL AND {_NON_TERMINAL}"
+
+# `resume_state` after one more deferral for a release swap. Nothing but a restart of a failed
+# file job clears it, so the instant of the first deferral outlives each claim and submission.
+_SWAP_DEFERRED = (
+    "jsonb_build_object("
+    "'swap_deferrals', COALESCE((resume_state->>'swap_deferrals')::integer, 0) + 1, "
+    f"'swap_deferred_since', COALESCE(resume_state->'swap_deferred_since', to_jsonb({_NOW})))"
+)
 
 # Stands for `_CLOCK`'s parameter in a statement's parameter list.
 _STATEMENT_CLOCK = object()
@@ -383,7 +407,8 @@ class Job:
     attempt can read that job's outcome, and cleared when the attempt records its inputs
     (`record_inputs`). `options` is the JSON object the insert stored. Route 8 stores an empty
     one, since callers of every tier share a job and each is admitted at the door
-    (`dfo_apis.v2.builds`). `read_at` is the store's clock at the statement that returned the
+    (`dfo_apis.v2.builds`). `swap_deferrals` counts the deferrals for a release swap alone, and
+    `swap_deferred_since` is when the first of them was (`defer_job`). `read_at` is the store's clock at the statement that returned the
     row."""
 
     id: str
@@ -414,6 +439,8 @@ class Job:
     deferrals: int
     waiting_on: str | None
     options: Mapping[str, object] = field(default_factory=dict, kw_only=True)
+    swap_deferrals: int = field(default=0, kw_only=True)
+    swap_deferred_since: datetime | None = field(default=None, kw_only=True)
     read_at: datetime = field(kw_only=True, compare=False)
 
     @property
@@ -445,6 +472,8 @@ class Job:
 
 def _job_from_row(row: Mapping[str, object]) -> Job:
     identity = cast("Mapping[str, str]", row["request_identity"])
+    waits = cast("Mapping[str, Any] | None", row["resume_state"]) or {}
+    since = waits.get("swap_deferred_since")
     return Job(
         read_at=cast(datetime, row["read_at"]),
         id=cast(str, row["id"]),
@@ -477,6 +506,8 @@ def _job_from_row(row: Mapping[str, object]) -> Job:
         deferrals=cast(int, row["deferrals"]),
         waiting_on=cast("str | None", row["waiting_on"]),
         options=cast("Mapping[str, object] | None", row["options"]) or {},
+        swap_deferrals=waits.get("swap_deferrals", 0),
+        swap_deferred_since=None if since is None else datetime.fromisoformat(since),
     )
 
 
@@ -581,6 +612,7 @@ def defer_job(
     job_id: str,
     attempt: int,
     waiting_on: str | None,
+    for_swap: bool = False,
     at: datetime | None = None,
 ) -> Job | None:
     """Returns a running job of this attempt to `pending` on a new submission with no recorded
@@ -589,8 +621,10 @@ def defer_job(
     so a later claim takes a new token. `waiting_on` names the job whose finish dispatches it
     (`LiveJobStore.waiters`). Without one, the `recover` task's re-dispatch of a queued job
     with no recorded dispatch (`dispatch.claim_and_dispatch_job`) dispatches it once
-    `ENQUEUE_RECOVERY_SECONDS` have passed. Returns `None` when the attempt is stale or the
-    job left `running`. `at` replaces the database clock in tests."""
+    `ENQUEUE_RECOVERY_SECONDS` have passed. `for_swap` says a release swap caused the deferral, and
+    `resume_state` keeps the count of those and the instant of the first (`Job.swap_deferrals`, `Job.swap_deferred_since`). Returns `None` when the attempt is stale or
+    the job left `running`. `at` replaces the database clock in tests."""
+    counted = f", resume_state = {_SWAP_DEFERRED}" if for_swap else ""
     return _update(
         tx,
         set_sql=(
@@ -598,6 +632,7 @@ def defer_job(
             "final_delivery = NULL, memory_fraction = NULL, inputs = NULL, "
             "submission_count = submission_count + 1, dispatched_at = NULL, "
             f"submitted_at = {_NOW}, deferrals = deferrals + 1, waiting_on = %s"
+            f"{counted}"
         ),
         where_sql="id = %s AND state = 'running' AND attempt_count = %s",
         params=(waiting_on, _STATEMENT_CLOCK, job_id, attempt),
@@ -782,9 +817,9 @@ def fail_live_file_jobs(
 def recover_retries(job: Job) -> bool:
     """Whether the `recover` task starts `job` again (`retry_failed_file_jobs`) once it is the
     newest failed job of its file: its problem has action `retry` and it ran fewer than
-    `JOB_MAX_ATTEMPTS` attempts. A failed row with no problem counts as `INTERNAL_ERROR`, as
+    `JOB_MAX_ATTEMPTS` attempts, its deferrals left out. A failed row with no problem counts as `INTERNAL_ERROR`, as
     `Job.problem` reads it."""
-    return _failed_for_retry(job) and job.attempt_count < JOB_MAX_ATTEMPTS
+    return _failed_for_retry(job) and _attempts_run(job) < JOB_MAX_ATTEMPTS
 
 
 def file_restart_at(job: Job) -> datetime | None:
@@ -794,9 +829,14 @@ def file_restart_at(job: Job) -> datetime | None:
     `insert_missing_file_jobs` replaces, and `None` for one that failed for good."""
     if not _failed_for_retry(job):
         return None
-    if job.attempt_count < JOB_MAX_ATTEMPTS:
+    if _attempts_run(job) < JOB_MAX_ATTEMPTS:
         return job.updated_at
     return job.updated_at + FILE_RESTART_BACKOFF
+
+
+def _attempts_run(job: Job) -> int:
+    """`_ATTEMPTS_RUN` of a job already read."""
+    return job.attempt_count - job.deferrals
 
 
 def _failed_for_retry(job: Job) -> bool:
@@ -829,7 +869,7 @@ def retry_failed_file_jobs(
     as `recover_retries` describes, of a file its version still wants. Each moves to a new
     submission with no recorded dispatch, so its next task takes a new name and a delivery of
     an earlier submission claims nothing. Its attempt count stays, so `JOB_MAX_ATTEMPTS` bounds
-    the attempts across every reset. `at` replaces the database clock in tests."""
+    the attempts across every reset, and its swap deferrals start again. `at` replaces the database clock in tests."""
     file_kinds = [kind for kind in FILE_KINDS if kind in kinds]
     if not file_kinds:
         return []
@@ -838,7 +878,7 @@ def retry_failed_file_jobs(
         f"SELECT f.id FROM datasets.operation AS f, {_CLOCK} "
         "WHERE f.kind = ANY(%s) AND f.state = 'failed' "
         "AND COALESCE(f.problem->>'action', 'retry') = 'retry' "
-        f"AND f.attempt_count < {JOB_MAX_ATTEMPTS} "
+        f"AND f.attempt_count - f.deferrals < {JOB_MAX_ATTEMPTS} "
         "AND NOT EXISTS (SELECT 1 FROM datasets.operation AS n WHERE n.dataset = f.dataset "
         "AND n.fingerprint = f.fingerprint AND (n.created_at, n.id) > (f.created_at, f.id)) "
         f"AND {wanted} "
@@ -853,7 +893,7 @@ def retry_failed_file_jobs(
                 "state = 'pending', problem = NULL, refusal_code = NULL, retryable = NULL, "
                 "claimed_at = NULL, lease_seconds = NULL, final_delivery = NULL, "
                 "memory_fraction = NULL, submission_count = submission_count + 1, "
-                f"dispatched_at = NULL, submitted_at = {_NOW}"
+                f"dispatched_at = NULL, submitted_at = {_NOW}, resume_state = NULL"
             ),
             where_sql="id = %s AND state = 'failed'",
             params=(_STATEMENT_CLOCK, row["id"]),
@@ -885,14 +925,15 @@ def insert_missing_file_jobs(
     missing = tx.fetch_all(
         "SELECT v2_version.dataset_id, v2_version.id, k.kind "
         "FROM datasets.v2_version CROSS JOIN unnest(%s::text[]) AS k(kind) "
-        "LEFT JOIN LATERAL (SELECT o.state, o.problem, o.attempt_count, o.updated_at "
+        "LEFT JOIN LATERAL (SELECT o.state, o.problem, "
+        "o.attempt_count - o.deferrals AS attempts_run, o.updated_at "
         "FROM datasets.operation AS o WHERE o.dataset = v2_version.dataset_id "
         "AND o.fingerprint = v2_version.id || ':' || k.kind "
         "ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS newest ON TRUE, "
         f"{_CLOCK} WHERE {_file_wanted('v2_version.id', 'k.kind')} "
         "AND (newest.state IS NULL OR (newest.state = 'failed' "
         "AND COALESCE(newest.problem->>'action', 'retry') = 'retry' "
-        f"AND newest.attempt_count >= {JOB_MAX_ATTEMPTS} "
+        f"AND newest.attempts_run >= {JOB_MAX_ATTEMPTS} "
         f"AND newest.updated_at <= {now_minus(FILE_RESTART_BACKOFF.total_seconds())})) "
         "ORDER BY v2_version.built_at, v2_version.id, k.kind LIMIT %s",
         (file_kinds, at, limit),
@@ -944,9 +985,12 @@ class JobStore(Protocol):
         priority: JobPriority = "foreground",
         caller: str | None = None,
         options: Mapping[str, object] | None = None,
+        needs: Collection[tuple[str, str]] = (),
     ) -> tuple[Job, bool]: ...
 
-    def defer(self, id: str, *, attempt: int, waiting_on: str) -> Job | None: ...
+    def defer(
+        self, id: str, *, attempt: int, waiting_on: str | None, for_swap: bool = False
+    ) -> Job | None: ...
 
     def waiters(self, id: str) -> list[Job]: ...
 
@@ -1020,6 +1064,7 @@ class LiveJobStore:
         priority: JobPriority = "foreground",
         caller: str | None = None,
         options: Mapping[str, object] | None = None,
+        needs: Collection[tuple[str, str]] = (),
     ) -> tuple[Job, bool]:
         """Returns the non-terminal job of this key, or inserts a new one, with whether this
         call wrote it for the caller to start or dispatch. An inline job starts `running` at
@@ -1027,9 +1072,9 @@ class LiveJobStore:
         `background` priority raises it to `foreground` (`_raise_to_foreground`) and counts as
         a write. A worker job starts `pending` with no dispatch, and its insert raises
         `OperationBacklogFull` when the live rows reach the backlog cap and `CallerQueueFull`
-        when `caller` already has `CALLER_QUEUED_MAX` queued jobs. A key whose last job
-        failed out of memory within `OOM_REPEAT_WINDOW` returns that job. A new row stores
-        `options`. A joined row keeps the `options` it has."""
+        when `caller` is at a limit of `_caller_queue_full`. `needs` is the dataset and mode of
+        each input build the new one may wait on. A key whose last job failed out of memory
+        within `OOM_REPEAT_WINDOW` returns that job. A new row stores `options`. A joined row keeps the `options` it has."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
 
         # `_guarded` wraps every exception but `OperationBacklogFull`, so the caller cap's
@@ -1049,7 +1094,10 @@ class LiveJobStore:
                         return self._joined(tx, clock, found, priority=priority)
                     if not inline:
                         self._check_backlog(tx, clock)
-                        if caller is not None and (full := _caller_queue_full(tx, caller)):
+                        needed = _live_job_ids(tx, needs, kind=kind, build_rule=build_rule)
+                        if caller is not None and (
+                            full := _caller_queue_full(tx, caller, needed=needed)
+                        ):
                             return full
                     inserted = self._insert(
                         tx,
@@ -1280,15 +1328,18 @@ class LiveJobStore:
             ),
         )
 
-    def defer(self, id: str, *, attempt: int, waiting_on: str) -> Job | None:
+    def defer(
+        self, id: str, *, attempt: int, waiting_on: str | None, for_swap: bool = False
+    ) -> Job | None:
         """`defer_job` in a new transaction, for an attempt that found the job `waiting_on`
-        running elsewhere. The finish of `waiting_on` dispatches the job (`waiters`), and the
+        running elsewhere, or `for_swap` for one that a release swap refused, which its caller
+        dispatches. The finish of `waiting_on` dispatches the job (`waiters`), and the
         re-dispatch of a queued job whose create was lost (`dispatch.claim_and_dispatch_job`,
         the `recover` task) does once `ENQUEUE_RECOVERY_SECONDS` have passed."""
         return self._one(
             f"deferring job {id!r}",
             lambda tx, clock: defer_job(
-                tx, job_id=id, attempt=attempt, waiting_on=waiting_on, at=clock
+                tx, job_id=id, attempt=attempt, waiting_on=waiting_on, for_swap=for_swap, at=clock
             ),
         )
 
@@ -1323,18 +1374,28 @@ class LiveJobStore:
             ),
         )
 
-    def hand_off(self, id: str, *, attempt: int, priority: JobPriority | None = None) -> Job | None:
+    def hand_off(
+        self,
+        id: str,
+        *,
+        attempt: int,
+        priority: JobPriority | None = None,
+        waiting_on: str | None = None,
+        needs: Collection[tuple[str, str]] = (),
+    ) -> Job | None:
         """Returns a running job of this attempt to `pending` on a new submission with no
         recorded dispatch, live lease or lapsed, for the worker to run: the hand-off of an
         inline build whose request stopped waiting for it. It is `settle_lapsed`'s statement
         with the attempt left uncounted: it counts in `deferrals`, so it uses none of
         `JOB_MAX_ATTEMPTS`, and adds nothing to `oom_attempts`. With `priority` the job takes
-        that priority, so its task goes to that priority's queue (`dispatch.job_queue`).
+        that priority, so its task goes to that priority's queue (`dispatch.job_queue`). With
+        `waiting_on` it waits on that job, whose finish dispatches it, as `defer` has it wait.
 
         The job meets the caps a worker insert meets (`create_or_join`), under the same backlog
         lock: with the live rows other than itself at the backlog cap it fails at this attempt
-        with `BACKLOG_FULL`, and with its caller at `CALLER_QUEUED_MAX` queued jobs with
-        `CALLER_QUEUE_FULL`, the problems route 8 answers for those caps. Returns the job as
+        with `BACKLOG_FULL`, and with its caller at a limit of `_caller_queue_full` with
+        `CALLER_QUEUE_FULL`, the problems route 8 answers for those caps. `needs` is as
+        `create_or_join` takes it, and `waiting_on` counts as one of its jobs. Returns the job as
         the statement left it, or `None` when the attempt is stale or the job left `running`."""
 
         def _run(tx: Transaction, clock: datetime | None) -> Job | None:
@@ -1353,7 +1414,10 @@ class LiveJobStore:
                 self._check_backlog(tx, clock, already_counted=1)
             except OperationBacklogFull:
                 return fail_job(tx, job_id=id, attempt=attempt, problem=BACKLOG_FULL, at=clock)
-            if current.caller is not None and _caller_queue_full(tx, current.caller):
+            needed = _live_job_ids(tx, needs, kind=current.kind, build_rule=current.build_rule)
+            if waiting_on is not None:
+                needed.append(waiting_on)
+            if current.caller is not None and _caller_queue_full(tx, current.caller, needed=needed):
                 return fail_job(tx, job_id=id, attempt=attempt, problem=CALLER_QUEUE_FULL, at=clock)
             return self._settle(
                 tx,
@@ -1364,6 +1428,7 @@ class LiveJobStore:
                 kinds=self._kinds,
                 handed_off=True,
                 priority=priority,
+                waiting_on=waiting_on,
             )
 
         return self._one(f"handing job {id!r} to the worker", _run)
@@ -1379,6 +1444,7 @@ class LiveJobStore:
         kinds: list[str],
         handed_off: bool = False,
         priority: JobPriority | None = None,
+        waiting_on: str | None = None,
     ) -> Job | None:
         """The one statement that returns a running attempt's job to `pending`, for one of two
         causes: its lease lapsed, which counts the attempt and may fail the job
@@ -1414,6 +1480,7 @@ class LiveJobStore:
                 "claimed_at = NULL, lease_seconds = NULL, final_delivery = NULL, "
                 f"memory_fraction = NULL, deferrals = deferrals + {uncounted}, "
                 "priority = COALESCE(%s::text, priority), "
+                "waiting_on = COALESCE(%s::text, waiting_on), "
                 f"submission_count = submission_count + CASE WHEN {moves} THEN 1 ELSE 0 END, "
                 f"dispatched_at = CASE WHEN {moves} THEN NULL ELSE dispatched_at END, "
                 f"submitted_at = CASE WHEN {moves} THEN {_NOW} ELSE submitted_at END"
@@ -1423,6 +1490,7 @@ class LiveJobStore:
                 json.dumps(TOO_MANY_ROWS),
                 json.dumps(BUILD_INTERRUPTED),
                 priority,
+                waiting_on,
                 new_submission,
                 new_submission,
                 new_submission,
@@ -1610,7 +1678,7 @@ class LiveJobStore:
         return _guarded("inserting the missing v2 file jobs", _run)
 
     def queued_jobs(self, caller: str) -> int:
-        """How many queued jobs `caller` has, the count `CALLER_QUEUED_MAX` caps."""
+        """How many queued jobs `caller` has, the count `CALLER_QUEUED_TOTAL_MAX` caps."""
 
         def _run() -> int:
             with phase("pg_job"), self._store.transaction() as tx:
@@ -1680,11 +1748,37 @@ def _raise_to_foreground(
     )
 
 
-def _queued_jobs(tx: Transaction, caller: str) -> int:
+def _live_job_ids(
+    tx: Transaction, needs: Collection[tuple[str, str]], *, kind: JobKind, build_rule: str
+) -> list[str]:
+    """The ids of the live jobs of `needs`, each a dataset and mode."""
+    if not needs:
+        return []
+    keys = [
+        (dataset, job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule))
+        for dataset, mode in needs
+    ]
+    rows = tx.fetch_all(
+        "SELECT id FROM datasets.operation "
+        "JOIN unnest(%s::text[], %s::text[]) AS k(d, f) ON dataset = k.d AND fingerprint = k.f "
+        f"WHERE {_NON_TERMINAL}",
+        ([dataset for dataset, _ in keys], [fingerprint for _, fingerprint in keys]),
+    )
+    return [cast(str, row["id"]) for row in rows]
+
+
+def _queued_jobs(tx: Transaction, caller: str, *, needed: Collection[str] = ()) -> int:
+    """How many queued jobs `caller` has, leaving out the jobs `needed` and every job they
+    wait on, directly or through others."""
     row = tx.fetch_one(
+        "WITH RECURSIVE needed AS ("
+        "SELECT id, waiting_on FROM datasets.operation WHERE id = ANY(%s) "
+        "UNION SELECT o.id, o.waiting_on FROM datasets.operation o "
+        "JOIN needed n ON o.id = n.waiting_on) "
         "SELECT count(*) AS n FROM datasets.operation "
-        f"WHERE {_V2} AND state = 'pending' AND caller = %s",
-        (caller,),
+        f"WHERE {_V2} AND state = 'pending' AND caller = %s "
+        "AND id NOT IN (SELECT id FROM needed)",
+        (list(needed), caller),
     )
     return cast(int, row["n"]) if row is not None else 0
 
@@ -1704,12 +1798,18 @@ def problem_for(job: Job, caller: str | None) -> Mapping[str, object] | None:
     return problem
 
 
-def _caller_queue_full(tx: Transaction, caller: str) -> CallerQueueFull | None:
-    """The refusal of a new worker job for `caller` at the cap. Runs under the backlog lock
-    `_check_backlog` takes, so concurrent inserts for one caller cannot pass the cap together."""
-    queued = _queued_jobs(tx, caller)
-    if queued >= CALLER_QUEUED_MAX:
-        return CallerQueueFull(queued=queued, limit=CALLER_QUEUED_MAX)
+def _caller_queue_full(
+    tx: Transaction, caller: str, *, needed: Collection[str]
+) -> CallerQueueFull | None:
+    """The refusal of a new worker job for `caller` that waits on the jobs `needed`: at
+    `CALLER_QUEUED_MAX` queued jobs besides `needed` and the jobs those wait on, or at
+    `CALLER_QUEUED_TOTAL_MAX` with them. A job being handed off is `running`, so neither count
+    takes it in. Runs under the backlog lock (`_lock_backlog`), so
+    concurrent inserts for one caller cannot pass a limit together."""
+    for limit, left_out in ((CALLER_QUEUED_MAX, needed), (CALLER_QUEUED_TOTAL_MAX, ())):
+        queued = _queued_jobs(tx, caller, needed=left_out)
+        if queued >= limit:
+            return CallerQueueFull(queued=queued, limit=limit)
     return None
 
 
@@ -1717,7 +1817,9 @@ __all__ = [
     "BACKLOG_FULL",
     "BUILD_INTERRUPTED",
     "CALLER_QUEUED_MAX",
+    "CALLER_QUEUED_TOTAL_MAX",
     "CALLER_QUEUE_FULL",
+    "DERIVE_INPUTS_MAX",
     "FILE_KINDS",
     "FILE_MODE_PREFIX",
     "FILE_RESTART_BACKOFF",

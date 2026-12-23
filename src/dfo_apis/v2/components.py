@@ -27,7 +27,7 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
@@ -44,6 +44,7 @@ from dfo_apis.datasets.admission.principals import (
 from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
 from dfo_apis.presentation.components.selection import counted_row
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+from dfo_apis.presentation.shares.mapped_titles import closed_with_card, without_withdrawn_titles
 from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
     OwnerKind,
@@ -97,7 +98,7 @@ LEGACY_PATH = "/internal/presentation/components/{component_id}/legacy"
 
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
 _OLD_ID = re.compile(r"(?:cmp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})")
-_EDITING_MEMBERS = ("title", "text", "source", "select")
+_EDITING_MEMBERS = ("view", "title", "text", "source", "select")
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,7 +350,12 @@ def _list(
             tx, owner=owner, limit=page_size + 1, after=_cursor(page_token, owner)
         )
         page = rows[:page_size]
+        if not mine:
+            closed = closed_with_card(tx, page)
+            page = [row for row in page if (row.id, row.revision) not in closed]
         details = listing_details(tx, page)
+    if not mine:
+        page = without_withdrawn_titles(page, presentation=store, datasets=datasets)
     bodies = [
         _revision_body(
             _Read(row, details[row.id].entries, details[row.id].items, details[row.id].live),
@@ -443,6 +449,8 @@ def _get(
         if selected is None:
             raise _missing()
         _visible(selected, caller)
+        if closed_with_card(tx, [selected]):
+            raise _missing()
         if format_ == "png" and not selected.public:
             raise _missing()
         row_bearing = selected.kind not in {"note", "page", "source", "citation"}
@@ -451,7 +459,6 @@ def _get(
         if access is not None:
             access.resolve(selected, caller)
         read = _read(tx, selected)
-        body = _revision_body(read, private=not selected.public)
         tags = [selected.id]
         if selected.current and selected.drawn_on is not None:
             tags.append(selected.drawn_on)
@@ -465,15 +472,33 @@ def _get(
                 drawings = historical_page_drawings(
                     tx, selected, before=next_revision.created_at if next_revision else None
                 )
-            for item in read.items:
-                if not item.available:
-                    expanded.append((item, None))
-                    continue
-                member = component_revision(tx, item.item_id, revision=item.item_revision)
-                if member is None or member.withdrawn_at or not member.public:
+            found = [
+                component_revision(tx, item.item_id, revision=item.item_revision)
+                if item.available
+                else None
+                for item in read.items
+            ]
+            shown = [
+                None if member is None or member.withdrawn_at or not member.public else member
+                for member in found
+            ]
+            closed = closed_with_card(tx, [member for member in shown if member is not None])
+            for item, member in zip(read.items, shown, strict=True):
+                if member is None or (member.id, member.revision) in closed:
                     expanded.append((item, None))
                 else:
                     expanded.append((item, _read(tx, member)))
+    reads = [read, *(each for _, each in expanded if each is not None)]
+    titled = without_withdrawn_titles(
+        [each.revision for each in reads], presentation=store, datasets=runtime.store
+    )
+    read, *members = [
+        replace(each, revision=shown) for each, shown in zip(reads, titled, strict=True)
+    ]
+    following = iter(members)
+    expanded = [(item, None if each is None else next(following)) for item, each in expanded]
+    selected = read.revision
+    body = _revision_body(read, private=not selected.public)
     frozen_revision = (not selected.current and format_ != "json") or (
         presentation_view and revision is not None
     )
@@ -700,6 +725,8 @@ def _legacy(
             raise _missing()
         if selected.withdrawn_at is not None:
             raise _withdrawn(selected.id)
+        if closed_with_card(tx, [selected]):
+            raise _missing()
         record = read_legacy_card_record(tx, selected)
         if record is None:
             raise _missing()

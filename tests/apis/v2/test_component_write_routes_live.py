@@ -1,5 +1,6 @@
 """Component mutations over both migrated stores and the real intent ledger."""
 
+import hashlib
 import logging
 import os
 import time
@@ -15,11 +16,19 @@ from fastapi import FastAPI
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.serving.builds import expiry
-from dfo_apis.presentation.components import row_projection
+from dfo_apis.presentation.components import chart, component_pass, row_projection
+from dfo_apis.presentation.components import selection as selection_bounds
+from dfo_apis.presentation.components.saved_on import OriginalBusy
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import provider
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.v2_versions import insert_withdrawal
+from dfo_apis.stores.database.v2_versions import (
+    RecordedFile,
+    get_version,
+    insert_version,
+    insert_withdrawal,
+)
+from dfo_apis.v2 import component_render
 from dfo_apis.v2.components import (
     DRAWING_PATH,
     LEGACY_PATH,
@@ -29,10 +38,13 @@ from dfo_apis.v2.datasets import drawing_router
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 from dfo_apis.v2.problems import ProblemError, include_routes
 from dfo_apis.v2.runtime import RuntimeCell
+from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
+from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.presentation.components import test_component_write_crash_live as write_fixtures
 from tests.apis.stores.database.live_database import SERVER_DSN, live_database  # noqa: F401
 from tests.apis.v2 import test_versions_live as version_fixtures
@@ -84,6 +96,16 @@ def saved_frame_read(rows) -> tuple[float, str]:
     from (`SavedFrames`)."""
     (row,) = rows
     return row["value"], row["status"]
+
+
+@pytest.fixture
+def saved_card_reader(monkeypatch):
+    """Draws every mapped card through v1's saved-card reader, whose double `SavedFrames` names
+    the revision and frame it read, for versions stored without a Parquet frame."""
+    for module in (component_render, component_pass):
+        monkeypatch.setattr(
+            module, "draws_saved_card", lambda state: "legacy_component_id" in state
+        )
 
 
 def _writer_client(store, presentation, tmp_path, *, writes=True):
@@ -883,7 +905,8 @@ def test_a_stored_change_answers_while_its_label_read_hangs(
     assert (answer.status_code, answer.content) == (204, b""), answer.text
     assert _current_state(presentation, created.json()["id"])["title"] == "Stored"
     (line,) = [r.getMessage() for r in caplog.records if "answered_undrawn" in r.getMessage()]
-    assert created.json()["id"] in line and "service_unavailable" in line
+    assert key_digest("component", created.json()["id"]) in line and "service_unavailable" in line
+    assert created.json()["id"] not in line
 
     # The tag names the state now stored, so the owner's next write takes it.
     monkeypatch.setattr(components, "PRESENTATION_COMPONENTS_TIMEOUT_SECONDS", 30.0)
@@ -1246,6 +1269,127 @@ def test_an_empty_title_is_refused_and_a_null_one_removes_the_title(
     assert client.get(path, headers=owner).headers["etag"] == etag
     removed = _patch(client, path, {"title": None}, owner, etag=etag)
     assert removed.status_code == 200 and "title" not in removed.json(), removed.text
+
+
+def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, monkeypatch):
+    """The view is part of the editing state alone. The rows, the drawing, the CSV and the image
+    stay those of the kind, and a component without a view reads as if none existed."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    drawing = _drawing_client(presentation, rig)
+    version = version_fixtures._built(rig)["id"]
+    line = {
+        "kind": "line",
+        "source": {"dataset": rig.dataset},
+        "select": {"intent": {}},
+        "title": "Kept",
+    }
+
+    def chart(path):
+        drawn = drawing.get(
+            DRAWING_PATH.format(component_id=path.rsplit("/", 1)[1]), headers=_FIRST_PARTY
+        ).json()
+        return drawn.get("view"), drawn["payload"]["chart"]["resolved_payload"]["component"]
+
+    def files(path):
+        return [client.get(f"{path}?format={form}").content for form in ("csv", "png")]
+
+    plain = client.post(_PATH, json=line, headers=owner)
+    assert plain.status_code == 201 and "view" not in plain.json(), plain.text
+    path = plain.headers["location"]
+    assert "view" not in _current_state(presentation, plain.json()["id"])
+    drawn, shown = chart(path), files(path)
+
+    etag = plain.headers["etag"]
+    for view in ("table", "bar", "line"):
+        patched = _patch(client, path, {"view": view}, owner, etag=etag)
+        assert patched.status_code == 200, patched.text
+        assert (patched.json()["kind"], patched.json()["view"]) == ("line", view)
+        assert not schema_errors("Component", patched.json())
+        assert patched.json()["payload"] == plain.json()["payload"]
+        assert chart(path) == (view, drawn[1])
+        assert files(path) == shown
+        etag = patched.headers["etag"]
+    renamed = _patch(client, path, {"title": "Renamed"}, owner, etag=etag)
+    assert (renamed.json()["title"], renamed.json()["view"]) == ("Renamed", "line")
+    removed = _patch(
+        client, path, {"title": "Kept", "view": None}, owner, etag=renamed.headers["etag"]
+    )
+    assert removed.status_code == 200, removed.text
+    changing = {"revision", "revisions", "created_at"}
+    before, after = plain.json(), removed.json()
+    assert list(after) == list(before)
+    assert {k: v for k, v in after.items() if k not in changing} == {
+        k: v for k, v in before.items() if k not in changing
+    }
+
+    # A copy made of what the read gives, live on a page, then fixed there.
+    copy = client.post(_PATH, json={**line, "view": "table"}, headers=owner)
+    assert copy.status_code == 201 and copy.json()["view"] == "table", copy.text
+    # No patch changes the kind, so a component of another kind never holds a view.
+    path, stored = copy.headers["location"], _current_state(presentation, copy.json()["id"])
+    for patch in ({"kind": "key_number"}, {"kind": "key_number", "view": None}):
+        refused = _patch(client, path, patch, owner, etag=copy.headers["etag"])
+        assert (refused.status_code, refused.json()["code"], refused.json()["pointer"]) == (
+            400,
+            "request_invalid",
+            "/kind",
+        )
+    kept = client.get(path, headers=owner).json()
+    assert (kept["kind"], kept["view"], kept["revision"]) == ("line", "table", 1)
+    assert _current_state(presentation, kept["id"]) == stored
+    page = {"kind": "page", "items": [copy.json()["id"]]}
+    live = client.post(_PATH, json=page, headers=owner)
+    snapshot = client.post(
+        _PATH, json={**page, "snapshot": [{"revision": 1, "version": version}]}, headers=owner
+    )
+    assert (live.status_code, snapshot.status_code) == (201, 201), snapshot.text
+    fixed = _patch(
+        client, live.headers["location"], {"fix": True}, owner, etag=live.headers["etag"]
+    )
+    assert fixed.status_code == 200, fixed.text
+    current = client.get(copy.headers["location"], headers=owner)
+    again = _patch(
+        client, copy.headers["location"], {"view": "bar"}, owner, etag=current.headers["etag"]
+    )
+    assert again.json()["view"] == "bar", again.text
+    for saved in (live, snapshot):
+        (item,) = client.get(saved.headers["location"] + "?expand=items").json()["items"]
+        assert (item["view"], item["drawn_on"]["version"]) == ("table", version)
+    mine = client.get(f"{_PATH}?owner=me", headers=owner).json()["items"]
+    assert {item["id"]: item.get("view") for item in mine if item["kind"] == "line"} == {
+        plain.json()["id"]: None,
+        copy.json()["id"]: "bar",
+    }
+
+
+@pytest.mark.parametrize(
+    ("kind", "view"),
+    [("table", "table"), ("key_number", "table"), ("note", "bar"), ("line", "pie"), ("line", None)],
+)
+def test_a_view_a_component_cannot_have_is_refused(
+    store, presentation, tmp_path, monkeypatch, kind, view
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    body = {"kind": kind}
+    if kind != "note":
+        version_fixtures._built(rig)
+        body["source"] = {"dataset": rig.dataset}
+    created = client.post(_PATH, json=body, headers=owner)
+    assert created.status_code == 201, created.text
+    refused = [client.post(_PATH, json={**body, "view": view}, headers=owner)]
+    # A null view is a removal, which only a patch has.
+    if view is not None:
+        path, etag = created.headers["location"], created.headers["etag"]
+        refused.append(_patch(client, path, {"view": view}, owner, etag=etag))
+    for answer in refused:
+        assert (answer.status_code, answer.json()["code"], answer.json()["pointer"]) == (
+            400,
+            "request_invalid",
+            "/view",
+        )
+    assert _components(presentation) == {created.json()["id"]}
 
 
 def _current_state(presentation, component_id: str) -> dict:
@@ -1939,6 +2083,7 @@ def test_a_fix_of_a_page_snapshotted_in_v1_conflicts_until_the_map_records_its_f
     assert (refused.status_code, refused.json()["pointer"]) == (400, "/require_snapshot")
 
 
+@pytest.mark.usefixtures("saved_card_reader")
 def test_curating_an_ownerless_mapped_card_keeps_its_drawing(
     store, presentation, tmp_path, monkeypatch
 ):
@@ -2381,10 +2526,373 @@ def test_a_citation_needs_a_fixed_source_and_a_signed_in_or_first_party_owner(
     assert client.get(path).json()["revision"] == 1
 
 
+_LATEST = {"anchor": "latest", "offset": 0}
+_MEMBERS = {"line": "line_chart", "bar": "bar_chart", "table": "table", "key_number": "stat_card"}
+
+
+def _publish_countries(store, rig, base, version, countries):
+    """Make `version` the dataset's latest: the facts of version `base`, over one value for each
+    of `countries` in 2024."""
+    from tests.apis.presentation.components.test_chart import source
+
+    stream, _ = source(*((country, "2024", place) for place, country in enumerate(countries, 1)))
+    data, objects = stream.getvalue(), rig.runtime.build_services.objects
+    name = f"{version}/job_1.1/frame.parquet"
+    with objects.create(name, grant=grant_for(objects, name), content_type="") as sink:
+        sink.write(data)
+    file = RecordedFile(name, len(data), hashlib.sha256(data).hexdigest())
+    with store.transaction() as tx:
+        copied = replace(
+            get_version(tx, base),
+            version_id=version,
+            files={"parquet": file},
+            kept_at=None,
+            resolved_periods=None,
+        )
+        insert_version(tx, copied)
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (version, rig.dataset),
+        )
+    return chart._read_frame(stream, version=copied, datasets=store, enrichment=None)
+
+
+def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, countries=None):
+    """A native component of `kind`, and a v1 card of the same intent and drawing on the same
+    Parquet, in a live share (`livePage`) and a snapshot (`snapPage`), with the mapper's check
+    over that Parquet. The Parquet has `countries` when given (`_publish_countries`). V1 renders
+    on the frames put in `frames`."""
+    from dfo_apis.presentation.components.mapped_card import LiveCardCheck, _Live, _RequiredLabels
+    from tests.apis.datasets import test_component_retention_live as dataset
+    from tests.apis.presentation.store import test_v2_component_map as legacy
+
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    frames = FakeFrameStore()
+    if countries is not None:
+        base, version = version, "cv_" + "5" * 32
+        frames.put(resolved_frame=_publish_countries(store, rig, base, version, countries))
+    body = {
+        "kind": kind,
+        "source": {"dataset": rig.dataset, "version": version},
+        "title": "Saved card",
+        "select": {"intent": intent},
+    }
+    native = client.post(_PATH, json=body, headers=headers)
+    assert native.status_code == 201, native.text
+    website = _drawing_client(presentation, rig)
+
+    def read(component_id, query=""):
+        path = DRAWING_PATH.format(component_id=component_id) + query
+        return website.get(path, headers=_FIRST_PARTY)
+
+    def drawing(component_id):
+        answer = read(component_id)
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    payload = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
+    frame = {"version": version, "dataset": rig.dataset}
+    saved = {"type": _MEMBERS[kind], "title": "Saved card", **intent}
+    legacy._card_revision(presentation, 1, **frame, intent=saved)
+    legacy._share(presentation, "livePage", mode="live", **frame)
+    legacy._share(presentation, "snapPage", **frame)
+
+    # The website's read of this rig has no label reader, so its drawings show bare ids.
+    unnamed = SimpleNamespace(lookup=lambda refs, **_: {})
+
+    class RigCheck(LiveCardCheck):
+        def _open(self):
+            keeping = SimpleNamespace(objects=rig.runtime.build_services.reads)
+            live = SimpleNamespace(keeping=keeping, frame_store=frames)
+            return _Live(live, _RequiredLabels(unnamed), None)
+
+    copies = dataset.copies.__wrapped__(store, tmp_path)
+
+    def mapped(payload, **options):
+        """Map the card with `payload` as v1's stored drawing."""
+        with presentation.transaction() as tx:
+            tx.execute(
+                "UPDATE presentation.component_revision "
+                "SET resolved_payload = %s, catalog_version = %s",
+                (payload, payload["catalog_version"]),
+            )
+        return legacy._map(presentation, store, copies, check=RigCheck(store), **options)
+
+    def component(old_id):
+        return legacy.mapping.mapped_component_id(presentation, old_id)
+
+    return SimpleNamespace(
+        client=client,
+        rig=rig,
+        version=version,
+        native=native.json(),
+        read=read,
+        drawing=drawing,
+        payload=payload,
+        copies=copies,
+        mapped=mapped,
+        component=component,
+        card=legacy._CARD,
+        frames=frames,
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "intent"),
+    [
+        ("line", {"scale": "linear"}),
+        ("bar", {"window": {"start": _LATEST, "end": _LATEST}}),
+        ("table", {"order": {"by": "value", "direction": "descending"}}),
+        ("key_number", {}),
+    ],
+)
+def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
+    store, presentation, tmp_path, monkeypatch, kind, intent
+):
+    from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
+
+    case = _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent)
+    client, payload, drawn = case.client, case.payload, case.payload["component"]
+    changed = {**drawn, "title": {**drawn["title"], "text": "Another title"}}
+    refused = case.mapped({**payload, "component": changed})
+    assert [outcome.code for outcome in refused.outcomes] == ["labels_differ"] * 3
+    with monkeypatch.context() as patch:
+        # The rows with their label columns pass the bound of the read.
+        patch.setattr(selection_bounds, "ROW_ENVELOPE_BYTES", 10)
+        bounded = case.mapped(payload)
+    named = [outcome.detail for outcome in (*refused.outcomes, *bounded.outcomes)]
+    assert all("component digest" in detail for detail in named)
+    assert not any("cmp_" in detail for detail in named)
+    assert [(o.code, "limit_exceeded" in o.detail) for o in bounded.outcomes] == [
+        ("drawing_refused", True)
+    ] * 3
+    # V1 named no source, which `/v2` may, so the card maps and the difference is counted.
+    unsourced = {**payload, "provenance": {**payload["provenance"], "sources": []}}
+    assert payload["provenance"]["sources"]
+    planned = case.mapped(unsourced, dry_run=True)
+    assert [(o.result, o.stated) for o in planned.outcomes] == [("mapped", ("sources_differ",))] * 3
+    result = case.mapped(payload)
+    assert [(o.result, o.code, o.stated) for o in result.outcomes] == [("mapped", None, ())] * 3
+
+    card, slot, live, snapshot = map(
+        case.component, (case.card, "livePage:1", "livePage", "snapPage")
+    )
+    rows = case.native["payload"]["rows"]
+    for component_id in (card, slot):
+        for read in (client.get(f"{_PATH}/{component_id}").json(), case.drawing(component_id)):
+            assert read["select"] == case.native["select"] == {"intent": intent}
+            assert read["payload"]["rows"] == rows != []
+        chart = case.drawing(component_id)["payload"]["chart"]
+        assert chart["resolved_payload"]["component"] == drawn
+    revision = client.get(f"{_PATH}/{card}?revision=1").json()
+    assert revision["select"] == {"intent": intent}
+    for page in (live, snapshot):
+        (item,) = client.get(f"{_PATH}/{page}?expand=items").json()["items"]
+        assert item["select"] == {"intent": intent}
+        assert item["payload"]["rows"] == rows
+
+    # A live refresh draws the slot from its intent too: the pass has no saved-card reader here.
+    with store.transaction() as tx:
+        target = get_version(tx, case.version)
+    assert component_pass._check_draw(
+        {"id": slot, "kind": kind, "editing_state": _current_state(presentation, slot)},
+        target,
+        component_pass.PassDeps(
+            presentation,
+            store,
+            case.copies,
+            case.rig.runtime.build_services.reads,
+            definition=PASS_LABELS,
+        ),
+    )
+
+
+@pytest.mark.parametrize("gone", ["expired", "withdrawn", "lost"])
+def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
+    store, presentation, tmp_path, monkeypatch, caplog, gone
+):
+    """The card listed both countries of its version. On a version without Kenya it draws what
+    that version has, for the refresh, the reads and the map's comparison with v1. Once the
+    version the card was made on cannot be read, a further version falls back, and the card draws
+    the listed country that is left on the version it stands on."""
+    from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
+    from tests.apis.presentation.store import test_v2_component_map as legacy
+
+    eth, ken, uga, tza = (f"country/{code}" for code in ("ETH", "KEN", "UGA", "TZA"))
+    intent = {"select": {"recipient": [eth, ken]}}
+    case = _drawn_card(
+        store, presentation, tmp_path, monkeypatch, "bar", intent, countries=[eth, ken]
+    )
+    assert case.mapped(case.payload).deferred == 0
+    card, slot = map(case.component, (case.card, "livePage:1"))
+    # The card itself keeps the version, so a live slot can read it after it has moved on.
+    kept, holds = _retention_of(case.version)
+    assert kept[0][0]["kept_at"] and card in {hold["holder_id"] for (hold,) in holds}
+
+    services = case.rig.runtime.build_services
+
+    def refresh(target, reads=services.reads):
+        deps = component_pass.PassDeps(
+            presentation, store, services.copies, reads, definition=PASS_LABELS
+        )
+        return component_pass.switch_component(
+            deps=deps, component_id=slot, dataset_id=case.rig.dataset, target=target
+        )
+
+    second, third = "cv_" + "6" * 32, "cv_" + "7" * 32
+    case.frames.put(
+        resolved_frame=_publish_countries(store, case.rig, case.version, second, [eth, uga])
+    )
+    assert refresh(second) == "switched"
+    shown = case.drawing(slot)
+    assert shown["drawn_on"]["version"] == second
+    assert shown["select"] == {"intent": intent}
+    assert {row["recipient"] for row in shown["payload"]["rows"]} == {eth, uga}
+    warnings = shown["payload"]["chart"]["resolved_payload"]["provenance"]["warnings"]
+    assert [(one["kind"], ken in one["detail"]) for one in warnings] == [("coverage_gap", True)]
+    public = case.client.get(f"{_PATH}/{slot}").json()
+    assert public["payload"]["rows"] == shown["payload"]["rows"]
+    # A share of the card on that version draws as v1 renders it there.
+    where = {"version": second, "dataset": case.rig.dataset}
+    legacy._share(presentation, "nextPage", **where)
+    (outcome,) = case.mapped(case.payload).outcomes
+    assert (outcome.old_id, outcome.result, outcome.stated) == ("nextPage", "mapped", ())
+
+    _publish_countries(store, case.rig, case.version, third, [uga, tza])
+    original = f"{case.version}/job_1.1/frame.parquet"
+
+    class Busy:
+        """The bucket, whose connection drops on the card's own version."""
+
+        def __init__(self, objects):
+            self.objects = objects
+
+        def open_reader(self, name):
+            if name == original:
+                raise ConnectionError("reset")
+            return self.objects.open_reader(name)
+
+    with pytest.raises(OriginalBusy):
+        refresh(third, {tier: Busy(objects) for tier, objects in services.reads.items()})
+    held = case.client.get(f"{_PATH}/{slot}").json()["drawn_on"]
+    assert (held["version"], held.get("fallback")) == (second, None)
+    files = case.rig.runtime.files
+    with monkeypatch.context() as patch:
+        opened = type(files).open
+        patch.setattr(
+            type(files),
+            "open",
+            lambda self, tier, name: (
+                Busy(services.reads[tier]).open_reader(name)
+                if name == original
+                else opened(self, tier, name)
+            ),
+        )
+        busy = case.read(slot)
+    assert (busy.status_code, busy.json()["code"]) == (503, "service_unavailable")
+
+    if gone == "expired":
+        legacy._expire(store, case.version)
+    elif gone == "withdrawn":
+        with store.transaction() as tx:
+            insert_withdrawal(
+                tx, version_id=case.version, withdrawn_by="operator", reason="takedown"
+            )
+    else:
+        for objects in services.reads.values():
+            objects.delete(original)
+    caplog.clear()
+    assert refresh(third) == "fallback"
+    (line,) = [one for one in caplog.messages if "unread" in one]
+    assert case.version in line and key_digest("component", slot) in line and slot not in line
+    left = case.drawing(slot)
+    assert left["drawn_on"]["version"] == second
+    assert left["drawn_on"]["fallback"] == {"wanted": third, "reason": "value_unmatched"}
+    assert {row["recipient"] for row in left["payload"]["rows"]} == {eth}
+    warnings = left["payload"]["chart"]["resolved_payload"]["provenance"]["warnings"]
+    assert [(one["kind"], ken in one["detail"]) for one in warnings] == [("coverage_gap", True)]
+    legacy._share(presentation, "lastPage", **where)
+    (outcome,) = [one for one in case.mapped(case.payload).outcomes if one.old_id == "lastPage"]
+    assert (outcome.result, outcome.code) == ("deferred", "drawing_refused")
+    assert case.version in outcome.detail
+
+
+def test_a_takedown_closes_each_drawing_of_a_mapped_card_on_the_version_and_no_other(
+    store, presentation, tmp_path, monkeypatch
+):
+    """The live slot has moved to a clean version, drawn from its intent. Taking the first
+    version down leaves it up and closes the card and the slot's own first revision."""
+    from dfo_apis.datasets.serving.builds.takedown import take_down
+    from dfo_apis.presentation.components.withdraw import withdraw_drawn_on
+    from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
+
+    case = _drawn_card(store, presentation, tmp_path, monkeypatch, "table", {})
+    assert case.mapped(case.payload).deferred == 0
+    card, slot, snapshot = map(case.component, (case.card, "livePage:1", "snapPage"))
+
+    objects, clean = case.rig.runtime.build_services.objects, "cv_" + "5" * 32
+    with store.transaction() as tx:
+        first = get_version(tx, case.version)
+        files = {}
+        for name, recorded in first.files.items():
+            files[name] = replace(recorded, object_name=f"{clean}/job_1.1/{name}")
+            data = objects.read(recorded.object_name)
+            with objects.create(
+                files[name].object_name,
+                grant=grant_for(objects, files[name].object_name),
+                content_type="",
+            ) as sink:
+                sink.write(data)
+        insert_version(tx, replace(first, version_id=clean, files=files, kept_at=None))
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (clean, case.rig.dataset),
+        )
+    services = case.rig.runtime.build_services
+    switched = component_pass.switch_component(
+        deps=component_pass.PassDeps(
+            presentation, store, services.copies, services.reads, definition=PASS_LABELS
+        ),
+        component_id=slot,
+        dataset_id=case.rig.dataset,
+        target=clean,
+    )
+    assert switched == "switched"
+    assert case.read(slot, "?revision=1").status_code == 200
+
+    outcome = take_down(
+        store,
+        {Tier.working: objects, Tier.pinned: services.copies.target},
+        version_id=case.version,
+        reason="wrong values",
+        withdrawn_by="operator",
+    )
+    withdraw_drawn_on(
+        presentation=presentation,
+        datasets=store,
+        versions=outcome.withdrawn,
+        cause=f"takedown:{case.version}",
+        by="operator",
+    )
+
+    shown = case.drawing(slot)
+    assert shown["drawn_on"]["version"] == clean
+    assert shown["select"] == {"intent": {}}
+    assert shown["payload"]["rows"] == case.native["payload"]["rows"]
+    for closed in (case.read(card), case.read(slot, "?revision=1")):
+        assert closed.status_code == 410, closed.text
+    page = case.client.get(f"{_PATH}/{snapshot}?expand=items")
+    assert (page.status_code, page.json()["items"]) == (200, [card])
+
+
+@pytest.mark.usefixtures("saved_card_reader")
 def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     store, presentation, tmp_path, monkeypatch
 ):
-    from dfo_apis.presentation.components.mapping import map_components, mapped_component_id
+    from dfo_apis.presentation.components.mapping import mapped_component_id
+    from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.store.revisions import LivePresentationStore
     from dfo_apis.v2 import components
     from dfo_apis.v2.component_render import LegacyFrames
@@ -2393,6 +2901,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     from dfo_data_tools.assembler.pipeline.write import write_component
     from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
     from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+    from tests.apis.presentation.store.test_v2_component_map import _map
     from tests.data_tools.assembler.pipeline import test_export_component as exports
 
     owner = install_signer(tmp_path, monkeypatch)()
@@ -2405,7 +2914,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
             return super().load(frame_ref=frame_ref)
 
     frames = RecordingFrames()
-    revisions = LivePresentationStore(store=presentation)
+    revisions = LivePresentationStore(store=presentation, check=refusing_withdrawn(store))
     registry = BakedReleaseRegistry()
     first_ref = FrameRef(dataset_fixtures._DATASET, dataset_fixtures._DERIVED)
     second_ref = FrameRef(dataset_fixtures._DATASET, dataset_fixtures._OTHER)
@@ -2431,10 +2940,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
             "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 1, %s, %s)",
             (old_share, first.component_id, first_ref.spec_id, first_ref.content_version),
         )
-    assert (
-        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
-        == 0
-    )
+    assert _map(presentation, store, fixture_copies).deferred == 0
     assert mapped_component_id(presentation, first.component_id) is not None
     old_page = mapped_component_id(presentation, old_share)
     assert old_page is not None
@@ -2497,10 +3003,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
             "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 2, %s, %s)",
             (new_share, first.component_id, second_ref.spec_id, second_ref.content_version),
         )
-    assert (
-        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
-        == 0
-    )
+    assert _map(presentation, store, fixture_copies).deferred == 0
     after = client.get(f"{_PATH}/{old_page}?expand=items")
     assert after.json()["items"][0]["payload"]["rows"] == first_rows
     mapped = mapped_component_id(presentation, new_share)
@@ -2549,10 +3052,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
             "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 2, %s, %s)",
             (live_share, first.component_id, first_ref.spec_id, first_ref.content_version),
         )
-    assert (
-        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
-        == 0
-    )
+    assert _map(presentation, store, fixture_copies).deferred == 0
     live_page = mapped_component_id(presentation, live_share)
     assert live_page is not None
     live_path = f"{_PATH}/{live_page}"
@@ -2599,6 +3099,32 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     legacy_path = _legacy(slot_id)
     matching = client.get(legacy_path, headers=_FIRST_PARTY)
     assert matching.status_code == 200 and matching.json()["revision"] == 2
+    # v1 can revoke a pair whose v2 version stands, and the stored card is the v1 pair's.
+    pair = (dataset_fixtures._DATASET, first_ref.content_version)
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+            "schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, '{}', now())",
+            pair,
+        )
+        tx.execute(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, revoked_at) "
+            "VALUES (%s, %s, now())",
+            pair,
+        )
+    assert client.get(legacy_path, headers=_FIRST_PARTY).status_code == 404
+    with store.transaction() as tx:
+        for table in ("version_revocation", "version_record"):
+            tx.execute(
+                f"DELETE FROM datasets.{table} WHERE (subject_id, content_version) = (%s, %s)", pair
+            )
+    assert client.get(legacy_path, headers=_FIRST_PARTY).content == matching.content
+    # A view other than the kind changes the card, as a new title does.
+    for view, status in (("table", 404), ("bar", 200), ("line", 404), (None, 200)):
+        etag = client.get(f"{_PATH}/{slot_id}", headers=owner).headers["etag"]
+        viewed = _patch(client, f"{_PATH}/{slot_id}", {"view": view}, owner, etag=etag)
+        assert viewed.status_code == 200, viewed.text
+        assert client.get(legacy_path, headers=_FIRST_PARTY).status_code == status, view
     with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.v2_component SET drawn_on = %s, drawn_since = now(), "
@@ -2772,6 +3298,7 @@ def test_edit_of_mapped_snapshot_keeps_the_canonical_version(
     assert ("component", saved_page) in dataset._holders(store, dataset._DERIVED)
 
 
+@pytest.mark.usefixtures("saved_card_reader")
 def test_fixing_a_mapped_live_slot_on_its_own_drawing_keeps_the_legacy_drawing(
     store, presentation, tmp_path, monkeypatch
 ):

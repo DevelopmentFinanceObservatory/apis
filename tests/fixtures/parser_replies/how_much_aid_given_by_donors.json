@@ -1,0 +1,52 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "how much aid was given by donors in 2022",
+  "user_message": "how much aid was given by donors in 2022",
+  "parts": [
+   {
+    "variable_text": "aid",
+    "dates": [
+     {
+      "kind": "point",
+      "start": 2022
+     }
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [
+   {
+    "kind": "point",
+    "start": "2022",
+    "end": "2022",
+    "years": null
+   }
+  ],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 42.00308299914468,
+  "generate": 41.210916999261826
+ }
+}

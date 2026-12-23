@@ -2,13 +2,15 @@
 
 import asyncio
 import threading
-from contextlib import ExitStack
+from collections.abc import AsyncGenerator
+from contextlib import ExitStack, asynccontextmanager
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.admission import classes
+from dfo_apis.datasets.admission.class_executor import ClassExecutor
 from dfo_apis.datasets.admission.classes import (
     AdmissionSettings,
     ClassAdmission,
@@ -23,6 +25,7 @@ from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.problems import ProblemError, install_problem_handlers
 from dfo_apis.v2.runtime import OpenWaits
 from dfo_apis.v2.work import blocking, wait_slot
+from dfo_data_tools.platform.web.app import Surface, create_app
 
 
 def test_shared_classes_enforce_the_build_reserve_and_background_has_its_own_seats(monkeypatch):
@@ -110,3 +113,31 @@ def test_class_lifespan_seats_requests_and_returns_retry_after_without_running_t
                 assert refused.headers["retry-after"] == "1"
             assert client.get("/page").status_code == 200
         assert app.state.class_admission is None
+
+
+def test_a_failed_startup_drains_every_class_and_raises_its_own_error(monkeypatch):
+    """The platform's pool is shut down before the classes close, so their drains do not run
+    on it."""
+    monkeypatch.setenv("DFO_ADMISSION", "classes")
+    drained: list[str] = []
+    monkeypatch.setattr(ClassExecutor, "drain", lambda self, _budget: drained.append(self.name))
+
+    @asynccontextmanager
+    async def failing_lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        raise ValueError("the surface failed to start")
+        yield  # pragma: no cover
+
+    surface = Surface(
+        name="failing",
+        prefix="/api/failing",
+        router=APIRouter(),
+        capability_version="v1",
+        codes={},
+        lifespan=failing_lifespan,
+    )
+    app = create_app([surface])
+    install_class_admission(app)
+
+    with pytest.raises(ValueError, match="the surface failed to start"), TestClient(app):
+        pass
+    assert len(drained) == len(WorkClass)

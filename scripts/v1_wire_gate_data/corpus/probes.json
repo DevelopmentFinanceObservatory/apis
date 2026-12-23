@@ -265,5 +265,29 @@
   "method": "POST",
   "path": "/api/datasets",
   "body": {}
+ },
+ {
+  "id": "docs",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/docs"
+ },
+ {
+  "id": "docs-oauth2-redirect",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/docs/oauth2-redirect"
+ },
+ {
+  "id": "redoc",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/redoc"
  }
 ]

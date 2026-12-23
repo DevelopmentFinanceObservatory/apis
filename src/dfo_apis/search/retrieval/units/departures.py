@@ -86,6 +86,7 @@ from dfo_apis.search.models.terms.vocab import (
     OperationVerb,
     PartyClass,
 )
+from dfo_apis.search.reading.words.role_sets import GivingRole, givers_noun
 from dfo_apis.search.render.facts.departure_fact import (
     DepartureFact,
     SummedCode,
@@ -292,6 +293,19 @@ def breakdown_not_applied(over: RoleAxis, *, asked: str | None) -> DepartureFact
     entity in that role clears it."""
     return DepartureFact(
         code="breakdown_not_applied", binding_ref=role_ref(over), asked=asked, over=over
+    )
+
+
+def givers_not_marked(role: GivingRole, *, places: int) -> DepartureFact:
+    """The givers the request asked for by `role`, answered by a series that
+    declares no role and names `places` places. The place slot clears it where that is none; a
+    named place is the request's own, which no edit drops."""
+    return DepartureFact(
+        code="breakdown_not_applied",
+        binding_ref=None if places else WHERE_REF,
+        asked=givers_noun(role),
+        over="origin",
+        places="many" if places > 1 else "one" if places else "none",
     )
 
 
@@ -1203,12 +1217,14 @@ def whole_total_ended_fact(
     total_years: tuple[int, int],
     over: RoleAxis,
     whole_of: tuple[PartyClass, ...],
+    total: tuple[str, ...],
 ) -> DepartureFact:
     """`year_unavailable` for an answer that lists the members of a side because the
     source's total of the side (`over`, covering the `whole_of` classes) has no point in
     the `requested` years, though it has `total_years`
     (`phase_election._settle_places`). The members have the requested years, so the
-    answer shows them. `data_years` are the total's."""
+    answer shows them. `data_years` are the total's, and `total` its parties, empty where the
+    total is read on other bindings than the members."""
     return DepartureFact(
         code="year_unavailable",
         binding_ref=WHEN_REF,
@@ -1217,6 +1233,7 @@ def whole_total_ended_fact(
         data_years=total_years,
         over=over,
         whole_of=whole_of,
+        total=total,
         limited_by="whole_total",
     )
 

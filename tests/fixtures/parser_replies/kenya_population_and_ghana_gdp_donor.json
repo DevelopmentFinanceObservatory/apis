@@ -1,0 +1,80 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "population of Kenya and GDP of Ghana by donor",
+  "user_message": "population of Kenya and GDP of Ghana by donor",
+  "parts": [
+   {
+    "variable_text": "population",
+    "entities": [
+     {
+      "text": "Kenya",
+      "members": true
+     }
+    ]
+   },
+   {
+    "variable_text": "GDP",
+    "entities": [
+     {
+      "text": "Ghana"
+     }
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "population",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "place"
+    ],
+    "breakdowns": [],
+    "entities": [
+     {
+      "text": "Kenya",
+      "role": null,
+      "excluded": false
+     }
+    ],
+    "dates": []
+   },
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [
+     {
+      "text": "Ghana",
+      "role": null,
+      "excluded": false
+     }
+    ],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 55.05533299947274,
+  "generate": 54.592167001828784
+ }
+}

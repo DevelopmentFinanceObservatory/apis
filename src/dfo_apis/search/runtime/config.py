@@ -506,7 +506,8 @@ class SearchSettings(BaseSettings):
     # with `entity_set_too_large`, and a resubmit over it is refused `request_invalid`.
     max_child_places: int = 256
 
-    # Sample size per shape family across unasserted axes. One asserting `StatVar` confirms an axis.
+    # Sample size per shape family across unasserted axes, for a family the code index does not
+    # list whole. One asserting `StatVar` confirms an axis.
     # Truncated pages may omit unconfirmed axes from slot_options. Posted keys remain valid.
     resubmit_axis_sample: int = 50
 
@@ -544,10 +545,13 @@ class SearchSettings(BaseSettings):
     # Enable raw-text response caching. The deployed model/seed pin preserves behaviour.
     response_cache_enabled: bool = True
 
-    # Exact serialised response bytes retained before LRU eviction. The cache stores encoded bytes.
+    # Bytes of stored answers retained before LRU eviction. The cache stores each answer
+    # compressed, and both caps count the compressed bytes.
     response_cache_max_bytes: int = 64 * 1024 * 1024
 
-    # Oversized responses are served without storage, protecting other entries from eviction.
+    # Compressed bytes of one answer. A larger one is served without storage, protecting other
+    # entries from eviction, and so is one whose plain size is over
+    # `search.engine.response_cache_flow.MAX_PLAIN_ENTRY_BYTES` (8 MiB).
     response_cache_max_entry_bytes: int = 2 * 1024 * 1024
 
     # Bytes used by the part memo for resubmitted identity regions, in total and per region.

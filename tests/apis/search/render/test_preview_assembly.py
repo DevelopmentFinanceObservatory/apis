@@ -16,7 +16,7 @@ from dfo_apis.search.render.observations import (
     observations_too_large,
     preview_mode,
 )
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
@@ -85,7 +85,7 @@ class _Labels:
         raise AssertionError(f"the catalogue lists every provenance served, not {dcids}")
 
 
-def _names_read() -> None:
+def _names_read(_exc: Exception) -> None:
     raise AssertionError("the catalogue lists every provenance this world serves")
 
 
@@ -326,24 +326,75 @@ def test_a_label_source_error_propagates() -> None:
         )
 
 
-def test_a_failed_provenance_name_read_calls_on_names_unread_and_leaves_the_source_unnamed():
+@pytest.mark.parametrize("assemble", _ASSEMBLERS)
+def test_a_lost_label_read_keeps_the_figures_and_calls_on_names_unread(assemble) -> None:
     class _Failing(_Labels):
-        def node_arc_targets_many(self, dcids, *, properties, deadline=None):
-            raise GraphReadError("graph down")
+        def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
+            raise error
 
-    unread: list[str] = []
-    unlisted = "dc/base/Unlisted"
+    error = GraphDeadlineExceededError("cut")
+    unread: list[Exception] = []
 
-    observations = assemble_per_series(
-        {(_POP, _KEN): _read(1.0, facets={"provenance": unlisted})},
+    observations = assemble(
+        {(_POP, _KEN): _read(1.0)},
         label_source=_Failing(),
-        on_names_unread=lambda: unread.append("names"),
+        on_names_unread=unread.append,
         index=_INDEX,
         member_constraints={},
         target_currency_ref=None,
     )
 
-    assert unread == ["names"]
+    (series,) = observations.series
+    assert unread == [error]
+    assert ([e.label for e in series.entities], [p.value for p in series.points]) == ([None], [1.0])
+
+
+def test_a_caller_that_refuses_a_lost_label_read_reads_no_provenance_name():
+    """The Datasets observations door refuses, so it waits for one lost read alone."""
+
+    class _Failing(_Labels):
+        def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
+            raise GraphReadError("graph down")
+
+        def node_arc_targets_many(self, dcids, *, properties, deadline=None):
+            raise AssertionError("the label read was lost already")
+
+    class _Refused(Exception):
+        pass
+
+    def refuse(exc: Exception) -> None:
+        raise _Refused from exc
+
+    with pytest.raises(_Refused):
+        assemble_per_series(
+            {(_POP, _KEN): _read(1.0, facets={"provenance": "dc/base/Unlisted"})},
+            label_source=_Failing(),
+            on_names_unread=refuse,
+            index=_INDEX,
+            member_constraints={},
+            target_currency_ref=None,
+        )
+
+
+def test_a_failed_provenance_name_read_calls_on_names_unread_and_leaves_the_source_unnamed():
+    class _Failing(_Labels):
+        def node_arc_targets_many(self, dcids, *, properties, deadline=None):
+            raise error
+
+    error = GraphReadError("graph down")
+    unread: list[Exception] = []
+    unlisted = "dc/base/Unlisted"
+
+    observations = assemble_per_series(
+        {(_POP, _KEN): _read(1.0, facets={"provenance": unlisted})},
+        label_source=_Failing(),
+        on_names_unread=unread.append,
+        index=_INDEX,
+        member_constraints={},
+        target_currency_ref=None,
+    )
+
+    assert unread == [error]
     assert observations.series[0].facet["provenance"].label is None
 
 

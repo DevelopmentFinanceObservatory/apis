@@ -74,7 +74,8 @@ its retry with the first share. Driver failures become `PresentationStoreUnavail
 failure's SQLSTATE.
 
 `MAX_SHARE_PAYLOAD_BYTES` bounds the payload a share stores, which the shares door and the
-website import both apply through `payload_refusal`.
+website import both apply through `payload_refusal`. The bound counts numbers at their stored
+length: `jsonb` keeps every number as a plain decimal, without an exponent.
 
 `live_share_frames` lists the slots of each live share's latest revision that name a frame, for
 `datasets-maintenance normalise-recipes --accept`, which counts the live slots drawing each
@@ -84,7 +85,8 @@ accepted frame, and for `datasets-maintenance list-frame-references`.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence
+import re
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol, cast
@@ -102,10 +104,13 @@ from dfo_apis.presentation.store.v2_components import (
     legacy_withdrawals,
     record_legacy_share_withdrawal,
     record_legacy_snapshot_slots,
+    removed_by_operator,
+    slots_removed_by_operator,
 )
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 __all__ = [
     "MAX_SHARE_CARDS",
@@ -113,6 +118,7 @@ __all__ = [
     "MINT_ATTEMPTS",
     "CardRevision",
     "Freshness",
+    "HeldCard",
     "ImportedShare",
     "LiveShareFrame",
     "LiveShareStore",
@@ -132,11 +138,15 @@ __all__ = [
     "ShareSlot",
     "ShareStore",
     "ShareWriteTokenInUse",
+    "SlotCards",
     "SlotCheck",
     "SlotStanding",
     "card_versions",
+    "frame_references",
     "live_share_frames",
     "payload_refusal",
+    "slot_cards",
+    "slot_versions",
 ]
 
 type ShareKind = Literal["card", "canvas", "search", "conversation"]
@@ -171,13 +181,39 @@ MAX_SHARE_CARDS = 24
 
 
 MAX_SHARE_PAYLOAD_BYTES = 10 * 1024 * 1024
-"""The largest `payload` a share stores, as compact UTF-8 JSON (10 MiB, the website's limit)."""
+"""The largest `payload` a share stores, as compact UTF-8 JSON with its numbers at their stored
+length (10 MiB, the website's limit)."""
+
+# A string, or a number with an exponent as `json.dumps` writes one: one digit, its fraction and
+# the exponent. The string alternative keeps text that looks like a number from matching.
+_STRING_OR_EXPONENT = re.compile(
+    r'"[^"\\]*+(?:\\.[^"\\]*+)*+"|[0-9](?:\.([0-9]++))?+e([+-][0-9]++)'
+)
+
+
+def _written_out(text: str) -> int:
+    """How many characters the numbers of `text`, which `json.dumps` wrote, gain when each is
+    written as `jsonb` returns it: a plain decimal. A number without an exponent gains none."""
+    gained = 0
+    for match in _STRING_OR_EXPONENT.finditer(text):
+        if match[2] is None:
+            continue
+        fraction, exponent = len(match[1] or ""), int(match[2])
+        if exponent < 0:
+            length = len("0.") + fraction - exponent
+        else:
+            left = max(0, fraction - exponent)
+            length = 1 + exponent + (len(".") + left if left else 0)
+        gained += length - len(match[0])
+    return gained
 
 
 def payload_refusal(payload: object) -> str | None:
     """Why a share cannot store `payload`, or `None` when it can. A share refuses a payload
-    whose compact UTF-8 JSON is over `MAX_SHARE_PAYLOAD_BYTES`."""
-    size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode())
+    whose compact UTF-8 JSON, each number counted at its stored length, is over
+    `MAX_SHARE_PAYLOAD_BYTES`."""
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    size = len(text.encode()) + _written_out(text)
     if size <= MAX_SHARE_PAYLOAD_BYTES:
         return None
     return f"the payload is {size} bytes, over the {MAX_SHARE_PAYLOAD_BYTES}-byte bound"
@@ -233,6 +269,26 @@ class ShareCard:
     component_id: str
     revision: int
     frame: FrameRef | None
+
+
+@dataclass(frozen=True)
+class HeldCard:
+    """A card revision slot `slot` was given at some revision of its share, the references
+    `recorded` of the frame it recorded then, none when it recorded none, and the card's `title`."""
+
+    slot: int
+    card: CardRevision
+    recorded: Set[VersionReference] = frozenset()
+    title: str | None = None
+
+
+@dataclass(frozen=True)
+class SlotCards:
+    """Every card the slots of a share were ever `held`, with the slots an operator `removed`
+    (`v2_components.slots_removed_by_operator`)."""
+
+    held: Sequence[HeldCard] = ()
+    removed: Set[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -616,6 +672,30 @@ class ShareStore(Protocol):
         """
         ...
 
+    def removed_components(self, component_ids: Set[str]) -> set[str]:
+        """The `component_ids` an operator withdrew (`v2_components.removed_by_operator`).
+
+        Raises:
+            PresentationStoreUnavailable: The store failed.
+        """
+        ...
+
+    def slot_cards(self, *, share_id: str) -> SlotCards:
+        """The cards the share's slots were given at every revision (`slot_cards`).
+
+        Raises:
+            PresentationStoreUnavailable: The store failed.
+        """
+        ...
+
+    def slot_versions(self, slots: Set[int], *, share_id: str) -> dict[int, set[VersionReference]]:
+        """The versions each of `slots` has shown since the share was made (`slot_versions`).
+
+        Raises:
+            PresentationStoreUnavailable: The store failed.
+        """
+        ...
+
     def served_frames(
         self, *, share_id: str, limit: int, before: ServedPosition | None = None
     ) -> ServedPage:
@@ -694,7 +774,7 @@ class LiveShareStore:
 
     def read_share(self, *, share_id: str) -> ShareRecord:
         return self._in_transaction(
-            f"reading share {share_id!r}",
+            f"reading share {key_digest('share', share_id)}",
             lambda tx: _read(tx, share_id=share_id, for_update=False),
         )
 
@@ -736,7 +816,7 @@ class LiveShareStore:
             )
             return _read(tx, share_id=share_id, for_update=False)
 
-        return self._in_transaction(f"replacing share {share_id!r}", write)
+        return self._in_transaction(f"replacing share {key_digest('share', share_id)}", write)
 
     def delete_share(self, *, share_id: str) -> None:
         def write(tx: Transaction) -> None:
@@ -750,7 +830,7 @@ class LiveShareStore:
                 raise ShareNotFound(share_id)
             record_legacy_share_withdrawal(tx, share_id)
 
-        self._in_transaction(f"deleting share {share_id!r}", write)
+        self._in_transaction(f"deleting share {key_digest('share', share_id)}", write)
 
     def snapshot_share(
         self,
@@ -794,7 +874,9 @@ class LiveShareStore:
             record_legacy_snapshot_slots(tx, share_id)
             return _read(tx, share_id=share_id, for_update=False)
 
-        return self._in_transaction(f"turning share {share_id!r} into a snapshot", write)
+        return self._in_transaction(
+            f"turning share {key_digest('share', share_id)} into a snapshot", write
+        )
 
     def held_import(
         self,
@@ -805,7 +887,7 @@ class LiveShareStore:
         write_token_sha256: bytes | None,
     ) -> bool:
         return self._in_transaction(
-            f"reading share {share_id!r} for an import",
+            f"reading share {key_digest('share', share_id)} for an import",
             lambda tx: _held_import(
                 tx,
                 share_id=share_id,
@@ -867,7 +949,7 @@ class LiveShareStore:
             )
             return True
 
-        return self._in_transaction(f"importing share {share.id!r}", write)
+        return self._in_transaction(f"importing share {key_digest('share', share.id)}", write)
 
     def card_versions(
         self, cards: Sequence[CardRevision]
@@ -876,15 +958,33 @@ class LiveShareStore:
             "reading the versions of a share's cards", lambda tx: card_versions(tx, cards)
         )
 
+    def removed_components(self, component_ids: Set[str]) -> set[str]:
+        return self._in_transaction(
+            "reading which of a share's cards an operator withdrew",
+            lambda tx: removed_by_operator(tx, component_ids),
+        )
+
+    def slot_cards(self, *, share_id: str) -> SlotCards:
+        return self._in_transaction(
+            f"reading the cards the slots of share {share_id!r} were given",
+            lambda tx: slot_cards(tx, {share_id})[share_id],
+        )
+
+    def slot_versions(self, slots: Set[int], *, share_id: str) -> dict[int, set[VersionReference]]:
+        return self._in_transaction(
+            f"reading the versions the slots of share {share_id!r} have shown",
+            lambda tx: slot_versions(tx, {share_id: slots})[share_id],
+        )
+
     def slot_withdrawals(self, *, share_id: str, slot: int, card: ShareCard) -> tuple[str, ...]:
         return self._in_transaction(
-            f"reading the withdrawals of slot {slot} of share {share_id!r}",
+            f"reading the withdrawals of slot {slot} of share {key_digest('share', share_id)}",
             lambda tx: legacy_withdrawals(tx, [card.component_id, f"{share_id}:{slot}"]),
         )
 
     def slot_check(self, *, share_id: str, slot: int, card: ShareCard) -> SlotCheck | None:
         return self._in_transaction(
-            f"reading slot {slot} of share {share_id!r}",
+            f"reading slot {slot} of share {key_digest('share', share_id)}",
             lambda tx: _slot_check(tx, share_id=share_id, slot=slot, card=card),
         )
 
@@ -915,13 +1015,15 @@ class LiveShareStore:
             )
             return row is not None
 
-        return self._in_transaction(f"claiming slot {slot} of share {share_id!r}", write)
+        return self._in_transaction(
+            f"claiming slot {slot} of share {key_digest('share', share_id)}", write
+        )
 
     def record_slot_check(
         self, *, share_id: str, slot: int, card: ShareCard, check: SlotCheck, read: FrameRef
     ) -> bool:
         return self._in_transaction(
-            f"recording slot {slot} of share {share_id!r}",
+            f"recording slot {slot} of share {key_digest('share', share_id)}",
             lambda tx: _set_check(
                 tx, share_id=share_id, slot=slot, card=card, check=check, read=read
             ),
@@ -937,7 +1039,7 @@ class LiveShareStore:
         read: FrameRef | None,
     ) -> bool:
         return self._in_transaction(
-            f"writing the check of slot {slot} of share {share_id!r}",
+            f"writing the check of slot {slot} of share {key_digest('share', share_id)}",
             lambda tx: _set_check(
                 tx, share_id=share_id, slot=slot, card=card, check=check, read=read
             ),
@@ -984,7 +1086,9 @@ class LiveShareStore:
             )
             return True
 
-        return self._in_transaction(f"switching slot {slot} of share {share_id!r}", write)
+        return self._in_transaction(
+            f"switching slot {slot} of share {key_digest('share', share_id)}", write
+        )
 
     def record_served(
         self,
@@ -1036,7 +1140,9 @@ class LiveShareStore:
             )
             return True
 
-        return self._in_transaction(f"recording a frame share {share_id!r} served", write)
+        return self._in_transaction(
+            f"recording a frame share {key_digest('share', share_id)} served", write
+        )
 
     def slot_served(
         self, *, share_id: str, slot: int, card: ShareCard, frame: FrameRef
@@ -1065,7 +1171,9 @@ class LiveShareStore:
                 return None
             return "newest" if row["newest"] else "earlier"
 
-        return self._in_transaction(f"reading what share {share_id!r} slot {slot} served", read)
+        return self._in_transaction(
+            f"reading what share {key_digest('share', share_id)} slot {slot} served", read
+        )
 
     def sample_shares(
         self,
@@ -1131,7 +1239,9 @@ class LiveShareStore:
                 ),
             )
 
-        return self._in_transaction(f"reading what share {share_id!r} served", read)
+        return self._in_transaction(
+            f"reading what share {key_digest('share', share_id)} served", read
+        )
 
     def _insert_share(
         self,
@@ -1244,6 +1354,63 @@ def card_versions(
         if dataset is not None:
             named.add((dataset, version))
     return drawn
+
+
+def frame_references(dataset: object, version: object) -> set[VersionReference]:
+    """The references of the frame a slot records: the version alone, as a v2 one is named, and
+    the pair."""
+    if not isinstance(dataset, str) or not isinstance(version, str):
+        return set()
+    return {version, (dataset, version)}
+
+
+def slot_cards(tx: Transaction, share_ids: Set[str]) -> dict[str, SlotCards]:
+    """Every card the slots of each share were given at any revision, and the slots an operator
+    withdrew."""
+    rows = tx.fetch_all(
+        "SELECT DISTINCT share_id, slot, component_id, component_revision, "
+        "frame_spec_id AS dataset, "
+        "frame_content_version AS version, (SELECT r.stored_intent ->> 'title' "
+        "FROM presentation.component_revision r WHERE r.component_id = share_slot.component_id "
+        "AND r.revision = share_slot.component_revision) AS title FROM presentation.share_slot "
+        "WHERE share_id = ANY(%s) AND component_id IS NOT NULL",
+        (sorted(share_ids),),
+    )
+    held: dict[str, list[HeldCard]] = {share_id: [] for share_id in share_ids}
+    for row in rows:
+        held[cast(str, row["share_id"])].append(
+            HeldCard(
+                slot=cast(int, row["slot"]),
+                card=(cast(str, row["component_id"]), cast(int, row["component_revision"])),
+                recorded=frame_references(row["dataset"], row["version"]),
+                title=cast("str | None", row["title"]),
+            )
+        )
+    removed: dict[str, set[int]] = {share_id: set() for share_id in share_ids}
+    for share_id, slot in slots_removed_by_operator(tx, share_ids):
+        removed[share_id].add(slot)
+    return {each: SlotCards(held=held[each], removed=removed[each]) for each in share_ids}
+
+
+def slot_versions(
+    tx: Transaction, slots: Mapping[str, Set[int]]
+) -> dict[str, dict[int, set[VersionReference]]]:
+    """The versions each of the `slots` of each share has recorded or served, at any revision."""
+    places = sorted((share_id, slot) for share_id, numbers in slots.items() for slot in numbers)
+    rows = tx.fetch_all(
+        "WITH place AS (SELECT * FROM unnest(%s::text[], %s::int[]) AS place(share_id, slot)) "
+        "SELECT share_id, slot, frame_spec_id AS dataset, frame_content_version AS version "
+        "FROM presentation.served_frame JOIN place USING (share_id, slot) "
+        "UNION SELECT share_id, slot, frame_spec_id, frame_content_version "
+        "FROM presentation.share_slot JOIN place USING (share_id, slot)",
+        ([share_id for share_id, _ in places], [slot for _, slot in places]),
+    )
+    shown: dict[str, dict[int, set[VersionReference]]] = {share_id: {} for share_id in slots}
+    for row in rows:
+        shown[cast(str, row["share_id"])].setdefault(cast(int, row["slot"]), set()).update(
+            frame_references(row["dataset"], row["version"])
+        )
+    return shown
 
 
 @dataclass(frozen=True)
@@ -1406,7 +1573,7 @@ def _read(tx: Transaction, *, share_id: str, for_update: bool) -> ShareRecord:
     )
     if revision is None:
         # Every write inserts the share and its first revision in one transaction.
-        raise PresentationStoreUnavailable(f"share {share_id!r} has no revision")
+        raise PresentationStoreUnavailable(f"share {key_digest('share', share_id)} has no revision")
     number = cast(int, revision["revision"])
     slot_rows = tx.fetch_all(
         "SELECT slot, component_id, component_revision, frame_spec_id, frame_content_version "
@@ -1510,7 +1677,9 @@ def _hold_check(
         read = stored.frame if stored is not None else None
         if _set_check(tx, share_id=share_id, slot=slot, card=card, check=check, read=read):
             return
-    raise RuntimeError(f"slot {slot} of share {share_id!r} kept changing its check")
+    raise RuntimeError(
+        f"slot {slot} of share {key_digest('share', share_id)} kept changing its check"
+    )
 
 
 # How many times a replace reads a slot's check again while read-time checks move it.

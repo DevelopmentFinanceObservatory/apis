@@ -77,6 +77,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.maintenance.descriptions import WarningBackfillSettings
 from dfo_apis.maintenance.run_outcome import RunOutcome, summary_severity
+from dfo_apis.maintenance.served_release import bind_served_release
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import (
     NamedCopies,
@@ -93,7 +94,6 @@ from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Versi
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
@@ -101,7 +101,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogu
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.publication.jobs import emit
-from dfo_data_tools.release.serving.service import get_release_service
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 logger = logging.getLogger(__name__)
 
@@ -217,12 +217,12 @@ def _visit(writer: NameWriter, version: Version, *, dry_run: bool) -> tuple[Left
         frame = _canonical_frame(writer.reads, row)
         return (None if dry_run else _write(writer, row, frame)), ""
     except FrameUnreadable as exc:
-        return Left.UNREADABLE, str(exc)
+        return Left.UNREADABLE, failure_text(exc)
     except GraphReadError as exc:
-        return Left.NAMES_UNREAD, str(exc)
+        return Left.NAMES_UNREAD, failure_text(exc)
     except Exception as exc:
         logger.exception("writing the names of version %s failed", version.version_id)
-        return Left.FAILED, f"{type(exc).__name__}: {exc}"
+        return Left.FAILED, failure_text(exc)
 
 
 def _expired(tx: Transaction, row: Version) -> bool:
@@ -239,7 +239,7 @@ def _canonical_frame(reads: Mapping[Tier, NamedReads], version: Version) -> Fram
     try:
         data = reads[tier].read(name)
     except ObjectMissing as exc:
-        raise FrameUnreadable(str(exc)) from exc
+        raise FrameUnreadable(failure_text(exc)) from exc
     if hashlib.sha256(data).hexdigest() != version.files["parquet"].sha256:
         raise FrameUnreadable(f"gs://{reads[tier].bucket}/{name} has other bytes than its record")
     try:
@@ -338,20 +338,22 @@ def _record(
 def write_names_command(*, dry_run: bool = False) -> int:
     """Run `write_names` over the runtime store and the two artefact buckets, with the graph, the
     served release and the published origin catalogue the worker reads, and write the
-    `datasets_names_written` line. Exits 1 for unreadable settings or a run that raised, with one
+    `datasets_names_written` line. Exits 1 for unreadable settings, no graph release to open
+    (`served_release.RELEASE_UNAVAILABLE`) or a run that raised, with one
     `datasets_maintenance_failed` line, and for a version left under a reason outside
     `OUT_OF_SCOPE`."""
     try:
         reads = WarningBackfillSettings()
         settings = DatasetsSettings.from_env()
     except (DatasetsConfigError, ValidationError) as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task=TASK, error=str(exc))
+        emit("datasets_maintenance_failed", severity="ERROR", task=TASK, error=failure_text(exc))
         return 1
     try:
         with ExitStack() as stack:
+            if not bind_served_release(stack, task=TASK):
+                return 1
             store = LiveDatasetStore(connections=shared_pool())
             stack.callback(close_shared_pool)
-            stack.enter_context(bound_served_release(get_release_service()))
             stack.enter_context(bound_catalogue(get_catalogue_service().snapshot()))
             graph = build_graph_client(
                 base_url=settings.graph_base_url,
@@ -391,7 +393,7 @@ def write_names_command(*, dry_run: bool = False) -> int:
             "datasets_maintenance_failed",
             severity="ERROR",
             task=TASK,
-            error=f"{type(exc).__name__}: {exc}",
+            error=failure_text(exc),
         )
         return 1
     return report_names(run, dry_run=dry_run)

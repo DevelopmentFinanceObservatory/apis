@@ -1,0 +1,41 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "size of the economy by donor",
+  "user_message": "size of the economy by donor",
+  "parts": [
+   {
+    "variable_text": "size of the economy"
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "size of the economy",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "place"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "x",
+ "ms": {
+  "total": 28.495916001702426,
+  "generate": 28.191417000925867
+ }
+}

@@ -795,7 +795,8 @@ def main(
                         started_at=started_at,
                         lease=lease,
                         clock=clock,
-                    )
+                    ),
+                    loop_factory=asyncio.SelectorEventLoop,
                 )
         finally:
             if not release_lease(root, lease):

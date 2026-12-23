@@ -35,6 +35,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
@@ -113,6 +114,7 @@ def _backfill(
     dispatch: Callable[[Job], object] | None = None,
     settle: Callable[[Holder], Job | None] | None = None,
     accepts: Mapping[tuple[str, str], str] | None = None,
+    accept_blocked: Mapping[tuple[str, str], str] | None = None,
 ) -> CitedFrameBackfill:
     return backfill_cited_frames(
         store,
@@ -129,6 +131,7 @@ def _backfill(
         dispatch=dispatch,
         settle=settle,
         accepts=accepts,
+        accept_blocked=accept_blocked,
     )
 
 
@@ -517,6 +520,10 @@ def test_a_share_slot_reference_is_held_through_its_slots_settle(store, tmp_path
     else:
         assert _done(backfill) == [("kept", "kept")]
         assert settled == [slot]
+        (done,) = backfill.pairs
+        assert done.action_detail == (
+            f"{kept} is kept for share digest {key_digest('share', 'ShareAaa')} slot 1"
+        )
         assert backfill.holds_placed == 1
         assert (slot.kind, slot.id) in holds
         assert ("pin", "cited-frames") not in holds
@@ -976,7 +983,7 @@ def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
     export = _export((_OLD, old, _SERVED))
     real = keeping.store_in_place
 
-    def unregistered(store, *, version, mapping, lost=None):
+    def unregistered(store, *, version, **_):
         raise keeping.DatasetUnregistered(version.dataset_id)
 
     monkeypatch.setattr(keeping, "store_in_place", unregistered)
@@ -1189,6 +1196,109 @@ def test_an_import_of_a_withdrawn_cv_maps_the_pair_and_revokes_its_v1_record(
     assert row is None
     state = LiveSnapshotReader(store=store, facts_stamp=NO_FACTS).read_version_state(_OLD, old)
     assert state is None or state.revocation is not None
+
+
+@pytest.mark.parametrize("block", ["stands", "lifted"])
+def test_a_frame_of_a_dataset_with_a_block_is_imported_only_once_accepted_by_name(
+    store, tmp_path: Path, monkeypatch, block
+):
+    """A takedown of another version blocked the dataset, so a pair whose rows would make a new
+    version of it is refused by name with nothing staged, after a lift too, and is imported once
+    the operator accepts that pair."""
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    old, imported = _pin(store, rig, target=target, principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    export = _export((_OLD, old, _SERVED))
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        target,
+        "cv_" + "8" * 32,
+    )
+    if block == "lifted":
+        _sql(
+            "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+            "lift_reason = 'corrected'"
+        )
+    staged = _files(rig.files.objects.root)
+    lines: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        cited_frames, "emit", lambda event, **fields: lines.append(fields | {"event": event})
+    )
+
+    for dry in (True, False):
+        run = _backfill(store, rig, ai, export=export, dry_run=dry)
+        lines.clear()
+        assert (
+            cited_frames.report_backfill(
+                run, dry_run=dry, ai_bucket="ai", conversation_export="e.jsonl"
+            )
+            == 1
+        )
+        assert (
+            lines[0].items()
+            >= {
+                "event": "datasets_cited_frame_skipped",
+                "subject_id": _OLD,
+                "content_version": old,
+                "action": "dataset_blocked",
+                "dataset": target,
+                "blocked_by": [{"dataset": target, "version": "cv_" + "8" * 32, "block": block}],
+            }.items()
+        )
+
+    assert _files(rig.files.objects.root) == staged
+    assert _sql("SELECT count(*) FROM datasets.v2_version WHERE id = %s", imported) == [(0,)]
+    (pair,) = _backfill(
+        store, rig, ai, export=export, accept_blocked={(_OLD, old): "no withdrawn value"}
+    ).pairs
+    assert pair.judged.gate_class.value == "kept"
+
+
+@pytest.mark.parametrize("command", ["migrate-pins", "backfill-cited-frames"])
+def test_a_takedown_of_the_kept_version_revokes_its_pair_though_it_blocks_the_dataset(
+    store, tmp_path: Path, monkeypatch, command
+):
+    """The takedown of the version a pair would be kept as commits between the run's first read
+    and its write. The run sees the block, and still maps the pair and revokes it, so v1 stops
+    serving the withdrawn rows."""
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    pins = {} if command == "migrate-pins" else {"principals": (), "pinned": False}
+    old, kept = _pin(store, rig, target=target, **pins)
+    refusal = keeping.import_refusal
+
+    def after_the_takedown(tx, dataset_id, **named):
+        monkeypatch.setattr(keeping, "import_refusal", refusal)
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, reason, withdrawn_by) "
+            "VALUES (%s, 'licence', 'ops')",
+            kept,
+        )
+        _sql(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+            dataset_id,
+            kept,
+        )
+        return refusal(tx, dataset_id, **named)
+
+    monkeypatch.setattr(keeping, "import_refusal", after_the_takedown)
+
+    if command == "migrate-pins":
+        (left,) = _migrate(store, rig).skipped
+        assert left.outcome.value == "withdrawn"
+    else:
+        run = _backfill(store, rig, _ai_copy(rig, old), export=_export((_OLD, old, _SERVED)))
+        assert [pair.action.value for pair in run.pairs] == ["withdrawn"]
+
+    with store.transaction() as tx:
+        mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
+    assert mapping is not None and mapping.new_version == kept
+    assert _sql("SELECT subject_id, content_version FROM datasets.version_revocation") == [
+        (_OLD, old)
+    ]
 
 
 @pytest.mark.parametrize("case", ["requested", "served", "aged_out"])

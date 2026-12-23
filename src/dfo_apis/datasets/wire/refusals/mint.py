@@ -17,6 +17,14 @@ class MintBackpressure(Backpressure):
 
     detail = "the mint door is at its concurrent-materialisation capacity right now; retry"
 
+    def __init__(self, *, ask_bytes: int | None = None, for_swap: bool = False) -> None:
+        """`ask_bytes` is what the refused ledger reservation asked, `None` for a refusal of
+        anything else. `for_swap` says a graph release swap refused it: one waited for the
+        ledger or had it, or had replaced the bound release."""
+        super().__init__()
+        self.ask_bytes = ask_bytes
+        self.for_swap = for_swap
+
 
 class MintBackgroundDeclined(MintBackpressure):
     """A background mint (`dfo_apis.datasets.admission.background_admission`) met a limit a foreground mint

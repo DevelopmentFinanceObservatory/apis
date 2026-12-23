@@ -24,11 +24,13 @@ from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     CatalogueAnswer,
     DeclinedAnswer,
+    DefinitePart,
     Resolution,
     ResolveResponse,
     StudioRoute,
 )
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.spec.resolved_facts import ResolvedScope
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
 from dfo_apis.search.reading.words.unit_text import (
@@ -444,6 +446,21 @@ def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
     assert "No other dataset serves this." not in refusal["detail"]
 
 
+@pytest.mark.parametrize(
+    ("terms", "said"), [(["donors"], False), (["all creditors"], False), (["Kenya"], True)]
+)
+def test_a_set_named_by_a_role_word_claims_nothing_of_other_data(terms, said) -> None:
+    """Its refusal says which places to name, so another question may be answered."""
+    response = _offline(CONGO_CASE)
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    refused = {"reason": "entity_role_not_admitted", "message": "m", "entity_terms": terms}
+    wire["parts"][0]["no_data"] = refused
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    detail = answer["parts"][0]["refusal"]["detail"]
+    assert ("No other dataset serves this." in detail) is said
+
+
 def test_a_re_ask_keeps_the_qualifiers_of_the_question() -> None:
     response = _offline(CONGO_CASE)
     assert isinstance(response, Resolution)
@@ -524,6 +541,109 @@ def test_the_total_counts_the_currencies_the_cap_left_out(
     changed = response.model_copy(update={"parts": [cut, *response.parts[1:]]})
     projected = project(changed, context=CONTEXT)["parts"][0]
     assert (len(projected["candidates"]), projected["candidates_total"]) == (2, total)
+
+
+def _fell_back(spec: Any) -> Any:
+    """`spec` over a default place scope whose check did not settle."""
+    scope = ResolvedScope(axis="observationAbout", members=[], unsettled=True)
+    return spec.model_copy(update={"resolved": spec.resolved.model_copy(update={"scope": scope})})
+
+
+def test_a_definite_part_whose_place_check_did_not_settle_is_partial() -> None:
+    _, response = _definite_wire()
+    part = response.parts[0]
+    assert isinstance(part, DefinitePart)
+    cut = part.model_copy(update={"spec": _fell_back(part.spec)})
+    whole, partial = (
+        project(response.model_copy(update={"parts": [p]}), context=CONTEXT)["parts"][0]
+        for p in (part, cut)
+    )
+    assert "partial" not in whole
+    assert partial.pop("partial") is True
+    assert "unsettled" not in json.dumps(partial)
+
+
+def test_a_part_whose_place_check_did_not_settle_counts_no_places_and_no_rows_of_a_pick() -> None:
+    """Its scope lists the countries alone. An option keeps the edit that picks it."""
+    res = {
+        "scope": {"axis": "observationAbout", "members": [{"ref": "country/KEN"}]},
+        "headline": {"role_counts": {"observationAbout": 1}},
+        "alternative_measures": [
+            {
+                "label": "Deaths",
+                "axis": "what",
+                "definition": {"spec_id": "spec_1", "identity": {}},
+                "served_rows": 4,
+                "served_rows_exact": True,
+            }
+        ],
+    }
+    fell_back = res | {"scope": res["scope"] | {"unsettled": True}}
+
+    def counts(res: dict[str, Any]) -> tuple[Any, Any, Any]:
+        (axis,) = projection._entity_axes(res)
+        (alternative,), _ = projection._alternatives(0, {}, res, None, None, None)
+        coverage = projection._coverage(res) or {}
+        return axis["members"], coverage.get("places"), alternative.get("rows")
+
+    assert counts(res) == (1, 1, 4)
+    assert counts(fell_back) == (None, None, None)
+
+
+def test_a_member_count_is_a_floor_where_the_place_check_did_not_settle() -> None:
+    _, response = _definite_wire()
+    part = response.parts[0]
+    assert isinstance(part, DefinitePart)
+    whole, cut = (
+        project(
+            response.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]}),
+            context=CONTEXT,
+        )["parts"][0]["members"]
+        for spec in (part.spec, _fell_back(part.spec))
+    )
+    assert whole["exact"] is True
+    assert cut == whole | {"exact": False}
+
+
+def test_a_part_with_no_download_facts_counts_no_rows_where_its_place_check_did_not_settle() -> (
+    None
+):
+    _, response = _definite_wire()
+    part = response.parts[0]
+    assert isinstance(part, DefinitePart)
+    resolved = part.spec.resolved.model_copy(update={"download": None})
+    counted = part.spec.model_copy(update={"resolved": resolved})
+    whole, partial = (
+        project(
+            response.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]}),
+            context=CONTEXT,
+        )["parts"][0]["coverage"]
+        for spec in (counted, _fell_back(counted))
+    )
+    assert whole["rows_exact"] is True and whole["rows"] > 0
+    assert partial["rows_exact"] is False and "rows" not in partial
+
+
+@pytest.mark.parametrize(("cap", "partial"), [(1, False), (2, True)])
+def test_a_candidates_part_is_partial_when_a_reading_it_shows_did_not_settle(
+    monkeypatch: pytest.MonkeyPatch, cap: int, partial: bool
+) -> None:
+    """The second reading fell back, and the cap decides whether the part shows it."""
+    response = _scenario("choose-candidate-two-parts")[0]
+    assert isinstance(response, Resolution)
+    part = response.parts[0]
+    assert isinstance(part, CandidatesPart)
+    first, second = part.candidates.specs
+    candidates = part.candidates.model_copy(update={"specs": [first, _fell_back(second)]})
+    cut = part.model_copy(update={"candidates": candidates})
+    monkeypatch.setattr(projection, "MAX_CANDIDATES", cap)
+
+    changed = response.model_copy(update={"parts": [cut, *response.parts[1:]]})
+    projected = project(changed, context=CONTEXT)["parts"]
+
+    assert len(projected[0]["candidates"]) == cap
+    assert projected[0].get("partial", False) is partial
+    assert "partial" not in projected[1]
 
 
 def test_a_unit_alternative_replaces_only_the_currency_of_the_elected_unit() -> None:
@@ -2313,7 +2433,8 @@ _EXACT_COVERAGE = {"kind": "exact", "observation_count": 12}
 
 def _projected(resolved: dict[str, Any]) -> dict[str, Any]:
     part = {"status": "definite", "spec": {"resolved": resolved}}
-    return projection._part(0, part, None, alone=True, partial=False)
+    base = projection._part_base(part, None)
+    return projection._part(0, part, base, None, alone=True, partial=False)
 
 
 @pytest.mark.parametrize(
@@ -2350,6 +2471,38 @@ def test_coverage_counts_series_from_the_download_alone(
         resolved["download"] = download
     coverage = _projected(resolved)["coverage"]
     assert {k: coverage[k] for k in ("rows", "rows_exact", "series") if k in coverage} == counts
+
+
+@pytest.mark.parametrize(("count", "total"), [(20, {}), (21, {"total": 21})])
+def test_a_unit_per_series_warning_names_twenty_variables_and_counts_more(
+    count: int, total: dict[str, int]
+) -> None:
+    members = [{"ref": f"dc/{i}", "label": f"Variable {i}"} for i in range(count)]
+    resolved = {
+        "facets": {"unit": {"selection": "per_series"}},
+        "stat_vars": {"per_series_members": members},
+    }
+    (warning,) = [w for w in _projected(resolved)["warnings"] if w["code"] == "unit_per_series"]
+    named = [{"id": m["ref"], "label": m["label"]} for m in members[:20]]
+    assert warning["params"] == {"members": named, **total}
+
+
+@pytest.mark.parametrize(("series", "total"), [(44, {"total": 22}), (45, {})])
+def test_a_preview_names_each_variable_once_and_counts_them_only_when_it_is_whole(
+    series: int, total: dict[str, int]
+) -> None:
+    """A composite's preview of 22 variables at two places, of `series` series."""
+    shown = [{"stat_var": {"ref": f"dc/{i}"}} for i in range(22) for _ in range(2)]
+    resolved = {
+        "facets": {"unit": {"selection": "per_series"}},
+        "observations": {"series": shown},
+        "download": {"series": series},
+    }
+    (warning,) = [
+        w for w in projection._member_warnings(resolved) if w["code"] == "unit_per_series"
+    ]
+    named = [{"id": f"dc/{i}", "label": f"dc/{i}"} for i in range(20)]
+    assert warning["params"] == {"members": named, **total}
 
 
 def test_a_part_with_no_provenance_facet_names_every_source_it_serves() -> None:

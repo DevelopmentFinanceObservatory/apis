@@ -1,0 +1,67 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "food aid by donor and total aid",
+  "user_message": "food aid by donor and total aid",
+  "parts": [
+   {
+    "variable_text": "food aid",
+    "qualifiers": [
+     "donor",
+     "total"
+    ]
+   },
+   {
+    "variable_text": "aid",
+    "qualifiers": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "food aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "donor",
+     "total"
+    ],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   },
+   {
+    "measure": "aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "total"
+    ],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 75.12587499513756,
+  "generate": 49.20904100436019
+ }
+}
