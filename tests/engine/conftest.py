@@ -14,12 +14,15 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+import uvloop
 
 from code_index import shared as code_index_shared
 from dfo_platform import trace as _trace_mod
+from search.engine import deadline as deadline_mod
 from search.engine.region import grounding, related_read
 from search.engine.retrieval import bound_values
 from tests import fixtures
+from tests.engine._held_loop import HeldLoop
 from tests.engine._request_log import checked_requests
 from tests.fixtures import PINNED_DATE
 
@@ -106,7 +109,7 @@ class _InlineReads:
     """Runs each related read on the thread that starts it, under a copy of its context, and
     returns it settled."""
 
-    def start(self, read: Callable[[], Any]) -> asyncio.Future[Any]:
+    def start(self, read: Callable[[], Any], *, deadline: float) -> asyncio.Future[Any]:
         return _settled(asyncio.get_running_loop().create_future(), read)
 
     def submit(self, read: Callable[[], Any]) -> Future[Any]:
@@ -144,3 +147,17 @@ def _related_reads_inline(request: pytest.FixtureRequest, monkeypatch: pytest.Mo
     threads, as one of the deadline or of the wait for the read does."""
     if request.node.get_closest_marker("related_read_threads") is None:
         monkeypatch.setattr(related_read, "read_runner", _InlineReads())
+
+
+@pytest.fixture(params=["asyncio", "uvloop"])
+def held_loop(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> HeldLoop:
+    """The loop held in every `_await_read` of the test, on the standard event loop and on
+    uvloop, which uvicorn runs the service on and which runs due timers before queued
+    callbacks. `asyncio.run` starts the loop named."""
+    held = HeldLoop()
+    monkeypatch.setattr(deadline_mod, "asyncio", held)
+    monkeypatch.setattr(asyncio, "to_thread", held.to_thread)
+    if request.param == "uvloop":
+        run = functools.partial(asyncio.run, loop_factory=uvloop.new_event_loop)
+        monkeypatch.setattr(asyncio, "run", run)
+    return held

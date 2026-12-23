@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Coroutine, Iterable
+from collections.abc import Callable, Coroutine, Iterable
+from concurrent.futures import Future
 from typing import Any, Protocol
 
 # The least time left before the caller's deadline a model call is sent in
@@ -38,6 +39,44 @@ async def _await_bounded[T](coro: Coroutine[Any, Any, T], *, deadline: float) ->
         coro.close()  # never awaited -- close it to avoid a "coroutine was never awaited" warning
         raise TimeoutError("pipeline deadline already elapsed")
     return await asyncio.wait_for(coro, timeout=remaining)
+
+
+async def _await_read[T](read: Callable[[], T], *, deadline: float) -> T:
+    """Run `read` on a worker thread, as `asyncio.to_thread` does, and await it until
+    `deadline`, keeping a result it has finished.
+
+    Other work can hold the event loop past the deadline. The timer is then due beside the
+    callbacks of the finished read, and uvloop, which the service runs on, takes the timer
+    first, so neither `asyncio.wait_for` nor the read's task knows yet that it finished. The
+    thread therefore records its own outcome, which is asked once the wait ends.
+
+    A read still running at the deadline raises `TimeoutError`. Its thread runs on until its
+    own deadline, its result dropped. A read not yet begun at the deadline never starts. An
+    exception outside `Exception` is no outcome: it ends the task as it ends a `to_thread`.
+    """
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError
+    outcome: Future[T] = Future()
+
+    def run() -> None:
+        try:
+            result = read()
+        except Exception as exc:
+            outcome.set_exception(exc)
+        else:
+            outcome.set_result(result)
+
+    task = asyncio.ensure_future(asyncio.to_thread(run))
+    try:
+        await asyncio.wait({task}, timeout=remaining)
+        if outcome.done():
+            return outcome.result()
+        if task.done():
+            task.result()
+        raise TimeoutError
+    finally:
+        task.cancel()
 
 
 async def _cancel_and_await(task: asyncio.Task | None) -> None:

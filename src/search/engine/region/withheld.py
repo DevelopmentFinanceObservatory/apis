@@ -19,16 +19,16 @@ warning and notes the lost read.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 from collections.abc import Sequence
+from functools import partial
 from typing import Final, Protocol, runtime_checkable
 
 from dfo_platform.named import named_capped
 from materialise.provenance_doc import ProvenanceNameReader
 from search.engine.concurrency import current_scope
 from search.engine.config import settings
-from search.engine.deadline import _await_bounded
+from search.engine.deadline import _await_read
 from search.engine.degraded_reads import fail_open_reads
 from search.engine.departures import unavailable_entity_facts, warning_key
 from search.engine.region.codes import NO_MEMBER_HAS_DATA_AT_PLACE, WITHHELD_BY_REGISTRY
@@ -67,8 +67,8 @@ async def _source_names(
         about={"withheld": withheld},
     ) as bound:
         read_bound = _earlier(bound, deadline)
-        read = asyncio.to_thread(provenance_labels, withheld, graph, deadline=read_bound)
-        labels = await _await_bounded(read, deadline=read_bound)
+        read = partial(provenance_labels, withheld, graph, deadline=read_bound)
+        labels = await _await_read(read, deadline=read_bound)
     return tuple(dict.fromkeys(labels[dcid] for dcid in withheld if dcid in labels))
 
 
@@ -118,8 +118,8 @@ async def with_withheld_warning(
         about={"variables": variables, "places": places},
     ) as scope_bound:
         read_bound = _earlier(scope_bound, bound)
-        read = asyncio.to_thread(graph.withheld_provenances, variables, places, deadline=read_bound)
-        withheld = await _await_bounded(read, deadline=read_bound)
+        read = partial(graph.withheld_provenances, variables, places, deadline=read_bound)
+        withheld = await _await_read(read, deadline=read_bound)
     if not withheld:
         return result
     warning = Warning(
