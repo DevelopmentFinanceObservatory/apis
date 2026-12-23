@@ -229,12 +229,15 @@ def lists_givers(query: str, *, place: MeasurePlace | None, lone: bool) -> bool:
     return False
 
 
-def listed_receiver(query: str, *, place: MeasurePlace | None, lone: bool) -> Receiver | None:
+def listed_receiver(
+    query: str, *, place: MeasurePlace | None, lone: bool, by_only: bool = False
+) -> Receiver | None:
     """What `query` asks for the answer of the part whose measure stands at `place` receiver by
     receiver in: a noun after "each", "every", "by" or "per" ("climate finance by recipient",
     "to each country"). "To all recipients" asks for their total. The plural after a verb
     of giving or receiving says who did it ("received by countries"), and "country of origin"
-    names no receiver. Only the words straight after the measure ask, but for a `lone` part."""
+    names no receiver. Only the words straight after the measure ask, but for a `lone` part. With
+    `by_only`, only "by" and "per" ask, since "exports of every recipient" names whose they are."""
     words = _words(query)
     listed: Receiver | None = None
     for i, word in enumerate(words):
@@ -245,7 +248,7 @@ def listed_receiver(query: str, *, place: MeasurePlace | None, lone: bool) -> Re
         last = i + (axis == "destination" and not PLACE_NOUNS.isdisjoint(words[i + 1 : i + 2]))
         plural = words[last].endswith("s")
         at = _opener_at(words, i)
-        if at < 0 or words[at] not in _BY | _PER | _EACH:
+        if at < 0 or words[at] not in (_BY | _PER if by_only else _BY | _PER | _EACH):
             continue
         if plural and (_did(words, at, _GAVE) or _did(words, at, _TOOK)):
             continue

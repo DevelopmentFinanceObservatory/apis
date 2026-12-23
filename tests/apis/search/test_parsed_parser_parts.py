@@ -565,6 +565,10 @@ def test_a_side_opened_with_no_word_for_givers_is_noted_in_general_terms() -> No
         # One amount is asked for, which the donors gave.
         ("how_much_aid_given_by_donors", [None]),
         ("total_aid_given_by_donors_to_kenya", [None]),
+        # The receiving side follows the same rule.
+        ("total_aid_by_recipients", [["recipient"]]),
+        ("total_aid_in_2022_by_recipient_countries", [["recipient"]]),
+        ("total_aid_received_by_recipient_countries", [None]),
         # Each part stands at its own words.
         ("food_aid_by_donor_and_total_aid", [["origin"], None]),
         (
@@ -575,7 +579,7 @@ def test_a_side_opened_with_no_word_for_givers_is_noted_in_general_terms() -> No
         ("france_aid_and_gdp_donor", [None, ["origin"]]),
     ],
 )
-def test_a_giving_side_the_parser_left_closed_opens_where_the_query_lists_givers(
+def test_a_side_the_parser_left_closed_opens_where_the_query_lists_its_members(
     reply, opened
 ) -> None:
     """Over the parser service's recorded replies, whose answer would else be the one total of
@@ -628,7 +632,9 @@ def test_the_world_total_departs_only_where_it_was_asked_by_donor(
         ("climate_finance_by_recipient", [["destination"]]),
         ("climate_finance_by_country", [["destination"]]),
         ("climate_finance_by_donor_and_by_recipient", [["origin"], ["destination"]]),
+        ("total_aid_in_2022_by_recipient_countries", [["destination"]]),
         # These ask for the total.
+        ("total_aid_received_by_recipient_countries", [[]]),
         ("climate_finance_to_all_recipients", [[]]),
         ("climate_finance_to_all_countries", [[]]),
     ],
@@ -659,6 +665,14 @@ def test_the_world_total_departs_only_where_it_was_asked_by_recipient(
         again = _answered(repost, repost.parts[0], role="observationAbout")
         over = [fact.over for fact in again.departure_facts.values()]
         assert ("destination" in over) == ("destination" in sides)
+
+
+def test_a_part_that_names_its_receiver_opens_no_receiving_side() -> None:
+    """The open side would refuse the part, whose place is bound on it."""
+    part = {"variable_text": "aid", "entities": [_entity("Kenya", "to")]}
+    query = "aid to Kenya by recipient"
+    (read,) = read_parser_query(_request(query, part).parts, query=query).parts
+    assert read.open_roles is None
 
 
 def _outcome(region: RegionResult) -> str:
@@ -1174,6 +1188,8 @@ def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) ->
         # A side the parser leaves closed opens where the query asks for each giver.
         ("donors' ODA", [None], [["donor"]]),
         ("ODA from all donors", [None], [None]),
+        # "Country" names no side, so it opens none.
+        ("GDP by country", [None], [None]),
         # The word can belong to either part.
         (
             "refugees by country of origin and GDP by donor",
@@ -1181,7 +1197,15 @@ def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) ->
             [["origin"], ["origin"]],
         ),
     ],
-    ids=["creditor", "both-sides", "no-role-word", "closed", "closed-total", "two-parts"],
+    ids=[
+        "creditor",
+        "both-sides",
+        "no-role-word",
+        "closed",
+        "closed-total",
+        "country",
+        "two-parts",
+    ],
 )
 def test_a_lone_part_states_its_open_sides_by_the_words_asked(query, open_roles, stated) -> None:
     parts = [ParsedPart(variable_text="GDP", open_roles=roles) for roles in open_roles]
