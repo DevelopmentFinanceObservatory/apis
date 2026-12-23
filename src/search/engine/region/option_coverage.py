@@ -104,6 +104,7 @@ from dfo_apis.search.retrieval.plans.read_plan import (
     minimal_constraint_svs,
     points_in_years,
     served_role_entities,
+    stat_vars_with_points,
 )
 from dfo_apis.search.retrieval.units.conversion import (
     CountConversion,
@@ -801,7 +802,7 @@ def option_axis_facts(
 ) -> tuple[OptionServedFact, ...]:
     """Return the observation groups and rows each option would serve for what and how
     slots in `menus` (property to option value dcids). `served_members` are the variables
-    the answer serves. `member_facts` can hold more, the population they were elected from.
+    the answer has rows of. `member_facts` can hold more, the population they were elected from.
 
     Under `latest` an option counts in the year its pick's own members elect, or for a
     subject-place family in the newest period they reach, since the pick is a `latest`
@@ -823,7 +824,7 @@ def option_axis_facts(
     open, a pick whose members do not declare every open axis gets a zero count
     (`_serving_open_keys`). A menu counted at zero for every option is dropped, since a pick
     reads the coverage the count reads and has no data either. The exception is a menu that
-    offers a value of a variable the answer serves, which gets no fact and stays uncounted
+    offers a value of a variable the answer has rows of, which gets no fact and stays uncounted
     (`_contradicts_answer`).
 
     A subject-place family's served test needs graph reads, so an unbound slot uses the
@@ -1000,8 +1001,8 @@ def _contradicts_answer(
     shape_id: str,
 ) -> bool:
     """Whether `fact` counts zero for every option though a pick of one (`picks`) reads a
-    variable the answer serves (`served_members`), logged as a warning. The answer has rows
-    of that variable, so the count is wrong, as when its facets lack metadata, and the
+    variable the answer has rows of (`served_members`), logged as a warning. That option has
+    data, so the count is wrong, as when its facets lack metadata, and the
     menu stays uncounted. A menu whose picks read other variables alone counts zero when they
     have no data for the answer's entities and years."""
     if any(fact.served.values()) or not any(
@@ -1147,7 +1148,6 @@ def counted_slot_options(
     bindings: Sequence[SlotBindingDraft],
     plan: ReadPlan | None,
     member_facts: Mapping[str, MemberFacts],
-    served_members: Collection[str],
     served_filter: RoleServedFilter | None,
     facets_pinned: bool,
     conversion: CountConversion = None,
@@ -1169,7 +1169,7 @@ def counted_slot_options(
         },
         plan=plan,
         member_facts=member_facts,
-        served_members=served_members,
+        served_members=stat_vars_with_points(plan),
         served_filter=served_filter,
         facets_pinned=facets_pinned,
         conversion=conversion,

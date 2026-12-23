@@ -654,7 +654,6 @@ def _ground_and_build_spec(
         bindings=state.bindings,
         plan=state.narrowed_plan,
         member_facts=_survivor_facts,
-        served_members=state.resolved_stat_var_dcids,
         served_filter=_served_filter,
         facets_pinned=pins_facets(state.inp.identity.facets),
         conversion=_conversion,
