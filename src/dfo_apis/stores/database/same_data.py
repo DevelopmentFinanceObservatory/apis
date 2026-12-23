@@ -27,6 +27,7 @@ from typing import Literal, cast
 from dfo_frame_grammar import mint_content_version
 
 from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.stores.database.dataset_blocks import IdsOf
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
@@ -78,9 +79,17 @@ class SameData:
     incomplete: Mapping[str, str]
 
 
-def find_same_data(store: DatasetStore, root: str, versions: Sequence[str]) -> SameData:
+def find_same_data(
+    store: DatasetStore,
+    root: str,
+    versions: Sequence[str],
+    *,
+    linked: IdsOf,
+    api: pinned_map.ApiFamily | None = None,
+) -> SameData:
     """The versions that may hold the data of the v2 `versions`, which a takedown of `root`
-    reaches, by the module docstring.
+    reaches, or of `api`, which a takedown of a v1 version does, by the module docstring. `linked`
+    is `pinned_map.api_versions`'s.
 
     Raises:
         Exception: A search by key failed.
@@ -104,14 +113,19 @@ def find_same_data(store: DatasetStore, root: str, versions: Sequence[str]) -> S
     with store.transaction() as tx:
         rows_of, v2_datasets, placed = _taken(tx, taken)
         digests = {rows for rows in rows_of.values() if rows}
+        if api is not None:
+            v2_datasets |= api.reached.ids
+            digests |= {api.reached.rows_sha256} if api.reached.rows_sha256 else set()
+        minted = _minted(digests) | ({api.root[1]} if api is not None else set())
         datasets = v2_datasets | _v1_datasets(tx, v2_datasets)
-        inputs = _inputs(tx, root, excluded=taken)
+        # A v1 version has none, and the closure of `root` holds `root`.
+        inputs = _inputs(tx, root, excluded=taken) if api is None else []
         same_dataset = tx.fetch_all(
             f"SELECT {_VERSION} WHERE v.dataset_id = ANY(%s) AND v.id <> ALL(%s) AND {_STANDING} "
             "ORDER BY v.built_at DESC, v.id",
             (list(v2_datasets), taken),
         )
-        records = _records(tx, datasets, digests)
+        records = _records(tx, datasets, minted)
 
     equal_rows = search("equal_rows", lambda tx: _equal_rows(tx, digests, excluded=taken))
     equal_frames = search("equal_frames", lambda tx: _equal_frames(tx, digests))
@@ -130,6 +144,8 @@ def find_same_data(store: DatasetStore, root: str, versions: Sequence[str]) -> S
         found.setdefault(cast(str, row["id"]), ("derived", row))
 
     without_digest = [each for each in taken if not rows_of.get(each)]
+    if api is not None and api.reached.rows_sha256 is None:
+        without_digest.append("@".join(api.root))
 
     def same_rows(rows: object) -> bool | None:
         if rows in digests:
@@ -137,10 +153,11 @@ def find_same_data(store: DatasetStore, root: str, versions: Sequence[str]) -> S
         return None if rows is None or without_digest else False
 
     with store.transaction() as tx:
-        references = pinned_map.references_by_version(tx, [*taken, *found])
-        known = set().union(*references.values())
+        references = pinned_map.references_by_version(tx, [*taken, *found], linked=linked)
+        own = set().union(*(references[version] for version in taken))
+        own |= api.references if api is not None else set()
+        known = own.union(*references.values())
         v1_versions = _v1_versions(tx, [*records, *equal_frames], datasets, known=known)
-    minted = _minted(digests)
     others = [
         OtherVersion(
             version=version,
@@ -165,7 +182,7 @@ def find_same_data(store: DatasetStore, root: str, versions: Sequence[str]) -> S
     return SameData(
         others=others,
         datasets=datasets,
-        taken=set().union(*(references[version] for version in taken)),
+        taken=own,
         unsearched=[each for each in taken if each not in placed],
         without_digest=without_digest,
         incomplete=incomplete,
@@ -271,12 +288,12 @@ def _derived_from(
     )
 
 
-def _records(tx: Transaction, datasets: Set[str], digests: Set[str]) -> list[Row]:
-    """The v1 records under `datasets`, or at the content version one of `digests` mints."""
+def _records(tx: Transaction, datasets: Set[str], minted: Set[str]) -> list[Row]:
+    """The v1 records under `datasets`, or at one of the content versions `minted`."""
     return tx.fetch_all(
         f"SELECT {_RECORD} WHERE r.subject_id = ANY(%s) OR r.content_version = ANY(%s) "
         "ORDER BY r.recorded_at DESC, r.subject_id, r.content_version",
-        (list(datasets), list(_minted(digests))),
+        (list(datasets), list(minted)),
     )
 
 

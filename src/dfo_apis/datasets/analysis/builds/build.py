@@ -181,7 +181,6 @@ from dfo_apis.datasets.serving.builds.publication import (
     refuse_withdrawn,
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
-from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
@@ -197,6 +196,7 @@ from dfo_apis.stores.database.v2_versions import (
     Version,
     VersionSource,
 )
+from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions

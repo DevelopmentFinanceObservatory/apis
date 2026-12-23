@@ -80,7 +80,7 @@ def copies(store: LiveDatasetStore, tmp_path: Path) -> DirectoryCopies:
                     read_at=now,
                     release=None,
                     release_read_at=now,
-                    facts={},
+                    facts={"rows_sha256": hashlib.sha256(data).hexdigest()},
                     files={
                         "csv": v2.RecordedFile(name, len(data), hashlib.sha256(data).hexdigest())
                     },

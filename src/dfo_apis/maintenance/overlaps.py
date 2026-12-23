@@ -169,16 +169,24 @@ class Compared:
 
 
 def read_withdrawn(
-    store: DatasetStore, artifacts: Artifacts, versions: Sequence[str]
+    store: DatasetStore, artifacts: Artifacts, versions: Sequence[VersionReference]
 ) -> WithdrawnRows:
-    """The rows of the v2 `versions` a takedown reaches."""
+    """The rows of the `versions` a takedown reaches. A v1 one is named by its pair, and recorded
+    here by its version id."""
     withdrawn = WithdrawnRows()
     stop = time.monotonic() + WITHDRAWN_SECONDS
-    for version in versions:
+    for named in versions:
+        version = named if isinstance(named, str) else named[1]
         try:
             if time.monotonic() > stop:
                 raise _Unread("time_limit")
-            columns, rows = _rows(*_v2_frame(store, artifacts, version))
+            columns, rows = _rows(
+                *(
+                    _v2_frame(store, artifacts, named)
+                    if isinstance(named, str)
+                    else _v1_frame(store, artifacts, *named)
+                )
+            )
             places, key = _row_key(columns)
             room = FILE_ROWS - withdrawn.count + len(withdrawn.rows.get(places, ()))
             for row in rows:

@@ -385,6 +385,15 @@ def _to_sqlite(sql: str) -> str:
     sql = _JSONB_SET.sub(r"json_set(\1, '$.\2', json(%s))", sql)
     sql = _JSONB_TYPEOF.sub(r"json_type(\1)", sql)
     sql = _JSONB_CONTAINS.sub(r"jsonb_contains(\1, %s)", sql)
+    sql = sql.replace(
+        "unnest(%s::text[], %s::text[]) AS n(dataset, version)",
+        "(SELECT d.value AS dataset, v.value AS version "
+        "FROM json_each(%s) d JOIN json_each(%s) v ON d.key = v.key)",
+    )
+    sql = sql.replace(
+        "unnest(%s::text[]) AS d(digest)", "(SELECT value AS digest FROM json_each(%s)) AS d"
+    )
+    sql = sql.replace(" = ANY(%s)", " IN (SELECT value FROM json_each(%s))")
     # SQLite's `json_each` yields the same `key` and `value` columns as `jsonb_each`.
     sql = sql.replace("jsonb_each(", "json_each(")
     # A JSONB comparison compares values; `json` minifies both texts alike.
@@ -549,15 +558,21 @@ def lift_blocks(store: FakeVersionRecordDatasetStore) -> None:
 
 
 def own_blocks_only(sql: str, params: Sequence[object]) -> tuple[str, Sequence[object]]:
-    """`dataset_blocks.refusing_block`'s statement over the dataset's own rows, any other
-    statement as it is. SQLite has no lateral join to walk the definitions with."""
+    """`dataset_blocks.refusing_block`'s statement over the dataset's own rows,
+    `dataset_blocks.ids_of`'s over the ids it is given, and `dataset_ids`' read of the version 1
+    definitions over none, any other statement as it is. SQLite has no lateral join to walk the
+    definitions and the id maps with, and this store has no definition registry."""
+    if sql.startswith("SELECT d.spec_id, d.definition FROM datasets.spec_definition d"):
+        return "SELECT NULL AS spec_id, NULL AS definition WHERE 0", ()
+    if sql.startswith("WITH RECURSIVE own(") and sql.endswith("SELECT named, dataset_id FROM own"):
+        return "SELECT value AS named, value AS dataset_id FROM json_each(%s)", params
     if not sql.lstrip().startswith("WITH RECURSIVE tree("):
         return sql, params
-    dataset_id, read_at, _ = params
+    ids, read_at, _ = params
     return (
-        "SELECT * FROM datasets.dataset_block WHERE dataset_id = %s "
+        "SELECT * FROM datasets.dataset_block WHERE dataset_id IN (SELECT value FROM json_each(%s)) "
         "AND (lifted_at IS NULL OR lifted_at >= %s) ORDER BY set_at DESC LIMIT 1",
-        (dataset_id, read_at),
+        (ids, read_at),
     )
 
 
@@ -612,7 +627,22 @@ class _VersionRecordFakeTransaction:
         listed = json.loads(record[0]) if record and record[0] else []
         return [(root.get("spec_id"), root.get("content_version")) for root in named], listed
 
-    def _recipe_roots(self, datasets: list[str], versions: list[str]) -> list[Mapping[str, object]]:
+    def _recipe_roots(
+        self,
+        datasets: list[str],
+        versions: list[str],
+        given_datasets: list[str],
+        given_versions: list[str],
+        given: list[str],
+    ) -> list[Mapping[str, object]]:
+        frames = zip(given_datasets, given_versions, strict=True)
+        unstored = {
+            frame: [
+                (root["dataset"]["spec_id"], root["dataset"]["content_version"])
+                for root in json.loads(recipe)["roots"]
+            ]
+            for frame, recipe in zip(frames, given, strict=True)
+        }
         return [
             {
                 "frame_dataset": dataset,
@@ -622,13 +652,42 @@ class _VersionRecordFakeTransaction:
                 "named": n,
             }
             for dataset, version in zip(datasets, versions, strict=True)
-            for d, v, n in self._roots_of_frame(dataset, version)
+            for d, v, n in self._roots_of_frame(dataset, version, unstored)
         ]
 
-    def _roots_of_frame(self, dataset: str, version: str) -> set[tuple[str, str, str]]:
+    def _told_apart(self, roots: list[tuple[object, object]], version: str) -> bool:
+        """Whether a recipe's `roots` alone say which dataset the input at `version` is of."""
+        return (
+            any(v == version for _, v in roots)
+            and not any(None in root for root in roots)
+            and all(
+                self._conn.execute(
+                    "SELECT 1 FROM datasets.version_record WHERE content_version = ? AND "
+                    "(subject_id = ? OR subject_id IN "
+                    "(SELECT served_spec_id FROM datasets.spec_alias WHERE posted_spec_id = ?))",
+                    (version, d, d),
+                ).fetchone()
+                for d, v in roots
+                if v == version
+            )
+        )
+
+    def _roots_of_frame(
+        self,
+        dataset: str,
+        version: str,
+        unstored: Mapping[tuple[str, str], list[tuple[object, object]]],
+    ) -> set[tuple[str, str, str]]:
         found, unread = {(dataset, version, version)}, [(dataset, version, version)]
         while unread:
-            roots, listed = self._inputs(*unread.pop()[:2])
+            frame = unread.pop()[:2]
+            roots, listed = self._inputs(*frame)
+            recipes = [roots, unstored.get(frame, [])]
+            listed = [
+                each
+                for each in listed
+                if not any(self._told_apart(recipe, each) for recipe in recipes)
+            ]
             named = []
             for d, v in roots:
                 bases = self._conn.execute(

@@ -15,6 +15,8 @@ from types import SimpleNamespace
 import pytest
 from google.api_core.exceptions import Forbidden
 
+from dfo_apis.datasets.identities import dataset_ids
+from dfo_apis.datasets.identities.import_v1 import V2Ids
 from dfo_apis.datasets.serving.builds import keeping, publication
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.takedown import (
@@ -217,12 +219,27 @@ def test_a_second_takedown_changes_nothing(store, jobs, buckets):
     assert _dataset(store, dataset).stale_at is None
 
 
+@pytest.fixture(autouse=True)
+def imports_to_no_other_id(monkeypatch) -> None:
+    """The definition these tests register over a fake graph names a role no version 2 definition
+    has, so a run would report it as not covered. `test_unmapped_takedown_live` tests the ids a
+    definition imports to, and that report."""
+    monkeypatch.setattr(
+        dataset_ids, "_computed", lambda *_: V2Ids(imported=frozenset(), possible=frozenset())
+    )
+
+
+# The commit of the image that runs a takedown and serves.
+_COMMIT = "a" * 40
+
+
 @pytest.fixture
 def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, object]]]]:
     """`takedown_command` over `store` and the buckets each call names, returning its exit
     status and the lines it emitted."""
     lines: list[dict[str, object]] = []
     current: dict[Tier, object] = {}
+    monkeypatch.setenv("DFO_BUILD_COMMIT", _COMMIT)
     monkeypatch.setattr(
         upkeep,
         "MaintenanceSettings",
@@ -248,6 +265,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
         replaced_by: str | None = None,
         *,
         dry_run: bool = False,
+        serving: str = _COMMIT,
         **options: int,
     ) -> tuple[int, list[dict[str, object]]]:
         current.clear()
@@ -267,6 +285,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
             reason="licence withdrawn",
             replaced_by=replaced_by,
             by="ops",
+            serving=serving,
             dry_run=dry_run,
             **options,
         )

@@ -1,0 +1,745 @@
+# ruff: noqa: F811 (tests take the imported fixtures by name)
+"""A takedown of a dataset whose version 1 and version 2 ids no stored row binds, against a
+migrated Postgres clone. The ids are computed from the version 1 definition
+(`identities.dataset_ids`)."""
+
+from __future__ import annotations
+
+import itertools
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from dfo_frame_grammar import mint_content_version
+from dfo_spec_kit import identity
+
+from dfo_apis.datasets.identities.import_v1 import Reference, V2Ids, import_base, v2_ids
+from dfo_apis.datasets.serving.builds.publication import Published, Refused
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import VersionWrite
+from dfo_apis.stores.database.v2_versions import withdrawn_dataset_ids
+from dfo_apis.stores.database.version_id import base_version_id
+from dfo_apis.stores.dataset_records.snapshot import (
+    EVERY_FACTS_ROW,
+    FrameLineage,
+    LiveSnapshotReader,
+    SnapshotRevoked,
+)
+from dfo_apis.stores.specs.runtime import runtime_rules
+from tests.apis.datasets.serving.builds._support import build_deps, publish_registered
+from tests.apis.datasets.serving.builds.test_build_live import (
+    _built,
+    _built_facts,
+    _claimed,
+    _sql,
+)
+from tests.apis.datasets.serving.builds.test_dataset_block_live import (
+    _v1_record,
+    lift,  # noqa: F401 (fixture)
+)
+from tests.apis.datasets.serving.builds.test_takedown_live import (
+    _publish,
+    buckets,  # noqa: F401 (fixture)
+    command,  # noqa: F401 (fixture)
+    jobs,  # noqa: F401 (fixture)
+    store,  # noqa: F401 (fixture)
+)
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    live_database,  # noqa: F401 (fixture)
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+# The digest every version `_built` makes has, and those of a cut and of corrected rows.
+_ROWS, _CUT_ROWS, _CORRECTED = "0" * 64, "c" * 64, "d" * 64
+_V1, _CUT = (mint_content_version(frame_sha256=rows) for rows in (_ROWS, _CUT_ROWS))
+_FLOWS = {
+    "kind": "statvar_schema",
+    "population_type": "FinancialFlow",
+    "measured_property": "amount",
+    "stat_type": "measuredValue",
+    "measurement_qualifier": "Nominal",
+}
+
+
+def _definition(shape: Mapping[str, str], *bound: tuple[str, str | None], **fields) -> dict:
+    slots = [
+        {
+            "property": name,
+            "binding": {"state": "value", "ref": ref} if ref else {"state": "unbound"},
+        }
+        for name, ref in bound
+    ]
+    return {
+        "identity_version": "spec1",
+        "shape": dict(shape),
+        "slots": slots,
+        "entities": {"destination": ["country/ETH"]},
+        "requested_window": {"kind": "all"},
+        **fields,
+    }
+
+
+# One family holds a variable it reads and another shares its five-tuple. The provider is open, so
+# it has an id with party totals kept and one with them left out in each.
+_OPEN = _definition(
+    _FLOWS | {"measured_property": "attributedAmount"},
+    ("dac2aAidType", "DAC2aAidType106"),
+    ("financialFlowType", "Disbursement"),
+    ("nettingBasis", "Gross"),
+    open_roles=["origin"],
+)
+_SEVEN = _definition(
+    _FLOWS,
+    ("crsCooperationModality", None),
+    ("crsPurpose", None),
+    ("crsTypeOfFinance", None),
+    ("crsTypeOfFlow", None),
+    ("financialFlowType", "Disbursement"),
+    ("nettingBasis", "Gross"),
+    entities={"destination": ["country/VNM"], "origin": ["country/KOR"]},
+)
+# It imports to the ids of `_OPEN`, since the import drops a slot that binds nothing.
+_OPEN_TWICE = {
+    **_OPEN,
+    "slots": [*_OPEN["slots"], {"property": "crsSector", "binding": {"state": "unbound"}}],
+}
+_NO_FAMILY = _definition(_FLOWS | {"population_type": "NoFamilyHasThis"})
+_PINNED = _definition({"kind": "stat_var", "id": "Count_Person"})
+# A graph role and a public axis cannot share a wire key, so it has no version 2 form.
+_NOT_IMPORTED = _definition(_FLOWS, entities={"provider": ["country/KEN"]})
+
+
+def _ids(definition: Mapping[str, Any]) -> V2Ids:
+    return v2_ids(identity.spec_id_from_value(definition), definition, runtime_rules())
+
+
+def _cv(dataset: str, rows: str = _ROWS) -> str:
+    return base_version_id(dataset_id=dataset, rows_sha256=rows)
+
+
+def _posted(store, definition: Mapping[str, Any]) -> str:
+    """Store the version 1 `definition`, as a post to `/api` does."""
+    spec_id = identity.spec_id_from_value(definition)
+    build_deps(store).registry.register_definition(
+        identity_definition=dict(definition), schema_version=1, supplied_spec_id=spec_id
+    )
+    return spec_id
+
+
+def _recorded(store, dataset: str, *, cut: bool = False) -> None:
+    writer = LiveVersionRecordWriter(store=store)
+    writer.record_version(replace(_v1_record(dataset, _V1), frame_sha256=_ROWS))
+    if cut:
+        writer.record_version(replace(_v1_record(dataset, _CUT, base=_V1), frame_sha256=_CUT_ROWS))
+
+
+def _api_build(store, dataset: str, rows: str):
+    """What a build of `dataset` through `/api` that found `rows` records, or its refusal."""
+    record = _v1_record(dataset, mint_content_version(frame_sha256=rows))
+    return LiveVersionRecordWriter(store=store).write_version(
+        VersionWrite(record=replace(record, frame_sha256=rows), read_at=datetime.now(UTC))
+    )
+
+
+def _v2_dataset(dataset: str, definition: bytes = b"") -> None:
+    """Register a version 2 id, with the canonical `definition` where a test reads it."""
+    _sql(
+        "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+        "identity_digest) VALUES (%s, '2', %s, '') ON CONFLICT DO NOTHING",
+        dataset,
+        definition,
+    )
+
+
+def _both_totals(definition: Mapping[str, Any]) -> dict[str, str]:
+    """Register the two version 2 datasets of the version 1 `definition`, by party totals."""
+    spec_id, rules = identity.spec_id_from_value(definition), runtime_rules()
+    reference = Reference(key=spec_id, spec_id=spec_id, definition=dict(definition))
+    base = json.loads(import_base(reference, rules.baseline, rules.baseline, dict(rules.aliases)))
+    datasets = {}
+    for totals in ("kept", "left_out"):
+        canonical = identity.canonicalize({**base, "party_totals": totals})
+        datasets[totals] = identity.mint_spec_id(canonical)
+        _v2_dataset(datasets[totals], canonical)
+    assert set(datasets.values()) == _ids(definition).imported
+    return datasets
+
+
+def _v2_build(store, jobs, dataset: str, rows: str):
+    _v2_dataset(dataset)
+    built = _built(dataset, version_id=_cv(dataset, rows), read_at=datetime.now(UTC))
+    return publish_registered(
+        store,
+        job=_claimed(jobs, dataset),
+        built=replace(built, facts={**built.facts, "rows_sha256": rows}),
+        serving=None,
+    )
+
+
+def _line(lines: Sequence[Mapping[str, Any]], event: str) -> Mapping[str, Any]:
+    return next(line for line in lines if line["event"] == event)
+
+
+@pytest.mark.parametrize("lifted_by", ["v1", "v2"])
+def test_a_takedown_behind_api_closes_every_id_its_definition_imports_to(
+    store, jobs, buckets, command, lift, lifted_by
+):
+    """The block covers the ids of the import. The withdrawn rows, and those of the cut without
+    party totals, are refused under them after the lift too, and corrected rows build."""
+    dataset, ids = _posted(store, _OPEN), _ids(_OPEN)
+    _recorded(store, dataset, cut=True)
+    everywhere = {dataset, *ids.possible}
+
+    status, lines = command(buckets, f"{dataset}@{_V1}", dry_run=True)
+
+    planned = lines[-1]
+    assert (status, planned["would_block"]) == (0, sorted({dataset, *ids.imported}))
+    assert planned["dataset_ids"] == {
+        each: "blocked" if each in {dataset, *ids.imported} else "rows refused"
+        for each in everywhere
+    }
+    assert planned["refused_in_v2"] == sorted(
+        _cv(each, rows) for each in everywhere for rows in (_ROWS, _CUT_ROWS)
+    )
+    assert _sql("SELECT 1 FROM datasets.dataset_block") == []
+
+    status, lines = command(buckets, f"{dataset}@{_V1}")
+
+    taken = _line(lines, "datasets_version_taken_down")
+    assert (status, taken["blocked_datasets"]) == (0, planned["would_block"])
+    for each in sorted(ids.imported):
+        assert isinstance(_v2_build(store, jobs, each, _CORRECTED), Refused)
+
+    named = dataset if lifted_by == "v1" else min(ids.imported)
+    status, line = lift(named, "--apply")
+
+    assert status == 0
+    assert {block["dataset"] for block in line["blocks"]} == {dataset, *ids.imported}
+    assert line["still_refused_by"] is None
+    for each in sorted(ids.imported):
+        for rows in (_ROWS, _CUT_ROWS):
+            refused = _v2_build(store, jobs, each, rows)
+            assert isinstance(refused, Refused)
+            assert refused.problem["code"] == "version_withdrawn"
+        assert isinstance(_v2_build(store, jobs, each, _CORRECTED), Published)
+    assert _api_build(store, dataset, _CORRECTED).state.revocation is None
+
+
+@pytest.mark.parametrize("definition", [_OPEN, _SEVEN], ids=["two-families", "seven-ids"])
+def test_a_dataset_of_another_family_builds_other_rows_under_the_block(
+    store, jobs, buckets, command, definition
+):
+    dataset, ids = _posted(store, definition), _ids(definition)
+    _recorded(store, dataset)
+    status, lines = command(buckets, f"{dataset}@{_V1}")
+    assert status == 0
+    effects = _line(lines, "datasets_version_taken_down")["dataset_ids"]
+    assert effects.keys() == {dataset, *ids.possible}
+
+    others = sorted(ids.possible - ids.imported)
+    assert others
+    assert {effects[each] for each in others} == {"rows refused"}
+    assert isinstance(_v2_build(store, jobs, others[0], _ROWS), Refused)
+    assert isinstance(_v2_build(store, jobs, others[0], _CORRECTED), Published)
+
+
+def test_a_standing_version_under_another_familys_id_is_named(store, jobs, buckets, command):
+    """It has files of its own, so it stays up until its own takedown, and the run exits 4. The run
+    is on an image other than the one that serves, which its line says and the next command
+    accepts too."""
+    dataset, ids = _posted(store, _OPEN), _ids(_OPEN)
+    _recorded(store, dataset)
+    other = min(ids.possible - ids.imported)
+    _v2_dataset(other)
+    version = _cv(other)
+    _publish(store, jobs, buckets, other, version)
+
+    serving = "b" * 40
+    for dry_run, event in (
+        (True, "datasets_takedown_planned"),
+        (False, "datasets_version_taken_down"),
+    ):
+        status, lines = command(
+            buckets,
+            f"{dataset}@{_V1}",
+            dry_run=dry_run,
+            serving=serving,
+            accept_other_image=True,
+        )
+        line = _line(lines, event)
+        assert (status, line["standing_versions"]) == (4, {version: "other_source"})
+        assert version not in line["refused_in_v2"]
+        assert (line["serving_commit"], line["other_image_accepted"]) == (serving, True)
+        assert line["image_commit"] not in (serving, "unknown")
+    unfinished = _line(lines, "datasets_takedown_unfinished")
+    [step] = [step for step in unfinished["next"] if f"admin takedown {version}" in step]
+    for printed in (step, unfinished["command"]):
+        assert f" --serving {serving} --accept-other-image" in printed
+
+    # Another publisher can rightly have equal rows.
+    assert command(buckets, f"{dataset}@{_V1}", accept_standing=[version])[0] == 0
+    assert command(buckets, version)[0] == 0
+    assert command(buckets, f"{dataset}@{_V1}")[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("posted", "lifted_by"), [("before", "v1"), ("before", "v2"), ("after", "v2")]
+)
+def test_a_takedown_in_v2_closes_the_api_dataset_that_imports_to_it(
+    store, jobs, buckets, command, lift, posted, lifted_by
+):
+    """A version 1 dataset is found by its rows and its definition. One first posted after the
+    takedown is refused as it builds. Another dataset with equal rows stays up and is named."""
+    ids = _ids(_OPEN)
+    dataset, v2_dataset = identity.spec_id_from_value(_OPEN), min(ids.imported)
+    other = _posted(store, _NO_FAMILY)
+    _recorded(store, other)
+    if posted == "before":
+        _posted(store, _OPEN)
+        _recorded(store, dataset)
+    _v2_dataset(v2_dataset)
+    version = _cv(v2_dataset)
+    _publish(store, jobs, buckets, v2_dataset, version)
+    closed = [f"{dataset}@{_V1}"] if posted == "before" else []
+
+    status, lines = command(buckets, version, dry_run=True, accept_standing=[other])
+    planned = _line(lines, "datasets_takedown_planned")
+    assert (status, planned["would_revoke"]) == (0, closed)
+    assert planned["standing_versions"] == {f"{other}@{_V1}": "other_source"}
+    status, lines = command(buckets, version, accept_standing=[other])
+
+    taken = _line(lines, "datasets_version_taken_down")
+    assert (status, taken["revoked_pairs"]) == (0, closed)
+    blocked = {v2_dataset, *([dataset] if posted == "before" else [])}
+    assert planned["would_block"] == taken["blocked_datasets"] == sorted(blocked)
+    with store.transaction() as tx:
+        assert withdrawn_dataset_ids(tx) == blocked
+    named = [
+        (line["dataset"], line["other_version"])
+        for line in lines
+        if line["event"] == "datasets_takedown_other_version"
+    ]
+    assert named == [(other, _V1)]
+    _posted(store, _OPEN)
+    for rows in (_ROWS, _CORRECTED):
+        with pytest.raises(SnapshotRevoked):
+            _api_build(store, dataset, rows)
+
+    assert lift(dataset if lifted_by == "v1" else v2_dataset, "--apply")[0] == 0
+    assert _sql("SELECT 1 FROM datasets.dataset_block WHERE lifted_at IS NULL") == []
+    # A repeat after the lift sets no new block.
+    assert command(buckets, version, accept_standing=[other])[0] == 0
+    assert _sql("SELECT 1 FROM datasets.dataset_block WHERE lifted_at IS NULL") == []
+    assert _api_build(store, dataset, _ROWS).state.revocation is not None
+    assert _api_build(store, dataset, _CORRECTED).state.revocation is None
+    assert _api_build(store, other, _CORRECTED).state.revocation is None
+
+
+@pytest.mark.parametrize("definition", [_NO_FAMILY, _PINNED], ids=["no-family", "pinned"])
+def test_a_definition_the_importer_does_not_publish_is_covered(
+    store, jobs, buckets, command, definition
+):
+    dataset, ids = _posted(store, definition), _ids(definition)
+    _recorded(store, dataset)
+
+    status, lines = command(buckets, f"{dataset}@{_V1}")
+
+    taken = _line(lines, "datasets_version_taken_down")
+    assert (status, taken["uncovered_in_v2"]) == (0, {})
+    (v2_dataset,) = ids.imported
+    assert isinstance(_v2_build(store, jobs, v2_dataset, _CORRECTED), Refused)
+
+
+def test_a_definition_that_cannot_be_imported_is_named_on_every_run(store, buckets, command):
+    dataset = _posted(store, _NOT_IMPORTED)
+    _recorded(store, dataset)
+
+    for dry_run in (True, False, False):
+        status, lines = command(buckets, f"{dataset}@{_V1}", dry_run=dry_run)
+        line = _line(lines, "datasets_takedown_not_covered")
+        assert (status, line["dataset"], line["reason"]) == (4, dataset, "placement_error")
+    taken = _line(lines, "datasets_version_taken_down")
+    assert taken["uncovered_in_v2"] == {dataset: "placement_error"}
+    assert taken["blocked_datasets"] == [dataset]
+
+
+def test_a_version_with_no_digest_blocks_the_ids_of_the_import(store, jobs, buckets, command):
+    """Its rows cannot be refused by id, so the block alone closes the dataset in v2."""
+    dataset, ids = _posted(store, _OPEN), _ids(_OPEN)
+    LiveVersionRecordWriter(store=store).record_version(_v1_record(dataset, _V1))
+
+    named = f"{dataset}@{_V1}"
+    status, lines = command(buckets, named)
+
+    taken = _line(lines, "datasets_version_taken_down")
+    assert (status, taken["base_rows_sha256"]) == (4, None)
+    assert taken["standing_versions"] == {named: "not_searched:digest"}
+    for accepted in (named, dataset):
+        assert command(buckets, named, accept_standing=[accepted])[0] == 0
+    assert taken["blocked_datasets"] == sorted({dataset, *ids.imported})
+    assert isinstance(_v2_build(store, jobs, min(ids.imported), _CORRECTED), Refused)
+
+
+def test_a_takedown_behind_api_closes_a_second_definition_of_the_dataset(store, buckets, command):
+    """Two version 1 definitions import to the same ids and hold the rows. The takedown of one
+    revokes the other, closes an analysis whose recipe names it, and keeps Search from both."""
+    dataset, second = _posted(store, _OPEN), _posted(store, _OPEN_TWICE)
+    assert dataset != second
+    assert _ids(_OPEN) == _ids(_OPEN_TWICE)
+    for each in (dataset, second):
+        _recorded(store, each)
+    analysis = ("ops_" + "a" * 32, "ocv_" + "a" * 32)
+    LiveVersionRecordWriter(store=store).record_version(
+        replace(
+            _v1_record(*analysis),
+            facts=FrameLineage(input_content_versions=[_V1]),
+            recipe_roots=((second, _V1),),
+        )
+    )
+    recipe = {"roots": [{"dataset": {"spec_id": second, "content_version": _V1}}]}
+    _sql(
+        "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
+        "replay_key, recipe, recorded_at) VALUES (%s, %s, 'n', 'r', %s::jsonb, now())",
+        *analysis,
+        json.dumps(recipe),
+    )
+
+    reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
+    before = reader.read_version_state(*analysis)
+    assert before is not None and before.revocation is None
+
+    status, lines = command(buckets, f"{dataset}@{_V1}")
+
+    taken = _line(lines, "datasets_version_taken_down")
+    assert (status, taken["revoked_pairs"]) == (
+        0,
+        sorted(f"{each}@{_V1}" for each in (dataset, second)),
+    )
+    after = reader.read_version_state(*analysis)
+    assert after is not None and after.revocation is not None
+    with store.transaction() as tx:
+        assert {dataset, second} <= withdrawn_dataset_ids(tx)
+
+
+def test_a_version_with_the_other_party_totals_is_accepted_or_taken_down(
+    store, jobs, buckets, command, lift
+):
+    """Nothing recorded says whether it has the withdrawn figures, so an operator who read it can
+    accept it, by its id, on each run. A version built after the lift, from the corrected source,
+    is not named."""
+    datasets = _both_totals(_OPEN)
+    named, version = _cv(datasets["kept"]), _cv(datasets["left_out"], _CUT_ROWS)
+    _publish(store, jobs, buckets, datasets["kept"], named)
+    facts = {**_built_facts(), "rows_sha256": _CUT_ROWS}
+    _publish(store, jobs, buckets, datasets["left_out"], version, facts=facts)
+
+    for unrelated in ("cv_" + "9" * 32, datasets["kept"]):
+        assert command(buckets, named, accept_standing=[unrelated], dry_run=True)[0] == 4
+    status, lines = command(buckets, named, accept_standing=[datasets["left_out"]], dry_run=True)
+    assert (status, lines[-1]["standing_accepted"]) == (0, [version])
+    for dry_run, event in (
+        (True, "datasets_takedown_planned"),
+        (False, "datasets_version_taken_down"),
+    ):
+        status, lines = command(buckets, named, dry_run=dry_run, accept_standing=[version])
+        line = _line(lines, event)
+        assert (status, line["standing_accepted"]) == (0, [version])
+        assert line["standing_versions"] == {version: "other_party_totals"}
+
+    assert command(buckets, version)[0] == 0
+    for each in datasets.values():
+        assert lift(each, "--apply")[0] == 0
+    assert isinstance(_v2_build(store, jobs, datasets["left_out"], _CORRECTED), Published)
+    status, lines = command(buckets, named)
+    line = _line(lines, "datasets_version_taken_down")
+    assert (status, line["standing_versions"]) == (0, {})
+
+
+def test_a_dataset_id_accepts_the_doubtful_versions_of_it_that_the_run_names(
+    store, jobs, buckets, command
+):
+    """The line lists each version, and one with the withdrawn rows is still to be taken down."""
+    datasets, dataset = _both_totals(_OPEN), _posted(store, _OPEN)
+    named = _cv(datasets["left_out"])
+    _publish(store, jobs, buckets, datasets["left_out"], named)
+    _sql(
+        "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+        "VALUES (%s, %s, 'spec_v1', 'single')",
+        dataset,
+        datasets["kept"],
+    )
+    for rows in (_CUT_ROWS, _CORRECTED):
+        _api_build(store, dataset, rows)
+    doubtful = sorted(
+        f"{dataset}@{mint_content_version(frame_sha256=rows)}" for rows in (_CUT_ROWS, _CORRECTED)
+    )
+
+    status, lines = command(buckets, named, accept_standing=[dataset], dry_run=True)
+    line = _line(lines, "datasets_takedown_planned")
+    assert (status, line["standing_accepted"]) == (0, doubtful)
+
+    unplaced = _posted(store, _NOT_IMPORTED)
+    _recorded(store, unplaced)
+    status, lines = command(buckets, named, accept_standing=[dataset, unplaced])
+    line = _line(lines, "datasets_version_taken_down")
+    assert (status, line["standing_accepted"]) == (4, doubtful)
+    assert line["standing_versions"][f"{unplaced}@{_V1}"] == "not_importable"
+
+
+@pytest.mark.parametrize("taken", ["kept", "api"])
+def test_equal_rows_of_another_dataset_are_named_until_accepted(
+    store, jobs, buckets, command, taken
+):
+    """They can be sound, so an operator who read them can accept them, in either store."""
+    datasets, dataset = _both_totals(_OPEN), _posted(store, _OPEN)
+    _recorded(store, dataset)
+    named = f"{dataset}@{_V1}"
+    if taken == "kept":
+        named = _cv(datasets["kept"])
+        _publish(store, jobs, buckets, datasets["kept"], named)
+    api, v2 = _posted(store, _PINNED), "spec_" + "7" * 32
+    _recorded(store, api)
+    _v2_dataset(v2)
+    _publish(store, jobs, buckets, v2, _cv(v2))
+    standing = {f"{api}@{_V1}": "other_source", _cv(v2): "other_source"}
+
+    for dry_run, event in (
+        (True, "datasets_takedown_planned"),
+        (False, "datasets_version_taken_down"),
+    ):
+        status, lines = command(buckets, named, dry_run=dry_run)
+        assert (status, _line(lines, event)["standing_versions"]) == (4, standing)
+    status, lines = command(buckets, named, accept_standing=[api, v2])
+    line = _line(lines, "datasets_version_taken_down")
+    assert (status, line["standing_accepted"]) == (0, sorted(standing))
+
+
+@pytest.mark.parametrize("why", ["version", "dataset"])
+def test_a_repeat_after_the_row_of_the_version_is_gone_names_what_it_cannot_compare(
+    store, jobs, buckets, command, why
+):
+    """The block still names the dataset, whose `/api` record has other rows than any known.
+    Without the block nothing names the dataset, and the version itself stands for it."""
+    kept, dataset = _both_totals(_OPEN)["kept"], _posted(store, _OPEN)
+    named = _cv(kept)
+    _sql(
+        "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+        "VALUES (%s, %s, 'spec_v1', 'single')",
+        dataset,
+        kept,
+    )
+    _api_build(store, dataset, _CORRECTED)
+    _publish(store, jobs, buckets, kept, named)
+    assert command(buckets, named)[0] == 0
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
+    _sql("DELETE FROM datasets.operation WHERE result_version = %s", named)
+    _sql("DELETE FROM datasets.v2_version WHERE id = %s", named)
+    other = f"{dataset}@{mint_content_version(frame_sha256=_CORRECTED)}"
+    standing = {other: "not_compared:version", named: "not_searched:digest"}
+    if why == "dataset":
+        _sql("DELETE FROM datasets.dataset_block WHERE version_id = %s", named)
+        standing = {named: "not_compared:dataset"}
+
+    status, lines = command(buckets, named)
+    line = _line(lines, "datasets_version_taken_down")
+    assert (status, line["standing_versions"]) == (4, standing)
+    assert line["versions_not_compared"] == 1
+    assert command(buckets, named, accept_standing=list(standing))[0] == 0
+
+
+@pytest.mark.parametrize("taken", ["kept", "api"])
+def test_a_definition_that_cannot_be_imported_is_named_for_its_equal_rows(
+    store, jobs, buckets, command, taken
+):
+    """Nothing says whether it is the same dataset, and it holds the withdrawn rows, so it cannot be
+    accepted. Its own takedown ends it."""
+    unplaced = _posted(store, _NOT_IMPORTED)
+    _recorded(store, unplaced)
+    if taken == "api":
+        named = f"{_posted(store, _OPEN)}@{_V1}"
+        _recorded(store, named.partition("@")[0])
+    else:
+        dataset = _both_totals(_OPEN)["kept"]
+        named = _cv(dataset)
+        _publish(store, jobs, buckets, dataset, named)
+    standing = f"{unplaced}@{_V1}"
+
+    status, lines = command(buckets, named, accept_standing=[standing, unplaced])
+
+    line = _line(lines, "datasets_version_taken_down")
+    assert (status, line["standing_versions"]) == (4, {standing: "not_importable"})
+    assert line["standing_accepted"] == []
+    command(buckets, standing)
+    assert command(buckets, named)[0] == 0
+
+
+_RECORDS = ("digest", "older", "bare", "older_bare")
+"""A v1 record: with its digest and today's id, with an id an older rule minted, and each of these
+without a digest."""
+
+
+def _cells(down: str, standing: str, cut: bool, bound: str, *outcomes: str):
+    """One row of the grid, with an outcome for each of `_RECORDS`, or one for a digest alone."""
+    for record, outcome in zip(_RECORDS, outcomes, strict=False):
+        yield pytest.param(
+            down,
+            standing,
+            cut,
+            bound,
+            record,
+            outcome,
+            id=f"{down}-{standing}-{'cut' if cut else 'whole'}-{bound}-{record}",
+        )
+
+
+_GRID = [
+    cell
+    for row in (
+        _cells("api", "api", False, "none", "closed", "closed", "closed", "not found"),
+        _cells("api", "api", False, "id_map", "closed", "closed", "closed", "not_compared:digest"),
+        _cells("api", "api_cut", True, "none", "closed"),
+        _cells(
+            "api", "kept", False, "none", "refused", "refused", "refused", "not_compared:digest"
+        ),
+        _cells(
+            "api", "kept", False, "id_map", "refused", "refused", "refused", "not_compared:digest"
+        ),
+        _cells("api", "kept", False, "map", "refused", "refused", "refused", "refused"),
+        _cells("api", "left_out", False, "none", *["other_party_totals"] * 4),
+        _cells("api", "left_out", True, "none", "cut"),
+        _cells("api_cut", "api", True, "none", "closed"),
+        _cells("api_cut", "api_cut", True, "none", "closed"),
+        _cells("api_cut", "kept", True, "none", "refused"),
+        _cells("api_cut", "left_out", True, "none", "cut"),
+        _cells("api_cut", "left_out", True, "map", "cut", "cut", "cut", "cut"),
+        _cells("kept", "api", False, "none", "closed", "closed", "closed", "not found"),
+        _cells("kept", "api", False, "id_map", "closed", "closed", "closed", "not_compared:digest"),
+        _cells("kept", "api", False, "map", *["closed"] * 4),
+        _cells("kept", "api_cut", True, "none", *["closed"] * 4),
+        _cells("kept", "left_out", False, "none", "other_party_totals"),
+        _cells("kept", "left_out", True, "none", "cut"),
+        _cells("left_out", "api", False, "none", *["not found"] * 4),
+        _cells("left_out", "api", False, "id_map", *["other_party_totals"] * 4),
+        _cells("left_out", "api", True, "none", *["uncut_base"] * 4),
+        _cells("left_out", "api_cut", True, "none", "closed", "closed", "closed", "not found"),
+        _cells("left_out", "api_cut", True, "id_map", "closed", "closed", "closed", "base named"),
+        _cells("left_out", "api_cut", True, "map", *["closed"] * 4),
+        _cells("left_out", "kept", False, "none", "other_party_totals"),
+        _cells("left_out", "kept", True, "none", "uncut_base"),
+    )
+    for cell in row
+]
+"""What a takedown of one version does with another that stands: a v1 version with the party totals
+(`api`) or its `api_cut` without them, and a v2 one with them `kept` or `left_out`. `cut` says
+whether v1 recorded the cut. `bound` is the row that binds the v1 dataset: none, one of the id map,
+or one of the version map too. Two v2 versions of one definition with one `party_totals` and the
+same rows are one version."""
+
+
+def test_the_grid_has_a_row_for_each_pair_of_versions():
+    kinds = ("api", "api_cut", "kept", "left_out")
+    pairs = {cell.values[:2] for cell in _GRID}
+    assert pairs == set(itertools.product(kinds, kinds)) - {(each, each) for each in kinds[2:]}
+
+
+@pytest.mark.parametrize(("down", "standing", "cut", "bound", "record", "outcome"), _GRID)
+def test_a_takedown_closes_or_names_each_version_with_the_figures(
+    store, jobs, buckets, command, down, standing, cut, bound, record, outcome
+):
+    datasets = _both_totals(_OPEN)
+    rows = {"api": _ROWS, "api_cut": _CUT_ROWS, "kept": _ROWS, "left_out": _CUT_ROWS}
+    # The record tried is the v1 version that stands, or that is taken down beside a v2 one.
+    tried = standing if standing.startswith("api") else down
+    v2 = {"api": "kept", "api_cut": "left_out"}
+
+    def recorded(definition: Mapping[str, Any], kinds: Sequence[str], tried: str | None) -> dict:
+        dataset, names, base = _posted(store, definition), {}, None
+        for kind in kinds:
+            how = record if kind == tried else "digest"
+            version = mint_content_version(frame_sha256=rows[kind])
+            if how.startswith("older"):
+                version = "cv_" + "9" * 32
+            LiveVersionRecordWriter(store=store).record_version(
+                replace(
+                    _v1_record(dataset, version, base=base),
+                    frame_sha256=None if how.endswith("bare") else rows[kind],
+                )
+            )
+            names[kind], base = f"{dataset}@{version}", version
+        if bound != "none":
+            _sql(
+                "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+                "VALUES (%s, %s, 'spec_v1', 'single')",
+                dataset,
+                datasets["kept"],
+            )
+        if bound == "map":
+            _sql(
+                "INSERT INTO datasets.pinned_version_map "
+                "(old_dataset, old_version, dataset_id, new_version, support) "
+                "VALUES (%s, %s, %s, %s, 'single')",
+                *names[tried].split("@"),
+                datasets[v2[tried]],
+                _cv(datasets[v2[tried]], rows[tried]),
+            )
+        return names
+
+    kinds = ("api", "api_cut") if cut else ("api",)
+    names: dict[str, str] = {}
+    if cut or {down, standing} & v2.keys():
+        both = down in v2 and standing in v2
+        names = recorded(_OPEN, kinds, None if both else tried)
+    down_name = names.get(down)
+    if down == standing or (down in v2 and standing in v2 and bound == "id_map"):
+        names = recorded(_OPEN_TWICE, kinds, tried)
+    for kind in {down, standing} & datasets.keys():
+        names[kind] = _cv(datasets[kind], rows[kind])
+        facts = {**_built_facts(), "rows_sha256": rows[kind]}
+        _publish(store, jobs, buckets, datasets[kind], names[kind], facts=facts)
+    down_name, name = down_name or names[down], names[standing]
+
+    seen = []
+    for event in ("planned", "taken_down", "taken_down"):
+        status, lines = command(buckets, down_name, dry_run=event == "planned")
+        if status == 1:
+            [line] = lines
+            seen.append("refused" if f" {name} " in " ".join(line["next"]) else "failed")
+            continue
+        line = _line(lines, f"datasets_{'takedown' if event == 'planned' else 'version'}_{event}")
+        named = line["standing_versions"]
+        assert status == (4 if named else 0)
+        if name in named:
+            seen.append(named[name])
+        elif name in line["would_revoke" if event == "planned" else "revoked_pairs"] or _sql(
+            "SELECT 1 FROM datasets.version_revocation WHERE subject_id = %s "
+            "AND content_version = %s",
+            *name.split("@"),
+        ):
+            seen.append("closed")
+        elif standing == "api_cut" and names["api"] in named:
+            seen.append("base named")
+        else:
+            seen.append("not found")
+    assert seen == [outcome] * 3
+
+
+def test_api_refuses_rows_withdrawn_under_the_id_of_another_family(store, jobs, buckets, command):
+    """A definition does not say which family a search picks, so the rows are refused under each.
+    The dataset is not blocked, and its other rows build."""
+    dataset, ids = _posted(store, _OPEN), _ids(_OPEN)
+    other = min(ids.possible - ids.imported)
+    _v2_dataset(other)
+    _publish(store, jobs, buckets, other, _cv(other))
+    assert command(buckets, _cv(other))[0] == 0
+
+    assert _api_build(store, dataset, _ROWS).state.revocation is not None
+    assert _api_build(store, dataset, _CORRECTED).state.revocation is None

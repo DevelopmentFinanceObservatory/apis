@@ -37,7 +37,6 @@ from dfo_apis.datasets.serving.builds.staleness import (
     StaleReason,
     dataset_stale_reason,
 )
-from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_MAX,
@@ -51,6 +50,7 @@ from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.version_id import derived_version_id
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity

@@ -264,7 +264,8 @@ class VersionRecord:
     # version row. `None` writes no record.
     describer: VersionDescriber | None = field(default=None, compare=False)
     # The dataset and version of each root of the recipe a published frame came with, which is
-    # stored after the version. The write judges them for withdrawals and does not store them.
+    # stored after the version, with an empty text for what a root leaves out. The write judges them
+    # for withdrawals and does not store them.
     recipe_roots: tuple[tuple[str, str], ...] = field(default=(), compare=False)
 
     def __post_init__(self) -> None:
@@ -479,7 +480,8 @@ class VersionRecordWriter(Protocol):
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         """Store `write` in one transaction. It writes the record and its links, and reads back
-        the version the response serves.
+        the version the response serves. A version whose rows a takedown withdrew is stored with
+        its revocation, which the state read back has. The caller moves the head to it and refuses.
 
         Raises:
             SnapshotRevoked: A takedown blocks the dataset, or one it is derived from. Nothing
@@ -829,8 +831,9 @@ class SubjectHead:
     `labels_incomplete` says whether the head's version record has an output profile whose
     labels were not read (`ManifestFacts.labels_incomplete`). `mixed_latest_window` says
     whether that record stores a `latest` applied window (`coverage.window`) whose start and
-    end years differ. A head a write returns is read back in the write's transaction, so it
-    states what a later head read states.
+    end years differ. `revoked` says whether the head's version is revoked under `subject_id`.
+    A head a write returns is read back in the write's transaction, so it states what a later
+    head read states.
     """
 
     subject_id: str
@@ -842,6 +845,7 @@ class SubjectHead:
     family: RecordedFamily | None = None
     labels_incomplete: bool | None = None
     mixed_latest_window: bool = False
+    revoked: bool = False
 
 
 @dataclass(frozen=True)

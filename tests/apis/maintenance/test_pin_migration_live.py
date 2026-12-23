@@ -22,7 +22,6 @@ from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.serving.builds import expiry, frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.builds.takedown import take_down
-from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
@@ -45,6 +44,7 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     LiveSnapshotReader,
@@ -712,6 +712,35 @@ def test_a_pin_of_a_withdrawn_version_revokes_its_old_pair(store, tmp_path: Path
     assert _sql("SELECT subject_id, content_version, reason FROM datasets.version_revocation") == [
         (_OLD, old, "licence")
     ]
+
+
+@pytest.mark.parametrize("version", ["built", "new"])
+def test_a_pair_revoked_after_the_plan_is_left_unmapped(
+    store, tmp_path: Path, monkeypatch, version: str
+):
+    """A v1 takedown revokes the pair once the run has read it as standing. The write asks again
+    under the retention lock, so neither a version that a build made nor a new one takes the
+    pair."""
+    rig = _rig(store, tmp_path)
+    old, _ = _pin(store, rig, target=rig.dataset if version == "built" else _other_dataset(rig))
+    owner, name = (pin_migration, "map_pair") if version == "built" else (keeping, "store_in_place")
+    write = getattr(owner, name)
+
+    def revoked_before(*args, **kwargs):
+        _sql(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+            "revoked_at) VALUES (%s, %s, 'licence', now())",
+            _OLD,
+            old,
+        )
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, revoked_before)
+    before = _state()
+
+    assert _counts(_migrate(store, rig)) == {"revoked": 1}
+
+    assert _state() == before
 
 
 def _derived_from_withdrawn(

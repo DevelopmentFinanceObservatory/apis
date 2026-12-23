@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 from dfo_apis.datasets.admission.admission import (
@@ -18,6 +19,7 @@ from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.render.renditions import servable_frame_location, stored_frame_location
 from dfo_apis.datasets.runtime.timings import label, phase
 from dfo_apis.datasets.serving.heads.head_freshness import (
+    REVOKED,
     SCOPE_UNSETTLED,
     Freshness,
     HeadRead,
@@ -60,12 +62,14 @@ from dfo_apis.datasets.serving.reads.stored_reads import load_stored
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import HeadFenceLost, SubjectHead, Trigger
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, store_answering
-from dfo_apis.stores.dataset_records.snapshot import select_servable_locations
+from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, select_servable_locations
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
+from dfo_data_tools.materialise.output.formats import ExcelLimitError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
 
@@ -281,7 +285,10 @@ def serve_current(
     need artefact-store reads. Past that window a head older than `head_max_age` rebuilds,
     which catches corrections no fingerprint member sees. Otherwise `resolve_requests` runs
     once and one graph read compares the head's dependency fingerprint: a match confirms the
-    head and serves it, or the winner when another call advanced it first. A head with no
+    head and serves it, or the winner when another call advanced it first. A head whose version
+    is revoked is not compared: past the window it rebuilds unless a takedown blocks the
+    dataset, and a rebuild that fails starts another window (`_failure_starts_window`). A head
+    with no
     fingerprint, a changed fingerprint, or a head that cannot render the request rebuilds with
     the observed head as `expected_head`, so a concurrent head update is never overwritten. The
     rebuild names its `rebuild_reason` on the timings line.
@@ -485,11 +492,15 @@ def _rebuild(
     subject since `head` was read. With `joins` false, a repair of a head that answers the call,
     a run already under way raises `RebuildRunning` before anything is read
     (`RebuildFlights.turn`), and a row it submits to the worker restarts at most once a recheck
-    window."""
+    window, as a rebuild of a head on a revoked version does. A rebuild of such a head that
+    fails starts a recheck window before its turn ends (`_failure_starts_window`), so the
+    callers waiting for it do not try again."""
     subject_id = stored.spec_id
+    spaced = functools.partial(_failure_starts_window, head, reason=rebuild_reason, deps=deps)
     if joins:
         # Read before the wait, so a caller whose members do not resolve refuses at once.
-        requests()
+        with spaced():
+            requests()
     kept: list[Manifest] = []
 
     def head_answers() -> bool:
@@ -517,22 +528,24 @@ def _rebuild(
             if rebuild_mark(current) != rebuild_mark(head) or _confirmed_since(head, current):
                 return None
         label("rebuild_reason", rebuild_reason)
+        spaces = not joins or rebuild_reason == REVOKED
         try:
-            served = materialise_and_record(
-                stored,
-                requests=requests(),
-                options=options,
-                trigger=trigger,
-                deps=deps,
-                trace_id=trace_id,
-                expected_head=head,
-                coverage_snapshot=snapshot,
-                admitted=admitted,
-                progress=progress,
-                strip_pointer=strip_pointer,
-                keep_head=head_answers,
-                reset_spacing=None if joins else deps.head_recheck_interval,
-            )
+            with spaced():
+                served = materialise_and_record(
+                    stored,
+                    requests=requests(),
+                    options=options,
+                    trigger=trigger,
+                    deps=deps,
+                    trace_id=trace_id,
+                    expected_head=head,
+                    coverage_snapshot=snapshot,
+                    admitted=admitted,
+                    progress=progress,
+                    strip_pointer=strip_pointer,
+                    keep_head=head_answers,
+                    reset_spacing=deps.head_recheck_interval if spaces else None,
+                )
         except ScopeFellBack:
             # `head_answers` kept the head, so there is one.
             assert head is not None
@@ -587,6 +600,34 @@ def _rebuild(
         family=served.family,
         coverage_stamp=snapshot.stamp,
     )
+
+
+@contextmanager
+def _failure_starts_window(
+    head: SubjectHead | None, *, reason: str, deps: DefinitionDeps
+) -> Generator[None]:
+    """Confirm a `head` that rebuilds because its version is revoked (`reason`) when the rebuild
+    fails inside the block, so a source that does not answer is asked once a recheck window
+    and the head's withdrawal refuses the calls meanwhile. An exception that says nothing of the
+    sources starts no window: a withdrawal, which moved the head or blocks it, a cancelled run,
+    a lost fence, work left to the worker, a full queue or ledger, and a format too small for
+    the rows."""
+    try:
+        yield
+    except (
+        SnapshotRevoked,
+        MaterialisationCancelled,
+        HeadFenceLost,
+        OperationSubmitted,
+        OperationBacklogFull,
+        MintBackpressure,
+        ExcelLimitError,
+    ):
+        raise
+    except Exception:
+        if head is not None and reason == REVOKED:
+            confirm_kept_head(head, reason=reason, deps=deps)
+        raise
 
 
 def _confirmed_since(read: SubjectHead | None, current: SubjectHead | None) -> bool:

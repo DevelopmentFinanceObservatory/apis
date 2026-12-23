@@ -97,6 +97,12 @@ def _named(door: Door, route: str, share_id: str):
     )
 
 
+def _instants(retention: dict[str, object]) -> dict[str, object]:
+    """`retention` with its date as an instant, since the server's time zone sets its offset."""
+    held = retention.get("held_until")
+    return retention | ({"held_until": datetime.fromisoformat(held)} if held else {})
+
+
 _HELD_UNTIL = datetime.now(UTC) + timedelta(days=20)
 
 
@@ -107,7 +113,7 @@ _HELD_UNTIL = datetime.now(UTC) + timedelta(days=20)
         (
             False,
             _HELD_UNTIL,
-            {"pinned": False, "held_until": _HELD_UNTIL.isoformat().replace("+00:00", "Z")},
+            {"pinned": False, "held_until": _HELD_UNTIL},
         ),
     ],
     ids=["kept", "released"],
@@ -126,9 +132,9 @@ def test_a_named_read_and_the_history_of_a_v2_frame_state_its_v2_retention(
 
     assert named.status_code == 200, named.json()
     if route == "card":
-        assert named.json()["retention"] == retention
+        assert _instants(named.json()["retention"]) == retention
     (entry,) = history["served"]
-    assert (entry["retention"], entry["fetchable"]) == (retention, True)
+    assert (_instants(entry["retention"]), entry["fetchable"]) == (retention, True)
 
 
 @pytest.mark.parametrize("route", ["data", "card"])

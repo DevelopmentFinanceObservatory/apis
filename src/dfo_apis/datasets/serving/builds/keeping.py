@@ -62,7 +62,8 @@ A kept version's files are read from the pinned bucket under the names `files` r
 the names its `files` record, unkept, and writes the pinned map row from the v1 pair, in one
 transaction that takes the locks `pin_migration.map_pair` takes: the retention lock shared, the
 version's write lock and its row. A withdrawn `cv_` gets the map row and the v1 revocation of
-the pair (`pinned_map.revoke_pinned_pairs`), which commit before `VersionWithdrawn` is raised.
+the pair (`pinned_map.revoke_pinned_pairs`), which commit before `VersionWithdrawn` is raised. A
+pair that v1 withdrew by itself writes nothing and raises `PairRevoked`.
 A new row has `expires_at` `VERSION_LIFETIME` on, capped at `IMPORTED_OBJECT_LIFETIME` after
 the earliest registration of the names, so the row expires before the bucket's lifecycle
 deletes an object of it, and a `pending` file job for each prepared file. A row past its
@@ -180,6 +181,23 @@ class VersionWithdrawn(Exception):
         self.version_id = version_id
         self.replaced_by = replaced_by
         self.reason = reason
+
+
+class PairRevoked(Exception):
+    """The v1 pair, or the version it groups or cuts, is withdrawn, and the v2 version it would
+    map to is not. Mapped to it, the pair's rows would be served again under that version."""
+
+    def __init__(self, mapping: PinnedMapping) -> None:
+        super().__init__(f"{mapping.old_dataset}@{mapping.old_version} is revoked")
+        self.mapping = mapping
+
+
+def refuse_revoked(tx: Transaction, mapping: PinnedMapping) -> None:
+    """Raise `PairRevoked` when the v1 pair of `mapping` is withdrawn
+    (`pinned_map.withdrawn_references`). The caller holds the retention lock, so a takedown of
+    the pair commits wholly before this read or wholly after the mapping."""
+    if pinned_map.withdrawn_references(tx, {(mapping.old_dataset, mapping.old_version)}):
+        raise PairRevoked(mapping)
 
 
 class DatasetBlocked(Exception):
@@ -414,6 +432,7 @@ def store_in_place(
     Raises:
         VersionWithdrawn: The `cv_` is withdrawn or replaced. The map row and the pair's v1
             revocation are written first.
+        PairRevoked: The v1 pair is withdrawn and the `cv_` is not. Nothing is written.
         DatasetBlocked: The dataset has a block, lifted or not, that is not in
             `accepted_blocks`, and the call would insert, refresh or repair the row. Nothing is
             written.
@@ -441,6 +460,7 @@ def store_in_place(
         if withdrawal is not None:
             pinned_map.revoke_pinned_pairs(tx, version_id, reason=withdrawal.reason)
         else:
+            refuse_revoked(tx, mapping)
             now = v2_versions.database_now(tx)
             if (
                 row is None
@@ -714,6 +734,7 @@ __all__ = [
     "KeepingDeps",
     "Kept",
     "MappingConflict",
+    "PairRevoked",
     "RecoveredKeeps",
     "StoredInPlace",
     "VersionExpired",
@@ -725,6 +746,7 @@ __all__ = [
     "is_v2_version",
     "keep",
     "recover_keeps",
+    "refuse_revoked",
     "release",
     "store_in_place",
 ]

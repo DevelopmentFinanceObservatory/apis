@@ -126,6 +126,15 @@ _SECOND_INPUT = "cv_" + "4" * 32
 _HEAD = "cv_" + "5" * 32
 
 
+# The commit of the image that runs a takedown and serves.
+_COMMIT = "a" * 40
+
+
+@pytest.fixture(autouse=True)
+def build_commit(monkeypatch):
+    monkeypatch.setenv("DFO_BUILD_COMMIT", _COMMIT)
+
+
 def _takedown(store, copies, presentation):
     outcome = take_down(
         store,
@@ -638,7 +647,7 @@ def test_command_repeats_the_same_dataset_tag_purge_on_a_takedown_rerun(
     monkeypatch.setattr(upkeep, "purge_dataset_files", purge)
     for _ in range(2):
         result = upkeep.takedown_command(
-            version=_INPUT, reason="withdrawn", by="operator", replaced_by=None
+            version=_INPUT, reason="withdrawn", by="operator", replaced_by=None, serving=_COMMIT
         )
         assert result in {0, upkeep.TAKEDOWN_WITHDRAWING}
     expected = sorted({_INPUT, _DERIVED, legacy})
@@ -744,8 +753,14 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
 
         monkeypatch.setattr(upkeep, "drawn_components", unread)
 
+    serving = "b" * 40
     result = upkeep.takedown_command(
-        version=_INPUT, reason="wrong rows", by="operator", replaced_by=_OTHER
+        version=_INPUT,
+        reason="wrong rows",
+        by="operator",
+        replaced_by=_OTHER,
+        serving=serving,
+        accept_other_image=True,
     )
 
     assert result == exit_code
@@ -753,22 +768,24 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
         json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")
     ]
     [line] = [line for line in lines if line["event"] == "datasets_version_taken_down"]
+    assert (line["image_commit"], line["serving_commit"]) == (_COMMIT, serving)
+    assert line["other_image_accepted"] is True
     command = (
         f"datasets-maintenance admin takedown {_INPUT} --reason 'wrong rows' --by operator "
-        f"--replaced-by {_OTHER}"
+        f"--replaced-by {_OTHER} --serving "
     )
     unfinished = upkeep.unfinished_takedowns(store)
     if components.startswith("off"):
         last = lines[-1]
         assert last["event"] == "datasets_takedown_unfinished"
         assert (last["version"], set(last["versions"])) == (_INPUT, {_INPUT, _DERIVED})
-        assert last["command"] == command
+        assert last["command"] == f"{command}{serving} --accept-other-image"
         assert last["done"] and last["not_done"] and last["next"]
     else:
         assert "datasets_takedown_unfinished" not in {line["event"] for line in lines}
     if components in ("off", "off-count-unread"):
         # The card draws on `_DERIVED`, whose withdrawal came with the one of `_INPUT`.
-        assert unfinished == [upkeep.UnfinishedTakedown(_INPUT, 1, False, command)]
+        assert unfinished == [upkeep.UnfinishedTakedown(_INPUT, 1, False, command + "COMMIT")]
         monkeypatch.setattr(upkeep, "UNPURGED_ERROR_AFTER", timedelta(0))
         assert [each.overdue for each in upkeep.unfinished_takedowns(store)] == [True]
     elif components == "off-without-a-presentation-user":
@@ -798,6 +815,8 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
 
     given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_unnamed": 2}
     given |= {"source_corrected": True, "withdraw_live_slots": True, "time_limit": 90}
+    given |= {"serving": _COMMIT, "accept_other_image": True}
+    given |= {"accept_standing": [_OTHER, f"{_DATASET}@{_OTHER}", _DATASET]}
     command = upkeep._command_line("admin", "takedown", _INPUT, **given)
     parsed = {}
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)
@@ -1146,6 +1165,7 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
         _, lines = run(dry_run=True)
         [plan] = [line for line in lines if line["event"] == "datasets_takedown_planned"]
         assert ("live_slots_lost_next" in plan) is (plan["live_slots_lost"] > 0)
+        assert (plan["serving_commit"], plan["other_image_accepted"]) == (_COMMIT, False)
         return plan
 
     plan = planned()
@@ -3200,6 +3220,7 @@ def _takedown_lines(monkeypatch, capsys, store, copies, presentation):
             reason="withdrawn",
             by="operator",
             replaced_by=None,
+            serving=_COMMIT,
             dry_run=dry_run,
             **accepted,
         )
@@ -3760,6 +3781,8 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
 ):
     from dfo_apis.maintenance import upkeep
 
+    with store.transaction() as tx:
+        tx.execute("UPDATE datasets.v2_version SET facts = '{}'")
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
 
     def broken(*args, **kwargs):
@@ -3781,9 +3804,14 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
 
     with store.transaction() as tx:
         tx.execute("DELETE FROM datasets.v2_version WHERE id = %s", (_OTHER,))
-    # The fixture's versions record no rows digest, so equal rows elsewhere were not searched and
-    # the empty list is no answer.
-    line, named, _ = _others(run(dry_run=True)[1], event)
+    # No rows digest is recorded, so equal rows elsewhere were not searched and the empty list is no
+    # answer.
+    status, lines = run(dry_run=True)
+    line, named, _ = _others(lines, event)
+    assert (status, line["standing_versions"]) == (
+        4,
+        {_INPUT: "not_searched:digest", _DERIVED: "not_searched:digest"},
+    )
     assert (line["other_versions"], line["other_versions_found"], named) == (None, 0, {})
     assert set(line["other_versions_no_rows_digest"]) == {_INPUT, _DERIVED}
 
