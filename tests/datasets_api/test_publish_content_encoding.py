@@ -534,7 +534,9 @@ def _second_publish_while_first_holds_the_permit(
         first = asyncio.create_task(
             _asgi_post(app, first_receive, content_length=len(body), encoding=encoding)
         )
-        await first_reading.wait()
+        reading = asyncio.create_task(first_reading.wait())
+        await asyncio.wait({first, reading}, return_when=asyncio.FIRST_COMPLETED)
+        assert first_reading.is_set(), f"the first publish answered unread: {first.result()}"
         if first_holds_permit_in == "build":
             assert await asyncio.to_thread(build_started.wait, 10)
         second_status, second_problem = await _asgi_post(
