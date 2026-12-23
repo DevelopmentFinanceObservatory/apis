@@ -216,6 +216,14 @@ for."""
 _RELATIONS: tuple[Relation, ...] = get_args(Relation.__value__)
 
 
+class Standing(NamedTuple):
+    """How a version that stands is related to one taken down, and its `dataset`, `None` when no
+    row names it."""
+
+    relation: Relation
+    dataset: str | None
+
+
 @dataclass(frozen=True)
 class ApiVersions:
     """What a takedown of one version reaches behind `/api` (`_reach`). `dataset` is the version's
@@ -269,7 +277,7 @@ class ApiFamily:
     root: tuple[str, str]
     reached: ApiVersions
     refused_in_v2: Sequence[str]
-    standing: Mapping[str, Relation]
+    standing: Mapping[str, Standing]
 
     @property
     def references(self) -> set[VersionReference]:
@@ -554,11 +562,11 @@ def api_family(
 
 def standing_versions(
     tx: Transaction, found: Mapping[str, ApiVersions], *, linked: IdsOf
-) -> tuple[list[str], dict[str, Relation]]:
+) -> tuple[list[str], dict[str, Standing]]:
     """What a takedown of the versions of `found` leaves for `/v2` to refuse and for a person to
     take down: the ids a v2 build of the rows would get, those of standing versions left out, and
     every version of either store that can hold the figures and stands outside the closure, each
-    with its `Relation`: a v2 one by its `cv_`, a v1 one as `DATASET@VERSION`. A doubtful one, whose
+    with its `Standing`: a v2 one by its `cv_`, a v1 one as `DATASET@VERSION`. A doubtful one, whose
     source was read after the block of the version taken down was lifted, is not among them, since
     the source was corrected by then.
 
@@ -635,7 +643,7 @@ def standing_versions(
         for dataset, stored in records.items()
         for row in stored
     }
-    relations: list[tuple[str, Relation]] = []
+    relations: list[tuple[str, Standing]] = []
     v1: list[tuple[tuple[str, str], Relation]] = []
     for key, api in found.items():
         ends = [at for (version, each), at in lifted.items() if version == key and each in api.ids]
@@ -659,7 +667,7 @@ def standing_versions(
                 elif api.rows_sha256 is None and key in {each for _, each in api.bases}:
                     relation = "not_compared:digest"
             if relation is not None:
-                relations.append((version, relation))
+                relations.append((version, Standing(relation, dataset)))
         v1 += [(pair, "uncut_base") for pair in api.uncut]
         v1 += [(pair, "not_importable") for pair in api.unplaced]
         v1 += [
@@ -668,7 +676,7 @@ def standing_versions(
             if not corrected(recorded_at[pair])
         ]
         if not api.ids:
-            relations.append((key, "not_compared:dataset"))
+            relations.append((key, Standing("not_compared:dataset", None)))
         v1 += [
             ((dataset, cast(str, row["content_version"])), "other_party_totals")
             for dataset in v1_ids.get(key, ())
@@ -676,11 +684,15 @@ def standing_versions(
             if row["base_content_version"] is None and not corrected(row["recorded_at"])
         ]
     gone = closed | revoked_pairs(tx, {pair for pair, _ in v1})
-    relations += [("@".join(pair), relation) for pair, relation in v1 if pair not in gone]
+    relations += [
+        ("@".join(pair), Standing(relation, pair[0])) for pair, relation in v1 if pair not in gone
+    ]
     # The first relation of a version is the surest one.
-    standing: dict[str, Relation] = {}
-    for name, relation in sorted(relations, key=lambda each: (_RELATIONS.index(each[1]), each[0])):
-        standing.setdefault(name, relation)
+    standing: dict[str, Standing] = {}
+    for name, how in sorted(
+        relations, key=lambda each: (_RELATIONS.index(each[1].relation), each[0])
+    ):
+        standing.setdefault(name, how)
     built = set().union(*(api.v2_versions for api in found.values()))
     return sorted(built - found.keys() - standing.keys()), standing
 
@@ -826,6 +838,7 @@ __all__ = [
     "PinnedMapping",
     "PinnedPair",
     "Relation",
+    "Standing",
     "api_family",
     "api_versions",
     "get_pinned_mapping",

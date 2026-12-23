@@ -816,7 +816,7 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_unnamed": 2}
     given |= {"source_corrected": True, "withdraw_live_slots": True, "time_limit": 90}
     given |= {"serving": _COMMIT, "accept_other_image": True}
-    given |= {"accept_standing": [_OTHER, f"{_DATASET}@{_OTHER}"]}
+    given |= {"accept_standing": [_OTHER, f"{_DATASET}@{_OTHER}", _DATASET]}
     command = upkeep._command_line("admin", "takedown", _INPUT, **given)
     parsed = {}
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)

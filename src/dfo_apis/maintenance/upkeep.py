@@ -1554,8 +1554,8 @@ def _id_effects(family: pinned_map.ApiFamily, *, blocks: bool) -> dict[str, str]
 @dataclass(frozen=True)
 class _StandingReport:
     """The versions a takedown leaves that can hold its figures, each with how
-    (`pinned_map.standing_versions`). `owed` are those not `accepted`. One is `_acceptable` when it
-    can be sound."""
+    (`pinned_map.standing_versions`). `owed` are those not accepted. A version is accepted by its
+    name, or by the id of its dataset, and only when it is `_acceptable`: when it can be sound."""
 
     fields: Mapping[str, object]
     owed: Sequence[str]
@@ -1570,9 +1570,14 @@ def _acceptable(how: pinned_map.Relation) -> bool:
 
 
 def _standing_report(
-    standing: Mapping[str, pinned_map.Relation], accepted: Collection[str], next_run: _NextTakedown
+    found: Mapping[str, pinned_map.Standing], accepted: Collection[str], next_run: _NextTakedown
 ) -> _StandingReport:
-    taken = sorted(each for each, how in standing.items() if each in accepted and _acceptable(how))
+    standing = {name: how.relation for name, how in found.items()}
+    taken = sorted(
+        name
+        for name, (how, dataset) in found.items()
+        if _acceptable(how) and (name in accepted or dataset in accepted)
+    )
     owed = sorted(standing.keys() - set(taken))
 
     def step(name: str) -> str:
@@ -1589,7 +1594,7 @@ def _standing_report(
 
     return _StandingReport(
         {
-            "standing_versions": dict(standing),
+            "standing_versions": standing,
             "standing_accepted": taken,
             "versions_not_compared": sum(
                 how.startswith("not_compared:") for how in standing.values()

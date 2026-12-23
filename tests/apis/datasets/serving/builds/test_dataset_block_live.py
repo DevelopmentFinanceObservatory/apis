@@ -744,7 +744,7 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
 
     assert sorted(f"{pair.subject_id}@{pair.content_version}" for pair in outcome.revoked) == named
     assert set(_sql("SELECT subject_id, content_version FROM datasets.version_revocation")) == held
-    assert outcome.standing == standing
+    assert {each: how.relation for each, how in outcome.standing.items()} == standing
 
     # A version recorded since, as by an earlier image, is all that a repeated run revokes.
     late = "cv_" + "c" * 32

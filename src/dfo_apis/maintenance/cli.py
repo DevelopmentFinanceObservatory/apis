@@ -59,7 +59,7 @@ version is `withdrawing`, 4 once all are `purged` while `DFO_TAKEDOWN_COMPONENTS
 live components or pages still draw on the versions it reached, or that count could not be read,
 or shares are left for a person to settle, or a version of either store that can hold the
 figures stands (`standing_versions`), which needs its own takedown or, when it can be sound,
-`--accept-standing` with its id, or the v2 id of a v1 definition
+`--accept-standing` with its id or that of its dataset, or the v2 id of a v1 definition
 cannot be worked out (`uncovered_in_v2`), which no step clears, and 0 once all are `purged`
 with nothing owed. A second run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
 landed under its versions' prefixes since the first. A run for a withdrawn `cv_` whose version
@@ -1259,6 +1259,13 @@ def _taken_version(value: str) -> str:
     return value
 
 
+def _standing_name(value: str) -> str:
+    """An `admin takedown --accept-standing` value: a version, or the dataset of several."""
+    if value.startswith("spec_") and "@" not in value:
+        return _dataset_id(value)
+    return _taken_version(value)
+
+
 def cited_accept_flag(value: str) -> AcceptEntry:
     """A `DATASET_ID@VERSION_ID=REASON` flag: `cited-frames-gate --accept`, or `--accept-blocked`."""
     pair, _, reason = value.partition("=")
@@ -1421,10 +1428,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--accept-standing",
         action="append",
         default=[],
-        type=_taken_version,
-        metavar="cv_... | DATASET@VERSION",
+        type=_standing_name,
+        metavar="cv_... | DATASET@VERSION | DATASET",
         help="a version of `standing_versions` that you have read and leave up, by the id the run "
-        "prints; repeat it for each. One that holds the figures for certain is not accepted",
+        "prints, or a dataset id for every such version of it; repeat it for each. One that holds the "
+        "figures for certain is not accepted",
     )
     takedown.add_argument(
         "--withdraw-live-slots",

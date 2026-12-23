@@ -200,7 +200,7 @@ class Takedown:
     stale: list[str] = field(default_factory=list)
     revoked: list[pinned_map.PinnedPair] = field(default_factory=list)
     refused_in_v2: list[str] = field(default_factory=list)
-    standing: dict[str, pinned_map.Relation] = field(default_factory=dict)
+    standing: dict[str, pinned_map.Standing] = field(default_factory=dict)
     uncovered_in_v2: dict[str, str] = field(default_factory=dict)
     tombstoned: list[str] = field(default_factory=list)
     soft_deleted: list[str] = field(default_factory=list)
@@ -313,7 +313,11 @@ def _api_family(tx: Transaction, pair: tuple[str, str]) -> pinned_map.ApiFamily:
     family = pinned_map.api_family(tx, *pair, linked=dataset_ids)
     if family is None:
         raise TakedownRefused(f"no version behind /api is recorded as {'@'.join(pair)}")
-    held = [each for each, how in family.standing.items() if how == "same_rows" and "@" not in each]
+    held = [
+        each
+        for each, how in family.standing.items()
+        if how.relation == "same_rows" and "@" not in each
+    ]
     if held:
         raise HeldByV2(pair, held)
     return family

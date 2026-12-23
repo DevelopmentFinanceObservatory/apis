@@ -437,7 +437,10 @@ def test_a_version_with_the_other_party_totals_is_accepted_or_taken_down(
     facts = {**_built_facts(), "rows_sha256": _CUT_ROWS}
     _publish(store, jobs, buckets, datasets["left_out"], version, facts=facts)
 
-    assert command(buckets, named, accept_standing=["cv_" + "9" * 32])[0] == 4
+    for unrelated in ("cv_" + "9" * 32, datasets["kept"]):
+        assert command(buckets, named, accept_standing=[unrelated], dry_run=True)[0] == 4
+    status, lines = command(buckets, named, accept_standing=[datasets["left_out"]], dry_run=True)
+    assert (status, lines[-1]["standing_accepted"]) == (0, [version])
     for dry_run, event in (
         (True, "datasets_takedown_planned"),
         (False, "datasets_version_taken_down"),
@@ -454,6 +457,37 @@ def test_a_version_with_the_other_party_totals_is_accepted_or_taken_down(
     status, lines = command(buckets, named)
     line = _line(lines, "datasets_version_taken_down")
     assert (status, line["standing_versions"]) == (0, {})
+
+
+def test_a_dataset_id_accepts_the_doubtful_versions_of_it_that_the_run_names(
+    store, jobs, buckets, command
+):
+    """The line lists each version, and one with the withdrawn rows is still to be taken down."""
+    datasets, dataset = _both_totals(_OPEN), _posted(store, _OPEN)
+    named = _cv(datasets["left_out"])
+    _publish(store, jobs, buckets, datasets["left_out"], named)
+    _sql(
+        "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+        "VALUES (%s, %s, 'spec_v1', 'single')",
+        dataset,
+        datasets["kept"],
+    )
+    for rows in (_CUT_ROWS, _CORRECTED):
+        _api_build(store, dataset, rows)
+    doubtful = sorted(
+        f"{dataset}@{mint_content_version(frame_sha256=rows)}" for rows in (_CUT_ROWS, _CORRECTED)
+    )
+
+    status, lines = command(buckets, named, accept_standing=[dataset], dry_run=True)
+    line = _line(lines, "datasets_takedown_planned")
+    assert (status, line["standing_accepted"]) == (0, doubtful)
+
+    unplaced = _posted(store, _NOT_IMPORTED)
+    _recorded(store, unplaced)
+    status, lines = command(buckets, named, accept_standing=[dataset, unplaced])
+    line = _line(lines, "datasets_version_taken_down")
+    assert (status, line["standing_accepted"]) == (4, doubtful)
+    assert line["standing_versions"][f"{unplaced}@{_V1}"] == "not_importable"
 
 
 @pytest.mark.parametrize("taken", ["kept", "api"])
@@ -473,10 +507,11 @@ def test_a_definition_that_cannot_be_imported_is_named_for_its_equal_rows(
         _publish(store, jobs, buckets, dataset, named)
     standing = f"{unplaced}@{_V1}"
 
-    status, lines = command(buckets, named, accept_standing=[standing])
+    status, lines = command(buckets, named, accept_standing=[standing, unplaced])
 
     line = _line(lines, "datasets_version_taken_down")
     assert (status, line["standing_versions"]) == (4, {standing: "not_importable"})
+    assert line["standing_accepted"] == []
     command(buckets, standing)
     assert command(buckets, named)[0] == 0
 
