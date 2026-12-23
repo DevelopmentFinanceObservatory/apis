@@ -954,13 +954,16 @@ def test_a_placeless_relaxation_is_suggested_over_the_default_scope_of_its_own_m
     suggested = {
         s.relaxation.property_dcid: (
             [sv.ref.ref for sv in s.resolved.members],
-            [d.label for d in s.resolved.coverage.dimensions or []],
+            _coverage(s),
         )
         for s in result.nearest_real or ()
     }
     assert suggested == {
-        "gender": ([_RELAX_SEX], ["worldwide", "observations", "variables"]),
-        "age": ([_RELAX_AGE], ["sources", "observations", "variables"]),
+        "gender": ([_RELAX_SEX], ("exact", "worldwide", "observations", "variables")),
+        "age": (
+            [_RELAX_AGE],
+            ("bare",) if fell_back else ("exact", "sources", "observations", "variables"),
+        ),
     }
     rows = {
         s.relaxation.property_dcid: (s.resolved.download.rows, s.resolved.download.rows_exact)
@@ -968,6 +971,12 @@ def test_a_placeless_relaxation_is_suggested_over_the_default_scope_of_its_own_m
         if s.resolved.download is not None
     }
     assert rows == {"gender": (8, True), "age": (None, False) if fell_back else (8, True)}
+
+
+def _coverage(spec) -> tuple[str, ...]:
+    """The kind of `spec`'s coverage, then the label of each dimension it counts."""
+    coverage = spec.resolved.coverage
+    return (coverage.kind, *(dim.label for dim in getattr(coverage, "dimensions", None) or ()))
 
 
 def _fall_back(monkeypatch, *stat_vars: str) -> None:
@@ -1250,18 +1259,20 @@ def test_each_candidate_counts_the_places_of_its_own_scope(monkeypatch, fell_bac
 
     assert result.status == "candidates", result.no_data_reason
     by_stat_var = {spec.resolved.members[0].ref.ref: spec for spec in result.specs}
-    exact = ("every place", (2, True, 2, True), "exact")
     assert {sv: _stated(spec) for sv, spec in by_stat_var.items()} == {
-        _SV_A: exact,
-        _SV_B: _FELL_BACK if fell_back else exact,
+        _SV_A: _WHOLE,
+        _SV_B: (*_FELL_BACK[:2], ("breadth", "places")) if fell_back else _WHOLE,
     }
     assert {
         sv: [entity.ref for entity in spec.resolved.scope.members]
         for sv, spec in by_stat_var.items()
         if spec.resolved.scope is not None
     } == {_SV_A: ["country/A1", _CITY], _SV_B: [_CITY, "Earth"]}
-    # Both scopes are every place, so the answer's one warning states the alternate's too.
-    assert _scope_messages(result) == {None: _EVERY_PLACE_MESSAGE}
+    # Both scopes are every place, so the answer's one warning states the alternate's too,
+    # unless the alternate's fell back.
+    messages = _scope_messages(result)
+    assert not fell_back or "the countries with data" in messages.pop(_SV_B)
+    assert messages == {None: _EVERY_PLACE_MESSAGE}
 
 
 def _alternate_only_run() -> RegionResult:
@@ -1453,9 +1464,9 @@ class _FailedPlaceCheckGraph(FakeGraph):
         return super().node_arcs_many(dcids, properties=properties, deadline=deadline)
 
 
-def _stated(spec) -> tuple[str, tuple[int | None, bool, int | None, bool], str]:
+def _stated(spec) -> tuple[str, tuple[int | None, bool, int | None, bool], tuple[str, ...]]:
     """The words of the answer's place scope, its download's rows, whether they are exact,
-    its series and whether it states a window, and its coverage's kind."""
+    its series and whether it states a window, and its coverage's kind and dimensions."""
     resolved = spec.resolved
     assert resolved.download is not None
     (words,) = (a.text for a in assumptions_for(spec) if a.kind == "place_scope")
@@ -1463,12 +1474,13 @@ def _stated(spec) -> tuple[str, tuple[int | None, bool, int | None, bool], str]:
     return (
         words,
         (download.rows, download.rows_exact, download.series, download.window is not None),
-        resolved.coverage.kind,
+        _coverage(spec),
     )
 
 
-_WHOLE = ("every place", (2, True, 2, True), "exact")
-_FELL_BACK = ("every country with data", (None, False, None, False), "breadth")
+_COUNTED = ("exact", "places", "observations", "variables")
+_WHOLE = ("every place", (2, True, 2, True), _COUNTED)
+_FELL_BACK = ("every country with data", (None, False, None, False), ("bare",))
 
 
 @pytest.mark.parametrize(
@@ -1478,7 +1490,10 @@ _FELL_BACK = ("every country with data", (None, False, None, False), "breadth")
         ("node_check", _FELL_BACK),
         # A list past the cap is countries for every request, the mint's too. The fixture
         # types no node, so its one country reads as a place.
-        ("too_large", ("every place", (1, True, 1, True), "exact")),
+        (
+            "too_large",
+            ("every place", (1, True, 1, True), ("exact", "sources", "observations", "variables")),
+        ),
     ],
 )
 def test_only_a_scope_that_did_not_settle_leaves_the_rows_unknown(
@@ -1524,15 +1539,17 @@ class _OneFailedAvailability(ScopeAvailability):
 
 
 @pytest.mark.parametrize("fell_back", [False, True])
+@pytest.mark.parametrize("other_place", ["country/A2", "wikidataId/Q64"])
 def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_rows(
-    fell_back: bool,
+    other_place: str, fell_back: bool
 ) -> None:
     """One member is listed at a country and a city. The other's read failed, so the part
-    covers no more than countries for it, and says so of the whole."""
+    covers no more than countries for it, and says so of the whole, including when that
+    member's one place is a city and it has no row in the answer."""
     obs = {
         f"{_U_FEMALE}|country/A1": _one_point("2020"),
         f"{_U_FEMALE}|{_CITY}": _one_point("2020"),
-        f"{_U_OVER65}|country/A2": _one_point("2021"),
+        f"{_U_OVER65}|{other_place}": _one_point("2021"),
     }
     graph = FakeGraph(
         nodes={
@@ -1560,9 +1577,15 @@ def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_ro
         materialise_sdmx=materialise_sdmx,
     )
 
+    # The served places are counted under the label of the served members' own scope.
+    dimension = "countries" if other_place == "country/A2" else "places"
     assert _stated(result.spec) == (
-        _FELL_BACK if fell_back else ("every place", (3, True, 3, True), "exact")
+        (*_FELL_BACK[:2], ("breadth", dimension))
+        if fell_back
+        else ("every place", (3, True, 3, True), _COUNTED)
     )
+    (scope_warning,) = (w for w in result.warnings if w.code == PLACE_SCOPE_DEFAULTED)
+    assert ("the countries with data" in scope_warning.message) is fell_back
     scope = result.spec.resolved.scope
     assert scope is not None and _CITY in [member.ref for member in scope.members]
 

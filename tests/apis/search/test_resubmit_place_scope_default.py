@@ -192,7 +192,7 @@ def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
     resolved = region.spec.resolved
     assert resolved.download is not None
     assert (resolved.download.rows, resolved.download.rows_exact) == (None, False)
-    assert resolved.coverage.kind == "breadth"
+    assert resolved.coverage.kind == "bare"
     assert resolved.stat_vars.member_count_exact is False
     assert "every country with data" in [a.text for a in assumptions_for(region.spec)]
 

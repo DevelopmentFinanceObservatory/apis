@@ -34,8 +34,8 @@ def scope_axis(mat_result: Materialised) -> EntityRoleKey:
 
 
 def scope_unsettled(mat_result: Materialised) -> bool:
-    """Whether the default place scope of the statistical variables the answer serves is a
-    countries fallback this request alone took (`DefaultPlaceScope.settled`)."""
+    """Whether the default place scope of any statistical variable the answer asked for is a
+    countries fallback this request alone took (`Materialised.default_scope`)."""
     return mat_result.default_scope is not None and not mat_result.default_scope.settled
 
 

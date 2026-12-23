@@ -1733,12 +1733,16 @@ def build_spec(
     )
 
     scope_settled = scope_settled and (scope is None or not scope.unsettled)
-    if not scope_settled and isinstance(coverage, CoverageExact):
+    if not scope_settled and isinstance(coverage, (CoverageExact, CoverageBreadth)):
+        # The observations and variables counted are those of the countries alone.
+        places = [
+            dim
+            for dim in coverage.dimensions or ()
+            if dim.label in ("places", "countries", "worldwide")
+        ]
         coverage = (
-            CoverageBreadth(
-                has_data=coverage.has_data, dimensions=coverage.dimensions, window=coverage.window
-            )
-            if coverage.dimensions
+            CoverageBreadth(has_data=coverage.has_data, dimensions=places, window=coverage.window)
+            if places
             else CoverageBare(has_data=coverage.has_data, window=coverage.window)
         )
     provenance = (facets or {}).get("provenance")
