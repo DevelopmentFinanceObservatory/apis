@@ -152,8 +152,7 @@ def _family_page(state: _PromoteState, graph: GraphReader) -> tuple[str, ...]:
     """The first `resubmit_axis_sample` dcids of the shape's five-tuple family, from the code
     index when it lists the five-tuple whole (`_listed_family_page`) and from one
     `node_subjects` read otherwise. The graph has no page size, so that read returns the
-    whole family: on the dev graph 20,069 variables in 16 to 21 s for nominal financial
-    flows."""
+    whole family, 20,069 variables for nominal financial flows on the dev graph."""
     max_results = settings().resubmit_axis_sample
     listed = _listed_family_page(state.ft, max_results=max_results)
     if listed is not None:
