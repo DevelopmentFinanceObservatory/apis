@@ -256,9 +256,6 @@ jobs:
         # holds every current test and none that was deleted. `tests` is named
         # because testpaths also lists the engine package's tests, which the
         # `--shard` hook in tests/conftest.py does not split.
-        env:
-          # The loop the server runs (tests/conftest.py).
-          DFO_TEST_LOOP: uvloop
         run: uv run pytest -q -n auto --dist worksteal --shard ${{ matrix.group }}/${{ strategy.job-total }} --store-durations --clean-durations tests
 
       - name: Upload this shard's durations

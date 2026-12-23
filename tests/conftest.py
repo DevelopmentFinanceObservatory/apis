@@ -82,10 +82,11 @@ _session_release: Release | None = None
 
 
 def _use_the_chosen_event_loop() -> None:
-    """Sets the event loop policy `DFO_TEST_LOOP` names: `uvloop`, which the server runs, or
-    `asyncio`, the default. `asyncio.run` and anyio, so `TestClient` too, take their loop from
-    the policy; a test that passes its own `loop_factory` keeps that loop."""
-    chosen = os.environ.get("DFO_TEST_LOOP", "asyncio")
+    """Sets the event loop policy `DFO_TEST_LOOP` names: `uvloop`, the default and the
+    loop the server runs, or `asyncio`. `asyncio.run` and anyio, so `TestClient` too, take
+    their loop from the policy. A call with its own `loop_factory` keeps that loop, as the
+    loops the service opens beside the server's do."""
+    chosen = os.environ.get("DFO_TEST_LOOP", "uvloop")
     if chosen == "uvloop":
         asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
     elif chosen != "asyncio":

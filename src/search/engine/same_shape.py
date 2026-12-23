@@ -1968,7 +1968,7 @@ def _run_together(
         await asyncio.gather(*running, return_exceptions=True)
         return [None if task in running else task.result() for task in tasks]
 
-    loop = asyncio.new_event_loop()
+    loop = asyncio.SelectorEventLoop()
     # A pool that passes context on, so every thread a read starts is tracked as the platform's are.
     loop.set_default_executor(ContextCarryingExecutor(thread_name_prefix="same-shape"))
     try:

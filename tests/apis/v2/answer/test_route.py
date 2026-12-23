@@ -17,7 +17,7 @@ import re
 import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from types import SimpleNamespace
@@ -1721,11 +1721,27 @@ def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut
     assert held_past_reply < 0.5
 
 
-def advance_loop_clock(loop: asyncio.AbstractEventLoop, seconds: float) -> None:
-    """Move `loop`'s clock on by `seconds`, so every timer due within them fires now. A test
-    reaches a deadline at the step it means to cut, however slow the steps before it."""
-    real = loop.time
-    loop.time = lambda: real() + seconds
+def deadlines_on_demand(monkeypatch) -> Callable[[], None]:
+    """A call that expires every `asyncio.timeout` open when it runs, on the loop that runs
+    it. A test reaches a deadline at the step it means to cut, however slow the steps before
+    it, and on any loop: uvloop times a set timer on its own clock, whatever `loop.time` says."""
+    opened: list[asyncio.Timeout] = []
+    real = asyncio.timeout
+
+    def timeout(delay: float | None) -> asyncio.Timeout:
+        opened.append(real(delay))
+        return opened[-1]
+
+    def expire() -> None:
+        now = asyncio.get_running_loop().time()
+        for one in opened:
+            # A timeout already left takes no new time.
+            with suppress(RuntimeError):
+                if one.when() is not None:
+                    one.reschedule(now)
+
+    monkeypatch.setattr(asyncio, "timeout", timeout)
+    return expire
 
 
 class _HeldRead(threading.Event):
@@ -1750,12 +1766,13 @@ def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypa
     longer than it, so a read held on the store ends the answer at the deadline, with the
     read still held."""
     short_budget(monkeypatch, soft=30, hard=60)
+    expire_deadlines = deadlines_on_demand(monkeypatch)
     gate = _HeldRead()
     definitions = Definitions(read_gate=gate)
 
     async def run() -> tuple[Reply, bool]:
         loop = asyncio.get_running_loop()
-        gate.on_wait = lambda: loop.call_soon_threadsafe(advance_loop_clock, loop, 3600)
+        gate.on_wait = lambda: loop.call_soon_threadsafe(expire_deadlines)
         reply = await call(_app(_services(definitions, Ledger())), {"question": "q"})
         held = not gate.returned
         gate.set()
