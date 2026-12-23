@@ -41,7 +41,7 @@ import logging
 import signal
 import threading
 import time
-from collections.abc import AsyncGenerator, Iterator
+from collections.abc import AsyncGenerator, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from types import FrameType
@@ -121,7 +121,7 @@ async def _startup_builds(request: Request) -> None:
 
 
 @contextmanager
-def _set_on_sigterm(stopping: asyncio.Event) -> Iterator[None]:
+def _set_on_sigterm(stopping: asyncio.Event) -> Generator[None]:
     """Sets `stopping` on SIGTERM, then runs the handler found, for as long as the block runs.
     uvicorn installs its handler before the lifespan starts. Installs nothing outside the main
     thread, where Python allows no handler, or where no Python handler is installed."""
