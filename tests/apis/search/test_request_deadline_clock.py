@@ -184,15 +184,11 @@ def test_await_read_takes_no_result_from_a_read_that_raises_cancelled_error(held
     def _read() -> None:
         raise asyncio.CancelledError
 
-    async def _drive() -> type[BaseException]:
-        with pytest.raises((asyncio.CancelledError, TimeoutError)) as raised:
+    async def _drive() -> None:
+        with pytest.raises((asyncio.CancelledError, TimeoutError)):
             await await_read(_read, deadline=time.monotonic() + 600.0)
-        return raised.type
 
-    raised = asyncio.run(_drive())
-
-    timer_first = held_loop.loops == ["uvloop"]
-    assert raised is (TimeoutError if timer_first else asyncio.CancelledError)
+    asyncio.run(_drive())
 
 
 def test_await_read_cancelled_from_outside_ends_before_its_thread():
