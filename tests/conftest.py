@@ -1,6 +1,7 @@
 """Suite-wide fixtures: response contracts, offline clients, coverage, catalogue, graph
 release, resolvekit, and a memory limit no test reads from its machine."""
 
+import asyncio
 import contextlib
 import gc
 import importlib
@@ -20,6 +21,7 @@ from unittest.mock import patch
 import fastapi.dependencies.models as fastapi_models
 import httpx
 import pytest
+import uvloop
 
 import dfo_data_tools.indexes.binding.release as release_context_module
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
@@ -79,10 +81,22 @@ _session_services = ExitStack()
 _session_release: Release | None = None
 
 
+def _use_the_chosen_event_loop() -> None:
+    """Sets the event loop policy `DFO_TEST_LOOP` names: `uvloop`, which the server runs, or
+    `asyncio`, the default. `asyncio.run` and anyio, so `TestClient` too, take their loop from
+    the policy; a test that passes its own `loop_factory` keeps that loop."""
+    chosen = os.environ.get("DFO_TEST_LOOP", "asyncio")
+    if chosen == "uvloop":
+        asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
+    elif chosen != "asyncio":
+        raise pytest.UsageError(f"DFO_TEST_LOOP is {chosen!r}; it takes 'asyncio' or 'uvloop'")
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Publishes the session release (`build_session_release`), opens it through
     `get_release_service()` as a surface does, and binds the release that service serves: the
     fixture code index, the recorded coverage slice and the recorded DFO variables."""
+    _use_the_chosen_event_loop()
     config.addinivalue_line(
         "markers",
         "unbound_release: runs with no graph release bound, opting out of "
