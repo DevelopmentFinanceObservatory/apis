@@ -11,8 +11,10 @@ as its membership and derives its scope from them.
 from __future__ import annotations
 
 import dataclasses
+import json
 from collections.abc import Mapping, Sequence
 
+import httpx
 import pytest
 
 from dfo_apis.search.families.places import place
@@ -25,11 +27,16 @@ from dfo_apis.search.retrieval.materialise import standard_members
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard import facets_at_own_places, standard_resolve
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.request_facets import keeping_request_facets
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPlaceScope,
     DefaultPresence,
     scope_of_places,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.fixtures import FakeGraph
 
 _KEN, _TZA, _GHA = "country/KEN", "country/TZA", "country/GHA"
@@ -521,25 +528,33 @@ def test_both_plans_give_the_same_answer(monkeypatch) -> None:
 _BREAKDOWNS = [f"Count_Death_Breakdown{i}DefaultScope" for i in range(6)]
 _THREE = (_GHA, _KEN, _TZA)
 
+# The bytes of an observation GET's URL that fit two short StatVars at two places, not three.
+_TWO_VARIABLES = 200
+
 
 @pytest.mark.parametrize(
-    ("total_has_data", "request_size", "reads"),
+    ("total_has_data", "request_size", "bound", "reads"),
     [
-        pytest.param(True, None, [[_TOTAL, _BREAKDOWNS[0]]], id="the-total-answers"),
-        pytest.param(False, None, [[_TOTAL, _BREAKDOWNS[0]]], id="the-total-has-no-data"),
-        pytest.param(True, 1, [[_TOTAL]], id="a-read-sent-in-several-requests-stops-between-them"),
+        pytest.param(True, None, 6, [[_TOTAL]], id="the-total-answers"),
+        pytest.param(False, None, 6, [[_TOTAL]], id="the-total-has-no-data"),
+        pytest.param(True, 3, 21, [[_TOTAL]], id="one-read-sent-in-several-requests"),
+        pytest.param(True, 1, 6, [[_TOTAL]], id="requests-of-one-stat-var"),
+        pytest.param(True, None, 21, [[_TOTAL, *_BREAKDOWNS]], id="one-read-covers-the-family"),
     ],
 )
 def test_an_answer_naming_one_member_reads_the_family_only_until_its_election_settles(
-    monkeypatch, total_has_data: bool, request_size: int | None, reads: list[list[str]]
+    monkeypatch,
+    total_has_data: bool,
+    request_size: int | None,
+    bound: int,
+    reads: list[list[str]],
 ) -> None:
     """ "Latest life expectancy data" leaves every slot of the 351-member family open, so the
-    total answers alone. The reads run in election order, the total first, and stop once the
-    total is read, with or without data: no breakdown can be elected over it. The confirmed
-    count is then a floor. A graph that sends one read as several requests is asked no
-    request past the one that settles the election: "refugees from Somalia" on the UN System
-    Data Commons reads 1 of the 40 GETs its 2,896-member family takes."""
-    monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 6)
+    total answers alone. Where the family takes several requests the total is read by itself,
+    and with or without data it is the last read: no breakdown can be elected over it. The
+    confirmed count is then a floor. A family one request covers is read whole, and its count
+    is exact."""
+    monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", bound)
     members = [_TOTAL, *_BREAKDOWNS]
     obs = {
         key: facets
@@ -578,5 +593,114 @@ def test_an_answer_naming_one_member_reads_the_family_only_until_its_election_se
     assert result.population is not None
     assert (result.population.confirmed, result.population.member_count_exact) == (
         sum(sv != _TOTAL or total_has_data for sv in reads[0]),
-        False,
+        reads[0] == members,
     )
+
+
+def test_a_plan_whose_first_read_is_the_first_member_alone_sends_it_once(monkeypatch) -> None:
+    """A read holds one StatVar under this bound, so the plan already starts with the first
+    alone. It has no data, and `FakeGraph` keeps no record that would answer a second read."""
+    monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 2)
+    graph = _BatchRecordingGraph(_at(_MALE, _KEN))
+
+    facets_at_own_places(
+        graph,
+        dict.fromkeys([_FEMALE, _MALE, _OTHER], (_KEN, _TZA)),
+        needs_dates=False,
+        settled=lambda read: any(read.get(_MALE, {}).values()),
+    )
+
+    assert [stat_vars for stat_vars, _places in graph.batches] == [[_FEMALE], [_MALE]]
+
+
+def test_a_first_member_with_data_only_outside_the_years_asked_settles_no_election(
+    monkeypatch,
+) -> None:
+    """Three members state no constraint, so each is the family's total, the mint keeps all
+    three, and the first in order with a point in the years answers. The first member's data
+    ends before those years, so the plan runs after its read, and the second answers."""
+    monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 4)
+    members = [_FEMALE, _MALE, _OTHER]
+    graph = _BatchRecordingGraph(
+        {
+            **_at(_FEMALE, _KEN, _TZA, start="1990", end="1999"),
+            **_at(_MALE, _KEN, _TZA),
+            **_at(_OTHER, _KEN, _TZA),
+        }
+    )
+    shape = dataclasses.replace(
+        _shape(*members, complete=True), sv_arc_facts=dict.fromkeys(members, _arcs(None))
+    )
+
+    mat = _resolve(
+        shape,
+        graph,
+        _presence(dict.fromkeys(members, (_KEN, _TZA))),
+        date_request=DateRequest(window=TimeWindow(start_year=2015, end_year=2022), latest=False),
+    )
+
+    assert [stat_vars for stat_vars, _places in graph.batches[:2]] == [[_FEMALE], [_FEMALE, _MALE]]
+    assert mat.sv_dcids == [_MALE]
+    assert mat.population is not None
+    assert (mat.population.confirmed, mat.population.member_count_exact) == (1, False)
+
+
+@pytest.mark.parametrize("deployment", ["ours", "un"])
+@pytest.mark.parametrize("first_has_data", [True, False])
+def test_the_rest_of_a_plan_follows_a_first_member_that_settles_nothing(
+    monkeypatch, deployment: str, first_has_data: bool
+) -> None:
+    """The first request names the first of two kept members alone. Without data there, the
+    plan runs as if it had not been sent, up to the request with the other kept member, and
+    asks for no pair twice. The UN deployment reads by GET, here two StatVars to a request."""
+    prefix = "undata/sv" if deployment == "un" else "sv"
+    members = [f"{prefix}/{name}" for name in "abcdef"]
+    first, answering = members[0], members[3]
+    asked: list[tuple[str, list[str]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            variables = request.url.params.get_list("variable.dcids")
+            entities = request.url.params.get_list("entity.dcids")
+        else:
+            payload = json.loads(request.content)
+            variables, entities = payload["variable"]["dcids"], payload["entity"]["dcids"]
+        asked.append((request.method, variables))
+        observation = {"date": "2020", "value": 1.0}
+        block = {"facetId": "f", "obsCount": 1, "observations": [observation]}
+        held = {"byEntity": {place: {"orderedFacets": [block]} for place in entities}}
+        body = {
+            "byVariable": {
+                sv: {"byEntity": {}} if sv == first and not first_has_data else held
+                for sv in variables
+            },
+            "facets": {"f": {"provenanceId": "dc/base/WDI"}},
+        }
+        return httpx.Response(200, json=body)
+
+    def client(host: str) -> GraphClient:
+        return GraphClient(
+            base_url=f"https://{host}.example.org/core/api",
+            transport=httpx.MockTransport(handler),
+            obs_cache_size=1,
+            observation_get_url_budget_bytes=_TWO_VARIABLES if host == "un" else None,
+        )
+
+    if deployment == "ours":
+        monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 4)
+    graph = OriginGraphClient(ours=client("ours"), un=client("un"))
+    with (
+        bound_catalogue(FakeCatalogue(mixer_domains=("worldbank.org",))),
+        keeping_request_facets(),
+    ):
+        facets = facets_at_own_places(
+            graph,
+            dict.fromkeys(members, (_KEN, _GHA)),
+            needs_dates=True,
+            settled=lambda read: any(any(read.get(sv, {}).values()) for sv in (first, answering)),
+        )
+
+    method = "GET" if deployment == "un" else "POST"
+    rest = [] if first_has_data else [members[1:2], members[2:4]]
+    assert asked == [(method, stat_vars) for stat_vars in ([first], *rest)]
+    assert list(facets) == (members[:1] if first_has_data else members[:4])

@@ -479,6 +479,11 @@ class DatasetDeclaration:
     of the recipient's GNI (`destination`). `None` declares nothing, as in a
     release exported without the field.
 
+    `subject_axis` names the side of the table's flows that the places of its other series,
+    which declare no flow role, are on. DAC1 publishes GNI and population about each provider
+    (`origin`), so its GNI is the donors' GNI. `None` declares nothing, as for a table with no
+    such series. IDS's GNI, about each debtor, has no declaration to state it (`LISTED_DATASETS`).
+
     `members_report_overlapping_accounts` says the dataset's member provenances are
     reporting organisations that each file their account of the flows they report, so
     money one disburses to another can appear in both accounts. A figure folding rows of two
@@ -519,6 +524,7 @@ class DatasetDeclaration:
     noted_words: tuple[NotedWord, ...] = ()
     house_default_for: tuple[HouseDefaultCase, ...] = ()
     ratio_base_axis: RoleAxis | None = None
+    subject_axis: RoleAxis | None = None
     members_report_overlapping_accounts: bool = False
     default_after_others: bool = False
 

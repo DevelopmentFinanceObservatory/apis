@@ -500,6 +500,7 @@ def _declared(*groups: tuple[str, str, str]) -> Mapping[str, str]:
 
 _CALLER = "a keyed digest of a caller's address or key"
 _TOKEN = "a digest of a write token or of the request made with one"
+_SERIES = "a series of the graph and the deployment that lists it, which name no dataset"
 _MIGRATIONS = "the names and checksums of applied migration files"
 
 UNREAD = _declared(
@@ -512,6 +513,7 @@ UNREAD = _declared(
     ("datasets.artifact_reference", "principal artifact_digest reference_kind", _OWN),
     ("datasets.caller_allowance", "kind", _OWN),
     ("datasets.caller_allowance", "caller_key", _CALLER),
+    ("datasets.capped_place_list", "stat_var backend", _SERIES),
     ("datasets.component_hold", "component_id", _COMPONENT),
     ("datasets.component_hold", "drawn", _VERSION),
     ("datasets.component_live_subscription", "component_id dataset_id", _COMPONENT),

@@ -130,6 +130,7 @@ from dfo_apis.search.reading.matches.quantity import (
 )
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.role_sets import GivingRole
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest, RequestBasis
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, UndirectedReading
@@ -1126,6 +1127,9 @@ class ResolveState:
     # The quantity the part posts: its form and base (`ParsedPart.quantity`). None reads as
     # a plain amount or count (`quantity.posted_quantity_answer`).
     posted_quantity: ParsedQuantity | None = None
+    # The word a part that asks for each of its givers, and names no class of places beside
+    # them, asks by (`InterpretedPart.givers_alone`): "donor" for "GDP by donor".
+    givers_alone: GivingRole | None = None
     # Whether `sources_alone` names none of the measure the election settled, read once its
     # shape is installed, whether or not the install refuses the part
     # (`phase_election._phase_settle`). A copy settled on a stand-in records its reading, which

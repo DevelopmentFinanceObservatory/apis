@@ -1,0 +1,44 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "climate finance per donor",
+  "user_message": "climate finance per donor",
+  "parts": [
+   {
+    "variable_text": "climate finance",
+    "open_roles": [
+     "origin"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "climate finance",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 36.13000000041211,
+  "generate": 35.441667001578026
+ }
+}

@@ -1,0 +1,39 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "aid per donor",
+  "user_message": "aid per donor",
+  "parts": [
+   {
+    "variable_text": "aid"
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 14.440875002037501,
+  "generate": 14.105292000749614
+ }
+}

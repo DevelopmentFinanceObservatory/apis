@@ -1315,6 +1315,10 @@ async def _open_search_deps(
         stats=place_scope.memo_stats,
         clear=place_scope.clear_memo,
     )
+    if os.environ.get("DATASET_STORE_RUNTIME_DB_USER"):
+        from dfo_apis.stores.database.capped_place_lists import open_capped_place_lists
+
+        owned.enter_context(open_capped_place_lists())
 
     if response_cache is None:
         response_cache = _build_response_cache(

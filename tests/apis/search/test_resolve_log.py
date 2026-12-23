@@ -42,6 +42,7 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_data_tools.datacommons.graph.request_facets import RequestFacets, request_facets
 from dfo_data_tools.platform.telemetry.cloud_logging import TRACE_FIELD, JsonFormatter
 from dfo_data_tools.platform.telemetry.trace import (
     reset_cloud_trace_id,
@@ -745,6 +746,69 @@ def test_a_stream_closed_at_a_yield_closes_the_pipeline_first(monkeypatch):
 
     assert closed == ["pipeline", "graph"]
     assert (record.cache, record.error_code) == ("miss", None)
+
+
+@pytest.mark.parametrize("ending", ["drained", "closed", "cancelled", "raised"])
+def test_each_request_keeps_its_own_facets_until_it_ends(monkeypatch, ending):
+    """Two requests open at once each find their own record in their worker threads. A record
+    holds nothing once its request has ended and takes nothing from a read that outlives it."""
+    pair = ("sv/A", "country/KEN")
+    opened: list[RequestFacets] = []
+    found: list[bool] = []
+
+    async def _pipeline(*_args, **_kwargs):
+        kept = await asyncio.to_thread(request_facets)
+        assert kept is not None
+        facets: list = []
+        kept.keep("scope", {pair: facets})
+        opened.append(kept)
+        while len(opened) < 2:
+            await asyncio.sleep(0)
+        same = await asyncio.to_thread(request_facets) is kept
+        found.append(same and kept.get("scope", pair) is facets)
+        yield _done()
+        if ending == "cancelled":
+            await asyncio.Event().wait()
+        if ending == "raised":
+            raise RuntimeError("the pipeline failed")
+
+    monkeypatch.setattr("search.engine.core._resolve_pipeline_events", _pipeline)
+    graph = FakeGraph()
+
+    async def _request() -> None:
+        stream = resolve_events(
+            make_request("q"),
+            graph=graph,
+            resolver=make_resolver(graph),
+            llm=FakeLLM(),
+            sdmx=FakeSdmxClient(),
+        )
+        await anext(stream)
+        if ending == "closed":
+            await stream.aclose()
+            return
+        async for _event in stream:
+            pass
+
+    async def _run() -> list[BaseException | None]:
+        requests = [asyncio.create_task(_request()) for _ in range(2)]
+        if ending == "cancelled":
+            while len(found) < 2 and not any(request.done() for request in requests):
+                await asyncio.sleep(0)
+            for request in requests:
+                request.cancel()
+        async with asyncio.timeout(10):
+            return await asyncio.gather(*requests, return_exceptions=True)
+
+    outcomes = asyncio.run(_run())
+
+    raised = {"cancelled": asyncio.CancelledError, "raised": RuntimeError}.get(ending, type(None))
+    assert [type(outcome) for outcome in outcomes] == [raised, raised]
+    assert found == [True, True]
+    for kept in opened:
+        assert kept.held_bytes == 0
+        kept.keep("scope", {pair: []})
+        assert kept.get("scope", pair) is None
 
 
 def test_a_request_cancelled_in_the_cache_lookup_reports_its_cache(monkeypatch, search_settings):

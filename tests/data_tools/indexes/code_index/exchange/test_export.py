@@ -2754,6 +2754,7 @@ def test_export_index_joins_each_rows_sorted_provenances_and_stamps_no_build():
     [
         {},
         {"ratio_base_axis": "destination"},
+        {"subject_axis": "origin"},
         {"members_report_overlapping_accounts": True},
     ],
 )
@@ -2922,6 +2923,11 @@ def test_a_broad_reading_is_refused_where_a_row_of_its_value_lacks_the_value_it_
     else:
         document = _export_two_system_graph(coverage, broad_readings=(reading,))
         assert parse_index(document).broad_readings == (reading,)
+
+
+def test_dac1_alone_declares_that_its_places_give():
+    """It publishes GNI and population about each provider."""
+    assert [d.label for d in DATASETS if d.subject_axis is not None] == ["OECD DAC1"]
 
 
 def test_the_aid_tables_declare_whose_base_a_ratio_divides_by():

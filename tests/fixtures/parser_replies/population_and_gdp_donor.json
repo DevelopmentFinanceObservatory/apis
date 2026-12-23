@@ -1,0 +1,83 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "population by country and GDP of every donor",
+  "user_message": "population by country and GDP of every donor",
+  "parts": [
+   {
+    "variable_text": "population",
+    "entities": [
+     {
+      "text": "country",
+      "members": true
+     }
+    ]
+   },
+   {
+    "variable_text": "GDP",
+    "entities": [
+     {
+      "text": "donor",
+      "members": true
+     }
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "population",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "place"
+    ],
+    "breakdowns": [],
+    "entities": [
+     {
+      "text": "country",
+      "role": null,
+      "excluded": false
+     }
+    ],
+    "dates": []
+   },
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "place"
+    ],
+    "breakdowns": [],
+    "entities": [
+     {
+      "text": "donor",
+      "role": null,
+      "excluded": false
+     }
+    ],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 63.58050000199,
+  "generate": 63.15629199889372
+ }
+}

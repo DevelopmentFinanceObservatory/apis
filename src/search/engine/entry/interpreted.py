@@ -28,8 +28,13 @@ from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
-from dfo_apis.search.reading.words.role_sets import GivingRole, asks_for_all
-from dfo_apis.search.reading.words.role_sets import giving_role as giving_role_of
+from dfo_apis.search.reading.words.role_sets import (
+    GivingRole,
+    asks_for_all,
+    asks_for_each,
+    asks_for_givers,
+    giver_word,
+)
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.retrieval.plans.read_plan import current_year
@@ -66,13 +71,15 @@ class ReaderContext:
     """The reader a request's parts were read by, on the parser contract: the parser
     service or its Gemini fallback. `query` is the text it read, `reader` the reader's
     name (`EntryParams.read_by`), and `unclaimed` the stretches of `query` no field of the
-    reading claims (`parser_parts.ParserQueryReading.unclaimed`). A client's post, a
-    dataset resubmit and a replay have none, and every rule that reads a reader's parts
-    apart from a client's tests for it."""
+    reading claims (`parser_parts.ParserQueryReading.unclaimed`). `every_place` are the positions
+    of the parts that named every place as an entity they no longer hold
+    (`ParserQueryReading.every_place`). A client's post, a dataset resubmit and a replay have no
+    reader, and every rule that reads a reader's parts apart from a client's tests for it."""
 
     query: str
     reader: str
     unclaimed: tuple[str, ...] = ()
+    every_place: frozenset[int] = frozenset()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -97,11 +104,15 @@ class InterpretedPart:
     `whole_entities` are the identities it posts `members` true and false for, and
     `role_query` is its variable text and bare entity names, which checks its roles
     against their words. `open_axes` are the flow axes it asks every member of, and
-    `giving_role` the word that names givers or lenders, among its open roles or phrases or, on
-    the one part of a reader's query, in the query (`role_sets.giving_role`). `giver_phrases`
-    are the posted phrases that ask for them and open no axis, which the part reports where
-    its answer's data has sides. `pins` are
-    its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
+    `giving_role` the word it asks for givers by, its own or its query's (`parsed._givers_asked`),
+    which its answer notes where the data does not mark them. `giver_phrases` are the posted
+    phrases that ask for them and open no axis, which the part reports where its answer's data
+    has sides. `every_place` is whether the query a part with a `giving_role` was read from names
+    every place beside them, by its words ("of all countries", `role_sets.names_every_place`) or
+    as an entity its reading left out (`ReaderContext.every_place`). `each_giver` is whether it
+    asks for a figure of each of them (`role_sets.asks_for_each`), and `by_giver` whether it asks
+    for its answer giver by giver, "per donor" included (`role_sets.lists_givers`).
+    `pins` are its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
     and `date_request` the window they ask for. `unit_text` is its unit text, or its
@@ -158,6 +169,15 @@ class InterpretedPart:
     restatement: ParsedPart | None
     table_words: str | None
     giver_phrases: tuple[str, ...] = ()
+    every_place: bool = False
+    each_giver: bool = False
+    by_giver: bool = False
+
+    @property
+    def givers_alone(self) -> GivingRole | None:
+        """The `giving_role` of a part that asks for each of its givers and names no class of
+        places beside them."""
+        return self.giving_role if self.each_giver and not self.every_place else None
 
     def __post_init__(self) -> None:
         """Refuse a part that breaks the reading's invariants: a flow axis both open and
@@ -205,24 +225,39 @@ class InterpretedRequest:
     timing: dict[str, int]
 
 
-def _restated_qualifiers(
-    restatement: ParsedPart, region: RegionResult, giving_role: GivingRole | None
-) -> list[str]:
-    """The qualifiers `restatement` posts back. Where `region`'s answer notes that its data does
-    not mark `giving_role` (`result.with_dropped_open_roles`), they include that word as the
-    phrase "of every donor", since a client's post has no query to read it from. A phrase opens no
+_SIDE: dict[GivingRole, str] = {"creditor": "to", "lender": "to"}
+"""The word for the side of givers who are owed, where the others give "from" theirs."""
+
+
+def _restated_givers(
+    restatement: ParsedPart, region: RegionResult, part: InterpretedPart
+) -> dict[str, list[str]]:
+    """The qualifiers `restatement` posts back. Where `region` answers or refuses on data that does
+    not mark the part's `giving_role` (`result.with_dropped_open_roles`), they include that word
+    as a phrase, since a client's post has no query to read it from: "of every donor" where the
+    repost must refuse or names the places, else "from all donors", which answers with the same
+    note, as a post cannot name every place (`InterpretedPart.every_place`). A posted phrase with
+    the word that asks the same ("top 5 donors") stays instead. A phrase opens no
     side (`parsed_fields.QualifierReading.givers`), so the repost asks the binder what the
     question asked, and both doors state it as posted, where `/v2` has one word for every giving
-    role. A part at the door's cap restates without it."""
-    posted = restatement.qualifiers
-    if (
-        giving_role is None
-        or not marks_no_side(region)
-        or any(giving_role_of(phrase) == giving_role for phrase in posted)
-        or len(posted) >= PARSED_MAX_PART_QUALIFIERS
+    role. An open side with no word (`role_sets.GivingRole`) is restated as posted, and a part
+    at the door's cap restates without the phrase."""
+    posted, role = restatement.qualifiers, part.giving_role
+    if role in (None, "origin") or not (
+        marks_no_side(region) or region.unmarked_givers is not None
     ):
-        return posted
-    return [*posted, f"of every {giving_role}"]
+        return {}
+    places_named = any(spec.definition.identity.entities for spec in region.specs)
+    each = part.each_giver and (places_named or not part.every_place)
+    said = [phrase for phrase in posted if asks_for_givers(phrase)]
+    if said and all(giver_word(p) == role and asks_for_each(p) == each for p in said):
+        return {}
+    if not said and not each and any(giver_word(phrase) == role for phrase in posted):
+        return {}
+    kept = [phrase for phrase in posted if phrase not in said]
+    if len(kept) < PARSED_MAX_PART_QUALIFIERS:
+        kept.append(f"of every {role}" if each else f"{_SIDE.get(role, 'from')} all {role}s")
+    return {"qualifiers": kept}
 
 
 def finished_region(
@@ -236,7 +271,7 @@ def finished_region(
     warnings, the words of each entity (`with_entity_words`), and its restatement with its
     source mentions and their resolved references, or for a part naming none the dataset
     the leg's answer binds (`restated_sources`), and with the word for its givers that the
-    answer's note reads (`_restated_open_roles`).
+    answer's note reads (`_restated_givers`).
 
     Each phrase the answer leaves unapplied (`_unapplied_phrases`) adds a
     `query_qualifier_dropped` warning, with the departure a dropped phrase asks for
@@ -255,7 +290,7 @@ def finished_region(
         restatement = restatement.model_copy(
             update={
                 "sources": restated_sources(part.source_scope, answered_provenance(region)),
-                "qualifiers": _restated_qualifiers(restatement, region, part.giving_role),
+                **_restated_givers(restatement, region, part),
             }
         )
     unmet = [

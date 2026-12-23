@@ -47,7 +47,10 @@ The rule, per `StatVar`:
    bound deadline (`detached_context`), so its logs and request timings land on that call's request.
    Its outcome is memoised when it is definite: a list within the caps, a value or byte cap, or an
    HTTP 5xx other than 502, 503 and 504. A gateway status or a read past either time bound is not
-   memoised.
+   memoised. A passed cap alone is also recorded in the store of passed caps
+   (`use_passed_caps`), when the process has one. Before a call reads any list, it looks the
+   `StatVar`s the memo lacks up there, and a listed one takes the definite outcome with no read.
+   So the answer follows a list that has shrunk below the cap only once the store drops it.
 3. A list is checked against the graph: one batched `typeOf` read (`node_arcs_many`) over the places
    of every list a call's consulted statistical variables have that no earlier check answered, and beside it one
    over the places only its probes list, both within one `PLACE_CHECK_SECONDS` window, so a probe
@@ -430,8 +433,11 @@ class Listed:
 
 class Fallback(Enum):
     """An availability read that answers with countries. `DEFINITE` is memoised. `TRANSIENT`
-    applies only to the current request."""
+    applies only to the current request. `OVER_CAP` is a definite outcome whose list passed a
+    cap: the read alone gives it (`default_presence.every_place`), and it is memoised as
+    `DEFINITE`."""
 
+    OVER_CAP = "over cap"
     DEFINITE = "definite"
     TRANSIENT = "transient"
 
@@ -534,6 +540,51 @@ _checks: TLRUCache[ChecksKey, _PlaceChecks] = TLRUCache(
     maxsize=CHECKED_MAX_SOURCES, ttu=ttu_from_stamp_key
 )
 """Place answers by source. Guarded by `_lock`."""
+
+
+class SeriesList(NamedTuple):
+    """One backend's list of the places of one `StatVar`. `backend` is the `source_key` of the
+    reader that reads it."""
+
+    stat_var: str
+    backend: str
+
+
+class PassedCaps(Protocol):
+    """The lists known to pass the cap, kept outside the process. Neither method raises, and
+    each bounds its own time."""
+
+    def listed(self, series: Collection[SeriesList]) -> Collection[SeriesList]:
+        """The members of `series` known to pass the cap, none when the store cannot say."""
+        ...
+
+    def record(self, series: SeriesList) -> None:
+        """Keep that a read of `series` passed the cap, without waiting for the store."""
+        ...
+
+
+_passed_caps: list[PassedCaps] = []
+"""The stores the process's apps opened, the newest last. Guarded by `lock`."""
+
+
+@contextlib.contextmanager
+def use_passed_caps(store: PassedCaps) -> Generator[None]:
+    """Look passed caps up in `store`, and record them there, for every default scope the
+    process reads. The memo is process-wide, so apps that share a process share the store the
+    last of them opened."""
+    with lock:
+        _passed_caps.append(store)
+    try:
+        yield
+    finally:
+        with lock:
+            _passed_caps.remove(store)
+
+
+def passed_caps() -> PassedCaps | None:
+    """The store in use, or `None`."""
+    with lock:
+        return _passed_caps[-1] if _passed_caps else None
 
 
 def clear_memo() -> None:

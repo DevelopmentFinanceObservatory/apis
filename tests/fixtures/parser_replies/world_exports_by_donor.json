@@ -1,0 +1,55 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "world exports by donor",
+  "user_message": "world exports by donor",
+  "parts": [
+   {
+    "variable_text": "exports",
+    "entities": [
+     {
+      "text": "World"
+     }
+    ],
+    "open_roles": [
+     "origin"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "exports",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [
+   {
+    "text": "World",
+    "role": null,
+    "excluded": false
+   }
+  ],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 45.682249998208135,
+  "generate": 45.079750001605134
+ }
+}

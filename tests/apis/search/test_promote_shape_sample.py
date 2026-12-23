@@ -11,12 +11,14 @@ sample.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -27,7 +29,9 @@ from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import SourceNotInFamily
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.statvar_members.logged import UNINDEXED, logged_five_tuple
@@ -281,7 +285,8 @@ def test_the_family_sample_leaves_an_index_carried_spec_unchanged(
     key: str, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
 ):
     """Forcing the sample open, served by a family member declaring every posted axis,
-    yields the Spec the gated promote yields with every reverse read refused."""
+    yields the Spec the gated promote yields with every reverse read refused. That member is
+    outside the index, so the family's page comes from the graph."""
     identity = _RECORDED[key]
     gated = _promote(identity, graph, SampleReader(serve=False, arcs=walk_arcs(graph)))
 
@@ -294,6 +299,7 @@ def test_the_family_sample_leaves_an_index_carried_spec_unchanged(
 
     monkeypatch.setattr(promote_shape, "_reads_slot_taxonomy", lambda shape: True)
     monkeypatch.setattr(promote_shape, "_family_axis_sample", recorded_sample)
+    monkeypatch.setattr(promote_shape, "_listed_family_page", lambda ft, *, max_results: None)
     arcs = {_SAMPLED_MEMBER: _sampled_member(identity), **walk_arcs(graph)}
     sampled = _promote(identity, graph, SampleReader(serve=True, arcs=arcs))
 
@@ -356,6 +362,126 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
         if so.key.property is not None and so.key.property.ref == "gender"
     )
     assert {option.value.ref.ref for option in gender_options.options} == {"Male", "Female"}
+
+
+_AMOUNT = FiveTuple(
+    population_type="FinancialFlow",
+    measured_property="amount",
+    stat_type="measuredValue",
+    measurement_qualifier="Nominal",
+)
+_RATIO = dataclasses.replace(_AMOUNT, measurement_denominator="Count_Person")
+_UNQUALIFIED = dataclasses.replace(_AMOUNT, measurement_qualifier=None)
+_PAGED = (
+    _AMOUNT,
+    _RATIO,
+    _UNQUALIFIED,
+    dataclasses.replace(_AMOUNT, measurement_qualifier="RealValue"),
+    dataclasses.replace(_AMOUNT, measured_property="grantEquivalent"),
+    dataclasses.replace(_AMOUNT, population_type="FinancialPosition"),
+    dataclasses.replace(_AMOUNT, stat_type="meanValue"),
+)
+
+
+def _paged_row(number: int, five_tuple: FiveTuple) -> StatVarRow:
+    return StatVarRow(
+        dcid=f"Family_{number:04}",
+        population_type=cast(str, five_tuple.population_type),
+        measured_property=cast(str, five_tuple.measured_property),
+        stat_type=five_tuple.stat_type,
+        measurement_qualifier=five_tuple.measurement_qualifier,
+        measurement_denominator=five_tuple.measurement_denominator,
+        observation_properties=(),
+        constraint_properties={"flowKind": f"Kind{number:04}"},
+    )
+
+
+# Every five-tuple in turn down the dcids, held in reverse dcid order, so the first 50 names
+# of a page mix the five-tuples its read selects and table order is not the page's.
+_PAGED_ROWS = tuple(
+    _paged_row(number, _PAGED[number % len(_PAGED)]) for number in reversed(range(700))
+)
+
+
+def _paged_index(*, listed: bool):
+    """An index of `_PAGED_ROWS` alone, every other row of a five-tuple a listed one, or all
+    of them index rows when not `listed`."""
+    index = copy.copy(get_index())
+    held = [row for row in _PAGED_ROWS if listed and int(row.dcid[-4:]) // len(_PAGED) % 2]
+    index.statvars = tuple(row for row in _PAGED_ROWS if row not in held)
+    index.listed_statvars = tuple(held)
+    index.listed_by_five_tuple = {
+        five_tuple: rows
+        for five_tuple in _PAGED
+        if (rows := tuple(row for row in held if row_five_tuple(row) == five_tuple))
+    }
+    return index
+
+
+class _PageReader(SampleReader):
+    """Records the variables whose arcs the sample reads."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            serve=True,
+            arcs={
+                row.dcid: {
+                    prop: tuple(node["dcid"] for node in arc["nodes"] if node.get("dcid"))
+                    for prop, arc in member_node(row)["arcs"].items()
+                }
+                | {
+                    "measurementDenominator": tuple(filter(None, [row.measurement_denominator])),
+                }
+                for row in _PAGED_ROWS
+            },
+        )
+        self.arc_reads: list[tuple[str, ...]] = []
+
+    def node_arcs_many(self, dcids, **kwargs):
+        self.arc_reads.append(tuple(dcids))
+        return super().node_arcs_many(dcids, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("ft", "selected"),
+    [
+        (_AMOUNT, {_AMOUNT, _RATIO}),
+        (_RATIO, {_RATIO}),
+        (_UNQUALIFIED, {_AMOUNT, _RATIO, _UNQUALIFIED, _PAGED[3]}),
+    ],
+    ids=["amount", "denominator", "no-qualifier"],
+)
+def test_a_listed_family_is_sampled_from_the_index_as_the_graph_pages_it(
+    ft: FiveTuple, selected: set[FiveTuple], monkeypatch: pytest.MonkeyPatch
+):
+    """The sample reads the arcs of the same first variables in the same order from an index
+    that lists the five-tuple, with no reverse read, and from the graph, with one, when the
+    index has rows of it and no listed one. A page includes the variables of another
+    denominator or qualifier only where the read does not filter on it."""
+    limit = settings().resubmit_axis_sample
+    pages = {}
+    for listed in (True, False):
+        index = _paged_index(listed=listed)
+        monkeypatch.setattr(promote_shape, "get_index", lambda index=index: index)
+        reader = _PageReader()
+        state = SimpleNamespace(
+            ft=ft,
+            materialise_graph=reader,
+            deadline=None,
+            family_measurement_qualifiers=frozenset({ft.measurement_qualifier}),
+        )
+        sample = promote_shape._family_axis_sample(cast(Any, state), ("flowKind",))
+        assert reader.subject_reads == ([] if listed else ["amount"])
+        pages[listed] = (reader.arc_reads, sample)
+
+    assert pages[True] == pages[False]
+    ((page,), sample) = pages[True]
+    expected = sorted(row.dcid for row in _PAGED_ROWS if row_five_tuple(row) in selected)
+    assert list(page) == expected[:limit]
+    assert len(expected) > limit
+    assert sample["flowKind"] == [
+        f"Kind{dcid[-4:]}" for dcid in page if _PAGED[int(dcid[-4:]) % len(_PAGED)] == ft
+    ]
 
 
 @pytest.mark.parametrize("member", FIVE_TUPLE_MEMBERS)

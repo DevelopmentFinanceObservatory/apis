@@ -1,0 +1,50 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "top 10 donors by GDP",
+  "user_message": "top 10 donors by GDP",
+  "analysis": "offer",
+  "parts": [
+   {
+    "variable_text": "GDP",
+    "open_roles": [
+     "origin"
+    ],
+    "qualifiers": [
+     "top 10 donors"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "top 10 donors"
+    ],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "helpful"
+ },
+ "route": "fast",
+ "model": "x",
+ "ms": {
+  "total": 48.78325000026962,
+  "generate": 48.4253329996136
+ }
+}

@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from pathlib import Path
 
 import httpx
 import pytest
@@ -25,6 +26,7 @@ from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.events import serialize_sse
 from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
+from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.fixtures import FakeGraph, FakeLLM
@@ -43,6 +45,7 @@ _FALLBACK_MODEL = "gemini-fallback-test"
 _PARSER_READER = f"parser:{_MODEL}"
 _FALLBACK_READER = f"fallback:{_FALLBACK_MODEL}@{PROMPT_DIGEST}"
 _LOGGER = "search.engine.entry.parser_read"
+_REPLIES = Path(__file__).parents[2] / "fixtures" / "parser_replies"
 
 
 def _target(**top: object) -> dict:
@@ -86,6 +89,16 @@ class _ReadingLLM(FakeLLM):
             usage = {"input_tokens": 7, "output_tokens": 3, "cached_tokens": 0}
             return parse(json.dumps(self.target), Target, model=_FALLBACK_MODEL, usage=usage), usage
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+class _ElectingLLM(_ReadingLLM):
+    """Elects the first shape, for a question whose election is not what the test reads."""
+
+    async def generate_structured(self, *, prompt: str, system: str, schema):
+        if schema is Target:
+            return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+        assert schema.__name__ == "_UniversalBindOutput"
+        return elected_reply(0), None
 
 
 def _serve(
@@ -461,7 +474,7 @@ def _reply(variable: str, entity: dict, qualifier: str) -> dict:
 
 
 def _resolve_query(
-    monkeypatch, query: str, reply: dict
+    monkeypatch, query: str, reply: dict, *, llm: FakeLLM | None = None
 ) -> tuple[ResolveResponse, list[InterpretedRequest]]:
     """Resolve `query` with the service answering `reply`, and the requests the fan-out
     ran."""
@@ -476,7 +489,7 @@ def _resolve_query(
     _serve(monkeypatch, _ok(reply))
     request = ResolveRequest(input=RawTextInput(query=query))
     response = asyncio.run(
-        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient())
+        resolve_async(request, graph=FakeGraph(), llm=llm or _ReadingLLM(), sdmx=FakeSdmxClient())
     )
     return response, seen
 
@@ -543,6 +556,50 @@ def test_a_typed_set_named_by_a_role_word_refuses_with_a_group_to_name(
         assert f'"{entity["text"]}"' in said
         assert f'"{group}"' in said
         assert "open_roles" not in said
+
+
+@pytest.mark.usefixtures("subjects_declared")
+def test_every_donors_measure_refuses_and_streams_no_sentence(monkeypatch) -> None:
+    """ "Every donor's fertility rate" matches a series that marks no donor. The part refuses,
+    names a group to ask for, and sends no sentence of the answer it withdrew."""
+    target = {"kind": "resolution", "parts": [{"measure": "fertility rate"}]}
+    _serve(monkeypatch, _ok(target))
+
+    async def events() -> list:
+        request = ResolveRequest(input=RawTextInput(query="every donor's fertility rate"))
+        stream = resolve_events(
+            request, graph=FakeGraph(), llm=_ElectingLLM(), sdmx=FakeSdmxClient()
+        )
+        return [event async for event in stream]
+
+    sent = asyncio.run(events())
+    (response,) = [event.response for event in sent if event.kind == "response"]
+    (part,) = response.parts
+    assert (part.status, part.no_data.reason) == ("no_data", "entity_role_not_admitted")
+    assert part.no_data.entity_terms == ["donors"]
+    assert part.rendered_sentence == (
+        'The "fertility rate" data found does not mark which places are donors. '
+        'Name the countries in place of "donors", or a group such as "DAC countries".'
+    )
+    assert part.no_data.message == part.rendered_sentence
+    assert "sentence" not in [event.kind for event in sent]
+
+
+def test_a_part_whose_places_are_the_word_donor_refuses_alone(monkeypatch) -> None:
+    """The parser service's recorded reply to "population by country and GDP of every donor"
+    names "donor" as the place of the GDP. That part refuses, and the other answers with the
+    note. The fixture graph has neither measure, so both ask for its fertility rate."""
+    recorded = json.loads((_REPLIES / "population_and_gdp_donor.json").read_text())
+    reply = recorded["target"]
+    for part in reply["parts"]:
+        part["measure"] = "fertility rate"
+    query = "fertility rate by country and fertility rate of every donor"
+    response, _ = _resolve_query(monkeypatch, query, reply, llm=_ElectingLLM())
+    by_country, donors = response.parts
+    assert by_country.status == "definite"
+    assert "query_qualifier_dropped" in [warning.code for warning in by_country.warnings]
+    assert (donors.status, donors.no_data.reason) == ("no_data", "entity_not_resolved")
+    assert donors.no_data.entity_terms == ["donor"]
 
 
 def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:
@@ -660,6 +717,20 @@ def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatc
     }
     _, seen = _resolve_query(monkeypatch, query, reply)
     assert [request.unclaimed for request in seen] == [("excluding arrears",)]
+
+
+@pytest.mark.usefixtures("subjects_declared")
+def test_the_world_for_each_donor_answers_for_every_place(monkeypatch) -> None:
+    """The World leaves the part as every place. A series that marks no donor answers for the
+    places the query named, where "every donor's fertility rate" alone refuses."""
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": "fertility rate", "members": ["place"]}],
+        "entities": [{"text": "World"}],
+    }
+    query = "fertility rate of the world for each donor"
+    response, _ = _resolve_query(monkeypatch, query, reply, llm=_ElectingLLM())
+    assert [part.status for part in response.parts] == ["definite"]
 
 
 def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> None:
