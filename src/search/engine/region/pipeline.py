@@ -161,6 +161,7 @@ from search.engine.region.phase_rank_bind import (
     _phase_bind,
     _phase_prune_and_rank,
     exclusion_records,
+    listed_breakdown_phrases,
     question_noted_words,
 )
 from search.engine.region.phase_shared import _unsupported, settle_unjudged_refusal
@@ -264,6 +265,7 @@ async def resolve_variable(
     operations: Sequence[Operation] = (),
     measure_words: Callable[[str], str] = str,
     open_axes: frozenset[RoleAxis] = frozenset(),
+    bind_query: str | None = None,
     query_text: str | None = None,
     unclaimed: tuple[str, ...] = (),
     qualifiers: tuple[CodedQualifier, ...] | None = None,
@@ -311,7 +313,9 @@ async def resolve_variable(
     asks every member of (`ResolveState.open_axes`). `exclusions` are the stretches of the
     request that leave something out and qualify this part, with the requirements judging
     its answers on them (`state.exclusion_requirements`). The result names those every
-    answer meets (`RegionResult.met_exclusions`). `query_text` adds the query, each such stretch blanked,
+    answer meets (`RegionResult.met_exclusions`). `bind_query` is what the
+    bind reads where there is no `query_text`: the `role_query` with the words for the sides the
+    part opens. `query_text` adds the query, each such stretch blanked,
     as a match source for a single-variable request, and `unclaimed` the stretches of it no
     field of the reading claims, whose measure values the part names
     (`ResolveState.unclaimed`). `qualifiers` adds a typed source. Its phrase-relative spans stay separate from variable spans. The raw-text door
@@ -446,6 +450,7 @@ async def resolve_variable(
             operations=tuple(operations),
             measure_words=measure_words,
             open_axes=open_axes,
+            bind_query=bind_query,
             query_text=query_text,
             unclaimed=unclaimed,
             qualifiers=qualifiers,
@@ -1934,7 +1939,8 @@ def _admitted_phrases(
     elected shape, and admit only what their refusal names. A measure value is admitted
     when the elected shape includes it or every final answer meets it
     (`met_measure_phrases`), and a phrase of `every_member`, which asks for every member of
-    a flow role the answer represents (`every_member_phrases`)."""
+    a flow role the answer represents (`every_member_phrases`), and so is one that asks for
+    a breakdown by a property the answer leaves open (`listed_breakdown_phrases`)."""
     if state.shape_draft is None:
         return _refused_pinned_phrases(state, result) | _currency_phrases(state)
     return (
@@ -1946,6 +1952,7 @@ def _admitted_phrases(
         | unbinding_phrases(state.requirements)
         | state.slot_default_phrases
         | frozenset(every_member)
+        | listed_breakdown_phrases(result.specs, state.dropped_qualifier_phrases)
         | _currency_phrases(state)
     )
 
