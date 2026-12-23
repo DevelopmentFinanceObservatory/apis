@@ -17,7 +17,7 @@
 # In the known state, a target equal to the serving commit, or one whose diff
 # from it touches none of the watched paths, needs no deploy, provided every
 # job in JOBS runs the serving image. A deploy points the three scheduled
-# jobs, and the reference gate job where JOBS names it, at the serving
+# jobs, and the reference gate and takedown jobs where JOBS names them, at the serving
 # revision's image after traffic moves, and the update continues on error, so a run that failed or stopped there leaves the
 # service released and a job behind. It points the graph release and search
 # catalogue jobs at the new image before traffic moves and back at the serving
@@ -26,7 +26,7 @@
 # with the image of the revision serving (serving_image.sh), and a job on any
 # other image makes the target deploy, so a rerun of the same commit reaches
 # deploy.yml's reconcile step, which moves the scheduled jobs, and its step
-# after traffic, which moves the reference gate job. A serving tag that isn't a commit this checkout knows (a
+# after traffic, which moves the reference gate and takedown jobs. A serving tag that isn't a commit this checkout knows (a
 # placeholder image, or a since-deleted branch) can't be compared, so the
 # target deploys.
 #
@@ -39,8 +39,9 @@
 #   JOBS         the job names, separated by spaces: the scheduled jobs
 #                (vars.JOB_ORIGIN_CATALOGUE, vars.JOB_GRAPH_RELEASE,
 #                vars.JOB_SEARCH_CATALOGUE) and, when the environment names
-#                it, the reference gate job (vars.JOB_DATASETS_REFERENCE_GATE),
-#                which the same step moves after traffic -- required
+#                them, the reference gate job (vars.JOB_DATASETS_REFERENCE_GATE)
+#                and the takedown job (vars.JOB_DATASETS_TAKEDOWN), which the
+#                same step moves after traffic -- required
 #   FORCE        "true" on workflow_dispatch: deploys whatever the service
 #                state, since dispatch exists to force a redeploy of exactly
 #                the dispatched commit. Optional, defaults to false.

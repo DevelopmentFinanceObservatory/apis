@@ -80,7 +80,8 @@ name: Deploy
 # dfo-ai's deploy executes as its recipe gate, at that string, so the gate runs
 # the code that serves, on a rollback too. The deploy never executes that job,
 # and an environment that leaves the variable unset skips its update with a
-# notice naming the variable. The
+# notice naming the variable. The takedown job (vars.JOB_DATASETS_TAKEDOWN),
+# which an operator executes to withdraw data, moves in the same way. The
 # graph release job is pointed at the new image and left to its Scheduler; the deploy first checks that the new image
 # opens the published release and builds one when it does not (see its step).
 # The search catalogue job is pointed at the new image and run once on it,
@@ -364,7 +365,7 @@ jobs:
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
           TARGET: ${{ steps.target.outputs.sha }}
-          JOBS: ${{ vars.JOB_ORIGIN_CATALOGUE }} ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }} ${{ vars.JOB_DATASETS_REFERENCE_GATE }}
+          JOBS: ${{ vars.JOB_ORIGIN_CATALOGUE }} ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }} ${{ vars.JOB_DATASETS_REFERENCE_GATE }} ${{ vars.JOB_DATASETS_TAKEDOWN }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' }}
         run: '"$DEPLOY_SCRIPTS/deploy_decide.sh"'
 
@@ -1120,7 +1121,7 @@ jobs:
       # next run of any commit deploys and its reconcile step moves the job.
       # The origin catalogue and graph release updates also set each job's
       # args to its build module, so the image and the module move together.
-      # The reference gate job, when the environment names it, moves last,
+      # The reference gate job, when the environment names it, moves next,
       # image only: dfo-ai's deploy executes it as its recipe gate, so it runs
       # the code that serves once traffic has moved, on a rollback too. No step
       # of this deploy executes it, so a rollback target whose image lacks
@@ -1128,7 +1129,9 @@ jobs:
       # refuses at dfo-ai's deploy. The decide step reads its image with the
       # scheduled jobs', so a run that left it behind deploys again and this
       # step moves it. The reconcile step leaves it out, since it moves only
-      # after traffic.
+      # after traffic. The takedown job, when the environment names it, moves
+      # last by the same rules, so an operator's takedown runs the code that
+      # serves.
       - name: Point the scheduled jobs at the staged revision's image
         id: scheduled_job
         if: steps.decide.outputs.deploy == 'true'
@@ -1160,6 +1163,15 @@ jobs:
               --quiet
           else
             echo "::notice::vars.JOB_DATASETS_REFERENCE_GATE is unset, so the reference gate job keeps its image."
+          fi
+          if [ -n "${{ vars.JOB_DATASETS_TAKEDOWN }}" ]; then
+            gcloud run jobs update "${{ vars.JOB_DATASETS_TAKEDOWN }}" \
+              --image="${{ steps.stage.outputs.image }}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --quiet
+          else
+            echo "::notice::vars.JOB_DATASETS_TAKEDOWN is unset, so the takedown job keeps its image."
           fi
 
       # Until the apis service moved, the previous image could still write a
@@ -1334,8 +1346,8 @@ jobs:
       # warning steps again from the rows that remain. After a failed
       # scheduled jobs update, a job runs another image than the serving one,
       # so a rerun of the same commit deploys and points a scheduled job at the
-      # serving image before anything else moves. The reference gate job moves
-      # after the rerun's own traffic move.
+      # serving image before anything else moves. The reference gate and
+      # takedown jobs move after the rerun's own traffic move.
       - name: Fail on a failed warning step
         if: steps.decide.outputs.deploy == 'true'
         env:
@@ -1346,7 +1358,7 @@ jobs:
           set -euo pipefail
           failed=0
           if [ "$SCHEDULED_JOB" = failure ]; then
-            echo "::error::The 'Point the scheduled jobs at the staged revision's image' step failed. A scheduled job runs another image than the serving revision, and the origin catalogue job may write the previous format root. A rerun of this commit points every scheduled job at the serving image before anything else moves, and the reference gate job after its own traffic move."
+            echo "::error::The 'Point the scheduled jobs at the staged revision's image' step failed. A scheduled job runs another image than the serving revision, and the origin catalogue job may write the previous format root. A rerun of this commit points every scheduled job at the serving image before anything else moves, and the reference gate and takedown jobs after its own traffic move."
             failed=1
           fi
           if [ "$REWRITE_WARNINGS" = failure ]; then
