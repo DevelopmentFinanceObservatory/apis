@@ -224,8 +224,8 @@ def _union_slot_options(
     `option_coverage.count_slot_options`).
 
     Member-specific options can include resolved recipients, so taking only the
-    first member would omit values in a merged BindingSet. A menu the unioned facts do not
-    cover loses its members' counts, which overlapping populations cannot sum. The union is
+    first member would omit values in a merged BindingSet. A menu or option the unioned facts
+    do not count loses its members' counts, which overlapping populations cannot sum. The union is
     capped at ``max_options``. ``truncated`` combines member flags and overflow. First-seen
     order and source are retained. Returns the menus and the facts they were counted from.
     """
@@ -253,11 +253,8 @@ def _union_slot_options(
                 }
             )
     facts = _union_option_axis_facts(group)
-    covered = {fact.property for fact in facts}
     unioned = [
-        so
-        if so.key.property is not None and so.key.property.ref in covered
-        else so.model_copy(
+        so.model_copy(
             update={
                 "options": [
                     o.model_copy(update={"served_rows": None, "served_rows_exact": None})
@@ -282,8 +279,10 @@ def _union_slot_options(
 def _union_option_axis_facts(group: list[RegionResult]) -> tuple[OptionServedFact, ...]:
     """Union each property's counting fact across regions, option by option, so an observation group
     several members serve counts once, its year masks ORed (`measure_election.union_served`).
-    A property some member has no fact for is left out: that member's menu was not
-    counted, so the union cannot be."""
+    A property some member has no fact for is left out, and an option some member leaves
+    undecided stays undecided: that member did not count it, so the union cannot be. An
+    option whose members elect different periods under `latest` is undecided too, since a
+    pick of it on the merged answer reads one period for all of them."""
     shared = [
         fact.property
         for fact in group[0].option_axis_facts
@@ -292,12 +291,27 @@ def _union_option_axis_facts(group: list[RegionResult]) -> tuple[OptionServedFac
     merged: list[OptionServedFact] = []
     for prop in shared:
         served: dict[str, ServedSeriesRows] = {}
+        undecided: set[str] = set()
+        elected: dict[str, str] = {}
         for r in group:
             for fact in r.option_axis_facts:
                 if fact.property == prop:
+                    undecided |= fact.undecided
+                    undecided |= {
+                        value
+                        for value, period in fact.elected.items()
+                        if elected.setdefault(value, period) != period
+                    }
                     for value, found in fact.served.items():
                         served[value] = union_served(served.get(value, {}), found)
-        merged.append(OptionServedFact(property=prop, served=served))
+        merged.append(
+            OptionServedFact(
+                property=prop,
+                served={v: found for v, found in served.items() if v not in undecided},
+                undecided=frozenset(undecided),
+                elected={v: period for v, period in elected.items() if v not in undecided},
+            )
+        )
     return tuple(merged)
 
 

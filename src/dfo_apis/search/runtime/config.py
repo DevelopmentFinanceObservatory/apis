@@ -506,7 +506,8 @@ class SearchSettings(BaseSettings):
     # with `entity_set_too_large`, and a resubmit over it is refused `request_invalid`.
     max_child_places: int = 256
 
-    # Sample size per shape family across unasserted axes. One asserting `StatVar` confirms an axis.
+    # Sample size per shape family across unasserted axes, for a family the code index does not
+    # list whole. One asserting `StatVar` confirms an axis.
     # Truncated pages may omit unconfirmed axes from slot_options. Posted keys remain valid.
     resubmit_axis_sample: int = 50
 
