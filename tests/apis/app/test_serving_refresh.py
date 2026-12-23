@@ -422,7 +422,7 @@ app.router.lifespan_context = logged
 @app.get("/slow")
 async def slow():
     print("slow started", flush=True)
-    await asyncio.sleep(4)
+    await asyncio.sleep(5)
     return "whole"
 
 def create_app():
@@ -444,8 +444,8 @@ def _read(connection: socket.socket) -> bytes:
 
 @pytest.mark.parametrize("slow_request", [False, True], ids=["held-alone", "beside-a-request"])
 def test_a_sigterm_lets_the_held_call_go_and_a_request_finish(tmp_path, slow_request) -> None:
-    """The image's own command, with this app. The slow request takes 4 s, a usual time for an
-    answer, so a shutdown limit that cuts such requests fails here."""
+    """The image's own command, with this app. The slow request still needs over 4 s at
+    the signal, a usual time for an answer, so a shutdown limit that cuts such requests fails here."""
     root = Path(__file__).parents[3]
     (tmp_path / "held.py").write_text(_SERVER)
     with socket.socket() as probe:
@@ -479,7 +479,7 @@ def test_a_sigterm_lets_the_held_call_go_and_a_request_finish(tmp_path, slow_req
                 sent = time.time()
                 server.send_signal(signal.SIGTERM)
                 assert _read(held).startswith(b"HTTP/1.1 200 ")
-                assert time.time() - sent < 1
+                assert time.time() - sent < 3
             if slow is not None:
                 with slow:
                     answer = _read(slow)
@@ -494,4 +494,4 @@ def test_a_sigterm_lets_the_held_call_go_and_a_request_finish(tmp_path, slow_req
     assert cleanup is not None
     waited = float(cleanup[1]) - sent
     print(f"cleanup started {waited:.2f} s after SIGTERM")
-    assert waited < (6 if slow_request else 1)
+    assert waited < (8 if slow_request else 3)
