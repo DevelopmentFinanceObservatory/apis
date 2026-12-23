@@ -278,6 +278,10 @@ def test_export_slot_index_i_is_slot_i_plus_one_and_a_null_frame_takes_the_revis
         {**_CASES["srchLive"], "slots": [_slot("cmp_chart", 1, _DATASET)]},
         {**_CASES["cardLive"], "created_at": "2026-09-01T10:00:00"},
         {**_CASES["canvNoRf"], "payload": {"text": "x" * MAX_SHARE_PAYLOAD_BYTES}},
+        {
+            **_CASES["canvNoRf"],
+            "payload": [0.00001, "x" * (MAX_SHARE_PAYLOAD_BYTES - len('[1e-05,""]'))],
+        },
         {**_CASES["guestSnp"], "write_token_sha256": _DIGEST},
         {**_CASES["cardLive"], "write_token_sha256": _DIGEST.upper()},
         {**_CASES["cardLive"], "write_token_sha256": _DIGEST[:63]},
@@ -290,6 +294,7 @@ def test_export_slot_index_i_is_slot_i_plus_one_and_a_null_frame_takes_the_revis
         "search-with-slots",
         "naive-created-at",
         "payload-over-the-bound",
+        "payload-over-the-bound-with-its-number-at-its-stored-length",
         "digest-without-owner",
         "uppercase-digest",
         "short-digest",
