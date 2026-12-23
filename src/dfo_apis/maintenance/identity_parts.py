@@ -111,9 +111,10 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   dataset other than that id. It is no version of the id, and the assembler reports it and does
   not stop. The apis part alone has it, since apis alone stores those versions.
 - `computed_frames`: how many digests of computed frames the search left out, by column. A stored
-  analysis states the digest of its result in the form of a dataset version, and it names no
-  dataset. The search leaves it out by its path in the document, and finds any other version of
-  the column. The apis part alone has it.
+  analysis states the digest of its result in the form of a dataset version, and the trace of a
+  composite states one for the frame of each component. Neither names a dataset. The search leaves
+  each out by its path in the document, and finds any other version of the column. The apis part
+  alone has it.
 - `definitions_withheld`: the ids whose definition the collector left out, each once, because the
   document could hold something other than an identity. It is required, and empty when there is
   none. The assembler lists them, and apart from them those no part defines.
