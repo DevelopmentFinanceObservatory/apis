@@ -161,6 +161,7 @@ from search.engine.region.phase_rank_bind import (
     _phase_bind,
     _phase_prune_and_rank,
     exclusion_records,
+    listed_breakdown_phrases,
     question_noted_words,
 )
 from search.engine.region.phase_shared import _unsupported, settle_unjudged_refusal
@@ -1916,7 +1917,8 @@ def _admitted_phrases(
     elected shape, and admit only what their refusal names. A measure value is admitted
     when the elected shape includes it or every final answer meets it
     (`met_measure_phrases`), and a phrase of `every_member`, which asks for every member of
-    a flow role the answer represents (`every_member_phrases`)."""
+    a flow role the answer represents (`every_member_phrases`), and so is one that asks for
+    a breakdown by a property the answer leaves open (`listed_breakdown_phrases`)."""
     if state.shape_draft is None:
         return _refused_pinned_phrases(state, result) | _currency_phrases(state)
     return (
@@ -1928,6 +1930,7 @@ def _admitted_phrases(
         | unbinding_phrases(state.requirements)
         | state.slot_default_phrases
         | frozenset(every_member)
+        | listed_breakdown_phrases(result.specs, state.dropped_qualifier_phrases)
         | _currency_phrases(state)
     )
 

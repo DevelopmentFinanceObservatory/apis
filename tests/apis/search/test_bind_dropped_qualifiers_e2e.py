@@ -141,6 +141,45 @@ def test_requested_all_on_the_flow_slot_suppresses_the_declared_default_end_to_e
     assert "across all flows" in result.admitted_qualifier_phrases
 
 
+@pytest.mark.parametrize(
+    ("phrase", "met"),
+    [
+        # `crsPurpose`, whose plain name in the index is "sector".
+        ("by purpose", True),
+        ("per purpose", True),
+        # The answer binds the type of finance.
+        ("by finance", False),
+        # Two properties have the word in their names.
+        ("by flow", False),
+        ("by private purpose", False),
+        ("by colour", False),
+        ("not by purpose", False),
+    ],
+)
+def test_a_breakdown_the_answer_leaves_open_is_met(phrase, met) -> None:
+    """The model claims no slot for `phrase`, so the answer alone meets it."""
+    graph = e2e_graph_for(_QUERY)
+    result = asyncio.run(
+        resolve_variable(
+            _QUERY,
+            entities=["Kenya"],
+            date_request=None,
+            detect_query=_QUERY,
+            role_query=_QUERY,
+            pac=True,
+            graph=graph,
+            resolver=make_resolver(graph),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            llm=_FlowRequestedAllLLM(requested_all_phrase=_BREADTH_PHRASE),
+            base_timing={},
+            dropped_qualifier_phrases=[_BREADTH_PHRASE, phrase],
+            coverage=empty_coverage_snapshot(),
+        )
+    )
+    assert filter_for(result.specs[0], "crsPurpose").binding_kind == "unbound"
+    assert (phrase in result.admitted_qualifier_phrases) is met
+
+
 def test_applied_dropped_qualifier_suppresses_its_warning_unapplied_one_keeps_its_own():
     """Applying one of two dropped qualifiers suppresses only its warning, and only the
     unapplied one reaches the part as a departure."""

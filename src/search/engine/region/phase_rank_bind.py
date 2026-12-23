@@ -128,6 +128,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.spec.scope import (
     Entry,
 )
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
     TraceDefaultReading,
@@ -6061,6 +6062,32 @@ def _breakdown_property(
     most = max(covered.values(), default=0)
     named = [prop for prop, count in covered.items() if count == most]
     return named[0] if most and len(named) == 1 else None
+
+
+def listed_breakdown_phrases(specs: Sequence[Spec], phrases: Iterable[str]) -> frozenset[str]:
+    """The `phrases`, normalised, that ask for a breakdown every one of `specs` lists: "by
+    purpose" on an answer with its CRS purpose left open. Each word of the phrase names that
+    property (`_property_name_words`) and no other property of the answer as well
+    (`_breakdown_property`), so "by colour" and "by private sector" are none."""
+    slots = [
+        {slot.property: slot.binding.state for slot in spec.definition.identity.slots}
+        for spec in specs
+    ]
+    names = {prop: _property_name_words(prop) for states in slots for prop in states}
+    listed: set[str] = set()
+    for phrase in phrases:
+        spans = breakdown_spans(phrase, connectives=_ASKED_BREAKDOWN_CONNECTIVES)
+        words = _content_words(phrase)
+        if len(spans) != 1 or label_negated_in_text(spans[0].phrase, phrase):
+            continue
+        prop = _breakdown_property(words, names)
+        if (
+            prop is not None
+            and all(_has_word(word, names[prop]) for word in words)
+            and all(states.get(prop) == "unbound" for states in slots)
+        ):
+            listed.add(normalize(phrase))
+    return frozenset(listed)
 
 
 def _asks_unplaced_split(
