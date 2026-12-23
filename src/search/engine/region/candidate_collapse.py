@@ -129,7 +129,7 @@ from search.engine.region.requirements import (
     settle_candidate_set,
     settle_flagged,
 )
-from search.engine.region.result import RegionResult
+from search.engine.region.result import RegionResult, places_give
 from search.engine.region.state import (
     AnswerMark,
     MintedComposite,
@@ -1071,6 +1071,30 @@ def _decision_warnings(
     return found
 
 
+def _about_givers(
+    state: ResolveState, specs: list[Spec], grounded: _GroundedCandidates
+) -> list[Spec]:
+    """`specs` whose places are the donors the part asks for alone (`ResolveState.givers_alone`),
+    where one of them reads the elected measure and no candidate declares a flow role: a DAC1
+    reading beside its twin over every country. All of them where none does, since DAC1's GNI is
+    no answer to "GDP by donor" alone, or where the part names a place. It chooses among
+    candidates, and leaves the other sources of one reading to the source list."""
+    role = state.givers_alone
+    if role is None or any(
+        spec.definition.identity.entities
+        or grounded[spec.spec_id].answered_roles != ("observationAbout",)
+        for spec in specs
+    ):
+        return specs
+    giving = [spec for spec in specs if places_give(spec, role) == "all"]
+    reads_the_measure = any(
+        grounded[spec.spec_id].is_elected
+        or answers_for_the_elected_reading(grounded[spec.spec_id].candidate.basis)
+        for spec in giving
+    )
+    return giving if reads_the_measure else specs
+
+
 async def assemble_candidates(
     state: ResolveState,
     admission: _AlternatesAdmission,
@@ -1198,6 +1222,7 @@ async def assemble_candidates(
         ]
         if not unique_specs:
             return await refuse_unserved_quantity(state)
+    unique_specs = _about_givers(state, unique_specs, grounded)
     unique_specs, _served_twin = _apply_twin_diversion(state, unique_specs, grounded)
     _settled = _handle_sparse_survivors(state, unique_specs, grounded, _served_twin)
     if isinstance(_settled, RegionResult):

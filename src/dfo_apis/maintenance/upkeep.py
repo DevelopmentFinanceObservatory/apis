@@ -81,6 +81,7 @@ from dfo_apis.datasets.versions.storage.head_store import (
 )
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.maintenance import conversation_export, overlaps
+from dfo_apis.maintenance.capped_place_lists import run_recheck_place_lists
 from dfo_apis.maintenance.edge import (
     EdgePurge,
     EdgePurgeFailed,
@@ -968,8 +969,10 @@ def delete_aged_daily_counts(*, store: DatasetStore, now: Clock = utc_now) -> in
 def age_operations() -> int:
     """Age the operation ledger (`run_age_operations`), then delete the expired memos, the
     aged daily counts and, with Presentation's database configured, the aged component writes,
-    then run the v2 retention (`run_v2_retention`). Each step runs whatever the others did, and
-    a step that fails writes its own `ERROR` line. Exits 1 when any step failed."""
+    then run the v2 retention (`run_v2_retention`) and read again the lists of places that
+    passed the cap a month ago (`capped_place_lists.run_recheck_place_lists`). Each step runs
+    whatever the others did, and a step that fails writes its own `ERROR` line. Exits 1 when any
+    step failed."""
     try:
         settings = OperationAgeingSettings()
     except ValidationError as exc:
@@ -1028,7 +1031,16 @@ def age_operations() -> int:
             fallback=1,
         ):
             status = 1
-        return status
+        # Last, since it alone reads the graph and can take ten minutes.
+        unchecked: list[str] = []
+        _run_step(
+            task="age-operations",
+            step="run_recheck_place_lists",
+            run=lambda: run_recheck_place_lists(store=store),
+            fallback=None,
+            failures=unchecked,
+        )
+        return 1 if unchecked else status
     finally:
         close_shared_pool()
 

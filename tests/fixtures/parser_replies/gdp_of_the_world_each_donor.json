@@ -1,0 +1,53 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "GDP of the world for each donor",
+  "user_message": "GDP of the world for each donor",
+  "parts": [
+   {
+    "variable_text": "GDP",
+    "entities": [
+     {
+      "text": "World",
+      "members": true
+     }
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "place"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [
+   {
+    "text": "World",
+    "role": null,
+    "excluded": false
+   }
+  ],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 52.12333400049829,
+  "generate": 51.644208000652725
+ }
+}

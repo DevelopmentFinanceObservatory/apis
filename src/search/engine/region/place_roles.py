@@ -468,7 +468,7 @@ def lacks_query_axis(state: ResolveState, shape: ShapeDraft) -> bool:
     if is_role_bearing(shape):
         if not _declares_axes(shape, axes):
             return True
-    elif (side := declared_side(shape)) is not None and side not in axes:
+    elif (side := declared_side(shape.pop_type_dcid)) is not None and side not in axes:
         return True
     return other_party_base(state, shape) is not None
 

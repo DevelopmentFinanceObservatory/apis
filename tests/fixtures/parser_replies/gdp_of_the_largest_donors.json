@@ -1,0 +1,50 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "GDP of the largest donors",
+  "user_message": "GDP of the largest donors",
+  "analysis": "offer",
+  "parts": [
+   {
+    "variable_text": "GDP",
+    "open_roles": [
+     "origin"
+    ],
+    "qualifiers": [
+     "largest donors"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "largest donors"
+    ],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "helpful"
+ },
+ "route": "fast",
+ "model": "x",
+ "ms": {
+  "total": 38.52233300131047,
+  "generate": 38.175999998202315
+ }
+}

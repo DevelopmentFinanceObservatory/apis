@@ -88,7 +88,10 @@ class SdmxCapExceededError(SdmxClientError):
     `cap_kind` is `"rows"`, `"bytes"`, or `"values"`. `cap` is the limit and
     `observed` is the count at abort. Row and byte reads stop at the first
     excess, so `observed` is a lower bound. Value counts are exact because
-    the JSON body is parsed before that cap is checked.
+    the JSON body is parsed before that cap is checked. `list_open` is true for
+    the byte cap of an `/availability` answer whose bytes up to the cap show it
+    (`response.stops_in_values`). Any other body past the byte cap, such as an
+    error or an HTML page, says nothing about the size of the data.
     """
 
     def __init__(
@@ -98,8 +101,10 @@ class SdmxCapExceededError(SdmxClientError):
         cap_kind: Literal["rows", "bytes", "values"],
         cap: int,
         observed: int,
+        list_open: bool = False,
     ) -> None:
         super().__init__(message)
         self.cap_kind = cap_kind
         self.cap = cap
         self.observed = observed
+        self.list_open = list_open

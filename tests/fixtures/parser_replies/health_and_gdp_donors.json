@@ -1,0 +1,89 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "health spending from all donors and GDP of every donor",
+  "user_message": "health spending from all donors and GDP of every donor",
+  "parts": [
+   {
+    "variable_text": "health spending",
+    "open_roles": [
+     "origin"
+    ],
+    "dates": [
+     {
+      "kind": "point",
+      "start": 2020
+     }
+    ],
+    "qualifiers": [
+     "from all donors"
+    ]
+   },
+   {
+    "variable_text": "GDP",
+    "open_roles": [
+     "origin"
+    ],
+    "dates": [
+     {
+      "kind": "point",
+      "start": 2020
+     }
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "health spending",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "from all donors"
+    ],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   },
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [
+   {
+    "kind": "point",
+    "start": "2020",
+    "end": "2020",
+    "years": null
+   }
+  ],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 88.31237499907729,
+  "generate": 87.80279199709184
+ }
+}

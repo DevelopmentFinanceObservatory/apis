@@ -259,17 +259,20 @@ class UnlistedPopulation:
     totals aside, that every source reports there and the population leaves out, sorted, and
     never empty: a population whose sources do not share any such class has no account here. Where
     some source lists it exactly, but none that also lists the request's other populations,
-    `listed_alone` is true and `left_out` empty."""
+    `listed_alone` is true and `left_out` empty. Where the data found lists places and does not
+    mark which of them are the population's, `unmarked` is true and `left_out` empty."""
 
     axis: RoleAxis
     left_out: tuple[PartyClass, ...]
     listed_alone: bool = False
+    unmarked: bool = False
 
     def __post_init__(self) -> None:
-        if bool(self.left_out) == self.listed_alone:
+        if [bool(self.left_out), self.listed_alone, self.unmarked].count(True) != 1:
             raise ValueError(
-                "UnlistedPopulation names the classes it leaves out unless it lists alone: "
-                f"left_out={self.left_out!r}, listed_alone={self.listed_alone}"
+                "UnlistedPopulation names the classes it leaves out, lists alone or is unmarked: "
+                f"left_out={self.left_out!r}, listed_alone={self.listed_alone}, "
+                f"unmarked={self.unmarked}"
             )
 
 
@@ -287,8 +290,12 @@ def _unlisted_phrase(
     """The entity_role_not_admitted phrase for populations no source lists exactly
     (`UnlistedPopulation`): for each, the classes of party every source reports beside it, and
     the two ways to ask instead. Populations each listed alone are named together, as ones
-    no source lists side by side."""
+    no source lists side by side. An unmarked one says only that the data found does not mark
+    it, since other data may."""
     data = f'the "{variable_term}" data' if variable_term else "the data"
+    if all(unlisted[term].unmarked for term in terms):
+        found = f'The "{variable_term}" data found' if variable_term else "The data found"
+        return f"{found} does not mark which places are {join_labels(list(terms))}."
     if any(unlisted[term].listed_alone for term in terms):
         joined = join_labels([f'"{term}"' for term in terms])
         return (

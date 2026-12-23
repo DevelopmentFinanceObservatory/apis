@@ -1,0 +1,65 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "government debt by creditor and GDP by donor",
+  "user_message": "government debt by creditor and GDP by donor",
+  "parts": [
+   {
+    "variable_text": "government debt",
+    "open_roles": [
+     "origin"
+    ]
+   },
+   {
+    "variable_text": "GDP",
+    "open_roles": [
+     "origin"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "government debt",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   },
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "x",
+ "ms": {
+  "total": 38.57991699987906,
+  "generate": 38.207666999369394
+ }
+}

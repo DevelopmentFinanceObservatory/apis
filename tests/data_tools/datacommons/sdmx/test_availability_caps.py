@@ -101,7 +101,7 @@ def test_max_values_raises_when_requested_component_alone_exceeds_cap(streaming_
 def test_byte_cap_exceeded_raises_and_aborts_early(streaming_transport):
     values = [f"country/E{i}" for i in range(200)]
     body = _availability_body(values)
-    small_cap = 50
+    small_cap = 200
     transport = streaming_transport(
         body, headers={"content-type": "application/json"}, chunk_size=8
     )
@@ -113,6 +113,7 @@ def test_byte_cap_exceeded_raises_and_aborts_early(streaming_transport):
     assert err.cap_kind == "bytes"
     assert err.cap == small_cap
     assert err.observed > small_cap
+    assert err.list_open
     assert transport.chunks_yielded < transport.total_chunks
 
 
@@ -129,6 +130,8 @@ def test_byte_cap_trips_on_pre_buffered_response(recording_transport):
             variables=["Count_Person"], component="observationAbout", max_bytes=small_cap
         )
     assert excinfo.value.cap_kind == "bytes"
+    # The cap cuts the body before its list.
+    assert not excinfo.value.list_open
 
 
 def test_byte_cap_wins_over_value_cap_when_bytes_trip_first(streaming_transport):

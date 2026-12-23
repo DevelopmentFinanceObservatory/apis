@@ -41,18 +41,8 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import (
-    ALTERNATES_UNEVALUATED,
-    AVAILABILITY_PROBE_FAILED,
-    MEMBERS_ABSENT_FROM_GRAPH,
-    MEMBERSHIP_UNVERIFIED,
-    OBSERVATIONS_BULK_FETCH_FAILED,
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_TIMED_OUT,
-    OPTION_COVERAGE_PROBE_FAILED,
-    OPTION_COVERAGE_TIMED_OUT,
-    ROLE_DECLARATION_UNVERIFIED,
+    INCOMPLETE_READ_CODES,
     UN_SYSTEM_UNAVAILABLE,
-    UNIT_CONVERSION_UNAVAILABLE,
 )
 from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
 from dfo_apis.search.models.spec.spec import Spec
@@ -63,31 +53,6 @@ from dfo_apis.search.reading.words.normalise import normalise_query
 from search.engine.envelope import iter_response_specs, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
 from search.engine.region.result import RegionResult
-
-# Warnings that mark an answer a dependency could not complete: the skills index not yet
-# built (an index that may omit published skills is judged by its state, `is_storable`), a UN
-# System Data Commons read that failed (`_is_unstorable_warning`), the member walk that settles a role-bearing answer's members, the
-# role declarations a population re-reads, the conversion catalogue its unit conversion
-# offer reads, the presence read of an alternate, and the option-coverage, availability and
-# observation reads that failed or ran past the deadline. An elected member the graph read did not return
-# (`members_absent_from_graph`) can be a transient drop, so that answer is not kept either.
-_UNSTORABLE_WARNING_CODES = frozenset(
-    {
-        "skills_index_unavailable",
-        UN_SYSTEM_UNAVAILABLE,
-        ALTERNATES_UNEVALUATED,
-        MEMBERSHIP_UNVERIFIED,
-        MEMBERS_ABSENT_FROM_GRAPH,
-        ROLE_DECLARATION_UNVERIFIED,
-        UNIT_CONVERSION_UNAVAILABLE,
-        OPTION_COVERAGE_PROBE_FAILED,
-        OPTION_COVERAGE_TIMED_OUT,
-        AVAILABILITY_PROBE_FAILED,
-        OBSERVATIONS_PROBE_FAILED,
-        OBSERVATIONS_TIMED_OUT,
-        OBSERVATIONS_BULK_FETCH_FAILED,
-    }
-)
 
 if TYPE_CHECKING:
     from search.engine.entry.interpreted import InterpretedRequest
@@ -608,7 +573,7 @@ def _is_unstorable_warning(warning: Warning, *, refused_at_build: frozenset[str]
     answer whose warning names only such places is stored with it. A place refused while
     serving and absent from that set may be a stray refusal, and a warning naming a failed
     read, or one without `params` (a failed UN leg), marks a failure; neither is stored."""
-    if warning.code not in _UNSTORABLE_WARNING_CODES:
+    if warning.code not in INCOMPLETE_READ_CODES:
         return False
     if warning.code != UN_SYSTEM_UNAVAILABLE:
         return True

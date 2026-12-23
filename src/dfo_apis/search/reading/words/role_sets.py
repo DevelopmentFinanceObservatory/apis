@@ -1,16 +1,18 @@
-"""The role word a question asks for the places on the giving side by: "each donor's GDP",
-"debt by creditor".
+"""The words a question asks for the places on the giving side by: "each donor's GDP", "debt by
+creditor", "GDP of the donors".
 
-The word names those places in four closed forms, where <role> is "donor", "creditor" or one of
-their forms in the other languages the parser serves (`_FORMS`):
+Any word for givers (`giver_word`) asks for them, and an answer whose data does not mark them
+says so. Four closed forms ask for each of them, where <role> is "donor", "creditor" or one of
+their forms in the other languages the parser serves (`_FORMS`), and an answer over every place
+would mislead (`asks_for_each`):
 
 - `each|every <role>` and `all <role>s`: "GDP of each donor", "every donor's GDP";
 - `<role>s' M`: "donors' GDP";
 - `of|for|in <role> countries`: "GDP of donor countries";
 - `by <role>`, alone or in a list, and `per <role> country`: "GDP by year and donor".
 
-Every form takes a noun for places after the word ("each donor country"). A role word in any
-other place ("bilateral donors' GDP", "GDP by donor type", "Donors Forum") asks for none.
+Every form takes a noun for places after the word ("each donor country"). `all <role>s` after the
+word for their side ("from all donors", "owed to all creditors") asks for their total.
 """
 
 from __future__ import annotations
@@ -22,13 +24,15 @@ from typing import Literal
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import fold_word
 from dfo_data_tools.indexes.code_index.tokens import tokenize
-from dfo_data_tools.platform.vocabulary.whole_sets import PLACE_NOUNS
+from dfo_data_tools.platform.vocabulary.whole_sets import PLACE_NOUNS, class_noun_axis
 
-type GivingRole = Literal["donor", "creditor"]
-"""A role word whose places give or lend, which a series can hold with no mark of them. Every
-place of a series of inflows or debt receives, so a word for that side asks for no mark."""
+type GivingRole = Literal["donor", "provider", "creditor", "lender", "origin"]
+"""A role word whose places give or lend, which a series can hold with no mark of them. "origin"
+is the giving side a part opens with no such word. Every place of a series of inflows or debt
+receives, so a word for that side asks for no mark."""
 
-GIVING_ROLES: tuple[GivingRole, ...] = ("donor", "creditor")
+REFUSING_ROLES: frozenset[GivingRole] = frozenset({"donor", "creditor"})
+"""The words by which a part can ask for each giver, so that every place answers none of it."""
 
 # Each role's words, singular and plural.
 _FORMS: dict[GivingRole, tuple[tuple[str, str], ...]] = {
@@ -40,12 +44,14 @@ _FORMS: dict[GivingRole, tuple[tuple[str, str], ...]] = {
         ("Geber", "Geber"), ("Geberland", "Geberländer"), ("Spender", "Spender"),
         ("mfadhili", "wafadhili"),
     ),
+    "provider": (("provider", "providers"),),
     "creditor": (
         ("creditor", "creditors"),
         ("acreedor", "acreedores"), ("créancier", "créanciers"), ("credor", "credores"),
         ("Gläubiger", "Gläubiger"),
         ("mdai", "wadai"),
     ),
+    "lender": (("lender", "lenders"),),
 }  # fmt: skip
 _SINGULAR = {fold_word(one): role for role, forms in _FORMS.items() for one, _ in forms}
 _PLURAL = {fold_word(many): role for role, forms in _FORMS.items() for _, many in forms}
@@ -57,8 +63,11 @@ _BY = frozenset({"by", "nach"})
 _PER = frozenset({"per", "pro", "por", "par"})
 _OF = frozenset({"of", "for", "in", "de", "des", "dos", "pour", "para", "en", "dans", "em", "von"})
 _THE = frozenset({"the", "los", "les", "os"})
+_SIDE = frozenset({"to", "from", "by"})
+_BEFORE_GIVERS = _BY | _PER | _OF | _THE | _SIDE | _EACH | {"all"}
 _AND = frozenset({"and", "or", "&", "/", ",", "y", "e", "et", "und"})
 _LEADING_PLACE_NOUNS = frozenset({"país", "países", "pays"})
+_WORLDWIDE = "worldwide"
 _APOSTROPHES = frozenset({"'", "\u2019"})
 # The words that can stand before a possessive. Another narrows the set ("bilateral donors'
 # GDP") or leaves it out ("excluding donors' GDP").
@@ -72,12 +81,16 @@ _FOLLOWERS = (
     | _PER
     | {"during", "until", "please", "sorted", "ranked", "en", "em", "dans"}
 ) - {"of"}
+# Singular nouns that also mean no place ("size of the economy", "in place"), and the words
+# after which they, and a word for the receiving side, name places.
+_DOUBTFUL_NOUNS = frozenset({"economy", "place"})
+_PICKS = _EACH | _BY | _PER | {"any", "which"}
 
 
 @dataclass(frozen=True, slots=True)
 class _Phrase:
     """A role word and the noun for places beside it. `placed` is whether it has one, `whole`
-    whether no word after it makes a compound of it."""
+    whether no word after it makes a compound of it, and `end` the token after it."""
 
     role: GivingRole
     singular: bool
@@ -85,20 +98,120 @@ class _Phrase:
     placed: bool
     possessive: bool
     whole: bool
+    end: int
 
 
-def giving_role(query: str) -> GivingRole | None:
-    """The first role word `query` asks for places by in a closed form."""
+def givers_noun(role: GivingRole) -> str:
+    """What a note or a refusal calls the places `role` asks for."""
+    return "places of origin" if role == "origin" else f"{role}s"
+
+
+def giver_word(query: str, *, after: str | None = None) -> GivingRole | None:
+    """The word for givers `query` holds, in any place: the first after the measure `after`, else
+    the last before it, and the first of all where `query` does not write the measure. "GDP" in
+    "debt by creditor and GDP by donor" is asked for by "donor"."""
     words = _words(query)
-    return next((phrase.role for i, phrase in _phrases(words) if _asks(words, i, phrase)), None)
+    found = {i: role for i, word in enumerate(words) if (role := _role_of(word)) is not None}
+    if not found:
+        return None
+    measure = _words(after or "")
+    at = next((i for i in range(len(words)) if measure and _stands(words, measure, i)), 0)
+    return found[min((i for i in found if i >= at), default=max(found))]
+
+
+def asks_for_givers(phrase: str) -> bool:
+    """Whether `phrase` holds a word for givers in a closed form or as `all <role>s`, so it is a
+    phrase of theirs ("of every donor") and no word of the measure ("bilateral donors")."""
+    words = _words(phrase)
+    return any(_asks(words, i, found) for i, found in _phrases(words))
 
 
 def asks_for_all(phrase: str) -> bool:
-    """Whether `phrase` names donors or creditors as `all <role>s` ("from all donors", "of all
-    creditors"), which the total over them answers as a list of them does. "Of every donor"
-    asks for the list alone."""
+    """Whether `phrase` names givers as `all <role>s` ("from all donors", "of all creditors"),
+    which the total over them answers as a list of them does. "Of every donor" asks for the
+    list alone."""
     words = _words(phrase)
     return any(_is_all(words, i, found) for i, found in _phrases(words))
+
+
+def asks_for_each(query: str, *, phrase: str | None = None) -> bool:
+    """Whether the closed forms in `query` ask for a figure of each giver: "GDP of all donors",
+    and not "health spending from all donors", whose total answers. With `phrase`, the forms
+    inside it wherever `query` writes it, since "all donors" leaves out the word before it, or
+    the phrase's own where `query` does not write it. Where the forms differ they ask for none."""
+    words = _words(query)
+    each = {
+        i: found.role in REFUSING_ROLES and not _on_a_side(words, i, found)
+        for i, found in _phrases(words)
+        if _asks(words, i, found)
+    }
+    if phrase is not None:
+        part = _words(phrase)
+        starts = [at for at in range(len(words)) if _stands(words, part, at)]
+        each = {i: ask for i, ask in each.items() if any(i - len(part) < at <= i for at in starts)}
+        if not each:
+            return asks_for_each(phrase)
+    return bool(each) and all(each.values())
+
+
+def lists_givers(query: str, *, measure: str | None = None) -> bool:
+    """Whether `query` asks for its answer giver by giver, so the part lists that side where its
+    data has it: a closed form ("aid from every donor") or a word for givers after "by" or "per"
+    ("aid by donors", "aid per donor"). With `measure`, only the words the query writes in it or
+    straight after it: "GDP" in "GDP and total aid by donor" does not ask."""
+    words = _words(query)
+    asked = [i for i, found in _phrases(words) if _lists(words, i, found)]
+    if measure is None:
+        return bool(asked)
+    part = _words(measure)
+    starts = [at for at in range(len(words)) if part and _stands(words, part, at)]
+    return any(
+        at < i and all(word in _BEFORE_GIVERS for word in words[at + len(part) : i])
+        for i in asked
+        for at in starts
+    )
+
+
+def names_every_place(query: str) -> bool:
+    """Whether `query` names places as a class beside the role word: "of all countries", "by
+    country", "which countries", "worldwide", "by debtor". A noun in the givers' own phrase
+    ("every donor country", "donors' countries") names the givers alone, and "the size of the
+    economy" names no place."""
+    words = _words(query)
+    givers = {at for i, phrase in _phrases(words) for at in range(i, phrase.end)}
+    return any(i not in givers and _names_places(words, i) for i in range(len(words)))
+
+
+def _lists(words: list[str], i: int, phrase: _Phrase) -> bool:
+    if _asks(words, i, phrase):
+        return not _on_a_side(words, i, phrase)
+    return phrase.whole and _list_opener(words, i) in _BY | _PER
+
+
+def _names_places(words: list[str], i: int) -> bool:
+    word = words[i]
+    if word in _DOUBTFUL_NOUNS or class_noun_axis(word) == "destination":
+        picked = i > 0 and words[i - 1] in _PICKS
+        return picked or _all_before(words, i) is not None or _list_opener(words, i) in _BY
+    return word == _WORLDWIDE or word in PLACE_NOUNS | _LEADING_PLACE_NOUNS
+
+
+def _stands(words: list[str], part: list[str], at: int) -> bool:
+    return words[at : at + len(part)] == part
+
+
+def _role_of(word: str) -> GivingRole | None:
+    folded = fold_word(word.removesuffix("'s"))
+    return _SINGULAR.get(folded) or _PLURAL.get(folded)
+
+
+def _list_opener(words: list[str], i: int) -> str | None:
+    """The word before the list token `i` can stand in, each item before it one word: "by" for
+    "donor" in "by year and donor"."""
+    at = i - 1
+    while at > 1 and words[at] in _AND:
+        at -= 2
+    return words[at] if at >= 0 else None
 
 
 def _words(text: str) -> list[str]:
@@ -109,9 +222,23 @@ def _phrases(words: list[str]) -> Iterator[tuple[int, _Phrase]]:
     return ((i, found) for i in range(len(words)) if (found := _phrase(words, i)) is not None)
 
 
+def _all_before(words: list[str], i: int) -> int | None:
+    """The token of the "all" before token `i`, or before its article ("all the donors")."""
+    at = i - 2 if i > 1 and words[i - 1] in _THE else i - 1
+    return at if at >= 0 and words[at] == "all" else None
+
+
 def _is_all(words: list[str], i: int, phrase: _Phrase) -> bool:
-    before = words[i - 1] if i else None
-    return before == "all" and phrase.plural and (phrase.possessive or phrase.whole)
+    asked = _all_before(words, i) is not None
+    return asked and phrase.plural and (phrase.possessive or phrase.whole)
+
+
+def _on_a_side(words: list[str], i: int, phrase: _Phrase) -> bool:
+    """Whether `phrase` is `all <role>s` after the word for their side."""
+    at = _all_before(words, i)
+    if at is None or at == 0 or words[at - 1] not in _SIDE:
+        return False
+    return _is_all(words, i, phrase) and not phrase.possessive
 
 
 def _asks(words: list[str], i: int, phrase: _Phrase) -> bool:
@@ -119,7 +246,7 @@ def _asks(words: list[str], i: int, phrase: _Phrase) -> bool:
     before = words[i - 1] if i else None
     if before in _EACH:
         return phrase.singular and (phrase.possessive or phrase.whole)
-    if before == "all":
+    if _all_before(words, i) is not None:
         return _is_all(words, i, phrase)
     if phrase.possessive:
         return phrase.plural and (before is None or before in _LEADERS or not before.isalnum())
@@ -127,11 +254,7 @@ def _asks(words: list[str], i: int, phrase: _Phrase) -> bool:
         return False
     if phrase.plural and phrase.placed:
         return (words[i - 2] if i > 1 and before in _THE else before) in _OF
-    # Back over the list the word can stand in, each item before it one word: "by year and".
-    at = i - 1
-    while at > 1 and words[at] in _AND:
-        at -= 2
-    by = words[at] if at >= 0 else None
+    by = _list_opener(words, i)
     return phrase.singular and (by in _BY or (by in _PER and phrase.placed))
 
 
@@ -143,7 +266,7 @@ def _phrase(words: list[str], i: int) -> _Phrase | None:
         return None
     word = words[end].removesuffix("'s")
     folded = fold_word(word)
-    role = _SINGULAR.get(folded) or _PLURAL.get(folded)
+    role = _role_of(word)
     if role is None:
         return None
     singular, plural, possessive = folded in _SINGULAR, folded in _PLURAL, word != words[end]
@@ -153,6 +276,7 @@ def _phrase(words: list[str], i: int) -> _Phrase | None:
         singular, placed, possessive = not plural, True, place != words[end]
         end += 1
     after = words[end] if end < len(words) else None
+    owned = after in _APOSTROPHES and end + 1 < len(words) and words[end + 1] in PLACE_NOUNS
     return _Phrase(
         role=role,
         singular=singular,
@@ -160,4 +284,5 @@ def _phrase(words: list[str], i: int) -> _Phrase | None:
         placed=placed,
         possessive=possessive or (plural and after in _APOSTROPHES),
         whole=after is None or after in _FOLLOWERS or not (after[0].isalpha() or after == "-"),
+        end=end + 2 if owned else end,
     )

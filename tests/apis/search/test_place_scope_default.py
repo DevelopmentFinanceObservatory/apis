@@ -11,7 +11,9 @@ import dataclasses
 import functools
 import threading
 import time
-from collections.abc import Coroutine
+from collections.abc import Collection, Coroutine
+from concurrent.futures import wait
+from contextlib import nullcontext
 from typing import Any
 
 import pytest
@@ -28,6 +30,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
+from dfo_apis.search.models.doors.response import DefinitePart, ResolveResponse
 from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
@@ -43,13 +46,18 @@ from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.v2.answer.projection import project
 from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import default_presence, place_scope
+from dfo_data_tools.materialise.reads.place_scope import SeriesList, use_passed_caps
+from search.engine.core import ResolveRecord
 from search.engine.enrichment import _stream_slot_options
 from search.engine.events import ResponseEvent, SlotOptionsEvent
 from search.engine.region.pipeline import (
@@ -67,12 +75,15 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
+    make_request,
     materialise_double_from_obs,
     member_walk_reader,
     offline_events,
     with_member_arcs,
 )
+from tests.apis.search.support._reading import ReadingLLM, target
 from tests.apis.search.support._replies import NO_RATING
+from tests.apis.v2.answer.conftest import CONTEXT
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
@@ -1765,6 +1776,114 @@ def test_an_answer_on_a_countries_fallback_says_so_to_the_engine_alone(
     else:
         assert result.no_data_reason == "no_observations"
         assert result.search_unfinished is unsettled
+
+
+class _Listed:
+    """A store of passed caps that lists `SV`."""
+
+    def listed(self, series: Collection[SeriesList]) -> set[SeriesList]:
+        return {entry for entry in series if entry.stat_var == SV}
+
+    def record(self, series: SeriesList) -> None:
+        raise AssertionError(f"{series} was recorded again")
+
+
+class _ServerErrorAvailability(_HeldAvailability):
+    """Holds each availability read, then fails it with a 500."""
+
+    def availability_values(self, **kwargs) -> list[str]:
+        super().availability_values(**kwargs)
+        raise SdmxHttpError("internal", upstream_status=500)
+
+
+class _ServerErrorPresenceGraph(FakeGraph):
+    @functools.cached_property
+    def scope_availability(self) -> _ServerErrorAvailability:
+        return _ServerErrorAvailability(data=super().scope_availability.pairs)
+
+
+class _ReadAndBindLLM(ReadingLLM):
+    """Reads the question as `DETECT_QUERY` and elects its sole shape."""
+
+    def __init__(self) -> None:
+        super().__init__(target(measures=[DETECT_QUERY]))
+
+    async def generate_structured(self, *, prompt, system, schema):
+        reader = super() if schema is Target else FixedBindLLM()
+        return await reader.generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["listed", "server-error"])
+def test_a_settled_countries_answer_is_whole_and_its_repeat_is_a_cache_hit(
+    monkeypatch, listed: bool
+) -> None:
+    """The variable has a row at a country and one at a city, and no read of its places ends
+    within the wait. A listed variable takes its countries at once, so the first answer is
+    settled. An unlisted one's first answer is unsettled and kept in no cache, and once its
+    read has ended in a 500 the next answer is settled. A settled answer states its counts,
+    and a repeat of the question comes from the cache."""
+    monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
+    graph = make_graph(
+        obs={f"{SV}|{p}": _one_point("2020") for p in ("country/A1", _CITY)},
+        cls=_ServerErrorPresenceGraph,
+    )
+    cache = ResponseCache()
+    records: list[ResolveRecord] = []
+
+    def ask() -> ResolveResponse:
+        records.append(ResolveRecord())
+        (response,) = (
+            event.response
+            for event in offline_events(
+                make_request(DETECT_QUERY),
+                graph=graph,
+                llm=_ReadAndBindLLM(),
+                sdmx=scope_sdmx(graph),
+                materialise_graph=member_walk_reader(graph),
+                response_cache=cache,
+                record=records[-1],
+            )
+            if isinstance(event, ResponseEvent)
+        )
+        return response
+
+    def stated(response: ResolveResponse) -> tuple[bool, bool, int | None, int | None, str]:
+        """Whether the scope is unsettled and the served part partial, its places and rows,
+        and the words of its place scope."""
+        (engine,) = response.parts
+        assert isinstance(engine, DefinitePart) and engine.spec.resolved.scope is not None
+        (part,) = project(response, context=CONTEXT)["parts"]
+        (words,) = (a["detail"] for a in part["assumptions"] if a["code"] == "place_scope")
+        (axis,) = part["entity_axes"]
+        return (
+            engine.spec.resolved.scope.unsettled,
+            part.get("partial", False),
+            axis["members"],
+            part["coverage"].get("rows"),
+            words,
+        )
+
+    availability = graph.scope_availability
+    with use_passed_caps(_Listed()) if listed else nullcontext():
+        try:
+            first = ask()
+        finally:
+            availability.release.set()
+        if not listed:
+            assert stated(first) == (True, True, None, None, "every country with data")
+            assert cache.stats().entries == 0
+            assert records.pop().not_stored == "degraded_leg"
+            wait(list(place_scope.flights.values()))
+            first = ask()
+        assert stated(first) == (False, False, 1, 1, "every country with data")
+        assert cache.stats().hits == 0
+
+        repeat = ask()
+
+    assert cache.stats().hits == 1
+    assert [(r.cache, r.not_stored) for r in records] == [("miss", None), ("hit layer1", None)]
+    assert repeat.parts == first.parts
+    assert len(availability.reads) == (0 if listed else 1)
 
 
 @pytest.mark.parametrize(
