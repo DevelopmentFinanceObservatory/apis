@@ -38,7 +38,11 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     year_of,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from dfo_data_tools.materialise.facets.candidates import MemberProbe, NationalCurrency
+from dfo_data_tools.materialise.facets.candidates import (
+    MemberProbe,
+    NationalCurrency,
+    PendingBreadth,
+)
 from dfo_data_tools.materialise.vocabulary.window import latest_period
 
 if TYPE_CHECKING:
@@ -268,9 +272,17 @@ class PairPlan:
 
     def over_members(self, members: Collection[str]) -> PairPlan:
         """The plan of a read of `members` alone, some of this plan's members: their observation
-        groups and probes, elected again without the others', with no graph read. A `latest`
-        read then serves the newest period `members` reach, and any read the facet group
-        that serves `members` best."""
+        groups and probes, elected again without the others'. A `latest` read then serves the
+        newest period `members` reach, and any read the facet group that serves `members`
+        best. Reads no graph: a tie that needs a whole-variable breadth no election has read
+        raises `VariableBreadthUnreadError` and notes no degraded read."""
+
+        def unread(probe: MemberProbe) -> MemberProbe:
+            breadth = probe.variable_breadth
+            if isinstance(breadth, PendingBreadth):
+                return replace(probe, variable_breadth=breadth.known())
+            return probe
+
         kept = plan_pairs(
             [s for s in self.series if s.stat_var in members],
             members=[sv for sv in self.members if sv in members],
@@ -279,7 +291,7 @@ class PairPlan:
             roles=self.roles,
             places=self.places,
             probes=(
-                {sv: probe for sv, probe in self.probes.items() if sv in members}
+                {sv: unread(probe) for sv, probe in self.probes.items() if sv in members}
                 if self.probes
                 else None
             ),

@@ -145,6 +145,7 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
 from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.errors import VariableBreadthUnreadError
 from dfo_data_tools.materialise.vocabulary.window import latest_period
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
@@ -940,24 +941,29 @@ def _plan_facts(
     """Count each option in `properties` from the plan of its own variables
     (`PairPlan.over_members`), as a pick reads them: `plan` elects one facet group for all its
     members, and an option whose variables are in another unit still has a group of its own.
-    Reads no graph. Skip a property that none of the variables `plan` serves declares
-    (`option_axis_facts`)."""
+    Reads no graph: an option whose own facets tie, which only a graph read settles, is
+    undecided (`OptionServedFact.undecided`). Skip a property that none of the variables
+    `plan` serves declares (`option_axis_facts`)."""
     members = {sv: member_facts[sv].read_constraints() for sv in plan.members if sv in member_facts}
     # Options with the same variables, as a parent with one child, share a plan.
-    pick_plans: dict[frozenset[str], PickServed] = {}
+    pick_plans: dict[frozenset[str], PickServed | None] = {}
 
-    def pick(svs: Sequence[str]) -> PickServed:
+    def pick(svs: Sequence[str]) -> PickServed | None:
         read = frozenset(svs)
-        if (found := pick_plans.get(read)) is None:
-            pick_plan = plan.over_members(read)
+        if read not in pick_plans:
+            try:
+                pick_plan = plan.over_members(read)
+            except VariableBreadthUnreadError:
+                pick_plans[read] = None
+                return None
             served = _plan_series(pick_plan, facets_pinned=facets_pinned, conversion=conversion)
-            found = pick_plans[read] = PickServed(
+            pick_plans[read] = PickServed(
                 _pick_series(served, svs),
                 latest_period(s.latest_period for s in pick_plan.served)
                 if plan.years == "latest"
                 else None,
             )
-        return found
+        return pick_plans[read]
 
     answered = {s.stat_var for s in plan.served}
     facts: list[OptionServedFact] = []
@@ -968,7 +974,14 @@ def _plan_facts(
         if all(value is None for sv, value in values.items() if sv in answered):
             continue
         admitted = members_by_value(values, menus[prop])
-        facts.append(_served_fact(prop, {value: pick(svs) for value, svs in admitted.items()}))
+        picks = {value: pick(svs) for value, svs in admitted.items()}
+        facts.append(
+            _served_fact(
+                prop,
+                {value: served for value, served in picks.items() if served is not None},
+                undecided=frozenset(value for value, served in picks.items() if served is None),
+            )
+        )
     return tuple(facts)
 
 
