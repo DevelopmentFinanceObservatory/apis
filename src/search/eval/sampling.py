@@ -20,6 +20,7 @@ from typing import Final
 
 from search.eval.checks.base import Result, Verdict
 from search.eval.gate import NOT_JUDGED, Judgement, Outcome
+from search.eval.stability_text import stability_detail
 
 NIGHTLY_MAX_SAMPLES: Final = 3
 """Samples the nightly takes of a case the first sample earns more, the first included."""
@@ -29,11 +30,6 @@ NIGHTLY_SAMPLING: Final = f"first sample, extended to {NIGHTLY_MAX_SAMPLES} on a
 
 SAMPLING_KEY: Final = "sampling"
 """The manifest environment key naming a run's sampling policy."""
-
-STABILITY_CHECK: Final = "stability"
-"""The nightly's record of how a case's samples agreed: n/a on one sample, a pass when no
-check outside its known failures passed on some samples and failed on others, else a fail
-naming those checks."""
 
 _SETTLED: Final = frozenset({Outcome.PASS, Outcome.KNOWN_FAILURE, *NOT_JUDGED})
 
@@ -71,10 +67,10 @@ def stability_result(
         known: The checks in the case's ``known_failure.checks``.
         answer_passes: Whether ``answer`` passed, per sample that scored it.
     """
-    if len(answer_passes) < 2:
-        return Result(Verdict.NA)
     unstable = unstable_checks(judgements, known=known)
-    passed = f"answer passed {sum(answer_passes)} of {len(answer_passes)} samples"
-    if not unstable:
-        return Result(Verdict.PASS, passed)
-    return Result(Verdict.FAIL, f"{passed}; unstable: {', '.join(unstable)}")
+    # A check can vary across samples whose ``answer`` read was lost.
+    if len(answer_passes) < 2 and not unstable:
+        return Result(Verdict.NA)
+    return Result(
+        Verdict.FAIL if unstable else Verdict.PASS, stability_detail(answer_passes, unstable)
+    )

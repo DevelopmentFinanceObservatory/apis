@@ -4,7 +4,7 @@
 each a local run directory or a ``gs://<bucket>/apis-search/<run id>/`` prefix
 (``search.eval.record_upload`` writes them there), and pairs their cases by case id and
 input digest on trial 1, each case's first sample. Two nightlies of one deployed revision
-over one graph release are an A/A pair: whatever differs between them is noise.
+over one graph release and origin catalogue are an A/A pair: whatever differs between them is noise.
 
 It prints, per check and for the headline check (``answer``), how many paired cases the
 check flipped between pass and fail out of those both runs scored, the flip rate, and the
@@ -17,8 +17,8 @@ It refuses, exiting 2 with the reason, when the records are not of the nightly's
 policy or either cut cases' extra samples at the extension cutoff (``extensions_cut``),
 when they ran different tiers (``tier``, full when a record names none, since a core run
 takes a subset of the full run's cases), when they bypassed the app's caches differently,
-when the graph releases the manifests name differ or are missing, when the revisions
-differ or either is ``unknown`` (flips across a deploy are not noise) unless
+when the graph releases or origin catalogues the manifests name differ or are missing, when
+the revisions differ or either is ``unknown`` (flips across a deploy are not noise) unless
 ``--allow-revision-change`` is passed, when the eval commits (the eval code that scored each run)
 differ, are unknown or carry uncommitted changes unless ``--allow-eval-change`` is passed,
 since a new check moves verdicts with the app and corpus unchanged, and when the dataset
@@ -54,6 +54,7 @@ from dfo_evals.records import (
 from search.eval.cases import FULL_TIER
 from search.eval.corpus_dataset import SUITE
 from search.eval.run_record import (
+    CATALOGUE_KEY,
     DIRTY_SUFFIX,
     EVAL_COMMIT_KEY,
     EXTENSIONS_CUT_KEY,
@@ -62,7 +63,8 @@ from search.eval.run_record import (
     UNKNOWN_COMMIT,
     UNKNOWN_REVISION,
 )
-from search.eval.sampling import NIGHTLY_SAMPLING, SAMPLING_KEY, STABILITY_CHECK
+from search.eval.sampling import NIGHTLY_SAMPLING, SAMPLING_KEY
+from search.eval.stability_text import STABILITY_CHECK
 
 # The manifest key naming the nightly's tier (``search.eval.sync``).
 TIER_KEY: Final = "tier"
@@ -184,13 +186,13 @@ def check_comparable(
             f"the runs read the app's caches differently or say nothing of it "
             f"(skip_cache A {cache_a!r}, B {cache_b!r})"
         )
-    release_a = a.manifest.environment.get(GRAPH_RELEASE_KEY)
-    release_b = b.manifest.environment.get(GRAPH_RELEASE_KEY)
-    if release_a is None or release_b is None or release_a != release_b:
-        raise RefusedError(
-            f"the graph releases differ or are missing (A {release_a!r}, B {release_b!r}); "
-            "the checks read the release, so flips across one are not noise"
-        )
+    for key, name in ((GRAPH_RELEASE_KEY, "graph release"), (CATALOGUE_KEY, "origin catalogue")):
+        id_a, id_b = a.manifest.environment.get(key), b.manifest.environment.get(key)
+        if id_a is None or id_a != id_b:
+            raise RefusedError(
+                f"the {name}s differ or are missing (A {id_a!r}, B {id_b!r}); "
+                f"the checks read the {name}, so flips across a change of it are not noise"
+            )
     revisions = (a.manifest.revision, b.manifest.revision)
     if not allow_revision_change and (
         UNKNOWN_REVISION in revisions or revisions[0] != revisions[1]

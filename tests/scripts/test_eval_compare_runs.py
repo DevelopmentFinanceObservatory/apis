@@ -10,6 +10,7 @@ from dfo_evals.records import CaseResult, CheckResult, FaultClass, Run, write_ru
 
 import scripts.eval_compare_runs as m
 from search.eval.run_record import (
+    CATALOGUE_KEY,
     EVAL_COMMIT_KEY,
     GRAPH_RELEASE_KEY,
     SKIP_CACHE_KEY,
@@ -23,6 +24,7 @@ _NIGHTLY_ENV = {
     SAMPLING_KEY: NIGHTLY_SAMPLING,
     SKIP_CACHE_KEY: "true",
     GRAPH_RELEASE_KEY: "r-1",
+    CATALOGUE_KEY: "c-1",
     EVAL_COMMIT_KEY: "a" * 40,
 }
 
@@ -128,6 +130,16 @@ def test_an_aa_pair_reports_flips_and_moves(tmp_path, capsys):
             {"environment": {k: v for k, v in _NIGHTLY_ENV.items() if k != GRAPH_RELEASE_KEY}},
             [],
             "graph releases differ or are missing",
+        ),
+        (
+            {"environment": {**_NIGHTLY_ENV, CATALOGUE_KEY: "c-2"}},
+            ["--allow-revision-change"],
+            "origin catalogues differ",
+        ),
+        (
+            {"environment": {k: v for k, v in _NIGHTLY_ENV.items() if k != CATALOGUE_KEY}},
+            [],
+            "origin catalogues differ or are missing",
         ),
         ({"environment": {**_NIGHTLY_ENV, SKIP_CACHE_KEY: "false"}}, [], "caches differently"),
         ({"environment": {"url": "http://app", "samples": "1"}}, [], "nightly's policy"),

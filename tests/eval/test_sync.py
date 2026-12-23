@@ -6,6 +6,7 @@ import copy
 import json
 import time
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +30,7 @@ from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.web.app import COMMIT_HEADER
 from search.eval.cases import load_case_files
 from search.eval.checks import ScoreContext, WireSchema
+from search.eval.checks.base import Result, Verdict
 from search.eval.corpus_dataset import SUITE, case_inputs
 from search.eval.run_record import record_manifest, run_record
 from search.eval.runner import CaseRun, Sample
@@ -830,7 +832,7 @@ def _empty_run() -> m.NightlyRun:
 @pytest.mark.unbound_release
 @pytest.mark.parametrize(("uri", "code"), [("session", 0), ("unset", 2), ("empty", 3)])
 def test_the_nightly_runs_under_the_release_main_opened(
-    tmp_path, monkeypatch, fresh_release_service, uri, code
+    tmp_path, monkeypatch, capsys, fresh_release_service, uri, code
 ):
     """`_run_nightly` binds the release `main` opened from `GRAPH_RELEASE_URI` around the
     run, where a `dataset_resubmit` request reads it. A release that does not open exits 3,
@@ -863,6 +865,7 @@ def test_the_nightly_runs_under_the_release_main_opened(
 
     assert m.main([f"--corpus-dir={corpus}", "--nightly=http://app"]) == code
     if code == 0:
+        assert fake_catalogue_service().snapshot().build_id in capsys.readouterr().out
         assert [release.service for release in bound] == [release_service.get_release_service()]
 
 
@@ -889,8 +892,9 @@ def _stub_nightly(monkeypatch, *, run_cases, graph, push_run) -> FakeLangfuse:
     monkeypatch.setattr(
         m,
         "_run_nightly",
-        lambda by_file, url, schema, release, skip_cache: m.nightly(
-            by_file, url=url, ctx=score_context(graph), skip_cache=skip_cache
+        lambda by_file, url, schema, release, skip_cache: replace(
+            m.nightly(by_file, url=url, ctx=score_context(graph), skip_cache=skip_cache),
+            catalogue="c-1",
         ),
     )
     return fake
@@ -953,6 +957,7 @@ def test_main_writes_the_record_and_pushes_it_onto_the_synced_items(tmp_path, mo
         "sampling": "first sample, extended to 3 on a failure",
         "skip_cache": "true",
         "graph_release": m._open_release().release_id,
+        "origin_catalogue": "c-1",
         "extensions_cut": "0",
         "eval_commit": "c" * 40,
         # Three first samples and one more for the failing case: the stub answers one
@@ -1372,6 +1377,18 @@ def test_the_usage_counts_each_later_sample_once(tmp_path):
     state.extra = [(repeat, {}), (extension, {})]
 
     assert m.run_usage([state]) == {"posts": 4, "input_tokens": 111}
+
+
+def test_a_sample_whose_read_was_lost_is_left_out_of_the_answer_count(tmp_path):
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_ONLY})
+    state = m.NightlyCase(by_file["ken"][0], "ken")
+    sample = Sample({}, 200, False, False, 1, 0.1)
+    state.results = {"answer": Result(Verdict.FAIL)}
+    lost = Result(Verdict.UNVERIFIABLE, "graph timed out", infra=True)
+    state.extra = [(sample, {"answer": Result(Verdict.PASS)}), (sample, {"answer": lost})]
+    assert state.answer_passes() == [False, True]
+    state.results = {"answer": lost}
+    assert state.answer_passes() == [True]
 
 
 def test_past_the_extension_cutoff_a_failing_case_is_judged_on_its_first_round(

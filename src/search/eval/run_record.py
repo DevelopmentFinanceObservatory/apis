@@ -13,8 +13,8 @@ passes a known failure (``search.eval.sampling``), and a ``dfo-evals`` run has t
 number of trials for every case, so its later samples are not trials. The first sample's
 trial has the ``stability`` check instead, which says how its samples agreed. The nightly's
 manifest environment names its sampling policy (``sampling.SAMPLING_KEY``), whether its
-posts skipped the app's caches (``SKIP_CACHE_KEY``), the graph release its checks read
-(``GRAPH_RELEASE_KEY``) and the eval code's commit (``EVAL_COMMIT_KEY``), which
+posts skipped the app's caches (``SKIP_CACHE_KEY``), the graph release and origin catalogue
+its checks read (``GRAPH_RELEASE_KEY``, ``CATALOGUE_KEY``) and the eval code's commit (``EVAL_COMMIT_KEY``), which
 ``scripts/eval_compare_runs.py`` checks before it pairs two runs.
 """
 
@@ -42,6 +42,9 @@ from search.eval.evaluator import ScoredAnswer
 
 GRAPH_RELEASE_KEY: Final = "graph_release"
 """The manifest environment key naming the id of the graph release the checks read."""
+
+CATALOGUE_KEY: Final = "origin_catalogue"
+"""The manifest environment key naming the build id of the origin catalogue the checks read."""
 
 SKIP_CACHE_KEY: Final = "skip_cache"
 """The manifest environment key saying whether every post set ``response_options.skip_cache``."""

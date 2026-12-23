@@ -90,7 +90,7 @@ import time
 import traceback
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, get_args
@@ -150,6 +150,7 @@ from search.eval.evaluate import evaluate_or_raise
 from search.eval.evaluator import ScoredAnswer, SearchChecks, answer_is_infra
 from search.eval.gate import Judgement, Observation, Outcome, exit_code, judge
 from search.eval.run_record import (
+    CATALOGUE_KEY,
     EVAL_COMMIT_KEY,
     EXTENSIONS_CUT_KEY,
     GRAPH_RELEASE_KEY,
@@ -173,11 +174,11 @@ from search.eval.sampling import (
     NIGHTLY_MAX_SAMPLES,
     NIGHTLY_SAMPLING,
     SAMPLING_KEY,
-    STABILITY_CHECK,
     stability_result,
     unstable_checks,
     wants_more_samples,
 )
+from search.eval.stability_text import STABILITY_CHECK
 from search.eval.summary import issue_label
 
 if TYPE_CHECKING:
@@ -419,12 +420,13 @@ class NightlyCase:
         )
 
     def answer_passes(self) -> list[bool]:
-        """Whether ``answer`` passed, per sample: the first, then each extra one."""
+        """Whether ``answer`` passed, per sample whose read of it did not fail on
+        infrastructure, the first sample's included."""
         scored = [self.results or {}, *(results for _, results in self.extra)]
         return [
             r.verdict in (Verdict.PASS, Verdict.NA)
             for results in scored
-            if (r := results.get(ANSWER)) is not None
+            if (r := results.get(ANSWER)) is not None and not r.infra
         ]
 
     def stability(self) -> Result:
@@ -450,12 +452,14 @@ class NightlyRun:
         report: The Pydantic Evals report of the corpus dataset.
         dataset_digest: ``corpus_digest`` of the cases run.
         outputs: Each case's response body, or its task error, by case id and trial.
+        catalogue: The build id of the origin catalogue the checks read, None when unbound.
     """
 
     states: list[NightlyCase]
     report: EvaluationReport[CaseInputs, ScoredAnswer, CorpusCase]
     dataset_digest: str
     outputs: dict[tuple[str, int], dict[str, Any]]
+    catalogue: str | None = None
 
 
 def run_usage(states: Sequence[NightlyCase]) -> dict[str, int]:
@@ -811,7 +815,7 @@ def nightly_markdown(
 
 def _run_header(manifest: RunManifest) -> list[str]:
     """What the run read, from its manifest: the app's revision, the eval code's commit,
-    whether every post skipped the app's caches, and the graph release."""
+    whether every post skipped the app's caches, the graph release and the origin catalogue."""
     env = manifest.environment
 
     def value(key: str) -> str:
@@ -822,6 +826,7 @@ def _run_header(manifest: RunManifest) -> list[str]:
         f"- Eval commit: {value(EVAL_COMMIT_KEY)}",
         f"- `skip_cache`: {value(SKIP_CACHE_KEY)}",
         f"- Graph release: {value(GRAPH_RELEASE_KEY)}",
+        f"- Origin catalogue: {value(CATALOGUE_KEY)}",
     ]
 
 
@@ -966,7 +971,8 @@ def _run_nightly(
             coverage=clients.coverage,
             members=members_door_reader(url),
         )
-        return nightly(by_file, url=url, ctx=ctx, skip_cache=skip_cache)
+        run = nightly(by_file, url=url, ctx=ctx, skip_cache=skip_cache)
+    return replace(run, catalogue=catalogue.build_id)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1117,6 +1123,7 @@ def _nightly_with(
             SAMPLING_KEY: NIGHTLY_SAMPLING,
             SKIP_CACHE_KEY: str(args.skip_cache).lower(),
             GRAPH_RELEASE_KEY: release.release_id,
+            **({CATALOGUE_KEY: run.catalogue} if run.catalogue else {}),
             EVAL_COMMIT_KEY: eval_commit(),
             EXTENSIONS_CUT_KEY: str(sum(state.extension_cut for state in run.states)),
             **usage,
