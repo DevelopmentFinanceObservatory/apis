@@ -462,14 +462,14 @@
   },
   {
    "pointer": "/replay/search/json-schema/0/headers/etag",
-   "base": "\"0875561798c3e48e\"",
-   "head": "\"8e4a4cbadabad263\"",
+   "base": "\"3cc130ac40f96bd5\"",
+   "head": "\"f7ef5c9480d26ed9\"",
    "why": "The ETag is the hash of the schema document's gzip bytes, and the document's descriptions differ, as the other entries under `/replay/search/json-schema` state. The value is the one the CI runner's zlib gives."
   },
   {
    "pointer": "/replay/search/json-schema/1/headers/etag",
-   "base": "\"0875561798c3e48e\"",
-   "head": "\"8e4a4cbadabad263\"",
+   "base": "\"3cc130ac40f96bd5\"",
+   "head": "\"f7ef5c9480d26ed9\"",
    "why": "The ETag is the hash of the schema document's gzip bytes, and the document's descriptions differ, as the other entries under `/replay/search/json-schema` state. The value is the one the CI runner's zlib gives."
   },
   {
@@ -990,8 +990,8 @@
   },
   {
    "pointer": "/replay/search/capabilities/0/headers/etag",
-   "base": "\"d6ced59d97cc7a50\"",
-   "head": "\"58eff7a2fc489a50\"",
+   "base": "\"73fb864432a5eef3\"",
+   "head": "\"add67c4c4cf727e2\"",
    "why": "The ETag is the hash of the document, which holds the capability version."
   },
   {
@@ -1002,8 +1002,8 @@
   },
   {
    "pointer": "/replay/search/capabilities/1/headers/etag",
-   "base": "\"d6ced59d97cc7a50\"",
-   "head": "\"58eff7a2fc489a50\"",
+   "base": "\"73fb864432a5eef3\"",
+   "head": "\"add67c4c4cf727e2\"",
    "why": "The ETag is the hash of the document, which holds the capability version."
   },
   {
