@@ -131,6 +131,10 @@ _DONORS_TO_ETHIOPIA = {
     (dac2a.DAC2A_MEMBER, dac2a.FRA, dac2a.ETH): 100,
     (dac2a.DAC2A_MEMBER, dac2a.DEU, dac2a.ETH): 200,
 }
+# Gross grants, an aid type beside the total ODA the questions ask for.
+_OTHER_AID_TYPE = (
+    "Amount_FinancialFlow_Gross_Disbursement_DACTypeOfFinanceGrants_DAC2aAidType201_Nominal"
+)
 # Each question names a group, so its answer counts the group's members.
 _GROUP_QUESTIONS = {
     "every-donor": (
@@ -1464,8 +1468,13 @@ def two_part_request() -> dict[str, Any]:
 
 
 def two_part_deps(monkeypatch: pytest.MonkeyPatch, reader: _Reader) -> SearchDeps:
-    """The offline engine over both parts' rows, with a response cache and `reader`."""
-    held = {**dac2a.HELD, **_DONORS_TO_ETHIOPIA}
+    """The offline engine over both parts' rows and France's rows of one other aid type, which
+    a menu of the first part offers, with a response cache and `reader`."""
+    held = {
+        **dac2a.HELD,
+        **_DONORS_TO_ETHIOPIA,
+        (_OTHER_AID_TYPE, dac2a.FRA, dac2a.ETH): 50,
+    }
     dac2a.patched_coverage(monkeypatch, held)
     graph = dac2a.graph_with_parties()
     return search_deps(

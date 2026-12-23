@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import weakref
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 from dfo_apis.search.families.identity_edit import population_refusal
@@ -65,6 +65,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     eligible_among,
     eligible_datasets,
     family_among,
+    five_tuple_rows,
     identity_family_query,
     index_decides,
     index_family,
@@ -543,12 +544,14 @@ class OptionServedFact:
 
     `served` maps an option's value dcid to its groups and row counts. Keying rows by group
     means overlapping answers count each group once. `undecided` names the options whose
-    members are unknown, which stay listed and uncounted.
+    members are unknown, which stay listed and uncounted. `elected` maps an option to the
+    period its pick elects under `latest`, and is empty under any other window.
     """
 
     property: str
     served: Mapping[str, ServedSeriesRows]
     undecided: frozenset[str] = frozenset()
+    elected: Mapping[str, str] = field(default_factory=dict)
 
     def rows(self, value: str) -> ServedRows:
         """The rows a pick of `value` would serve. Zero for a value not counted."""
@@ -1082,6 +1085,32 @@ def shape_listed_rows(shape: ShapeDraft, index: CodeIndex | None = None) -> tupl
     (`CodeIndex.listed_by_five_tuple`), each with the provenances that contain it."""
     index = index or get_index()
     return index.listed_by_five_tuple.get(as_member_five_tuple(shape_five_tuple(shape)), ())
+
+
+def listed_axis_values(
+    five_tuple: MemberFiveTuple, axes: Sequence[str], index: CodeIndex | None = None
+) -> dict[str, list[str]] | None:
+    """The values of `axes` across the whole family of `five_tuple`, read from the code index,
+    or None when the index does not list the five-tuple whole. An axis no member declares is
+    left out.
+
+    Only a five-tuple with a listed row is whole: the export refuses unless the index has
+    every `StatVar` a graph read under the five-tuple's own filters returns
+    (`_verify_listed_five_tuples` in `code_index/exchange/export.py`). A five-tuple with
+    index rows alone can have variables the index leaves out.
+
+    A row's `constraint_properties` are the constraint arcs of its `StatVar`: the export
+    refuses a declared property with no value, several values or an unresolved one. Values
+    come in the order of the first dcid that declares each."""
+    index = index or get_index()
+    listed = index.listed_by_five_tuple.get(five_tuple)
+    if not listed:
+        return None
+    values: dict[str, dict[str, None]] = {axis: {} for axis in axes}
+    for row in sorted((*five_tuple_rows(index, five_tuple), *listed), key=lambda row: row.dcid):
+        for axis in values.keys() & row.constraint_properties.keys():
+            values[axis][row.constraint_properties[axis]] = None
+    return {axis: list(found) for axis, found in values.items() if found}
 
 
 def shape_partly_stated(
