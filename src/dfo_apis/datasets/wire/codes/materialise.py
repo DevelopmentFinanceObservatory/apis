@@ -93,8 +93,9 @@ MATERIALISE_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
 
 class ExcludedByRegistry(MaterialisationError):
     """422 `excluded_by_registry`. Raised in place of `default_facet_undefined` when every facet
-    for the requested variables at the requested places sits under a provenance the origin
-    registry does not admit. `provenances` names them in first-occurrence order."""
+    for the requested variables at the requested places is one the origin registry does not
+    admit: its provenance is excluded whole or not listed, or the registry excludes the variable
+    under that provenance alone. `provenances` names them in first-occurrence order."""
 
     code = "excluded_by_registry"
     status = 422
@@ -103,8 +104,8 @@ class ExcludedByRegistry(MaterialisationError):
         self.variables = variables
         self.provenances = provenances
         detail = (
-            f"{', '.join(variables)} has data at the requested places only under provenances "
-            f"the origin registry does not admit: {', '.join(provenances)}"
+            f"The origin registry does not admit the data {', '.join(variables)} has at the "
+            f"requested places. It is held under: {', '.join(provenances)}."
         )
         super().__init__(detail, detail=detail)
 

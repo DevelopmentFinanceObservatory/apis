@@ -36,7 +36,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.builds import later_files
+from dfo_apis.datasets.serving.builds import build, later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
@@ -53,6 +53,8 @@ from dfo_apis.datasets.serving.operations.task_client import (
     FakeTaskClient,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.versions.manifests import excluded_series
+from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
@@ -2734,6 +2736,40 @@ def test_a_build_of_a_series_excluded_under_its_provenance_is_refused(
     assert refused.status_code == 422, refused.text
     assert refused.json()["code"] == "excluded_by_registry"
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+
+
+def test_a_version_built_before_its_series_was_excluded_is_not_the_latest_answer(
+    store, tmp_path, monkeypatch
+):
+    """The version recorded its variable and provenance. Once the registry excludes the pair, a
+    version request inside its freshness window builds, and gets the build's refusal, while the
+    version still answers at its own id."""
+    rig = _rig(store, tmp_path)
+    built = rig.post()
+    assert built.status_code == 201, built.text
+    assert rig.post().status_code == 200
+    version = built.json()["id"]
+
+    def refuse(**_kwargs):
+        raise ExcludedByRegistry(
+            variables=("MalariaGrantDisbursements",), provenances=("OECD_DAC2A",)
+        )
+
+    monkeypatch.setattr(build, "materialise_definition", refuse)
+    assert rig.post().status_code == 200
+    monkeypatch.setattr(
+        excluded_series,
+        "registry_exclusions",
+        lambda: {"MalariaGrantDisbursements": frozenset({"OECD_DAC2A"})},
+    )
+
+    refused = rig.post()
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "excluded_by_registry"
+    dataset = rig.client.get(f"/v2/datasets/{rig.dataset}").json()
+    assert (dataset["latest_version"]["id"], dataset["latest_version"]["stale"]) == (version, True)
+    assert rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{version}").status_code == 200
 
 
 def test_an_unknown_or_old_job_is_not_found(store, tmp_path):

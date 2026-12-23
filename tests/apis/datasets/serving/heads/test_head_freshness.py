@@ -54,8 +54,10 @@ from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
 )
 from dfo_apis.datasets.serving.reads.snapshots import read_snapshot_manifest
+from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -1260,3 +1262,46 @@ def test_a_fresh_head_of_a_run_over_dac2a_without_the_donor_membership_rebuilds(
 
     assert rebuilt.trace["served_from"] == "materialise"
     assert fields["rebuild_reason"] == "donor_membership"
+
+
+@pytest.mark.parametrize("age", [timedelta(0), _RECHECK * 2], ids=["fresh", "past-the-window"])
+def test_a_head_stored_before_its_series_was_excluded_answers_no_current_read(
+    version_store, monkeypatch, age
+):
+    """The version recorded its variable and provenance when it was built. Once the registry
+    excludes the pair, no head path serves it, the refusal of the new build reaches the caller,
+    and the version still answers at its own id."""
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    rig.clock.at += age
+    kwargs = {"deps": rig.deps, "options": rig.options, "trigger": "get", "trace_id": None}
+    assert rig.serve()[0].trace["served_from"] == "head"
+    assert isinstance(serve_stored_head(rig.stored, **kwargs), StoredHeadAnswer)
+
+    monkeypatch.setattr(
+        excluded_series, "registry_exclusions", lambda: {_STAT_VAR: frozenset({_PROVENANCE})}
+    )
+
+    def refuse(**_kwargs):
+        raise ExcludedByRegistry(variables=(_STAT_VAR,), provenances=(_PROVENANCE,))
+
+    with monkeypatch.context() as building:
+        building.setattr(serve, "build_version", refuse)
+        assert not isinstance(serve_stored_head(rig.stored, **kwargs), StoredHeadAnswer)
+        with pytest.raises(ExcludedByRegistry):
+            rig.serve()
+    stored = read_snapshot_manifest(
+        id=rig.stored.spec_id,
+        content_version=minted.content_version,
+        spec_reader=rig.deps.spec_reader,
+        snapshot_reader=rig.deps.snapshot_reader,
+        now=rig.clock,
+        settings=rig.deps.settings,
+        enrichment_digest=None,
+        code_index=get_index(),
+    )
+    assert stored.content_version == minted.content_version
+
+    rebuilt, fields = rig.serve()
+    assert rebuilt.trace["served_from"] == "materialise"
+    assert fields["rebuild_reason"] == "excluded_series"

@@ -267,8 +267,9 @@ def test_an_unserved_entity_with_withheld_data_counts_the_places_and_the_provena
     assert warning.model_dump() == {
         "code": "withheld_by_registry",
         "severity": "warn",
-        "message": DATASETS_WARNING_CATALOGUE["withheld_by_registry"][1]
-        + " No observations were served for 1 entity, where 1 withheld provenance holds data.",
+        "message": "A series came back empty because the origin registry does not admit the data "
+        "found for it. No observations were served for 1 entity, where 1 withheld provenance "
+        "holds data.",
         "unserved_entities": {"count": 1, "refs": [f"dcid:{_NGA}"]},
         "withheld_members": {"count": 1, "refs": ["dcid:Count_Person"]},
         "withheld_provenances": {"count": 1, "refs": ["dcid:dc/base/UN_SDG"]},

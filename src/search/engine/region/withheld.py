@@ -129,8 +129,9 @@ async def with_withheld_warning(
         code=WITHHELD_BY_REGISTRY,
         severity="warn",
         message=(
-            f"No admitted source holds data for {named_capped(variables)} at {named_capped(places)}. "
-            f"Sources the origin registry does not admit hold data there: {named_capped(withheld)}."
+            f"No data that the origin registry admits was found for {named_capped(variables)} at "
+            f"{named_capped(places)}. Data it does not admit is held there under: "
+            f"{named_capped(withheld)}."
         ),
     )
     warned = dataclasses.replace(result, warnings=(*result.warnings, warning))

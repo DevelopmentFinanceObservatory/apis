@@ -829,7 +829,8 @@ class SubjectHead:
     `labels_incomplete` says whether the head's version record has an output profile whose
     labels were not read (`ManifestFacts.labels_incomplete`). `mixed_latest_window` says
     whether that record stores a `latest` applied window (`coverage.window`) whose start and
-    end years differ. A head a write returns is read back in the write's transaction, so it
+    end years differ. `serves_excluded_series` says whether that record has rows of a series
+    the origin registry excludes (`excluded_series.serves_excluded_series`). A head a write returns is read back in the write's transaction, so it
     states what a later head read states.
     """
 
@@ -842,6 +843,7 @@ class SubjectHead:
     family: RecordedFamily | None = None
     labels_incomplete: bool | None = None
     mixed_latest_window: bool = False
+    serves_excluded_series: bool = False
 
 
 @dataclass(frozen=True)

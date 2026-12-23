@@ -58,6 +58,12 @@ A base entry's `series_exclusions` name single series that stay out of a provena
 
 The service reads `series_exclusions` from the registry in its own image, so they hold over a catalogue build older than the registry. The loader takes the pairs out of the build's variable tables and base family tables: a variable with no other admitted provenance joins the withheld set, so Search offers it nowhere. Every graph read of a figure then admits its facets by variable and provenance (`Catalogue.admit_series`), so a request naming the variable meets the refusal a variable held only under an excluded provenance meets. The arc tables keep the variable's rows from such a build, so its node still answers with its name and properties.
 
+A version stored before its series was excluded holds figures the registry refuses. `/api` and `/v2` compare the variables and provenances each newest version's trace records with the registry in the image (`dfo_apis.datasets.versions.manifests.excluded_series`), so such a version stops being its dataset's current answer with the first request after the deployment. A mint, a frame refresh, `GET /api/datasets/{id}`, an analysis root under `latest: "stored"` and `POST /v2/datasets/{id}/versions` build again, and answer `excluded_by_registry` when nothing else holds the data. `/api/datasets/heads` names no version for it, and `GET /v2/datasets/{id}` states its latest version as stale. An excluded variable in a trace that records no provenance counts as excluded, and one build then records it.
+
+A version a reader names by its id stays readable, with its files, citation, exports and shares, since an exclusion changes no stored version. A rebuild of it refuses. To end a stored version, take it down (`deploy/takedown.md`).
+
+The catalogue job logs the warning `origin_catalogue_excluded_series_not_held` when a base read finds no data at any scan place for a pair in `series_exclusions`. It names each pair and refuses nothing, so a series its publisher drops does not stop the builds. Correct a misspelt id, which excludes nothing, or remove the entry.
+
 ## Arc tables
 
 `dfo_data_tools.indexes.origin_catalogue.build.arc_reads` reads three tables of arcs, each a row per node with its arcs as row numbers into the shared `arc_targets.parquet`:
