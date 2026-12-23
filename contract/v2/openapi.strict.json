@@ -8187,35 +8187,23 @@
        ]
       },
       "not": {
-       "anyOf": [
-        {
-         "allOf": [
-          {
-           "contains": {
-            "const": "provider"
-           }
-          },
-          {
-           "contains": {
-            "const": "creditor"
-           }
-          }
-         ]
-        },
-        {
-         "allOf": [
-          {
-           "contains": {
-            "const": "recipient"
-           }
-          },
-          {
-           "contains": {
-            "const": "debtor"
-           }
-          }
-         ]
-        }
+       "enum": [
+        [
+         "provider",
+         "creditor"
+        ],
+        [
+         "creditor",
+         "provider"
+        ],
+        [
+         "recipient",
+         "debtor"
+        ],
+        [
+         "debtor",
+         "recipient"
+        ]
        ]
       }
      },

@@ -61,7 +61,7 @@ PART_FIELDS: Mapping[str, str] = {
     "source_code": "code: a pinned code answers as pinned and reads no quantity",
     "operations": "steps: verb, phrase, over as given, target_year to period",
     "open_roles": (
-        "open_roles: as given, each asking for its side by that word: creditors and debtors for "
+        "open_roles: as given, each asking for its side by that word: creditor and debtor for "
         "debt, provider and recipient for everything else. A word such as donor is asked again as "
         "provider, and a restatement that has to keep it states it among its qualifiers"
     ),
