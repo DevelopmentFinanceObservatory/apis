@@ -170,7 +170,9 @@ def patched_coverage(
     return patch_coverage(
         monkeypatch,
         [(sv, "dac2a", donor, recipient, list(YEARS)) for (sv, donor, recipient) in held],
-        role_names=dict.fromkeys((DAC2A_MEMBER, _DAC2A_NET, DAC2A_ATTRIBUTED), NAMES),
+        role_names=dict.fromkeys(
+            (DAC2A_MEMBER, _DAC2A_NET, DAC2A_ATTRIBUTED, *(sv for sv, _, _ in held)), NAMES
+        ),
         facet_metadata={"dac2a": FacetMetadata(provenance_id=DAC2A, unit="USD")},
     )
 

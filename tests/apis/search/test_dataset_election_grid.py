@@ -158,6 +158,7 @@ from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan, plan_pairs
 from dfo_apis.search.retrieval.plans.plan_series import PlanSeries, PlanYears
 from dfo_apis.search.retrieval.units.departures import WarningKey, warning_key
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
@@ -190,8 +191,13 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from dfo_data_tools.materialise.facets.candidates import ElectedDataset
+from dfo_data_tools.materialise.facets.candidates import (
+    ElectedDataset,
+    PendingBreadth,
+    bound_variable_breadth,
+)
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from search.engine.app import _note_breadth_fallback
 from search.engine.conjoin import _unbound_terms
 from search.engine.options.population import options_population
 from search.engine.region import phase_election as phase_election_module
@@ -205,6 +211,7 @@ from search.engine.region.option_coverage import (
     PickServed,
     RoleServedFilter,
     _maybe_enrich_slot_options,
+    count_slot_options,
     option_axis_facts,
 )
 from search.engine.region.phase_election import (
@@ -2527,6 +2534,84 @@ def test_a_place_menu_counts_each_pick_from_its_own_read(monkeypatch, years, row
 
     assert {value: fact.rows(value).rows for value in ("A", "B")} == rows
     assert fact.elected == ({"A": "2023", "B": "2020"} if years == "latest" else {})
+
+
+@pytest.mark.parametrize("read_before", [False, True], ids=["unread", "already-read"])
+@pytest.mark.parametrize(
+    ("years", "rows"),
+    [
+        pytest.param("latest", {"A": 1, "B": 1}, id="latest"),
+        pytest.param(None, {"A": 8, "B": 5}, id="every-year"),
+        pytest.param(TimeWindow(start_year=2019, end_year=2023), {"A": 5, "B": 2}, id="window"),
+    ],
+)
+def test_a_place_option_whose_facets_tie_is_listed_uncounted_with_no_read(
+    monkeypatch, years, rows, read_before
+):
+    """Sector B's series is in dollars and in euros over the same years, a tie only the
+    variable's profile settles. Sector A settles the answer's own election. Counting reads no
+    profile and marks nothing degraded: B stays listed with no count, unless the profile was
+    read before the count, which then uses it."""
+    use_index(monkeypatch, fixture_index(rows=_PLACE_ROWS, ranks={BROAD: 0}))
+    plan = _place_plan(years)
+    [b] = [s for s in plan.series if s.stat_var == "place_b"]
+    euros = dataclasses.replace(b.candidates[0], facet_id="EUR", unit="EUR")
+    reads: list[str] = []
+
+    def reader(stat_vars, *, deadline):
+        assert read_before, "a count read a variable's profile"
+        reads.extend(stat_vars)
+        return {sv: {"USD": 190, "EUR": 20} for sv in stat_vars}
+
+    with (
+        recording_degraded_reads() as degraded,
+        bound_variable_breadth(reader, refuse_unread=False, on_fallback=_note_breadth_fallback),
+    ):
+        plan = plan_pairs(
+            [
+                dataclasses.replace(s, candidates=(*s.candidates, euros)) if s is b else s
+                for s in plan.series
+            ],
+            members=plan.members,
+            years=years,
+            places=plan.places,
+            declared=NO_DECLARED_POLICIES,
+        )
+        assert not reads
+        if read_before:
+            breadth = plan.probes["place_b"].variable_breadth
+            assert isinstance(breadth, PendingBreadth)
+            breadth.resolve()
+        facts = option_axis_facts(
+            _derived_shape(_PLACE_AMOUNT, index_rows=_PLACE_ROWS),
+            [],
+            menus={"sector": ["A", "B"]},
+            plan=plan,
+            member_facts={
+                row.dcid: IndexMemberFacts(row=row, dataset=BROAD) for row in _PLACE_ROWS
+            },
+            served_members=["place_a"],
+            served_filter=None,
+            facets_pinned=False,
+        )
+        [menu] = count_slot_options([_sector_menu("A", "B")], facts, [])
+
+    counts = {o.value.ref.ref: o.served_rows for o in menu.options if o.value.ref}
+    assert counts == (rows if read_before else rows | {"B": None})
+    assert reads == (["place_b"] if read_before else [])
+    assert degraded.reads == []
+
+
+def _sector_menu(*sectors: str) -> SlotOptions:
+    return SlotOptions(
+        key=SlotKey(axis="what", property=GraphRef(ref="sector", label="sector"), label="sector"),
+        options=[
+            SlotOption(value=SlotValue(ref=GraphRef(ref=s, label=s), value_kind="enum_value"))
+            for s in sectors
+        ],
+        truncated=False,
+        source="observed",
+    )
 
 
 def _refuse_read(*_args, **_kwargs):
