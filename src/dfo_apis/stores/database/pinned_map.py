@@ -200,6 +200,7 @@ type Relation = Literal[
     "not_compared:base",
     "not_compared:version",
     "not_compared:dataset",
+    "not_searched:digest",
 ]
 """How a version that stands can hold the figures of one taken down. `same_rows`: it has its rows,
 under an id of the dataset. `cut`: it has the rows of a recorded cut or grouping of it.
@@ -211,7 +212,8 @@ alone. It has the same figures by country under another digest, so nothing recor
 they are those taken down. `not_compared`: a version of the dataset that could not be compared, with
 why (`Unjudged`). For a v2 one, `digest` says that the v1 version taken down has none. `dataset`
 stands for the version taken down itself: no row names its dataset, so no v1 version was looked
-for."""
+for. `not_searched:digest` stands for it too: no digest of its rows is recorded, so equal rows of
+another dataset could not be looked for."""
 
 _RELATIONS: tuple[Relation, ...] = get_args(Relation.__value__)
 
@@ -706,6 +708,9 @@ def standing_versions(
         ]
         if not api.ids:
             relations.append((key, Standing("not_compared:dataset", None)))
+        elif api.rows_sha256 is None:
+            name = f"{api.dataset}@{key}" if (api.dataset, key) in api.bases else key
+            relations.append((name, Standing("not_searched:digest", api.dataset)))
         v1 += [
             ((dataset, cast(str, row["content_version"])), "other_party_totals")
             for dataset in v1_ids.get(key, ())

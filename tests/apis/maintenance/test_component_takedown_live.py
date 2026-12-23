@@ -3781,6 +3781,8 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
 ):
     from dfo_apis.maintenance import upkeep
 
+    with store.transaction() as tx:
+        tx.execute("UPDATE datasets.v2_version SET facts = '{}'")
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
 
     def broken(*args, **kwargs):
@@ -3802,9 +3804,14 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
 
     with store.transaction() as tx:
         tx.execute("DELETE FROM datasets.v2_version WHERE id = %s", (_OTHER,))
-    # The fixture's versions record no rows digest, so equal rows elsewhere were not searched and
-    # the empty list is no answer.
-    line, named, _ = _others(run(dry_run=True)[1], event)
+    # No rows digest is recorded, so equal rows elsewhere were not searched and the empty list is no
+    # answer.
+    status, lines = run(dry_run=True)
+    line, named, _ = _others(lines, event)
+    assert (status, line["standing_versions"]) == (
+        4,
+        {_INPUT: "not_searched:digest", _DERIVED: "not_searched:digest"},
+    )
     assert (line["other_versions"], line["other_versions_found"], named) == (None, 0, {})
     assert set(line["other_versions_no_rows_digest"]) == {_INPUT, _DERIVED}
 

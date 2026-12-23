@@ -943,7 +943,7 @@ def test_rows_taken_down_behind_api_are_refused_in_v2_after_the_lift(
     )
     status, lines = command(buckets, f"{dataset}@{old}")
     taken = next(line for line in lines if line["event"] == "datasets_version_taken_down")
-    assert status == 0
+    assert status == (0 if digest == "recorded" else 4)
     assert taken["base_rows_sha256"] == (rows if digest == "recorded" else None)
     with store.transaction() as tx:
         dataset_blocks.lift(tx, dataset, lifted_by="ops", reason="corrected")

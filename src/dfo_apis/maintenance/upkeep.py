@@ -1566,7 +1566,9 @@ class _StandingReport:
 def _acceptable(how: pinned_map.Relation) -> bool:
     """Whether a version can be sound: nothing recorded says that it has the figures, or it is
     of another dataset, which can rightly have equal rows."""
-    return how in ("other_party_totals", "other_source") or how.startswith("not_compared:")
+    return how in ("other_party_totals", "other_source") or how.startswith(
+        ("not_compared:", "not_searched:")
+    )
 
 
 def _standing_report(
@@ -1587,6 +1589,11 @@ def _standing_report(
                 f"no row names the dataset of {name}, so look for its /api versions by hand, then "
                 f"accept that with `--accept-standing {name}`"
             )
+        if how == "not_searched:digest":
+            return (
+                f"no digest of the rows of {name} is recorded, so look for other datasets with its "
+                f"figures by hand, then accept that with `--accept-standing {name}`"
+            )
         accept = f", or accept it with `--accept-standing {name}` once you have read it"
         return f"take down {name} as well ({how}): `{next_run.command_for(name)}`" + (
             accept if _acceptable(how) else ""
@@ -1601,7 +1608,7 @@ def _standing_report(
             ),
         },
         owed=owed,
-        not_done=[f"{len(owed)} versions that can hold the figures are still served"]
+        not_done=[f"{len(owed)} entries of `standing_versions` are neither taken down nor accepted"]
         if owed
         else [],
         steps=[step(each) for each in owed],

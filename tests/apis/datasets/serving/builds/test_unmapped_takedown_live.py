@@ -377,10 +377,14 @@ def test_a_version_with_no_digest_blocks_the_ids_of_the_import(store, jobs, buck
     dataset, ids = _posted(store, _OPEN), _ids(_OPEN)
     LiveVersionRecordWriter(store=store).record_version(_v1_record(dataset, _V1))
 
-    _, lines = command(buckets, f"{dataset}@{_V1}")
+    named = f"{dataset}@{_V1}"
+    status, lines = command(buckets, named)
 
     taken = _line(lines, "datasets_version_taken_down")
-    assert (taken["base_rows_sha256"], taken["standing_versions"]) == (None, {})
+    assert (status, taken["base_rows_sha256"]) == (4, None)
+    assert taken["standing_versions"] == {named: "not_searched:digest"}
+    for accepted in (named, dataset):
+        assert command(buckets, named, accept_standing=[accepted])[0] == 0
     assert taken["blocked_datasets"] == sorted({dataset, *ids.imported})
     assert isinstance(_v2_build(store, jobs, min(ids.imported), _CORRECTED), Refused)
 
@@ -539,16 +543,17 @@ def test_a_repeat_after_the_row_of_the_version_is_gone_names_what_it_cannot_comp
     _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
     _sql("DELETE FROM datasets.operation WHERE result_version = %s", named)
     _sql("DELETE FROM datasets.v2_version WHERE id = %s", named)
-    standing = f"{dataset}@{mint_content_version(frame_sha256=_CORRECTED)}"
+    other = f"{dataset}@{mint_content_version(frame_sha256=_CORRECTED)}"
+    standing = {other: "not_compared:version", named: "not_searched:digest"}
     if why == "dataset":
         _sql("DELETE FROM datasets.dataset_block WHERE version_id = %s", named)
-        standing = named
+        standing = {named: "not_compared:dataset"}
 
     status, lines = command(buckets, named)
     line = _line(lines, "datasets_version_taken_down")
-    assert (status, line["standing_versions"]) == (4, {standing: f"not_compared:{why}"})
+    assert (status, line["standing_versions"]) == (4, standing)
     assert line["versions_not_compared"] == 1
-    assert command(buckets, named, accept_standing=[standing])[0] == 0
+    assert command(buckets, named, accept_standing=list(standing))[0] == 0
 
 
 @pytest.mark.parametrize("taken", ["kept", "api"])
