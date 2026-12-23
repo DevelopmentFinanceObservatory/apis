@@ -740,5 +740,30 @@
    "include_coverage": true
   },
   "repeat": true
+ },
+ {
+  "id": "stated-scope",
+  "expect": [
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/stated-scope",
+  "body": {
+   "texts": [
+    "total US ODA",
+    "US bilateral aid to Kenya as a share of US ODA to Kenya including imputed multilateral",
+    "net bilateral ODA",
+    "Population of Ethiopia in 2020"
+   ]
+  }
+ },
+ {
+  "id": "stated-scope-empty-body",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/search/stated-scope",
+  "body": {}
  }
 ]

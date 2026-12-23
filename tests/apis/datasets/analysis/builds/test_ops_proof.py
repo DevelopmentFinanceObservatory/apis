@@ -139,6 +139,7 @@ def _stored(source: _Frames) -> StoredVersions:
     """`source` as the prover's versions, which adds no column of its own."""
     stored = cast(Any, source)
     stored.reading = lambda definition: source
+    stored.read_inputs_again = lambda definition, versions: None
     stored.asked_for = lambda root, columns: source.read(root)
     return stored
 

@@ -608,9 +608,14 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     options.FacetOptions: _row("axis truncated source", rebuilt=_OFFERED),
     options.SlotOption: _row(
         "value coverage relation parent party_kind",
-        emptied={"member_count": None, "served_rows": None, "served_rows_exact": None},
+        emptied={
+            "member_count": None,
+            "served_rows": None,
+            "served_rows_exact": None,
+            "counted": False,
+        },
         own="value",
-        pick="coverage served_rows",
+        pick="coverage served_rows counted",
         none="member_count",
     ),
     trace.ResolutionTrace: _row(

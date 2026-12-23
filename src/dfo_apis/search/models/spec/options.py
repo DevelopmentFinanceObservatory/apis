@@ -8,6 +8,7 @@ from pydantic import (
     SerializerFunctionWrapHandler,
     model_serializer,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from dfo_apis.search.models.spec.coverage import Coverage
 from dfo_apis.search.models.terms.base import StrictModel
@@ -97,6 +98,15 @@ class SlotOption(StrictModel):
             "the answer does not serve, or whose options the coverage probe counts (a "
             "bound slot of a subject-place family, a candidates reading); or a series "
             "whose facets carry no complete date list. Null exactly when served_rows is null"
+        ),
+    )
+    counted: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether a pick of this option was counted with rows that served_rows leaves out, "
+            "since the answer's place check did not settle. Only the engine sets it, and no "
+            "dump carries it"
         ),
     )
     party_kind: PartyKind | None = Field(

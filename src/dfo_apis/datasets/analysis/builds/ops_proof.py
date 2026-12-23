@@ -126,7 +126,7 @@ from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "6"
+PROOF_CHECKS = "7"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -135,7 +135,9 @@ the recipes each `ops_` id was proven by; "4" reads the legacy recipe live (`liv
 checks every root record's version, anchor roots included, and keys each proof by its
 identity within one run; "5" computes both trees over the columns the derived build supplies
 (`StoredVersions.reading`); "6" computes the legacy tree over the columns its own roots asked
-for."""
+for; "7" refuses the definition's sum over places that share amounts
+(`place_overlaps.PlaceOverlaps`), whether the summed values still name them or not
+(`dfo_analysis_engine.run.amounts`)."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -298,7 +300,7 @@ def _computed_digest(request: AnalysisRequest, source: RootSource) -> str:
     computed = compute_analysis(
         request,
         source=source,
-        party_members=source.party_members if isinstance(source, StoredVersions) else None,
+        memberships=source.memberships if isinstance(source, StoredVersions) else None,
     )
     frame = computed.evaluation.frame
     described = [
@@ -391,15 +393,18 @@ def rows_digests(
         _RecipeSource(source=source, body=live_recipe(body, inputs)),
     )
     lines = {mapped.dataset_id: mapped.lines for mapped in inputs.roots.values()}
+    versions = {
+        name: InputVersion(dataset_id=dataset_id, version_id=inputs.heads[dataset_id])
+        for name, dataset_id in definition["inputs"].items()
+    }
     request = derived_request(
         definition,
-        versions={
-            name: InputVersion(dataset_id=dataset_id, version_id=inputs.heads[dataset_id])
-            for name, dataset_id in definition["inputs"].items()
-        },
+        versions=versions,
         lines={name: lines[dataset_id] for name, dataset_id in definition["inputs"].items()},
     )
-    return legacy, compute(request, source.reading(definition))
+    reading = source.reading(definition)
+    reading.read_inputs_again(definition, versions)
+    return legacy, compute(request, reading)
 
 
 @dataclass(kw_only=True)

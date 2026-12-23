@@ -12,6 +12,7 @@ from dfo_analysis_engine.kernel.common import (
     UnitNotPresentError,
     UnknownEntityColumnError,
 )
+from dfo_analysis_engine.kernel.memberships import PlacesOverlapError
 from dfo_analysis_engine.kernel.party_totals import (
     PartyTotalsUnsettledError,
     TotalCountedAsPartyError,
@@ -188,6 +189,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             PlaceLevelsMixedError,
             PartyTotalsUnsettledError,
             TotalCountedAsPartyError,
+            PlacesOverlapError,
         )
     ),
     "growth": _Vocabulary(
@@ -232,7 +234,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
     ),
     "compare": _SLICE_PAIR,
     "sum_of": _Vocabulary(
-        errors=(*_SLICE_PAIR_ERRORS, ComposedUnitSumError),
+        errors=(*_SLICE_PAIR_ERRORS, ComposedUnitSumError, PlacesOverlapError),
         unit=_SLICE_PAIR.unit,
         entity=_SLICE_PAIR.entity,
         composed="side",
@@ -253,6 +255,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
             PartyTotalsUnsettledError,
+            PlacesOverlapError,
             ComposedUnitSumError,
             UntypedCodeGroupError,
             UntypedCodeMatchError,
@@ -275,6 +278,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
             PartyTotalsUnsettledError,
+            PlacesOverlapError,
             UntypedCodeGroupError,
             UntypedCodeMatchError,
         ),
@@ -351,6 +355,12 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
             return Refusal.unit_heterogeneous(parameter=vocabulary.unit, units=list(exc.units))
         case FacetHeterogeneousError():
             return Refusal.facet_heterogeneous(axis=exc.axis, values=list(exc.values))
+        case PlacesOverlapError():
+            return Refusal.places_overlap(
+                places=exc.overlap.places,
+                shared=exc.overlap.shared,
+                in_some_years=exc.overlap.in_some_years,
+            )
         case PlaceLevelsMixedError():
             return Refusal.place_levels_mixed(
                 column=exc.column,
@@ -511,6 +521,7 @@ def _two_sided_refusal(exc: Exception) -> Refusal:
                 denominator_keys=[dict(key) for key in exc.denominator_keys],
                 numerator_key_count=exc.numerator_key_count,
                 denominator_key_count=exc.denominator_key_count,
+                totals_left_out=exc.totals_left_out,
             )
         case ShareOfNonFiniteResultError():
             # A zero denominator is retryable over another denominator. An
@@ -546,6 +557,7 @@ def _two_sided_refusal(exc: Exception) -> Refusal:
                 denominator_keys=[dict(key) for key in exc.denominator_keys],
                 numerator_key_count=exc.numerator_key_count,
                 denominator_key_count=exc.denominator_key_count,
+                totals_left_out=exc.totals_left_out,
             )
         case QuotientOfPeriodsDisjointError():
             return Refusal.comparison_periods_disjoint(

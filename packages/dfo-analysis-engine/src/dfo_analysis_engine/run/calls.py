@@ -113,10 +113,12 @@ from dfo_analysis_engine.kernel.common import (
     breakdown_columns,
     resolve_facets,
 )
+from dfo_analysis_engine.kernel.memberships import Amounts
 from dfo_analysis_engine.refusal import (
     AnalysisRefused,
     Refusal,
 )
+from dfo_analysis_engine.run.amounts import Feed
 from dfo_analysis_engine.run.artifact import Exclusion, Interval, Observation, Time
 from dfo_analysis_engine.run.engine_refusals import (
     CompositeComponent,
@@ -278,7 +280,9 @@ class Input:
     its roots state. A derived input's `frame` has its reporter cells in the
     `reporting_organisation` column (`VerbCall.as_input`), each naming the overlapping
     reporters the row's value reads beside the member it shows
-    (`engine.columnar.READ_SEPARATOR`). A root's cells name its rows' one reporter each."""
+    (`engine.columnar.READ_SEPARATOR`). A root's cells name its rows' one reporter each.
+    `amounts` is what each value adds up (`run.amounts`), `None` where each row is one amount or
+    no caller asks."""
 
     frame: Frame
     content_version: str
@@ -287,6 +291,7 @@ class Input:
     marker: DerivedMarker | None = None
     components: tuple[CompositeComponent, ...] = ()
     carried: CarriedFacts = _UNKNOWN
+    amounts: Amounts | None = None
 
 
 logger = logging.getLogger(__name__)
@@ -303,6 +308,7 @@ def admit(
     marker: DerivedMarker | None = None,
     components: Sequence[CompositeComponent] = (),
     carried: CarriedFacts = _UNKNOWN,
+    amounts: Amounts | None = None,
 ) -> Input:
     """`frame` as an input, or the `mixed_time_grain` refusal unless its periods
     are points at one grain or one span alone. `time` defaults to the time kind
@@ -329,6 +335,7 @@ def admit(
         marker=marker,
         components=tuple(components),
         carried=carried,
+        amounts=amounts,
     )
 
 
@@ -794,7 +801,9 @@ def merged_time(own: Interval | None, inputs: Sequence[Input]) -> Time:
 
 @dataclass(frozen=True, kw_only=True)
 class Outcome:
-    """What one verb's engine gave, and what the call adds to it."""
+    """What one verb's engine gave, and what the call adds to it. `feeds` are the rows whose
+    amounts the result's values count (`run.amounts.fed`), and `names_rows` says that a row may name
+    its one amount itself, as a verb that keeps the variable's rows gives."""
 
     result: Any
     input_content_versions: list[str]
@@ -806,6 +815,8 @@ class Outcome:
     sides: Mapping[str, str] | None = None
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets)
+    feeds: tuple[Feed, ...] = ()
+    names_rows: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -849,7 +860,7 @@ class VerbCall:
     counts the reporters that earlier sum read. `framed_reporters` are the overlapping
     reporters the result counts (`framed_reporters`): its rows', with, for a two-sided verb, the
     matched row of the other side behind each, and, for a result with no reporter column, every
-    input row's."""
+    input row's. `amounts` is what each row of the result adds up, where `call_verb` was asked."""
 
     ref: FrameRef
     frame: Frame
@@ -872,6 +883,7 @@ class VerbCall:
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     reporter_cells: pa.Array | None = field(default=None, repr=False)
     framed_reporters: frozenset[str] = frozenset()
+    amounts: Amounts | None = field(default=None, repr=False)
 
     def summary(self) -> dict[str, Any]:
         """The call's summary in its normal envelope (see the module docstring), built when
@@ -901,6 +913,7 @@ class VerbCall:
             marker=self.marker,
             components=self.components,
             carried=self.carried,
+            amounts=self.amounts,
         )
 
 
