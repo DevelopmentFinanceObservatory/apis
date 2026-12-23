@@ -20,7 +20,6 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
-from dfo_apis.search.runtime.extraction_store import is_extraction_store_mode
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
@@ -119,11 +118,8 @@ SEARCH_RECIPE_CLASSES: tuple[str, ...] = _MATERIALISE_RECIPE_CLASSES
 # the three currencies for "francs" or "kr" or the three spec roles.
 SEARCH_MAX_UNIT_ALTERNATIVES: int = 10
 
-# Distinguishes an unset derived default from an explicit value.
-_UNSET_DERIVED_DEFAULT = -1
-
-# Connection limit for the Jev client's pool (`binders.jev_client._LIMITS`). Every Jev lane
-# shares it, so the lanes' slots together stay below it (`_validate_bounds`).
+# Connection limit for the Jev client's pool (`binders.jev_client._LIMITS`). The binder's
+# slots stay below it (`_validate_bounds`).
 JEV_POOL_CONNECTIONS = 100
 
 
@@ -158,7 +154,11 @@ class SearchSettings(BaseSettings):
     # fallback on the `jev_traffic_pct` share of queries and Gemini on the rest, or
     # "shadow", Gemini answering with Jev run beside it on `jev_shadow_sample` of calls. The
     # response cache keys each answer on the binder its request was routed to and its model.
-    binder: Literal["gemini", "jev", "shadow"] = "gemini"
+    # The default is "jev", the binder dfo-dev and dfo-prod run, so a local run or corpus
+    # eval binds as production does. It needs TYPESAFE_API_KEY, without which the app
+    # refuses to start (`app._require_jev_key`); SEARCH_BINDER=gemini runs without it, as
+    # CI and the tests do.
+    binder: Literal["gemini", "jev", "shadow"] = "jev"
 
     # Best-effort Gemini seed. Repeated identical queries matched on the pinned model.
     # Defaults to 1. An explicit empty string selects unseeded sampling.
@@ -169,13 +169,6 @@ class SearchSettings(BaseSettings):
 
     # Gemini API key for LLM calls. Reads unprefixed GEMINI_API_KEY.
     gemini_api_key: str = Field(default="", validation_alias="GEMINI_API_KEY")
-
-    # Private dev-only parser comparison. The route refuses every replay header until the
-    # switch, Cloud Run service name and revision, and capability key all match.
-    parser_replay_enabled: bool = False
-    parser_replay_key: SecretStr = SecretStr("")
-    parser_replay_revision: str = ""
-    mistral_api_key: SecretStr = Field(default=SecretStr(""), validation_alias="MISTRAL_API_KEY")
 
     # The Gemini Decisions API model the Gemini route asks the house move's ``split|P`` and
     # ``narrow|P`` questions (`binders.gemini_decision`), whose answers decide the move
@@ -221,8 +214,8 @@ class SearchSettings(BaseSettings):
     # below 100.
     jev_traffic_pct: int = 100
 
-    # Share of quantity reads and bind calls, 0 to 1, `binder="shadow"` also sends to Jev
-    # to compare with Gemini's answer.
+    # Share of bind calls, 0 to 1, `binder="shadow"` also sends to Jev to compare with
+    # Gemini's answer.
     jev_shadow_sample: float = 0.0
 
     # Share of those shadowed calls, 0 to 1, that ask Gemini a second time in place of Jev,
@@ -237,22 +230,36 @@ class SearchSettings(BaseSettings):
 
     # -- Studio router -----------------------------------------------------
     # Whether a raw_text request that sets `studio_routing` is routed to Studio
-    # (`dfo_apis.search.reading.model_reads.studio_router`): "on" asks Jev beside the first parse and routes on
-    # its answer. "off" answers such a request as one without the field and asks Jev
-    # nothing, which turns routing off without a client deploy.
+    # (`search.engine.entry.studio_routing`): "on" routes on the reading's analysis. "off"
+    # answers such a request as one without the field, which turns routing off without a
+    # client deploy.
     studio_router: Literal["off", "on"] = "on"
 
-    # The router's studio probability at or above which a question moves to Studio at once
-    # (`auto`), and at or above which the run goes on and Studio is offered beside its
-    # answer (`offer`). Both join the response cache key of a routed request.
-    studio_router_auto: float = 0.6
-    studio_router_offer: float = 0.3
+    # -- Query parser service ----------------------------------------------
+    # Base URL of the fine-tuned query parser (`clients.parser_service`). Set, a raw_text
+    # query is read by POSTing it to `{url}/parse` and answered through the parsed door,
+    # and the Gemini fallback on the parser's contract (`clients.parser_fallback`) reads a
+    # query the service does not answer. Empty, the default, reads every query with the
+    # fallback.
+    parser_service_url: str = ""
 
-    # Router Jev requests in flight per event loop, on the router's lane
-    # (`studio_router`). With `jev_max_concurrency` it stays below the Jev client's shared
-    # pool (`JEV_POOL_CONNECTIONS`), so neither lane's calls wait in the pool, where a cut
-    # call fails as `timeout` and counts against its breaker.
-    studio_router_max_concurrency: int = 16
+    # Seconds one parser call may take. Under 10, so a query the service fails still has
+    # time to fall back to Gemini.
+    parser_service_timeout_s: float = 2.0
+
+    # Consecutive failed parser calls that open the client's circuit breaker
+    # (`parser_service.ParserBreaker`), and the seconds it then stays open, sending every
+    # query to the fallback without calling the service.
+    parser_breaker_failures: int = 5
+    parser_breaker_open_s: float = 30.0
+
+    # The id of the model pair the parser service serves, as its `/parse` and `/health`
+    # replies report it. The eval bank keys recorded parser replies on it.
+    parser_service_model: str = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
+
+    # The Gemini model that reads a query when the parser service cannot
+    # (`clients.parser_fallback`), with the parser's prompt and target schema.
+    parser_fallback_model: str = "gemini-3.5-flash-lite"
 
     # -- Graph ------------------------------------------------------------
     # Bare host of the Data Commons service, from SEARCH_GRAPH_BASE. Required, so
@@ -344,19 +351,6 @@ class SearchSettings(BaseSettings):
     # Gemini HTTP timeout in seconds. genai expects milliseconds. This bounds each call so
     # pipeline deadline handling can proceed.
     llm_timeout_s: float = 30
-
-    # Seconds the second of two samples (`clients.llm.two_samples`) may run after its first
-    # is read, added to what the live call took when the LLM memo served the first. Past it
-    # the second is cut (`clients.llm_clients.Agreement.read_first`): its read is not judged and
-    # nothing is stored. An SSE answer never waits for it; `done`, and so the buffered JSON
-    # response, waits at most this bound after the extraction's first sample, or about one
-    # model call more for a repeat of a wording whose second was cut: once where the repeat's
-    # second answers in time, and on every repeat where it takes longer than that call plus
-    # this bound, since it is cut each time.
-    # Both samples go out at the same moment. Over 120 such pairs of extraction and
-    # exclusion-read calls against gemini-3.5-flash-lite, the second answered at most 0.66 s
-    # after the first, 0.36 s at the 95th percentile, so 1 s waits out a healthy second.
-    llm_second_sample_settle_s: float = 1.0
 
     # clients/llm.py limits each event loop to this many HTTP/1.1 connections.
     # Requests over the cap wait for a free connection up to llm_timeout_s.
@@ -485,15 +479,6 @@ class SearchSettings(BaseSettings):
     # their parts pin and names they resolve (`entity_checks.check_entity_count`).
     max_entities: int = 96
 
-    # Raw mention cap, checked alongside max_entities before scanning entity spans.
-    # max_entities limits distinct names. This cap bounds repeats because span processing visits
-    # every occurrence. The default is max_entities * 4. An environment value overrides it.
-    max_entity_occurrences: int = _UNSET_DERIVED_DEFAULT
-
-    # At most 20 dropped qualifiers per extraction. The densest corpus query has 2.
-    # the cap bounds qualifier-to-variable scans to 120 comparisons at 6 variables.
-    max_dropped_qualifiers: int = 20
-
     # Truncated phrases retain coded qualifiers because the matcher reads their leading text.
     # The 200-character cap matches SEARCH_MAX_VARIABLE_TEXT_CHARS.
     max_dropped_qualifier_length: int = 200
@@ -534,7 +519,8 @@ class SearchSettings(BaseSettings):
     # with `entity_set_too_large`, and a resubmit over it is refused `request_invalid`.
     max_child_places: int = 256
 
-    # Sample size per shape family across unasserted axes. One asserting `StatVar` confirms an axis.
+    # Sample size per shape family across unasserted axes, for a family the code index does not
+    # list whole. One asserting `StatVar` confirms an axis.
     # Truncated pages may omit unconfirmed axes from slot_options. Posted keys remain valid.
     resubmit_axis_sample: int = 50
 
@@ -616,11 +602,6 @@ class SearchSettings(BaseSettings):
 
     # Oversized answers are served without storage, protecting other memo entries from eviction.
     llm_memo_max_entry_bytes: int = 256 * 1024
-
-    # Where extract() keeps the model's reading of each query: `off`, `memory` (an in-process
-    # LRU with no TTL) or `file:<path>` (JSON lines a later run replays). Keys have the extract
-    # prompt and schema, so an edit to either reads afresh.
-    extract_store: str = "memory"
 
     # -- Observation values ------------------------------------------------
     # Worker cap for one preview fetch. 1 runs its pairs sequentially.
@@ -717,13 +698,6 @@ class SearchSettings(BaseSettings):
                 f"(<name>@<project>.iam.gserviceaccount.com); got {bad!r}"
             )
         return emails
-
-    @model_validator(mode="after")
-    def _derive_defaults(self) -> "SearchSettings":
-        """Set dependent field defaults before ``_validate_bounds`` checks them."""
-        if self.max_entity_occurrences == _UNSET_DERIVED_DEFAULT:
-            self.max_entity_occurrences = self.max_entities * 4
-        return self
 
     @functools.cached_property
     def capability_version(self) -> str:
@@ -864,18 +838,9 @@ class SearchSettings(BaseSettings):
             raise ValueError(f"SEARCH_MAX_VARIABLES must be >= 1; got {self.max_variables!r}")
         if self.max_entities < 1:
             raise ValueError(f"SEARCH_MAX_ENTITIES must be >= 1; got {self.max_entities!r}")
-        if self.max_entity_occurrences < self.max_entities:
-            raise ValueError(
-                "SEARCH_MAX_ENTITY_OCCURRENCES must be >= SEARCH_MAX_ENTITIES "
-                f"({self.max_entities!r}); got {self.max_entity_occurrences!r}"
-            )
 
     def _validate_bind_and_cache_bounds(self) -> None:
         """Dropped-qualifier limits, bind/detect caps, and read-cache sizes."""
-        if self.max_dropped_qualifiers < 1:
-            raise ValueError(
-                f"SEARCH_MAX_DROPPED_QUALIFIERS must be >= 1; got {self.max_dropped_qualifiers!r}"
-            )
         if self.max_dropped_qualifier_length < 1:
             raise ValueError(
                 "SEARCH_MAX_DROPPED_QUALIFIER_LENGTH must be >= 1; got "
@@ -956,11 +921,6 @@ class SearchSettings(BaseSettings):
             )
         if self.llm_timeout_s <= 0:
             raise ValueError(f"SEARCH_LLM_TIMEOUT_S must be > 0; got {self.llm_timeout_s!r}")
-        if self.llm_second_sample_settle_s <= 0:
-            raise ValueError(
-                "SEARCH_LLM_SECOND_SAMPLE_SETTLE_S must be > 0; got "
-                f"{self.llm_second_sample_settle_s!r}"
-            )
         if self.llm_max_concurrency < 1:
             raise ValueError(
                 f"SEARCH_LLM_MAX_CONCURRENCY must be >= 1; got {self.llm_max_concurrency!r}"
@@ -989,22 +949,23 @@ class SearchSettings(BaseSettings):
             raise ValueError(
                 f"SEARCH_JEV_SHADOW_MAX_INFLIGHT must be >= 1; got {self.jev_shadow_max_inflight!r}"
             )
-        if self.studio_router_max_concurrency < 1:
+        if self.jev_max_concurrency >= JEV_POOL_CONNECTIONS:
             raise ValueError(
-                "SEARCH_STUDIO_ROUTER_MAX_CONCURRENCY must be >= 1; "
-                f"got {self.studio_router_max_concurrency!r}"
+                "SEARCH_JEV_MAX_CONCURRENCY must stay below the Jev client's "
+                f"{JEV_POOL_CONNECTIONS}-connection pool; got {self.jev_max_concurrency!r}"
             )
-        if self.jev_max_concurrency + self.studio_router_max_concurrency >= JEV_POOL_CONNECTIONS:
+        if not 0.0 < self.parser_service_timeout_s < 10.0:
             raise ValueError(
-                "SEARCH_JEV_MAX_CONCURRENCY plus SEARCH_STUDIO_ROUTER_MAX_CONCURRENCY must stay "
-                f"below the Jev client's {JEV_POOL_CONNECTIONS}-connection pool; got "
-                f"{self.jev_max_concurrency!r} + {self.studio_router_max_concurrency!r}"
+                "SEARCH_PARSER_SERVICE_TIMEOUT_S must be in (0, 10); "
+                f"got {self.parser_service_timeout_s!r}"
             )
-        if not 0.0 <= self.studio_router_offer <= self.studio_router_auto <= 1.0:
+        if self.parser_breaker_failures < 1:
             raise ValueError(
-                "SEARCH_STUDIO_ROUTER_OFFER and SEARCH_STUDIO_ROUTER_AUTO must satisfy "
-                f"0 <= offer <= auto <= 1; got offer={self.studio_router_offer!r}, "
-                f"auto={self.studio_router_auto!r}"
+                f"SEARCH_PARSER_BREAKER_FAILURES must be >= 1; got {self.parser_breaker_failures!r}"
+            )
+        if self.parser_breaker_open_s <= 0:
+            raise ValueError(
+                f"SEARCH_PARSER_BREAKER_OPEN_S must be > 0; got {self.parser_breaker_open_s!r}"
             )
         if self.max_query_chars < 1:
             raise ValueError(f"SEARCH_MAX_QUERY_CHARS must be >= 1; got {self.max_query_chars!r}")
@@ -1101,7 +1062,7 @@ class SearchSettings(BaseSettings):
             )
 
     def _validate_cache_and_memo_bounds(self) -> None:
-        """Response-cache, LLM-memo and extraction-store settings."""
+        """Response-cache and LLM-memo settings."""
         if self.response_cache_max_bytes < 1:
             raise ValueError(
                 "SEARCH_RESPONSE_CACHE_MAX_BYTES must be >= 1; got "
@@ -1140,11 +1101,6 @@ class SearchSettings(BaseSettings):
                 "SEARCH_LLM_MEMO_MAX_ENTRY_BYTES "
                 f"({self.llm_memo_max_entry_bytes!r}) must be <= "
                 f"SEARCH_LLM_MEMO_MAX_BYTES ({self.llm_memo_max_bytes!r})"
-            )
-        if not is_extraction_store_mode(self.extract_store):
-            raise ValueError(
-                "SEARCH_EXTRACT_STORE must be off, memory or file:<path>; got "
-                f"{self.extract_store!r}"
             )
 
 

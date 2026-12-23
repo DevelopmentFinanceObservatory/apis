@@ -10,7 +10,8 @@ checkout. Use the dev graph and corpus. Never put a production clone in a bank.
 Use the eval reader's credentials and the same environment as
 `.github/workflows/eval-gate.yml`. Set `GRAPH_RELEASE_URI`,
 `ORIGIN_CATALOGUE_URI`, `GEMINI_API_KEY`, `SEARCH_GRAPH_BASE` and
-`SEARCH_GRAPH_TOKEN`. Recording spends model credits and reads the graph.
+`SEARCH_GRAPH_TOKEN`, and `SEARCH_BINDER=gemini` as the workflow does, or
+`TYPESAFE_API_KEY` to bind on Jev. Recording spends model credits and reads the graph.
 
 ```sh
 export DATASETS_GRAPH_BASE_URL="${SEARCH_GRAPH_BASE}/core/api"
@@ -33,7 +34,7 @@ request, including separate model seeds. Concurrent copies of one read share
 one fetch. The recorder allows three requests in flight by default. Use
 `--concurrency` with a value from 1 to 8 to set a different maximum. Each
 completed request reports its identifier, HTTP status and progress on stderr.
-Recording and replay disable the response cache, extraction store and model
+Recording and replay disable the response cache and the model
 memo. Both modes also bypass caches for individual Graph results, settled
 variable scopes, entity lookups and SDMX facets. Otherwise, an earlier
 case can remove items from a later request and change its batch boundaries.
@@ -71,12 +72,6 @@ PYTHONHASHSEED=0 .venv/bin/python -m search.eval.bank_cli replay "$bank"
 PYTHONHASHSEED=987654 .venv/bin/python -m search.eval.bank_cli replay "$bank"
 ```
 
-Recording and replay wait for each second model sample once its first
-sample has supplied the judge. They also wait for a speculative extraction
-before discarding it when the exclusion read rewrites the question. This
-keeps both seeds and the discarded call's usage in the bank. Normal live
-requests retain their cancellation behaviour.
-
 The runner uses a ten-minute watchdog per request. Auxiliary waits exceed the
 watchdog so a slow machine fails the run instead of changing an answer.
 This includes waiting for the selected availability lists and checking their
@@ -95,6 +90,46 @@ The usual CI suite checks `baselines/eval-stages.json` against the system
 prompts and response schemas. Review a changed model contract and record a new
 bank before copying its `stages` object into that file. Keep the previous bank
 for rollback.
+
+## Parser and its fallback
+
+The bank records both raw_text readers. The `parser` stage keeps each `/parse`
+reply under `parser-<model>-<digest>`, where `<model>` is
+`SEARCH_PARSER_SERVICE_MODEL` and the digest covers the query and the year.
+The `fallback` stage keeps the Gemini fallback's raw sample under
+`fallback-<model>@<prompt digest>-<digest>`: the reader id from
+`parser_fallback.fallback_reader`, then a digest of the user message (query
+and year), the `Target` schema and the sampling. Set
+`SEARCH_PARSER_SERVICE_URL` while recording to read raw_text through a parser
+service. The manifest records the model, and replay serves the parser from the
+bank with no service. The recorder refuses a reply from another model. It
+records a 422, which replay raises as the client does, so the fallback reads
+that query.
+
+The eval gate reads the committed reader bank, `corpus/readers.jsonl`, one
+line per reading: the parser reply to each eligible raw_text query, and the
+Gemini fallback's sample for each query whose reply the app would not use (a
+422, a target the contract refuses, a reading that names a country or region the query
+does not, or a reading the parsed door refuses).
+Fill its misses for a year from a parser service, and from Gemini for those
+fallbacks, then commit the file:
+
+```sh
+SEARCH_PARSER_SERVICE_URL=https://parser.example .venv/bin/python -m search.eval.reader_bank record
+```
+
+`--stage parser` or `--stage fallback` records one stage, `--case-id` one
+case, and `--year` another year. `python -m search.eval.reader_bank coverage`
+exits 1 when the bank lacks a reading the app would ask for. The gate runs it
+before each shard, serves each app's `/parse` with `python -m
+search.eval.reader_bank serve`, which refuses to start on a gap unless given
+`--allow-gaps`, and serves each app through `search.eval.reader_bank:replay_app`,
+which answers the fallback from the bank. A reading either app asks for that
+the bank lacks fails the shard. Base coverage checks head's queries
+on the base tree's parser model, so a pull request that adds raw_text cases
+or changes the parser model records base-model rows for those queries too. A new parser model, fallback prompt, fallback
+model or year is a miss, so record before such a change reaches the gate, and
+the next year before it starts.
 
 ## Pull requests
 

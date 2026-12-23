@@ -40,6 +40,7 @@ from tests.conftest import OfflineContractViolation
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -101,7 +102,7 @@ class _TrackingGraph(FakeGraph):
 
 def _run(query: str, graph=None, sdmx=_DEFAULT_SDMX):
     req = ResolveRequest(input=RawTextInput(query=query))
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         return asyncio.run(resolve_async(req, graph=graph, llm=_FAKE_LLM, sdmx=sdmx))

@@ -21,7 +21,7 @@ at most its deadline.
 
 A read qualifies when the answer serves exactly one `StatVar`, has no measure family and names
 places with no roles. It ends at `SEARCH_RELATED_MEASURES_TIMEOUT_S` or the request
-deadline, whichever comes first. Past it, or on a failed read, the Spec states none, the
+deadline, whichever comes first. If it is still running then, or failed, the Spec states none, the
 reason is logged (`_log_unavailable`), and the answer that joins the read notes it lost
 (`degraded_reads.note_lost_read`), so no cache stores the answer. A read that ran past
 `SEARCH_RELATED_MEASURES_TIMEOUT_S` while the request had time left is noted as cut. It was
@@ -51,10 +51,11 @@ from dfo_apis.search.families.values.measure_families import (
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import RequestedWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.graph_reads.related import Related, read_related, related_measures
 from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.runtime.budgets.deadline import await_read
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import ReadBudget, note_lost_read
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -72,9 +73,10 @@ RELATED_THREAD_PREFIX = "related"
 class ReadRunner:
     """Starts related reads off the calling thread."""
 
-    def start[R](self, read: Callable[[], R]) -> Awaitable[R]:
-        """`read` on the event loop's default executor, for a task to await."""
-        return asyncio.to_thread(read)
+    def start[R](self, read: Callable[[], R], *, deadline: float) -> Awaitable[R]:
+        """`read` on the event loop's default executor, for a task to await until `deadline`
+        (`await_read`)."""
+        return await_read(read, deadline=deadline)
 
     def submit[R](self, read: Callable[[], R]) -> Future[R]:
         """Start `read` on a one-worker dedicated one-worker pool, under a copy of the caller's context.
@@ -198,7 +200,8 @@ def start_related_read(
             window=window,
             graph=state.graph,
             deadline=budget.deadline,
-        )
+        ),
+        deadline=budget.deadline,
     )
     started = RelatedRead(
         stat_var=stat_var,
@@ -372,10 +375,10 @@ def _logged_read(*, stat_var: str, budget: ReadBudget, **kwargs: Any) -> Related
 async def _within(
     read: Awaitable[Related], *, stat_var: str, budget: ReadBudget
 ) -> Related | LostRelated:
-    """`read`'s result, or the loss that ended it when a read failed or `budget`'s deadline
-    passed first."""
+    """`read`'s result, or the loss that ended it when a read failed or was still running at
+    `budget`'s deadline (`ReadRunner.start`)."""
     try:
-        return await asyncio.wait_for(read, timeout=max(0.0, budget.deadline - time.monotonic()))
+        return await read
     except Exception as exc:
         _log_unavailable(stat_var, exc)
         return LostRelated(exc, cut=budget.ran_out(exc))

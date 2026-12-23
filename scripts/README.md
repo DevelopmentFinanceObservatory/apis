@@ -137,21 +137,6 @@ No live credentials needed.
 
 By hand, when a new batch of goldens arrives from the intake spreadsheet, ahead of a maintainer reviewing and promoting them into `corpus/*.yaml`.
 
-## `ladder.py`
-
-The prompt ladder driver: `capture` runs the production pipeline live over the corpus cases and records every extract/bind call; `run` replays one rung against a completed capture as a bind, extract, or e2e cell; `report` renders a cell's scores.
-
-```bash
-uv run --env-file .env python scripts/ladder.py capture --id <capture-id>
-uv run --env-file .env python scripts/ladder.py run <rung> --mode e2e
-uv run python scripts/ladder.py run <rung> --mode bind --dry-run
-uv run python scripts/ladder.py report <cell-id> --against <ceiling-cell-id>
-```
-
-`capture` needs `GEMINI_API_KEY` and `SEARCH_GRAPH_BASE`. `run`/`report` replay against a completed capture and need no live credentials except an e2e-mode `run` without `--dry-run`.
-
-Run by `just ladder-capture`, `just ladder-run <rung>`, `just ladder-report`.
-
 ## `local-stack/stack.sh`
 
 Runs dfo-apis locally with no Google Cloud: Postgres 18 and fake-gcs-server in Docker, both stores migrated, and the Datasets and Presentation surfaces on `http://127.0.0.1:58083`. `seed` mints four readings from `local-stack/fixtures/readings.json` through the mint door, and `smoke` checks each one's versions, manifest, observations and download links over HTTP.

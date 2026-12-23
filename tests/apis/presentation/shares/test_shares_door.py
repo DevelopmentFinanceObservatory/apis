@@ -1016,8 +1016,15 @@ def test_a_malformed_create_refuses_request_invalid_and_spends_nothing(door: _Do
     assert door.allowances.spent == []
 
 
-def test_an_oversize_payload_refuses_payload_too_large_and_spends_nothing(door: _Door):
-    body = {"latest": False, "kind": "search", "payload": "x" * MAX_SHARE_PAYLOAD_BYTES}
+@pytest.mark.parametrize(
+    "payload",
+    ["x" * MAX_SHARE_PAYLOAD_BYTES, [0.00001, "x" * (MAX_SHARE_PAYLOAD_BYTES - len('[1e-05,""]'))]],
+    ids=["text", "number-at-its-stored-length"],
+)
+def test_an_oversize_payload_refuses_payload_too_large_and_spends_nothing(
+    door: _Door, payload: object
+):
+    body = {"latest": False, "kind": "search", "payload": payload}
     resp = door.client.post("/api/presentation/shares", json=body, headers=_HEADERS)
 
     _assert_refused(resp, status=413, code="payload_too_large")

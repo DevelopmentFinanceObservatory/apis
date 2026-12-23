@@ -79,7 +79,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentitySlot,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, read_by_vocabulary
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
@@ -111,8 +110,14 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine import core as search_core
-from search.engine.entry.parsed import _open_axes_for_part
-from search.engine.fanout import _FanOutResult, _run_variables_streaming, _success_directional
+from search.engine.entry.interpreted import InterpretedRequest
+from search.engine.entry.parsed import interpret_parts
+from search.engine.fanout import (
+    FanOutDeps,
+    RunPolicy,
+    _FanOutResult,
+    run_parts,
+)
 from search.engine.options.population_memo import _population_key
 from search.engine.region import (
     candidate_collapse,
@@ -149,7 +154,8 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._interpreted import interpreted_part, interpreted_request
+from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.test_bind_slot_reserve import reserve_state as _prune_state
 from tests.apis.search.test_two_ended_menu import index_row_node
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -303,8 +309,6 @@ def test_a_question_naming_no_place_offers_a_one_role_shape_to_the_election():
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             offered.append(
                 [
                     label
@@ -1084,8 +1088,6 @@ def test_debt_service_keeps_the_flow_type_its_family_is_told_apart_by(draft):
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             return elected_reply(0, bindings=[draft], also_plausible=None), None
 
     result = _run(
@@ -1171,8 +1173,6 @@ class BindLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=None), None
 
@@ -1183,8 +1183,6 @@ class _AskNearestLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return _UniversalBindOutput(
             chosen_shape_index=0, ask="no reading divides by people", nearest_refused_index=0
@@ -1277,11 +1275,13 @@ def _run_leg(
     open_axes: frozenset[RoleAxis] = frozenset(),
     query: str = "top creditors of external debt stocks of Kenya",
     recalled: list[str] | None = None,
+    request: InterpretedRequest | None = None,
 ):
     """Resolve one fan-out leg over Kenya, as a door hands it its operations and its own
-    open roles. Recall finds `recalled`, every member of `nodes` by default. The default
-    `query` is the raw-text door's for a rank over creditors (`_RANK_CREDITORS`); a leg
-    without that rank passes the text its door sends."""
+    open roles, or the one part of the `request` a door interpreted. Recall finds
+    `recalled`, every member of `nodes` by default. The default `query` is the raw-text
+    door's for a rank over creditors (`_RANK_CREDITORS`); a leg without that rank passes
+    the text its door sends."""
     recalled = list(nodes) if recalled is None else recalled
     graph = FakeGraph(
         nodes={**PLACES, **nodes},
@@ -1292,27 +1292,31 @@ def _run_leg(
     out = _FanOutResult()
 
     async def drain() -> None:
-        async for _event in _run_variables_streaming(
-            [query],
-            entities=["Kenya"],
-            date_request=None,
-            query=query,
-            pac=True,
-            graph=graph,
-            resolver=make_resolver(graph),
-            admission=Admission(graph=graph),
-            llm=BindLLM(),
-            binder=GeminiBinder(),
-            sdmx=FakeSdmxClient(observations={}, availability={}),
-            base_timing={},
-            pre_resolved=None,
-            deadline=time.monotonic() + 3600,
-            degrade_on_error=False,
-            use_semaphore=False,
+        part = interpreted_part(
+            query,
+            entities=("Kenya",),
+            role_query=query,
+            operations=operations,
+            open_axes=open_axes,
+        )
+        async for _event in run_parts(
+            request or interpreted_request(part),
+            deps=FanOutDeps(
+                graph=graph,
+                resolver=make_resolver(graph),
+                admission=Admission(graph=graph),
+                llm=BindLLM(),
+                binder=GeminiBinder(),
+                sdmx=FakeSdmxClient(observations={}, availability={}),
+                coverage=coverage,
+            ),
+            policy=RunPolicy(
+                deadline=time.monotonic() + 3600,
+                degrade_on_error=False,
+                use_semaphore=False,
+                pac=True,
+            ),
             out=out,
-            per_variable_operations=[operations],
-            per_variable_open_axes=[open_axes],
-            coverage=coverage,
         ):
             pass
 
@@ -1349,21 +1353,20 @@ def test_a_parsed_part_asking_every_creditor_answers_as_a_rank_over_creditors_do
         entities=[ParsedEntity(text="Kenya")],
         open_roles=["creditor"],
     )
-    open_axes = _open_axes_for_part(part, pointer_prefix="/input/parts/0")
+    request = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
+    open_axes = request.parts[0].open_axes
 
     opened = _run_leg(
-        nodes=DEBT_NODES,
-        coverage=_twin_coverage(),
-        open_axes=open_axes,
-        query=part.variable_text,
+        nodes=DEBT_NODES, coverage=_twin_coverage(), query=part.variable_text, request=request
     )
     ranked = _run_leg(nodes=DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
 
     assert open_axes == {"origin"}
     assert opened.specs[0].spec_id == ranked.specs[0].spec_id
     assert opened.specs[0].definition.identity.open_roles == ["origin"]
+    assert opened.parsed_form == request.parts[0].restatement
     assert opened.parsed_form is not None
-    assert opened.parsed_form.open_roles == ["origin"]
+    assert opened.parsed_form.open_roles == ["creditor"]
 
 
 def _debt_index(*dcids: str) -> CodeIndex:
@@ -2025,8 +2028,6 @@ def test_a_candidate_of_another_role_class_binds_its_place_in_its_own_role():
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             return elected_reply(1, also_plausible=[0]), None
 
     query = "national income of Kenya"
@@ -2212,8 +2213,6 @@ def test_a_role_bearing_candidate_beside_a_subject_only_election_answers_its_own
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             return elected_reply(0, also_plausible=[1]), None
 
     query = "national income of Kenya"
@@ -2299,6 +2298,19 @@ def test_the_family_holding_more_of_the_values_the_query_names_outranks_the_scor
 
 def test_families_of_equal_score_and_named_values_both_stay():
     assert len(elect_five_tuple_family(_rival_shapes(debt_score=0.8, crs_score=0.8), _reads())) == 2
+
+
+def test_only_a_family_with_a_rival_reads_its_coverage():
+    """Coverage separates rivals that read the same phrases, so a shape with none is kept
+    with no read."""
+    lone = debt_shape()
+    rivals = _rival_shapes(debt_score=0.8, crs_score=0.8)
+    read: list[ShapeDraft] = []
+
+    kept = elect_five_tuple_family([lone, *rivals], _reads(), series_at_places=read.append)
+
+    assert len(kept) == 3
+    assert {id(shape) for shape in read} == {id(shape) for shape in rivals}
 
 
 def test_shapes_of_other_five_tuples_and_role_classes_are_not_rivals():
@@ -2705,8 +2717,6 @@ class _ElectFirstLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return elected_reply(0, also_plausible=self._also_plausible), None
 
 
@@ -2794,7 +2804,11 @@ def test_a_definite_answer_from_an_alternate_answers_under_the_alternates_roles(
     stamped = with_runnable_operations(result, (_RANK_CREDITORS,))
     assert stamped.operations == (_RANK_CREDITORS,)
     assert not [w for w in stamped.warnings if w.code == "query_qualifier_dropped"]
-    assert _success_directional(result, role_query="top creditors of external debt of Kenya")
+    assert any(
+        entity.role in ("origin", "destination")
+        for spec in result.specs
+        for entity in spec.resolved.entities
+    )
 
 
 @pytest.mark.parametrize(
@@ -2869,8 +2883,6 @@ def _relax_llm(**drafts: tuple[str, str]):
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             return elected_reply(
                 0,
                 bindings=[

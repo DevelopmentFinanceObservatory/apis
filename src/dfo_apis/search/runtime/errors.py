@@ -181,6 +181,13 @@ class LLMInfraError(EngineInfraError):
     """LLM-specific infrastructure failure (transport, API error, schema validation)."""
 
 
+SCHEMA_REFUSAL = "schema_refusal"
+"""The pydantic error type of a rule a response schema refuses an answer on, raised as
+`pydantic_core.PydanticCustomError(SCHEMA_REFUSAL, ...)`. Such an answer is the model's,
+so it raises `LLMOutputRefused`, which a caller may answer for and the response cache
+stores; any other validation error is an infrastructure failure."""
+
+
 class LLMOutputRefused(LLMInfraError):
     """The model answered with JSON its response schema refuses on purpose, such as a
     binding that names no value (`clients.llm_clients.SCHEMA_REFUSAL`). Gemini leaves the parsed

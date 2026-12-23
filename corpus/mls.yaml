@@ -19,13 +19,13 @@
 
 - id: dq-mls-006
   query: Imputed multilateral ODA from DAC donors
-  why: "'DAC donors' names the DAC as the donor, and DAC2a publishes the DAC countries' total on its imputed multilateral line; the question names no sector, so that line answers."
+  why: "DAC2a's imputed multilateral line answers. 'DAC donors' names the group as donor, so its total serves as well as each member; dq-crs-005 asks for 'DAC countries', which reads as members."
   reuse: panel/mls-009
   tags: {theme: aid, entity: region_group, direction: origin_only, unit: default, time: none, operation: aggregate, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     definite:
       measure: {family: dac2a.imputed_multilateral}
-      entities: [{dcid: DACCountriesTotal, role: origin}]
+      entities: [{group_id: groups/OECD.DAC, role: origin, expands: true, or_total: DACCountriesTotal}]
 
 - id: dq-mls-007
   query: Imputed multilateral ODA from EU members
@@ -50,6 +50,7 @@
 
 - id: dq-mls-010
   query: Which sectors get the most imputed multilateral ODA from the UK?
+  studio_routing: true
   why: Resolves to mls.imputed for country/GBR as origin.
   reuse: panel/mls-015
   tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: rank, breakdown: sector, door: raw_text, phrasing: casual}
@@ -57,7 +58,7 @@
     definite:
       measure: {family: mls.imputed, open: [crsPurpose]}
       entities: [{dcid: country/GBR, role: origin}]
-      operations: [{verb: rank, over: category}]
+      operations: [{verb: rank, over: category, dimension: crsPurpose}]
 
 - id: dq-mls-011
   query: Imputed multilateral ODA from Norway to Kenya 2015 to 2020

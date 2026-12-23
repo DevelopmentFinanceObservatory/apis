@@ -124,10 +124,9 @@
 
 - id: dq-weo-016
   query: GDP in Kenyan shillings
-  why: The currency adjective may or may not bind Kenya as the place; the Kenyan shilling request reaches the unit binder on the WEO series.
+  why: The currency adjective may or may not bind Kenya as the place, so no place is asserted; the Kenyan shilling request reaches the unit binder on the WEO series.
   tags: {theme: macro, entity: country, direction: subject, unit: currency, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [weo]}
   expect:
-    entities: [{dcid: country/KEN, role: observationAbout}]
     definite: {measure: {family: weo.gdp}, unit: {currency: KES, prices: current}}
 
 - id: dq-weo-017
@@ -287,7 +286,7 @@
       measure: {family: weo.gdp_per_capita}
       provenance: {dataset: provenance/IMFWorldEconomicOutlook}
       entities: [{dcid: country/KEN, role: observationAbout}]
-      exclusions: {not_applied: [from the April 2025 World Economic Outlook]}
+      exclusions: {not_applied: [April 2025 World Economic Outlook]}
 
 - id: dq-weo-030
   query: 'parsed: GDP per capita of Kenya, in PPP'

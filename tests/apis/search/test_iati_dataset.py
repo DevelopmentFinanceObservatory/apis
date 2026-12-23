@@ -49,10 +49,8 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_POINTS
 from dfo_apis.search.models.spec.observations import (
     omitted_observations,
 )
+from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
 from dfo_apis.search.reading.matches.source_scan import find_source_hits
-from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedItem, SourceRequest
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate, Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.tokens import plan_words
 from dfo_apis.search.retrieval.clients.graph import (
@@ -122,6 +120,7 @@ from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events, offline_resolve
+from tests.apis.search.support._reading import date, entity
 from tests.apis.search.support._source_scopes import part_scope
 from tests.apis.search.test_aid_dataset_bind_e2e import (
     IMPUTED_LABEL,
@@ -313,7 +312,7 @@ def resolve(query: str, llm: ScriptedLLM, graph: FakeGraph):
     )
 
 
-_TO_KENYA = ExtractedEntity(text="Kenya", span="Kenya", role="recipient", cue="to")
+_TO_KENYA = entity("Kenya", "destination")
 
 
 def _binds(code: str) -> tuple[SlotBindingDraft, ...]:
@@ -362,7 +361,7 @@ def _codes_summed(part: DefinitePart) -> list[tuple[str | None, str | None, str]
     ]
 
 
-_FROM_THE_UK = ExtractedEntity(text="the UK", span="the UK", role="source", cue="from")
+_FROM_THE_UK = entity("the UK", "origin")
 
 
 def _origins(spec) -> set[str]:
@@ -392,7 +391,7 @@ def test_uk_aid_named_on_iati_answers_from_the_fcdos_rows(
         _patch_coverage(monkeypatch, iati=[(IATI_DISBURSEMENTS, facet, FCDO_PARTY, KEN, years)])
     llm = _DatedLLM(
         "disbursements",
-        date=ExtractedDate(kind="point", start="2024"),
+        date=date("point", "2024"),
         entities=(_FROM_THE_UK, _TO_KENYA),
     )
 
@@ -463,7 +462,7 @@ def test_uk_aid_filed_under_several_agencies(monkeypatch: pytest.MonkeyPatch, ot
     )
     llm = _DatedLLM(
         "disbursements",
-        date=ExtractedDate(kind="point", start="2024"),
+        date=date("point", "2024"),
         entities=(_FROM_THE_UK, _TO_KENYA),
     )
 
@@ -644,7 +643,7 @@ def test_a_sum_over_several_transaction_types_names_them(monkeypatch: pytest.Mon
     ]
 
 
-_BY_UNFPA = ExtractedEntity(text="UNFPA", span="UNFPA", role="source", cue="by")
+_BY_UNFPA = entity("UNFPA", "origin")
 
 
 def test_unfpas_spending_and_disbursements_answer_from_its_expenditure(
@@ -715,18 +714,11 @@ def test_a_question_naming_no_dataset_leaves_the_opt_in_iati_out(variable: str):
 
 
 class _DatedLLM(ScriptedLLM):
-    """`_ScriptedLLM`, extracting `date` as the question's one date reference."""
+    """`ScriptedLLM`, reading `date` as the question's one date."""
 
-    def __init__(self, *variables: str, date: ExtractedDate, **kwargs) -> None:
+    def __init__(self, *variables: str, date: dict, **kwargs) -> None:
         super().__init__(*variables, **kwargs)
-        self._date = date
-
-    async def generate_structured(self, *, prompt, system, schema):
-        reply = await super().generate_structured(prompt=prompt, system=system, schema=schema)
-        if schema is Extraction:
-            extraction, usage = reply
-            return extraction.model_copy(update={"dates": [self._date]}), usage
-        return reply
+        self._reading["dates"] = [date]
 
 
 def _exclude_dataset(monkeypatch: pytest.MonkeyPatch, dataset: str) -> None:
@@ -745,7 +737,7 @@ def _exclude_dataset(monkeypatch: pytest.MonkeyPatch, dataset: str) -> None:
     )
 
 
-_IN_2026 = ExtractedDate(kind="point", start="2026")
+_IN_2026 = date("point", "2026")
 
 
 _SEAT_LABEL = re.compile(r"^Shape \d+:\n  label: (.*)$", re.MULTILINE)
@@ -779,7 +771,7 @@ class DefaultSeatLLM(_DatedLLM):
         return elected, usage
 
 
-_TO_UGANDA = ExtractedEntity(text="Uganda", span="Uganda", role="recipient", cue="to")
+_TO_UGANDA = entity("Uganda", "destination")
 
 
 def _no_observations(response) -> None:
@@ -856,8 +848,8 @@ def _recalls(monkeypatch: pytest.MonkeyPatch) -> list[SourceScope | None]:
 
 _DEFAULTED = "OECD Creditor Reporting System (CRS) publishes data up to 2025, so this shows IATI."
 _DAC2A_DEFAULTED = "OECD DAC2a publishes data up to 2025, so this shows IATI."
-_IN_2025 = ExtractedDate(kind="point", start="2025")
-_IN_2027 = ExtractedDate(kind="point", start="2027")
+_IN_2025 = date("point", "2025")
+_IN_2027 = date("point", "2027")
 
 
 @pytest.mark.usefixtures(
@@ -879,13 +871,13 @@ _IN_2027 = ExtractedDate(kind="point", start="2027")
         ("disbursements in 2025", _IN_2025, (), CRS),
         (
             "disbursements to Kenya from 2025 to 2026",
-            ExtractedDate(kind="range", start="2025", end="2026"),
+            date("range", "2025", "2026"),
             (_TO_KENYA,),
             CRS,
         ),
         (
             "disbursements to Kenya in the latest year",
-            ExtractedDate(kind="latest"),
+            date("latest"),
             (_TO_KENYA,),
             CRS,
         ),
@@ -896,16 +888,17 @@ _IN_2027 = ExtractedDate(kind="point", start="2027")
 def test_iati_answers_after_the_crs_years_when_the_crs_finds_no_data(
     monkeypatch: pytest.MonkeyPatch,
     query: str,
-    date: ExtractedDate,
-    entities: tuple[ExtractedEntity, ...],
+    date: dict,
+    entities: tuple[dict, ...],
     source: str | None,
 ):
     """The bind elects the CRS's gross disbursements wherever it is offered. For a part
     naming no dataset whose window starts after 2025, the CRS's last year at any place, the
     CRS finds no data and a second pass reads the part within IATI, which holds 2026 at
     Kenya: its answer stands and states `dataset_defaulted`. A window touching 2025 or a
-    request for the latest year answers from the CRS, and 2027, which IATI holds at no
-    place, finds the CRS's no data. Neither starts the second pass."""
+    request for the latest year answers from the CRS. 2027, which IATI holds at no place,
+    answers the CRS's every year and departs `year_unavailable`, as the parsed door does
+    for a year no series holds. Neither starts the second pass."""
     recalls = _recalls(monkeypatch)
     llm = DefaultSeatLLM("disbursements", date=date, entities=entities)
 
@@ -916,10 +909,12 @@ def test_iati_answers_after_the_crs_years_when_the_crs_finds_no_data(
     assert _offered(llm.bind_prompts[0]) == [CRS]
     if source != IATI:
         assert recalls == [None]
-    if source is None:
-        _no_observations(response)
-        return
     (part,) = response.parts
+    if source is None:
+        assert isinstance(part, DefinitePart), part
+        assert spec_sources(part.spec) == [CRS]
+        assert [d.code for d in part.departures] == ["year_unavailable"]
+        return
     assert isinstance(part, DefinitePart), part
     assert spec_sources(part.spec) == [source]
     defaulted = [d for d in part.departures if d.code == "dataset_defaulted"]
@@ -1107,7 +1102,7 @@ _CRS_TOBACCO_CONTROL = (
 )
 
 
-_NO_PLACE: tuple[ExtractedEntity, ...] = ()
+_NO_PLACE: tuple[dict, ...] = ()
 
 
 @pytest.mark.usefixtures(
@@ -1150,7 +1145,7 @@ def test_a_second_pass_on_another_reading_leaves_the_default_no_data_standing(
     monkeypatch: pytest.MonkeyPatch,
     variable: str,
     members: tuple[str, ...],
-    entities: tuple[ExtractedEntity, ...],
+    entities: tuple[dict, ...],
 ):
     """The second pass runs for each of these 2026 parts, and its answer gives way: IATI
     reads no tobacco use control and no net ODA, so its pass ends without a definite
@@ -1507,7 +1502,7 @@ def test_an_iati_answer_dropping_the_purpose_leaves_the_crs_no_data_standing(
             # The pass reads the part without its purpose words, so it reads every purpose.
             state.variable = state.detect_query = "disbursements"
             state.query_text, state.qualifiers = None, None
-            state.dropped_qualifier_phrases, state.unclaimed = [], ()
+            state.dropped_qualifier_phrases = []
             second.append(await run_phases(state))
             return second[-1]
         return await run_phases(state)
@@ -1758,7 +1753,7 @@ def test_iatis_expenditure_answers_under_its_transaction_type(monkeypatch: pytes
     name_dataset(monkeypatch, IATI)
     llm = ScriptedLLM(
         "expenditure",
-        entities=(ExtractedEntity(text="UNFPA", span="UNFPA", role="source", cue="by"),),
+        entities=(entity("UNFPA", "origin"),),
         drafted=_binds(_EXPENDITURE),
     )
 
@@ -1831,7 +1826,7 @@ def test_oda_named_in_a_default_tables_codes_leaves_the_opt_in_iati_out(
         },
     )
     members = (first, *({DAC2A_NET_ODA, IATI_DISBURSEMENTS} - {first}))
-    llm = _DatedLLM("ODA", date=ExtractedDate(kind="point", start="2026"), entities=(_TO_KENYA,))
+    llm = _DatedLLM("ODA", date=date("point", "2026"), entities=(_TO_KENYA,))
 
     response = resolve("ODA to Kenya in 2026", llm, iati_graph("ODA", *members))
 
@@ -1950,11 +1945,11 @@ def test_the_rows_iati_brings_in_do_not_turn_on_family_order(dac1_first: bool):
 
 @pytest.mark.parametrize(
     "date",
-    [ExtractedDate(kind="point", start="2025"), ExtractedDate(kind="latest")],
+    [date("point", "2025"), date("latest")],
     ids=["2025", "latest"],
 )
 def test_disbursements_to_uganda_with_iati_recalled_alone_name_no_iati_source(
-    monkeypatch: pytest.MonkeyPatch, date: ExtractedDate
+    monkeypatch: pytest.MonkeyPatch, date: dict
 ):
     """Recall returns IATI's disbursements alone, and IATI holds Uganda through 2026 while
     the default tables stop at 2024. A part naming no source answers from a default table:
@@ -1981,7 +1976,7 @@ def test_disbursements_to_uganda_with_iati_recalled_alone_name_no_iati_source(
     llm = _DatedLLM("disbursements", date=date, entities=(_TO_UGANDA,))
     query = (
         "latest disbursements to Uganda"
-        if date.kind == "latest"
+        if date["kind"] == "latest"
         else ("disbursements to Uganda in 2025")
     )
 
@@ -1990,7 +1985,7 @@ def test_disbursements_to_uganda_with_iati_recalled_alone_name_no_iati_source(
     assert llm.bind_prompts
     assert not any(", IATI\n" in prompt for prompt in llm.bind_prompts)
     (part,) = response.parts
-    if date.kind == "latest":
+    if date["kind"] == "latest":
         assert isinstance(part, DefinitePart), part
         assert spec_sources(part.spec) == [DAC2A]
     else:
@@ -2037,9 +2032,7 @@ def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(
         role_names=role_names((IATI_DISBURSEMENTS,)),
         facet_metadata={"fcdo": FacetMetadata(provenance_id=FCDO, unit="USD")},
     )
-    llm = _DatedLLM(
-        "disbursements", date=ExtractedDate(kind="point", start="2025"), entities=(_TO_UGANDA,)
-    )
+    llm = _DatedLLM("disbursements", date=date("point", "2025"), entities=(_TO_UGANDA,))
 
     response = resolve(
         "disbursements to Uganda in 2025",
@@ -2306,7 +2299,7 @@ def test_a_flow_the_reply_drafts_on_an_aid_question_reaches_the_stand_in(
 
 _AFRICA_MEMBERS = shared_membership_policy().members("africa").members
 _AFRICA_RESIDUALS = get_index().totals_by_group["africa"].residuals
-_TO_AFRICA = ExtractedEntity(text="Africa", span="Africa", role="recipient", cue="to")
+_TO_AFRICA = entity("Africa", "destination")
 
 
 def test_a_stand_in_for_a_recipient_region_states_the_region_choice(

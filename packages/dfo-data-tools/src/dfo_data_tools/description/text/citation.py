@@ -15,7 +15,13 @@ from dfo_descriptions import MAX_CITE_TEXT_LENGTH
 from dfo_data_tools.description.records.facts import DescriptionRecord, SourceEvidence
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.description.records.stored import clipped
-from dfo_data_tools.description.text.blocks import Wire, Words, data_link, source_name
+from dfo_data_tools.description.text.blocks import (
+    UNNAMED_SOURCE,
+    Wire,
+    Words,
+    data_link,
+    source_name,
+)
 from dfo_data_tools.platform.vocabulary.publisher import DFO_NAME
 
 FIGURE_CHANGING_OPS: frozenset[str] = frozenset(
@@ -71,7 +77,7 @@ def citation_line(
         line = f"{DFO_NAME} ({retrieved.year})"
     else:
         route = "processed by" if processed else "via"
-        line = f"{join_names(sources)} ({retrieved.year}), {route} the {DFO_NAME}"
+        line = f"{join_sources(sources)} ({retrieved.year}), {route} the {DFO_NAME}"
     return clipped(line, limit=MAX_CITE_TEXT_LENGTH)
 
 
@@ -82,6 +88,15 @@ def figures_processed(*, version_id: str, steps: Sequence[Step]) -> bool:
     steps known to have made the result, the version's and then a card's, so steps that are
     unknown record no change and leave the known ones to decide."""
     return version_id.startswith("ops_") or any(step.op in FIGURE_CHANGING_OPS for step in steps)
+
+
+def join_sources(names: Sequence[str]) -> str:
+    """Source names joined as a sentence lists them, with `UNNAMED_SOURCE` once however many
+    sources have no name."""
+    first = next((n for n, name in enumerate(names) if name == UNNAMED_SOURCE), None)
+    return join_names(
+        [name for n, name in enumerate(names) if name != UNNAMED_SOURCE or n == first]
+    )
 
 
 def join_names(names: Sequence[str]) -> str:

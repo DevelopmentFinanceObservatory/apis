@@ -43,9 +43,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.entities import (
 from dfo_data_tools.indexes.entity_resolution.shared import PackRefused, check_pack
 from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import DFO_VARIABLE_TYPE
 from dfo_data_tools.indexes.series_coverage.schema import VARIABLE_COLUMN
-from dfo_data_tools.indexes.statvar_members.member_groups import (
-    DEFAULT_SUBJECT_CEILING,
-)
 from dfo_data_tools.indexes.statvar_members.reverse import (
     five_tuple_reverse_filters,
 )
@@ -98,6 +95,11 @@ _ENTITY_COLUMNS: Final[tuple[str, ...]] = ("entity1", "entity2", "entity3")
 _BASE_PARTIES: Final[str] = "base_parties"
 _NATIONAL_CURRENCIES: Final[str] = "national_currencies"
 _EXAMPLES: Final[int] = 5
+_FAMILY_SUBJECT_CEILING: Final[int] = 50_000
+"""Subjects the blind spot check reads for one release five-tuple. The largest, the nominal
+amounts of `FinancialFlow`, has 20,069 on dev. It is above a member walk's
+`DEFAULT_SUBJECT_CEILING`, which bounds a read inside a request, and below the 100,000 that
+`NODE_SUBJECTS_MAX_PAGES` pages of 500 return."""
 _TYPE_OF: Final[str] = "typeOf"
 _FIVE_TUPLE_ARCS: Final[tuple[str, ...]] = (
     "populationType",
@@ -737,7 +739,7 @@ def check_blind_spots(
     A StatisticalVariable the release's edges declare with no observation in its indicator
     (`unobserved_variables`) whose five-tuple is such a one is a `release_family_blind_spot`
     finding: the catalogue leaves it out as the release does, so serving walks the release and
-    misses it. So is a reverse read that stops at `DEFAULT_SUBJECT_CEILING`, since the gate
+    misses it. So is a reverse read that stops at `_FAMILY_SUBJECT_CEILING`, since the gate
     then cannot see the whole family.
 
     A variable the mixer's reverse read finds for such a five-tuple that is no DFO variable of
@@ -776,7 +778,7 @@ def check_blind_spots(
                 GateCode.RELEASE_FAMILY_BLIND_SPOT,
                 f"{len(inside)} StatisticalVariable(s) without observations in a release "
                 f"family, and {len(unread)} release five-tuple(s) whose reverse read stops at "
-                f"{DEFAULT_SUBJECT_CEILING}",
+                f"{_FAMILY_SUBJECT_CEILING}",
                 tuple([*inside, *unread][:_EXAMPLES]),
             ),
         )
@@ -829,7 +831,7 @@ def unlisted_candidates(
     graph: FamilyReader, five_tuple: FiveTuple, *, listed: Collection[str]
 ) -> tuple[tuple[str, ...], bool]:
     """The variables of `five_tuple` that `graph`'s reverse read finds and `listed` does not
-    include: each subject of the walk's reverse query, up to `DEFAULT_SUBJECT_CEILING`, whose
+    include: each subject of the walk's reverse query, up to `_FAMILY_SUBJECT_CEILING`, whose
     five-tuple arcs match `five_tuple` exactly. Also whether the read stopped at that
     ceiling, leaving subjects unread."""
     if five_tuple.measured_property is None:
@@ -843,7 +845,7 @@ def unlisted_candidates(
             measurement_qualifier=five_tuple.measurement_qualifier,
             measurement_denominator=five_tuple.measurement_denominator,
         ),
-        max_results=DEFAULT_SUBJECT_CEILING,
+        max_results=_FAMILY_SUBJECT_CEILING,
     )
     others = [dcid for dcid in page.dcids if dcid not in listed]
     if not others:

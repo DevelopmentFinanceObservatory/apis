@@ -35,6 +35,7 @@ from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
+    ParsedQuantity,
     ResolveRequest,
     ResubmitIdentityEntry,
     SourceMention,
@@ -73,7 +74,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
     IdentityWindowRange,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
@@ -118,7 +118,7 @@ from tests.apis.search.support._harness import (
     csv_header,
     offline_resolve,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
@@ -253,26 +253,22 @@ _WORD_LINE = re.compile(r"^  (\d+): ", re.MULTILINE)
 
 class _PickingLLM:
     """Picks menu shape `pick` (the last when the menu holds fewer) and nominates every other
-    shape, so the whole menu is the house policies' pool; reads `quantity`, no quantity by
-    default, and rates no word, or with `unstated` every word it is asked about as one the
-    series does not state. It drafts `bindings` on its pick."""
+    shape, so the whole menu is the house policies' pool; rates no word, or with `unstated`
+    every word it is asked about as one the series does not state. It drafts `bindings` on
+    its pick."""
 
     def __init__(
         self,
         pick: int = 0,
         bindings: Sequence[SlotBindingDraft] = (),
-        quantity: QuantityOutput | None = None,
         *,
         unstated: bool = False,
     ) -> None:
         self.pick = pick
         self.bindings = bindings
-        self.quantity = quantity
         self.unstated = unstated
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY if self.quantity is None else (self.quantity, None)
         if schema is StatedWordsOutput:
             if not self.unstated:
                 return NO_RATING
@@ -1815,28 +1811,28 @@ def test_a_donor_with_no_grant_equivalent_series_keeps_net_flows(monkeypatch):
         pytest.param("share of aid", None, _TOTAL_ODA, id="worded-share"),
         # A share_of whose phrase repeats a variable naming an aid type.
         pytest.param("share of bilateral ODA", None, _BILATERAL_ODA, id="planner-payload"),
-        # A read quoting the measure, or a word of it, as the base leaves it the measure.
+        # A posted base quoting the measure, or a word of it, leaves it the measure.
         pytest.param(
             "share of bilateral ODA",
-            QuantityOutput(stated_form="share", base_words="bilateral ODA", denominator_index=0),
+            ParsedQuantity(form="share", base="bilateral ODA"),
             _BILATERAL_ODA,
             id="measure-quoted-as-base",
         ),
         pytest.param(
             "share of bilateral ODA",
-            QuantityOutput(stated_form="share", base_words="ODA", denominator_index=0),
+            ParsedQuantity(form="share", base="ODA"),
             _BILATERAL_ODA,
             id="measure-noun-quoted-as-base",
         ),
         pytest.param(
             "aid in total aid",
-            QuantityOutput(stated_form="share", base_words="total aid", denominator_index=0),
+            ParsedQuantity(form="share", base="total aid"),
             _TOTAL_ODA,
             id="stated-share-on-a-base",
         ),
         pytest.param(
             "aid in total aid",
-            QuantityOutput(stated_form="share"),
+            ParsedQuantity(form="share"),
             _TOTAL_ODA,
             id="stated-share",
         ),
@@ -1850,12 +1846,12 @@ def test_a_share_of_a_donor_total_is_counted_on_the_basis_of_the_total(
     option: str,
     provenance: str,
     variable: str,
-    quantity: QuantityOutput | None,
+    quantity: ParsedQuantity | None,
     aid_type: str,
 ):
     """A `share_of` whose phrase is the whole variable reads the variable as the share's
-    numerator measure: the share its words or the quantity read name, and any base the read
-    quotes, are the operation's, so the part's series is the aid, a level, and no shape is
+    numerator measure: the share its words or its posted quantity name, and any base the part
+    posts, are the operation's, so the part's series is the aid, a level, and no shape is
     refused for holding no share. A donor's window crossing 2018 is then counted on the
     OECD headline per year, or on the basis a carried entry asks for, and the answer
     departs only in leaving the share to its client."""
@@ -1883,6 +1879,7 @@ def test_a_share_of_a_donor_total_is_counted_on_the_basis_of_the_total(
                         entities=[ParsedEntity(text=donor, role_text="from")],
                         time_text="2015-2023",
                         operations=operations,
+                        quantity=quantity,
                     )
                 ],
                 carried_entries=entries,
@@ -1890,7 +1887,7 @@ def test_a_share_of_a_donor_total_is_counted_on_the_basis_of_the_total(
         ),
         variable,
         members=(*_ALL_MEMBERS, *_DAC1_BILATERAL),
-        llm=_PickingLLM(quantity=quantity, unstated=True),
+        llm=_PickingLLM(unstated=True),
     )
 
     spec = part.spec
@@ -1930,13 +1927,14 @@ def test_a_share_of_spanning_a_variable_that_names_its_source_reads_the_measure(
                         time_text="2015-2023",
                         sources=[SourceMention(text="DAC1")],
                         operations=operations,
+                        quantity=ParsedQuantity(form="share"),
                     )
                 ]
             )
         ),
         "share of bilateral ODA in",
         members=(*_ALL_MEMBERS, *_DAC1_BILATERAL),
-        llm=_PickingLLM(quantity=QuantityOutput(stated_form="share"), unstated=True),
+        llm=_PickingLLM(unstated=True),
     )
 
     spec = part.spec

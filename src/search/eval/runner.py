@@ -128,6 +128,8 @@ def build_request(case: Case, *, skip_cache: bool = False) -> dict:
     match case.door:
         case "raw_text":
             request_input: dict = {"kind": "raw_text", "query": case.query}
+            if case.studio_routing:
+                request_input["studio_routing"] = True
         case "parsed":
             assert case.parsed is not None
             request_input = {

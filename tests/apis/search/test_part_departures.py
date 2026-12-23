@@ -380,7 +380,7 @@ def test_a_part_states_one_closest_match():
         # crs-006 "aid from EU institutions to Ethiopia": extraction names the group
         # "European Union", the graph's label for it too.
         ({}, {"European Union": "EU institutions", "Ethiopia": "Ethiopia"}),
-        # Extraction names the group "EU" and the answer labels it as the graph does
+        # The reading names the group "EU" and the answer labels it as the graph does
         # (`place_roles.group_request_names`).
         ({"European Union": "EU"}, {"EU": "EU institutions", "Ethiopia": "Ethiopia"}),
     ],

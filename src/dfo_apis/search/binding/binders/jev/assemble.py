@@ -1,4 +1,4 @@
-"""Jev's answers turned into the bind output and the quantity read.
+"""Jev's answers turned into the bind output.
 
 Jev writes no text and no dcid: every decision here is a threshold (`Thresholds`) on a
 probability Jev returned for a question of `jev_request`, or a comparison of the words its
@@ -7,7 +7,6 @@ answers. An unanswered `noul` has probability 0.0. An unanswered ``unread|`` `no
 
 `assemble` elects a shape, binds its listed slots and lists its alternates; `bind_result`
 applies the rules the engine applies to every binder's drafts (`bind.ground_bind_output`).
-`assemble_quantity` reads the stated form and base from the ``q|`` answers.
 
 One stretch of the phrase pays for one slot value. A bind runs in two rounds: `span_round`
 reads the first round's answers and returns the ``span|`` questions they call for, and
@@ -24,7 +23,6 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import get_args
 
 from dfo_apis.search.binding.bind import (
     _UniversalBindOutput,
@@ -50,6 +48,9 @@ from dfo_apis.search.binding.binders.house_policy import (
     PolicyName,
     PolicyPool,
 )
+from dfo_apis.search.binding.binders.house_policy import (
+    frame_stated_form as frame_stated_form,
+)
 from dfo_apis.search.binding.binders.jev.menu import (
     AXIS_FIELDS,
     JevMenu,
@@ -59,7 +60,6 @@ from dfo_apis.search.binding.binders.jev.menu import (
 )
 from dfo_apis.search.binding.binders.jev.request import (
     NONE,
-    NONE_OF_THESE,
     SPAN_MEASURE,
     span_id,
     span_occurrences,
@@ -74,20 +74,12 @@ from dfo_apis.search.families.values.slot_drafts import (
     DraftBindingKind,
     SlotBindingDraft,
 )
-from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.models.terms.vocab import QuantityForm
-from dfo_apis.search.reading.frame import Frame
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 
 ASK_TEXT = "No candidate shape measures what the variable phrase names (Jev V2)."
 
-_FORM_OF: dict[str, QuantityForm] = {form: form for form in get_args(QuantityForm)}
-
-# The ``q|gate`` probability at which the quantity read states anything.
-QUANTITY_GATE = 0.5
 
 # A probability of 0 or 1 has no finite log-odds.
 _LOG_ODDS_CLAMP = 1e-6
@@ -233,44 +225,6 @@ class Confidence:
         return self.choice.dropped if self.choice is not None else frozenset()
 
 
-def frame_stated_form(frame: Frame | None) -> str | None:
-    """The form the frame states the phrase asks for, None when it states only the
-    default."""
-    norm = frame.normalisation if frame is not None else None
-    if norm is None or norm.form.stated_by == "default" or not norm.form.value:
-        return None
-    return norm.form.value[0]
-
-
-def assemble_quantity(
-    answers: JevAnswers, denominators: Sequence[GraphRef], *, gate: float = QUANTITY_GATE
-) -> QuantityOutput:
-    """The quantity read the ``q|`` answers give, before the engine grounds its quote.
-
-    Under `gate` the phrase states nothing. Else the form is the ``q|form`` choice, and
-    the base the ``q|base`` span with the ``q|denominator`` entry, or the index past the
-    last entry for "none of these" or when no entry was asked.
-
-    Raises:
-        ValueError: Jev did not answer ``q|gate``.
-    """
-    if "q|gate" not in answers.nouls:
-        raise ValueError("the quantity read has no q|gate answer")
-    if answers.noul("q|gate") < gate:
-        return QuantityOutput()
-    form = answers.choice("q|form")
-    stated_form = _FORM_OF.get(form) if form is not None else None
-    base = answers.choice("q|base")
-    if base in (None, NONE):
-        return QuantityOutput(stated_form=stated_form)
-    denominator = answers.choice("q|denominator")
-    if denominator is None or denominator == NONE_OF_THESE:
-        index = len(denominators)
-    else:
-        index = int(denominator.split(":", 1)[0])
-    return QuantityOutput(base_words=base, denominator_index=index, stated_form=stated_form)
-
-
 @dataclass(frozen=True, slots=True)
 class SpanRound:
     """The span questions a bind's first answers call for (`span_round`), and the menu
@@ -337,8 +291,8 @@ def assemble(
 
     `answers` has both rounds' (`span_round`). `populations` has the complete member
     population of each menu shape that has one (`jev.member_population`). The span rule
-    reads it (`_span_owned`). `stated_form` is the form the phrase states (the grounded
-    quantity read), None for a plain amount. The request's house-policy step
+    reads it (`_span_owned`). `stated_form` is the form the part states (the quantity
+    read), None for a plain amount. The request's house-policy step
     (`BindRequest.apply_policies`) runs once when a shape is elected, over the pool the
     election leaves, and never on an ask.
     """
@@ -556,6 +510,7 @@ def _elect(
     conf.pool = PolicyPool(
         measuring=(pick, *(i for i in pool if i != pick)),
         election=dict(conf.election),
+        measures=dict(conf.measures),
     )
     on_pick = _shape_drafts(menu, answers, pick, Confidence(), t, populations.get(pick))
     holds = _holds(menu, answers, pick, on_pick, conf.pool.measuring, t, populations)

@@ -58,8 +58,8 @@ from search.engine.asked import (
     restated_warnings,
     restored_question,
 )
-from search.engine.entry.parsed import confirm_and_interpret, resolve_entities
-from search.engine.fanout import _FanOutResult, _run_variables_streaming
+from search.engine.entry.parsed import confirm_and_interpret
+from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, run_parts
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.resubmit import resolve_spec_resubmit
@@ -458,60 +458,42 @@ async def resolve_parsed_entries(
     """
     parts = [entry.part for _, entry in entries]
 
-    # Confirm pins per part, then resolve unpinned names once and overlay each part's
-    # pins. Identity and candidate entries resolve their dcids.
+    # Confirm pins per part. The fan-out resolves unpinned names once and overlays each
+    # part's pins. Identity and candidate entries resolve their dcids.
     pointer_prefixes = [f"/input/entries/{entry_index}/part" for entry_index, _ in entries]
-    confirmed = await confirm_and_interpret(
+    request = await confirm_and_interpret(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
-    )
-    interpretation = confirmed.interpretation
-    per_variable_pre_resolved = await resolve_entities(
-        parts, confirmed, resolver=resolver, deadline=deadline
     )
 
     out = _FanOutResult()
-    async for _ev in _run_variables_streaming(
-        interpretation.variable_texts,
-        entities=[],
-        date_request=None,
-        query="",
-        pac=pac,
-        graph=graph,
-        resolver=resolver,
-        admission=admission,
-        llm=llm,
-        binder=binder,
-        sdmx=sdmx,
-        materialise_graph=materialise_graph,
-        materialise_sdmx=materialise_sdmx,
-        rate_cache=rate_cache,
-        population_memo=population_memo,
-        place_options_pool=place_options_pool,
-        base_timing=confirmed.timing,
-        pre_resolved=None,
-        deadline=deadline,
-        degrade_on_error=True,
-        use_semaphore=True,
+    async for _ev in run_parts(
+        request,
+        deps=FanOutDeps(
+            graph=graph,
+            resolver=resolver,
+            admission=admission,
+            llm=llm,
+            binder=binder,
+            sdmx=sdmx,
+            coverage=coverage,
+            materialise_graph=materialise_graph,
+            materialise_sdmx=materialise_sdmx,
+            rate_cache=rate_cache,
+            population_memo=population_memo,
+            place_options_pool=place_options_pool,
+        ),
+        policy=RunPolicy(
+            deadline=deadline,
+            degrade_on_error=True,
+            use_semaphore=True,
+            resolve_entities_first=True,
+            pac=pac,
+            include_option_coverage=include_option_coverage,
+            stream_slot_options=stream_slot_options,
+            include_observations=include_observations,
+            stream_observations=stream_observations,
+        ),
         out=out,
-        include_option_coverage=include_option_coverage,
-        stream_slot_options=stream_slot_options,
-        include_observations=include_observations,
-        stream_observations=stream_observations,
-        per_variable_entities=interpretation.entities,
-        per_variable_date_requests=interpretation.date_requests,
-        per_variable_role_queries=interpretation.role_queries,
-        per_variable_entity_roles=interpretation.entity_roles,
-        per_variable_member_entities=interpretation.member_entities,
-        per_variable_entity_surfaces=interpretation.entity_surfaces,
-        per_variable_entity_words=interpretation.entity_words,
-        per_variable_unit_texts=interpretation.unit_texts,
-        per_variable_source_scopes=interpretation.source_scopes,
-        per_variable_source_codes=interpretation.source_codes,
-        per_variable_pre_resolved=per_variable_pre_resolved,
-        per_variable_operations=interpretation.operations,
-        per_variable_open_axes=interpretation.open_axes,
-        per_variable_separate=interpretation.separate,
-        coverage=coverage,
     ):
         # Drain local-index progress events. The fan-out cleans up its regions
         # before propagating infrastructure errors or cancellation.
@@ -523,8 +505,6 @@ async def resolve_parsed_entries(
         raise TimeoutError("dataset_resubmit: a parsed entry exceeded the pipeline deadline")
 
     regions: dict[int, RegionResult] = {}
-    for j, (index, _entry) in enumerate(entries):
-        regions[index] = dataclasses.replace(
-            interpretation.interpreted(out.regions[j], j), earliest_index=index
-        )
+    for (index, _entry), region in zip(entries, out.regions, strict=True):
+        regions[index] = dataclasses.replace(region, earliest_index=index)
     return regions

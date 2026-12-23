@@ -22,6 +22,12 @@ reports an error on it, or when only its group lists it and the group reads as i
 text resolves as the group already). A text only its group lists is kept as an alias when
 the group reads as members, so the reading applies.
 
+Each continent and UN subregion gets the same wordings of its English names, and its adjective
+(`region_adjective`) takes the wordings that put a noun after the name (`adjective_wordings`):
+"African countries", "countries in Africa", "Latin American economies". A region's wordings
+read as its members. A text a group generates stays the group's, and the region does not
+generate it.
+
 Build on the thread that opened the resolver, since resolvekit's stores are thread-affine."""
 
 from __future__ import annotations
@@ -93,6 +99,56 @@ UnnamedReason = Literal["gate", "set_noun", "qualifier"]
 
 _READING_FORMS = ("{} countries", "{} members", "{} member states")
 
+_ADJECTIVE_OVERRIDES: Mapping[str, str | None] = {
+    # The suffix rule builds no adjective from a name that is one already, or from "East".
+    "caribbean": "Caribbean",
+    "middle east": "Middle Eastern",
+    # Each of these adjectives names something else first: "American" the United States,
+    # "Micronesian" the Federated States of Micronesia. "Oceanian" is rare enough that no
+    # query is known to use it.
+    "americas": None,
+    "micronesia": None,
+    "oceania": None,
+}
+"""The adjectives `region_adjective` takes from this table, by name casefolded and without a
+leading "the"; None where the region takes none."""
+
+
+def region_adjective(name: str) -> str | None:
+    """The adjective of a continent or subregion's English `name`, or None where it has none.
+
+    `_ADJECTIVE_OVERRIDES` decides first. A name joining two places ("Latin America and the
+    Caribbean") has none. Otherwise the last word takes the suffix: "-a" adds "n" ("Sub-Saharan
+    Africa" is "Sub-Saharan African"), "-pe" adds "an" ("Eastern Europe" is "Eastern
+    European"), and any other ending has none ("Dark Continent")."""
+    words = name.split()
+    if words and words[0].casefold() == "the":
+        words = words[1:]
+    key = " ".join(words).casefold()
+    if key in _ADJECTIVE_OVERRIDES:
+        return _ADJECTIVE_OVERRIDES[key]
+    if not words or "and" in key.split() or "&" in key:
+        return None
+    last = words[-1]
+    if last.endswith("a"):
+        adjective = f"{last}n"
+    elif last.endswith("pe"):
+        adjective = f"{last}an"
+    else:
+        return None
+    return " ".join([*words[:-1], adjective])
+
+
+def adjective_wordings() -> tuple[str, ...]:
+    """The wordings of `WORDINGS` that put a noun after the name, less the member ones, which
+    a region's adjective takes: "{} countries" gives "African countries", and "members of
+    {}" gives nothing."""
+    return tuple(
+        wording
+        for wording in WORDINGS
+        if wording.split()[0] in ("{}", "all") and "member" not in wording
+    )
+
 
 class EntityResolutionError(Exception):
     """Internal resolvekit failure for one text in a batch.
@@ -141,8 +197,8 @@ class Unnamed:
 
 @dataclass(frozen=True, slots=True)
 class Wording:
-    """What a generated text resolves as: the group's `name` it was built from, the `group`
-    entity id, and whether it reads as the group's members."""
+    """What a generated text resolves as: the `name` it was built from, the entity id of its
+    group or region (`group`), and whether it reads as that set's members."""
 
     name: str
     group: str
@@ -184,6 +240,16 @@ def entity_names(resolver: Resolver, entity_id: str) -> Iterable[str]:
     if record is None:
         return ()
     return dict.fromkeys([record.canonical_name, *(name.value for name in record.names)])
+
+
+def english_names(resolver: Resolver, entity_id: str) -> Iterable[str]:
+    """The canonical name and the English names the resolver lists for `entity_id`."""
+    record = resolver.entity(entity_id)
+    if record is None:
+        return ()
+    return dict.fromkeys(
+        [record.canonical_name, *(name.value for name in record.names if name.lang == "en")]
+    )
 
 
 def _unworded_reason(name: str) -> UnnamedReason | None:
@@ -228,34 +294,83 @@ def _group_reading(
     return readings == {True}, ()
 
 
+def _worded_names(
+    resolver: Resolver,
+    alias_index: AliasIndex,
+    context: ResolutionContext,
+    *,
+    entity_id: str,
+    names: Iterable[str],
+    unnamed: list[Unnamed],
+) -> list[str]:
+    """Those of `names` that take a wording: the top candidate past the listed-name gate is
+    `entity_id`, and the name lacks any set noun or qualifier (`_unworded_reason`). Each
+    other name goes to `unnamed` with its reason."""
+    worded: list[str] = []
+    for name in names:
+        reason = _unworded_reason(name)
+        if reason is None:
+            listed = listed_ids(resolver, alias_index, name, context)
+            if not listed or listed[0] != entity_id:
+                reason = "gate"
+        if reason is None:
+            worded.append(name)
+        else:
+            unnamed.append(Unnamed(group=entity_id, name=name, reason=reason))
+    return worded
+
+
+def _region_wordings(
+    resolver: Resolver,
+    alias_index: AliasIndex,
+    context: ResolutionContext,
+    *,
+    regions: Iterable[str],
+    unnamed: list[Unnamed],
+) -> dict[str, dict[str, Wording]]:
+    """The texts each region in `regions` generates, by normalised text and then region: each
+    `WORDINGS` wording of each English name that takes one (`_worded_names`), and each
+    `adjective_wordings` wording of that name's adjective (`region_adjective`), all read as
+    the region's members."""
+    generated: dict[str, dict[str, Wording]] = {}
+    for region in regions:
+        names = tuple(english_names(resolver, region))
+        for name in _worded_names(
+            resolver, alias_index, context, entity_id=region, names=names, unnamed=unnamed
+        ):
+            wording = Wording(name=name, group=region, members=True)
+            adjective = region_adjective(name)
+            texts = [form.format(name) for form in WORDINGS]
+            if adjective is not None:
+                texts += [form.format(adjective) for form in adjective_wordings()]
+            for text in texts:
+                generated.setdefault(normalize_key(text), {}).setdefault(region, wording)
+    return generated
+
+
 def build_group_wordings(
     resolver: Resolver,
     alias_index: AliasIndex,
     groups: GroupRegistry,
     *,
     curated: Mapping[str, QueryAlias],
+    regions: Iterable[str] = (),
 ) -> GroupWordings:
-    """Generate the wording aliases of every group in `groups`.
+    """Generate the wording aliases of every group in `groups` and every continent and
+    subregion in `regions`, by resolvekit entity id.
 
     `curated` has the curated query aliases by normalised key. They win over a generated
-    text and give a generated text its reading."""
+    text and give a group's generated text its reading. A text a group generates is the
+    group's alone, whichever region generates it too."""
     context = ResolutionContext(entity_types=ADMITTED_TYPES)
     generated: dict[str, dict[str, Wording]] = {}
     unnamed: list[Unnamed] = []
     conflicts: dict[str, tuple[str, ...]] = {}
     for group in groups:
         names = tuple(entity_names(resolver, group.entity_id))
-        worded: list[str] = []
-        for name in names:
-            reason = _unworded_reason(name)
-            if reason is None:
-                listed = listed_ids(resolver, alias_index, name, context)
-                if not listed or listed[0] != group.entity_id:
-                    reason = "gate"
-            if reason is None:
-                worded.append(name)
-            else:
-                unnamed.append(Unnamed(group=group.entity_id, name=name, reason=reason))
+        worded = _worded_names(
+            resolver, alias_index, context, entity_id=group.entity_id, names=names, unnamed=unnamed
+        )
         if not worded:
             continue
         members, disagreeing = _group_reading(
@@ -280,6 +395,11 @@ def build_group_wordings(
                     group.entity_id,
                     Wording(name=name, group=group.entity_id, members=members),
                 )
+    region_texts = _region_wordings(
+        resolver, alias_index, context, regions=regions, unnamed=unnamed
+    )
+    for text, owners in region_texts.items():
+        generated.setdefault(text, owners)
 
     aliases: dict[str, Wording] = {}
     skipped: list[Skipped] = []

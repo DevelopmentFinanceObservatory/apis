@@ -188,8 +188,9 @@ class ResolvedSpec(StrictModel):
         default_factory=list,
         description=(
             "the candidate set each bound slot was chosen from, one entry per slot "
-            "with a non-empty taxonomy; omits when/source and any slot with no "
-            "observed or seeded values. spec_id does not depend on this field, so "
+            "with a non-empty taxonomy; omits when/source, any slot with no "
+            "observed or seeded values, and any slot whose every option was counted at zero, "
+            "since a pick of each would have no data. spec_id does not depend on this field, so "
             "it never affects permalinks or dedup."
         ),
     )

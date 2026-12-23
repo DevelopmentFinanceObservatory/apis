@@ -15,7 +15,7 @@ Inside those class bodies a `"dcid"` subscript (the `documentation` default fact
 `data["dcid"]`) becomes `"ref"`.
 
 Python readers. ty reports every attribute read and constructor keyword the field rename
-breaks, in `src`, `tests`, `scripts` and `promptlab`: an `unresolved-attribute` on `dcid`
+breaks, in `src`, `tests` and `scripts`: an `unresolved-attribute` on `dcid`
 for an object whose type is one of the models above, and an `unknown-argument` `dcid` in
 a call to one of them. The script renames the attribute or keyword at each reported
 position and runs ty again until it reports none. A `dcid` read on a reference field whose
@@ -42,8 +42,7 @@ becomes `ref` only in an object the walk places at one of the models above:
 Each file is written back in the formatting it was read in; a file whose formatting the
 script cannot reproduce stops the run.
 
-YAML. Each evaluation corpus (`corpus` and
-`tests/promptlab/fixtures/structured_door_corpus`) is walked the same way: a top-level
+YAML. The evaluation corpus (`corpus`) is walked this way: a top-level
 file as a list of `search.eval.cases.Case`, whose `resubmit` slots are a posted Search
 request, and a file under `families/` as `Family` by id. The script renames each `dcid`
 key in place in the text, so comments and layout stay as written.
@@ -96,7 +95,7 @@ _MODEL_FILES: dict[str, tuple[str, ...]] = {
 }
 # The names ty prints for the renamed models' instances.
 _TYPE_NAMES = frozenset({"GraphRef", "ProvenanceRef", "AmbiguousEntityCandidate", "EntityGroup"})
-_PY_ROOTS = ("src", "tests", "scripts", "promptlab")
+_PY_ROOTS = ("src", "tests", "scripts")
 # The keys a renamed model's dump can carry: a dict literal holding `dcid` and `label` and no
 # key outside these is one of them.
 _REF_KEYS = frozenset(
@@ -648,7 +647,7 @@ def _corpus_types() -> dict[str, Any]:
     return {"cases": list[Case], "families": dict[str, Family]}
 
 
-_CORPUS_DIRS = ("corpus", "tests/promptlab/fixtures/structured_door_corpus")
+_CORPUS_DIRS = ("corpus",)
 
 
 def _rewrite_yaml() -> list[Path]:

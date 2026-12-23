@@ -130,7 +130,6 @@ async def _phase_recall(state: ResolveState) -> None:
         entity_surfaces=state.entity_surfaces,
         members=None if state.source_code is None else state.source_code.dcids,
         party_words=frozenset(named.word for named in stated_party_words(state)),
-        detected=state.detected,
     )
     state.rcl = rcl
     state.timing["recall"] = now_ms() - t0
@@ -157,9 +156,11 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     graph's label for it, read in one batch, and a group with no node the registry's label
     (`dfo_data_tools.indexes.entity_resolution.types.Group.label`, the registry's `Membership.label`), the label a
     resubmit confirms it under (`resubmit_request.confirmed_named_sets`,
-    `resubmit_named_groups`). A set takes the members reading when the door
-    asks for the name's members (`ResolveState.member_entities`) or the resolver read the name
-    as its members (`reading`). Recall's country dcids are snapshotted for the availability
+    `resubmit_named_groups`). A set takes the reading the door states for the name: the
+    members reading where it asks for them (`ResolveState.member_entities`), the default
+    where it states the name is read whole (`ResolveState.whole_entities`). A name the door
+    states neither way takes the members reading where the resolver read it as its members
+    (`reading`). Recall's country dcids are snapshotted for the availability
     floor. The party each word of the part names on an unnamed axis gets a set of its node
     (`ResolveState.party_sets`, `_party_word_sets`). A text naming a whole population (`"all donors"`) does not get any place set: it and each whole total the part can bind on a side it
     totals get a set of their node (`ResolveState.whole_sets`, `_whole_total_sets`). Such a
@@ -236,9 +237,14 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     )
 
     def reading(name: str) -> PlaceReading:
+        """The door's reading of `name` where it states one, else the resolver's: a name
+        posted with `members` true or false reads as posted, whatever its words name."""
+        if name in state.member_entities:
+            return "members"
+        if name in state.whole_entities:
+            return "default"
         resolution = cast(Resolved | Group, rcl.resolutions[name])
-        asked = name in state.member_entities or resolution.reading == "members"
-        return "members" if asked else "default"
+        return "members" if resolution.reading == "members" else "default"
 
     totals = get_index().totals_by_group
 

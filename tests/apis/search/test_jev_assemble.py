@@ -24,7 +24,6 @@ from dfo_apis.search.binding.binders.jev.assemble import (
     Search,
     SpanRound,
     assemble,
-    assemble_quantity,
     bind_result,
     frame_stated_form,
     owning_claims,
@@ -34,12 +33,10 @@ from dfo_apis.search.binding.binders.jev.menu import asked_values, jev_menu
 from dfo_apis.search.binding.binders.jev.request import (
     SPAN_MEASURE,
     bind_request,
-    quantity_request,
     span_id,
 )
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import Axis
 from dfo_apis.search.reading.frame import Frame, FrameNormalisation, Stated, StatedBy, door_frame
 from dfo_apis.search.reading.matches.qualifier_lookup import (
@@ -251,11 +248,6 @@ def _declined(nouls: Mapping[str, float]) -> object:
     return output.ask is not None
 
 
-def _gate(nouls: Mapping[str, float]) -> object:
-    answers = _answers(nouls, choices={"q|form": {"per_person": 0.9, "none": 0.1}})
-    return assemble_quantity(answers, []).stated_form
-
-
 _PLAIN_AND_DIVIDED = [_shape(0), _shape(1, denominator="Count_Person")]
 _VALUE_ADDED = _shape(0, population="EconomicProduction", measured="valueAdded")
 _OUTPUT = _shape(1, population="EconomicActivity", measured="amount", qualifier="Nominal")
@@ -371,7 +363,6 @@ _CUTS = {
         ("unbound", "mentioned", (), ""),
         ("unbound", "requested_all", (), "across all sectors"),
     ),
-    "gate": _Cut(_gate, "q|gate", 0.49, 0.5, None, "per_person"),
 }
 
 
@@ -536,7 +527,9 @@ def test_the_house_policies_see_the_pool_with_the_election():
 
     output, _conf = _assemble(_request(shapes, apply_policies=record), answers)
 
-    assert seen == [PolicyPool(measuring=(0, 1), election={0: 0.6, 1: 0.4})]
+    assert seen == [
+        PolicyPool(measuring=(0, 1), election={0: 0.6, 1: 0.4}, measures={0: 0.9, 1: 0.9})
+    ]
     assert output.chosen_shape_index == 1
 
 
@@ -775,56 +768,6 @@ def test_the_all_question_s_examples_each_name_a_slot_by_its_plain_name():
 
     assert examples
     assert all(any(names_plain_name(e, n) for n in plain_names) for e in examples)
-
-
-def test_the_quantity_request_reads_its_own_phrase_when_it_differs():
-    denominators = [GraphRef(ref="Count_Person", label="Population")]
-
-    state, questions = quantity_request(
-        "debt to GDP", denominators, bind_variable="debt to GDP in Kenya", query="q"
-    )
-
-    assert state["variable_phrase"] == "debt to GDP in Kenya"
-    assert state["quantity_phrase"] == "debt to GDP"
-    assert state["denominators"] == ["0: Population"]
-    assert sorted(questions) == ["q|base", "q|denominator", "q|form", "q|gate"]
-    assert all("`quantity_phrase`" in str(q.get("instructions")) for q in questions.values())
-
-
-@pytest.mark.parametrize(
-    ("choices", "expected"),
-    [
-        pytest.param({"q|form": {"none": 0.9}}, (None, None, None), id="no-form"),
-        pytest.param(
-            {"q|form": {"share": 0.9}, "q|base": {"none": 0.9}}, (None, None, "share"), id="no-base"
-        ),
-        pytest.param(
-            {"q|form": {"rate": 0.9}, "q|base": {"GDP": 0.9}, "q|denominator": {"0: GDP": 0.9}},
-            ("GDP", 0, "rate"),
-            id="listed-base",
-        ),
-        pytest.param(
-            {
-                "q|form": {"rate": 0.9},
-                "q|base": {"GDP": 0.9},
-                "q|denominator": {"none of these": 1},
-            },
-            ("GDP", 1, "rate"),
-            id="unlisted-base",
-        ),
-    ],
-)
-def test_the_quantity_read(choices: dict, expected: tuple):
-    answers = _answers({"q|gate": 0.9}, choices=choices)
-
-    out = assemble_quantity(answers, [GraphRef(ref="GDP", label="GDP")])
-
-    assert (out.base_words, out.denominator_index, out.stated_form) == expected
-
-
-def test_the_quantity_read_refuses_answers_without_its_gate():
-    with pytest.raises(ValueError, match=r"no q\|gate answer"):
-        assemble_quantity(_answers(), [])
 
 
 def test_the_frame_states_a_form_only_when_the_question_names_one():

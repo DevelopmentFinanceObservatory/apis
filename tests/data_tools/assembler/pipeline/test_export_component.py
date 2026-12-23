@@ -35,7 +35,7 @@ from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore
 from dfo_data_tools.assembler.testing.frames import FIXTURE_RETRIEVED_ON, build_resolved_frame
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
-from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE, DAC2A_BILATERAL
 from dfo_data_tools.materialise.download.bundle_naming import card_slug
 from tests.apis.presentation.frames.test_frame_store import (
     FakeGraphReader,
@@ -426,16 +426,16 @@ def test_bundle_validates_and_documents_its_sources_columns_and_codes(
     route = f"{_SITE_URL}/api/presentation/components/{created.component_id}/revisions/1/data"
 
     assert exported.media_type == "application/zip"
-    assert exported.file_name == "dfo_stat-var-recipient-provenance_2026-10-05_csv_r1.zip"
+    assert exported.file_name == "dfo_malaria-grant-disbursements_2026-10-05_csv_r1.zip"
     assert sorted(files) == [
         "CITATION.cff",
         "README.md",
         "SOURCES.md",
         "data/codes.csv",
-        "data/stat-var-recipient-provenance.csv",
+        "data/malaria-grant-disbursements.csv",
         "datapackage.json",
     ]
-    assert len(_csv_rows(files["data/stat-var-recipient-provenance.csv"])) == len(
+    assert len(_csv_rows(files["data/malaria-grant-disbursements.csv"])) == len(
         _shown(created.resolved_payload["component"])
     )
     assert descriptor["created"] == "2026-10-05T04:30:00Z"
@@ -1408,7 +1408,7 @@ def test_a_bundle_on_a_target_frame_is_dated_by_that_frame_and_names_no_reproduc
     descriptor = _validated(tmp_path, files)
 
     saved = f"{_SITE_URL}/api/presentation/components/{created.component_id}/revisions/1/data"
-    assert exported.file_name == "dfo_stat-var-recipient-provenance_2026-10-06_csv_r1.zip"
+    assert exported.file_name == "dfo_malaria-grant-disbursements_2026-10-06_csv_r1.zip"
     assert descriptor["dfo"]["prepared_at"] == "2026-10-06T00:00:00Z"
     assert descriptor["dfo"]["component"]["frame_ref"] == _frame_ref_body(_TARGET_FRAME_REF)
     assert "reproducing_call" not in descriptor["dfo"]
@@ -1664,3 +1664,60 @@ def test_a_card_over_a_composite_frame_cites_its_tables_and_names_the_composite(
         assert "OECD DAC2a (bilateral flows)" in text
         assert DAC2A_BILATERAL in text
         assert cut in text
+
+
+def test_a_bundle_cites_the_component_table_its_card_draws(
+    frame_store, revision_store, release_registry
+):
+    """A card drawing the bilateral variable of a composite over two tables cites the one that
+    serves it, and so does its bundle."""
+    tables = {CRS: "OECD CRS", "provenance/ONEImputedMultilateralSectors": "ONE Imputed"}
+    frame = build_resolved_frame(
+        frame_ref=_FRAME_REF,
+        role_keys=("recipient",),
+        rows=[
+            _row(
+                recipient=recipient,
+                period=str(year),
+                value=float(year),
+                stat_var=stat_var,
+                provenance=CRS_INCLUSIVE,
+            )
+            for stat_var in (_STAT_VAR, "dcid:Imputed")
+            for recipient in ("country/ETH", "country/KEN")
+            for year in range(2019, 2024)
+        ],
+        labels={"country/ETH": "Ethiopia", "country/KEN": "Kenya"},
+        manifest={
+            "schema_version": 1,
+            "trace": {
+                "components": [
+                    {"provenance": table, "stat_vars": [stat_var]}
+                    for table, stat_var in zip(tables, (_STAT_VAR, "dcid:Imputed"), strict=True)
+                ]
+            },
+            "citation": {
+                "text": "exemplar",
+                "sources": [{"ref": ref, "label": name} for ref, name in tables.items()],
+            },
+        },
+    )
+    frame_store.put(resolved_frame=frame)
+    created = write_component(
+        intent={
+            **_INTENTS["line_chart"],
+            "select": {"stat_var": _STAT_VAR, "recipient": ["country/ETH", "country/KEN"]},
+            "frame_ref": _frame_ref_body(_FRAME_REF),
+        },
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+
+    files = _unzip(
+        _export(created, frame_store=frame_store, revision_store=revision_store, bundle=True).data
+    )
+
+    bundled = [one["title"] for one in json.loads(files["datapackage.json"])["sources"]]
+    carded = [one["name"] for one in created.resolved_payload["provenance"]["sources"]]
+    assert bundled == carded == ["OECD CRS"]

@@ -53,6 +53,7 @@ from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.options.population import options_population
 from search.engine.options.population_memo import _population_key
+from search.engine.region.coverage_series import _elected_members, _elected_variables
 from search.engine.region.grounding import _shape_with_taxonomy
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
@@ -618,6 +619,22 @@ def test_the_recall_pool_keeps_members_of_a_dataset_the_query_asks_for(
 
     assert index_sourced is False
     assert set(member_facts) == {"sv_plain", "sv_imputed"}
+
+
+def test_a_familys_elected_variables_are_its_elected_members():
+    """Bindings that bind no value elect every index row of a shape the index includes, and
+    every recalled member of any other. A bound value drops the members contradicting it."""
+    indexed = _crs_shape("test_elected_variables", {_crs_population()[0]: {}}, complete=False)
+    recalled = _recall_only_shape(_RECALL_POOL, complete=False)
+    prop, value = next(iter(_crs_rows()[0].constraint_properties.items()))
+    bound = [SlotBindingDraft(axis="how", property_dcid=prop, kind="value", value_dcids=[value])]
+
+    assert _elected_variables(indexed, ()) == _crs_population()
+    assert _elected_variables(recalled, ()) == list(_RECALL_POOL)
+    for shape in (indexed, recalled):
+        for bindings in ((), bound):
+            assert _elected_variables(shape, bindings) == list(_elected_members(shape, bindings))
+    assert 0 < len(_elected_variables(indexed, bound)) < len(_crs_population())
 
 
 def test_an_empty_index_match_reads_no_recall_member():

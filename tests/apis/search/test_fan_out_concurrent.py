@@ -7,22 +7,16 @@ import contextlib
 import logging
 import time
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.reading.model_reads.extract import (
-    Extraction,
-    ExtractionResult,
-)
-from dfo_apis.search.reading.model_reads.extracted import (
-    ExtractedEntity,
-)
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from search.engine.core import resolve_async
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._harness import EMPTY_SDMX, make_request
+from tests.apis.search.support._reading import READ_WITH_GEMINI, fallback_read, target
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -100,20 +94,10 @@ def _run(request, graph, llm, sdmx=EMPTY_SDMX, resolver=None):
 def test_fan_out_runs_concurrently():
     """A rendezvous proves that both resolve legs overlap and return one part each."""
     legs = _LegRendezvous(N)
-    fake_extraction = AsyncMock(
-        return_value=(
-            ExtractionResult(
-                extraction=Extraction(
-                    kind="resolution", variables=["v1", "v2"], entities=[], dates=[]
-                ),
-                qualifiers={},
-            ),
-            None,
-        )
-    )
+    fake_extraction = fallback_read(target(measures=["v1", "v2"]))
 
     with (
-        patch("search.engine.entry.raw_text.extract", fake_extraction),
+        patch(READ_WITH_GEMINI, fake_extraction),
         patch("search.engine.fanout.resolve_variable", new=_leg_stub(legs)),
     ):
         response = _run(
@@ -140,21 +124,11 @@ def test_semaphore_caps_max_concurrent_legs(search_settings):
 
     legs = _LegRendezvous(_N)
 
-    fake_extraction = AsyncMock(
-        return_value=(
-            ExtractionResult(
-                extraction=Extraction(
-                    kind="resolution", variables=[f"v{i}" for i in range(_N)], entities=[], dates=[]
-                ),
-                qualifiers={},
-            ),
-            None,
-        )
-    )
+    fake_extraction = fallback_read(target(measures=[f"v{i}" for i in range(_N)]))
 
     search_settings(max_variables=_CAP, max_variable_concurrency=_CAP)
     with (
-        patch("search.engine.entry.raw_text.extract", fake_extraction),
+        patch(READ_WITH_GEMINI, fake_extraction),
         patch("search.engine.fanout.resolve_variable", new=_leg_stub(legs)),
     ):
         _run(
@@ -182,10 +156,12 @@ def test_entity_pre_resolution_precedes_fan_out_with_deduplicated_entities():
 
     _original_resolve = resolver.resolve
 
-    async def _tracked_resolve(texts: list[str]) -> list[Resolution]:
-        resolve_calls.append(list(texts))
-        order.append("resolve")
-        return await _original_resolve(texts)
+    async def _tracked_resolve(texts: list[str], **kwargs) -> list[Resolution]:
+        # The parser path's name-correction read (`near_matches`) is a read of its own.
+        if not kwargs.get("near_matches"):
+            resolve_calls.append(list(texts))
+            order.append("resolve")
+        return await _original_resolve(texts, **kwargs)
 
     resolver.resolve = _tracked_resolve  # ty: ignore[invalid-assignment]
 
@@ -201,23 +177,12 @@ def test_entity_pre_resolution_precedes_fan_out_with_deduplicated_entities():
         )
 
     # "Kenya" repeats across the two variables -- pre-resolution dedupes it.
-    fake_extraction = AsyncMock(
-        return_value=(
-            ExtractionResult(
-                extraction=Extraction(
-                    kind="resolution",
-                    variables=["v0", "v1"],
-                    entities=[ExtractedEntity(text=t) for t in ("Kenya", "Uganda", "Kenya")],
-                    dates=[],
-                ),
-                qualifiers={},
-            ),
-            None,
-        )
+    fake_extraction = fallback_read(
+        target(measures=["v0", "v1"], entities=["Kenya", "Uganda", "Kenya"])
     )
 
     with (
-        patch("search.engine.entry.raw_text.extract", fake_extraction),
+        patch(READ_WITH_GEMINI, fake_extraction),
         patch("search.engine.fanout.resolve_variable", new=_ordering_stub_resolve_variable),
     ):
         _run(
@@ -258,20 +223,10 @@ def test_soft_deadline_logs_the_phase_of_each_unfinished_leg(caplog):
             timing_by_step={},
         )
 
-    fake_extraction = AsyncMock(
-        return_value=(
-            ExtractionResult(
-                extraction=Extraction(
-                    kind="resolution", variables=["v0", "v1"], entities=[], dates=[]
-                ),
-                qualifiers={},
-            ),
-            None,
-        )
-    )
+    fake_extraction = fallback_read(target(measures=["v0", "v1"]))
 
     with (
-        patch("search.engine.entry.raw_text.extract", fake_extraction),
+        patch(READ_WITH_GEMINI, fake_extraction),
         patch("search.engine.fanout.resolve_variable", new=_stub),
         patch("search.engine.fanout.time", SimpleNamespace(monotonic=_clock)),
         caplog.at_level(logging.WARNING, logger="search.engine.fanout"),

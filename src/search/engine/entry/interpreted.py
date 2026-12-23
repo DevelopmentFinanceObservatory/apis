@@ -1,0 +1,323 @@
+"""One interpreted part per posted part, the only input the fan-out reads.
+
+Every door builds its request through `parsed.interpret_parts`: the parsed door for a
+client's post or a reader's reading of raw text, and `dataset_resubmit` for its parsed
+entries. A leg reads its part whole (`InterpretedPart`), so a field one door fills is
+filled on every door, and a resubmitted restatement reaches the fan-out as the first
+answer's part did.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping
+
+from dfo_apis.search.binding.source_code import PartCode
+from dfo_apis.search.models.doors.request import (
+    Operation,
+    ParsedPart,
+    ParsedQuantity,
+    SourceMention,
+)
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.terms.identity import IdentityBindingValue
+from dfo_apis.search.models.terms.vocab import EntryPath
+from dfo_apis.search.reading.matches.qualifier_lookup import normalize
+from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
+from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
+from dfo_apis.search.reading.words.extracted_date import ExtractedDate
+from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.render.parts.assumptions import NameCorrection
+from dfo_apis.search.retrieval.plans.read_plan import current_year
+from dfo_apis.search.retrieval.units.departures import warning_key
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.scope.sources import SourceRefusal, SourceScope
+from dfo_apis.search.scope.state import ScopeIntake
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.types import Resolution
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from search.engine.entry.dropped_phrases import (
+    NARROWING_WORDS,
+    binds_value_named,
+    dropped_phrase_fact,
+)
+from search.engine.entry.exclusions import (
+    OrganisationExclusion,
+    exclusion_fact,
+    exclusion_warning,
+    shown_specs,
+)
+from search.engine.region.result import RegionResult, with_departure_facts, with_entity_words
+from search.engine.region.state import PartExclusions, qualifier_dropped_warning
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ReaderContext:
+    """The reader a request's parts were read by, on the parser contract: the parser
+    service or its Gemini fallback. `query` is the text it read, `reader` the reader's
+    name (`EntryParams.read_by`), and `unclaimed` the stretches of `query` no field of the
+    reading claims (`parser_parts.ParserQueryReading.unclaimed`). A client's post, a
+    dataset resubmit and a replay have none, and every rule that reads a reader's parts
+    apart from a client's tests for it."""
+
+    query: str
+    reader: str
+    unclaimed: tuple[str, ...] = ()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class InterpretedPart:
+    """One posted part as its fan-out leg reads it. Every field is required, so a door
+    cannot build a part that leaves one out.
+
+    `pointer` is the posted part's JSON pointer, which its refusals point into.
+    `variable_text` is its measure: its variable text less the words its sources and
+    publisher code state, with a unit member the unit grammar cannot state ("PPP")
+    joined. `source_code` is its publisher code compiled within its source scope
+    (`source_code.compile_part_code`), and `quantity` the form and base it posts, None for
+    a plain amount or count.
+
+    Its `entities` are their identities (`ParsedEntity.identity`), less the ones it
+    leaves out (`parsed_fields.without_excluded`). `entity_surfaces` map each unpinned
+    entity's identity to its text where the text names it in other words, the words its
+    resolution reads beside the name (`surface_resolution.resolve_names`).
+    `entity_words` map every identity that is not its row's text to that text, the words
+    bind masks and its refusals quote (`RegionResult.entity_words`). `entity_roles` map
+    each identity to its declared axes (`DoorRole`), `member_entities` and
+    `whole_entities` are the identities it posts `members` true and false for, and
+    `role_query` is its variable text and bare entity names, which checks its roles
+    against their words. `open_axes` are the flow axes it asks every member of. `pins` are
+    its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
+
+    `dates` are its posted or parsed dates, less the years a forecast it reads targets,
+    and `date_request` the window they ask for. `unit_text` is its unit text, or its
+    posted unit written in the unit grammar (`parsed_fields.unit_text`), and
+    `unit_best_effort` whether the unit is read as the raw-text door reads its typed unit
+    phrase. `source_scope` is its compiled source mentions: None when it names none, a
+    `SourceRefusal` when they resolve to no source or to several.
+
+    `coded_qualifiers` are its posted qualifiers read as coded qualifiers, and
+    `bind_phrases` the phrases its bind reads beside them, its dropped qualifiers less the
+    words of its provider scope (`parsed_fields.read_qualifiers`). `measure_qualifiers`
+    are the words narrowing its measure that no posted qualifier states
+    (`dropped_phrases.narrowing_words`). `exclusions` are the stretches of the query it
+    discloses, with the requirements judging its answers on them, and
+    `organisation_exclusions` those leaving out an organisation by its bare name
+    (`parsed_fields.parsed_exclusions`). `operations` are its posted ones, then those its
+    reading derives (`parsed.interpret_parts`). `scope_intake` is its stated scope and
+    total intent (`stated_scope.part_scope_intakes`).
+
+    `separate` marks a part compared with the others, `warnings` are the warnings its
+    reading raised, `restatement` the part as a client posts it back, None when its text
+    is empty, and `table_words` the request's words for the tables it covers when the
+    request's text names sources and nothing else (`source_scan.SourcesAlone`).
+    """
+
+    pointer: str
+    variable_text: str
+    source_code: PartCode | None
+    quantity: ParsedQuantity | None
+    entities: tuple[str, ...]
+    entity_surfaces: Mapping[str, str]
+    entity_words: Mapping[str, str]
+    entity_roles: Mapping[str, list[DoorRole]]
+    member_entities: frozenset[str]
+    whole_entities: frozenset[str]
+    role_query: str
+    open_axes: frozenset[RoleAxis]
+    pins: Mapping[str, Resolution]
+    dates: tuple[ExtractedDate, ...]
+    date_request: DateRequest | None
+    unit_text: str | None
+    unit_best_effort: bool
+    source_scope: SourceScope | SourceRefusal | None
+    coded_qualifiers: tuple[CodedQualifier, ...]
+    bind_phrases: tuple[str, ...]
+    measure_qualifiers: tuple[str, ...]
+    exclusions: PartExclusions
+    organisation_exclusions: tuple[OrganisationExclusion, ...]
+    operations: tuple[Operation, ...]
+    scope_intake: ScopeIntake
+    separate: bool
+    warnings: tuple[Warning, ...]
+    restatement: ParsedPart | None
+    table_words: str | None
+
+    def __post_init__(self) -> None:
+        """Refuse a part that breaks the reading's invariants: a flow axis both open and
+        bound by an entity's role, or a date a forecast of the part targets
+        (`dates.forecast_target_of`) left among its dates.
+        The builder checks the third, that each posted phrase lands in one place
+        (`parsed.interpret_parts`).
+
+        Raises:
+            AssertionError: The part breaks one, a fault of the code that built it.
+        """
+        bound = {role.axis for roles in self.entity_roles.values() for role in roles}
+        if both := sorted(self.open_axes & bound):
+            raise AssertionError(f"{self.pointer}: {both} both open and bound by an entity")
+        targets = {
+            op.target_year for op in self.operations if op.verb == "forecast" and op.target_year
+        }
+        if targets and any(
+            forecast_target_of(date, today_year=current_year()) in targets for date in self.dates
+        ):
+            raise AssertionError(f"{self.pointer}: a forecast keeps its target year")
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class InterpretedRequest:
+    """A request's interpreted parts, in posted order, and what the request adds to every
+    leg.
+
+    `door` is the door the parts were posted on (`resolve_variable`). `query_text` is the
+    query a reader read, each admitted stretch blanked, and `unclaimed` the stretches of
+    it no field claims; both are set only on a request of one part, whose bind reads them.
+    `members_in_words` is whether the parts were read from a query, whose asker lists a
+    side's members in words (`RegionResult.members_in_words`). `name_corrections` are the
+    corrections a reader's entity names took (`parser_parts.parser_name_corrections`).
+    `timing` has how long each step before the fan-out took, from which every leg's
+    timing starts.
+    """
+
+    parts: tuple[InterpretedPart, ...]
+    door: EntryPath
+    query_text: str | None
+    unclaimed: tuple[str, ...]
+    members_in_words: bool
+    name_corrections: tuple[NameCorrection, ...]
+    timing: dict[str, int]
+
+
+def finished_region(
+    region: RegionResult,
+    part: InterpretedPart,
+    *,
+    request: InterpretedRequest,
+    max_candidates: int | None = None,
+) -> RegionResult:
+    """`region`, the fan-out leg of `part`, with the part's warnings after the region's
+    warnings, the words of each entity (`with_entity_words`), and its restatement with its
+    source mentions and their resolved references, or for a part naming none the dataset
+    the leg's answer binds (`restated_sources`).
+
+    Each phrase the answer leaves unapplied (`_unapplied_phrases`) adds a
+    `query_qualifier_dropped` warning, with the departure a dropped phrase asks for
+    (`dropped_phrases.dropped_phrase_fact`), and so does each stretch of the part's
+    `exclusions` the answer does not leave out, with its `measure_not_applied` departure
+    (`exclusions.exclusion_fact`), as on the raw-text door. Each reading the part shows
+    warns for an organisation a stretch left out as a source that it still counts as a
+    party (`exclusions.OrganisationExclusion`), which the region records as asked
+    (`RegionResult.asked_exclusions`): a definite part's one, the first `max_candidates`
+    of a candidates part's (`exclusions.shown_specs`), the setting's when None. The
+    request's name corrections replace the region's when it has any."""
+    if max_candidates is None:
+        max_candidates = settings().max_candidates
+    restatement = part.restatement
+    if restatement is not None:
+        restatement = restatement.model_copy(
+            update={"sources": restated_sources(part.source_scope, answered_provenance(region))}
+        )
+    unmet = [
+        stretch
+        for stretch in part.exclusions.stretches
+        if not (region.specs and stretch.phrase in region.met_exclusions)
+    ]
+    unmet_warnings = [exclusion_warning(stretch.phrase) for stretch in unmet]
+    facts = {
+        warning_key(warning): exclusion_fact(stretch)
+        for warning, stretch in zip(unmet_warnings, unmet, strict=True)
+    }
+    unapplied = _unapplied_phrases(region, part)
+    unapplied_warnings = [qualifier_dropped_warning(phrase) for phrase in unapplied]
+    for warning, phrase in zip(unapplied_warnings, unapplied, strict=True):
+        if (fact := dropped_phrase_fact(phrase)) is not None:
+            facts[warning_key(warning)] = fact
+    # A stretch the part already reports as not applied does not get an organisation warning.
+    stated = [
+        exclusion for exclusion in part.organisation_exclusions if exclusion.stretch not in unmet
+    ]
+    shown = shown_specs(region, max_candidates=max_candidates)
+    organisation_warnings = [
+        warning
+        for exclusion in stated
+        for warning in exclusion.warnings(shown, scope=region.source_scope)
+    ]
+    asked = tuple(read for exclusion in stated if (read := exclusion.asked(region.source_scope)))
+    return dataclasses.replace(
+        with_entity_words(
+            with_departure_facts(region, facts),
+            dict(part.entity_words),
+            surfaces=dict(part.entity_surfaces),
+        ),
+        warnings=(
+            *region.warnings,
+            *part.warnings,
+            *unapplied_warnings,
+            *unmet_warnings,
+            *organisation_warnings,
+        ),
+        asked_exclusions=asked or region.asked_exclusions,
+        restatement=restatement,
+        members_in_words=request.members_in_words or region.members_in_words,
+        parsed_form=restatement,
+        name_corrections=request.name_corrections or region.name_corrections,
+    )
+
+
+def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]:
+    """The phrases of `part` its answer, `region`, leaves unapplied: each coded qualifier
+    and bind phrase, and on an answer with Specs each of its `measure_qualifiers`, that the
+    region did not admit (`RegionResult.admitted_qualifier_phrases`), compared stripped and
+    case-folded. A narrowing word is applied when every Spec binds a value or party it
+    names (`dropped_phrases.binds_value_named`): "concessional" on a part that binds IDS
+    Concessional."""
+    judged = [
+        *(qualifier.phrase for qualifier in part.coded_qualifiers),
+        *part.bind_phrases,
+        *(part.measure_qualifiers if region.specs else ()),
+    ]
+    return [
+        phrase
+        for phrase in judged
+        if normalize(phrase) not in region.admitted_qualifier_phrases
+        and not (
+            region.specs
+            and phrase.casefold() in NARROWING_WORDS
+            and all(binds_value_named(phrase, spec) for spec in region.specs)
+        )
+    ]
+
+
+def answered_provenance(region: RegionResult) -> str | None:
+    """The declared dataset a leg's answer binds: the one every Spec's identity binds as
+    its source, else the one a no-data run settled on (`RegionResult.settled_dataset`),
+    else none.
+
+    The one opt-in table electing a shape names is bound but was not asked for, so naming
+    it makes a reposted part read only that table. With no `specs`, use the region's
+    `settled_dataset` even if there is no flagged match.
+    """
+    if not region.specs:
+        return region.settled_dataset
+    bound: set[str | None] = set()
+    for spec in region.specs:
+        binding = (spec.definition.identity.facets or {}).get("provenance")
+        bound.add(binding.ref if isinstance(binding, IdentityBindingValue) else None)
+    if len(bound) == 1 and (source := bound.pop()) in get_index().datasets:
+        return source
+    return None
+
+
+def restated_sources(
+    scope: SourceScope | SourceRefusal | None,
+    answered: str | None,
+) -> list[SourceMention]:
+    """The source mentions a leg's restatement includes: those its part posted, each with
+    the reference it resolved to (`SourceScope.mentions`, `SourceRefusal.mentions`), else,
+    for a part that names no source, the dataset its answer binds (`answered`, from
+    `answered_provenance`) as one included mention, so posting the restatement mints the
+    same `spec_id`."""
+    if scope is not None:
+        return list(scope.mentions)
+    return [SourceMention(ref=answered)] if answered is not None else []

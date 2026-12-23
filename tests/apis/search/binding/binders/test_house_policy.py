@@ -1,4 +1,4 @@
-"""House policies: fact extraction, the part's context, the seven policies and the tie-break."""
+"""House policies: fact extraction, the part's context, the eight policies and the tie-break."""
 
 from __future__ import annotations
 
@@ -16,15 +16,16 @@ from dfo_apis.search.binding.binders.house_policy import (
     ShapeFacts,
     apply_house_policies,
     apply_policy,
+    chooses_on,
     context_of,
     shape_facts,
 )
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.frame import Frame, door_frame
+from dfo_apis.search.reading.frame import Frame, FrameNormalisation, Stated, door_frame
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.scope.axes.basis import elect_basis, elect_part_basis
 from dfo_data_tools.indexes.code_index.model.scope_conventions import PartShape
@@ -82,6 +83,14 @@ _OUTPUT = _facts(0, population_type="EconomicActivity")
 _VALUE_ADDED = _facts(1, population_type="EconomicProduction", measured_property="valueAdded")
 _GE = _facts(0, measured_property="grantEquivalent")
 _AMOUNT = _facts(1, netting=("Gross", "Net"))
+_DECLARED_FLOW = _facts(0, datasets=("provenance/Money",), measure=0.8)
+_SDG_SERIES = _facts(
+    2,
+    population_type="undata/sdg/SERIES-DC_FIN_CLIMT",
+    measured_property="value",
+    qualifier=None,
+    measure=0.8,
+)
 _BY_DATASET = (
     _facts(0, datasets=(_WANTED["sector"],)),
     _facts(1, datasets=(_WANTED["recipient"],)),
@@ -169,6 +178,17 @@ _BY_DATASET = (
             1,
             id="disbursement-before-the-default-dataset-s-commitment",
         ),
+        pytest.param(
+            (_DECLARED_FLOW, _SDG_SERIES), _ctx(), 2, 0, id="declared-flow-over-un-series"
+        ),
+        # data_at_places runs first, so a series with data outlives a flow without it.
+        pytest.param(
+            (replace(_DECLARED_FLOW, available=False), replace(_SDG_SERIES, available=True)),
+            _ctx(case="recipient"),
+            2,
+            2,
+            id="un-series-with-data-over-a-flow-without",
+        ),
         pytest.param((_GE,), _ctx(pre_ge=True), 0, 0, id="single-candidate"),
         # amount_vs_ge runs first, so grant equivalent wins over a gross amount.
         pytest.param((_GE, _AMOUNT), _ctx(), 0, 0, id="grant-equivalent-before-gross"),
@@ -177,7 +197,8 @@ _BY_DATASET = (
 def test_a_rated_pool_elects_the_shape_the_house_policies_prefer(
     facts: tuple[ShapeFacts, ...], context: Context, chosen: int, expected: int
 ):
-    pool = PolicyPool(measuring=tuple(f.index for f in facts))
+    measures = {f.index: f.measure for f in facts if f.measure is not None}
+    pool = PolicyPool(measuring=tuple(f.index for f in facts), measures=measures or None)
 
     assert apply_house_policies(facts, pool, context, chosen=chosen).survivor == expected
 
@@ -244,6 +265,40 @@ def test_a_policy_narrows_only_when_some_not_all_candidates_fit(
     kept = apply_policy("data_at_places", facts, _ctx())
 
     assert [f.index for f in kept] == expected
+
+
+def test_a_money_shape_beside_a_un_series_does_not_raise_the_bar_for_a_named_value():
+    """The binder asks `chooses_on` of facts without measure scores, so the pair's measured
+    property stays open to a value the phrase names."""
+    facts = tuple(replace(f, measure=None) for f in (_DECLARED_FLOW, _SDG_SERIES))
+
+    assert not chooses_on(facts, _ctx(), "measuredProperty")
+
+
+def test_a_set_aside_series_leaves_only_shapes_that_measure_the_phrase_as_well():
+    general_aid = replace(_DECLARED_FLOW, index=1, measure=0.4)
+    facts = (_DECLARED_FLOW, general_aid, _SDG_SERIES)
+    pool = PolicyPool(
+        measuring=(2, 0, 1),
+        election={0: 0.2, 1: 0.3, 2: 0.5},
+        measures={f.index: f.measure for f in facts},
+    )
+
+    assert apply_house_policies(facts, pool, _ctx(), chosen=2).survivor == 0
+
+
+def test_the_context_says_when_the_part_states_a_form():
+    form = Stated[tuple[str, ...]](value=("share",), stated_by="reader")
+    frame = _frame().model_copy(update={"normalisation": FrameNormalisation(form=form)})
+
+    contexts = [
+        context_of(
+            f, [], [0], wanted_datasets=_WANTED, case_systems=_CASE_SYSTEMS, pool_datasets=()
+        )
+        for f in (frame, _frame())
+    ]
+
+    assert [c.states_form for c in contexts] == [True, False]
 
 
 def _survivors_of_two() -> tuple[ShapeFacts, ...]:
@@ -826,11 +881,6 @@ def test_each_policy_keeps_the_shapes_the_label_audit_kept(case: dict):
     assert [f.index for f in kept] == case["expected"]
 
 
-_SDG_SERIES = _facts(
-    2, population_type="undata/sdg/SERIES-DC_FIN_CLIMT", measured_property="value", qualifier=None
-)
-
-
 @pytest.mark.parametrize(
     ("policy", "facts", "context", "expected"),
     [
@@ -893,6 +943,65 @@ _SDG_SERIES = _facts(
             _ctx(),
             [1, 2],
             id="grant-equivalent-beside-amounts-left-to-amount-vs-ge",
+        ),
+        pytest.param(
+            "money_over_un_series",
+            (
+                replace(_DECLARED_FLOW, population_type="FinancialObligation"),
+                _SDG_SERIES,
+            ),
+            _ctx(),
+            [0],
+            id="declared-obligation-over-un-series",
+        ),
+        pytest.param(
+            "money_over_un_series",
+            (replace(_DECLARED_FLOW, population_type="Person"), _SDG_SERIES),
+            _ctx(),
+            [0, 2],
+            id="un-series-beside-a-count",
+        ),
+        pytest.param(
+            "money_over_un_series",
+            (replace(_SDG_SERIES, index=0), _SDG_SERIES),
+            _ctx(),
+            [0, 2],
+            id="un-series-alone",
+        ),
+        pytest.param(
+            "money_over_un_series",
+            (replace(_DECLARED_FLOW, measure=0.69), _SDG_SERIES),
+            _ctx(),
+            [0, 2],
+            id="un-series-measuring-better",
+        ),
+        pytest.param(
+            "money_over_un_series",
+            (replace(_DECLARED_FLOW, measure=0.75), _SDG_SERIES),
+            _ctx(),
+            [0],
+            id="money-short-by-exactly-the-margin",
+        ),
+        pytest.param(
+            "money_over_un_series",
+            (replace(_DECLARED_FLOW, measure=None), replace(_SDG_SERIES, measure=None)),
+            _ctx(),
+            [0, 2],
+            id="no-measure-scores",
+        ),
+        pytest.param(
+            "money_over_un_series",
+            (replace(_DECLARED_FLOW, available=False), _SDG_SERIES),
+            _ctx(),
+            [0, 2],
+            id="money-without-data-beside-a-series-of-unknown-data",
+        ),
+        pytest.param(
+            "money_over_un_series",
+            (_DECLARED_FLOW, _SDG_SERIES),
+            replace(_ctx(), states_form=True),
+            [0, 2],
+            id="a-stated-form",
         ),
     ],
 )

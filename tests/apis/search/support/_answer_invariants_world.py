@@ -38,8 +38,7 @@ from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart, 
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -83,7 +82,6 @@ from tests.apis.search.support._harness import (
     csv_row,
     door_roles_for_test_query,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.materialise._rate_table_support import conversion_arcs, recipe_table_bodies
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -720,8 +718,6 @@ class _Bind:
         self._also_plausible, self._bindings = list(also_plausible), list(bindings)
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return (
             elected_reply(0, bindings=self._bindings, also_plausible=self._also_plausible),
             None,

@@ -21,8 +21,7 @@ from dfo_apis.search.models.doors.response import Part
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
-from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
@@ -54,7 +53,6 @@ from tests.apis.search.support._fake_coverage import (
     patch_coverage,
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,
@@ -125,8 +123,6 @@ class _BindLLM:
         self.also = also
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return elected_reply(0, also_plausible=self.also), None
 
 
@@ -250,7 +246,7 @@ def test_a_window_answer_showing_an_alternate_with_data_states_no_year_departure
     part = _part(result)
     assert [d.code for d in part.departures] == []
     assert _sentence(result) == (
-        'No data for "population of zeta". Data exists for Zeta\'s population, 2025 to 2026. '
+        'No matching data for "population of zeta" in the indicators checked. Data exists for Zeta\'s population, 2025 to 2026. '
         "Check that it measures what you asked for."
     )
 

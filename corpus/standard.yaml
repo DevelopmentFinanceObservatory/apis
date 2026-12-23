@@ -893,8 +893,8 @@
 
 - id: population-growth-global
   query: global population growth rate
-  why: Global population growth rate resolves to GrowthRate_Count_Person; the growthRate statType separates it from the plain count.
-  tags: {theme: demography, entity: none, direction: none, door: raw_text, conjunction: none}
+  why: Global population growth rate resolves to GrowthRate_Count_Person for the World, a place (Earth) under the parser conventions; the growthRate statType separates it from the plain count.
+  tags: {theme: demography, entity: region_group, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -905,7 +905,7 @@
           measurement_qualifier: null
           measurement_denominator: null
         stat_vars: [GrowthRate_Count_Person]
-      entities: []
+      entities: [{dcid: Earth, role: observationAbout}]
 
 - id: remittances-inward-kenya
   query: inward remittances to Kenya
@@ -1853,6 +1853,7 @@
 
 - id: op-why-aid-ethiopia-fell-2023
   query: Why did aid to Ethiopia fall in 2023?
+  studio_routing: true
   why: Explaining the fall in aid to Ethiopia is analysis for Studio, so search declines it or returns the DAC2a net ODA amounts with an explain operation.
   tags: {theme: aid, entity: country, direction: destination_only, time: year, door: raw_text}
   expect:
@@ -1872,6 +1873,7 @@
 
 - id: op-overview-health-spending-kenya
   query: Give me a comprehensive overview of health spending in Kenya
+  studio_routing: true
   why: An overview of health spending in Kenya asks for a report over named data, so the part carries a report operation.
   tags: {theme: health, entity: country, direction: subject, door: raw_text}
   expect:
@@ -1916,6 +1918,7 @@
 
 - id: op-change-aid-kenya-since-2010
   query: change in aid to Kenya since 2010
+  studio_routing: true
   why: Change in aid to Kenya since 2010 is a boundary case that reads as growth rather than a date window.
   tags: {theme: aid, entity: country, direction: destination_only, time: range, operation: growth, door: raw_text}
   expect:
@@ -1925,22 +1928,16 @@
 
 - id: op-total-aid-africa
   query: total aid to Africa
-  why: Total aid to Africa is a boundary case that reads as an aggregate over destination, not as the regional recipient 'Africa, regional'.
+  why: Total aid to Africa is a boundary case that sums aid over the African recipients, not the regional recipient 'Africa, regional'.
   tags: {theme: aid, entity: region_group, direction: destination_only, operation: aggregate, door: raw_text}
   expect:
-    operations:
-    - verb: aggregate
-      over: destination
     definite: {}
 
 - id: op-total-aid-sahel
   query: total aid to the Sahel countries
-  why: Total aid to the Sahel countries sums aid over the Sahel recipients, so the part carries an aggregate over destination.
+  why: Total aid to the Sahel countries sums aid over the Sahel recipients.
   tags: {theme: aid, entity: region_group, direction: destination_only, operation: aggregate, door: raw_text}
   expect:
-    operations:
-    - verb: aggregate
-      over: destination
     definite: {}
     candidates: {}
     no_data: {}
@@ -1971,12 +1968,14 @@
 
 - id: op-sectors-most-aid-kenya-2022
   query: Which sectors got the most aid in Kenya in 2022?
+  studio_routing: true
   why: Which sectors got the most aid in Kenya in 2022 ranks sectors, so the part carries a rank over category.
   tags: {theme: aid, entity: country, direction: destination_only, time: year, operation: rank, breakdown: sector, door: raw_text}
   expect:
     operations:
     - verb: rank
       over: category
+      dimension: crsPurpose
     definite: {}
 
 - id: ra-ida-replenishment
@@ -2651,6 +2650,7 @@
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2020, end: 2024}
       operations: []
+      open_roles: [origin]
 
 - id: whole-total-raw-kenya-every-donor-lists-donors
   query: ODA to Kenya from every donor in 2022
@@ -2663,6 +2663,7 @@
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2022, end: 2022}
       operations: []
+      open_roles: [origin]
 
 - id: whole-total-raw-kenya-by-donor-lists-donors
   query: ODA to Kenya by donor in 2022
@@ -2675,6 +2676,7 @@
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2022, end: 2022}
       operations: []
+      open_roles: [origin]
 
 - id: whole-total-crs-sectors-kenya-keeps-providers
   query: 'parsed: official development assistance by sector, to Kenya, rank over category, 2015 to 2022'

@@ -20,7 +20,7 @@ from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.materialise import standard_members
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard import facets_at_own_places, standard_resolve
@@ -39,6 +39,7 @@ _FEMALE = "Count_Death_FemaleDefaultScope"
 _MALE = "Count_Death_MaleDefaultScope"
 _TOTAL = "Count_Death_TotalDefaultScope"
 _OTHER = "Count_Death_OtherDefaultScope"
+_TWIN = "Count_Death_TwinTotalDefaultScope"
 _SOURCE = "dc/base/DefaultScopeFixture"
 
 
@@ -58,6 +59,7 @@ _ARCS = {
     _FEMALE: _arcs("Female"),
     _MALE: _arcs("Male"),
     _TOTAL: _arcs(None),
+    _TWIN: _arcs(None),
     _OTHER: _arcs("Other"),
 }
 
@@ -365,6 +367,28 @@ def test_a_member_left_out_on_an_unsettled_scope_keeps_the_answer_uncached(
 
     assert mat.sv_dcids == [_MALE]
     assert lost.degraded is unsettled
+    assert mat.default_scope is not None
+    assert mat.default_scope.settled is not unsettled
+
+
+@pytest.mark.parametrize(("fell_back", "settled"), [(_TOTAL, False), (_TWIN, True)])
+def test_an_elected_member_is_unsettled_by_the_ones_tried_before_it_alone(
+    fell_back: str, settled: bool
+) -> None:
+    """Two members stand for the whole family, and the answer names the first with data. A
+    fallback that emptied the first leaves the second's answer unsettled, since a later request
+    can answer with the first. One of the second, which the answer does not use, does not."""
+    scopes = {_TOTAL: [_KEN], _TWIN: [_KEN], fell_back: []}
+    answering = _TWIN if fell_back == _TOTAL else _TOTAL
+    presence = dataclasses.replace(
+        _presence(scopes, every_place=True), unsettled=frozenset({fell_back})
+    )
+
+    mat = _resolve(_shape(_TOTAL, _TWIN), _BatchRecordingGraph(_at(answering, _KEN)), presence)
+
+    assert mat.sv_dcids == [answering]
+    assert mat.default_scope is not None
+    assert (mat.default_scope.every_place, mat.default_scope.settled) == (settled, settled)
 
 
 def test_a_presence_read_without_a_probe_member_raises() -> None:

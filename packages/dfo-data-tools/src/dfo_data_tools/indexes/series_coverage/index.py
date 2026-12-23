@@ -1062,6 +1062,51 @@ class CoverageIndex:
             return None
         return FamilyLatest(year=year, series=series_holding(masks, year, self._horizon))
 
+    def elected_years(
+        self,
+        *,
+        selections: Iterable[SeriesSelection],
+        reads: Sequence[Collection[str]],
+        admits: Callable[[str, str], bool] | None = None,
+    ) -> list[int | None]:
+        """The year a `latest` read of each of `reads`, a set of variables, elects over its own
+        observation groups among those of `selections`: for each, what `elected_family_year`
+        gives for its variables alone. The coverage rows are read once for all of them."""
+        codes: list[np.ndarray] = []
+        masks: list[np.ndarray] = []
+        for selection in selections:
+            read = self._series_read(
+                variables=selection.variables,
+                bound=selection.bound,
+                served=selection.served,
+                excluded=selection.excluded,
+                admits=admits,
+                first_year=None,
+                last_year=None,
+                include=frozenset(),
+            )
+            if read is not None:
+                codes.append(dictionary_codes(read.rows[VARIABLE_COLUMN])[read.firsts])
+                masks.append(read.masks)
+        if not masks:
+            return [None] * len(reads)
+        by_code = np.concatenate(codes)
+        order = np.argsort(by_code, kind="stable")
+        by_code, held = by_code[order], np.concatenate(masks)[order]
+        years: list[int | None] = []
+        for variables in reads:
+            wanted = [self._rows.variable_codes.get(variable, -1) for variable in variables]
+            starts = np.searchsorted(by_code, wanted, side="left")
+            ends = np.searchsorted(by_code, wanted, side="right")
+            found = [held[start:end] for start, end in zip(starts, ends, strict=True)]
+            pooled = np.concatenate(found) if found else held[:0]
+            years.append(
+                elected_over(pooled, horizon=self._horizon, build_year=self._build_year)
+                if len(pooled)
+                else None
+            )
+        return years
+
     def series_by_year(
         self,
         *,
@@ -1274,6 +1319,29 @@ class CoverageIndex:
         )
         return found if kept_years is None else keeping(found, kept_years, horizon=self._horizon)
 
+    def has_series(
+        self,
+        *,
+        variables: Sequence[str],
+        bound: BoundRoles,
+        first_year: int | None = None,
+        last_year: int | None = None,
+        include: frozenset[str] = frozenset(),
+    ) -> bool:
+        """Whether `series_years` of the same arguments finds an observation group. A row
+        with a year left is one, so this reads the rows and groups none of them."""
+        kept = self._kept_rows(
+            variables=variables,
+            bound=bound,
+            served=None,
+            excluded=(),
+            admits=None,
+            first_year=first_year,
+            last_year=last_year,
+            include=include,
+        )
+        return kept is not None
+
     def _series_read(
         self,
         *,
@@ -1289,6 +1357,46 @@ class CoverageIndex:
         """The rows a read of `variables` under `bound` keeps and each observation group's years, as
         `series_years` selects them before any `latest` or `kept_years` reduction. None
         when nothing survives."""
+        kept = self._kept_rows(
+            variables=variables,
+            bound=bound,
+            served=served,
+            excluded=excluded,
+            admits=admits,
+            first_year=first_year,
+            last_year=last_year,
+            include=include,
+        )
+        if kept is None:
+            return None
+        filtered, row_masks = kept
+        keys = np.zeros(filtered.num_rows, dtype=np.int64)
+        for column in SERIES_COLUMNS:
+            width = len(cast("pa.DictionaryArray", filtered[column].chunk(0)).dictionary)
+            keys = keys * width + dictionary_codes(filtered[column]).astype(np.int64)
+        order = np.argsort(keys, kind="stable")
+        sorted_keys = keys[order]
+        starts = np.flatnonzero(np.r_[True, sorted_keys[1:] != sorted_keys[:-1]])
+        return SeriesRead(
+            rows=filtered,
+            masks=np.bitwise_or.reduceat(row_masks.take(order, axis=0), starts),
+            firsts=order[starts],
+        )
+
+    def _kept_rows(
+        self,
+        *,
+        variables: Sequence[str],
+        bound: BoundRoles,
+        served: Iterable[tuple[str, str, str | None, str | None]] | None,
+        excluded: Iterable[tuple[str, Role, str]],
+        admits: Callable[[str, str], bool] | None,
+        first_year: int | None,
+        last_year: int | None,
+        include: frozenset[str],
+    ) -> tuple[pa.Table, np.ndarray] | None:
+        """The rows `_series_read` groups, in one chunk, with their `(rows, mask_words)` year
+        masks after `_cut`. None when no row has a year left."""
         filtered = self._filtered(
             variables=variables, bound=bound, first_year=first_year, last_year=last_year
         )
@@ -1319,20 +1427,7 @@ class CoverageIndex:
         filtered, row_masks = self._cut.cut(
             filtered.combine_chunks(), mask_matrix(filtered, self._horizon), include
         )
-        if filtered.num_rows == 0:
-            return None
-        keys = np.zeros(filtered.num_rows, dtype=np.int64)
-        for column in SERIES_COLUMNS:
-            width = len(cast("pa.DictionaryArray", filtered[column].chunk(0)).dictionary)
-            keys = keys * width + dictionary_codes(filtered[column]).astype(np.int64)
-        order = np.argsort(keys, kind="stable")
-        sorted_keys = keys[order]
-        starts = np.flatnonzero(np.r_[True, sorted_keys[1:] != sorted_keys[:-1]])
-        return SeriesRead(
-            rows=filtered,
-            masks=np.bitwise_or.reduceat(row_masks.take(order, axis=0), starts),
-            firsts=order[starts],
-        )
+        return (filtered, row_masks) if filtered.num_rows else None
 
     def served_extent(
         self,

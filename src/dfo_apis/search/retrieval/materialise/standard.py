@@ -75,7 +75,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-    from dfo_apis.search.reading.model_reads.extracted import DateRequest
+    from dfo_apis.search.reading.words.dates import DateRequest
     from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
     from dfo_apis.search.retrieval.materialise.results import (
         FamilyTotalAbsent,
@@ -187,7 +187,7 @@ class _Probe(NamedTuple):
     # Members with data at their places only in other years.
     outside_years: list[ConfirmedMember]
     # The confirmed members with a point in the years the request judges by
-    # (`extracted.DateRequest.judged`), all of them unless the request trails.
+    # (`dates.DateRequest.judged`), all of them unless the request trails.
     judged: frozenset[str]
     # Whether every member was read, so `confirmed` counts every member with a point.
     read_all: bool
@@ -583,7 +583,8 @@ def standard_resolve(
     or `consulted_union`, so a countries fallback this request alone took that shapes the
     result keeps the answer out of the response cache.
     The result includes the union of the scopes of the statistical variables it names as
-    ``default_scope``, and none when no member asserts every bound property, since it then
+    ``default_scope``, unsettled when the scope of a member it serves, or tried ahead of the
+    one it elects, did not settle, and none when no member asserts every bound property, since it then
     serves no `StatVar`. A presence read that lacks one of those members raises
     `AssertionError`. A subject entity beside it raises too.
 
@@ -619,12 +620,16 @@ def standard_resolve(
             )
         place_dcids = list(default_presence.consulted_union(answering).places)
 
+    # The members the answer asked for: every one it serves, or tried in election order.
+    asked = answering if multi_collect else served
     # The places the default-scope facet reads covered, once they have been read.
     read_places: set[str] | None = None
 
     def scoped(result: Materialised) -> Materialised:
-        """`result` settled on the default scope of the statistical variables it serves. A scope naming a
-        place the facet reads did not cover raises. An unread place can still have data."""
+        """`result` settled on the default scope of the statistical variables it serves, unsettled
+        when that of any `asked` member is: a member with no row at its countries can have one
+        at a place this request did not read. A scope naming a place the facet reads did not
+        cover raises. An unread place can still have data."""
         if default_presence is None:
             return result
         scope = default_presence.consulted_union(result.sv_dcids)
@@ -633,6 +638,8 @@ def standard_resolve(
                 f"the default scope of {result.sv_dcids!r} settles on {sorted(unread)!r}, "
                 "which the facet reads did not cover"
             )
+        if not default_presence.consulted_union(asked).settled:
+            scope = replace(scope, every_place=False, settled=False)
         return replace(result, default_scope=scope)
 
     scope_check = default_scope_short_circuit(
@@ -788,6 +795,8 @@ def standard_resolve(
             )
         )
 
+    if not multi_collect and not serves_every:
+        asked = served[: served.index(collected[0][0]) + 1]
     return scoped(
         _materialise_collected(
             collected,

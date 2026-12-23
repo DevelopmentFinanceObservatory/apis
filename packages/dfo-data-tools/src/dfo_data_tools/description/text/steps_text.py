@@ -53,7 +53,7 @@ from dfo_data_tools.description.records.steps import (
     VersionRef,
 )
 from dfo_data_tools.description.records.stored import LONG_TEXT_MAX_LENGTH, clipped
-from dfo_data_tools.description.words.vocabulary import UNIT_PLURALS, Vocabulary
+from dfo_data_tools.description.words.vocabulary import UNIT_PLURALS, Vocabulary, named_source
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import (
     FlowFamily,
@@ -964,13 +964,28 @@ def _kept_label(ref: StepRef, words: _Words) -> str | None:
     return words.evidence.get(ref.ref)
 
 
+def _source_words(ref: StepRef, words: _Words) -> str:
+    """A source's label, or words saying it has none."""
+    current, kept = _source_labels(ref, words)
+    return current or kept or "an unnamed source"
+
+
+def _source_labels(ref: StepRef, words: _Words) -> tuple[str | None, str | None]:
+    """A source's label today, and the one stored with the step or kept by its record, each
+    `None` where it does not name the source (`named_source`)."""
+    return (
+        named_source(ref.ref, words.vocabulary.label(ref.ref)),
+        named_source(ref.ref, _held(ref.label), _kept_label(ref, words)),
+    )
+
+
 def _choose_source(words: _Words) -> str:
     choice = words.step.choice
     if choice is MISSING:
         return _sentence("Chose one source of several", words)
-    head = f"Chose {_ref_words(choice.chosen, words)}"
+    head = f"Chose {_source_words(choice.chosen, words)}"
     if choice.others:
-        others = [_ref_words(ref, words) for ref in choice.others]
+        others = list(dict.fromkeys(_source_words(ref, words) for ref in choice.others))
         head += f" over {series_text(others)}"
     ranking = ", then ".join(name.replace("_", " ") for name in choice.ranking)
     return _sentence(f"{head}, ranking by {ranking}", words)
@@ -1260,6 +1275,17 @@ def _join_ref(ref: StepRef | VersionRef, served: _Json, words: _Words, path: str
     words.gaps.append(f"{path}.label")
 
 
+def _join_source(ref: StepRef, served: _Json, words: _Words, path: str) -> None:
+    """As `_join_ref`, for a source, whose dcid is no label of it (`_source_labels`)."""
+    current, kept = _source_labels(ref, words)
+    served.pop("label", None)
+    served.pop("at_mint", None)
+    if not _set_label(served, current or kept, current=current is not None):
+        words.gaps.append(f"{path}.label")
+    elif current is None:
+        served["at_mint"] = True
+
+
 def _join_unit(unit: Unit, served: _Json | None, words: _Words, path: str) -> None:
     if unit is None or served is None:
         return
@@ -1289,9 +1315,9 @@ def _join_labels(step: Step, served: _Json, words: _Words) -> None:
             _join_ref(step_input, served["inputs"][role], words, f"{path}.inputs.{role}")
     if step.choice is not MISSING:
         choice = served["choice"]
-        _join_ref(step.choice.chosen, choice["chosen"], words, f"{path}.choice.chosen")
+        _join_source(step.choice.chosen, choice["chosen"], words, f"{path}.choice.chosen")
         for index, ref in enumerate(step.choice.others):
-            _join_ref(ref, choice["others"][index], words, f"{path}.choice.others.{index}")
+            _join_source(ref, choice["others"][index], words, f"{path}.choice.others.{index}")
     if step.summed is not MISSING:
         variables = served["summed"]["variables"]
         for index, ref in enumerate(step.summed.variables):

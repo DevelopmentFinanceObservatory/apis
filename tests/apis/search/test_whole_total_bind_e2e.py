@@ -71,7 +71,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity, ExtractedOperation
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.units.departures import OPERATIONS_NOT_RUN
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -99,6 +98,7 @@ from tests.apis.search.support._binders import FixedBinder, ReplyBinder, elected
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader, offline_resolve
+from tests.apis.search.support._reading import entity
 from tests.apis.search.test_aid_dataset_bind_e2e import (
     COMMITMENTS_MEMBER,
     CRS_MEMBER,
@@ -1827,10 +1827,10 @@ def test_a_place_without_a_direction_and_no_directed_place_keeps_every_table(
     as a creditor."""
     _both_tables_coverage(monkeypatch, 2020)
     menus = []
-    for entity in ({"text": "Ethiopia"}, {"text": "Ethiopia", "role": "to"}):
+    for posted in ({"text": "Ethiopia"}, {"text": "Ethiopia", "role": "to"}):
         binder = _MemberPickBinder(DAC2A_MEMBER)
         offline_resolve(
-            parsed({"entities": [entity], "time": "2020", "variable": VARIABLE}),
+            parsed({"entities": [posted], "time": "2020", "variable": VARIABLE}),
             graph=whole_total_graph(variable=VARIABLE, members=(*DAC2A_PAIR, *DAC1_ODA)),
             llm=ScriptedLLM(VARIABLE),
             sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -3089,28 +3089,31 @@ def test_official_donors_read_departs_only_where_coverage_left_a_donor_out(
     assert ("official_donors_read" in [d.code for d in departures]) is private
 
 
-_EXTRACTED_ETHIOPIA = ExtractedEntity(text="Ethiopia", span="Ethiopia", role="recipient", cue="to")
+_EXTRACTED_ETHIOPIA = entity("Ethiopia", "destination")
 
 
 def _raw(
     query: str,
     *,
     dropped: tuple[str, ...] = (),
-    operations: tuple[ExtractedOperation, ...] = (),
-    entities: tuple[ExtractedEntity, ...] = (),
+    breakdowns: tuple[str, ...] = (),
+    entities: tuple[dict, ...] = (),
+    members: tuple[str, ...] = (),
 ) -> DefinitePart:
-    """The one part the raw-text door answers `query` with, extraction reading the
-    variable, Ethiopia as recipient and `entities`, and dropping `dropped`."""
+    """The one part the raw-text door answers `query` with, the reading posting the
+    variable with the `dropped` qualifiers, `breakdowns` and `members` axes, and Ethiopia as
+    recipient and `entities`."""
+    part = {
+        "measure": VARIABLE,
+        "qualifiers": list(dropped),
+        "breakdowns": list(breakdowns),
+        "members": list(members),
+    }
     return _part(
         offline_resolve(
             ResolveRequest(input=RawTextInput(query=query)),
             graph=whole_total_graph(),
-            llm=ScriptedLLM(
-                VARIABLE,
-                dropped=dropped,
-                operations=operations,
-                entities=(_EXTRACTED_ETHIOPIA, *entities),
-            ),
+            llm=ScriptedLLM(parts=[part], entities=(_EXTRACTED_ETHIOPIA, *entities)),
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )
     )
@@ -3121,12 +3124,8 @@ def _raw(
     [
         pytest.param(
             "official development assistance to Ethiopia by donor",
-            {
-                "operations": (
-                    ExtractedOperation(verb="rank", variable=0, phrase="by donor", over="origin"),
-                )
-            },
-            id="by-donor-read-as-a-rank",
+            {"breakdowns": ("donor",)},
+            id="by-donor-read-as-a-breakdown",
         ),
         pytest.param(
             "official development assistance to Ethiopia by donor",
@@ -3135,14 +3134,8 @@ def _raw(
         ),
         pytest.param(
             "official development assistance to Ethiopia for each donor",
-            {
-                "operations": (
-                    ExtractedOperation(
-                        verb="aggregate", variable=0, phrase="for each donor", over="origin"
-                    ),
-                )
-            },
-            id="each-donor-read-as-a-sum",
+            {"breakdowns": ("donor",)},
+            id="each-donor-read-as-a-breakdown",
         ),
         pytest.param(
             "official development assistance to Ethiopia from each donor",
@@ -3151,16 +3144,7 @@ def _raw(
         ),
         pytest.param(
             "official development assistance to Ethiopia from every donor",
-            {
-                "entities": (
-                    ExtractedEntity(
-                        text="every donor",
-                        span="every donor",
-                        role="source",
-                        cue="from",
-                    ),
-                )
-            },
+            {"entities": (entity("every donor", "origin"),), "members": ("origin",)},
             id="every-donor-read-as-a-place",
         ),
     ],
@@ -3169,7 +3153,7 @@ def test_a_raw_text_breakdown_by_a_role_lists_its_members(
     monkeypatch: pytest.MonkeyPatch, query: str, extracted: dict[str, Any]
 ):
     """On the raw-text door, "by donor", "each donor" and "every donor" ask for one value
-    per donor, however extraction carries them: the part opens the donor side as
+    per donor, however the reading carries them: the part opens the donor side as
     `open_roles: ["donor"]` does on the parsed door, reads no whole total, runs no
     operation for the phrase and drops no qualifier."""
     coverage(monkeypatch)
@@ -3199,19 +3183,22 @@ def test_a_raw_text_breakdown_by_a_role_lists_its_members(
         ),
     ],
 )
-def test_a_raw_text_sum_tagged_with_breakdown_words_keeps_its_operation(
+def test_a_sum_tagged_with_breakdown_words_keeps_its_operation(
     monkeypatch: pytest.MonkeyPatch, query: str, phrase: str
 ):
-    """ "By" or "across" a role reads as a breakdown only on a rank. A sum tagged with
-    either keeps its operation on the part and departs as not applied, as any operation
-    Search does not run."""
+    """ "By" or "across" a role reads as a breakdown only on a rank. A parsed part's sum
+    tagged with either keeps its operation on the part and departs as not applied, as any
+    operation Search does not run."""
     coverage(monkeypatch)
 
-    answer = _raw(
-        query,
-        operations=(
-            ExtractedOperation(verb="aggregate", variable=0, phrase=phrase, over="origin"),
-        ),
+    answer = _part(
+        _resolve(
+            {
+                "entities": [TO_ETHIOPIA],
+                "operations": [{"over": "origin", "phrase": phrase, "verb": "aggregate"}],
+                "variable": VARIABLE,
+            }
+        )
     )
 
     assert [(op.verb, op.phrase) for op in answer.operations] == [("aggregate", phrase)]
@@ -3220,46 +3207,6 @@ def test_a_raw_text_sum_tagged_with_breakdown_words_keeps_its_operation(
         for departure in answer.departures
         if departure.code == "operation_not_applied"
     ] == [phrase]
-
-
-@pytest.mark.parametrize(
-    "extracted",
-    [
-        pytest.param({"dropped": ("across donors",)}, id="dropped"),
-        pytest.param(
-            {
-                "entities": (
-                    ExtractedEntity(
-                        text="across donors",
-                        span="across donors",
-                        role="source",
-                        cue="across",
-                    ),
-                )
-            },
-            id="read-as-a-place",
-        ),
-    ],
-)
-def test_a_by_or_across_phrase_beside_a_sum_opens_no_side(
-    monkeypatch: pytest.MonkeyPatch, extracted: dict[str, Any]
-):
-    """A "by" or "across" phrase beside a sum, whether extraction drops it or reads it as a
-    place, follows the rule of an operation's own phrase: only a rank reads it as a
-    breakdown, so "total ... across donors" keeps the donor total and opens no side. The
-    total meets the phrase, so neither a warning nor a departure reports it unapplied."""
-    coverage(monkeypatch)
-
-    answer = _raw(
-        "total official development assistance to Ethiopia across donors",
-        operations=(ExtractedOperation(verb="aggregate", variable=0, phrase="total"),),
-        **extracted,
-    )
-
-    assert answer.spec.definition.identity.open_roles is None
-    assert _origin(answer.spec) == ["DACOfficialDonors"]
-    assert [w.code for w in answer.warnings if w.code == "query_qualifier_dropped"] == []
-    assert [d.asked for d in answer.departures if d.code == "measure_not_applied"] == []
 
 
 def test_a_raw_text_side_read_whole_names_the_words_that_list_its_members(
@@ -3962,7 +3909,7 @@ _TRAILING_GRID = [
     for lag in (0, 1)
 ] + [
     # The read's first year (`scope_min_year`) falls after the span would start, so the range
-    # settles from it (`extracted.TrailingSpan.settled`), inside the marker's years or before them.
+    # settles from it (`dates.TrailingSpan.settled`), inside the marker's years or before them.
     pytest.param(
         named,
         last,
@@ -4632,20 +4579,21 @@ def test_developing_countries_listed_under_total_oda_list_off_dac2a(
 def test_developing_countries_on_the_raw_door_name_one_population_read_whole_or_listed(
     monkeypatch: pytest.MonkeyPatch, text: str
 ):
-    """Extraction marks "developing countries" with `members` true or false. Either way the
-    text states the developing countries' total as its ref; read whole DAC2a binds that total
-    as the recipient, and read as its members the recipient side opens on the listing
-    gate's shape."""
+    """The reading's part lists the destination axis among its `members` or lists none.
+    Either way the text states the developing countries' total as its ref; read whole DAC2a
+    binds that total as the recipient, and read as its members the recipient side opens on
+    the listing gate's shape."""
     _developing_coverage(monkeypatch)
-    france = ExtractedEntity(text="France", span="France", role="source", cue="from")
+    france = entity("France", "origin")
+    recipient = entity(text, "destination")
 
     def answer(members: bool) -> DefinitePart:
-        listed = ExtractedEntity(text=text, span=text, role="recipient", cue="to", members=members)
+        part = {"measure": VARIABLE, "members": ["destination"] if members else []}
         return _part(
             offline_resolve(
                 ResolveRequest(input=RawTextInput(query=f"{VARIABLE} from France to {text}")),
                 graph=whole_total_graph(variable=VARIABLE),
-                llm=ScriptedLLM(VARIABLE, entities=(france, listed)),
+                llm=ScriptedLLM(parts=[part], entities=(france, recipient)),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
             )
         )

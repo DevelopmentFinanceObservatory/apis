@@ -28,7 +28,6 @@ class TestNumericBounds:
             ("SEARCH_MAX_CANDIDATES", "0"),
             ("SEARCH_MAX_VARIABLES", "0"),
             ("SEARCH_MAX_ENTITIES", "0"),
-            ("SEARCH_MAX_ENTITY_OCCURRENCES", "0"),
             ("SEARCH_BIND_TOP_K", "0"),
             ("SEARCH_OBS_PREVIEW_CONCURRENCY", "0"),
             ("SEARCH_OBS_PREVIEW_TOTAL_CONCURRENCY", "0"),
@@ -51,11 +50,10 @@ class TestNumericBounds:
             ("SEARCH_JEV_SHADOW_CONTROL", "-0.1"),
             ("SEARCH_JEV_SHADOW_CONTROL", "nan"),
             ("SEARCH_JEV_SHADOW_MAX_INFLIGHT", "0"),
-            ("SEARCH_STUDIO_ROUTER_AUTO", "1.5"),
-            ("SEARCH_STUDIO_ROUTER_MAX_CONCURRENCY", "0"),
-            ("SEARCH_STUDIO_ROUTER_MAX_CONCURRENCY", "36"),
-            ("SEARCH_STUDIO_ROUTER_OFFER", "0.65"),
-            ("SEARCH_STUDIO_ROUTER_OFFER", "nan"),
+            ("SEARCH_PARSER_SERVICE_TIMEOUT_S", "0"),
+            ("SEARCH_PARSER_SERVICE_TIMEOUT_S", "10"),
+            ("SEARCH_PARSER_BREAKER_FAILURES", "0"),
+            ("SEARCH_PARSER_BREAKER_OPEN_S", "0"),
             ("SEARCH_MAX_QUERY_CHARS", "0"),
             ("SEARCH_REQUEST_TIMEOUT_S", "0"),
             ("SEARCH_REQUEST_TIMEOUT_S", "-1"),
@@ -79,8 +77,6 @@ class TestNumericBounds:
             ("SEARCH_LLM_MEMO_TTL_S", "nan"),
             ("SEARCH_LLM_MEMO_MAX_BYTES", "-1"),
             ("SEARCH_LLM_MEMO_MAX_ENTRY_BYTES", "0"),
-            ("SEARCH_EXTRACT_STORE", "disk"),
-            ("SEARCH_EXTRACT_STORE", "file:"),
         ],
     )
     def test_numeric_bounds_out_of_range_raises(
@@ -103,16 +99,6 @@ class TestNumericBounds:
         same convention as SEARCH_SDMX_FACET_CACHE_SIZE."""
         monkeypatch.setenv("SEARCH_LLM_MEMO_MAX_BYTES", "0")
         assert config.SearchSettings().llm_memo_max_bytes == 0
-
-    def test_entity_occurrence_cap_below_entity_cap(self, monkeypatch: pytest.MonkeyPatch):
-        # SEARCH_MAX_ENTITY_OCCURRENCES must be >= SEARCH_MAX_ENTITIES: an
-        # occurrence cap tighter than the distinct-name cap would refuse a
-        # query test_conjunction.py::test_entity_dedup_before_cap already
-        # pins as legitimate (SEARCH_MAX_ENTITIES + 1 occurrences of ONE name).
-        monkeypatch.setenv("SEARCH_MAX_ENTITIES", "96")
-        monkeypatch.setenv("SEARCH_MAX_ENTITY_OCCURRENCES", "50")
-        with pytest.raises(ValueError, match="SEARCH_MAX_ENTITY_OCCURRENCES"):
-            config.SearchSettings()
 
     def test_variable_concurrency_below_max_variables(self, monkeypatch: pytest.MonkeyPatch):
         # SEARCH_MAX_VARIABLE_CONCURRENCY must be >= SEARCH_MAX_VARIABLES.

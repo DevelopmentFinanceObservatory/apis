@@ -25,14 +25,17 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.terms.grammar import (
     SentenceToken,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.tokens import sentence_from_plan
 from tests.apis.search.render._helpers import assert_round_trip
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
-from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._binders import (
+    REMITTANCES_CANDIDATES,
+    KeyedBindReplyLLM,
+    elected_reply,
+)
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -44,12 +47,27 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-def _resolve(query: str, *, pac: bool | None = None, sdmx: FakeSdmxClient | None = None) -> Part:
+def _resolve(
+    query: str,
+    *,
+    pac: bool | None = None,
+    sdmx: FakeSdmxClient | None = None,
+    llm: KeyedBindReplyLLM | None = None,
+) -> Part:
     request = ResolveRequest(
         input=RawTextInput(query=query),
         response_options=ResolveOptions(),
     )
-    return offline_resolve(request, pac=pac, sdmx=sdmx or FakeSdmxClient()).parts[0]
+    return offline_resolve(request, pac=pac, sdmx=sdmx or FakeSdmxClient(), llm=llm).parts[0]
+
+
+def _remittances_candidates() -> Part:
+    """remittances-pct-gdp-nigeria under the hand-built `REMITTANCES_CANDIDATES` bind reply,
+    since the sampled one answers definite."""
+    return _resolve(
+        "remittances as percentage of GDP in Nigeria",
+        llm=KeyedBindReplyLLM(REMITTANCES_CANDIDATES),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -98,7 +116,7 @@ def test_candidates_count_summary_sentence():
     The elected reading comes first, then its rival, the share the model nominated
     (status rule 2(b)).
     """
-    r = _resolve("remittances as percentage of GDP in Nigeria")
+    r = _remittances_candidates()
     assert isinstance(r, CandidatesPart)
     assert r.rendered_sentence == (
         "2 readings. "
@@ -128,7 +146,7 @@ def test_sentence_plan_present_on_the_resolved_spec():
 def test_sentence_plan_wraps_candidates_summary():
     """The part's plan states the readings as text tokens that join to its sentence;
     each candidate keeps its own sentence plan."""
-    r = _resolve("remittances as percentage of GDP in Nigeria")
+    r = _remittances_candidates()
     assert isinstance(r, CandidatesPart)
     assert r.rendered_sentence is not None
     assert r.sentence_plan is not None
@@ -168,8 +186,6 @@ class _FixedBindLLM:
     """Elects shape index 0 unconditionally, with no constraint bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"
@@ -208,7 +224,7 @@ def test_place_other_kind_resolution_reaches_no_observations():
     # constraints. The checked member is not its family's total, so the part departs
     # with the measure it checked.
     assert r.rendered_sentence == (
-        "No data for California's person for years 15 onwards with income. You asked for "
+        "No data for California's person for years 15 onwards with income in the indicators checked. You asked for "
         "income. This checked person, the closest measure the data holds."
     )
 

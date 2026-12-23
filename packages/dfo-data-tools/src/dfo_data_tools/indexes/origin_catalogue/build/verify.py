@@ -9,7 +9,7 @@ refused places and UN tables were included forward from an earlier one, and
 returns a non-zero status when no build loads or its UN tables do not.
 
 Pass an artefact URI as an argument, or set `ORIGIN_CATALOGUE_URI`. A job
-run that skips or discards its build exits 0 without publishing, so deploys
+run can skip or discard its build and exit 0 without publishing, so deploys
 run this check before moving services to the image.
 
 Usage:

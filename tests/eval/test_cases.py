@@ -398,6 +398,7 @@ def test_the_hash_ignores_fields_outside_the_request_and_expectation(raw_example
         lambda raw: raw["expect"]["no_data"].update(category="unresolved"),
         lambda raw: raw["expect"]["definite"]["measure"]["bound"].update(crsPurpose="X"),
         lambda raw: raw.update(repeat=5),
+        lambda raw: raw.update(studio_routing=True),
         lambda raw: raw["expect"]["definite"].update(warnings_absent=["slot_defaulted"]),
         lambda raw: raw["expect"]["definite"].update(departures={"absent": ["closest_match"]}),
         lambda raw: raw["expect"]["definite"].update(total=True),
@@ -767,6 +768,7 @@ def test_an_expanding_group_without_a_node_is_named_by_label(families):
         {"group_id": "groups/G20", "label": "G20", "role": "origin", "expands": True},
         {"dcid": "G20", "group_id": "groups/G20", "role": "origin", "expands": True},
         {"dcid": "country/KEN", "group_id": "groups/G20", "role": "destination"},
+        {"dcid": "country/KEN", "role": "destination", "or_total": "Earth"},
     ],
 )
 def test_an_entity_names_itself_once(families, entity):
@@ -805,6 +807,8 @@ def test_the_hash_covers_a_group_id_and_leaves_it_out_when_unset(families):
     assert hashed(by_id) != hashed(by_id | {"group_id": "groups/G7"})
     assert hashed(by_id) != hashed(by_label)
     assert hashed(by_label) == hashed(by_label | {"group_id": None})
+    assert hashed(by_id) != hashed(by_id | {"or_total": "G20Total"})
+    assert hashed(by_id) == hashed(by_id | {"or_total": None})
 
 
 def test_the_hash_covers_a_group_label(families):

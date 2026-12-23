@@ -21,7 +21,6 @@ from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,
@@ -51,12 +50,10 @@ from tests.apis.search.support._alternate_replay import (
 )
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._builders import sv_arcs
-from tests.apis.search.support._quantity import NO_QUANTITY
 
 # The aid fixtures' coverage and recorded exclusion reads, applied to every question here.
 from tests.apis.search.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixtures)
     _coverage,
-    _read_recorded_exclusions,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
@@ -71,7 +68,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
     "_coverage",
-    "_read_recorded_exclusions",
 )
 
 
@@ -182,8 +178,6 @@ class _FlowDraftingLLM:
         self._flow = flow
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return elected_reply(
             0,
             bindings=[
@@ -536,7 +530,8 @@ def test_the_walk_narrows_exactly_the_sets_grounding_leaves_as_written(
     (`_narrow_to_walked`) and on an alternate (`_alternate_on_walked`). A family the index
     carries whose taxonomy was not read from the index's rows is no whole taxonomy, so
     grounding leaves the set and the walk narrows it."""
-    monkeypatch.setattr(bind_module, "identity_member_facts", lambda _shape: ({}, index_rows))
+    rows = (object(),) if index_rows else ()
+    monkeypatch.setattr(bind_module, "identity_index_rows", lambda _shape: rows)
     monkeypatch.setattr(bind_module, "held_family_exact", lambda _shape: False)
     shape = dataclasses.replace(_age_shape(), slot_taxonomy_index_sourced=taxonomy_from_index)
     drafted = SlotBindingDraft(
@@ -849,10 +844,11 @@ def _population_kind(monkeypatch: pytest.MonkeyPatch, kind: str) -> ShapeDraft:
         pop_type="Person", meas_prop="count", stat_type="measuredValue", label="f", gender="Female"
     )
     population = {"Count_Person_Female": ArcsMemberFacts(arcs=female)}
-    for module in (bind_module, phase_election_module):
-        monkeypatch.setattr(
-            module, "identity_member_facts", lambda _shape: (population, index_rows)
-        )
+    rows = (object(),) if index_rows else ()
+    monkeypatch.setattr(bind_module, "identity_index_rows", lambda _shape: rows)
+    monkeypatch.setattr(
+        phase_election_module, "identity_member_facts", lambda _shape: (population, index_rows)
+    )
     monkeypatch.setattr(bind_module, "held_family_exact", lambda _shape: exact)
     monkeypatch.setattr(bind_module, "holds_family_members", lambda _shape: holds)
     return dataclasses.replace(_age_shape(), slot_taxonomy_index_sourced=taxonomy_from_index)

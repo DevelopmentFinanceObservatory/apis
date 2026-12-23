@@ -22,6 +22,7 @@ from tests.apis.search.support._base_identity import (
     make_identity,
     subject_entity,
 )
+from tests.apis.search.support._binders import REMITTANCES_CANDIDATES, KeyedBindReplyLLM
 from tests.apis.search.support._builders import value_slot as _value_slot
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -109,9 +110,16 @@ def test_place_constraint_off_spec_definition_hashes_to_spec_id():
 # ---------------------------------------------------------------------------
 
 
+def _remittances_candidates():
+    """remittances-pct-gdp-nigeria's part under the hand-built `REMITTANCES_CANDIDATES` bind
+    reply, since the sampled one answers definite."""
+    request = make_request("remittances as percentage of GDP in Nigeria")
+    return offline_resolve(request, llm=KeyedBindReplyLLM(REMITTANCES_CANDIDATES)).parts[0]
+
+
 def test_candidates_response_specs_definitions_hash_to_their_spec_ids():
     """Every candidate definition hashes to its own ``spec_id``."""
-    result = offline_resolve(make_request("remittances as percentage of GDP in Nigeria")).parts[0]
+    result = _remittances_candidates()
     assert isinstance(result, CandidatesPart)
     assert len(result.candidates.specs) >= 2
     for spec in result.candidates.specs:
@@ -379,7 +387,7 @@ def test_standard_resubmit_definition_hashes_to_spec_id():
 
 def test_emitted_definition_hashes_to_its_own_spec_id():
     """An emitted candidate definition hashes to its own ``spec_id``."""
-    result = offline_resolve(make_request("remittances as percentage of GDP in Nigeria")).parts[0]
+    result = _remittances_candidates()
     assert isinstance(result, CandidatesPart)
     _assert_definition_hashes_to_spec_id(result.candidates.specs[0])
 

@@ -81,9 +81,10 @@ problem code a response includes must stay registered on its route at its status
 fails for a wire change you intend, commit the change, record the contract against your branch's
 local app with spec-kit's `tools/capture_client_contract.py`
 (`openapi --dfo-apis <checkout>`, then `record --base-url http://127.0.0.1:8083/api`), open the
-spec-kit PR, and cut a spec-kit release. Move all six spec-kit pins to that release's commit in
-the same dfo-apis PR as the change: `dfo-spec-kit` and `dfo-spec-kit-client-contract` in the root
-`pyproject.toml`, and the four in `packages/dfo-data-tools/pyproject.toml`. A change that keeps
+spec-kit PR, and cut a spec-kit release. Move every spec-kit pin to that release's commit in
+the same dfo-apis PR as the change: the two in the root `pyproject.toml`, the five in
+`packages/dfo-data-tools/pyproject.toml`, and the three in
+`packages/dfo-analysis-engine/pyproject.toml`. A change that keeps
 the shape and alters behaviour passes this test, and the sdk's scheduled end-to-end run catches
 it after merge.
 
@@ -213,6 +214,8 @@ Or build directly with Docker:
 docker build -t dfo-apis .
 docker run -p 8080:8080 -e GEMINI_API_KEY=<key> dfo-apis
 ```
+
+The search binder defaults to Jev, so the app refuses to start without `TYPESAFE_API_KEY`. Pass `-e TYPESAFE_API_KEY=<key>`, or `-e SEARCH_BINDER=gemini` to bind on Gemini alone.
 
 ## Branches and releases
 

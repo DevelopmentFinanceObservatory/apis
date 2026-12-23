@@ -64,15 +64,10 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
-from dfo_apis.search.reading.model_reads.extract import (
-    Extraction,
-)
-from dfo_apis.search.reading.model_reads.extracted import (
-    ExtractedEntity,
-    ExtractedOperation,
-)
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
+from dfo_apis.search.runtime.clients.parser_contract import (
+    Target,
+)
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -92,7 +87,7 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import run_pinned
-from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import target
 from tests.fixtures import FakeGraph, declare_regions, make_resolver
 
 # Places.
@@ -573,22 +568,20 @@ class _Bind:
         self._also_plausible = list(also_plausible) or None
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=self._also_plausible), None
 
 
-class _Extract(_Bind):
-    """Reads every query as one extraction, and binds as `_Bind` does."""
+class _Read(_Bind):
+    """Reads every query as `reading`, a `Target`, and binds as `_Bind` does."""
 
-    def __init__(self, extraction: Extraction) -> None:
+    def __init__(self, reading: Mapping[str, Any]) -> None:
         super().__init__()
-        self._extraction = extraction
+        self._reading = reading
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is Extraction:
-            return self._extraction, None
+        if schema is Target:
+            return Target.model_validate(self._reading), None
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 
@@ -749,24 +742,26 @@ class Doors:
         self,
         query: str,
         stat_var: str,
-        *entities: ExtractedEntity,
-        operations: Sequence[ExtractedOperation] = (),
+        *entities: Mapping[str, Any],
+        qualifiers: Sequence[str] = (),
+        members: Sequence[str] = (),
     ) -> ResolveResponse:
-        """The raw-text door's answer to `query`, whose extraction is `stat_var`'s measure
-        at `entities` with `operations`, with its observations."""
-        extraction = Extraction(
-            kind="resolution",
-            variables=[VARIABLE_TEXT[stat_var]],
-            entities=list(entities),
-            operations=list(operations),
-        )
+        """The raw-text door's answer to `query`, read as `stat_var`'s measure with
+        `qualifiers` at `entities` (`TargetEntity` fields), asking member by member on the
+        `members` axes (`TargetPart.members`), with its observations."""
+        part = {
+            "measure": VARIABLE_TEXT[stat_var],
+            "qualifiers": list(qualifiers),
+            "members": list(members),
+        }
+        reading = target(measures=[part], entities=entities)
         return self._resolve(
             "first_answer",
             ResolveRequest(
                 input=RawTextInput(query=query),
                 response_options=ResolveOptions(include_observations=True),
             ),
-            llm=_Extract(extraction),
+            llm=_Read(reading),
         )
 
     def identity(
@@ -858,13 +853,15 @@ class Doors:
 # Reading an answer off the wire.
 
 
-def origin(text: str, *, members: bool = False) -> ParsedEntity:
-    """`text` named as a flow's origin, asked for as its members when `members`."""
+def origin(text: str, *, members: bool | None = None) -> ParsedEntity:
+    """`text` named as a flow's origin, posting `members` as given: true asks for its
+    members, false reads it whole, and None leaves the flag out."""
     return ParsedEntity(text=text, role_text="from", members=members)
 
 
-def destination(text: str, *, members: bool = False) -> ParsedEntity:
-    """`text` named as a flow's destination, asked for as its members when `members`."""
+def destination(text: str, *, members: bool | None = None) -> ParsedEntity:
+    """`text` named as a flow's destination, posting `members` as given: true asks for its
+    members, false reads it whole, and None leaves the flag out."""
     return ParsedEntity(text=text, role_text="to", members=members)
 
 
@@ -873,7 +870,7 @@ def members(text: str) -> ParsedEntity:
     return ParsedEntity(text=text, members=True)
 
 
-def pinned(dcid: str, text: str | None = None, *, members: bool = False) -> ParsedEntity:
+def pinned(dcid: str, text: str | None = None, *, members: bool | None = None) -> ParsedEntity:
     """The node `dcid` pinned under `text`, its label by default, asked for as its members
     when `members`."""
     return ParsedEntity(text=text or LABEL[dcid], dcid=dcid, members=members)

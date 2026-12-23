@@ -67,6 +67,8 @@ sdmx = ["dfo-data-tools[sdmx]"]
 # and sdmx-live.yml syncs this extra.
 coverage = ["dfo-data-tools[coverage]"]
 engine = [
+    # search.engine.entry.entity_guard's edit distance.
+    "rapidfuzz>=3.14",
     # `httpx`: dfo_apis.search.runtime.clients.llm hands google-genai its own httpx.AsyncClient, and
     # google-genai 3 installs only httpx2 unless this extra is named.
     "google-genai[httpx]>=3.6.1",
@@ -421,8 +423,8 @@ dfo-analysis-engine = { workspace = true }
 # definition, options and snapshot routes.
 # Follow-up: move all ten to a real spec-kit tag once one is cut, so a future
 # force-push or GC on spec-kit's dev can't silently break this lock.
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "889d2dde00515ad3fc548e899ef1c559160c0b53", subdirectory = "python/spec-kit" }
-dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "889d2dde00515ad3fc548e899ef1c559160c0b53", subdirectory = "python/client-contract" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "16f8b2e709edd5c52a2e4edc6f29a7951a9a6696", subdirectory = "python/spec-kit" }
+dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "16f8b2e709edd5c52a2e4edc6f29a7951a9a6696", subdirectory = "python/client-contract" }
 # Pinned to a release tag; the evals repository protects v* tags from moving.
 dfo-evals = { git = "https://github.com/DevelopmentFinanceObservatory/evals.git", tag = "v0.1.0" }
 
@@ -452,10 +454,8 @@ markers = [
 [tool.ty.src]
 # Type-check the shipped packages only. The suite leans on mocks, partially
 # populated fixtures, and deliberately ill-typed inputs, so checking it reports
-# noise rather than defects; pytest is what guards the tests. promptlab is a
-# development tool, not shipped (see [tool.uv.build-backend]), but it is
-# still real source worth checking.
-include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src", "promptlab"]
+# noise rather than defects; pytest is what guards the tests.
+include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src"]
 
 [tool.ty.environment]
 # Resolve imports against the project venv (python 3.12 + engine extras) rather
@@ -477,8 +477,11 @@ python = ".venv"
 # is French for "years" in the relative-date phrases time_bind reads.
 # "exclues" is French query text in tests/apis/search/reading/matches/test_source_scan.py.
 # geo_names.json is the resolver's export of place names, in several languages.
-skip = "tests/apis/search/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json"
-ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans,exclues"
+# The parser contract's prompt.md and schema.json are search-ft's export, compared byte for
+# byte, and hold query text in several languages. "bloc" is a group of countries.
+# region_names.py holds the names of regions in several languages.
+skip = "tests/apis/search/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json,*/parser_contract/prompt.md,*/parser_contract/schema.json,*/entry/region_names.py"
+ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans,exclues,bloc"
 
 [tool.ruff]
 target-version = "py312"

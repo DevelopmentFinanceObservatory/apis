@@ -497,6 +497,8 @@ class TestWarmUp:
 
         with _live_client(monkeypatch, graph) as client:
             wait_until(lambda: _schema_stats(client)["entries"] == 1)
+            # `GET /internal/refresh` holds an instance's first call for this task.
+            wait_until(client.app.state.startup_build.done)
             reads = _reads(graph)
             document = client.get(_DOCUMENT)
 
@@ -554,7 +556,7 @@ class TestWarmUp:
     def test_a_warm_build_past_its_bound_lands_later(
         self, generation, monkeypatch: pytest.MonkeyPatch
     ):
-        monkeypatch.setattr(app_module, "SCHEMA_WARM_TIMEOUT_SECONDS", 0.2)
+        monkeypatch.setattr(app_module, "SCHEMA_FLIGHT_TIMEOUT_SECONDS", 0.2)
         graph = _BlockingReader()
 
         with _live_client(monkeypatch, graph) as client:

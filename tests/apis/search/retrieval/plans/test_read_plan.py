@@ -15,7 +15,7 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
-from dfo_apis.search.reading.model_reads.extracted import DateRequest, TrailingSpan
+from dfo_apis.search.reading.words.dates import DateRequest, TrailingSpan
 from dfo_apis.search.retrieval.download import download_facts
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_resolve import elect_admitted_role_class, role_plan

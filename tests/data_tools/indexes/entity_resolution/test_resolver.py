@@ -191,6 +191,31 @@ def test_other_region_style_queries_resolve_without_a_table_entry(
     assert result.entity.kind == kind
 
 
+@pytest.mark.parametrize(
+    ("text", "dcid", "kind"),
+    [
+        ("African countries", "africa", "continent"),
+        ("countries in Africa", "africa", "continent"),
+        ("Asian countries", "asia", "continent"),
+        ("Sub-Saharan African countries", "SubSaharanAfrica", "subregion"),
+        ("Latin American countries", "LatinAmericaAndCaribbean", "subregion"),
+        ("African nations", "africa", "continent"),
+    ],
+)
+def test_a_region_wording_resolves_to_the_regions_members(
+    shared_resolver, text: str, dcid: str, kind: str
+):
+    """A continent or subregion's generated wording reads as its members."""
+    graph_type = "Continent" if kind == "continent" else "UNGeoRegion"
+    graph = FakeGraphLookup(nodes={dcid: {"typeOf": (graph_type,), "name": _UNUSED_GRAPH_NAME}})
+    resolver = EntityResolver(graph=graph, shared=shared_resolver)
+
+    (result,) = _run(resolver.resolve([text]))
+
+    assert isinstance(result, Resolved), (text, result)
+    assert (result.entity.dcid, result.entity.kind, result.reading) == (dcid, kind, "members")
+
+
 def _resolve_each_on_shared_thread(resolver, texts):
     context = ResolutionContext(entity_types=ADMITTED_TYPES)
     return {

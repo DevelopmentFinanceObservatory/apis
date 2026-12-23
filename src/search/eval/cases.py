@@ -417,7 +417,8 @@ class ExpectedEntity(_CaseModel):
     A group the graph has no node for (G20, the African Union) is named by its membership
     registry id, ``group_id``, matching the ``group_id`` the answer's ``entity_groups``
     records, or by ``label``, matching the label recorded there. The id does not depend on
-    wording, so prefer it.
+    wording, so prefer it. ``or_total`` also accepts the group's published total in place
+    of its members, for a question that reads either way.
     """
 
     dcid: Pending | None = None
@@ -430,9 +431,15 @@ class ExpectedEntity(_CaseModel):
     )
     role: EntityRoleKey | Gl
     expands: bool = False
+    or_total: _NonEmpty | None = Field(
+        default=None,
+        description="an expanding group's published total, accepted in place of its members",
+    )
 
     @model_validator(mode="after")
     def _names_the_entity_once(self) -> Self:
+        if self.or_total is not None and not self.expands:
+            raise ValueError("or_total needs expands: true")
         names = [name for name in (self.dcid, self.group_id, self.label) if name is not None]
         if self.expands:
             if len(names) != 1:
@@ -447,11 +454,12 @@ class ExpectedEntity(_CaseModel):
 
     @model_serializer(mode="wrap")
     def _serialise(self, handler: SerializerFunctionWrapHandler) -> Any:
-        # An unasserted group_id stays out of the dump, so a case without one keeps the
-        # expectation hash it has without the field.
+        # An unasserted group_id or or_total stays out of the dump, so a case without one
+        # keeps the expectation hash it has without the field.
         dumped = handler(self)
-        if self.group_id is None:
-            dumped.pop("group_id", None)
+        for field in ("group_id", "or_total"):
+            if getattr(self, field) is None:
+                dumped.pop(field, None)
         return dumped
 
 
@@ -476,9 +484,21 @@ class Window(_CaseModel):
 
 
 class ExpectedOperation(_CaseModel):
+    """One operation the part asks for: its ``verb``, and the ``over`` axis and
+    ``target_year`` when the case sets them. ``dimension`` names the slot property a rank
+    over category runs over (``crsPurpose`` for "which sectors"). Every answer must leave
+    it open."""
+
     verb: OperationVerb
     over: OperationAxis | None = None
     target_year: int | None = None
+    dimension: _NonEmpty | None = None
+
+    @model_validator(mode="after")
+    def _dimension_on_a_category_rank(self) -> Self:
+        if self.dimension is not None and (self.verb, self.over) != ("rank", "category"):
+            raise ValueError("dimension needs verb rank over category")
+        return self
 
 
 class ExpectedAssumption(_CaseModel):
@@ -571,6 +591,13 @@ class _Assertions(_CaseModel):
     window: Window | None = None
     unit: ExpectedUnit | Literal["none"] | None = None
     operations: list[ExpectedOperation] | None = None
+    open_roles: list[Literal["origin", "destination"]] | None = Field(
+        default=None,
+        description=(
+            "the flow sides every answer asks member by member (its identity's open_roles), "
+            "as a set; [] asserts none"
+        ),
+    )
     warnings: list[Pending] | None = Field(
         default=None, description="warning codes the answer must carry; extra warnings pass"
     )
@@ -868,6 +895,13 @@ class Case(_CaseModel):
     include_observations: bool = Field(
         default=False, description="ask for the observation preview on the request"
     )
+    studio_routing: bool = Field(
+        default=False,
+        description=(
+            "let the engine route a raw_text question to Studio, so a growth, explain or "
+            "report operation can be met by the answer's route"
+        ),
+    )
     slice: Literal["main", "holdout"] = "main"
     activation: Annotated[str, StringConstraints(pattern=r"^(live|pending_data:[a-z0-9_]+)$")] = (
         "live"
@@ -923,6 +957,12 @@ class Case(_CaseModel):
             raise ValueError("parsed is required exactly when door is parsed")
         if (self.door == "dataset_resubmit") != (self.resubmit is not None):
             raise ValueError("resubmit is required exactly when door is dataset_resubmit")
+        return self
+
+    @model_validator(mode="after")
+    def _studio_routing_on_raw_text(self) -> Self:
+        if self.studio_routing and self.door != "raw_text":
+            raise ValueError("studio_routing needs door raw_text")
         return self
 
     @model_validator(mode="after")
@@ -1098,7 +1138,8 @@ def load_cases(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> list[Case]:
 
 def _normalised(case: Case) -> dict[str, Any]:
     """The request and expectation as authored, with every family expanded. ``repeat``
-    joins only where a case sets it, so a case without it keeps its hash."""
+    and ``studio_routing`` join only where a case sets them, so a case without them keeps
+    its hash."""
     normalised = {
         "query": case.query,
         "door": case.door,
@@ -1111,12 +1152,14 @@ def _normalised(case: Case) -> dict[str, Any]:
     }
     if case.repeat is not None:
         normalised["repeat"] = case.repeat
+    if case.studio_routing:
+        normalised["studio_routing"] = True
     return normalised
 
 
 def expectation_hash(case: Case) -> str:
-    """sha256 over the normalised expectation (families expanded), query, door, payload and
-    ``repeat``.
+    """sha256 over the normalised expectation (families expanded), query, door, payload,
+    ``repeat`` and ``studio_routing``.
 
     Editing ``why``, ``tags``, ``intent``, ``intent_delta``, ``slice``, ``activation``,
     ``tier``, ``reuse`` or ``known_failure`` leaves it unchanged. Editing a family changes it for every case citing the family.
@@ -1160,7 +1203,7 @@ def assertion_checks(block: _Assertions) -> set[CheckName]:
         checks.add("entities")
     if fields & {"window", "unit"}:
         checks.add("request")
-    if "operations" in fields:
+    if fields & {"operations", "open_roles"}:
         checks.add("operations")
     if fields & {"warnings", "warnings_absent"}:
         checks.add("warnings")

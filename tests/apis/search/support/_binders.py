@@ -19,7 +19,6 @@ from dfo_apis.search.binding.binders.base import (
     Binder,
     BindRequest,
     BindResult,
-    QuantityRequest,
     StatedWordsRequest,
 )
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
@@ -119,8 +118,7 @@ class MenuRecordingBinder(GeminiBinder):
 class FixedBinder(GeminiBinder):
     """Answers every bind call with `output` and `usage`, without a model call, and keeps
     each request it was sent. An output that elects a shape goes through the house policies
-    once, over a pool of that shape alone, so they keep it. The quantity read stays the
-    Gemini binder's."""
+    once, over a pool of that shape alone, so they keep it."""
 
     def __init__(
         self, output: _UniversalBindOutput, *, usage: dict | None = None, name: str = "fixed"
@@ -227,6 +225,30 @@ BIRTH_RATE_CANDIDATES = {
 }
 
 
+# "remittances as percentage of GDP" over the offline Nigeria menu: the inward remittances
+# share of GDP elected, and the SDG remittances share (`sdg/BX_TRF_PWKR`), the same series
+# under another name, nominated at 0.95 of it, so the part answers candidates. The sampled
+# replies in the bank rate that duplicate 0.8 to 0.85, under the 0.9 of the pick the rated
+# pool keeps a nominee at (`gemini.binder.near_best`), and answer definite. This reply is
+# built by hand so the tests of the candidates path have one to read.
+REMITTANCES_CANDIDATES = {
+    "remittances as percentage of GDP": elected_reply(
+        0,
+        bindings=[
+            SlotBindingDraft(
+                axis="how",
+                property_dcid="transferType",
+                kind="value",
+                value_dcids=["InwardRemittance"],
+            )
+        ],
+        also_plausible=[1],
+    ).model_copy(
+        update={"measuring": [ShapeRating(index=0, rating=1.0), ShapeRating(index=1, rating=0.95)]}
+    )
+}
+
+
 class KeyedBinder(GeminiBinder):
     """The Gemini binder under `name` and `model`, stating whether it reads the query
     text, as the response cache keys a binder."""
@@ -273,9 +295,6 @@ class RatingBinder:
     @property
     def reads_query_text(self) -> bool:
         return self.binder.reads_query_text
-
-    async def read_quantity(self, request: QuantityRequest, *, llm):
-        return await self.binder.read_quantity(request, llm=llm)
 
     async def bind(self, request: BindRequest, *, llm) -> tuple[BindResult, dict | None]:
         return await self.binder.bind(request, llm=llm)

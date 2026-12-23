@@ -1,0 +1,552 @@
+"""Read the parsed door's structured part fields into the inputs the raw-text door builds.
+
+A parsed part may post its times as `ParsedPart.dates`, its unit as `ParsedPart.unit`, the
+form of its measure as `ParsedPart.quantity`, phrases acting on its measure as
+`ParsedPart.qualifiers`, the dimensions it splits by as `ParsedPart.breakdowns`, the CRS
+purpose codes it names as `ParsedPart.purpose_codes`, and places it leaves out as
+`ParsedEntity.excluded`. Each reads
+here, without a model call, into what the raw-text door hands the fan-out for the same
+reading: extracted dates, a typed unit phrase, a quantity read's output, coded qualifiers
+and dropped phrases, the part's entities, and the stretches its negated qualifiers and
+excluded places leave out of the query (`parsed_exclusions`). `parsed.interpret_parts` and
+`parsed.handle` wire them in.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import re
+from collections.abc import Collection, Sequence
+
+from dfo_apis.search.models.doors.request import (
+    ParsedDate,
+    ParsedEntity,
+    ParsedPart,
+    ParsedUnit,
+    SourceMention,
+)
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.reading.matches.exclusion_admission import (
+    ExcludedItem,
+    Exclusion,
+    ExclusionRead,
+    admit_exclusions,
+)
+from dfo_apis.search.reading.matches.qualifier_lookup import normalize
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    QualifierMatch,
+    QualifierSpan,
+    is_coded_only_phrase,
+    label_runs,
+)
+from dfo_apis.search.reading.matches.source_scan import scan_sources
+from dfo_apis.search.reading.matches.stated_scope import negation_start
+from dfo_apis.search.reading.words.extracted_date import ExtractedDate
+from dfo_apis.search.reading.words.function_words import NEGATION_CUE
+from dfo_apis.search.reading.words.role_text import (
+    breakdown_axis,
+)
+from dfo_apis.search.reading.words.time_bind import parse_time_text
+from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES, CURRENCY_ALIASES
+from dfo_apis.search.reading.words.unit_text import (
+    currencies_named,
+    names_unit_request,
+    split_unit_phrases,
+)
+from dfo_apis.search.reading.words.word_runs import folded_words, holds_run
+from dfo_apis.search.scope.sources import (
+    match_source_words,
+    normalise_source_text,
+    source_dictionary,
+)
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
+from search.engine.entry.exclusions import (
+    OrganisationExclusion,
+    judged_exclusions,
+    organisation_exclusions,
+)
+from search.engine.region.state import PartExclusions, qualifier_dropped_warning
+
+LOCAL_CURRENCY_PHRASE = "local currency"
+
+
+def extracted_dates(dates: Sequence[ParsedDate], *, current_year: int) -> list[ExtractedDate]:
+    """`dates` as the raw-text door's extraction gives them, which `dates_to_request` reads.
+
+    A recent span reads as the time text "last N years" reads (`time_bind.parse_time_text`),
+    a closed range ending at `current_year` that trails its count of years."""
+    out: list[ExtractedDate] = []
+    for date in dates:
+        match date.kind:
+            case "point":
+                year = str(date.start)
+                out.append(ExtractedDate(kind="point", start=year, end=year))
+            case "range":
+                out.append(
+                    ExtractedDate(
+                        kind="range",
+                        start=None if date.start is None else str(date.start),
+                        end=None if date.end is None else str(date.end),
+                    )
+                )
+            case "latest":
+                out.append(ExtractedDate(kind="latest"))
+            case "recent":
+                recent, _ = parse_time_text(f"last {date.years} years", current_year=current_year)
+                out.extend(recent)
+    return out
+
+
+def _currency_words(code: str) -> str:
+    """The unit grammar's words for currency `code` alone: an ISO code that collides with no
+    English word, else its first registered name, else the code as posted ("PPP"), which the
+    grammar then cannot bind."""
+    if code not in ISO_4217_CODES or code not in AMBIGUOUS_ISO_CODES:
+        return code
+    return next((alias for alias, named in CURRENCY_ALIASES.items() if named == code), code)
+
+
+# Unit members the unit grammar cannot state that name a measure family rather than a
+# currency: the raw-text door's variable keeps "PPP" ("GDP per capita PPP").
+_MEASURE_UNIT_WORDS = frozenset({"ppp"})
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class UnitReading:
+    """A posted unit as the raw-text door reads a unit phrase (`unit_text`): `text` in the
+    unit grammar, None when it claims no member, `measure_words` the members that join the
+    measure's words, and `dropped` the members the answer cannot apply."""
+
+    text: str | None
+    measure_words: tuple[str, ...] = ()
+    dropped: tuple[str, ...] = ()
+
+
+def unit_text(unit: ParsedUnit) -> UnitReading:
+    """`unit` as the raw-text door reads a unit phrase: the text its members bind as in the
+    unit grammar (`unit_text.bind_unit_text`), and the members the grammar cannot state.
+
+    Each member is written as a phrase (a currency, then "constant 2015 prices" or "current
+    prices") and split as `unit_text.split_unit_phrases` splits unit phrases. The text names each member it claims and nothing else,
+    so completion fills the rest from the deployment's defaults as it fills an unnamed
+    member of typed unit text, and None when it claims none. A local currency is claimed
+    without the split, since the grammar binds it only once the answer's roles are bound.
+    A member left over that names a measure family ("PPP", `_MEASURE_UNIT_WORDS`) stays with
+    the measure's words:
+    "GDP per capita" in PPP reads as the measure "GDP per capita PPP". Any other member left
+    over, such as a currency the registry lacks, is dropped, and its part warns
+    `query_qualifier_dropped`."""
+    phrases: list[str] = []
+    if unit.currency is not None and unit.currency != "local":
+        phrases.append(_currency_words(unit.currency))
+    if unit.base_year is not None:
+        phrases.append(f"constant {unit.base_year} prices")
+    elif unit.prices is not None:
+        phrases.append(f"{unit.prices} prices")
+    claimed, rest = split_unit_phrases(phrases)
+    local = [LOCAL_CURRENCY_PHRASE] if unit.currency == "local" else []
+    return UnitReading(
+        text=" ".join([*local, *([claimed] if claimed else [])]) or None,
+        measure_words=tuple(word for word in rest if word.casefold() in _MEASURE_UNIT_WORDS),
+        dropped=tuple(word for word in rest if word.casefold() not in _MEASURE_UNIT_WORDS),
+    )
+
+
+def with_price_basis(part: ParsedPart) -> ParsedPart:
+    """`part`, a reader's, with a unit stating constant prices alone read as the price
+    basis "real" names on the raw-text door: no unit, so no conversion to the tables' base
+    year (`base_year.declared_base_year`), and "real" in the measure, where the bind reads
+    it as the RealValue measure qualifier. A unit naming a currency or a base year, and a
+    client's post, keep their unit request."""
+    unit = part.unit
+    if unit is None or (unit.prices, unit.currency, unit.base_year) != ("constant", None, None):
+        return part
+    words = part.variable_text.casefold().split()
+    text = part.variable_text if "real" in words else f"real {part.variable_text}"
+    return part.model_copy(update={"unit": None, "variable_text": text})
+
+
+def measure_text(variable_text: str, unit_words: Sequence[str]) -> str:
+    """`variable_text` followed by the `unit_words` its unit reads as measure words
+    (`UnitReading.measure_words`)."""
+    return " ".join([variable_text, *unit_words])
+
+
+def scope_text(part: ParsedPart) -> str:
+    """`part`'s measure with its qualifiers before it, as a query writes "total aid": the
+    words a part of a request of several states its scope in
+    (`stated_scope.part_scope_intakes`)."""
+    return " ".join([*part.qualifiers, part.variable_text])
+
+
+def without_excluded(part: ParsedPart) -> tuple[ParsedPart, list[Warning]]:
+    """`part` without the entities it leaves out (`ParsedEntity.excluded`), and one
+    `query_qualifier_dropped` warning naming each, since no answer subtracts a place. A
+    request with a query discloses them as stretches instead (`parsed_exclusions`)."""
+    entities = part.entities or []
+    excluded = [entity for entity in entities if entity.excluded]
+    if not excluded:
+        return part, []
+    kept = [entity for entity in entities if not entity.excluded]
+    warnings = [qualifier_dropped_warning(f"except {entity.text}") for entity in excluded]
+    return part.model_copy(update={"entities": kept or None}), warnings
+
+
+def negated_words(phrase: str) -> str | None:
+    """The words a qualifier leaves out when it opens with a negation cue
+    (`function_words.NEGATION_CUE`), as the parser posts an exclusion filter: "humanitarian
+    aid" in "excluding humanitarian aid", "including grants" in "not including grants",
+    whose function words judge nothing (`state.exclusion_requirements`). None for a
+    qualifier that opens with no cue, which acts on its measure as written."""
+    phrase = phrase.strip()
+    cue = NEGATION_CUE.match(phrase)
+    return None if cue is None else phrase[cue.end() :].strip(" ,;:")
+
+
+def _labelled_measure(
+    measure: str, phrase: str, *, query: str, runs: Sequence[tuple[int, int]]
+) -> str | None:
+    """The words of the run of `query` one code, measure or party label names
+    (`qualifier_match.label_runs`) that contain both `measure` and the negated qualifier
+    `phrase`, which exclusion admission leaves unblanked as words of the label: "official
+    development assistance excluding debt relief" (DAC2a aid type 250) for the measure
+    "official development assistance" and "excluding debt relief". None where no run contains
+    both."""
+    measure_words, phrase_words = folded_words(measure), folded_words(phrase)
+    for start, end in runs:
+        words = folded_words(query[start:end])
+        if holds_run(words, measure_words) and holds_run(words, phrase_words):
+            return query[start:end]
+    return None
+
+
+def _entity_exclusions(entities: Sequence[ParsedEntity], *, query: str) -> list[Exclusion]:
+    """One exclusion per negation cue before the entities `query` leaves out: its phrase
+    runs from the cue before an entity's first occurrence (`stated_scope.negation_start`)
+    to the end of the last entity it leads, so "except Ghana and Togo" leaves out both. An
+    entity the query writes with no cue before it is a phrase by itself, and one it does not
+    write is a phrase admission keeps unblanked and discloses. Each item is an organisation
+    where the entity pack stores the entity's name as one (`pack.organisations_named`),
+    which the source scope can leave out, else other."""
+    phrases: dict[int, tuple[int, list[ExcludedItem]]] = {}
+    unplaced: list[Exclusion] = []
+    for entity in entities:
+        item = ExcludedItem(
+            span=entity.text,
+            text=entity.text,
+            kind="organisation" if organisations_named(entity.text) else "other",
+            publisher=False,
+        )
+        found = re.search(rf"(?<!\w){re.escape(entity.text)}(?!\w)", query, re.IGNORECASE)
+        if found is None:
+            unplaced.append(Exclusion(phrase=entity.text, items=[item]))
+            continue
+        cue = negation_start(query, found.start())
+        end, items = phrases.get(cue, (found.end(), []))
+        phrases[cue] = (max(end, found.end()), [*items, item])
+    return [
+        *(
+            Exclusion(phrase=query[start:end], items=items)
+            for start, (end, items) in phrases.items()
+        ),
+        *unplaced,
+    ]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ParsedExclusions:
+    """What a parsed request's query leaves out, read as the raw-text door reads it
+    (`parsed_exclusions`). `text` is the query with each admitted stretch blanked, which
+    the fan-out and the stated scope read in place of the query. Each list runs parallel to
+    the parts: `per_part` the stretches each part discloses and the requirements judging
+    its answers on them, `organisations` the stretches leaving out an organisation by its
+    bare name that qualify it (`exclusions.OrganisationExclusion`), `sources` the
+    excluding source mentions the stretches give it (`source_scan.scan_sources`), and
+    `measures` its measure's words where a negated qualifier is part of a label the query
+    writes with them (`_labelled_measure`), else None. `negated` are the negated qualifiers
+    the read took, normalised (`qualifier_lookup.normalize`)."""
+
+    text: str
+    per_part: list[PartExclusions]
+    organisations: list[tuple[OrganisationExclusion, ...]]
+    sources: list[tuple[SourceMention, ...]]
+    measures: list[str | None]
+    negated: frozenset[str] = frozenset()
+
+
+def part_words(part: ParsedPart) -> str:
+    """`part` written as one query: its measure, then its qualifiers, then
+    "except" before each entity it leaves out, so a label the measure writes with a negated
+    qualifier ("official development assistance excluding debt relief") stays one run."""
+    excluded = [f"except {entity.text}" for entity in part.entities or () if entity.excluded]
+    return " ".join([part.variable_text, *part.qualifiers, *excluded])
+
+
+def _own_exclusions(parts: Sequence[ParsedPart]) -> ParsedExclusions:
+    """What each of `parts` leaves out, read with no query: each part alone, as
+    `parsed_exclusions` reads a query of the part's words (`part_words`). Every stretch
+    a part's negated qualifiers and excluded entities name qualifies that part, so a
+    resubmit of a restatement reads what the reader's request read. `text` is empty, since
+    there is no query to blank."""
+    readings = [
+        parsed_exclusions([part], query=words)
+        if (words := part_words(part)).strip()
+        else _no_exclusions("", 1)
+        for part in parts
+    ]
+    return ParsedExclusions(
+        text="",
+        per_part=[reading.per_part[0] for reading in readings],
+        organisations=[reading.organisations[0] for reading in readings],
+        sources=[reading.sources[0] for reading in readings],
+        measures=[reading.measures[0] for reading in readings],
+        negated=frozenset().union(*(reading.negated for reading in readings)),
+    )
+
+
+def _no_exclusions(query: str, count: int) -> ParsedExclusions:
+    """A reading of `count` parts that leaves nothing out of `query`."""
+    return ParsedExclusions(
+        text=query,
+        per_part=[PartExclusions() for _ in range(count)],
+        organisations=[() for _ in range(count)],
+        sources=[() for _ in range(count)],
+        measures=[None] * count,
+    )
+
+
+def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclusions:
+    """Read what `query` leaves out from `parts`.
+
+    The parts' negated qualifiers (`negated_words`) and excluded entities
+    (`_entity_exclusions`) are the exclusions of one `ExclusionRead`, which
+    `admit_exclusions` admits and blanks in `query` unchanged. The source scan of the blanked
+    text (`source_scan.scan_sources`, over the parts' measures and kept entities) attaches
+    each stretch to the parts it qualifies and gives the sources it leaves out.
+    `exclusions.judged_exclusions` and `exclusions.organisation_exclusions` read the rest.
+    A negated qualifier whose words a label of the query contains together with its part's
+    measure is no exclusion: it joins the measure (`_labelled_measure`). With no query,
+    each part is read alone against its words (`_own_exclusions`)."""
+    count = len(parts)
+    if not query.strip():
+        return _own_exclusions(parts)
+    measures: list[str | None] = [None] * count
+    runs: Sequence[tuple[int, int]] | None = None
+    exclusions: dict[str, Exclusion] = {}
+    negated: set[str] = set()
+    for i, part in enumerate(parts):
+        for phrase in part.qualifiers:
+            if (words := negated_words(phrase)) is None:
+                continue
+            if runs is None:
+                runs = label_runs(query, get_index(), get_measure_index())
+            if labelled := _labelled_measure(part.variable_text, phrase, query=query, runs=runs):
+                measures[i] = labelled
+            else:
+                items = [ExcludedItem(span=words, text=words, kind="other", publisher=False)]
+                exclusions.setdefault(
+                    normalize(phrase), Exclusion(phrase=phrase.strip(), items=items)
+                )
+            negated.add(normalize(phrase))
+        excluded = [entity for entity in part.entities or () if entity.excluded]
+        for exclusion in _entity_exclusions(excluded, query=query):
+            exclusions.setdefault(normalize(exclusion.phrase), exclusion)
+    if not exclusions:
+        return dataclasses.replace(
+            _no_exclusions(query, count), measures=measures, negated=frozenset(negated)
+        )
+    dictionary = source_dictionary(current_catalogue())
+    reading = admit_exclusions(
+        query, ExclusionRead(exclusions=list(exclusions.values())), sources=dictionary
+    )
+    variables = [
+        measure or part.variable_text.strip() for measure, part in zip(measures, parts, strict=True)
+    ]
+    scan = scan_sources(
+        reading.text,
+        dictionary=dictionary,
+        measures=variables,
+        entity_spans=[
+            entity.text for part in parts for entity in part.entities or () if not entity.excluded
+        ],
+        index=get_index(),
+        left_out=reading.left_out,
+    )
+    judged = judged_exclusions(reading.left_out, scan, variables=variables)
+    organisations = organisation_exclusions(reading.left_out, scan.stretch_targets)
+    return ParsedExclusions(
+        text=reading.text,
+        per_part=judged.per_part,
+        organisations=[
+            tuple(exclusion for exclusion in organisations if i in exclusion.targets)
+            for i in range(count)
+        ],
+        sources=[
+            tuple(mention for mention in mentions if mention.polarity == "exclude")
+            for mentions in scan.per_measure
+        ],
+        measures=measures,
+        negated=frozenset(negated),
+    )
+
+
+def with_excluded_sources(part: ParsedPart, mentions: Sequence[SourceMention]) -> ParsedPart:
+    """`part` with each of `mentions` it does not already post, by its normalised words and
+    polarity (`sources.normalise_source_text`), after those it has."""
+    posted = {(normalise_source_text(m.text or ""), m.polarity) for m in part.sources}
+    added = [m for m in mentions if (normalise_source_text(m.text or ""), m.polarity) not in posted]
+    if not added:
+        return part
+    return part.model_copy(update={"sources": [*part.sources, *added]})
+
+
+def with_currency_qualifier(part: ParsedPart, *, unclaimed: Sequence[str]) -> ParsedPart:
+    """`part` with its posted currency read from the query's words, as the raw-text door
+    splits a dropped phrase (`unit_text.split_unit_phrases`). The currency's words are
+    among the stretches no field claims (`unclaimed`, `ParserQueryReading.unclaimed`).
+    Where the one stretch that names the currency also says what the unit grammar cannot
+    ("denominated in US dollars"), the stretch qualifies the measure: it joins the
+    qualifiers, which the bind reads as a slot value, and the currency leaves the unit.
+    A stretch that is only a unit phrase ("in US dollars"), or a currency no stretch or
+    several stretches name, leaves `part` as posted."""
+    unit = part.unit
+    if unit is None or unit.currency is None or unit.currency == "local":
+        return part
+    naming = [stretch for stretch in unclaimed if unit.currency in currencies_named(stretch)]
+    if len(naming) != 1 or names_unit_request(naming[0]):
+        return part
+    rest = unit.model_copy(update={"currency": None})
+    return part.model_copy(
+        update={
+            "unit": rest if rest.model_dump(exclude_none=True) else None,
+            "qualifiers": [*part.qualifiers, naming[0]],
+        }
+    )
+
+
+def without_unmatched_sources(part: ParsedPart) -> tuple[ParsedPart, tuple[str, ...]]:
+    """`part` without the included source mentions whose words name no admitted source
+    (`sources.match_source_words`), and those words. A reader's mention is soft, as the
+    raw-text door's scan is: words that name no source are no mention, and the part warns
+    for them as a dropped phrase in place of refusing `source_not_resolved`."""
+    dictionary = source_dictionary(current_catalogue())
+    kept: list[SourceMention] = []
+    unmatched: list[str] = []
+    for mention in part.sources:
+        if (
+            mention.polarity == "include"
+            and mention.ref is None
+            and mention.text
+            and not match_source_words(dictionary, mention.text)
+        ):
+            unmatched.append(mention.text)
+        else:
+            kept.append(mention)
+    if not unmatched:
+        return part, ()
+    return part.model_copy(update={"sources": kept}), tuple(unmatched)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class QualifierReading:
+    """A part's posted qualifiers, read as the raw-text door reads its dropped phrases:
+    `coded`, the phrases the code index reads as codes alone (`is_coded_only_phrase`),
+    which ride beside the variable; `dropped`, every other phrase, which the bind reads;
+    `open_axes`, the flow axes a breakdown phrase among them asks one value per member of
+    (`role_text.breakdown_axis`), and `axis_phrases` those phrases; and `negated`, the phrases that open with a negation cue
+    (`negated_words`), which leave out what they name and so neither narrow the measure
+    nor reach the bind (`parsed_exclusions`). Both leave `dropped`, as does each phrase an
+    operation states (`operations.read_operations`)."""
+
+    coded: tuple[CodedQualifier, ...] = ()
+    dropped: tuple[str, ...] = ()
+    open_axes: frozenset[RoleAxis] = frozenset()
+    axis_phrases: tuple[str, ...] = ()
+    negated: tuple[str, ...] = ()
+
+
+# The code system a posted purpose code (`ParsedPart.purpose_codes`) reads in, and the
+# words a code it does not contain is reported under.
+PURPOSE_SYSTEM = "crsPurpose"
+PURPOSE_PHRASE = "purpose code"
+
+
+def purpose_qualifier(code: str, index: CodeIndex) -> CodedQualifier | None:
+    """`code`, a posted purpose code, as the coded qualifier the raw-text door reads from
+    "purpose code <code>": the `crsPurpose` row whose code is `code`, matched by its code.
+    The phrase is the code itself, the text the bind admits when it binds the row, so an
+    applied code does not warn. None when crsPurpose lacks such a code."""
+    row = index.code_by_code(PURPOSE_SYSTEM, code)
+    if row is None:
+        return None
+    span = QualifierSpan(matched_text=code, start=0, end=len(code), rows=(row,))
+    match = QualifierMatch(
+        code_system=PURPOSE_SYSTEM,
+        code_dcid=row.dcid,
+        label=row.label,
+        source="code",
+        matched_text=code,
+    )
+    return CodedQualifier(phrase=code, spans=(span,), matches=(match,))
+
+
+def qualifier_phrases(part: ParsedPart) -> list[str]:
+    """`part`'s qualifiers, then each of its breakdowns as the phrase 'by <breakdown>',
+    which the raw-text door's extraction leaves among its dropped phrases."""
+    return [*part.qualifiers, *(f"by {breakdown}" for breakdown in part.breakdowns)]
+
+
+def read_qualifiers(
+    part: ParsedPart,
+    *,
+    query: str,
+    index: CodeIndex,
+    measure_index: MeasureIndex,
+    consumed: Collection[str] = (),
+) -> QualifierReading:
+    """Read `part`'s qualifiers and breakdowns (`qualifier_phrases`).
+
+    A phrase an operation states (`consumed`, `operations.read_operations`) is that
+    operation's wording and none of these. A breakdown phrase opens its axis where no
+    entity of the part binds that side through role text, as `open_roles` may not. A
+    negated phrase is none of these (`QualifierReading.negated`). Each posted purpose code
+    reads as its `crsPurpose` code (`purpose_qualifier`), and one crsPurpose lacks
+    as the dropped phrase "purpose code <number>", which warns."""
+    bound = {role_axis_for_text(entity.role_text) for entity in part.entities or ()}
+    coded: list[CodedQualifier] = []
+    dropped: list[str] = []
+    axes: set[RoleAxis] = set()
+    axis_phrases: list[str] = []
+    negated: list[str] = []
+    for phrase in qualifier_phrases(part):
+        if phrase in consumed:
+            continue
+        if negated_words(phrase) is not None:
+            negated.append(phrase)
+        elif (matched := is_coded_only_phrase(phrase, index, measure_index)) is not None:
+            spans, matches = matched
+            coded.append(CodedQualifier(phrase=phrase, spans=spans, matches=matches))
+        elif (axis := breakdown_axis(phrase, query=query)) is not None and axis not in bound:
+            axes.add(axis)
+            axis_phrases.append(phrase)
+        else:
+            dropped.append(phrase)
+    for code in dict.fromkeys(part.purpose_codes):
+        if (qualifier := purpose_qualifier(code, index)) is not None:
+            coded.append(qualifier)
+        else:
+            dropped.append(f"{PURPOSE_PHRASE} {code}")
+    return QualifierReading(
+        coded=tuple(coded),
+        dropped=tuple(dropped),
+        open_axes=frozenset(axes),
+        axis_phrases=tuple(axis_phrases),
+        negated=tuple(negated),
+    )

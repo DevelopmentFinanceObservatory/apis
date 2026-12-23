@@ -293,7 +293,13 @@ jobs:
         # holds every current test and none that was deleted. `tests` is named
         # because testpaths also lists the engine package's tests, which the
         # `--shard` hook in tests/conftest.py does not split.
-        run: uv run pytest -q -n auto --shard ${{ matrix.group }}/${{ strategy.job-total }} --store-durations --clean-durations tests
+        # A test that runs for 15 minutes prints every thread's stack and ends its
+        # worker. xdist then names the test, and the other tests still run. The
+        # longest test takes about 8 minutes, and the job's limit is 45.
+        run: >-
+          uv run pytest -q -n auto --shard ${{ matrix.group }}/${{ strategy.job-total }}
+          --store-durations --clean-durations
+          -o faulthandler_timeout=900 -o faulthandler_exit_on_timeout=true tests
 
       # The analysis engine package keeps its tests beside its source, outside the
       # `tests/` tree the shards split. One shard runs them, so the `test` fan-in
@@ -580,6 +586,7 @@ jobs:
             dfo-apis:ci \
             python /stub/gemini_stub.py 8090
 
+          # SEARCH_BINDER=gemini: CI holds no TypeSafe key, and the stub answers Gemini.
           docker run -d --name dfo-apis-ci --network dfo-apis-ci \
             --read-only --tmpfs /tmp \
             -v "$release_dir:/graph-release:ro" \
@@ -588,6 +595,7 @@ jobs:
             -e DFO_GRAPH_SURFACE=1 \
             -e GRAPH_DCP_BASE_URL=http://dcp.invalid \
             -e GEMINI_API_KEY=ci-not-a-real-key \
+            -e SEARCH_BINDER=gemini \
             -e GOOGLE_GEMINI_BASE_URL=http://gemini-stub:8090 \
             -e SEARCH_GRAPH_BASE=https://graph.invalid \
             -e GRAPH_RELEASE_URI=file:///graph-release \

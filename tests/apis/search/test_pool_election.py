@@ -27,10 +27,10 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWord, StatedWordsOutput
 from dfo_apis.search.families.shape import Pool, ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.models.doors.request import ParsedQuantity
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
-from dfo_apis.search.reading.model_reads.quantity_read import NONE_OF_THESE, QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.sources import SourceScope
@@ -47,7 +47,7 @@ from search.engine.region.state import EngineOptions, ResolveState, UnLeg, UnPoo
 from tests.apis.search.support._binders import nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.test_ids_index_sourcing import crs_shape
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
@@ -173,25 +173,16 @@ class ElectLLM:
         nominate: tuple[str, ...] = (),
         bindings: tuple[SlotBindingDraft, ...] = (),
         ask_without: bool = False,
-        denominator: str | None = None,
-        base_words: str | None = None,
     ) -> None:
         self.dcid = dcid
         self.nominate = nominate
         self.bindings = bindings
         self.ask_without = ask_without
-        self.denominator = denominator
-        self.base_words = base_words
         self.prompts: list[str] = []
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            quantity = QuantityOutput(
-                base_words=self.base_words, denominator_index=self._denominator_index(prompt)
-            )
-            return quantity, None
         assert schema.__name__ == "_UniversalBindOutput"
         self.prompts.append(prompt)
         blocks = menu_blocks(prompt)
@@ -215,18 +206,6 @@ class ElectLLM:
         )
         return output, usage
 
-    def _denominator_index(self, prompt: str) -> int | None:
-        """The index of the listed denominator `denominator` names, else the index of
-        "none of these", as the model answers when the menu's series divide by no such
-        base."""
-        if self.denominator is None:
-            return None
-        listed = re.findall(r"\n  (\d+): ([^\n]*)", prompt.split("DENOMINATORS", 1)[1])
-        return next(
-            (int(number) for number, entry in listed if self.denominator in entry),
-            next(int(number) for number, entry in listed if entry == NONE_OF_THESE),
-        )
-
 
 async def _resolving(
     graph: FakeGraph,
@@ -238,6 +217,7 @@ async def _resolving(
     source_scope: SourceScope | None = None,
     qualifiers: tuple[CodedQualifier, ...] | None = None,
     deadline: float | None = None,
+    posted_quantity: ParsedQuantity | None = None,
 ) -> RegionResult:
     return await resolve_variable(
         query,
@@ -256,6 +236,7 @@ async def _resolving(
         source_scope=source_scope,
         coverage=empty_coverage_snapshot(),
         options=EngineOptions(deadline=deadline),
+        posted_quantity=posted_quantity,
     )
 
 
@@ -1438,10 +1419,10 @@ def _health_graph() -> FakeGraph:
 def test_current_health_expenditure_share_of_gdp_elects_who_on_the_un_pass(caplog) -> None:
     """The education share cannot bind HealthcareExpenditure, so it is refused, and the
     model asks rather than elect military spending for health spending, so our pass ends
-    no_data. The model elects WHO's series on the UN pass with GDP as the denominator;
+    no_data. The model elects WHO's series on the UN pass, the part posting GDP as the base;
     WHO's series states no denominator, so the answer warns that GDP, in the question's own
     words, is unverified."""
-    llm = ElectLLM(_WHO_HEALTH_SHARE, ask_without=True, denominator=_GDP, base_words="GDP")
+    llm = ElectLLM(_WHO_HEALTH_SHARE, ask_without=True)
     sidecar = CodedQualifier(
         phrase="health expenditure",
         spans=(),
@@ -1449,7 +1430,13 @@ def test_current_health_expenditure_share_of_gdp_elects_who_on_the_un_pass(caplo
     )
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = resolve(_health_graph(), query=_HEALTH_QUERY, llm=llm, qualifiers=(sidecar,))
+        result = resolve(
+            _health_graph(),
+            query=_HEALTH_QUERY,
+            llm=llm,
+            qualifiers=(sidecar,),
+            posted_quantity=ParsedQuantity(form="share", base="GDP"),
+        )
 
     ours, un = llm.prompts
     assert _EDUCATION_SHARE not in ours.split("NOT ELECTABLE")[0]

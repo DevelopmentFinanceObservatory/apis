@@ -862,6 +862,8 @@ def test_table_builds_one_row_per_coordinate_by_period(release, role, header):
         clock=_fixed_clock(),
     )
     component = minted.component
+    # Two series of one measure: the title names the measure, by ref where unlabelled.
+    assert component["title"]["text"] == "dcid:MalariaGrantDisbursements"
     assert len(component["rows"]) == 4
     assert "total_rows" not in component
     assert [(col["key"], col["label"]) for col in component["columns"]] == [
@@ -955,14 +957,14 @@ def test_table_row_unit_reflects_its_own_bound_series(release):
             id="eth",
             label="Ethiopia",
             unit="unit/USD",
-            source_ref="src_oecd_dac",
+            source_refs=("src_oecd_dac",),
             points=({"period": "2020", "value": 100.0},),
         ),
         BoundSeries(
             id="gha",
             label="Ghana",
             unit="unit/EUR",
-            source_ref="src_oecd_dac",
+            source_refs=("src_oecd_dac",),
             points=({"period": "2020", "value": 200.0},),
         ),
     )
@@ -984,6 +986,8 @@ def test_table_row_unit_reflects_its_own_bound_series(release):
         release=release,
         clock=_fixed_clock(),
     )
+    # Series with no stat_var dimension have no measure to name.
+    assert minted.component["title"]["text"] == "Value"
     rows = minted.component["rows"]
     eth_row = next(r for r in rows if r["dimensions"]["recipient"] == "Ethiopia")
     gha_row = next(r for r in rows if r["dimensions"]["recipient"] == "Ghana")
@@ -1024,6 +1028,8 @@ def test_table_preserves_status_for_a_missing_period(release):
         release=release,
         clock=_fixed_clock(),
     )
+    title = minted.component["title"]["text"]
+    assert title == "dcid:MalariaGrantDisbursements — Kenya"
     rows = minted.component["rows"]
     assert len(rows) == 2
     missing_row = next(r for r in rows if r["period"] == "2022")
@@ -1135,6 +1141,7 @@ def test_table_labels_a_dimension_one_series_leaves_null(release):
         "period",
         "value",
     ]
+    assert component["title"]["text"] == "GDP, Population"
     rows = component["rows"]
     assert len(rows) == 4
     gdp_dimensions = {
@@ -1296,7 +1303,7 @@ def test_stat_card_period_tracks_the_headline_point_not_the_window_end(release, 
             id="eth",
             label="Ethiopia",
             unit=None,
-            source_ref="src_oecd_dac",
+            source_refs=("src_oecd_dac",),
             points=(
                 {"period": "2023", "value": 433.7},
                 {"period": "2024", "status": "missing"},
@@ -1331,7 +1338,7 @@ def test_stat_card_with_no_valued_point_refuses_binding_invalid(release, resolve
             id="eth",
             label="Ethiopia",
             unit=None,
-            source_ref="src_oecd_dac",
+            source_refs=("src_oecd_dac",),
             points=(
                 {"period": "2023", "status": "missing"},
                 {"period": "2024", "status": "missing"},
@@ -1605,8 +1612,8 @@ def test_sources_carry_the_manifest_citation_and_the_frame_s_retrieval_date(
     release, frame_ref, route
 ):
     """Citation metadata comes from the manifest. `retrieved` uses the frame date, 2026-09-12.
-    The mint clock date is 2026-07-14. Unlisted refs use their raw ref as name, an empty URL, and
-    `Not stated` for licence. The citation credits the sources, "processed by" the DFO where
+    The mint clock date is 2026-07-14. An unlisted ref is an unnamed source with an empty URL and
+    `Not stated` for licence, its dcid in `ref` alone. The citation credits the sources, "processed by" the DFO where
     the frame is a computed version.
     """
     manifest = {
@@ -1632,7 +1639,7 @@ def test_sources_carry_the_manifest_citation_and_the_frame_s_retrieval_date(
     assert wdi["licence"] == "Creative Commons Attribution License"
     assert wdi["retrieved"] == "2026-09-12"
     assert wdi["ref"] == _WDI_REF
-    uncited = names[_UNCITED_REF]
+    uncited = names["Unnamed source"]
     assert uncited["ref"] == _UNCITED_REF
     assert (uncited["url"], uncited["licence"], uncited["retrieved"]) == (
         "",
@@ -1640,7 +1647,7 @@ def test_sources_carry_the_manifest_citation_and_the_frame_s_retrieval_date(
         "2026-09-12",
     )
     assert minted.provenance["citation"] == (
-        f"World Development Indicators and {_UNCITED_REF} (2026), {route} the Development"
+        f"World Development Indicators and Unnamed source (2026), {route} the Development"
         " Finance Observatory"
     )
     envelope = stamp_envelope(
@@ -1804,8 +1811,8 @@ def test_sources_carry_the_citation_s_source_and_data_commons_as_id_and_name(rel
     wdi = names["World Development Indicators"]
     assert wdi["source"] == {"id": "dc/s/WorldBank", "name": "World Bank"}
     assert wdi["data_commons"] == {"id": "base", "name": "Data Commons by Google"}
-    assert "source" not in names[_UNCITED_REF]
-    assert "data_commons" not in names[_UNCITED_REF]
+    assert "source" not in names["Unnamed source"]
+    assert "data_commons" not in names["Unnamed source"]
     envelope = stamp_envelope(
         minted=minted, component_id="cmp_" + "s" * 20, revision=1, release=release
     )
@@ -1974,7 +1981,7 @@ def test_each_series_draws_its_own_observed_periods():
             {"period": period, **({"value": value} if value is not None else {})}
             for period, value in values.items()
         )
-        return BoundSeries(id=id_, label=id_, unit=None, source_ref=None, points=points)
+        return BoundSeries(id=id_, label=id_, unit=None, source_refs=(), points=points)
 
     periods = member_drawn_periods(
         member="line_chart",
@@ -2369,7 +2376,19 @@ def test_a_counted_field_warning_names_what_it_counts_by_label(
             "Withheld sources: 2 sources (Alpha, Beta).",
             id="every-one-carried",
         ),
+        pytest.param(
+            3,
+            ["A1", "C1", "C2"],
+            "The message.",
+            "Withheld sources: 3 sources (Alpha and others).",
+            id="two-no-label-names",
+        ),
+        pytest.param(
+            1, ["C1"], "The message.", "Withheld sources: 1 source.", id="one-no-label-names"
+        ),
         pytest.param(1, ["A1"], "The message.", "Withheld sources: 1 source (Alpha).", id="one"),
+        # A label that is the source's own dcid names nothing.
+        pytest.param(1, ["D1"], "The message.", "Withheld sources: 1 source.", id="self-named"),
         # A message that leaves no room for a name states the count alone, in the same words.
         pytest.param(3, ["A1", "B1"], "M" * 470, "Withheld sources: 3 sources.", id="no-name-fits"),
     ],
@@ -2392,6 +2411,7 @@ def test_a_withheld_provenance_field_states_its_count_and_each_distinct_name(
         labels={
             **{f"dcid:A{i}": "Alpha" for i in range(1, 6)},
             **{f"dcid:B{i}": "Beta" for i in range(1, 3)},
+            "dcid:D1": "D1",
         },
     )
 

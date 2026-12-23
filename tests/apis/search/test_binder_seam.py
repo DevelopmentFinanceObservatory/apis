@@ -19,7 +19,7 @@ from dfo_apis.search.binding.bind import (
     bind_universal,
     ground_bind_output,
 )
-from dfo_apis.search.binding.binders.base import Binder, QuantityRequest
+from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.fallback import FallbackBinder
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.house_policy import PolicyPool
@@ -35,8 +35,7 @@ from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, declared_measures_named
-from dfo_apis.search.reading.matches.quantity import serves_every_form
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput, serves_every_form
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
@@ -47,7 +46,7 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.types import BroadReading
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.region import candidate_collapse, phase_rank_bind, pipeline
+from search.engine.region import candidate_collapse, phase_rank_bind
 from search.engine.region.candidate_collapse import _record_unheld_values, _unheld_requirement
 from search.engine.region.phase_rank_bind import (
     _logged_verdicts,
@@ -64,13 +63,9 @@ from search.engine.region.state import (
     SlotDefaultDisclosure,
     ValueRule,
 )
-from tests.apis.search.retrieval.clients import (
-    test_candidates_measure_partition_absent as measure_partition_absent,
-)
 from tests.apis.search.support._assemble_fixtures import make_spec
-from tests.apis.search.support._binders import FakeAsk, FixedBinder, ReplyBinder, elected_reply
+from tests.apis.search.support._binders import FakeAsk, FixedBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.apis.search.support._quantity import NO_QUANTITY
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -119,8 +114,6 @@ class _RecordingLLM:
         self.requests: list[tuple[str, str, type]] = []
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         self.requests.append((prompt, system, schema))
         return _REPLY, _USAGE
 
@@ -232,8 +225,6 @@ class _ReplyLLM:
         self.reply = reply
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return self.reply, _USAGE
 
 
@@ -355,17 +346,6 @@ def test_every_binder_runs_the_house_policies_once_per_election(
         assert (shadow["part"], shadow["pass"]) == (decision["part"], decision["pass"])
 
 
-class _QuantityRecordingBinder(GeminiBinder):
-    """Records each quantity request and reads no form."""
-
-    def __init__(self) -> None:
-        self.quantity_requests: list[QuantityRequest] = []
-
-    async def read_quantity(self, request, *, llm):
-        self.quantity_requests.append(request)
-        return NO_QUANTITY
-
-
 _GNI_REF = GraphRef(ref="GrossNationalIncome", label="Gross national income")
 _LISTED = [_GNI_REF]
 # ODA, and ODA divided by GNI, whose denominator the quantity read lists.
@@ -471,31 +451,11 @@ def test_a_share_of_spanning_the_variable_reads_it_as_the_numerator_measure(
     part reads as its measure's level. Any other operation phrase owns nothing."""
     state = _state(llm=_NoCallLLM(), variable=variable, operations=operations)
 
-    assert _read_quantity_answer(state, read, _LISTED, _FLOW_SHAPES)
+    _read_quantity_answer(state, read, _LISTED, _FLOW_SHAPES)
 
     assert set(state.quantity_requirement.named) == named
     named_denominator = state.named_denominator
     assert (named_denominator.ref if named_denominator is not None else None) == denominator
-
-
-@pytest.mark.parametrize(
-    ("operations", "well_formed"),
-    [
-        pytest.param(_share_of("share of bilateral ODA"), False, id="spanning"),
-        pytest.param((), True, id="ungrounded-without-an-operation"),
-    ],
-)
-def test_a_denominator_index_outside_the_list_is_malformed_under_a_spanning_share_of(
-    operations: tuple[Operation, ...], well_formed: bool
-):
-    """A spanning `share_of` sets the read's base aside, but an index past "none of these"
-    is a malformed output first, and the part refuses ``variable_not_resolved``. Without the
-    operation an index on no quoted base is dropped as ungrounded."""
-    state = _state(llm=_NoCallLLM(), variable="share of bilateral ODA", operations=operations)
-
-    assert _read_quantity_answer(state, _read("share", None, 5), _LISTED, _FLOW_SHAPES) is (
-        well_formed
-    )
 
 
 def test_a_share_of_spanning_the_variable_keeps_the_forms_its_qualifiers_name():
@@ -518,7 +478,7 @@ def test_a_share_of_the_whole_variable_leaves_its_measure_nouns_judged():
     variable = "share of GDP"
     state = _state(llm=_NoCallLLM(), variable=variable, operations=_share_of(variable))
 
-    assert _read_quantity_answer(state, _read("share", "GDP", 1), _LISTED, _FLOW_SHAPES)
+    _read_quantity_answer(state, _read("share", "GDP", 1), _LISTED, _FLOW_SHAPES)
 
     assert state.named_denominator is None
     assert phase_rank_bind._named_measure_nouns(state, declared_measures_named(variable))
@@ -540,36 +500,39 @@ def test_a_failed_denominator_read_is_not_raised_for_the_share_of_s_own_base(
     denominators = phase_rank_bind._quantity_denominators(state, _FLOW_SHAPES)
 
     # The failed read lists no denominator, so index 0 is "none of these".
-    assert _read_quantity_answer(state, _read("share", "ODA", 0), denominators, _FLOW_SHAPES)
+    _read_quantity_answer(state, _read("share", "ODA", 0), denominators, _FLOW_SHAPES)
     assert serves_every_form(state.quantity_requirement, _FLOW_SHAPES[0])
 
 
-def test_a_code_only_part_sends_the_quantity_read_the_codes_graph_name():
-    """The quantity read runs before the menu is seated, and a part whose text is only its
-    series code, with two admissible shapes, sends the bind phrase the bind call reads: the
-    graph name of the code's member among the admissible shapes. With one admissible shape
-    the part is code-pinned (`phase_rank_bind._pins_on_code`) and the read sends nothing,
-    since the code fixes the measure."""
+def test_a_code_pinned_part_reads_no_quantity(monkeypatch):
+    """A part whose text is only its series code, with two admissible shapes, reads its
+    quantity. With one admissible shape the part is code-pinned
+    (`phase_rank_bind._pins_on_code`) and reads none, since the code fixes the measure."""
+    reads: list[str] = []
+    answer = phase_rank_bind.posted_quantity_answer
+
+    def recording(posted, denominators, *, variable):
+        reads.append("read")
+        return answer(posted, denominators, variable=variable)
+
+    monkeypatch.setattr(phase_rank_bind, "posted_quantity_answer", recording)
     code = SeriesCodeMembers(code="DT.DOD.DECT.CD", provenance="WorldBank/IDS", dcids=("sv_debt",))
     name = "External debt stocks, total (DOD, current US$)"
     shape = dataclasses.replace(
         _shape("debt"), sv_arc_facts={"sv_debt": {"name": {"nodes": [{"value": name}]}}}
     )
-    binder = _QuantityRecordingBinder()
-    state = _state(llm=_NoCallLLM(), binder=binder)
+    state = _state(llm=_NoCallLLM())
     state.variable = "DT.DOD.DECT.CD"
     state.source_code = code
     state.capped_shapes = []
 
-    assert asyncio.run(_read_stated_quantity(state, [shape, _shape("debt_share")])) is None
+    _read_stated_quantity(state, [shape, _shape("debt_share")])
+    assert reads == ["read"]
 
-    (request,) = binder.quantity_requests
-    assert (request.variable, request.bind_variable) == ("DT.DOD.DECT.CD", name)
-
-    binder.quantity_requests.clear()
+    reads.clear()
     state.code_pinned = phase_rank_bind._pins_on_code(state, [shape])
-    assert asyncio.run(_read_stated_quantity(state, [shape])) is None
-    assert (state.code_pinned, binder.quantity_requests) == (True, [])
+    _read_stated_quantity(state, [shape])
+    assert (state.code_pinned, reads) == (True, [])
 
     # A dropped qualifier phrase Jev reads in the bind keeps the read.
     state.dropped_qualifier_phrases = ["across all debtor types"]
@@ -1099,31 +1062,3 @@ def test_gross_national_income_on_another_property_is_met_by_its_label(read_word
     )
 
     assert unmet == (() if read_words else (requirement,))
-
-
-def test_a_part_sends_its_quantity_read_before_recall_ends_and_once(monkeypatch, caplog):
-    """A part sends its Jev quantity read when recall starts
-    (`phase_rank_bind.start_quantity_read`), and the read after the shape step takes its
-    answer, since its shapes divide by nothing, so the part sends one quantity request."""
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.fallback")
-    ask = FakeAsk()
-    binder = FallbackBinder(primary=JevBinder(ask=ask), fallback=ReplyBinder())
-    at_recall_end: list[int] = []
-    recall = pipeline._phase_recall
-
-    async def recalling(state: ResolveState) -> None:
-        await recall(state)
-        at_recall_end.append(sum(_is_quantity(questions) for _state, questions in ask.requests))
-
-    monkeypatch.setattr(pipeline, "_phase_recall", recalling)
-
-    measure_partition_absent.run(monkeypatch, binder=binder)
-
-    assert at_recall_end == [1]
-    assert sum(_is_quantity(questions) for _state, questions in ask.requests) == 1
-    early = [r.getMessage() for r in caplog.records if r.getMessage().startswith("early_")]
-    assert [line.split(" ")[1:4] for line in early] == [["part=0", "pool=ours", "outcome=served"]]
-
-
-def _is_quantity(questions: dict) -> bool:
-    return "q|gate" in questions

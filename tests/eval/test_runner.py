@@ -150,6 +150,11 @@ def _run(
             {"include_skills": True, "include_observations": True},
         ),
         (
+            {"studio_routing": True},
+            {"kind": "raw_text", "query": "population of Kenya", "studio_routing": True},
+            {"include_skills": True},
+        ),
+        (
             {
                 "door": "parsed",
                 "parsed": [{"variable_text": "population", "entities": [{"text": "Kenya"}]}],
@@ -162,7 +167,7 @@ def _run(
             {"include_skills": True},
         ),
     ],
-    ids=["raw_text", "observations", "parsed"],
+    ids=["raw_text", "observations", "studio_routing", "parsed"],
 )
 def test_the_request_holds_only_the_fields_the_case_sets(fields, expected_input, expected_options):
     assert build_request(_case(**fields)) == {

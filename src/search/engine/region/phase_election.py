@@ -66,22 +66,23 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.reading.matches.exclusion_admission import LeftOut
 from dfo_apis.search.reading.matches.qualifier_lookup import (
     normalize,
+    slot_default_answers,
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierReadings,
     QualifierTie,
 )
-from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
-from dfo_apis.search.reading.model_reads.extracted import slot_default_answers
 from dfo_apis.search.reading.words.written_phrase import written_phrase
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard_members import (
     BreakdownDecision,
     Narrow,
+    StandardAdmissions,
     bind_named_member_values,
     bind_partition_values,
     breakdown_decision,
@@ -198,7 +199,7 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     (`ResolveState.settled_measure_unnamed`), and the part goes on answering either way.
     "Kenya census" names no population count. The binder can elect that count as the closest
     measure, and the entry door chooses between the Kenya Census catalogue and the part's
-    answer (`raw_text._answers_as_catalogue`).
+    answer (`region.result.read_as_catalogue`).
     Buffered `frame` and `shape` events wait for the part's final result
     (`fanout._stream_one_variable`), which records whether the words name a measure it
     rests on (`elected_measure_unnamed`).
@@ -1123,6 +1124,8 @@ def _validate_sole_option_bindings(
     (`without_sampled_claims`), settles it (`phase_place_materialise._judge_sampled_claims`).
     A shape with no members passes every claim through.
     """
+    if not any(b.kind == "value" and b.evidence == "sole_option" for b in bindings):
+        return bindings
     population, _ = identity_member_facts(shape_draft)
     if not population:
         return bindings
@@ -1222,6 +1225,8 @@ def _keep_the_noun_pinned_property(
             and len(b.value_dcids) == 1
         ):
             properties_by_value.setdefault(b.value_dcids[0], []).append(b.property_dcid)
+    if all(len(drafted) < 2 for drafted in properties_by_value.values()):
+        return bindings
     population, _ = identity_member_facts(shape_draft)
     stated = collapse_bindings(bindings)
     released: set[str] = set()
@@ -1394,11 +1399,14 @@ def _served(
 
 
 def _narrow_to_breakdown(
-    shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], role_keys: RoleKeys
+    shape: ShapeDraft,
+    bindings: Sequence[SlotBindingDraft],
+    role_keys: RoleKeys,
+    admissions: StandardAdmissions,
 ) -> tuple[BreakdownDecision, ShapeDraft]:
     """Decide which what and how slots the identity of the elected `shape` includes under
-    its settled `bindings` and the query's `role_keys` (`standard_members.breakdown_decision`), and
-    return the decision with the shape it leaves.
+    its settled `bindings` and the query's `role_keys` (`standard_members.breakdown_decision`),
+    read through the settling's `admissions`, and return the decision with the shape it leaves.
 
     A `Narrow` decision leaves every other what or how slot out of the shape's slot keys
     (`ShapeDraft.omitted_slots`), so every reader after it mints, walks, admits and reads
@@ -1407,7 +1415,7 @@ def _narrow_to_breakdown(
     members the answer reads. Any other decision, a family with a total among them, leaves
     `shape` as it stands.
     """
-    decision = breakdown_decision(shape, bindings, role_keys.bound)
+    decision = breakdown_decision(shape, bindings, role_keys.bound, admissions=admissions)
     if not isinstance(decision, Narrow):
         return decision, shape
     return decision, narrowed_to_breakdown(shape, decision.properties)
@@ -2313,6 +2321,9 @@ def _settle_role_bindings(
     # does the stretch of a single-variable request that writes a phrase extraction
     # reordered (`written_phrase`). The words outrank recall's evidence, which binds what
     # they leave open. A slot an operation reads is the reader's breakdown and stays as bound.
+    # The rules from here to the breakdown read the shape's family under the bindings, which
+    # most of them leave as they are.
+    admissions = StandardAdmissions(shape, role_keys.bound)
     bindings, named_bindings = bind_named_member_values(
         shape,
         bindings,
@@ -2320,11 +2331,14 @@ def _settle_role_bindings(
         variable=state.variable,
         written=written_phrase(state.variable, state.query_text),
         operation_slots=operation_slot_phrases(state.operations, shape),
+        admissions=admissions,
     )
 
     # Bind each open slot that partitions a standard family to the one value its scored
     # members state, so no stand-in answers across it. The Spec's bound slot states it.
-    bindings, partition_bindings = bind_partition_values(shape, bindings, role_keys.bound)
+    bindings, partition_bindings = bind_partition_values(
+        shape, bindings, role_keys.bound, admissions=admissions
+    )
 
     # Bind each invariant slot of the dataset the part names that the bindings leave open.
     # Every identity minted from here on, a refusal's flagged one included, is canonical,
@@ -2337,7 +2351,7 @@ def _settle_role_bindings(
     # answer reads. A claim selects no member until the walk confirms it, so the family
     # is the one the claim-free bindings admit.
     breakdown_shape = shape
-    breakdown, shape = _narrow_to_breakdown(shape, bindings, role_keys)
+    breakdown, shape = _narrow_to_breakdown(shape, bindings, role_keys, admissions)
     bindings = with_sampled_claims(bindings, claims)
 
     # The dataset the part is served from is settled on the bindings and the slots the

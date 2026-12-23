@@ -466,7 +466,7 @@ def run_usage(states: Sequence[NightlyCase]) -> dict[str, int]:
     ``posts`` counting the posts of every sample that returned an answer, retries included.
     Both are lower bounds on what the run cost: a sample lost to infrastructure does not
     keep a count of its posts, a retried post's earlier responses are not kept, and the service
-    leaves its second samples and thinking tokens out of ``llm_usage``.
+    leaves its thinking tokens out of ``llm_usage``.
     """
     usage: dict[str, int] = {"posts": 0}
     for state in states:

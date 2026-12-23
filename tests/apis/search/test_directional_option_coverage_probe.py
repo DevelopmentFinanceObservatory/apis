@@ -9,7 +9,7 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -19,7 +19,6 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -84,8 +83,6 @@ class _FixedBindLLM:
     """Leaves modality open so both members appear as slot options."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[]), None
 
@@ -198,3 +195,118 @@ def test_directional_single_place_gets_no_slot_options_coverage(monkeypatch):
         (fo.axis, [o.value.ref.ref for o in fo.options if o.value.ref is not None], fo.truncated)
         for fo in spec.resolved.facet_options
     ] == [("provenance", [_SOURCE], False)]
+
+
+class _TwoReadingsLLM:
+    """Rates the second shape beside the first and leaves modality open."""
+
+    async def generate_structured(self, *, prompt, system, schema):
+        assert schema.__name__ == "_UniversalBindOutput"
+        return elected_reply(0, bindings=[], also_plausible=[1]), None
+
+
+def _part_and_total(measure: str) -> dict[str, dict]:
+    """The nodes of a total of `measure` and its grant part."""
+    part = {**_flow_arcs(modality="Grant"), "measuredProperty": {"nodes": [{"dcid": measure}]}}
+    total = {p: arc for p, arc in part.items() if p not in ("constraintProperties", "modality")}
+    return {
+        f"TESTFIXTURE/{measure}/Total": {"label": f"{measure} total", "arcs": total},
+        f"TESTFIXTURE/{measure}/Grant": {"label": f"{measure} grants", "arcs": part},
+    }
+
+
+def _aid_from_norway_to_kenya(monkeypatch, members, held, *, llm, date_request=None):
+    """The first answer to aid from Norway to Kenya over `members`, each with rows for Kenya
+    from the donor and in the years `held` gives it."""
+    query = "aid from Norway to Kenya"
+    names = {"Kenya": _KEN, "Norway": _NOR}
+    graph = FakeGraph(
+        nodes={
+            **{dcid: {"label": name, "type": "Country"} for name, dcid in names.items()},
+            **members,
+            "Grant": {"label": "Grant"},
+            "modality": {"label": "modality"},
+        },
+        detect={
+            query: {
+                "svs": list(members),
+                "cosine_scores": [0.9 - 0.01 * at for at in range(len(members))],
+            }
+        },
+        resolve=names,
+    )
+    index = patch_coverage(
+        monkeypatch,
+        [(sv, sv, donor, _KEN, list(years)) for sv, (donor, years) in held.items()],
+        role_names=dict.fromkeys(members, _ROLE_NAMES),
+        facet_metadata={sv: FacetMetadata(provenance_id=_SOURCE) for sv in members},
+    )
+    return asyncio.run(
+        resolve_variable(
+            "aid",
+            entities=list(names),
+            date_request=date_request,
+            detect_query=query,
+            role_query=query,
+            entity_roles=door_roles_for_test_query(query, list(names)),
+            pac=True,
+            graph=graph,
+            resolver=make_resolver(graph),
+            llm=llm,
+            sdmx=FakeSdmxClient(
+                observations={
+                    sv: {(("creditor", donor), ("debtor", _KEN)): [_facet(facet_id=sv)]}
+                    for sv, (donor, _years) in held.items()
+                }
+            ),
+            base_timing={},
+            coverage=FakeCoverageService(index).snapshot(),
+            options=EngineOptions(
+                include_option_coverage=True, materialise_graph=FakeGraphReader()
+            ),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("measures", "llm", "status"),
+    [
+        pytest.param(["amount"], _FixedBindLLM(), "definite", id="one-answer"),
+        pytest.param(["amount", "loanAmount"], _TwoReadingsLLM(), "candidates", id="two-readings"),
+    ],
+)
+def test_an_answer_loses_a_menu_whose_every_option_has_no_data(monkeypatch, measures, llm, status):
+    """Norway's aid to Kenya is served by the total alone. The members recalled with it hold
+    a grant part, which only the USA reports, so the modality menu offers nothing and goes,
+    though the grant variable is among the members the answer was elected from. Each reading
+    of an ambiguous question loses it alike."""
+    members = {sv: node for measure in measures for sv, node in _part_and_total(measure).items()}
+    held = {sv: (_USA if sv.endswith("Grant") else _NOR, (2020,)) for sv in members}
+    result = _aid_from_norway_to_kenya(monkeypatch, members, held, llm=llm)
+    assert result.status == status, result
+    assert len(result.specs) == len(measures)
+    for spec in result.specs:
+        assert spec.resolved.stat_vars.member_count == 1
+        slots = [slot.key.property for slot in spec.resolved.slots]
+        assert "modality" in {prop.ref for prop in slots if prop is not None}
+        assert spec.resolved.slot_options == []
+
+
+def test_a_first_answer_under_latest_keeps_a_part_that_ends_before_the_total(monkeypatch):
+    """The total runs to 2021, so the answer serves 2021. The grant part ends in 2020, and a
+    pick of it is a `latest` read of the part alone, which serves 2020."""
+    members = _part_and_total("amount")
+    total, grant = members
+    held = {total: (_NOR, (2020, 2021)), grant: (_NOR, (2020,))}
+
+    result = _aid_from_norway_to_kenya(
+        monkeypatch,
+        members,
+        held,
+        llm=_FixedBindLLM(),
+        date_request=DateRequest(window=None, latest=True),
+    )
+
+    assert result.status == "definite", result
+    [menu] = result.specs[0].resolved.slot_options
+    assert [(o.value.ref.ref, o.served_rows) for o in menu.options] == [("Grant", 1)]
