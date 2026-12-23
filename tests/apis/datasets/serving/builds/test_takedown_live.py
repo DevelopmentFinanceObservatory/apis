@@ -4,6 +4,7 @@ clone with both buckets in directories."""
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -234,7 +235,9 @@ _COMMIT = "a" * 40
 
 
 def leave_rows_uncompared(monkeypatch) -> None:
-    """The comparison of rows finds none in any version, for a test whose files hold no frame."""
+    """The comparison of rows finds none in any version and clears none, for a test whose files hold
+    no frame."""
+    monkeypatch.setattr(upkeep, "_sharing_rows", lambda compared: ({}, {}))
     monkeypatch.setattr(
         overlaps,
         "compare",
@@ -1403,17 +1406,19 @@ def test_a_failed_listing_writes_no_purge_row(store, jobs, buckets, recover):
     assert _purges() == []
 
 
-def test_a_takedown_takes_the_preview_rows_out_of_the_facts(store, jobs, buckets, command):
+def test_a_takedown_takes_the_figures_out_of_the_facts(store, jobs, buckets, command):
     """The row of a withdrawn version stays for good, and the reason can be a licence."""
     dataset = register_definition(build_deps(store))
     for version in (_BASE, _REPLACEMENT):
         _publish(store, jobs, buckets, dataset, version)
-    _sql("UPDATE datasets.v2_version SET facts = facts || %s::jsonb", '{"preview": [{"value": 1}]}')
+    figures = {"preview": [{"value": 1}], "series": [{"latest": 1}], "sentence": "It is 1."}
+    _sql("UPDATE datasets.v2_version SET facts = facts || %s::jsonb", json.dumps(figures))
 
     for dry_run, kept in ((True, {_BASE, _REPLACEMENT}), (False, {_REPLACEMENT})):
         command(buckets, dry_run=dry_run)
-        rows = _sql("SELECT id FROM datasets.v2_version WHERE facts ? 'preview'")
-        assert {version for (version,) in rows} == kept
+        for fact in figures:
+            rows = _sql("SELECT id FROM datasets.v2_version WHERE facts ? %s", fact)
+            assert {version for (version,) in rows} == kept
     [(facts,)] = _sql(
         "SELECT facts ->> 'rows_sha256' FROM datasets.v2_version WHERE id = %s", _BASE
     )

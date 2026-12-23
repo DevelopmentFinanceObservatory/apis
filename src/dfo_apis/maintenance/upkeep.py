@@ -1572,7 +1572,8 @@ class _StandingReport:
     """The versions a takedown leaves that can hold its figures, each with how
     (`takedown_closure.standing_versions`). `owed` are those not accepted. A version is accepted by its
     name, or by the id of its dataset, and only when it is `_acceptable`: when it can be sound.
-    `accept` is what `--accept-standing` has to name in the next run, once each is read."""
+    `accept` is what the next run is given `--accept-standing` for: what this run was given, and the
+    versions it compared to the end and found clean."""
 
     fields: Mapping[str, object]
     owed: Sequence[str]
@@ -1581,16 +1582,60 @@ class _StandingReport:
     accept: Sequence[str]
 
 
+_SETTLED_BY_ROWS: frozenset[takedown_closure.Relation] = frozenset(
+    {"not_compared:digest", "not_compared:base", "not_compared:version"}
+)
+"""The relations that say only that the records could not compare a version. A comparison of the
+rows answers them. It does not answer an equal digest, which can be that of a sum of the withdrawn
+rows, nor other party totals, whose rows one of the two versions does not have."""
+
+
 def _acceptable(how: takedown_closure.Relation) -> bool:
     """Whether a version can be sound: nothing proves that it has the figures taken down."""
     return how not in takedown_closure.TO_BE_TAKEN_DOWN
 
 
+def _standing(
+    recorded: Mapping[str, takedown_closure.Standing], others: _OthersReport
+) -> tuple[dict[str, takedown_closure.Standing], set[str]]:
+    """The versions that stand and can hold the figures, and those the comparison of rows clears.
+
+    The records name some (`recorded`), and the comparison others (`others.standing`). The records
+    win, but not where they say that nothing was compared and the rows show a withdrawn one. A
+    version compared to the end without a withdrawn row is cleared when the records say no more
+    than that they could not compare it (`_SETTLED_BY_ROWS`). One that can have sums is not while a
+    version it is made of is listed here, or was not compared although the records doubt it: a sum
+    can hold a withdrawn figure that no row shows. It is `not_compared:sums`."""
+    found = {**others.standing, **recorded}
+    for name, how in others.standing.items():
+        if how.relation == "some_rows" and found[name].relation.startswith("not_compared:"):
+            found[name] = how
+    cleared = {
+        name
+        for name in others.clean
+        if name not in found or found[name].relation in _SETTLED_BY_ROWS
+    }
+    while in_sums := {
+        name
+        for name in cleared
+        for part in others.made_of.get(name, ())
+        if part not in cleared and (part in found or name in recorded)
+    }:
+        cleared -= in_sums
+        for name in in_sums:
+            found[name] = takedown_closure.Standing("not_compared:sums", others.clean[name])
+    return {name: how for name, how in found.items() if name not in cleared}, cleared
+
+
 def _standing_report(
-    found: Mapping[str, takedown_closure.Standing],
+    recorded: Mapping[str, takedown_closure.Standing],
+    others: _OthersReport,
     accepted: Collection[str],
     next_run: _NextTakedown,
 ) -> _StandingReport:
+    """The report over `_standing`. The command for the next run carries the versions cleared,
+    because the files that showed it are overwritten by then."""
+    found, cleared = _standing(recorded, others)
     standing = {name: how.relation for name, how in found.items()}
     taken = sorted(
         name
@@ -1598,7 +1643,32 @@ def _standing_report(
         if _acceptable(how.relation) and (name in accepted or how.dataset in accepted)
     )
     owed = sorted(standing.keys() - set(taken))
-    unread = [name for name in owed if _acceptable(standing[name])]
+    # What the id of each dataset would accept, without the entry that stands for versions closed.
+    covered: dict[str, list[str]] = {}
+    for name in owed:
+        dataset, how = found[name].dataset, standing[name]
+        if dataset and _acceptable(how) and how != "not_searched:digest":
+            covered.setdefault(dataset, []).append(name)
+    together = {dataset: names for dataset, names in covered.items() if len(names) > 1}
+
+    def accept_all(dataset: str, names: Sequence[str]) -> str:
+        sharing = sum(standing[name] == "some_rows" for name in names)
+        in_doubt = sum(standing[name] != "some_rows" and name in others.clean for name in names)
+        said = [
+            f"{count} {what}"
+            for count, what in (
+                (len(names) - sharing - in_doubt, "that nobody compared with the withdrawn rows"),
+                (in_doubt, "that a comparison of rows does not settle"),
+                (sharing, "with a withdrawn row in them (`some_rows`)"),
+            )
+            if count
+        ]
+        return (
+            f"`--accept-standing {dataset}` accepts the {len(names)} versions of it in "
+            f"`standing_versions` that nobody has accepted: {', '.join(said)}. "
+            "The command of this line leaves it out. Read each version, take down any that has the withdrawn figures with a run of its own, and add the option "
+            "after that"
+        )
 
     def step(name: str) -> str:
         how = standing[name]
@@ -1642,45 +1712,42 @@ def _standing_report(
             "versions_not_compared": sum(
                 how.startswith("not_compared:") for how in standing.values()
             ),
+            "versions_compared_clean": len(cleared),
         },
         owed=owed,
         not_done=[f"{len(owed)} entries of `standing_versions` are neither taken down nor accepted"]
         if owed
         else [],
         steps=[
-            *(step(each) for each in owed),
-            *(
-                [
-                    f"the command of this line accepts {len(unread)} versions that nobody has "
-                    "accepted yet: read each, and take out the `--accept-standing` of any that has "
-                    "the withdrawn figures"
-                ]
-                if unread
-                else []
-            ),
+            *(accept_all(dataset, names) for dataset, names in sorted(together.items())),
+            *(step(name) for name in owed if not any(name in each for each in together.values())),
         ],
-        accept=[*accepted, *unread],
+        accept=[*accepted, *sorted(cleared - {*accepted})],
     )
 
 
 def _sharing_rows(
     compared: Iterable[tuple[str | None, overlaps.Compared]],
-) -> dict[str, takedown_closure.Standing]:
+) -> tuple[dict[str, takedown_closure.Standing], dict[str, str | None]]:
     """The versions `compared`, each with its dataset, that have a withdrawn row or whose rows were
-    not compared to the end, by the names a takedown gives them."""
+    not compared to the end, by the names a takedown gives them, and the dataset of each other
+    one."""
     found: dict[str, takedown_closure.Standing] = {}
+    clean: dict[str, str | None] = {}
     for dataset, each in compared:
-        if each.verdict == "none":
-            continue
         version, recorded = each.candidate.version, each.candidate.dataset is not None
+        name = version if each.candidate.v2 or dataset is None else f"{dataset}@{version}"
+        if each.verdict == "none":
+            clean[name] = dataset
+            continue
         relation: takedown_closure.Relation = "not_compared:rows"
         if each.verdict == "overlaps":
             relation = "some_rows"
         elif not recorded:
             relation = "not_compared:record"
-        name = version if each.candidate.v2 or dataset is None else f"{dataset}@{version}"
         found[name] = takedown_closure.Standing(relation, dataset)
-    return found
+    # The dry run and the run of one version can meet it twice.
+    return found, {name: clean[name] for name in clean.keys() - found.keys()}
 
 
 # What an operator needs to know of the files a takedown leaves.
@@ -1873,14 +1940,29 @@ def public_now() -> PublicVersions:
 @dataclass(frozen=True)
 class _OthersReport:
     """`fields` for the takedown's own line, whether the search was `read` in full, whether it ran
-    to its `end`, whether it found something to `check`, and the versions `standing` with a
-    withdrawn row in them or with rows not compared (`_sharing_rows`)."""
+    to its `end`, whether it found something to `check`, the versions `standing` with a withdrawn
+    row in them or with rows not compared, those `clean` with their datasets (`_sharing_rows`), what
+    those that can have sums are `made_of` (`overlaps.made_of`), and whether a search was
+    `cut_short`, so that a version can be missing here."""
 
     fields: Mapping[str, object]
     read: bool = True
     end: bool = False
     check: bool = False
     standing: Mapping[str, takedown_closure.Standing] = field(default_factory=dict)
+    clean: Mapping[str, str | None] = field(default_factory=dict)
+    made_of: Mapping[str, Set[str]] = field(default_factory=dict)
+    cut_short: bool = False
+
+    @property
+    def not_done(self) -> list[str]:
+        said = [] if self.read else ["the search for other versions of the data did not finish"]
+        if self.cut_short:
+            said.append(
+                "a search for other versions was cut short (`other_versions_incomplete`): repeat "
+                "this command when the database is quieter"
+            )
+        return said
 
 
 @dataclass(frozen=True)
@@ -1978,30 +2060,49 @@ def _report_other_versions(
         some = _OthersReport(
             {"overlaps": None, "may_overlap": None, "overlaps_unread": error}, read=False
         )
+    standing, clean = _sharing_rows(
+        [
+            *((each.candidate.dataset, each) for each in compared[len(drawn) : end]),
+            *(
+                (other.dataset, each)
+                for (other, _), each in zip(
+                    same.others, [*compared[: len(drawn)], *compared[end:]], strict=True
+                )
+                # An input that expired answers nobody.
+                if other.still_served is not False
+            ),
+        ]
+    )
+    made_of: Mapping[str, Set[str]] = {}
+    try:
+        with store.transaction() as tx:
+            made_of = overlaps.made_of(tx, clean)
+    except Exception as exc:
+        # Without it no version is cleared.
+        clean, error = {}, _unread(exc)
     return _OthersReport(
         {
             **tied_report.fields,
             **some.fields,
             "other_versions_searched": _SEARCHED,
             "other_versions_result": _search_result(tied_report, some, withdrawn, shares),
+            **({} if error is None else {"overlaps_unread": error}),
         },
-        read=tied_report.read and some.read,
+        read=tied_report.read and some.read and error is None,
         end=tied_report.end and some.end,
         check=tied_report.check or some.check,
-        standing=_sharing_rows(
-            [
-                *((each.candidate.dataset, each) for each in compared[len(drawn) : end]),
-                *(
-                    (other.dataset, each)
-                    for (other, _), each in zip(
-                        same.others, [*compared[: len(drawn)], *compared[end:]], strict=True
-                    )
-                    # An input that expired answers nobody.
-                    if other.still_served is not False
-                ),
-            ]
-        ),
+        standing=standing,
+        clean=clean,
+        made_of=made_of,
+        cut_short=tied_report.cut_short,
     )
+
+
+_NOT_FOUND = (
+    "no run finds a withdrawn figure in another dataset when no share, chart or page uses that "
+    "version"
+)
+"""The known limit of every run, whatever its exit code."""
 
 
 def _search_result(
@@ -2010,9 +2111,10 @@ def _search_result(
     withdrawn: overlaps.WithdrawnRows,
     shares: _SharesReport,
 ) -> str:
-    """What came of both searches, in words. It says "nothing found" only when both ran to their
-    end and named nothing, every withdrawn row was read, and every share names its versions. The
-    same sentence counts the public versions left out on their record."""
+    """What came of both searches, in words, with what they cannot find (`_NOT_FOUND`). It says that
+    they found nothing only when both ran to their end and named nothing, every withdrawn row was
+    read, and every share names its versions. The same sentence counts the public versions left out
+    on their record."""
     counts = [
         (same.fields.get("other_versions_found"), "of the same data"),
         (some.fields.get("overlaps"), "with withdrawn rows in them"),
@@ -2036,13 +2138,13 @@ def _search_result(
     if found:
         said = f"check each version named: {', '.join(found)}"
     else:
-        said = "no version is named, which is no answer" if doubts else "nothing found"
+        said = "no version is named, which is no answer" if doubts else "the searches found nothing"
         if left_out := some.fields.get("overlaps_other_variables"):
             said += (
                 f", and {left_out} public versions whose records name other variables only were "
                 "not compared"
             )
-    return "; ".join([said, *doubts])
+    return "; ".join([said, *doubts, _NOT_FOUND])
 
 
 def _find_overlaps(
@@ -2193,7 +2295,7 @@ def _report_same_data(
     lines. It withdraws none of them. `other_versions` is `None` unless every search ran to its
     end, so 0 means that none was found, and `other_versions_found` counts what was found either
     way. A search that only this report needs (`same_data.SEARCHES`) leaves the list incomplete
-    when it fails, and does not fail the run."""
+    when it fails, which is `cut_short` and no failure of the run."""
     data, unread, computed = same.found, same.unread, same.computed
     if data is None:
         fields = {"other_versions": None, "other_versions_unread": same.error}
@@ -2245,6 +2347,7 @@ def _report_same_data(
         read=unread is None,
         end=complete,
         check=bool(same.drawn_on or computed or not complete or listed < len(rows)),
+        cut_short=bool(data.incomplete),
     )
 
 
@@ -2338,7 +2441,7 @@ def _plan_takedown(
         return 1
     finally:
         close_shared_pool()
-    standing = _standing_report({**others.standing, **found}, accept_standing, next_run)
+    standing = _standing_report(found, others, accept_standing, next_run)
     unscheduled = slots["live_slots_unscheduled"]
     read = (
         shares.read
@@ -2383,7 +2486,8 @@ def _plan_takedown(
     )
     if not read:
         return 1
-    return TAKEDOWN_AFTERMATH_NOT_RUN if standing.owed or uncovered or shares.owed else 0
+    owed = standing.owed or uncovered or shares.owed or others.cut_short
+    return TAKEDOWN_AFTERMATH_NOT_RUN if owed else 0
 
 
 def _block_fields(outcome: Takedown) -> dict[str, object]:
@@ -2596,7 +2700,7 @@ def _take_down_api(
         close_shared_pool()
     failed = not (shares.read and others.read and files_read) or cards.left is None
     failed = failed or purged is None or bool(outcome and outcome.failed)
-    standing = _standing_report({**others.standing, **family.standing}, accept_standing, next_run)
+    standing = _standing_report(family.standing, others, accept_standing, next_run)
     fields = {
         "version": version,
         "base_version": "@".join(family.root),
@@ -2613,7 +2717,7 @@ def _take_down_api(
         **files,
         **others.fields,
     }
-    owed = bool(shares.owed or standing.owed or family.reached.uncovered)
+    owed = bool(shares.owed or standing.owed or family.reached.uncovered or others.cut_short)
     check = owed or others.check or family.reached.rows_sha256 is None
     severity = "ERROR" if failed else "WARNING" if check else "INFO"
     if outcome is None:
@@ -2651,8 +2755,7 @@ def _take_down_api(
             not_done.append("copies cached at the edge are not purged")
         elif purged is None:
             not_done.append("purging the edge failed")
-        if not others.read:
-            not_done.append("the search for other versions of the data did not finish")
+        not_done += others.not_done
         if cards.left is None:
             not_done.append("the old cards (cmp_) that draw on these versions could not be read")
         if not files_read:
@@ -2723,7 +2826,8 @@ def takedown_command(
     run also names the other versions that may hold the same data and what draws on them
     (`_report_other_versions`), withdraws none of them, and exits 1 when they could not be read.
     One that has a withdrawn row, or whose rows were not compared, is among `standing_versions`
-    (`_sharing_rows`). What else it finds there does not change the exit code. Nor do the live slots that waited
+    (`_sharing_rows`), and a search that was cut short counts as one that stands. What else it finds
+    there does not change the exit code. Nor do the live slots that waited
     to move to a version it withdraws, which it names (`_waiting_fields`). The takedown blocks the
     dataset of each version it withdraws, unless `source_corrected` says that the source no
     longer has the figures, and the line names the datasets blocked and left open
@@ -2911,7 +3015,7 @@ def takedown_command(
     unread = not shares.read or not others.read or not files_read or cards.left is None
     failed = bool(outcome.failed) or aftermath_failed or unread
     blocks = _block_fields(outcome)
-    standing = _standing_report({**others.standing, **outcome.standing}, accept_standing, next_run)
+    standing = _standing_report(outcome.standing, others, accept_standing, next_run)
     emit(
         "datasets_version_taken_down",
         severity="ERROR"
@@ -2982,8 +3086,7 @@ def takedown_command(
         not_done.append(
             f"{cards.left} old cards (cmp_) that draw on these versions are not withdrawn"
         )
-    if not others.read:
-        not_done.append("the search for other versions of the data did not finish")
+    not_done += others.not_done
     not_done += standing.not_done
     not_done += shares.not_done
     if not_done:
@@ -3025,7 +3128,13 @@ def takedown_command(
         return 1
     if outcome.withdrawing:
         return TAKEDOWN_WITHDRAWING
-    owed = aftermath_owed or standing.owed or outcome.uncovered_in_v2 or shares.owed
+    owed = (
+        aftermath_owed
+        or standing.owed
+        or outcome.uncovered_in_v2
+        or shares.owed
+        or others.cut_short
+    )
     return TAKEDOWN_AFTERMATH_NOT_RUN if owed else 0
 
 

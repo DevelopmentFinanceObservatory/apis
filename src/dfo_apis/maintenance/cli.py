@@ -123,10 +123,12 @@ Every run and dry run also searches for the other stored versions that may hold 
 with equal rows, versions derived from one of those, and the inputs of the version taken down. It
 names each on a `datasets_takedown_other_version` line, and the shares, live slots and components
 that still draw on it on `datasets_takedown_other_version_draws` lines. It withdraws none of them,
-and finding some leaves the exit code as it was. The run's own line counts them: `other_versions` is 0 when every
-search ran to its end and found none, and null otherwise. `other_versions_unread` and
+and one that can hold the figures is in `standing_versions` and gives exit 4 until it is taken down
+or accepted. One whose rows were compared to the end and have no withdrawn one is counted in
+`versions_compared_clean` alone, unless a sum in it can hold one. The run's own line counts them:
+`other_versions` is 0 when every search ran to its end and found none, and null otherwise. `other_versions_unread` and
 `other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
-search that failed or ran out of time, which leaves the exit code alone.
+search that failed or ran out of time, and the run exits 4.
 `other_versions_cut` is true when more were found than were listed.
 
 A version of another dataset can hold the withdrawn rows beside others, and nothing recorded ties
@@ -137,9 +139,9 @@ version already named (`dfo_apis.maintenance.overlaps`). It names each on a
 `may_overlap` with why its rows were not compared, and what shows it on
 `datasets_takedown_overlap_draws` lines. `overlaps_unread` names an error that exits 1.
 `other_versions_searched` says what both searches cover, and `other_versions_result` reads
-`nothing found` only when both ran to their end and named nothing, every withdrawn row was read and
-every share names its versions. It then also counts the public versions left out because their
-records name other variables. No command reverses a takedown, as `undo` on the line says.
+`the searches found nothing` only when both ran to their end and named nothing, every withdrawn row
+was read and every share names its versions. It then also counts the public versions left out
+because their records name other variables. It always says which version no run finds. No command reverses a takedown, as `undo` on the line says.
 
 A takedown also blocks the dataset of each version it withdraws
 (`dfo_apis.stores.database.dataset_blocks`), in the same transaction, since the source's next

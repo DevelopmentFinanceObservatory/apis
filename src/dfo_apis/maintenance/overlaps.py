@@ -10,7 +10,9 @@ search starts from what is public (`withdrawn_cards.PublicVersions`) and keeps a
 
 `compare` then counts the withdrawn rows each candidate's stored frame holds, and those that a
 version found by `same_data` holds. Two rows are the same when their variable, places, period,
-unit, measurement method, provenance and value are. A place counts with its column when both
+unit, measurement method, provenance and value are. An old frame can lack the unit or the
+measurement method, so no equal row is no proof between a table that has one of these and a table
+that has none. A place counts with its column when both
 tables have the same place columns, and without it when they differ. A candidate whose rows were
 not compared keeps the reason, so none is left out unsaid.
 
@@ -21,7 +23,7 @@ after the withdrawal is committed.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from itertools import batched
 from typing import Literal, Protocol, cast
@@ -78,6 +80,8 @@ _ROW_COLUMNS = (
 
 type Row = tuple[object, ...]
 type Places = tuple[str, ...]
+type Described = frozenset[int]
+"""Which of `_ROW_COLUMNS` have a cell in at least one row of a frame."""
 """The place columns of a frame, sorted."""
 type Verdict = Literal["overlaps", "may_overlap", "none"]
 
@@ -102,12 +106,14 @@ class _Unread(Exception):
 class WithdrawnRows:
     """The distinct `rows` of the versions taken down, by the place columns of their frame, and
     the `variables` in them as bare dcids. `read` has the versions read in full, and `unread`
-    each version whose rows are missing here, with the reason."""
+    each version whose rows are missing here, with the reason. `described` has what the rows of
+    each frame with a row give (`Described`)."""
 
     rows: dict[Places, set[Row]] = field(default_factory=dict)
     variables: set[str] = field(default_factory=set)
     read: set[str] = field(default_factory=set)
     unread: dict[str, str] = field(default_factory=dict)
+    described: set[Described] = field(default_factory=set)
     _placed: dict[Places, set[Row]] = field(default_factory=dict)
 
     @property
@@ -188,15 +194,19 @@ def read_withdrawn(
                 )
             )
             places, key = _row_key(columns)
+            described: set[int] = set()
             room = FILE_ROWS - withdrawn.count + len(withdrawn.rows.get(places, ()))
             for row in rows:
                 held = withdrawn.rows.setdefault(places, set())
-                held.add(key(row))
+                held.add(row_key := key(row))
+                described |= _described(row_key)
                 if len(held) > room:
                     raise _Unread("row_limit")
         except Exception as exc:
             withdrawn.unread[version] = _reason(exc)
             continue
+        if described:
+            withdrawn.described.add(frozenset(described))
         withdrawn.read.add(version)
     withdrawn.variables = {_bare(str(row[0])) for rows in withdrawn.rows.values() for row in rows}
     return withdrawn
@@ -297,19 +307,27 @@ def compare(
 
 def _shared(withdrawn: WithdrawnRows, frame: tuple[bytes, str, str]) -> tuple[int, int, bool]:
     """How many withdrawn rows `frame` holds, how many rows it has, and whether its place columns
-    are those of every withdrawn frame, without which no equal row is no proof."""
+    are those of every withdrawn frame and it gives what they give (`Described`), without which no
+    equal row is no proof."""
     columns, rows = _rows(*frame)
     places, key = _row_key(columns)
     same_columns = withdrawn.rows.get(places, set())
     others = withdrawn.under_other_columns(places)
     found: set[Row] = set()
     count = 0
+    described: set[int] = set()
     for row in rows:
         count += 1
         row_key = key(row)
+        described |= _described(row_key)
         if row_key in same_columns or (others and _without_columns(row_key) in others):
             found.add(row_key)
-    return len(found), count, withdrawn.rows.keys() <= {places}
+    alike = not count or withdrawn.described <= {frozenset(described)}
+    return len(found), count, alike and withdrawn.rows.keys() <= {places}
+
+
+def _described(key: Row) -> set[int]:
+    return {at for at in range(len(_ROW_COLUMNS)) if key[at] is not None}
 
 
 def _rows(data: bytes, media_type: str, digest: str) -> tuple[tuple[str, ...], Iterable[Row]]:
@@ -412,6 +430,31 @@ def _recorded_variables(tx: Transaction, versions: Sequence[str]) -> dict[str, s
     return found
 
 
+def made_of(tx: Transaction, names: Collection[str]) -> dict[str, set[str]]:
+    """What each of `names` that can have sums is made of: a v2 version (`cv_`) its inputs, and a v1
+    one (`DATASET@VERSION`) that is not recorded as a cut the version it groups. A cut has rows of
+    its base as they are, so its own rows say all."""
+    pairs = [each.split("@") for each in names if "@" in each]
+    rows = tx.fetch_all(
+        "SELECT v.id AS name, i.value AS part FROM datasets.v2_version v "
+        "CROSS JOIN LATERAL jsonb_each_text(v.inputs) i WHERE v.id = ANY(%s) "
+        "UNION ALL SELECT r.subject_id || '@' || r.content_version, "
+        "r.subject_id || '@' || r.base_content_version FROM datasets.version_record r "
+        "JOIN unnest(%s::text[], %s::text[]) AS n(dataset, version) "
+        "ON r.subject_id = n.dataset AND r.content_version = n.version "
+        "WHERE r.base_content_version IS NOT NULL AND r.frame_summed IS NOT FALSE",
+        (
+            [each for each in names if "@" not in each],
+            [dataset for dataset, _ in pairs],
+            [version for _, version in pairs],
+        ),
+    )
+    found: dict[str, set[str]] = {}
+    for row in rows:
+        found.setdefault(cast(str, row["name"]), set()).add(cast(str, row["part"]))
+    return found
+
+
 def _common(trace: str) -> str:
     """SQL for whether the JSON `trace` names one of a list of variables, null when it names
     none at all."""
@@ -497,5 +540,6 @@ __all__ = [
     "WithdrawnRows",
     "compare",
     "find_candidates",
+    "made_of",
     "read_withdrawn",
 ]

@@ -21,12 +21,12 @@ _BACK = {"donor": "UGA", "recipient": "KEN", "value": 0.0}
 
 def _stored(rows):
     """The stored frame of `rows`, which give a value and the places it is for."""
-    places = [column for column in rows[0] if column != "value"]
+    places = [column for column in rows[0] if column not in ("value", "unit")]
     built = [
         {
             "stat_var": "dcid:Count_Person",
             "time_period": "2015",
-            "unit": "dcid:Person",
+            "unit": row.get("unit", "dcid:Person"),
             "value": row["value"],
             **{column: f"dcid:{row[column]}" for column in places},
         }
@@ -55,6 +55,12 @@ def _stored(rows):
             id="other-column-name",
         ),
         pytest.param([[_FLOW]], [_BACK], ("none", 0, None), id="donor-and-recipient-swapped"),
+        pytest.param(
+            [[_TOTAL]],
+            [{**_TOTAL, "unit": None}],
+            ("may_overlap", 0, "different_columns"),
+            id="old-table-with-no-unit",
+        ),
         pytest.param([[_FLOW, _BACK]], [_FLOW, _BACK], ("overlaps", 2, None), id="both-ways"),
     ],
 )

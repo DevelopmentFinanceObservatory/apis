@@ -46,6 +46,7 @@ type Relation = Literal[
     "some_rows",
     "not_compared:rows",
     "not_compared:record",
+    "not_compared:sums",
 ]
 """How a version that stands is tied to one taken down.
 
@@ -64,12 +65,14 @@ type Relation = Literal[
   their rows on record, so equal rows of another dataset could not be looked for. It is named by one
   of them, the version taken down if that is one.
 
-The last three are given by the comparison of stored rows (`maintenance.overlaps`), and no digest
+The last four are given by the comparison of stored rows (`maintenance.overlaps`), and no digest
 or record leads to them.
 
 - `some_rows`: at least one of the withdrawn rows is among its own.
 - `not_compared:rows`: its rows, or those withdrawn, could not be read to the end.
-- `not_compared:record`: something public names it and no store has a record of it."""
+- `not_compared:record`: something public names it and no store has a record of it.
+- `not_compared:sums`: it has none of the withdrawn rows, and a version it groups or is derived from
+  has one or was not compared. A sum in it can hold a withdrawn figure."""
 
 _RELATIONS: tuple[Relation, ...] = get_args(Relation.__value__)
 

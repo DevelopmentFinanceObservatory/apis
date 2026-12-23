@@ -44,7 +44,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     take_down,
     take_down_api,
 )
-from dfo_apis.maintenance import overlaps
+from dfo_apis.maintenance import overlaps, upkeep
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_data_tools.materialise.output.formats import (
@@ -175,8 +175,11 @@ _IDS = {
     "second kept": "spec_2cb60a6c29f0cf548a3b44012098b97a",
     "second left_out": "spec_a3dc51431aa484d5ba4b1289d9d2a019",
 }
-"""The id of each dataset. The four v2 ones are every id that the definition of `a` and `b` can have."""
+"""The id of each dataset. The four v2 ones are every id that the definition of `a` and `b` can have,
+and `_IMPORTED` those it imports to. `other` has one, `_OTHER_IN_V2`."""
 _POSSIBLE = {"own kept", "own left_out", "second kept", "second left_out"}
+_IMPORTED = {"own kept", "own left_out"}
+_OTHER_IN_V2 = "spec_0237f51782787514a4f3e0c36b7f5ed4"
 _CANNOT_BE_ACCEPTED = {"same_rows", "cut", "uncut_base"}
 
 
@@ -373,8 +376,8 @@ def _wrong(
 ) -> Iterator[str]:
     """What the takedown of `down` gets wrong: a version it closes that has other rows, one it
     leaves unnamed with a country row or the digest of a closed one, and one that it
-    lets a person accept although it has the rows or a record ties them. A repeat after the daily delete
-    has to give the same answer."""
+    lets a person accept although it has the rows or a record ties them. It also refuses no id that no
+    withdrawn rows make. A repeat after the daily delete has to give the same answer."""
     outcome = _taken_down(tx, buckets, down, versions)
     if outcome is None:
         return
@@ -394,6 +397,8 @@ def _wrong(
         for each in versions
         if each.name in standing and each.item.api and each.item.recorded
     }
+    if extra := closed - {each.name for each in versions} - _ids_of_rows(closed, versions):
+        yield f"refused with no such rows: {down.item} {down.frame} {down.of}, {sorted(extra)}"
     digests = {each.digest for each in versions if each.name in closed}
     for each in versions:
         pair = f"{down.item} {down.frame} {down.of}, {each.item} {each.frame} {each.of}"
@@ -443,6 +448,28 @@ def _wrong(
         v2_versions.delete_definition(tx, str(row["dataset_id"]), unused_for="1 year")
     if _taken_down(tx, buckets, down, versions) != outcome:
         yield f"a repeat after the daily delete says something else: {down}"
+
+
+def _ids_of_rows(closed: set[str], versions: list[_Held]) -> set[str]:
+    """The ids that a `/v2` build of the rows of a version in `closed` can get."""
+    # An empty frame has the digest of every other, so it proves nothing about another family.
+    filled = {
+        each.digest
+        for each in versions
+        if _FRAMES[each.frame] or (each.of is not None and not each.item.api)
+    }
+    posted = any(each.item.dataset in ("a", "b") for each in versions)
+    found: set[str] = set()
+    for each in versions:
+        if each.name in closed and (each.of is None or each.item.api):
+            datasets = {_IDS[each.item.dataset]}
+            if each.item.dataset == "other":
+                datasets.add(_OTHER_IN_V2)
+            elif posted and each.item.dataset in _POSSIBLE | {"a", "b"}:
+                family = _POSSIBLE if each.digest in filled else _IMPORTED
+                datasets |= {_IDS[name] for name in family | {"a", "b"}}
+            found |= {_version_id(dataset, each.digest) for dataset in datasets}
+    return found
 
 
 def _own(down: _Held, other: _Held) -> bool:
@@ -579,6 +606,7 @@ def test_each_rebuild_with_a_withdrawn_row_is_named_until_it_is_accepted(
         versions = _filled(tx, items, ids)
     frames = {each.name: _stored(each.frame) for each in versions}
     monkeypatch.setattr(overlaps, "compare", _COMPARE)
+    monkeypatch.setattr(upkeep, "_sharing_rows", _SHARING_ROWS)
     monkeypatch.setattr(overlaps, "_v2_frame", lambda store, artifacts, name: frames[name])
     monkeypatch.setattr(
         overlaps, "_v1_frame", lambda store, artifacts, *pair: frames["@".join(pair)]
@@ -591,15 +619,34 @@ def test_each_rebuild_with_a_withdrawn_row_is_named_until_it_is_accepted(
         status, lines = command(buckets, down.name, dry_run=dry_run)
         [line] = [line for line in lines if "standing_versions" in line]
         assert (status, line["standing_versions"]) == (4, dict.fromkeys(sharing, "some_rows"))
-    # The command printed accepts them, for the person who has read each.
+        assert line["versions_compared_clean"] == len(others) - len(sharing)
+
+    # The run overwrites the withdrawn files of a `/v2` version, so a repeat can compare nothing.
+    if not down.item.api:
+        del frames[down.name]
+    # The command it prints accepts what it compared and found clean, and nothing that nobody read.
+    given = _printed(lines)
+    assert {*given} == {each.name for each in others} - sharing
+    status, lines = command(buckets, down.name, accept_standing=given)
+    [line] = [line for line in lines if "standing_versions" in line]
+    assert (status, line["standing_versions"].keys() - {*line["standing_accepted"]}) == (4, sharing)
+    assert {*_printed(lines)} == {*given}
+    assert not {ids[each.item.dataset] for each in others} & {*given}
+    given += sharing
+    status, lines = command(buckets, down.name, accept_standing=given)
+    [line] = [line for line in lines if "standing_versions" in line]
+    assert (status, "no share, chart or page" in line["other_versions_result"]) == (0, True)
+
+
+def _printed(lines: list[dict[str, object]]) -> list[str]:
+    """What the command for the next run accepts."""
     printed = next(line for line in lines if line["event"] == "datasets_takedown_unfinished")
-    words = shlex.split(printed["command"])
-    named = [value for word, value in itertools.pairwise(words) if word == "--accept-standing"]
-    assert {*named} == sharing
-    assert command(buckets, down.name, accept_standing=named)[0] == 0
+    words = shlex.split(str(printed["command"]))
+    return [value for word, value in itertools.pairwise(words) if word == "--accept-standing"]
 
 
 _COMPARE = overlaps.compare
+_SHARING_ROWS = upkeep._sharing_rows
 
 
 def _stored(frame: str) -> tuple[bytes, str, str]:

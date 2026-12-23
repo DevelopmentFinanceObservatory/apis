@@ -3687,7 +3687,7 @@ def test_a_takedown_names_the_other_versions_of_its_data_and_what_draws_on_them(
     assert {row["version_id"] for row in rows} == {_INPUT, _DERIVED, gone}
 
     # A search that runs past its limit loses its own versions alone. The list says so by name,
-    # and the exit code stays that of the standing versions.
+    # and the run ends in exit 4.
     with monkeypatch.context() as slow:
         slow.setattr(same_data, "SEARCH_LIMIT", timedelta(milliseconds=50))
         slow.setattr(same_data, "_equal_rows", lambda tx, *_, **__: tx.fetch_all(_SLEEP))
@@ -3849,7 +3849,7 @@ def test_a_takedown_tells_no_other_version_from_a_search_that_failed(
     assert (status, line["other_versions"], named, draws) == (0, 0, {}, {})
     # The fixture's files hold no table, so an empty list is no answer here either.
     assert line["overlaps"] == 0
-    assert "nothing found" not in line["other_versions_result"]
+    assert "found nothing" not in line["other_versions_result"]
     unfinished = ("unread", "incomplete", "unsearched", "no_rows_digest")
     assert not {f"other_versions_{name}" for name in unfinished} & line.keys()
 
@@ -4075,7 +4075,7 @@ def test_a_takedown_names_a_wider_dataset_that_still_shows_the_withdrawn_rows(
         assert [line[name] for name in counts] == [9, 2, 1, 1]
         assert line["standing_versions"] == standing
         assert line["severity"] == "WARNING"
-        assert "nothing found" not in line["other_versions_result"]
+        assert "found nothing" not in line["other_versions_result"]
 
     # The run overwrote the withdrawn file, so a rerun can compare nothing and says so.
     line, *_ = _others(lines := run()[1], "datasets_version_taken_down")
@@ -4135,7 +4135,9 @@ def test_a_takedown_counts_the_withdrawn_rows_in_a_sibling_and_in_its_twin(
                 "VALUES (%s, %s, now())",
                 (dataset, sibling),
             )
-    assert result() == (0, "nothing found")
+    limit = "uses that version"
+    unnamed, said = result()
+    assert (unnamed, "found nothing" in said, said.endswith(limit)) == (0, True, True)
     # A public version left out because its record names another variable is counted there.
     third_dataset, other_variable = "spec_" + "7" * 32, "cv_" + "8" * 32
     with store.transaction() as tx:
@@ -4150,9 +4152,9 @@ def test_a_takedown_counts_the_withdrawn_rows_in_a_sibling_and_in_its_twin(
     with _shares_client(presentation, store, FakeFrameStore()) as client:
         _create_share(client, _conversation(_chat_card("c", (third_dataset, other_variable))))
     unnamed, said = result()
-    assert (unnamed, said.startswith("nothing found, and 1 public version")) == (0, True)
+    assert (unnamed, "found nothing, and 1 public version" in said) == (0, True)
     # A card that names no version may show the rows, and no search can tell.
     with _shares_client(presentation, store, FakeFrameStore()) as client:
         _create_share(client, _conversation(_chat_card("unnamed")))
     unnamed, said = result()
-    assert (unnamed, "nothing found" in said) == (1, False)
+    assert (unnamed, "found nothing" in said, said.endswith(limit)) == (1, False, True)

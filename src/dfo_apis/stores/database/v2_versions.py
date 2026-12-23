@@ -1309,12 +1309,13 @@ def insert_withdrawal(
     return row is not None
 
 
-def drop_preview_rows(tx: Transaction, version_ids: Sequence[str]) -> None:
-    """Take the preview rows out of the stored facts of the withdrawn `version_ids`. Their rows stay
+def drop_figures(tx: Transaction, version_ids: Sequence[str]) -> None:
+    """Take the figures out of the stored facts of the withdrawn `version_ids`: the preview rows, the
+    first, latest, lowest and highest value of each series, and the sentence. The version rows stay
     in the store, and a read answers `410` before it opens the facts."""
     tx.execute(
-        "UPDATE datasets.v2_version SET facts = facts - 'preview' "
-        "WHERE id = ANY(%s) AND facts ? 'preview'",
+        "UPDATE datasets.v2_version SET facts = facts - '{preview,series,sentence}'::text[] "
+        "WHERE id = ANY(%s) AND facts ?| '{preview,series,sentence}'::text[]",
         (list(version_ids),),
     )
 

@@ -4,19 +4,26 @@ an analysis, a cut whose record does not say that it is one, and a repeat after 
 
 from __future__ import annotations
 
+import io
+import itertools
 import json
-from collections import Counter
+import shlex
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
 import pytest
-from dfo_frame_grammar import mint_content_version
+from dfo_frame_grammar import Frame, mint_content_version
 
 from dfo_apis.datasets.serving.builds.expiry import delete_unused_definitions
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.stores.database import dataset_blocks, v2_versions
+from dfo_apis.maintenance import overlaps, upkeep
+from dfo_apis.stores.database import dataset_blocks, same_data, v2_versions
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage
+from dfo_data_tools.materialise.output.formats import (
+    CANONICAL_FRAME_MEDIA_TYPE,
+    write_canonical_frame,
+)
 from tests.apis.datasets.serving.builds.test_build_live import _built_facts, _sql
 from tests.apis.datasets.serving.builds.test_dataset_block_live import (
     _count_rows,
@@ -448,22 +455,149 @@ def test_a_block_written_lifted_is_lifted_when_it_is_written(store, publish):
     assert row == {"later": True}
 
 
-def test_old_versions_with_no_digest_need_one_acceptance_for_what_was_not_searched(
-    store, buckets, command
-):
-    dataset, writer = _posted(store, _OPEN), LiveVersionRecordWriter(store=store)
-    bases = ["cv_" + each * 32 for each in "12"]
-    for base in bases:
-        writer.record_version(_v1_record(dataset, base))
-        for part in "abcd":
-            writer.record_version(_v1_record(dataset, base[:-1] + part, base=base))
-    named = f"{dataset}@{bases[0]}"
+def _figures(*rows: str) -> tuple[bytes, str, str]:
+    """The stored frame of `rows`, each a place and its value."""
+    built = [
+        {
+            "stat_var": "dcid:Count_Person",
+            "destination": f"dcid:{place}",
+            "time_period": "2020",
+            "unit": "dcid:Person",
+            "value": float(value),
+        }
+        for place, value in map(str.split, rows)
+    ]
+    sink = io.BytesIO()
+    write_canonical_frame((Frame.build(role_keys=["destination"], rows=built),), sink=sink)
+    return sink.getvalue(), CANONICAL_FRAME_MEDIA_TYPE, "sha256:0"
 
-    status, lines = command(buckets, named)
+
+@pytest.fixture
+def stored_rows(monkeypatch) -> dict[str, tuple[str, ...]]:
+    """The rows of each version by the name a run gives it. One that is missing has no file."""
+    rows: dict[str, tuple[str, ...]] = {}
+
+    def read(store, artifacts, *name: str) -> tuple[bytes, str, str]:
+        if (found := rows.get("@".join(name))) is None:
+            raise overlaps._Unread("no_file")
+        return _figures(*found)
+
+    monkeypatch.setattr(overlaps, "compare", _COMPARE)
+    monkeypatch.setattr(upkeep, "_sharing_rows", _SHARING_ROWS)
+    monkeypatch.setattr(overlaps, "_v2_frame", read)
+    monkeypatch.setattr(overlaps, "_v1_frame", read)
+    return rows
+
+
+_COMPARE, _SHARING_ROWS = overlaps.compare, upkeep._sharing_rows
+
+
+def _old_builds(store, dataset: str, *builds: str) -> dict[str, str]:
+    """Record a version with no digest of its rows for each of `builds`, by the build. `1c` is a cut
+    of `1`, and `1g` a grouping of it."""
+    writer, named = LiveVersionRecordWriter(store=store), {}
+    for build in builds:
+        version = "cv_" + build.replace("c", "a").replace("g", "b").rjust(32, "0")
+        base = None if build.isdigit() else "cv_" + build[:-1].rjust(32, "0")
+        record = _v1_record(dataset, version, base=base)
+        if build.endswith("g"):
+            record = replace(record, frame_summed=True)
+        writer.record_version(record)
+        named[build] = f"{dataset}@{version}"
+    return named
+
+
+def test_a_version_compared_and_clean_leaves_the_list_unless_a_sum_can_hold_a_withdrawn_row(
+    store, buckets, command, stored_rows
+):
+    dataset = _posted(store, _OPEN)
+    old = _old_builds(store, dataset, "1", "1c", "2", "2c", "2g", "3", "3c", "3g", "4", "4g")
+    figures = {
+        "1": ("KEN 1", "UGA 2"),
+        "2": ("KEN 1", "UGA 3"),
+        # A cut has rows as they are. A sum of rows can hold a withdrawn one that it does not show.
+        "2c": ("UGA 3",),
+        "2g": ("AFR 4",),
+        "3": ("KEN 5", "UGA 3"),
+        "3c": ("KEN 5",),
+        "3g": ("AFR 8",),
+        # Build 4 has no file, so nobody can say what its sum holds.
+        "4g": ("AFR 9",),
+    }
+    stored_rows |= {old[build]: rows for build, rows in figures.items()}
+
+    for dry_run in (True, False):
+        status, lines = command(buckets, old["1"], dry_run=dry_run)
+        [taken] = [line for line in lines if "standing_versions" in line]
+        assert (status, taken["standing_versions"]) == (
+            4,
+            {
+                old["1"]: "not_searched:digest",
+                old["2"]: "some_rows",
+                old["2g"]: "not_compared:sums",
+                old["4"]: "not_compared:version",
+                old["4g"]: "not_compared:sums",
+            },
+        )
+        assert taken["versions_compared_clean"] == 4
+        # One entry stands for every version closed.
+        assert taken["versions_not_searched"] == {old["1"]: 2}
+
+    unfinished = _line(lines, "datasets_takedown_unfinished")
+    cleared = {old[build] for build in ("2c", "3", "3c", "3g")}
+    assert _accepted(unfinished) == cleared
+    [step] = [step for step in unfinished["next"] if f"--accept-standing {dataset}`" in step]
+    assert "the 4 versions" in step and "1 that nobody compared" in step
+    # What the operator gives is all that the next command has beside those.
+    status, lines = command(buckets, old["1"], accept_standing=[old["4"]])
+    assert status == 4
+    unfinished = _line(lines, "datasets_takedown_unfinished")
+    assert _accepted(unfinished) == {*cleared, old["4"]}
+    [step] = [step for step in unfinished["next"] if f"--accept-standing {dataset}`" in step]
+    assert "the 3 versions" in step and "nobody compared" not in step
+    assert command(buckets, old["1"], accept_standing=[dataset])[0] == 0
+
+
+def _accepted(unfinished: dict[str, Any]) -> set[str]:
+    words = itertools.pairwise(shlex.split(unfinished["command"]))
+    return {value for word, value in words if word == "--accept-standing"}
+
+
+def test_rows_leave_a_doubt_that_they_cannot_answer(store, buckets, command, publish, stored_rows):
+    """The twin leaves the party totals out, so no row of it says whether its source had them wrong.
+    The other version has the digest of a sum of the withdrawn rows."""
+    datasets = _both_totals(_OPEN)
+    down = publish(datasets["kept"], _ROWS)
+    twin = publish(datasets["left_out"], _CORRECTED)
+    summed = publish(_SUMS, _SUM, version=_FIRST, of=down)
+    other = publish("spec_" + "6" * 32, _SUM, version=_SECOND)
+    stored_rows |= {down: ("KEN 1", "total 9"), twin: ("KEN 5",), summed: ("KEN 1",)}
+    stored_rows |= {other: ("UGA 7",)}
+
+    status, lines = command(buckets, down)
 
     taken = _line(lines, "datasets_version_taken_down")
-    kinds = Counter(taken["standing_versions"].values())
-    assert (status, kinds) == (4, {"not_searched:digest": 1, "not_compared:version": 5})
-    assert taken["versions_not_searched"] == {named: 5}
-    # The id of the dataset accepts them all.
-    assert command(buckets, named, accept_standing=[dataset])[0] == 0
+    standing = {twin: "other_party_totals", other: "equal_digest"}
+    assert (status, taken["standing_versions"]) == (4, standing)
+    assert "--accept-standing" not in _line(lines, "datasets_takedown_unfinished")["command"]
+
+
+@pytest.mark.parametrize("api", [False, True], ids=["v2", "api"])
+def test_a_search_cut_short_ends_in_exit_4(
+    store, buckets, command, publish, monkeypatch: pytest.MonkeyPatch, api
+):
+    down = _record(store, _posted(store, _PINNED), _ROWS) if api else publish(_SUMS, _ROWS)
+
+    def fail(*_: object, **__: object) -> list[object]:
+        raise TimeoutError
+
+    for cut_short in (False, True):
+        if cut_short:
+            monkeypatch.setattr(same_data, "_equal_rows", fail)
+        for dry_run in (True, False):
+            status, lines = command(buckets, down, dry_run=dry_run)
+            [line] = [line for line in lines if "standing_versions" in line]
+            assert (status, line["standing_versions"]) == (4 if cut_short else 0, {})
+            assert ("other_versions_incomplete" in line) is cut_short
+            # Every run says what it cannot find, one with exit 0 too.
+            assert "no share, chart or page" in line["other_versions_result"]
