@@ -25,7 +25,7 @@
 
 [[example]]
 template = "ODA to {place} since 2015"
-stat_var = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+stat_var = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
 role = "recipient"
 place = "country/UGA"
 
