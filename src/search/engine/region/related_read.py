@@ -73,9 +73,10 @@ RELATED_THREAD_PREFIX = "related"
 class ReadRunner:
     """Starts related reads off the calling thread."""
 
-    def start[R](self, read: Callable[[], R]) -> Awaitable[R]:
-        """`read` on the event loop's default executor, for a task to await."""
-        return asyncio.to_thread(read)
+    def start[R](self, read: Callable[[], R], *, deadline: float) -> Awaitable[R]:
+        """`read` on the event loop's default executor, for a task to await until `deadline`
+        (`await_read`)."""
+        return await_read(read, deadline=deadline)
 
     def submit[R](self, read: Callable[[], R]) -> Future[R]:
         """Start `read` on a one-worker dedicated one-worker pool, under a copy of the caller's context.
@@ -199,7 +200,8 @@ def start_related_read(
             window=window,
             graph=state.graph,
             deadline=budget.deadline,
-        )
+        ),
+        deadline=budget.deadline,
     )
     started = RelatedRead(
         stat_var=stat_var,
@@ -374,9 +376,9 @@ async def _within(
     read: Awaitable[Related], *, stat_var: str, budget: ReadBudget
 ) -> Related | LostRelated:
     """`read`'s result, or the loss that ended it when a read failed or was still running at
-    `budget`'s deadline (`await_read`)."""
+    `budget`'s deadline (`ReadRunner.start`)."""
     try:
-        return await await_read(read, deadline=budget.deadline)
+        return await read
     except Exception as exc:
         _log_unavailable(stat_var, exc)
         return LostRelated(exc, cut=budget.ran_out(exc))

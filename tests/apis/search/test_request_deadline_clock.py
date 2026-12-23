@@ -143,7 +143,7 @@ def test_await_read_drops_a_read_still_running_at_the_deadline():
     async def _drive() -> None:
         try:
             with pytest.raises(TimeoutError):
-                await await_read(asyncio.to_thread(_read), deadline=time.monotonic() + 0.05)
+                await await_read(_read, deadline=time.monotonic() + 0.05)
             assert not returned.is_set(), "the await waited for the thread"
         finally:
             release.set()
@@ -156,10 +156,62 @@ def test_await_read_never_starts_a_read_past_its_deadline():
 
     async def _drive() -> None:
         with pytest.raises(TimeoutError):
-            await await_read(
-                asyncio.to_thread(started.append, "started"), deadline=time.monotonic() - 1.0
-            )
+            await await_read(lambda: started.append("started"), deadline=time.monotonic() - 1.0)
 
     asyncio.run(_drive())
 
     assert started == []
+
+
+def test_await_read_raises_the_error_of_a_read_that_failed_while_the_loop_was_held(held_loop):
+    error = ValueError("a malformed page")
+
+    def _read() -> None:
+        raise error
+
+    async def _drive() -> None:
+        with pytest.raises(ValueError) as raised:
+            await await_read(_read, deadline=time.monotonic() + 600.0)
+        assert raised.value is error
+
+    asyncio.run(_drive())
+
+
+def test_await_read_takes_no_result_from_a_read_that_raises_cancelled_error(held_loop):
+    """Such a read has no outcome, so the await raises: the error itself, or `TimeoutError`
+    where the held loop runs the timer first."""
+
+    def _read() -> None:
+        raise asyncio.CancelledError
+
+    async def _drive() -> type[BaseException]:
+        with pytest.raises((asyncio.CancelledError, TimeoutError)) as raised:
+            await await_read(_read, deadline=time.monotonic() + 600.0)
+        return raised.type
+
+    raised = asyncio.run(_drive())
+
+    timer_first = held_loop.loops == ["uvloop"]
+    assert raised is (TimeoutError if timer_first else asyncio.CancelledError)
+
+
+def test_await_read_cancelled_from_outside_ends_before_its_thread():
+    started, release, returned = threading.Event(), threading.Event(), threading.Event()
+
+    def _read() -> None:
+        started.set()
+        release.wait(30)
+        returned.set()
+
+    async def _drive() -> None:
+        task = asyncio.create_task(await_read(_read, deadline=time.monotonic() + 600.0))
+        try:
+            assert await asyncio.to_thread(started.wait, 30)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert not returned.is_set(), "the cancellation waited for the thread"
+        finally:
+            release.set()
+
+    asyncio.run(_drive())

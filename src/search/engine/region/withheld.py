@@ -19,9 +19,9 @@ warning and notes the lost read.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 from collections.abc import Sequence
+from functools import partial
 from typing import Final, Protocol, runtime_checkable
 
 from dfo_apis.search.models.parts.envelope import Warning
@@ -70,7 +70,7 @@ async def _source_names(
         about={"withheld": withheld},
     ) as bound:
         read_bound = _earlier(bound, deadline)
-        read = asyncio.to_thread(provenance_labels, withheld, graph, deadline=read_bound)
+        read = partial(provenance_labels, withheld, graph, deadline=read_bound)
         labels = await await_read(read, deadline=read_bound)
     return tuple(dict.fromkeys(labels[dcid] for dcid in withheld if dcid in labels))
 
@@ -121,7 +121,7 @@ async def with_withheld_warning(
         about={"variables": variables, "places": places},
     ) as scope_bound:
         read_bound = _earlier(scope_bound, bound)
-        read = asyncio.to_thread(graph.withheld_provenances, variables, places, deadline=read_bound)
+        read = partial(graph.withheld_provenances, variables, places, deadline=read_bound)
         withheld = await await_read(read, deadline=read_bound)
     if not withheld:
         return result

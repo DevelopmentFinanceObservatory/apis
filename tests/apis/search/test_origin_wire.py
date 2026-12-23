@@ -347,17 +347,17 @@ class _CutWhenStalled:
         assert self._loop is not None and self._stalled is not None
         self._loop.call_soon_threadsafe(self._stalled.set)
 
-    async def __call__(self, coro, *, deadline: float):
+    async def __call__(self, read, *, deadline: float):
         self.deadlines.append(deadline)
         self._loop = asyncio.get_running_loop()
         self._stalled = asyncio.Event()
-        read = asyncio.ensure_future(coro)
+        task = asyncio.ensure_future(asyncio.to_thread(read))
         cut = asyncio.ensure_future(self._stalled.wait())
-        await asyncio.wait({read, cut}, return_when=asyncio.FIRST_COMPLETED)
+        await asyncio.wait({task, cut}, return_when=asyncio.FIRST_COMPLETED)
         cut.cancel()
-        if read.done():
-            return read.result()
-        read.cancel()
+        if task.done():
+            return task.result()
+        task.cancel()
         raise TimeoutError("stalled read cut")
 
 
@@ -563,32 +563,17 @@ def test_a_stalled_withheld_re_read_leaves_the_answer_unwarned_before_the_deadli
     assert cut.deadlines == [bound]
 
 
-@pytest.mark.parametrize("held_read", ["re_read", "labels"])
-def test_a_withheld_read_that_finished_while_the_loop_was_held_is_kept(held_read, search_settings):
-    """The loop is held past the fail-open budget and the read finishes inside the hold, so
-    the answer keeps the warning and its sources, and no read is lost."""
-    search_settings(fail_open_read_budget_s=0.5)
-    started, stall = threading.Event(), threading.Event()
-    stalls = {"stall": stall} if held_read == "re_read" else {"label_stall": stall}
-    graph = _WithheldGraph(on_stall=started.set, **stalls)
+def test_withheld_reads_that_finished_while_the_loop_was_held_are_kept(held_loop, search_settings):
+    """The loop is held past the timer of the re-read and of the label read, and each
+    finishes inside its hold, so the answer keeps the warning and its sources, and no read is
+    lost."""
+    search_settings(fail_open_read_budget_s=600.0)
     result = _no_data([_subject("country/KEN")])
 
-    async def hold_the_loop() -> None:
-        while not started.is_set():
-            await asyncio.sleep(0)
-        stall.set()
-        assert graph.finished.wait(5)
-        time.sleep(0.6)
-
-    async def run() -> RegionResult:
-        (out, _), _ = await asyncio.gather(
-            _with_warning_twice(result, result, graph), hold_the_loop()
-        )
-        return out
-
     with recording_degraded_reads() as lost:
-        out = asyncio.run(run())
+        out, _ = asyncio.run(_with_warning_twice(result, result, _WithheldGraph()))
 
+    assert len(held_loop.loops) == 2
     (fact,) = out.departure_facts.values()
     assert fact.sources == ("Excluded Survey",)
     assert (lost.reads, lost.cut) == ([], [])
@@ -601,9 +586,9 @@ class _RecordingAwait:
         self.deadlines: list[float] = []
         self._await_read = withheld.await_read
 
-    async def __call__(self, coro, *, deadline: float):
+    async def __call__(self, read, *, deadline: float):
         self.deadlines.append(deadline)
-        return await self._await_read(coro, deadline=deadline)
+        return await self._await_read(read, deadline=deadline)
 
 
 @FAIL_OPEN_REQUESTS
