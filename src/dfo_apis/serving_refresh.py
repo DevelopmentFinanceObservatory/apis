@@ -43,7 +43,7 @@ import threading
 import time
 from collections.abc import AsyncGenerator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager, contextmanager, nullcontext
+from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from types import FrameType
 
 from fastapi import FastAPI, Request, Response
@@ -134,10 +134,9 @@ def _set_on_sigterm(stopping: asyncio.Event) -> Iterator[None]:
     loop = asyncio.get_running_loop()
 
     def stop(signum: int, frame: FrameType | None) -> None:
-        try:
+        with suppress(RuntimeError):  # The loop is closed, so no call is open on it.
             loop.call_soon_threadsafe(stopping.set)
-        finally:
-            found(signum, frame)
+        found(signum, frame)
 
     signal.signal(signal.SIGTERM, stop)
     try:

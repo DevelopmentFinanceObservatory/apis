@@ -54,7 +54,9 @@ RAISED_BOUNDS = {
     "SEARCH_UN_RESOLVE_TIMEOUT_S": "120",
     "SEARCH_RELATED_MEASURES_TIMEOUT_S": "120",
 }
-# The Graph surface's schema warm deadline, a code constant, raised the same way.
+# The Graph surface's schema warm deadline, a code constant, raised the same way. The gate runs
+# these legs in the base tree too, where the constant can have the older name.
+SCHEMA_WARM_CONSTANTS = ("SCHEMA_WARM_TIMEOUT_SECONDS", "SCHEMA_FLIGHT_TIMEOUT_SECONDS")
 RAISED_SCHEMA_WARM_SECONDS = 900.0
 
 
@@ -64,9 +66,10 @@ def bounds_raised() -> Iterator[None]:
         # Search reads its settings once at import, so the raised bounds take a fresh copy.
         config = importlib.import_module("dfo_apis.search.runtime.config")
         graph_app = importlib.import_module("dfo_apis.graph.app")
+        warm = next(name for name in SCHEMA_WARM_CONSTANTS if hasattr(graph_app, name))
         with (
             patch.object(config, "SETTINGS", config.SearchSettings()),
-            patch.object(graph_app, "SCHEMA_FLIGHT_TIMEOUT_SECONDS", RAISED_SCHEMA_WARM_SECONDS),
+            patch.object(graph_app, warm, RAISED_SCHEMA_WARM_SECONDS),
         ):
             yield
 
