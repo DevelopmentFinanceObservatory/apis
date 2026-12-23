@@ -1068,9 +1068,9 @@ async def _when_seated(
     until = min(time.monotonic() + SEAT_WAIT_SECONDS, wait_deadline)
     look_at = time.monotonic() + SEAT_LOOK_SECONDS
     with runtime.seat_waits.holding(caller.key) as waiting:
-        while waiting and (left := until - time.monotonic()) > 0:
-            await asyncio.sleep(min(SEAT_POLL_SECONDS, left))
+        while waiting:
             now = time.monotonic()
+            ended = now >= until
             if now >= wait_deadline or await disconnected():
                 break
             free = (
@@ -1080,13 +1080,15 @@ async def _when_seated(
             )
             # A wait that ends before the request's own takes a last look at its end, for a job
             # that started since the look before.
-            if not free and now < min(look_at, until):
-                continue
-            try:
-                return await attempt(refused.cost)
-            except BuildSeatsBusy as busy:
-                refused = busy
-            look_at = time.monotonic() + SEAT_LOOK_SECONDS
+            if free or ended or now >= look_at:
+                try:
+                    return await attempt(refused.cost)
+                except BuildSeatsBusy as busy:
+                    refused = busy
+                if ended:
+                    break
+                look_at = time.monotonic() + SEAT_LOOK_SECONDS
+            await asyncio.sleep(max(0.0, min(SEAT_POLL_SECONDS, until - time.monotonic())))
     raise refused
 
 

@@ -17,6 +17,7 @@ from dataclasses import replace
 import httpx
 import pytest
 
+from dfo_apis.datasets.admission.classes import ClassAdmission
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
@@ -26,6 +27,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
+from dfo_apis.v2.runtime import InlineSlots
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -546,6 +548,14 @@ def _until(condition: Callable[[], bool]) -> None:
         time.sleep(0.01)
 
 
+def _slowed(check: Callable[..., bool], seconds: float) -> Callable[..., bool]:
+    def slow(*args, **kwargs):
+        time.sleep(seconds)
+        return check(*args, **kwargs)
+
+    return slow
+
+
 def _count_tries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The dataset of every look for a live job, one for each try that finds no seat."""
     tries: list[str] = []
@@ -601,6 +611,10 @@ def test_a_request_whose_wait_for_a_build_seat_ends_is_refused(
     monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", seat_wait)
     # Looks are due only as a wait of its own bound ends.
     monkeypatch.setattr(builds, "SEAT_LOOK_SECONDS", 60.0)
+    if seat_wait < 1:
+        # The bound passes while a check runs, and the last look is still taken.
+        for owner, name in ((InlineSlots, "has_slot"), (ClassAdmission, "has_seat")):
+            monkeypatch.setattr(owner, name, _slowed(getattr(owner, name), seat_wait - 0.02))
     tries = _count_tries(monkeypatch)
     with _seat_taken(one_seat, monkeypatch):
         refused = one_seat.post(headers={"Prefer": prefer})
