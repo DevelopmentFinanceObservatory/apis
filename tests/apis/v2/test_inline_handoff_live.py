@@ -11,7 +11,8 @@ import contextvars
 import logging
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -32,6 +33,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     UpstreamVersionChangedError,
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from tests.apis.datasets.serving.builds._support import register_definition
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -42,6 +44,7 @@ from tests.apis.v2.test_versions_live import (
     _JSON,
     _RUNTIME,
     _SIGNED_IN,
+    _Rig,
     _rig,
     _sql,
     inline_builds_left,
@@ -478,6 +481,199 @@ def test_a_class_mode_inline_build_at_the_wait_deadline_is_handed_off_and_frees_
     assert rig.tasks.enqueued == [(job_id, 1)]
     # Both build seats are free once the route answers: the stopped build returned its own.
     assert None not in seats
+
+
+@pytest.fixture(params=["modules", "classes"])
+def one_seat(request, store, tmp_path, monkeypatch) -> Iterator[_Rig]:
+    """A rig whose instance has one build seat, in both admission modes, on one event loop."""
+    from dfo_apis.datasets.admission import classes
+
+    monkeypatch.setenv("DFO_ADMISSION", request.param)
+    monkeypatch.setattr(classes, "instance_vcpus", lambda: 1)
+    rig = _rig(store, tmp_path, slots=1)
+    with rig.client:
+        yield rig
+
+
+@contextlib.contextmanager
+def _seat_taken(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
+    """The rig's one seat, held by a build of a second dataset until the yielded event is set
+    or the block ends. Its request is answered `201` by then."""
+    started, release = threading.Event(), threading.Event()
+    other = register_definition(rig.deps, window={"kind": "latest"})
+    assert other != rig.dataset
+    build_and_publish = v2_jobs.build_and_publish
+
+    def held(**kwargs):
+        if not started.is_set():
+            started.set()
+            assert release.wait(30)
+        return build_and_publish(**kwargs)
+
+    monkeypatch.setattr(v2_jobs, "build_and_publish", held)
+    first = _Posting(replace(rig, dataset=other), {**_SIGNED_IN, "Prefer": "wait=50"})
+    try:
+        assert started.wait(30)
+        yield release
+    finally:
+        release.set()
+        answer = first.answer()
+    assert answer.status_code == 201, answer.text
+
+
+class _Posting:
+    """A version request sent from a thread, which carries the test's bound release, as a
+    request carries its scope's."""
+
+    def __init__(self, rig: _Rig, headers: dict[str, str]) -> None:
+        self._answers: list[httpx.Response] = []
+        self._thread = threading.Thread(
+            target=contextvars.copy_context().run,
+            args=(lambda: self._answers.append(rig.post(headers=headers)),),
+        )
+        self._thread.start()
+
+    def answer(self) -> httpx.Response:
+        self._thread.join(60)
+        [answer] = self._answers
+        return answer
+
+
+def _until(condition: Callable[[], bool]) -> None:
+    give_up = time.monotonic() + 30
+    while not condition():
+        assert time.monotonic() < give_up
+        time.sleep(0.01)
+
+
+def _count_tries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The dataset of every look for a live job, one for each try that finds no seat."""
+    tries: list[str] = []
+    join_live = LiveJobStore.join_live
+
+    def counted(self, **kwargs):
+        tries.append(kwargs["dataset"])
+        return join_live(self, **kwargs)
+
+    monkeypatch.setattr(LiveJobStore, "join_live", counted)
+    return tries
+
+
+def test_a_request_with_no_build_seat_builds_once_the_seat_is_free(one_seat, monkeypatch):
+    """Its build keeps the deadline of the request's wait, whenever it starts."""
+    deadlines: list[float] = []
+    runs: list[builds.InlineRun] = []
+    wait_deadline, inline_build = datasets_routes.wait_deadline, builds._inline_build
+
+    def deadline_of(seconds: float) -> float:
+        deadlines.append(wait_deadline(seconds))
+        return deadlines[-1]
+
+    def recorded(runtime, run):
+        runs.append(run)
+        inline_build(runtime, run)
+
+    monkeypatch.setattr(datasets_routes, "wait_deadline", deadline_of)
+    monkeypatch.setattr(builds, "_inline_build", recorded)
+    monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", 30.0)
+    with _seat_taken(one_seat, monkeypatch) as release:
+        second = _Posting(one_seat, {"Prefer": "wait=40"})
+        _until(lambda: one_seat.runtime.seat_waits.total == 1)
+        release.set()
+        answer = second.answer()
+
+    assert answer.status_code == 201, answer.text
+    assert [run.deadline for run in runs] == deadlines
+    assert one_seat.runtime.seat_waits.total == 0
+    assert one_seat.tasks.enqueued == []
+
+
+@pytest.mark.parametrize(
+    ("seat_wait", "prefer"),
+    [
+        pytest.param(0.3, "wait=40", id="past_the_seat_wait"),
+        pytest.param(30.0, "wait=1", id="past_its_own_wait"),
+    ],
+)
+def test_a_request_whose_wait_for_a_build_seat_ends_is_refused(
+    one_seat, monkeypatch, seat_wait, prefer
+):
+    monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", seat_wait)
+    # Looks are due only as a wait of its own bound ends.
+    monkeypatch.setattr(builds, "SEAT_LOOK_SECONDS", 60.0)
+    tries = _count_tries(monkeypatch)
+    with _seat_taken(one_seat, monkeypatch):
+        refused = one_seat.post(headers={"Prefer": prefer})
+
+    assert refused.status_code == 503, refused.text
+    assert (refused.json()["code"], refused.json()["action"]) == ("capacity_exhausted", "retry")
+    assert refused.headers["retry-after"] == str(refused.json()["retry_after"])
+    assert tries == [one_seat.dataset] * (2 if seat_wait < 1 else 1)
+    assert one_seat.runtime.seat_waits.total == 0
+
+
+def test_a_request_waiting_for_a_build_seat_joins_a_job_another_request_starts(
+    one_seat, monkeypatch
+):
+    monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", 30.0)
+    monkeypatch.setattr(builds, "SEAT_LOOK_SECONDS", 0.2)
+    with _seat_taken(one_seat, monkeypatch):
+        waiting = _Posting(one_seat, {"Prefer": "wait=4"})
+        _until(lambda: one_seat.runtime.seat_waits.total == 1)
+        queued = one_seat.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+        joined = waiting.answer()
+
+    assert (queued.status_code, joined.status_code) == (202, 202), joined.text
+    assert joined.json()["id"] == queued.json()["id"]
+
+
+def test_a_request_past_the_instances_seat_waits_is_refused_at_once(one_seat, monkeypatch):
+    monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", 0.3)
+    tries = _count_tries(monkeypatch)
+    waits = one_seat.runtime.seat_waits
+    with _seat_taken(one_seat, monkeypatch), contextlib.ExitStack() as held:
+        for n in range(waits.instance_limit):
+            assert held.enter_context(waits.holding(f"other:{n}"))
+        refused = one_seat.post()
+
+    assert (refused.status_code, refused.json()["code"]) == (503, "capacity_exhausted")
+    assert tries == [one_seat.dataset]
+
+
+def test_a_reader_who_disconnects_stops_waiting_for_a_build_seat(one_seat, monkeypatch):
+    monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", 30.0)
+    monkeypatch.setattr(builds, "SEAT_LOOK_SECONDS", 60.0)
+    tries = _count_tries(monkeypatch)
+    messages = [{"type": "http.request", "body": b"{}"}]
+    statuses: list[int] = []
+
+    async def receive() -> dict:
+        return messages.pop() if messages else {"type": "http.disconnect"}
+
+    async def send(message) -> None:
+        if message["type"] == "http.response.start":
+            statuses.append(message["status"])
+
+    path = f"/v2/datasets/{one_seat.dataset}/versions"
+    scope = {
+        "type": "http",
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"content-type", b"application/json"), (b"prefer", b"wait=40")],
+        "client": ("testclient", 1),
+        "server": ("testserver", 80),
+    }
+    with _seat_taken(one_seat, monkeypatch):
+        asyncio.run(asyncio.wait_for(one_seat.client.app(scope, receive, send), timeout=20))
+
+    assert statuses == [503]
+    assert tries == [one_seat.dataset]
+    assert one_seat.runtime.seat_waits.total == 0
 
 
 @pytest.mark.parametrize(

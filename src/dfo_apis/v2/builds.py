@@ -60,8 +60,8 @@
    passes the caller's class cap (`build.build_charge`) in the ledger of the process the build
    runs in: this process's for an inline build, and for any other a one-holder ledger of the
    worker's `single_holder_bytes`, read from the settings. In class mode a waiting request
-   that finds no build seat joins the key's live job, for any tier, and with none answers
-   `503 capacity_exhausted`. Any other signed-in or first-party caller's build goes to the
+   that finds no build seat joins the key's live job, for any tier, and with none waits for a
+   seat, then answers `503 capacity_exhausted`. Any other signed-in or first-party caller's build goes to the
    worker: one past the budget, one with no slot, and one whose request does not wait
    (`Prefer: wait=0`, `"priority": "background"`, or no open-wait room). An anonymous caller never
    inserts a worker job: its inline build reaches the worker only through a hand-off, which
@@ -69,8 +69,18 @@
    joins the key's live job (`LiveJobStore.join_live`), raising a queued background build to
    the foreground as any join does. With none to join, a build past the budget answers `401 unauthenticated` naming
    the definition post, one asked with `Prefer: wait=0` answers the `401 unauthenticated` of a
-   build that runs after its request (`runs_after_request`), and any other, with no slot or no
-   open-wait room, answers `503 capacity_exhausted`.
+   build that runs after its request (`runs_after_request`), one with no slot waits for one,
+   then answers `503 capacity_exhausted`, and one with no open-wait room answers that at once.
+
+   The wait for a seat or slot (`_when_seated`) lasts at most `SEAT_WAIT_SECONDS` and ends
+   with the request's own wait, or when the reader disconnects. It is a sleep on the event
+   loop that holds the request's open wait and one of the instance's `runtime.seat_waits`, and
+   no thread, database connection, ledger bytes or build seat. A request that finds those
+   waits full is refused at once. Every `SEAT_POLL_SECONDS` it checks in memory whether a seat
+   is free. When one is, and every `SEAT_LOOK_SECONDS` in any case, it runs steps 1, 2 and 4
+   again, at the cost step 3 read, so it serves a version or joins a job that another request
+   made meanwhile. Waiting requests are seated in no order. A build that starts after a wait
+   keeps the request's wait deadline.
 5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs besides
@@ -120,11 +130,12 @@ hands its job off then. A request cancelled before its build started never reach
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import logging
 import threading
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Literal
@@ -221,6 +232,12 @@ INLINE_STOP_SECONDS = 2.0
 # often frees room in this time, and past it the worker, which has a ledger of its own, can
 # start the build while the request still waits for it.
 INLINE_LEDGER_WAIT_SECONDS = 2.0
+# The longest a request waits for a build seat, as long as an analysis waits for a thread.
+SEAT_WAIT_SECONDS = 5.0
+# How often a request waiting for a seat checks in memory whether one is free, and how often it
+# reads the dataset's stored state and live job again while none is.
+SEAT_POLL_SECONDS = 0.05
+SEAT_LOOK_SECONDS = 1.0
 
 type Priority = Literal["foreground", "background"]
 
@@ -257,6 +274,15 @@ class InlineRun:
             self.thread.join(timeout)
             return not self.thread.is_alive()
         return self.ended.wait(timeout)
+
+
+class BuildSeatsBusy(ProblemError):
+    """The `503 capacity_exhausted` of a build this instance has no free seat or slot for and
+    that finds no live job to join. `cost` is the build's, for the request's next try."""
+
+    def __init__(self, *, detail: str | None, retry_after: int | None, cost: TreeEstimate) -> None:
+        super().__init__("capacity_exhausted", detail=detail, retry_after=retry_after)
+        self.cost = cost
 
 
 @dataclass(frozen=True)
@@ -438,7 +464,10 @@ def _job_for(
                     kind="build", dataset=dataset_id, mode=mode, build_rule=runtime.build_rule
                 )
                 if joined is None:
-                    raise class_full(WorkClass.build)
+                    full = class_full(WorkClass.build)
+                    raise BuildSeatsBusy(
+                        detail=full.detail, retry_after=full.retry_after, cost=cost
+                    )
                 job, raised = joined
                 return _dispatched(runtime, job, written=raised), None
         elif runtime.slots.try_acquire(tier):
@@ -448,7 +477,12 @@ def _job_for(
         _refuse_cut_over_cap(runtime, dataset_id, rows=cost.estimate.rows, inline=inline)
         if tier is Tier.ANONYMOUS and not inline:
             joined = _joined_only(
-                runtime, dataset_id=dataset_id, mode=mode, budget=budget, declined=wait_declined
+                runtime,
+                dataset_id=dataset_id,
+                mode=mode,
+                cost=cost,
+                budget=budget,
+                declined=wait_declined,
             )
             return joined, None
         needs: Collection[tuple[str, str]] = ()
@@ -522,7 +556,13 @@ def _input_needs(runtime: DatasetsRuntime, dataset_id: str, mode: str) -> set[tu
 
 
 def _joined_only(
-    runtime: DatasetsRuntime, *, dataset_id: str, mode: str, budget: bool, declined: bool
+    runtime: DatasetsRuntime,
+    *,
+    dataset_id: str,
+    mode: str,
+    cost: TreeEstimate,
+    budget: bool,
+    declined: bool,
 ) -> Job:
     """The anonymous caller's join of the key's live job, raised to the foreground as any
     foreground join raises it (`LiveJobStore.join_live`). An anonymous caller inserts no worker
@@ -546,10 +586,10 @@ def _joined_only(
         )
     if declined:
         raise runs_after_request(background=False)
-    raise ProblemError(
-        "capacity_exhausted",
+    raise BuildSeatsBusy(
         detail="Every build slot or wait open to anonymous callers is busy.",
         retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+        cost=cost,
     )
 
 
@@ -640,22 +680,25 @@ def _admitted_job(
     priority: Priority,
     wait_deadline: float | None,
     wait_declined: bool,
+    cost: TreeEstimate | None,
 ) -> tuple[Job, InlineRun | None]:
     """Admit the build and create or join its job (`_job_for`). A blocked dataset answers first,
-    from the store alone, so its requests read no graph and leave no job."""
+    from the store alone, so its requests read no graph and leave no job. `cost` is the one an
+    earlier try of the request was admitted at, `None` on its first."""
     with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         block = dataset_blocks.refusing_block(tx, dataset_id)
     if block is not None:
         # The problem a build job fails with under the block (`blocked_build_problem`).
         raise ProblemError("version_withdrawn", detail=f"Version {block.version_id} was withdrawn.")
     with runtime.request_scope():
-        try:
-            cost = _estimate(runtime, dataset_id, recorded)
-            admit(cost.estimate, caller=caller, priority=priority)
-        except ProblemError:
-            raise
-        except Exception as exc:
-            raise refusal_problem(exc) from exc
+        if cost is None:
+            try:
+                cost = _estimate(runtime, dataset_id, recorded)
+                admit(cost.estimate, caller=caller, priority=priority)
+            except ProblemError:
+                raise
+            except Exception as exc:
+                raise refusal_problem(exc) from exc
         return _job_for(
             runtime,
             dataset_id=dataset_id,
@@ -938,6 +981,10 @@ def serving_release(runtime: DatasetsRuntime) -> ServingRelease:
         return ServingRelease.of(release)
 
 
+async def _never() -> bool:
+    return False
+
+
 async def request_version(
     runtime: DatasetsRuntime,
     *,
@@ -947,33 +994,100 @@ async def request_version(
     rebuild: str | None,
     hold_wait: Callable[[], float | None] = lambda: None,
     wait_declined: bool = False,
+    disconnected: Callable[[], Awaitable[bool]] = _never,
 ) -> Served | Building:
     """Serve the stored latest version, or the job that builds the requested one. Before a
     build, `hold_wait` opens the request's wait for the job and returns its `time.monotonic`
     deadline, or `None` when the request will not wait, so starts no inline build.
-    `wait_declined` says the request asked for no wait (`Prefer: wait=0`)."""
-    state = await blocking(
-        _stored_state, runtime, dataset_id=dataset_id, rebuild=rebuild, tier=caller.tier
-    )
-    if isinstance(state, Served):
-        return state
+    `wait_declined` says the request asked for no wait (`Prefer: wait=0`). A request that holds
+    a wait and finds no build seat waits for one (`_when_seated`) until `disconnected` says its
+    reader has gone."""
     mode = "latest" if rebuild is None else rebuild_mode(rebuild)
-    wait_deadline = hold_wait()
-    job, run = await blocking(
-        _admitted_job,
-        runtime,
-        # A rebuild builds under the dataset the named version's row records.
-        dataset_id=dataset_id if state is None else state.dataset_id,
-        mode=mode,
-        recorded=state,
-        caller=caller,
-        priority=priority,
-        wait_deadline=wait_deadline,
-        wait_declined=wait_declined,
-        tier=_build_tier(caller),
-        work=WorkClass.background if priority == "background" else WorkClass.page,
-    )
-    return Building(job=job, requested=state, inline=run)
+    wait_deadline: float | None = None
+
+    async def attempt(cost: TreeEstimate | None) -> Served | Building:
+        nonlocal wait_deadline
+        state = await blocking(
+            _stored_state, runtime, dataset_id=dataset_id, rebuild=rebuild, tier=caller.tier
+        )
+        if isinstance(state, Served):
+            return state
+        if cost is None:
+            wait_deadline = hold_wait()
+        job, run = await blocking(
+            _admitted_job,
+            runtime,
+            # A rebuild builds under the dataset the named version's row records.
+            dataset_id=dataset_id if state is None else state.dataset_id,
+            mode=mode,
+            recorded=state,
+            caller=caller,
+            priority=priority,
+            wait_deadline=wait_deadline,
+            wait_declined=wait_declined,
+            cost=cost,
+            tier=_build_tier(caller),
+            work=WorkClass.background if priority == "background" else WorkClass.page,
+        )
+        return Building(job=job, requested=state, inline=run)
+
+    try:
+        return await attempt(None)
+    except BuildSeatsBusy as busy:
+        if wait_deadline is None:
+            raise
+        return await _when_seated(
+            runtime,
+            attempt,
+            busy,
+            caller=caller,
+            wait_deadline=wait_deadline,
+            disconnected=disconnected,
+        )
+
+
+async def _when_seated(
+    runtime: DatasetsRuntime,
+    attempt: Callable[[TreeEstimate], Awaitable[Served | Building]],
+    refused: BuildSeatsBusy,
+    *,
+    caller: V2Caller,
+    wait_deadline: float,
+    disconnected: Callable[[], Awaitable[bool]],
+) -> Served | Building:
+    """What `attempt` answers once a build seat is free to `caller`, tried again whenever one
+    is and every `SEAT_LOOK_SECONDS`, for at most `SEAT_WAIT_SECONDS` and to `wait_deadline`.
+
+    Raises:
+        BuildSeatsBusy: the last refusal, when the wait ends or its reader has gone, or
+            `refused` at once when `runtime.seat_waits` has no room.
+        ProblemError: any other refusal of a try, which ends the wait.
+    """
+    tier = _build_tier(caller)
+    classes = current_classes()
+    until = min(time.monotonic() + SEAT_WAIT_SECONDS, wait_deadline)
+    look_at = time.monotonic() + SEAT_LOOK_SECONDS
+    with runtime.seat_waits.holding(caller.key) as waiting:
+        while waiting and (left := until - time.monotonic()) > 0:
+            await asyncio.sleep(min(SEAT_POLL_SECONDS, left))
+            now = time.monotonic()
+            if now >= wait_deadline or await disconnected():
+                break
+            free = (
+                runtime.slots.has_slot(tier)
+                if classes is None
+                else classes.has_seat(WorkClass.build, tier)
+            )
+            # A wait that ends before the request's own takes a last look at its end, for a job
+            # that started since the look before.
+            if not free and now < min(look_at, until):
+                continue
+            try:
+                return await attempt(refused.cost)
+            except BuildSeatsBusy as busy:
+                refused = busy
+            look_at = time.monotonic() + SEAT_LOOK_SECONDS
+    raise refused
 
 
 __all__ = [

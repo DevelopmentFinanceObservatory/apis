@@ -3,8 +3,9 @@
 The runtime has the dataset store and the job store on it, the build core's deps, the working
 bucket a build writes to, the version files a route signs and reads, the task client a worker
 build is dispatched through, and the request scope that binds one catalogue and one graph
-release. It also counts two things per process: the inline build slots (`InlineSlots`) and the
-open waits (`OpenWaits`), per caller and in all, caps the JSON row pages it reads at once
+release. It also counts three things per process: the inline build slots (`InlineSlots`), the
+open waits (`OpenWaits`), per caller and in all, and among them the waits for a build seat
+(`DatasetsRuntime.seat_waits`). It caps the JSON row pages it reads at once
 (`PageReads`), and keeps every caller's per-minute token buckets (`minute.MinuteBuckets`),
 which its admission (`admission.Admission`) takes from.
 
@@ -66,6 +67,9 @@ OPEN_WAITS_PER_INSTANCE = WAIT_LIMIT
 # JSON row pages one instance reads at once. Each decodes at most two row groups of a version's
 # Parquet (`files.PARQUET_ROW_GROUP_ROWS`) on a thread of the shared pool of 40.
 PAGE_READS_PER_INSTANCE = PAGE_LIMIT
+# The requests that may wait for each build seat of an instance, as many as may wait for each
+# analysis thread (`analysis_routes.RUN_QUEUE_PER_THREAD`).
+SEAT_WAITS_PER_SEAT = 4
 SIGNED_URL_TTL = timedelta(minutes=5)
 
 
@@ -111,12 +115,16 @@ class InlineSlots:
     def try_acquire(self, tier: Tier) -> bool:
         """Take a slot for a build of `tier`'s caller, or return `False` when none is free to
         it."""
-        keep = self.reserved if tier is Tier.ANONYMOUS else 0
         with self._lock:
-            if self.slots - self._busy <= keep:
+            if not self.has_slot(tier):
                 return False
             self._busy += 1
             return True
+
+    def has_slot(self, tier: Tier) -> bool:
+        """Whether a slot is free to a build of `tier`'s caller now. It takes none."""
+        keep = self.reserved if tier is Tier.ANONYMOUS else 0
+        return self.slots - self._busy > keep
 
     def release(self) -> None:
         with self._lock:
@@ -200,6 +208,9 @@ class DatasetsRuntime:
     build_rule: str = DATASETS_CAPABILITY_VERSION
     slots: InlineSlots = field(default_factory=InlineSlots)
     waits: OpenWaits = field(default_factory=OpenWaits)
+    seat_waits: OpenWaits = field(
+        default_factory=lambda: OpenWaits(instance_limit=SEAT_WAITS_PER_SEAT * instance_vcpus())
+    )
     page_reads: PageReads = field(default_factory=PageReads)
     buckets: MinuteBuckets = field(default_factory=MinuteBuckets)
 
@@ -405,6 +416,7 @@ __all__ = [
     "OPEN_WAITS_PER_CALLER",
     "OPEN_WAITS_PER_INSTANCE",
     "PAGE_READS_PER_INSTANCE",
+    "SEAT_WAITS_PER_SEAT",
     "SIGNED_URL_TTL",
     "DatasetsRuntime",
     "InlineSlots",
