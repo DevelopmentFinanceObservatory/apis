@@ -37,9 +37,9 @@ before the takedown, is left out too (`Plan.withdrawn`): the lift or the takedow
 build since then found the withdrawn rows again. `Plan.withdrawn_stale` counts those that a marked
 dataset makes stale, which the next request builds.
 
-Everything but the marks is read in read-only transactions, a page each, under
-`READ_STATEMENT_TIMEOUT` and `LOCK_TIMEOUT` (`_reading`). They take no row lock, and no
-transaction stays open between pages, so a request never waits for a dry run.
+Everything but the marks is read in read-only transactions under `READ_STATEMENT_TIMEOUT` and
+`LOCK_TIMEOUT` (`_reading`): one for each page of heads, and one for the blocks and the live
+readers. They take no row lock, so a request never waits for a dry run.
 
 Heads are marked in id order, `BATCH` to a transaction, and each batch checks the instants
 and the withdrawals again under its row locks, and the blocks under the retention lock, which a
@@ -175,8 +175,9 @@ class Plan:
     blocked: int
     """The heads left out because a takedown block refuses their builds."""
     blocked_stale: int
-    """The blocked heads whose latest version is not withdrawn and that follow a head to mark: they
-    are served now, and answer `410` once the marks make them stale."""
+    """The blocked heads whose latest version is not withdrawn, that have no mark, and that follow a
+    head to mark: they answer `410` once the marks make them stale. One that is stale already by
+    its age or by an input counts too."""
     withdrawn: int
     """The heads left out because their latest version is withdrawn, though no block stands."""
     withdrawn_stale: int
@@ -235,6 +236,7 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
     follows: dict[str, set[str]] = {}
     empty: set[str] = set()
     withdrawn: set[str] = set()
+    has_mark: set[str] = set()
     large: set[str] = set()
     without_source = growth_operation = growth_rate_base = growth_rate_unknown = unknown = 0
     with _reading(store) as tx:
@@ -254,6 +256,8 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
             if v2_versions.due_for_mark(head, before=before):
                 due.add(head.dataset_id)
                 without_source += not head.sources and not head.withdrawn
+            if head.stale_at is not None:
+                has_mark.add(head.dataset_id)
             if head.rows == 0:
                 empty.add(head.dataset_id)
             if head.withdrawn:
@@ -298,7 +302,7 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
         derived=len(to_mark - matched),
         dataset_ids=sorted(to_mark),
         blocked=len(refused),
-        blocked_stale=len(stale & blocked - withdrawn),
+        blocked_stale=len(stale & blocked - withdrawn - has_mark),
         withdrawn=len(left_out),
         withdrawn_stale=len(stale & withdrawn - blocked),
         without_source=without_source,
@@ -359,16 +363,23 @@ def run_mark_stale(
             f"{len(planned.dataset_ids)} heads are to be marked, more than --apply {apply}: "
             "run without --apply and check the new count"
         )
-    marked = locked = 0
+    marked = locked = blocked_since_plan = 0
     for batch in batched(planned.dataset_ids, BATCH):
         with store.transaction() as tx:
             v2_versions.limit_lock_waits(tx, LOCK_TIMEOUT)
             v2_versions.lock_retention(tx)
-            open_heads = set(batch) - dataset_blocks.refused_among(tx, batch)
-            marks = v2_versions.mark_heads_stale(tx, sorted(open_heads), before=before)
+            refused = dataset_blocks.refused_among(tx, batch)
+            marks = v2_versions.mark_heads_stale(tx, sorted(set(batch) - refused), before=before)
         marked += marks.marked
         locked += marks.locked
-    emit("datasets_marked_stale", **line, marked=marked, locked=locked)
+        blocked_since_plan += len(refused)
+    emit(
+        "datasets_marked_stale",
+        **line,
+        marked=marked,
+        locked=locked,
+        blocked_since_plan=blocked_since_plan,
+    )
     if locked:
         raise HeadsLocked(
             f"{locked} heads were locked by other transactions and are not marked: run the same "

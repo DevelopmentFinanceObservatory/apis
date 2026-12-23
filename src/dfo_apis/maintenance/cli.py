@@ -206,8 +206,9 @@ rows, whatever the options: the `total`, of which `growth_operation` have a grow
 `growth_rate_base` are base datasets of `growthRate` variables and `growth_rate_unknown` base
 datasets whose stat type is not recorded, the `unknown` heads that
 record no row count, and the `withdrawn` ones, which no other count includes. Both lines hold counts and no ids. `--apply` takes that `heads` count, marks in batches and writes the same
-line as `datasets_marked_stale` with `marked` and `locked`, the heads passed over because
-another transaction had their rows. It exits 1 when `locked` is above 0 or a statement ran past
+line as `datasets_marked_stale` with `marked`, `locked`, the heads passed over because
+another transaction had their rows, and `blocked_since_plan`, the heads left out because a
+takedown blocked them after the count. It exits 1 when `locked` is above 0 or a statement ran past
 its time limit, and the same command then marks the rest. It refuses, with exit 1, one
 `datasets_maintenance_failed` line and no mark, when more heads than `COUNT` are to be marked,
 `INSTANT` is in the future or no option selects heads. A run cut short keeps its committed

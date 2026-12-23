@@ -2537,7 +2537,7 @@ def test_a_mark_leaves_a_taken_down_head_withdrawn_and_counts_it(
 
 
 def test_a_mark_leaves_a_blocked_dataset_that_serves_a_clean_version(
-    rig, monkeypatch: pytest.MonkeyPatch
+    rig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     """Its takedown was of an older version, so it answers with the latest until it is stale, and
     then with the block's `410`. A dataset derived from it is refused with it. After the lift the
@@ -2561,10 +2561,15 @@ def test_a_mark_leaves_a_blocked_dataset_that_serves_a_clean_version(
 
     own = mark_stale.plan(rig.store, selection=Selection(operations=("growth",)), before=before)
     wide = mark_stale.plan(rig.store, selection=Selection(), before=before)
+    _sql(_STALE_MARK, growth)
+    one_stale = mark_stale.plan(rig.store, selection=Selection(), before=before)
+    _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", growth)
+    capsys.readouterr()
     # A block set after the plan is read again before the marks.
     with monkeypatch.context() as late:
         late.setattr(mark_stale, "plan", lambda *args, **kwargs: planned)
         marked = _mark_stale(rig, before, apply=2, operations=["growth"])
+    late_line = json.loads(capsys.readouterr().out)
     served = [_build(rig, dataset).status_code for dataset in (growth, outer)]
     marked_base = _mark_stale(rig, before, apply=1)
     refused = _build(rig, growth)
@@ -2575,6 +2580,8 @@ def test_a_mark_leaves_a_blocked_dataset_that_serves_a_clean_version(
     assert planned.dataset_ids == sorted([growth, outer])
     assert (own.dataset_ids, own.blocked, own.blocked_stale, own.withdrawn) == ([], 2, 0, 0)
     assert (wide.dataset_ids, wide.blocked, wide.blocked_stale) == ([base], 2, 2)
+    assert one_stale.blocked_stale == 1
+    assert (late_line["marked"], late_line["blocked_since_plan"]) == (0, 2)
     # The daily passes queue no build a block refuses.
     assert (wide.live_shares, wide.live_rebuilds) == (1, 0)
     assert (marked, served) == (0, [200, 200])
