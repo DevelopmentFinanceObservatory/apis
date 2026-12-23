@@ -19,6 +19,7 @@ from search.engine.region.option_coverage import (
     _SlotOptionsProbe,
 )
 from search.engine.region.relaunch import _relaunch_slot_options
+from search.engine.region.scope import scope_unsettled, stated_menus
 from search.engine.region.state import ResolveState
 from search.engine.region.un_system import member_labels
 from search.engine.retrieval.elected_dataset import elected_datasets
@@ -239,8 +240,9 @@ async def _attach_candidate_slot_options(
     )
     if _warn is not None:
         state.warnings.append(_warn.model_copy(update={"spec_id": spec.spec_id}))
+    _stated = stated_menus(_enriched, unsettled=scope_unsettled(entry.candidate.mat))
     return spec.model_copy(
-        update={"resolved": spec.resolved.model_copy(update={"slot_options": _enriched})}
+        update={"resolved": spec.resolved.model_copy(update={"slot_options": _stated})}
     )
 
 
