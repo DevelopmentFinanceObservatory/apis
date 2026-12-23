@@ -332,7 +332,7 @@ class _WithheldGraph:
 
 
 class _CutWhenStalled:
-    """Stands in for `withheld._await_bounded`: it cuts the await when a read reports its
+    """Stands in for `withheld.await_read`: it cuts the await when a read reports its
     stall through `stalled`, where the real one cuts it at a clock time. A read that returns
     first is answered as usual. The cut leaves the stalled thread running, as the real one
     does. The real bound is tested in `tests/apis/search/test_request_deadline_clock.py`."""
@@ -538,7 +538,7 @@ def test_withheld_warning_reads_nothing_without_the_re_read():
 
 def test_a_stalled_withheld_re_read_leaves_the_answer_unwarned_before_the_deadline(monkeypatch):
     cut = _CutWhenStalled()
-    monkeypatch.setattr(withheld, "await_bounded", cut)
+    monkeypatch.setattr(withheld, "await_read", cut)
     stall = threading.Event()
     graph = _WithheldGraph(stall=stall, on_stall=cut.stalled)
     result = _no_data([_subject("country/KEN")])
@@ -563,16 +563,47 @@ def test_a_stalled_withheld_re_read_leaves_the_answer_unwarned_before_the_deadli
     assert cut.deadlines == [bound]
 
 
+@pytest.mark.parametrize("held_read", ["re_read", "labels"])
+def test_a_withheld_read_that_finished_while_the_loop_was_held_is_kept(held_read, search_settings):
+    """The loop is held past the fail-open budget and the read finishes inside the hold, so
+    the answer keeps the warning and its sources, and no read is lost."""
+    search_settings(fail_open_read_budget_s=0.5)
+    started, stall = threading.Event(), threading.Event()
+    stalls = {"stall": stall} if held_read == "re_read" else {"label_stall": stall}
+    graph = _WithheldGraph(on_stall=started.set, **stalls)
+    result = _no_data([_subject("country/KEN")])
+
+    async def hold_the_loop() -> None:
+        while not started.is_set():
+            await asyncio.sleep(0)
+        stall.set()
+        assert graph.finished.wait(5)
+        time.sleep(0.6)
+
+    async def run() -> RegionResult:
+        (out, _), _ = await asyncio.gather(
+            _with_warning_twice(result, result, graph), hold_the_loop()
+        )
+        return out
+
+    with recording_degraded_reads() as lost:
+        out = asyncio.run(run())
+
+    (fact,) = out.departure_facts.values()
+    assert fact.sources == ("Excluded Survey",)
+    assert (lost.reads, lost.cut) == ([], [])
+
+
 class _RecordingAwait:
-    """Wraps `withheld._await_bounded`, keeping the deadline each await was given."""
+    """Wraps `withheld.await_read`, keeping the deadline each await was given."""
 
     def __init__(self) -> None:
         self.deadlines: list[float] = []
-        self._await_bounded = withheld.await_bounded
+        self._await_read = withheld.await_read
 
     async def __call__(self, coro, *, deadline: float):
         self.deadlines.append(deadline)
-        return await self._await_bounded(coro, deadline=deadline)
+        return await self._await_read(coro, deadline=deadline)
 
 
 @FAIL_OPEN_REQUESTS
@@ -582,7 +613,7 @@ def test_the_re_read_and_the_label_read_each_run_under_the_fail_open_budget(
     """Both reads fail open, so each gets the budget from its own start, or the request
     deadline less the handoff reserve when that ends first."""
     awaited = _RecordingAwait()
-    monkeypatch.setattr(withheld, "await_bounded", awaited)
+    monkeypatch.setattr(withheld, "await_read", awaited)
     graph = _WithheldGraph()
     result = _no_data([_subject("country/KEN")])
     requested = request_deadline(request_in_s)
@@ -601,7 +632,7 @@ def test_the_re_read_and_the_label_read_each_run_under_the_fail_open_budget(
 
 def test_a_stalled_source_label_read_keeps_the_warning_without_its_sources(monkeypatch):
     cut = _CutWhenStalled()
-    monkeypatch.setattr(withheld, "await_bounded", cut)
+    monkeypatch.setattr(withheld, "await_read", cut)
     label_stall = threading.Event()
     graph = _WithheldGraph(label_stall=label_stall, on_stall=cut.stalled)
     result = _no_data([_subject("country/KEN")])

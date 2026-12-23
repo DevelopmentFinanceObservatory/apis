@@ -56,12 +56,13 @@ from dfo_apis.search.retrieval.graph_reads.related import (
     related_measures,
 )
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.core import resolve_async
-from search.engine.region import related_read
+from search.engine.region import phase_answer, related_read
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -966,6 +967,41 @@ def test_a_pass_waits_for_every_related_read_it_started(
 
     assert set(read_s) <= set(started_by_return)
     assert finished_by_return == started_by_return
+
+
+@pytest.mark.related_read_threads
+def test_a_read_that_finished_while_the_loop_was_held_is_stated(monkeypatch, search_settings):
+    """The loop is held past the read's budget, as other questions on a busy server hold it,
+    and the read finishes inside the hold. The answer states it, and no read is lost, so the
+    answer can be stored. The test lasts the 1 s budget, which the pass needs to reach the
+    hold on a loaded runner."""
+    search_settings(related_measures_timeout_s=1.0)
+    held, finished = threading.Event(), threading.Event()
+    deadlines: list[float] = []
+
+    def _read(**kwargs: Any) -> Related:
+        deadlines.append(kwargs["deadline"])
+        held.wait(30)
+        try:
+            return read_related(**kwargs)
+        finally:
+            finished.set()
+
+    async def _hold_the_loop(spec: Spec, read: related_read.RelatedRead | None) -> Spec:
+        held.set()
+        assert finished.wait(30)
+        time.sleep(max(0.0, deadlines[-1] - time.monotonic()) + 0.05)
+        return await with_related(spec, read)
+
+    with_related = related_read.with_related
+    monkeypatch.setattr(related_read, "read_related", _read)
+    monkeypatch.setattr(phase_answer, "with_related", _hold_the_loop)
+
+    with recording_degraded_reads() as lost:
+        [part] = offline_resolve(make_request("population of Kenya"), graph=FakeGraph()).parts
+
+    assert part.spec.resolved.related_group is not None
+    assert (lost.reads, lost.cut) == ([], [])
 
 
 @pytest.mark.related_read_threads

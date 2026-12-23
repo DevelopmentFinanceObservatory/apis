@@ -21,7 +21,7 @@ at most its deadline.
 
 A read qualifies when the answer serves exactly one `StatVar`, has no measure family and names
 places with no roles. It ends at `SEARCH_RELATED_MEASURES_TIMEOUT_S` or the request
-deadline, whichever comes first. Past it, or on a failed read, the Spec states none, the
+deadline, whichever comes first. If it is still running then, or failed, the Spec states none, the
 reason is logged (`_log_unavailable`), and the answer that joins the read notes it lost
 (`degraded_reads.note_lost_read`), so no cache stores the answer. A read that ran past
 `SEARCH_RELATED_MEASURES_TIMEOUT_S` while the request had time left is noted as cut. It was
@@ -55,6 +55,7 @@ from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.graph_reads.related import Related, read_related, related_measures
 from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.runtime.budgets.deadline import await_read
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import ReadBudget, note_lost_read
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -372,10 +373,10 @@ def _logged_read(*, stat_var: str, budget: ReadBudget, **kwargs: Any) -> Related
 async def _within(
     read: Awaitable[Related], *, stat_var: str, budget: ReadBudget
 ) -> Related | LostRelated:
-    """`read`'s result, or the loss that ended it when a read failed or `budget`'s deadline
-    passed first."""
+    """`read`'s result, or the loss that ended it when a read failed or was still running at
+    `budget`'s deadline (`await_read`)."""
     try:
-        return await asyncio.wait_for(read, timeout=max(0.0, budget.deadline - time.monotonic()))
+        return await await_read(read, deadline=budget.deadline)
     except Exception as exc:
         _log_unavailable(stat_var, exc)
         return LostRelated(exc, cut=budget.ran_out(exc))

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 import types
 
 import pytest
@@ -15,7 +17,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitParsedEntry,
 )
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
-from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.runtime.budgets.deadline import await_bounded, await_read
 from search.engine import core as core_mod
 from search.engine import envelope as envelope_mod
 from search.engine.entry import dataset_resubmit as dataset_resubmit_mod
@@ -127,3 +129,37 @@ def test_await_bounded_refuses_an_elapsed_deadline_without_starting_the_awaitabl
 
     assert started == [], "an awaitable past the deadline must never be given a first step"
     assert scheduled == [], "an awaitable past the deadline must never be handed to the loop"
+
+
+def test_await_read_drops_a_read_still_running_at_the_deadline():
+    """The await ends at the deadline with the thread still running, so an answer never waits
+    longer than the read's budget."""
+    release, returned = threading.Event(), threading.Event()
+
+    def _read() -> None:
+        release.wait(30)
+        returned.set()
+
+    async def _drive() -> None:
+        try:
+            with pytest.raises(TimeoutError):
+                await await_read(asyncio.to_thread(_read), deadline=time.monotonic() + 0.05)
+            assert not returned.is_set(), "the await waited for the thread"
+        finally:
+            release.set()
+
+    asyncio.run(_drive())
+
+
+def test_await_read_never_starts_a_read_past_its_deadline():
+    started: list[str] = []
+
+    async def _drive() -> None:
+        with pytest.raises(TimeoutError):
+            await await_read(
+                asyncio.to_thread(started.append, "started"), deadline=time.monotonic() - 1.0
+            )
+
+    asyncio.run(_drive())
+
+    assert started == []

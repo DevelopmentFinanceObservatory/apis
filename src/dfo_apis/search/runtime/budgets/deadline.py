@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Coroutine, Iterable
+from collections.abc import Awaitable, Coroutine, Iterable
 from typing import Any, Protocol
 
 # The least time left before the caller's deadline a model call is sent in
@@ -38,6 +38,28 @@ async def await_bounded[T](coro: Coroutine[Any, Any, T], *, deadline: float) -> 
         coro.close()  # never awaited -- close it to avoid a "coroutine was never awaited" warning
         raise TimeoutError("pipeline deadline already elapsed")
     return await asyncio.wait_for(coro, timeout=remaining)
+
+
+async def await_read[T](read: Awaitable[T], *, deadline: float) -> T:
+    """Await a worker thread's `read` until `deadline`, keeping one that has finished.
+
+    Other work can hold the event loop past the deadline. The timer and the finished read are
+    then both due when the loop runs again, and `asyncio.wait_for` raises `TimeoutError` over
+    the read's result, where this returns it. A read still running at the deadline is
+    cancelled and raises `TimeoutError`. The cancellation only detaches its thread, which
+    runs on until its own deadline, its result dropped. A read not yet begun at the deadline
+    never starts.
+    """
+    task = asyncio.ensure_future(read)
+    try:
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            await asyncio.wait({task}, timeout=remaining)
+        if not task.done():
+            raise TimeoutError
+        return task.result()
+    finally:
+        task.cancel()
 
 
 async def cancel_and_await(task: asyncio.Task | None) -> None:
