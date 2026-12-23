@@ -90,6 +90,8 @@ _FRAMES = {
     # A total alone, whose cut has no row.
     "T": {"total 9"},
     "none": set[str](),
+    # Rows for another place.
+    "V": {"TZA 5"},
 }
 """The rows of each frame. `C` is what `R` and `R2` are once their party totals are left out."""
 _DIGESTS = {frame: str(place) * 64 for place, frame in enumerate(_FRAMES, 1)}
@@ -590,10 +592,11 @@ def test_a_takedown_closes_only_the_rows_and_names_each_version_that_still_has_o
 
 
 _REBUILT = [
-    # One wrong figure in each build, and a build with none of the withdrawn rows.
-    (_Item("own kept", ("R", "R2", "U")),),
-    (_Item("a", ("R", "R2", "U"), recorded=False),),
-    (_Item("a", ("R", "R2"), recorded=False, bound=True), _Item("own kept", ("U",))),
+    # One wrong figure in each build, a build with none of the withdrawn rows but another value for
+    # one of their places, and a build for another place.
+    (_Item("own kept", ("R", "R2", "U", "V")),),
+    (_Item("a", ("R", "R2", "U", "V"), recorded=False),),
+    (_Item("a", ("R", "R2"), recorded=False, bound=True), _Item("own kept", ("U", "V"))),
 ]
 
 
@@ -613,26 +616,30 @@ def test_each_rebuild_with_a_withdrawn_row_is_named_until_it_is_accepted(
     )
     down, *others = versions
     sharing = {each.name for each in others if _FRAMES[each.frame] & _FRAMES[down.frame]}
-    assert 0 < len(sharing) < len(others)
+    listed = dict.fromkeys(sharing, "some_rows")
+    listed |= {each.name: "not_compared:rows" for each in others if each.frame == "U"}
+    cleared = {each.name for each in others if each.frame == "V"}
+    assert sharing and listed.keys() | cleared == {each.name for each in others}
 
     for dry_run in (True, False):
         status, lines = command(buckets, down.name, dry_run=dry_run)
         [line] = [line for line in lines if "standing_versions" in line]
-        assert (status, line["standing_versions"]) == (4, dict.fromkeys(sharing, "some_rows"))
-        assert line["versions_compared_clean"] == len(others) - len(sharing)
+        assert (status, line["standing_versions"]) == (4, listed)
+        assert line["versions_cleared"] == sorted(cleared)
 
     # The run overwrites the withdrawn files of a `/v2` version, so a repeat can compare nothing.
     if not down.item.api:
         del frames[down.name]
     # The command it prints accepts what it compared and found clean, and nothing that nobody read.
     given = _printed(lines)
-    assert {*given} == {each.name for each in others} - sharing
+    assert {*given} == cleared
     status, lines = command(buckets, down.name, accept_standing=given)
     [line] = [line for line in lines if "standing_versions" in line]
-    assert (status, line["standing_versions"].keys() - {*line["standing_accepted"]}) == (4, sharing)
+    owed = line["standing_versions"].keys() - {*line["standing_accepted"]}
+    assert (status, owed) == (4, listed.keys())
     assert {*_printed(lines)} == {*given}
     assert not {ids[each.item.dataset] for each in others} & {*given}
-    given += sharing
+    given += listed
     status, lines = command(buckets, down.name, accept_standing=given)
     [line] = [line for line in lines if "standing_versions" in line]
     assert (status, "no share, chart or page" in line["other_versions_result"]) == (0, True)

@@ -4037,18 +4037,21 @@ def test_a_takedown_names_a_wider_dataset_that_still_shows_the_withdrawn_rows(
         browser = share((_DATASET, _INPUT), (twin_dataset, wide), (twin_dataset, beside))
         old = share((v1_dataset, wide_v1))
         on_unread = share((twin_dataset, unread))
-        share((twin_dataset, revised))
+        on_revised = share((twin_dataset, revised))
         share((twin_dataset, other_variable))
 
     expected = {
         wide: ("overlaps", 9, 18, None),
         wide_v1: ("overlaps", 9, 18, None),
+        # A corrected table has another value for each withdrawn one.
+        revised: ("may_overlap", 0, 9, "same_series_and_period"),
         unread: ("may_overlap", None, None, "no_file"),
     }
     shown_by = {
         (wide, "shares"): {browser},
         (wide, "components"): {drawn.component_id},
         (wide_v1, "shares"): {old},
+        (revised, "shares"): {on_revised},
         (unread, "shares"): {on_unread},
     }
     with monkeypatch.context() as limited:
@@ -4069,6 +4072,7 @@ def test_a_takedown_names_a_wider_dataset_that_still_shows_the_withdrawn_rows(
         standing = {
             wide: "some_rows",
             f"{v1_dataset}@{wide_v1}": "some_rows",
+            revised: "not_compared:rows",
             unread: "not_compared:rows",
             # It is of the dataset, and nothing public shows it.
             _OTHER: "not_compared:rows",
@@ -4077,8 +4081,9 @@ def test_a_takedown_names_a_wider_dataset_that_still_shows_the_withdrawn_rows(
         assert _overlaps(lines) == (expected, shown_by)
         line, *_ = _others(lines, event)
         counts = ("withdrawn_rows", "overlaps", "may_overlap", "overlaps_other_variables")
-        assert [line[name] for name in counts] == [9, 2, 1, 1]
+        assert [line[name] for name in counts] == [9, 2, 2, 1]
         assert line["standing_versions"] == standing
+        assert line["versions_with_other_values"] == {revised: 9}
         assert line["severity"] == "WARNING"
         assert "found nothing" not in line["other_versions_result"]
 

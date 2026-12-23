@@ -21,23 +21,21 @@ _FLOW = {"donor": "KEN", "recipient": "UGA", "value": 0.0}
 _BACK = {"donor": "UGA", "recipient": "KEN", "value": 0.0}
 
 
-_MEASURED = {
-    "unit": "dcid:Person",
-    "measurementMethod": "dcid:Census",
-    "provenance": "dcid:Source",
-    "value": None,
-}
-_OTHER = {**_TOTAL, "value": 4.0}
+_LATER = {**_TOTAL, "period": "2016"}
+_CONVERTED = {**_TOTAL, "unit": "dcid:EUR_Constant_2022"}
 
 
 def _stored(rows):
     """The stored frame of `rows`, which give a value and the places it is for."""
-    places = [column for column in rows[0] if column not in _MEASURED]
+    places = [column for column in rows[0] if column not in ("value", "unit", "period")]
     built = [
         {
             "stat_var": "dcid:Count_Person",
-            "time_period": "2015",
-            **{column: row.get(column, stated) for column, stated in _MEASURED.items()},
+            "time_period": row.get("period", "2015"),
+            "unit": row.get("unit", "dcid:Person"),
+            "measurementMethod": "dcid:Census",
+            "provenance": "dcid:Source",
+            "value": row["value"],
             **{column: f"dcid:{row[column]}" for column in places},
         }
         for row in rows
@@ -50,7 +48,17 @@ def _stored(rows):
 @pytest.mark.parametrize(
     ("tables", "candidate", "expected"),
     [
-        pytest.param([[_TOTAL]], [_OTHER], ("none", 0, None), id="other-value"),
+        pytest.param([[_TOTAL]], [_LATER], ("none", 0, None), id="other-period"),
+        pytest.param([[_TOTAL]], [{**_TOTAL, "recipient": "UGA"}], ("none", 0, None), id="place"),
+        *(
+            pytest.param([[down]], [row], ("may_overlap", 0, "same_series_and_period"), id=name)
+            for name, down, row in (
+                ("other-value", _TOTAL, {**_TOTAL, "value": 4.0}),
+                ("converted-twice", _CONVERTED, {**_CONVERTED, "value": 3.1}),
+                ("converted-once", _TOTAL, {**_CONVERTED, "value": 3.1}),
+                ("no-unit", _TOTAL, {**_TOTAL, "unit": None}),
+            )
+        ),
         pytest.param(
             [[_BY_SEX], [_TOTAL]],
             [{"recipient": "KEN", "value": 1.0}],
@@ -65,23 +73,6 @@ def _stored(rows):
             id="other-column-name",
         ),
         pytest.param([[_FLOW]], [_BACK], ("none", 0, None), id="donor-and-recipient-swapped"),
-        *(
-            pytest.param(
-                [[_TOTAL, {**_TOTAL, "recipient": "UGA"}]],
-                # Another row states all three, so the table as a whole has each of them.
-                [{**_OTHER, column: stated}, {**_OTHER, "recipient": "UGA"}],
-                ("may_overlap", 0, "unit_method_or_source"),
-                id=f"{'other' if stated else 'no'}-{column}-on-one-row",
-            )
-            for column in ("unit", "measurementMethod", "provenance")
-            for stated in (None, "dcid:Another")
-        ),
-        pytest.param(
-            [[{**_TOTAL, "unit": None}]],
-            [{**_OTHER, "unit": None}],
-            ("may_overlap", 0, "unit_method_or_source"),
-            id="no-unit-on-either",
-        ),
         pytest.param([[_FLOW, _BACK]], [_FLOW, _BACK], ("overlaps", 2, None), id="both-ways"),
     ],
 )
@@ -94,6 +85,7 @@ def test_a_version_is_cleared_only_against_every_withdrawn_table(
     assert withdrawn.count == sum(map(len, tables))
     assert (found.verdict, found.shared, found.reason) == expected
     assert found.rows == len(candidate)
+    assert found.other_values == (found.reason in ("same_series_and_period", "different_columns"))
 
 
 @pytest.mark.parametrize(
@@ -111,7 +103,7 @@ def test_a_version_is_cleared_only_against_every_withdrawn_table(
 def test_only_figures_of_their_own_clear_a_version(
     monkeypatch, tables, made_of_others, alone, expected
 ):
-    _, found = _compared(monkeypatch, tables, [_OTHER], made_of_others=made_of_others, alone=alone)
+    _, found = _compared(monkeypatch, tables, [_LATER], made_of_others=made_of_others, alone=alone)
 
     assert (found.verdict, found.reason) == expected
 

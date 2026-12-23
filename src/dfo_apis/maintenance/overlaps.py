@@ -13,9 +13,9 @@ version found by `same_data` holds. Two rows are the same when their variable, p
 unit, measurement method, provenance and value are. A place counts with its column when both
 tables have the same place columns, and without it when they differ.
 
-No equal row is little proof: a sum can hold a withdrawn figure, and a converted copy shows it in
-another unit. `compare` says `none` of a candidate only by the one rule of `_doubt`, and gives the
-reason for each other one, so none is left out unsaid.
+No equal row is little proof: a sum can hold a withdrawn figure, and a converted, rounded or
+rescaled copy shows it as another value. `compare` says `none` of a candidate only by the one rule
+of `_doubt`, and gives the reason for each other one, so none is left out unsaid.
 
 A takedown overwrites the files of what it withdraws, so `read_withdrawn` runs before that, and
 after the withdrawal is committed.
@@ -78,9 +78,6 @@ _ROW_COLUMNS = (
     *FACET_IDENTITY_COLUMNS,
     VALUE_COLUMN,
 )
-_PERIOD, _VALUE = _ROW_COLUMNS.index(TIME_PERIOD_COLUMN), _ROW_COLUMNS.index(VALUE_COLUMN)
-_MEASURED = slice(_PERIOD + 1, _VALUE)
-"""The unit, measurement method and provenance of a row key."""
 
 type Row = tuple[object, ...]
 type Places = tuple[str, ...]
@@ -89,6 +86,8 @@ type Verdict = Literal["overlaps", "may_overlap", "none"]
 
 MADE_OF_OTHERS = "made_of_others"
 """The reason of a candidate that no comparison of rows can clear (`_doubt`)."""
+LIMITS = frozenset({"version_limit", "time_limit"})
+"""The reasons of a candidate that `compare` did not reach."""
 
 
 class Artifacts(Protocol):
@@ -112,8 +111,8 @@ class WithdrawnRows:
     """The distinct `rows` of the versions taken down, by the place columns of their frame, and
     the `variables` in them as bare dcids. `read` has the versions read in full, and `unread`
     each version whose rows are missing here, with the reason. `bases` are those of the versions
-    that a record says are made of no other, `derived` those it says are, and `figures` the rows
-    of `bases`, by their place columns and by what each is for (`_subject`)."""
+    that a record says are made of no other, `derived` those it says are, and `subjects` what the
+    rows of `bases` are for (`_subject`), by their place columns."""
 
     rows: dict[Places, set[Row]] = field(default_factory=dict)
     variables: set[str] = field(default_factory=set)
@@ -121,7 +120,7 @@ class WithdrawnRows:
     unread: dict[str, str] = field(default_factory=dict)
     bases: set[str] = field(default_factory=set)
     derived: set[str] = field(default_factory=set)
-    figures: dict[Places, dict[Row, set[Row]]] = field(default_factory=dict)
+    subjects: dict[Places, set[Row]] = field(default_factory=dict)
     _placed: dict[Places, set[Row]] = field(default_factory=dict)
 
     @property
@@ -173,13 +172,15 @@ class Candidates:
 @dataclass(frozen=True)
 class Compared:
     """How many withdrawn rows the `candidate` holds, of its own `rows`, both `None` when they
-    were not read. `reason` says why the answer is `may_overlap`."""
+    were not read. `other_values` of its other rows are for the variable, places and period of a
+    withdrawn one. `reason` says why the answer is `may_overlap`."""
 
     candidate: Candidate
     verdict: Verdict
     shared: int | None = None
     rows: int | None = None
     reason: str | None = None
+    other_values: int | None = None
 
 
 def read_withdrawn(
@@ -206,13 +207,13 @@ def read_withdrawn(
                 )
             )
             places, key = _row_key(columns)
-            figures = withdrawn.figures.setdefault(places, {}) if base.get(named) else None
+            subjects = withdrawn.subjects.setdefault(places, set()) if base.get(named) else None
             room = FILE_ROWS - withdrawn.count + len(withdrawn.rows.get(places, ()))
             for row in rows:
                 held = withdrawn.rows.setdefault(places, set())
                 held.add(row_key := key(row))
-                if figures is not None:
-                    figures.setdefault(_subject(row_key), set()).add(row_key)
+                if subjects is not None:
+                    subjects.add(_subject(row_key))
                 if len(held) > room:
                     raise _Unread("row_limit")
         except Exception as exc:
@@ -316,20 +317,21 @@ def compare(
         found = read[candidate.version]
         reason = None if found.shared else _doubt(withdrawn, found, candidate.reference in alone)
         verdict: Verdict = "overlaps" if found.shared else "may_overlap" if reason else "none"
-        compared.append(Compared(candidate, verdict, found.shared, found.rows, reason))
+        compared.append(
+            Compared(candidate, verdict, found.shared, found.rows, reason, found.other_values)
+        )
     return compared
 
 
 @dataclass(frozen=True)
 class _Shared:
     """How many withdrawn rows a frame holds, how many rows it has, whether its place columns are
-    those of every withdrawn base version, and whether one of its rows may give a withdrawn figure
-    in another form (`_another_figure`)."""
+    those of every withdrawn base version, and `Compared.other_values`."""
 
     shared: int
     rows: int
     same_columns: bool
-    other_form: bool
+    other_values: int
 
 
 def _doubt(withdrawn: WithdrawnRows, found: _Shared, alone: bool) -> str | None:
@@ -339,28 +341,21 @@ def _doubt(withdrawn: WithdrawnRows, found: _Shared, alone: bool) -> str | None:
     - it is a base version, and no version taken down was made from it (`alone`)
     - a version taken down is a base version, and the rows of each such one were read to the end.
       The figures of a derived one come from a base, so it takes no part
-    - it has the place columns of each of those, and for every row of theirs with the variable,
-      places and period of one of its own, the two are two figures (`_another_figure`)"""
+    - it has the place columns of each of those, and no row for the variable, places and period of
+      one of theirs. With one, whatever its unit, method, provenance and value, it can hold the
+      withdrawn figure in another form"""
     if withdrawn.unread.keys() - withdrawn.derived:
         return "withdrawn_rows_unread"
     if not alone or not withdrawn.bases:
         return MADE_OF_OTHERS
     if not found.same_columns:
         return "different_columns"
-    return "unit_method_or_source" if found.other_form else None
-
-
-def _another_figure(one: Row, other: Row) -> bool:
-    """Whether two rows for the same variable, places and period are two figures, and not one in
-    two forms: both state the unit, the method and the provenance, these are equal, and the values
-    differ."""
-    measured = one[_MEASURED]
-    return all(measured) and measured == other[_MEASURED] and one[_VALUE] != other[_VALUE]
+    return "same_series_and_period" if found.other_values else None
 
 
 def _subject(key: Row) -> Row:
     """What the row `key` is for: its variable, its period, and its place in each column."""
-    return (*key[: _PERIOD + 1], *key[len(_ROW_COLUMNS) :])
+    return (*key[:2], *key[len(_ROW_COLUMNS) :])
 
 
 def _shared(withdrawn: WithdrawnRows, frame: tuple[bytes, str, str]) -> _Shared:
@@ -368,18 +363,17 @@ def _shared(withdrawn: WithdrawnRows, frame: tuple[bytes, str, str]) -> _Shared:
     places, key = _row_key(columns)
     same_columns = withdrawn.rows.get(places, set())
     others = withdrawn.under_other_columns(places)
-    figures = withdrawn.figures.get(places, {})
+    subjects = withdrawn.subjects.get(places, set())
     found: set[Row] = set()
-    count, other_form = 0, False
+    count = other_values = 0
     for row in rows:
         count += 1
         row_key = key(row)
         if row_key in same_columns or (others and _without_columns(row_key) in others):
             found.add(row_key)
-        other_form = other_form or not all(
-            _another_figure(row_key, each) for each in figures.get(_subject(row_key), ())
-        )
-    return _Shared(len(found), count, withdrawn.figures.keys() <= {places}, other_form)
+        elif _subject(row_key) in subjects:
+            other_values += 1
+    return _Shared(len(found), count, withdrawn.subjects.keys() <= {places}, other_values)
 
 
 def _rows(data: bytes, media_type: str, digest: str) -> tuple[tuple[str, ...], Iterable[Row]]:
@@ -614,6 +608,7 @@ def _stored(tx: Transaction, ids: Sequence[str], variables: Set[str]) -> list[Ca
 
 
 __all__ = [
+    "LIMITS",
     "MADE_OF_OTHERS",
     "Artifacts",
     "Candidate",

@@ -125,10 +125,11 @@ with equal rows, versions derived from one of those, and the inputs of the versi
 names each on a `datasets_takedown_other_version` line, and the shares, live slots and components
 that still draw on it on `datasets_takedown_other_version_draws` lines. It withdraws none of them,
 and one that can hold the figures is in `standing_versions` and gives exit 4 until it is taken down
-or accepted. One that the comparison of rows proves to hold none (`overlaps.compare`) is counted in
-`versions_compared_clean` alone. The run's own line counts them:
-`other_versions` is 0 when every search ran to its end and found none, and null otherwise. `other_versions_unread` and
-`other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
+or accepted. One with no row for a withdrawn subject (`overlaps.compare`) is counted in
+`versions_compared_clean` and named in `versions_cleared`. A dry run gives the next command in
+`command`: itself again while `versions_not_reached` is above 0, then the run. The run's own line
+counts them: `other_versions` is 0 when every search ran to its end and found none, and null
+otherwise. `other_versions_unread` and `other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
 search that failed or ran out of time, and the run exits 4. `--search-limit` gives each more.
 `other_versions_cut` is true when more were found than were listed.
 
@@ -1511,7 +1512,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         type=_dataset_id,
         metavar="spec_...",
-        help="an id of `uncovered_in_v2` whose question you have asked on /v2; repeat it for each",
+        help="an id of `uncovered_in_v2` whose versions on /v2 you have read, every one; repeat it for each",
     )
     takedown.add_argument(
         "--search-limit",
