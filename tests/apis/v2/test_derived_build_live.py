@@ -47,7 +47,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.maintenance import mark_stale
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
-from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.version_id import derived_version_id
@@ -2505,12 +2505,16 @@ def test_a_dry_run_counts_empty_heads_without_writing_or_locking_and_empty_marks
     assert _stale_at(uncounted) is None
 
 
+@pytest.mark.parametrize("block", ["stands", "lifted"])
 def test_a_mark_leaves_a_taken_down_head_withdrawn_and_counts_it(
-    rig, monkeypatch: pytest.MonkeyPatch
+    rig, monkeypatch: pytest.MonkeyPatch, block
 ):
     base = _base(rig)
     growth, empty = _faulty_growth(rig, monkeypatch, base)
     _take_down(rig, empty)
+    if block == "lifted":
+        with rig.store.transaction() as tx:
+            dataset_blocks.lift(tx, growth, lifted_by="test", reason="corrected")
     # The mark of the takedown, cleared as a rebuild to the withdrawn rows clears it.
     _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", growth)
     before = _clock()
@@ -2520,12 +2524,64 @@ def test_a_mark_leaves_a_taken_down_head_withdrawn_and_counts_it(
     marked = _mark_stale(rig, before, apply=0, operations=["growth"], empty=True)
     answered = _build(rig, growth)
 
-    assert (own.dataset_ids, own.withdrawn, own.withdrawn_stale) == ([], 1, 0)
-    # The mark on the base makes the withdrawn head that follows it stale.
-    assert (wide.dataset_ids, wide.withdrawn, wide.withdrawn_stale) == ([base], 1, 1)
+    lifted = block == "lifted"
+    assert (own.dataset_ids, own.blocked, own.withdrawn) == ([], not lifted, lifted)
+    assert (own.blocked_stale, own.withdrawn_stale) == (0, 0)
+    # The mark on the base makes the withdrawn head that follows it stale. A block refuses its build
+    # and it answers nothing now, so it counts only without one.
+    assert (wide.dataset_ids, wide.blocked, wide.withdrawn) == ([base], not lifted, lifted)
+    assert (wide.blocked_stale, wide.withdrawn_stale) == (0, lifted)
     assert (wide.empty.total, wide.empty.growth_operation, wide.empty.withdrawn) == (0, 0, 1)
     assert (marked, _stale_at(growth)) == (0, None)
     assert (answered.status_code, answered.json()["code"]) == (410, "version_withdrawn")
+
+
+def test_a_mark_leaves_a_blocked_dataset_that_serves_a_clean_version(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """Its takedown was of an older version, so it answers with the latest until it is stale, and
+    then with the block's `410`. A dataset derived from it is refused with it. After the lift the
+    same command marks both."""
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "true")
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    base = _base(rig)
+    growth, empty = _faulty_growth(rig, monkeypatch, base)
+    _sql(_STALE_MARK, growth)
+    assert _build(rig, growth).status_code == 201
+    outer = _derived(rig, {"inputs": {"inner": growth}, "steps": [_rank("inner")]})
+    assert _build(rig, outer).status_code == 201
+    _sql(
+        "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
+        "VALUES (%s, 'share', 'share-a:0')",
+        _latest(rig, outer),
+    )
+    before = _clock()
+    planned = mark_stale.plan(rig.store, selection=Selection(operations=("growth",)), before=before)
+    _take_down(rig, empty)
+
+    own = mark_stale.plan(rig.store, selection=Selection(operations=("growth",)), before=before)
+    wide = mark_stale.plan(rig.store, selection=Selection(), before=before)
+    # A block set after the plan is read again before the marks.
+    with monkeypatch.context() as late:
+        late.setattr(mark_stale, "plan", lambda *args, **kwargs: planned)
+        marked = _mark_stale(rig, before, apply=2, operations=["growth"])
+    served = [_build(rig, dataset).status_code for dataset in (growth, outer)]
+    marked_base = _mark_stale(rig, before, apply=1)
+    refused = _build(rig, growth)
+    with rig.store.transaction() as tx:
+        dataset_blocks.lift(tx, growth, lifted_by="test", reason="corrected")
+    after_lift = _mark_stale(rig, before, apply=2, operations=["growth"])
+
+    assert planned.dataset_ids == sorted([growth, outer])
+    assert (own.dataset_ids, own.blocked, own.blocked_stale, own.withdrawn) == ([], 2, 0, 0)
+    assert (wide.dataset_ids, wide.blocked, wide.blocked_stale) == ([base], 2, 2)
+    # The daily passes queue no build a block refuses.
+    assert (wide.live_shares, wide.live_rebuilds) == (1, 0)
+    assert (marked, served) == (0, [200, 200])
+    assert marked_base == 1
+    assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+    assert after_lift == 2
+    assert _build(rig, growth).status_code in (200, 201)
 
 
 def test_a_head_withdrawn_or_locked_after_the_plan_is_not_marked(

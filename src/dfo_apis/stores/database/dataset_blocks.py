@@ -210,13 +210,13 @@ def blocked_datasets(tx: Transaction, dataset_ids: Sequence[str]) -> frozenset[s
     return frozenset(cast(str, row["named"]) for row in rows)
 
 
-# The dataset, every dataset its stored definition is derived from, through others too, and
-# every other id of each one.
+# For each dataset `named`, itself, every dataset its stored definition is derived from, through
+# others too, and every other id of each one.
 _TREE = f"""
-    WITH RECURSIVE tree(dataset_id) AS (
-        SELECT unnest(%s::text[])
+    WITH RECURSIVE tree(named, dataset_id) AS (
+        SELECT id, id FROM unnest(%s::text[]) AS given(id)
         UNION
-        SELECT below.dataset_id FROM tree CROSS JOIN LATERAL (
+        SELECT tree.named, below.dataset_id FROM tree CROSS JOIN LATERAL (
             SELECT CASE jsonb_typeof(i.value) WHEN 'string' THEN i.value #>> '{{}}'
                    ELSE i.value ->> 'dataset' END AS dataset_id
             FROM datasets.spec_definition s
@@ -229,6 +229,8 @@ _TREE = f"""
         ) AS below
         WHERE below.dataset_id IS NOT NULL
     )
+"""
+_TREE_BLOCKS = f"""{_TREE}
     SELECT {", ".join(f"b.{name}" for name in _COLUMNS.split(", "))}
     FROM tree JOIN datasets.dataset_block b ON b.dataset_id = tree.dataset_id
 """
@@ -248,11 +250,21 @@ def refusing_block(
     (`DatasetIds.own`). A publication calls it under the retention lock
     (`v2_versions.lock_retention`)."""
     row = tx.fetch_one(
-        f"{_TREE} WHERE b.lifted_at IS NULL OR b.lifted_at >= %s::timestamptz "
+        f"{_TREE_BLOCKS} WHERE b.lifted_at IS NULL OR b.lifted_at >= %s::timestamptz "
         "ORDER BY b.dataset_id <> %s, b.set_at DESC, b.dataset_id, b.version_id LIMIT 1",
         (sorted({dataset_id, *also}), read_at, dataset_id),
     )
     return None if row is None else _block(row)
+
+
+def refused_among(tx: Transaction, dataset_ids: Collection[str]) -> frozenset[str]:
+    """Those of `dataset_ids` whose builds a block that stands refuses (`refusing_block`)."""
+    rows = tx.fetch_all(
+        f"{_TREE} SELECT DISTINCT tree.named FROM tree JOIN datasets.dataset_block b "
+        "ON b.dataset_id = tree.dataset_id WHERE b.lifted_at IS NULL",
+        (sorted(set(dataset_ids)),),
+    )
+    return frozenset(cast(str, row["named"]) for row in rows)
 
 
 def takedown_reason(tx: Transaction, block: DatasetBlock) -> str | None:
@@ -272,7 +284,7 @@ def import_blocks(tx: Transaction, dataset_id: str) -> list[DatasetBlock]:
     newest first. An import reads no source, so a corrected source says nothing of the frame's
     values and a lift does not admit them."""
     rows = tx.fetch_all(
-        f"{_TREE} ORDER BY b.lifted_at IS NOT NULL, b.set_at DESC, b.dataset_id, b.version_id",
+        f"{_TREE_BLOCKS} ORDER BY b.lifted_at IS NOT NULL, b.set_at DESC, b.dataset_id, b.version_id",
         ([dataset_id],),
     )
     return [_block(row) for row in rows]
@@ -350,6 +362,7 @@ __all__ = [
     "import_blocks",
     "lift",
     "lifted_among",
+    "refused_among",
     "refusing_block",
     "set_blocks",
     "standing",

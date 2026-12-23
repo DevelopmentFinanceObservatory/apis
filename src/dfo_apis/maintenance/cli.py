@@ -193,8 +193,10 @@ field. A head must meet every kind of option given. `--empty` leaves only the he
 no rows. Without `--apply` it only reads, in short read-only transactions with a statement time
 limit, and writes a
 `datasets_stale_marks_planned` line: `heads` to mark, of which `selected` match and `derived`
-follow, `withdrawn`, the heads left out because their latest version is withdrawn,
-`withdrawn_stale`, the withdrawn heads that become stale with a dataset they follow,
+follow, `blocked`, the heads left out because a takedown block refuses their builds,
+`blocked_stale`, the blocked heads served now that answer `410` once a dataset they follow is
+marked, `withdrawn`, the heads left out because their latest version is withdrawn though no block
+stands, `withdrawn_stale`, those of them that become stale with a dataset they follow,
 `without_source`, the heads `--source` cannot select because their build recorded none,
 `over_anonymous_rows`, the heads to mark over the anonymous row cap by their stored rows or
 those of a dataset they follow, the `live_shares` and `live_components` whose datasets become stale, the `live_rebuilds`

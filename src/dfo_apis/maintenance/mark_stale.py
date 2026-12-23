@@ -25,17 +25,25 @@ another `cv_`, which makes the follower stale. A dry run also counts every curre
 with no rows, whatever the selection and `--before` (`EmptyHeads`). An empty version can be
 right, so the count alone proves no fault.
 
-A head whose latest version is withdrawn is left out and counted (`Plan.withdrawn`): a rebuild
-to other rows would publish a version of a dataset a takedown stopped. The mark does not decide
-alone whether such a head is built. A derived one that follows a marked dataset is stale with it
-(`staleness.StaleReason.INPUT`), and `Plan.withdrawn_stale` counts those.
+A head whose builds a takedown block refuses (`dataset_blocks.refused_among`) is left out and
+counted (`Plan.blocked`), whether its latest version is withdrawn or not. The block can stand for
+an older version while a clean one is served, and a mark would only turn that answer into a `410`,
+since route 8 builds a stale dataset and the block refuses the build. A derived head that follows a
+marked dataset is stale with it (`staleness.StaleReason.INPUT`) without a mark, and
+`Plan.blocked_stale` counts the blocked ones that answer until then.
+
+A withdrawn head that no block refuses, because its block was lifted or its source was corrected
+before the takedown, is left out too (`Plan.withdrawn`): the lift or the takedown marked it, and a
+build since then found the withdrawn rows again. `Plan.withdrawn_stale` counts those that a marked
+dataset makes stale, which the next request builds.
 
 Everything but the marks is read in read-only transactions, a page each, under
 `READ_STATEMENT_TIMEOUT` and `LOCK_TIMEOUT` (`_reading`). They take no row lock, and no
 transaction stays open between pages, so a request never waits for a dry run.
 
 Heads are marked in id order, `BATCH` to a transaction, and each batch checks the instants
-and the withdrawals again under its row locks. A row another transaction has locked is passed
+and the withdrawals again under its row locks, and the blocks under the retention lock, which a
+takedown holds alone while it writes them. A row another transaction has locked is passed
 over, and the run then exits 1. A run cut short keeps the batches it committed. In both cases
 the same command then marks the rest.
 """
@@ -53,7 +61,7 @@ from typing import Any, NamedTuple
 from dfo_apis.datasets.doors.worker.v2_jobs import ANONYMOUS_ROWS
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsConfigError
 from dfo_apis.datasets.serving.builds.share_holds import live_shares, live_slot_pass_enabled
-from dfo_apis.stores.database import component_live, v2_versions
+from dfo_apis.stores.database import component_live, dataset_blocks, v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
@@ -68,7 +76,8 @@ READ_STATEMENT_TIMEOUT = "10s"
 """How long one statement of a read may run before the server ends it and the run fails."""
 
 LOCK_TIMEOUT = timedelta(seconds=1)
-"""How long a read or a batch waits for a table a migration has locked before the run fails."""
+"""How long a read or a batch waits for a table a migration has locked, or a batch for a takedown
+to commit, before the run fails."""
 
 _TIMED_OUT = {"55P03": "waited too long for a lock", "57014": "ran past its time limit"}
 """The SQLSTATEs of a statement ended by `LOCK_TIMEOUT` or `READ_STATEMENT_TIMEOUT`."""
@@ -163,10 +172,16 @@ class Plan:
     dataset that does."""
     dataset_ids: list[str]
     """The heads to mark, in id order."""
+    blocked: int
+    """The heads left out because a takedown block refuses their builds."""
+    blocked_stale: int
+    """The blocked heads whose latest version is not withdrawn and that follow a head to mark: they
+    are served now, and answer `410` once the marks make them stale."""
     withdrawn: int
-    """The heads left out because their latest version is withdrawn."""
+    """The heads left out because their latest version is withdrawn, though no block stands."""
     withdrawn_stale: int
-    """The withdrawn heads that follow a head to mark, which makes them stale without a mark."""
+    """The withdrawn heads no block refuses that follow a head to mark, which makes them stale
+    without a mark."""
     without_source: int
     """The heads built before `--before`, not withdrawn, whose build recorded no source, which
     `--source` cannot select."""
@@ -187,6 +202,8 @@ class Plan:
             "heads": len(self.dataset_ids),
             "selected": self.selected,
             "derived": self.derived,
+            "blocked": self.blocked,
+            "blocked_stale": self.blocked_stale,
             "withdrawn": self.withdrawn,
             "withdrawn_stale": self.withdrawn_stale,
             "without_source": self.without_source,
@@ -261,8 +278,12 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
         to_mark = _with_followers(matched, followers) & due
         if selection.empty:
             to_mark &= empty
-        left_out = to_mark & withdrawn
-        to_mark -= withdrawn
+        blocked: set[str] = set()
+        for batch in batched(sorted(_with_followers(to_mark, followers)), BATCH):
+            blocked |= dataset_blocks.refused_among(tx, batch)
+        refused = to_mark & blocked
+        left_out = to_mark & withdrawn - blocked
+        to_mark -= blocked | withdrawn
         stale = _with_followers(to_mark, followers)
         shares = live_shares(tx, stale)
         components = component_live.subscribed(tx, stale)
@@ -271,12 +292,15 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
         live.update(shares)
     if component_live.scheduling_enabled():
         live.update(components)
+    live -= blocked
     return Plan(
         selected=len(to_mark & matched),
         derived=len(to_mark - matched),
         dataset_ids=sorted(to_mark),
+        blocked=len(refused),
+        blocked_stale=len(stale & blocked - withdrawn),
         withdrawn=len(left_out),
-        withdrawn_stale=len(stale & withdrawn),
+        withdrawn_stale=len(stale & withdrawn - blocked),
         without_source=without_source,
         over_anonymous_rows=len(to_mark & _with_followers(large, followers)),
         live_shares=len(set().union(*shares.values())),
@@ -339,7 +363,9 @@ def run_mark_stale(
     for batch in batched(planned.dataset_ids, BATCH):
         with store.transaction() as tx:
             v2_versions.limit_lock_waits(tx, LOCK_TIMEOUT)
-            marks = v2_versions.mark_heads_stale(tx, batch, before=before)
+            v2_versions.lock_retention(tx)
+            open_heads = set(batch) - dataset_blocks.refused_among(tx, batch)
+            marks = v2_versions.mark_heads_stale(tx, sorted(open_heads), before=before)
         marked += marks.marked
         locked += marks.locked
     emit("datasets_marked_stale", **line, marked=marked, locked=locked)
