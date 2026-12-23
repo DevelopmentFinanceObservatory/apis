@@ -743,8 +743,9 @@ def _ds_arcs(dcid: str) -> dict:
     }
 
 
-def _debt_resubmit(monkeypatch: pytest.MonkeyPatch, **bound: str):
-    """Resubmit debt service from Germany to Guatemala with `bound` slots."""
+def _debt_resubmit(monkeypatch: pytest.MonkeyPatch, *, rows: list = _DS_ROWS, **bound: str):
+    """Resubmit debt service from Germany to Guatemala with `bound` slots, against coverage
+    `rows`."""
     shape = identity_shape_for(
         pop_type_dcid="FinancialFlow",
         meas_prop_dcid="amount",
@@ -770,7 +771,7 @@ def _debt_resubmit(monkeypatch: pytest.MonkeyPatch, **bound: str):
     }
     graph = FakeGraph(nodes=nodes, obs={})
     coverage = patch_coverage(
-        monkeypatch, _DS_ROWS, role_names=dict.fromkeys(_DS_CONSTRAINTS, _ROLE_NAMES)
+        monkeypatch, rows, role_names=dict.fromkeys(_DS_CONSTRAINTS, _ROLE_NAMES)
     )
     # The release holds the debt-service StatVars as DFO, so the member walk reads their arcs.
     release = origin_release({dcid: _ds_arcs(dcid) for dcid in _DS_CONSTRAINTS})
@@ -813,6 +814,35 @@ def test_a_walked_family_serving_its_total_counts_the_parts_a_pick_would_serve(m
 
     assert _menu(spec, "idsCreditorType") == {"IDSCreditorTypeOFFT": 1}
     assert _menu(spec, "idsDebtorType") == {"IDSDebtorTypeGG": 1}
+
+
+@pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+    "unlisted_index",
+)
+def test_a_menu_whose_picks_read_only_members_without_rows_is_dropped(monkeypatch):
+    """The family has no total, so the answer elects the general-government series beside the
+    two creditor series. Germany reports the first alone, so every creditor pick is empty."""
+    government = "DebtService_GG"
+    monkeypatch.delitem(_DS_CONSTRAINTS, _DS_TOTAL)
+    monkeypatch.setitem(_DS_CONSTRAINTS, government, {"idsDebtorType": "IDSDebtorTypeGG"})
+    rows = [(government, "ids", _DEU, _GTM, [2021]), (_DS_OFFICIAL, "ids", _FRA, _GTM, [2021])]
+
+    region = _debt_resubmit(monkeypatch, rows=rows)
+
+    assert region.status == "definite", region.no_data_reason
+    (spec,) = region.specs
+    assert [sv.ref.ref for sv in spec.resolved.members] == [government]
+    assert _menu(spec, "idsDebtorType") == {"IDSDebtorTypeGG": 1}
+    assert "idsCreditorType" not in {
+        so.key.property.ref for so in spec.resolved.slot_options if so.key.property is not None
+    }
+    pick = _debt_resubmit(monkeypatch, rows=rows, idsCreditorType="IDSCreditorTypeOFFT")
+    assert pick.status == "no_data"
 
 
 @pytest.mark.usefixtures(
