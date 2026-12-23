@@ -1660,7 +1660,8 @@ def test_a_derived_download_whose_client_reads_nothing_gives_its_bytes_back_at_t
     to accept a slice. A client that accepts none is cut off at that deadline, holding the file
     and one slice until then: the send logs `datasets_derived_send_stalled`, ends short of the
     file, and gives its bytes back."""
-    monkeypatch.setenv("DATASETS_DERIVED_SEND_STALL_SECONDS", "0.001")
+    # Long enough that a loaded machine passes the slices before the stall within it.
+    monkeypatch.setenv("DATASETS_DERIVED_SEND_STALL_SECONDS", "0.25")
     rig = _Rig("derived", monkeypatch)
     ledgers = _watched_ledger(monkeypatch)
     # Slices small enough that the file passes what the layers re-emitting the stream carry.
@@ -1716,7 +1717,7 @@ def test_a_derived_download_whose_client_reads_nothing_gives_its_bytes_back_at_t
     gzip_send = response.headers.get("content-encoding") == "gzip"
     stream = derived_door.stream_bytes(gzip=gzip_send)
     assert at_stall[CallerClass.outside] == file_bytes + 16 + stream
-    assert stall_seconds == 0.001
+    assert stall_seconds == 0.25
     assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
 
 

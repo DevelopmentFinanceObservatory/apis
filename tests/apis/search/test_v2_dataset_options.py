@@ -30,6 +30,7 @@ from dfo_apis.search.models.spec.resolved_facts import (
     UnitConversion,
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition
@@ -60,6 +61,13 @@ from tests.apis.search.test_options_surface import (
     _materialise_graph_for,
     _place_graph,
 )
+from tests.apis.search.test_place_scope_default import (
+    _RELAX_AGE,
+    _RELAX_SEX,
+    OpenSlotsBindLLM,
+    _open_gender_clients,
+    run,
+)
 from tests.apis.search.test_served_slot_options import (
     _DEU,
     _FRA,
@@ -74,6 +82,7 @@ from tests.apis.v2.answer.test_route import _SKILLS, Ledger
 from tests.apis.v2.options_support import FailingLLM, StoredDatasets, stored_definition
 from tests.apis.v2.support import fake_graph_checks
 from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 from tests.fixtures.provenance import index_provenance
@@ -517,6 +526,27 @@ def test_a_read_past_the_request_deadline_answers_503(rig: Rig, monkeypatch: pyt
     with rig.v2() as v2:
         refused = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
     assert (refused.status_code, refused.json()["code"]) == (503, "service_unavailable")
+
+
+@pytest.mark.parametrize(
+    "error", [GraphInfraError("graph down"), GraphDeadlineFailure("late")], ids=["failed", "late"]
+)
+def test_a_lost_graph_read_answers_503_and_a_fault_of_our_own_does_not(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, error: Exception
+):
+    raised: list[Exception] = [error, ValueError("a fault of our own")]
+
+    async def lost(*_args, **_kwargs):
+        raise raised.pop(0)
+
+    monkeypatch.setattr(options_module, "role_options", lost)
+    with rig.v2() as v2:
+        refused = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
+        # The client raises what the app answers as an unhandled 500.
+        with pytest.raises(ValueError, match="a fault of our own"):
+            _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
+    problem = refused.json()
+    assert (refused.status_code, problem["code"]) == (503, "service_unavailable")
 
 
 # Life expectancy in Sololá, a department, whose type the options door's peers scope has no
@@ -1003,6 +1033,56 @@ def test_an_option_with_no_counted_data_carries_no_edit(rig: Rig, monkeypatch: p
     assert slot and donors
     for item in [*slot, *donors]:
         assert not {"edit", "add", "remove"} & item.keys()
+
+
+@pytest.mark.parametrize("timed_out", [False, True])
+def test_a_counted_option_keeps_its_edit_where_the_place_check_timed_out(
+    monkeypatch: pytest.MonkeyPatch, timed_out: bool
+) -> None:
+    """The dataset names no place. A page built while its place check timed out counts the
+    countries alone, so it states no count, and each option it counted can still be picked."""
+    stat_vars = (_RELAX_SEX, _RELAX_AGE)
+    answered = run(llm=OpenSlotsBindLLM("gender"), **_open_gender_clients(*stat_vars))
+    identity = answered.spec.definition.identity.model_dump(mode="json", exclude_none=True)
+    stored = stored_definition(identity)
+    clients = _open_gender_clients(*stat_vars)
+    graph = clients["graph"]
+    if timed_out:
+
+        def past_its_bound(self, **_: Any) -> list[str]:
+            raise TimeoutError("the read ran past its bound")
+
+        monkeypatch.setattr(ScopeAvailability, "availability_values", past_its_bound)
+    generation, llm, cell = FakeGeneration(token="g1"), FailingLLM(), SearchDepsCell()
+    cell.set(
+        search_deps(
+            resolver=make_resolver(graph),
+            llm=llm,
+            documents=search_documents(),
+            generation=generation,
+            **clients,
+        ),
+        request_scope=nullcontext,
+    )
+    rig = Rig(
+        graph,
+        clients["materialise_graph"],
+        cell,
+        generation,
+        llm,
+        StoredDatasets({stored.spec_id: stored}),
+        [],
+    )
+
+    with rig.v2() as v2:
+        response = _options(v2, stored, "gender")
+
+    assert response.json()["partial"] is timed_out
+    items = _page(response)
+    assert {item["id"] for item in items} == {"Male", "Female"}
+    for item in items:
+        assert item["edit"] == {"base": stored.spec_id, "set": {"slots": {"gender": item["id"]}}}
+        assert {"rows", "rows_exact", "coverage"}.isdisjoint(item) is timed_out
 
 
 _NOWHERE = "country/NOWHERE"

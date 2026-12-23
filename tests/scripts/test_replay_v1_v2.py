@@ -8,6 +8,7 @@ import json
 from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -20,6 +21,7 @@ from scripts.replay_v1_v2 import (
     KEY_RELATIONS,
     CaseBank,
     Entry,
+    _CaseStore,
     bound_requests,
     differences,
     failures,
@@ -2092,3 +2094,22 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
 
     assert evidenced
     assert bool(differences) is different
+
+
+def test_a_posted_base_reads_the_stored_dataset_of_its_case() -> None:
+    """Route 4 opens the store with the request's deadline to describe a posted `base`."""
+    from dfo_apis.stores.specs.reader import StoredDefinition
+    from dfo_apis.v2.builds import stored_dataset
+    from tests.apis.v2.options_support import StoredDatasets
+
+    held = StoredDefinition(
+        spec_id="spec_x",
+        schema_version=1,
+        identity={},
+        identity_bytes=b"{}",
+        identity_digest="sha256:replay",
+        identity_version="2",
+    )
+    case = SimpleNamespace(stored=StoredDatasets({"spec_x": held}))
+
+    assert stored_dataset(_CaseStore(lambda: case), "spec_x").id == "spec_x"

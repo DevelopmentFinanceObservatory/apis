@@ -33,9 +33,12 @@ STATE = {
 }
 """The state table the fake head reports: every code the rehearsal expects."""
 PREVIOUS_FILES = {DATASETS: 64, PRESENTATION: 21}
+TRIGGERS = {
+    store: {check["trigger"] for check in checks.values()} for store, checks in STATE.items()
+}
 HEAD_ADDS = {
-    store: sorted({check["trigger"] for check in checks.values()})
-    for store, checks in STATE.items()
+    store: sorted(name for name in names if name.endswith(".sql"))
+    for store, names in TRIGGERS.items()
 }
 """The files the fake head has and the fake previous image lacks, per store."""
 
@@ -43,11 +46,13 @@ HEAD_ADDS = {
 class FakeTrees:
     """Two trees over one fake server: `migrate up` records each tree's files, the check lists
     `adds` as lacked and, once the v2 seed has run, refuses with each code whose trigger the
-    previous image lacks, adds `precondition_rows` on Datasets once a v2 job is queued while
+    previous image lacks, adds `precondition_rows` on Presentation while it lacks the withdrawal
+    migration, and on Datasets once a v2 job is queued while
     the previous image lacks the job migration, and the smoke reports `SMOKE_COUNTS`."""
 
     def __init__(self) -> None:
         self.adds = {store: list(files) for store, files in HEAD_ADDS.items()}
+        self.unstated = {store: sorted(TRIGGERS[store] - {*HEAD_ADDS[store]}) for store in STATE}
         self.state = {store: dict(checks) for store, checks in STATE.items()}
         self.applied = {DATASETS: 0, PRESENTATION: 0}
         self.seeded = False
@@ -56,6 +61,7 @@ class FakeTrees:
         self.imports = 0
         self.tasks_listed = "{sweep,settle,age-operations,rewrite-warnings}"
         self.extra_refusal: str | None = None
+        self.never_exit = 20
         self.calls: list[tuple[str, tuple[str, ...]]] = []
 
     def reset(self) -> None:
@@ -97,22 +103,28 @@ class FakeTrees:
         return Ran(0, json.dumps(report), "")
 
     def _check(self, store: str) -> Ran:
-        lacked = self.adds[store]
+        lacked, unstated = self.adds[store], self.unstated[store]
         codes = []
         if self.seeded:
             codes = [
-                code for code, check in self.state[store].items() if check["trigger"] in lacked
+                code
+                for code, check in self.state[store].items()
+                if check["trigger"] in lacked + unstated
             ]
             codes += [self.extra_refusal] * bool(self.extra_refusal)
+            if store == PRESENTATION and rehearsal.WITHDRAWAL_MIGRATION in lacked:
+                codes.append(rehearsal.PRECONDITION_CODE)
         if self.queued and store == DATASETS and rehearsal.JOB_MIGRATION in lacked:
             codes.append(rehearsal.PRECONDITION_CODE)
         if not codes:
-            return Ran(0, json.dumps({"compatible": True, "store": store, "lacked": lacked}), "")
+            outcome = {"compatible": True, "store": store, "lacked": lacked, "unstated": unstated}
+            return Ran(0, json.dumps(outcome), "")
         lines = [
             json.dumps({"refused": code, "store": store, "subject": "f", "count": 1})
             for code in codes
         ]
-        return Ran(3, "\n".join(lines), "")
+        harmless = rehearsal.OVERRIDABLE_CODES.issuperset(codes)
+        return Ran(10 if harmless else self.never_exit, "\n".join(lines), "")
 
 
 @pytest.fixture
@@ -218,6 +230,17 @@ def test_a_head_missing_one_state_check_fails_the_v2_leg(
     assert code in said[-2]
 
 
+def test_a_head_that_lets_an_override_pass_a_v2_state_code_fails_the_v2_leg(
+    trees: FakeTrees, tmp_path: Path
+) -> None:
+    trees.never_exit = 3
+
+    code, said = rehearse(trees, tmp_path)
+
+    assert code == 1
+    assert said[-1] == "rehearsal failed at leg 7 (v2 refusal)"
+
+
 def test_a_fake_that_differs_between_the_trees_is_named(tmp_path: Path) -> None:
     for tree, body in (("previous", "a"), ("head", "b")):
         fake = tmp_path / tree / rehearsal.SHARED_FAKES[0]
@@ -250,11 +273,11 @@ def test_a_queued_job_that_trips_no_precondition_fails_its_leg(
 @pytest.mark.parametrize(
     "unchanged", [(DATASETS,), (PRESENTATION,), (DATASETS, PRESENTATION)], ids="-".join
 )
-def test_a_head_that_adds_no_migration_passes(
+def test_a_head_that_adds_no_migration_or_protection_passes(
     trees: FakeTrees, tmp_path: Path, unchanged: tuple[str, ...]
 ) -> None:
     for store in unchanged:
-        trees.adds[store] = []
+        trees.adds[store] = trees.unstated[store] = []
 
     code, said = rehearse(trees, tmp_path)
 

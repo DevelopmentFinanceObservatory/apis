@@ -44,6 +44,7 @@ from dfo_apis.stores.database.migrate import (
 )
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.presentation.components.test_component_write_crash_live import (
     presentation,  # noqa: F401 (fixture)
 )
@@ -973,7 +974,7 @@ def test_a_row_policy_fails_the_read_and_hides_no_row(
             datasets=datasets,
             presentation=presentation,
         )
-    assert identity_snapshot._sqlstate(failed.value) == "42501"
+    assert extract_sqlstate(failed.value) == "42501"
 
 
 def test_bytes_are_searched_in_an_array_and_in_a_domain(

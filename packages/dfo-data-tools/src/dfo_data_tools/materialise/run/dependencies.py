@@ -43,6 +43,11 @@ unchanged definition, each member a token that exists today.
   the digest, so an unchanged digest means unchanged rows. Base Data Commons and UN rows move
   without one, and a base or UN holder of a member could win its facet election.
 
+- `scope_unsettled`: whether a member's default place scope was a countries fallback this
+  request alone took (`place_scope.DefaultPresence.unsettled`), so the frame lacks places a
+  later run can serve. It says nothing of the inputs, so `dependency_changes` never compares it.
+  The head rule rebuilds a head that records it.
+
 The graph serving revision is not a member: it moves on every graph restart. Materialisation
 builds the fingerprint from what the run dispatched (`build_dependencies`), so every entry
 point that runs the same inputs records the same fingerprint. A freshness check rebuilds the
@@ -145,6 +150,7 @@ class Dependencies:
     member_sets: tuple[tuple[str, str | None], ...] = ()
     donor_membership: str | None = None
     stated_units: tuple[tuple[str, str], ...] = ()
+    scope_unsettled: bool = False
 
     def as_json(self) -> dict[str, object]:
         """The stored shape, `{"schema", "members", "sources", "conversion_sources",
@@ -158,7 +164,8 @@ class Dependencies:
         `{"ref", "digest"}` per dataset. A run over an official-finance table adds
         `donor_membership` (`DONOR_MEMBERSHIP`). A run over a `StatVar` whose `statType`
         fixes a unit (`MaterialisationRequest.stated_unit`) adds `stated_units`, one
-        `{"stat_var", "unit"}` per such request, whether or not any of its cells were empty."""
+        `{"stat_var", "unit"}` per such request, whether or not any of its cells were empty.
+        A run at an unsettled default place scope adds `"scope_unsettled": true`."""
         encoded: dict[str, object] = {"schema": DEPENDENCIES_SCHEMA, "members": self.members}
         for name, key, value in _PAIR_FIELDS:
             encoded[name] = [{key: ref, value: token} for ref, token in getattr(self, name)]
@@ -187,6 +194,8 @@ class Dependencies:
             ]
         if self.imported_data is not None:
             encoded["imported_data"] = self.imported_data
+        if self.scope_unsettled:
+            encoded["scope_unsettled"] = True
         if self.composites:
             encoded["composites"] = [
                 {"provenance": provenance, "digest": digest}
@@ -392,6 +401,7 @@ def build_dependencies(
         ),
         donor_membership=DONOR_MEMBERSHIP if _official_finance_sources(sources) else None,
         stated_units=_stated_units(requests),
+        scope_unsettled=not scope_settled,
     )
 
 
@@ -553,7 +563,15 @@ def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
         member_sets=member_sets,
         donor_membership=donor_membership if isinstance(donor_membership, str) else None,
         stated_units=cast("tuple[tuple[str, str], ...]", stated_units),
+        scope_unsettled=scope_unsettled(encoded),
     )
+
+
+def scope_unsettled(encoded: Mapping[str, object] | None) -> bool:
+    """Whether the stored fingerprint `encoded` records a run at an unsettled default place
+    scope (`Dependencies.scope_unsettled`). One that records none, or no fingerprint, does
+    not."""
+    return encoded is not None and encoded.get("scope_unsettled") is True
 
 
 def refreshed_dependencies(
@@ -682,6 +700,7 @@ def refreshed_dependencies(
         ),
         donor_membership=stored.donor_membership,
         stated_units=_stated_units(requests),
+        scope_unsettled=stored.scope_unsettled,
     )
 
 
@@ -775,5 +794,6 @@ __all__ = [
     "members_digest",
     "refreshed_dependencies",
     "run_imported_data",
+    "scope_unsettled",
     "unstamped_donor_membership",
 ]

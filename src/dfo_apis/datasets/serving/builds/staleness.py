@@ -1,6 +1,9 @@
-"""Whether a v2 dataset's head is stale, and why: the one rule route 6's `stale`, route 8's
-choice between serving the latest version and building, and publication's `Published.stale`
-all read (`stale_reason`).
+"""Whether a v2 dataset's head is stale, and why (`dataset_stale_reason`), and whether a build
+of it is due (`dataset_build_reason`). Route 6's `stale` and publication's `Published.stale`
+read the first. Route 8's choice between serving the latest version and building, a derived
+build's reuse of its inputs and the scheduled refresh read the second. A build is due when the
+head is stale, except for `SCOPE_RETRY` after a build left the head in place or its repair was
+queued.
 
 The rule reads only what the stores have: the dataset row's stale mark and head observation,
 the source revisions the observation that established the head read, both from one statement
@@ -30,19 +33,33 @@ A head is stale, checked in this order, when:
    when every source was known by the release, else `BASE_WINDOW`, the window of a base Data
    Commons or UN System source known by its refresh date or its age, and of a head that read
    no source.
+5. Its build took the countries with data because a read of the full list of places timed out
+   or failed (`Dataset.scope_unsettled`), so its rows can lack places, and `SCOPE_RETRY` has
+   passed since that build began reading.
+
+No build of a head is due for `SCOPE_RETRY` after one left it in place, or after route 8 queued
+the repair rule 5 asks for (`Dataset.head_kept_at`), whatever these rules say, and the head stays
+stale by them meanwhile. So a repair that can never succeed is tried once each `SCOPE_RETRY`. Publication keeps a head
+when a build takes the countries for a head that has the full list of places, and when the
+build rule 5 asked for fails (`publication.keep_after_failure`). A later stale mark ends it.
+
+A head stale by rule 5 alone still answers (`StaleReason.SCOPE_UNSETTLED`): its build is a
+repair, which route 8 queues while it serves the head.
 
 The head observation decides, and the version row's reads do not. A build under a later
 release that finds the same rows keeps the row as it was and moves only the observation, with
 the revisions it read (`v2_versions.observe_head`).
 
 A derived dataset's head, one that recorded input versions, is judged by its recorded inputs in
-place of rules 3 and 4, since its rows depend on those versions alone (`dataset_stale_reason`).
-It is stale when it is marked or unobserved, or when an input its definition names by dataset
-id, which follows that dataset's latest version, has moved on or is stale itself: the input
-dataset's latest version is not the `cv_` the head recorded for it, or its head is stale by
-these rules, its inputs included. An input fixed to a version never makes the head stale. The
-walk judges each dataset it reaches once, so its reads grow with the number of distinct
-datasets under the head, whatever the number of input names that follow each one.
+place of rules 3 and 4, since its rows depend on those versions alone (`dataset_stale_reason`). It
+is stale when it is marked or unobserved, or when an input its definition names by dataset id,
+which follows that dataset's latest version, has moved on or is stale itself: the input dataset's
+latest version is not the `cv_` the head recorded for it, or its head is stale by these rules, its
+inputs included. A derived head whose only stale inputs are stale by rule 5 is stale by rule 5 too,
+and a build is due by the same walk over the inputs' due builds. An input fixed to a version never
+makes the head stale. The walk judges each dataset it reaches once, so its reads grow with the
+number of distinct datasets under the head, whatever the number of input names that follow each
+one.
 """
 
 from __future__ import annotations
@@ -65,6 +82,10 @@ if TYPE_CHECKING:
 
 DFO_WINDOW = timedelta(days=7)
 BASE_WINDOW = timedelta(hours=24)
+SCOPE_RETRY = timedelta(minutes=15)
+"""How long a head whose build could not read the full list of places serves before the next
+build tries to, and how long after a build that left a head in place, or after a repair of it was
+queued, the next one is due."""
 
 
 class StaleReason(StrEnum):
@@ -75,6 +96,7 @@ class StaleReason(StrEnum):
     RELEASE = "release"
     DFO_WINDOW = "dfo_window"
     BASE_WINDOW = "base_window"
+    SCOPE_UNSETTLED = "scope_unsettled"
     INPUT = "input"
 
 
@@ -136,9 +158,31 @@ def stale_reason(
         return StaleReason.UNOBSERVED
     if release_moved(sources, head_activation=dataset.head_activation, serving=serving):
         return StaleReason.RELEASE
-    if sources and all(source.known_by == "release" for source in sources):
-        return None if now < dataset.head_read_at + DFO_WINDOW else StaleReason.DFO_WINDOW
-    return None if now < dataset.head_read_at + BASE_WINDOW else StaleReason.BASE_WINDOW
+    known = bool(sources) and all(source.known_by == "release" for source in sources)
+    if now >= dataset.head_read_at + (DFO_WINDOW if known else BASE_WINDOW):
+        return StaleReason.DFO_WINDOW if known else StaleReason.BASE_WINDOW
+    if dataset.scope_unsettled and now >= dataset.head_read_at + SCOPE_RETRY:
+        return StaleReason.SCOPE_UNSETTLED
+    return None
+
+
+def _kept_lately(dataset: Dataset, now: datetime) -> bool:
+    """Whether a build left the head of `dataset` in place, or its repair was queued, less than
+    `SCOPE_RETRY` ago."""
+    return dataset.head_kept_at is not None and now < dataset.head_kept_at + SCOPE_RETRY
+
+
+def dataset_build_reason(
+    tx: Transaction,
+    head: Head,
+    *,
+    serving: ServingRelease | None,
+    now: datetime,
+) -> StaleReason | None:
+    """Why a build of `head`'s dataset is due, or `None` while none is: `dataset_stale_reason`,
+    with every dataset the walk reaches whose `Dataset.head_kept_at` is less than
+    `SCOPE_RETRY` ago counted as fresh."""
+    return _walk(tx, head, serving=serving, now=now, settled=lambda d: _kept_lately(d, now))
 
 
 def dataset_stale_reason(
@@ -151,11 +195,24 @@ def dataset_stale_reason(
     """Why `head` is stale, or `None` while it is fresh: `stale_reason` over the source
     revisions its observation read (`Head.sources`), or for a derived head its mark, its
     observation, then `INPUT` when an input its definition names by dataset id has another
-    latest version than the head recorded, or a stale head, as the module docstring describes.
+    latest version than the head recorded, or a stale head, and `SCOPE_UNSETTLED` when that is
+    why each stale input is, as the module docstring describes.
 
     Reads inside `tx` each dataset the walk reaches once, whatever the number of input names
     that follow it or the depth at which they do: its head, its latest version and its
     definition. `head` is used as given."""
+    return _walk(tx, head, serving=serving, now=now, settled=lambda _: False)
+
+
+def _walk(
+    tx: Transaction,
+    head: Head,
+    *,
+    serving: ServingRelease | None,
+    now: datetime,
+    settled: Callable[[Dataset], bool],
+) -> StaleReason | None:
+    """The walk of `dataset_stale_reason`, with each dataset `settled` accepts fresh."""
     heads: dict[str, Head | None] = {head.dataset.dataset_id: head}
     reasons: dict[str, StaleReason | None] = {}
 
@@ -172,6 +229,8 @@ def dataset_stale_reason(
 
     def judge(current: Head) -> StaleReason | None:
         dataset = current.dataset
+        if settled(dataset):
+            return None
         version = (
             None
             if dataset.latest_version is None
@@ -188,11 +247,15 @@ def dataset_stale_reason(
             input_head = head_of(input_id)
             if input_head is None or input_head.dataset.latest_version != version.inputs.get(name):
                 return StaleReason.INPUT
+        reason = None
         for input_id in dict.fromkeys(followed.values()):
             input_head = head_of(input_id)
-            if input_head is not None and judged(input_head) is not None:
+            of_input = None if input_head is None else judged(input_head)
+            if of_input is StaleReason.SCOPE_UNSETTLED:
+                reason = of_input
+            elif of_input is not None:
                 return StaleReason.INPUT
-        return None
+        return reason
 
     return judged(head)
 
@@ -215,8 +278,10 @@ def _followed_inputs(tx: Transaction, dataset_id: str) -> dict[str, str]:
 __all__ = [
     "BASE_WINDOW",
     "DFO_WINDOW",
+    "SCOPE_RETRY",
     "ServingRelease",
     "StaleReason",
+    "dataset_build_reason",
     "dataset_stale_reason",
     "release_moved",
     "stale_reason",

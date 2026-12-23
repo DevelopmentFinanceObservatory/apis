@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncGenerator
+from functools import partial
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import StreamingResponse
 
 from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.retrieval.clients.graph import UN_REFUSED
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
-from dfo_apis.search.runtime.errors import GraphDeadlineFailure
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from search.engine.app import resolve
 from search.engine.deps import SearchDeps
 from tests.apis.search.support._harness import resolve_log_lines
@@ -43,11 +46,18 @@ def test_disconnect_after_accepted_logs_once_without_starting_pipeline(search_se
     deps.generation.refresh_if_stale.assert_not_awaited()
 
 
-def test_un_timeout_warning_does_not_log_the_query(caplog):
+@pytest.mark.parametrize(
+    ("failure", "resolved"),
+    [(GraphDeadlineFailure, None), (partial(GraphInfraError, upstream_status=403), UN_REFUSED)],
+    ids=["deadline", "refused"],
+)
+def test_a_failed_un_resolve_says_if_it_may_answer_later_and_does_not_log_the_query(
+    caplog, failure, resolved
+):
     client = MagicMock(spec=LiveGraphClient)
     query = "sensitive-question-marker"
     client._client = MagicMock()
-    client._client.resolve_indicators.side_effect = GraphDeadlineFailure(query)
-    assert LiveGraphClient._resolve_un(client, query, deadline=1) is None
-    assert "GraphDeadlineFailure" in caplog.text
+    client._client.resolve_indicators.side_effect = failure(query)
+    assert LiveGraphClient._resolve_un(client, query, deadline=1) is resolved
+    assert "UN System Data Commons resolve failed" in caplog.text
     assert query not in caplog.text

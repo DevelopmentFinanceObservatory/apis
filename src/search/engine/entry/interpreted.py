@@ -14,18 +14,29 @@ from collections.abc import Mapping
 
 from dfo_apis.search.binding.source_code import PartCode
 from dfo_apis.search.models.doors.request import (
+    PARSED_MAX_PART_QUALIFIERS,
     Operation,
     ParsedPart,
     ParsedQuantity,
     SourceMention,
 )
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.models.terms.vocab import EntryPath
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
+from dfo_apis.search.reading.words.role_sets import (
+    GivingRole,
+    Receiver,
+    asks_for_all,
+    asks_for_each,
+    asks_for_givers,
+    giver_word,
+    names_givers,
+)
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.retrieval.plans.read_plan import current_year
@@ -35,7 +46,8 @@ from dfo_apis.search.scope.sources import SourceRefusal, SourceScope
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
+from search.engine.asked import whole_sides_of
 from search.engine.entry.dropped_phrases import (
     NARROWING_WORDS,
     binds_value_named,
@@ -47,7 +59,12 @@ from search.engine.entry.exclusions import (
     exclusion_warning,
     shown_specs,
 )
-from search.engine.region.result import RegionResult, with_departure_facts, with_entity_words
+from search.engine.region.result import (
+    RegionResult,
+    marks_no_side,
+    with_departure_facts,
+    with_entity_words,
+)
 from search.engine.region.state import PartExclusions, qualifier_dropped_warning
 
 
@@ -56,13 +73,15 @@ class ReaderContext:
     """The reader a request's parts were read by, on the parser contract: the parser
     service or its Gemini fallback. `query` is the text it read, `reader` the reader's
     name (`EntryParams.read_by`), and `unclaimed` the stretches of `query` no field of the
-    reading claims (`parser_parts.ParserQueryReading.unclaimed`). A client's post, a
-    dataset resubmit and a replay have none, and every rule that reads a reader's parts
-    apart from a client's tests for it."""
+    reading claims (`parser_parts.ParserQueryReading.unclaimed`). `every_place` are the positions
+    of the parts that named every place as an entity they no longer hold
+    (`ParserQueryReading.every_place`). A client's post, a dataset resubmit and a replay have no
+    reader, and every rule that reads a reader's parts apart from a client's tests for it."""
 
     query: str
     reader: str
     unclaimed: tuple[str, ...] = ()
+    every_place: frozenset[int] = frozenset()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -86,8 +105,17 @@ class InterpretedPart:
     each identity to its declared axes (`DoorRole`), `member_entities` and
     `whole_entities` are the identities it posts `members` true and false for, and
     `role_query` is its variable text and bare entity names, which checks its roles
-    against their words. `open_axes` are the flow axes it asks every member of. `pins` are
-    its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
+    against their words. `open_axes` are the flow axes it asks every member of, and
+    `giving_role` the word it asks for givers by, its own or its query's (`parsed._givers_asked`),
+    which its answer notes where the data does not mark them. `giver_phrases` are the posted
+    phrases that ask for them and open no axis, which the part reports where its answer's data
+    has sides. `every_place` is whether the query a part with a `giving_role` was read from names
+    every place beside them, by its words ("of all countries", `role_sets.names_every_place`) or
+    as an entity its reading left out (`ReaderContext.every_place`). `each_giver` is whether it
+    asks for a figure of each of them (`role_sets.asks_for_each`), and `by_giver` whether it asks
+    for its answer giver by giver, "per donor" included (`role_sets.lists_givers`). `by_receiver`
+    is what it asks for its answer receiver by receiver in (`role_sets.listed_receiver`).
+    `pins` are its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
     and `date_request` the window they ask for. `unit_text` is its unit text, or its
@@ -125,6 +153,7 @@ class InterpretedPart:
     whole_entities: frozenset[str]
     role_query: str
     open_axes: frozenset[RoleAxis]
+    giving_role: GivingRole | None
     pins: Mapping[str, Resolution]
     dates: tuple[ExtractedDate, ...]
     date_request: DateRequest | None
@@ -142,6 +171,17 @@ class InterpretedPart:
     warnings: tuple[Warning, ...]
     restatement: ParsedPart | None
     table_words: str | None
+    giver_phrases: tuple[str, ...] = ()
+    every_place: bool = False
+    each_giver: bool = False
+    by_giver: bool = False
+    by_receiver: Receiver | None = None
+
+    @property
+    def givers_alone(self) -> GivingRole | None:
+        """The `giving_role` of a part that asks for each of its givers and names no class of
+        places beside them."""
+        return self.giving_role if self.each_giver and not self.every_place else None
 
     def __post_init__(self) -> None:
         """Refuse a part that breaks the reading's invariants: a flow axis both open and
@@ -189,6 +229,41 @@ class InterpretedRequest:
     timing: dict[str, int]
 
 
+_SIDE: dict[GivingRole, str] = {"creditor": "to", "lender": "to"}
+"""The word for the side of givers who are owed, where the others give "from" theirs."""
+
+
+def _restated_givers(
+    restatement: ParsedPart, region: RegionResult, part: InterpretedPart
+) -> dict[str, list[str]]:
+    """The qualifiers `restatement` posts back. Where `region` answers or refuses on data that does
+    not mark the part's `giving_role` (`result.with_dropped_open_roles`), they include that word
+    as a phrase, since a client's post has no query to read it from: "of every donor" where the
+    repost must refuse or names the places, else "from all donors", which answers with the same
+    note, as a post cannot name every place (`InterpretedPart.every_place`). A posted phrase with
+    the word that asks the same ("top 5 donors") stays instead. A phrase opens no
+    side (`parsed_fields.QualifierReading.givers`), so the repost asks the binder what the
+    question asked, and both doors state it as posted, where `/v2` has one word for every giving
+    role. An open side with no word (`role_sets.GivingRole`) is restated as posted, and a part
+    at the door's cap restates without the phrase."""
+    posted, role = restatement.qualifiers, part.giving_role
+    if role in (None, "origin") or not (
+        marks_no_side(region) or region.unmarked_givers is not None
+    ):
+        return {}
+    places_named = any(spec.definition.identity.entities for spec in region.specs)
+    each = part.each_giver and (places_named or not part.every_place)
+    said = [phrase for phrase in posted if asks_for_givers(phrase)]
+    if said and all(giver_word(p) == role and asks_for_each(p) == each for p in said):
+        return {}
+    if not said and not each and any(giver_word(phrase) == role for phrase in posted):
+        return {}
+    kept = [phrase for phrase in posted if phrase not in said]
+    if len(kept) < PARSED_MAX_PART_QUALIFIERS:
+        kept.append(f"of every {role}" if each else f"{_SIDE.get(role, 'from')} all {role}s")
+    return {"qualifiers": kept}
+
+
 def finished_region(
     region: RegionResult,
     part: InterpretedPart,
@@ -199,7 +274,8 @@ def finished_region(
     """`region`, the fan-out leg of `part`, with the part's warnings after the region's
     warnings, the words of each entity (`with_entity_words`), and its restatement with its
     source mentions and their resolved references, or for a part naming none the dataset
-    the leg's answer binds (`restated_sources`).
+    the leg's answer binds (`restated_sources`), and with the word for its givers that the
+    answer's note reads (`_restated_givers`).
 
     Each phrase the answer leaves unapplied (`_unapplied_phrases`) adds a
     `query_qualifier_dropped` warning, with the departure a dropped phrase asks for
@@ -216,7 +292,10 @@ def finished_region(
     restatement = part.restatement
     if restatement is not None:
         restatement = restatement.model_copy(
-            update={"sources": restated_sources(part.source_scope, answered_provenance(region))}
+            update={
+                "sources": restated_sources(part.source_scope, answered_provenance(region)),
+                **_restated_givers(restatement, region, part),
+            }
         )
     unmet = [
         stretch
@@ -271,22 +350,44 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
     region did not admit (`RegionResult.admitted_qualifier_phrases`), compared stripped and
     case-folded. A narrowing word is applied when every Spec binds a value or party it
     names (`dropped_phrases.binds_value_named`): "concessional" on a part that binds IDS
-    Concessional."""
+    Concessional. A phrase that asks for givers (`InterpretedPart.giver_phrases`) is unapplied
+    on an answer whose data has sides and lists none of them, and one for all of them
+    (`role_sets.asks_for_all`) on an answer that binds some alone, since the total over them
+    meets it. An answer whose data has no side notes the word
+    (`result.with_dropped_open_roles`), so a word for givers alone ("donor",
+    `role_sets.names_givers`) is applied wherever the part lists that side."""
+    lists_givers = "origin" in part.open_axes | region.listed_axes
+    some_givers = any(_binds_some_givers(spec) for spec in region.specs)
     judged = [
         *(qualifier.phrase for qualifier in part.coded_qualifiers),
         *part.bind_phrases,
         *(part.measure_qualifiers if region.specs else ()),
+        *(
+            phrase
+            for phrase in part.giver_phrases
+            if region.specs
+            and not lists_givers
+            and not marks_no_side(region)
+            and (some_givers or not asks_for_all(phrase))
+        ),
     ]
     return [
         phrase
         for phrase in judged
         if normalize(phrase) not in region.admitted_qualifier_phrases
+        and not (lists_givers and names_givers(phrase))
         and not (
             region.specs
             and phrase.casefold() in NARROWING_WORDS
             and all(binds_value_named(phrase, spec) for spec in region.specs)
         )
     ]
+
+
+def _binds_some_givers(spec: Spec) -> bool:
+    """Whether `spec` binds its giving side to places other than the whole of it."""
+    sides = {role_key_axis(role) for role in spec.definition.identity.entities}
+    return "origin" in sides and "origin" not in dict(whole_sides_of(spec))
 
 
 def answered_provenance(region: RegionResult) -> str | None:

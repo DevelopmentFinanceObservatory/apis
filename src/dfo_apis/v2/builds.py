@@ -20,13 +20,27 @@
    (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
    builds, in a separate transaction, so a request answered with a `410` records it too and a
    dataset requested daily keeps its definition. Without `rebuild`, the dataset's
-   latest version is served at once (`Served`) while its head is fresh
-   (`staleness.dataset_stale_reason`, the rule route 6's `stale` reads) and the version has not
+   latest version is served at once (`Served`) while no build of it is due
+   (`staleness.dataset_build_reason`) and the version has not
    expired. The check writes nothing else. A withdrawn or replaced latest version answers its
-   `410` while the head is fresh, expired or not. Otherwise the
-   dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
-   a build of the same bytes is refused, observes the head, clears the mark and answers that
-   `410` (`builds.publication.publish_version`), so each stale mark costs one build.
+   `410` while no build is due, expired or not, unless its dataset is blocked. Otherwise the
+   dataset builds. A takedown marks stale every dataset whose latest version it withdraws, and
+   blocks it. A request that would build a blocked dataset, one derived from it, or a `rebuild`
+   of a version of either answers `410 version_withdrawn`, naming the version taken down
+   (`dataset_blocks.refusing_block`), before any estimate, graph read or job. Where the
+   takedown set no block, or it is lifted, a build of the same bytes is refused, observes the
+   head, clears the mark and answers that `410` (`builds.publication.publish_version`), so each
+   stale mark costs one build.
+
+   A version whose build could not read the full list of places is served the same way
+   15 minutes after that build, and the request queues its repair for the worker
+   (`_queue_repair`): a background job under no caller, so no sign-in, limit or wait of the
+   caller applies to it. Under a block it is served with no repair. The next repair is due
+   15 minutes after one was queued or failed, whatever ended it, and one that cannot be queued
+   is logged and left to the next request. A repair that fails leaves the stored version
+   (`publication.keep_after_failure`), as does any build that falls short of a version with the
+   full list of places. An inline build under the default wait never checks the places a second
+   time, since its reads end 27 seconds after the request and that check needs 34 seconds left.
 3. The cost of the dataset's whole tree (`v2_jobs.tree_estimate`), read under the request
    scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`): a
    base dataset's `admission.sync_estimate`, a derived dataset's the sum over its followed and
@@ -51,17 +65,18 @@
    worker: one past the budget, one with no slot, and one whose request does not wait
    (`Prefer: wait=0`, `"priority": "background"`, or no open-wait room). An anonymous caller never
    inserts a worker job: its inline build reaches the worker only through a hand-off, which
-   meets the backlog and `CALLER_QUEUED_MAX` caps a worker insert meets. With no slot, past the budget, or not waiting, it joins the key's live
-   job (`LiveJobStore.join_live`), raising a queued background build to the foreground as any
-   join does. With none to join, a build past the budget answers `401 unauthenticated` naming
+   meets the caps a worker insert meets. With no slot, past the budget, or not waiting, it
+   joins the key's live job (`LiveJobStore.join_live`), raising a queued background build to
+   the foreground as any join does. With none to join, a build past the budget answers `401 unauthenticated` naming
    the definition post, one asked with `Prefer: wait=0` answers the `401 unauthenticated` of a
    build that runs after its request (`runs_after_request`), and any other, with no slot or no
    open-wait room, answers `503 capacity_exhausted`.
 5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
-   job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
-   that joins a live job is never refused by that cap. A job stores no tier: callers of every
-   tier share it, and the worker's recheck checks it against the limits of every caller alone. A new
+   job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs besides
+   those the build waits on (`v2_jobs.input_builds`), or `CALLER_QUEUED_TOTAL_MAX` in all, and
+   one that joins a live job is never refused by those limits. A job stores no tier: callers of
+   every tier share it, and the worker's recheck checks it against the limits of every caller alone. A new
    inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
@@ -88,7 +103,7 @@ worker (`dispatch.dispatch_job_if_due`). It goes to the background queue when th
 that started it was anonymous, and to the queue `dispatch.job_queue` gives otherwise; the row
 records no later joiner, so a signed-in caller who joined an anonymous caller's build waits on
 the background queue until a foreground request raises it. The hand-off meets the caps a
-worker insert meets, the backlog and `CALLER_QUEUED_MAX`, and fails the job with the problem
+worker insert meets, the backlog and the caller's two limits, and fails the job with the problem
 route 8 answers for that cap when it is over one, so an anonymous caller still never queues
 more work than those caps allow. A build that ends the race with its own completion keeps it:
 the hand-off of a job that left `running` does nothing. An attempt that has already lost the
@@ -109,7 +124,7 @@ import contextvars
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Literal
@@ -130,6 +145,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     CEILING_ROWS,
     InlineStop,
     TreeEstimate,
+    input_builds,
     job_problem,
     limit_problem,
     not_buildable_problem,
@@ -142,16 +158,25 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
 )
 from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    StaleReason,
+    dataset_build_reason,
+)
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
 )
-from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebuild_mode
+from dfo_apis.datasets.serving.operations.jobs import (
+    CALLER_QUEUE_FULL,
+    CallerQueueFull,
+    Job,
+    rebuild_mode,
+)
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
-from dfo_apis.stores.database import definition_rows, v2_versions
+from dfo_apis.stores.database import dataset_blocks, definition_rows, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Version
@@ -161,6 +186,7 @@ from dfo_apis.stores.specs.errors import (
     SpecIdMismatch,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
+    registry_is_unavailable,
 )
 from dfo_apis.stores.specs.identity import read_row
 from dfo_apis.stores.specs.registry import (
@@ -425,6 +451,24 @@ def _job_for(
                 runtime, dataset_id=dataset_id, mode=mode, budget=budget, declined=wait_declined
             )
             return joined, None
+        needs: Collection[tuple[str, str]] = ()
+        if not inline:
+            # Only a worker insert meets the caller's limits, so a request that joins a live
+            # job does not read the inputs they leave out.
+            live = runtime.job_store.join_live(
+                kind="build",
+                dataset=dataset_id,
+                mode=mode,
+                build_rule=runtime.build_rule,
+                priority=priority,
+            )
+            if live is not None:
+                job, raised = live
+                return _dispatched(runtime, job, written=raised), None
+            try:
+                needs = _input_needs(runtime, dataset_id, mode)
+            except Exception as exc:
+                raise refusal_problem(exc) from exc
         try:
             job, inserted = runtime.job_store.create_or_join(
                 kind="build",
@@ -435,16 +479,15 @@ def _job_for(
                 inline=inline,
                 priority=priority,
                 caller=caller.key,
+                needs=needs,
             )
         except OperationBacklogFull:
             raise ProblemError(
                 "capacity_exhausted", detail="The build queue is full.", retry_after=30
             ) from None
-        except CallerQueueFull as exc:
+        except CallerQueueFull:
             raise ProblemError(
-                "rate_limited",
-                detail=f"A caller may have {exc.limit} queued builds.",
-                retry_after=60,
+                "rate_limited", detail=str(CALLER_QUEUE_FULL["detail"]), retry_after=60
             ) from None
         # A build this call raised from `background` (`create_or_join`) is still queued, and
         # goes to the worker on the default queue.
@@ -472,6 +515,10 @@ def _job_for(
             slot.release()
         elif slot is not None:
             slot()
+
+
+def _input_needs(runtime: DatasetsRuntime, dataset_id: str, mode: str) -> set[tuple[str, str]]:
+    return input_builds(dataset_id, mode=mode, deps=runtime.definition_deps(), store=runtime.store)
 
 
 def _joined_only(
@@ -516,12 +563,28 @@ def _hand_off(
     """Hand `job`, the inline run's job or an input job its derived build runs, to the worker
     from the build's own thread (`LiveJobStore.hand_off`, at the run's `priority`), and
     dispatch it when the hand-off left it queued (`dispatch_job_if_due`). A job `waiting_on`
-    another is left for that job's finish to dispatch, unless it has finished already. A refused hand-off means another writer settled the job,
-    and a job the hand-off failed at a cap is not dispatched. A store that does not answer is
-    logged, and the job's lease lapses into its recovery."""
+    another is left for that job's finish to dispatch, unless it has finished already. A refused
+    hand-off means another writer settled the job, and a job the hand-off failed at a cap is not
+    dispatched. When the job's input builds cannot be read, the caller's count leaves out only
+    the job `waiting_on` and those it waits on. A store that does not answer is logged, and the
+    job's lease lapses into its recovery."""
+    needs: Collection[tuple[str, str]] = ()
+    try:
+        needs = _input_needs(runtime, job.dataset, job.mode)
+    except Exception:
+        logger.warning(
+            "v2 inline build of job %r: reading its input builds failed; its hand-off counts "
+            "their queued jobs",
+            job.id,
+            exc_info=True,
+        )
     try:
         handed = runtime.job_store.hand_off(
-            job.id, attempt=job.attempt_count, priority=priority, waiting_on=waiting_on
+            job.id,
+            attempt=job.attempt_count,
+            priority=priority,
+            waiting_on=waiting_on,
+            needs=needs,
         )
         due = waiting_on is None or wait_over(waiting_on, job_store=runtime.job_store)
     except DatasetsStoreUnavailable:
@@ -578,6 +641,13 @@ def _admitted_job(
     wait_deadline: float | None,
     wait_declined: bool,
 ) -> tuple[Job, InlineRun | None]:
+    """Admit the build and create or join its job (`_job_for`). A blocked dataset answers first,
+    from the store alone, so its requests read no graph and leave no job."""
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        block = dataset_blocks.refusing_block(tx, dataset_id)
+    if block is not None:
+        # The problem a build job fails with under the block (`blocked_build_problem`).
+        raise ProblemError("version_withdrawn", detail=f"Version {block.version_id} was withdrawn.")
     with runtime.request_scope():
         try:
             cost = _estimate(runtime, dataset_id, recorded)
@@ -630,7 +700,9 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
             return _promote_spec1(store, dataset_id, row.definition)
     except (IdentityQuarantined, IdentityCollision):
         raise quarantined(dataset_id) from None
-    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
+    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError) as failed:
+        if not (isinstance(failed, PoolTimeoutError) or registry_is_unavailable(failed)):
+            raise
         raise _registry_unavailable() from None
     if row.identity_version != 2 or mint_version() != 2:
         return None
@@ -693,7 +765,9 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
             )
     except (IdentityQuarantined, IdentityCollision):
         raise quarantined(dataset_id) from None
-    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
+    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError) as failed:
+        if not (isinstance(failed, PoolTimeoutError) or registry_is_unavailable(failed)):
+            raise
         raise _registry_unavailable() from None
     except SpecIdMismatch:
         raise ProblemError(
@@ -754,10 +828,10 @@ def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
 def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
-    """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
-    the request builds the latest version. The dataset's use is committed in a separate
-    transaction first, so the use is recorded even for a request answered with a `410` or
-    `404`. The serving release is read before the store transaction opens, so no release
+    """Step 1 and 2: the served latest version, its repair queued when one is due, the version a
+    rebuild names, or `None` when the request builds the latest version. The dataset's use is
+    committed in a separate transaction first, so the use is recorded even for a request
+    answered with a `410` or `404`. The serving release is read before the store transaction opens, so no release
     binding runs while the transaction has a connection checked out."""
     if rebuild is not None:
         return _named_version(runtime, dataset_id=dataset_id, version_id=rebuild)
@@ -772,19 +846,51 @@ def _stored_state(
         latest = v2_versions.get_version(tx, head.dataset.latest_version)
         if latest is None:
             return None
-        if (
-            dataset_stale_reason(tx, head, serving=serving, now=v2_versions.database_now(tx))
-            is not None
-        ):
+        due = dataset_build_reason(tx, head, serving=serving, now=v2_versions.database_now(tx))
+        if due is not None and due is not StaleReason.SCOPE_UNSETTLED:
             return None
         problem = version_problem(
             tx, dataset_id=dataset_id, version_id=latest.version_id, version=latest
         )
-        if problem is None:
-            return Served(latest)
-        if problem.code == "version_expired":
-            return None
-        raise problem
+        if problem is not None:
+            if (
+                problem.code == "version_expired"
+                or dataset_blocks.refusing_block(tx, dataset_id) is not None
+            ):
+                # `_admitted_job` answers for the block, whatever the withdrawn version's own code.
+                return None
+            raise problem
+        repairs = due is not None and dataset_blocks.refusing_block(tx, dataset_id) is None
+    if repairs:
+        _queue_repair(runtime, dataset_id)
+    return Served(latest)
+
+
+def _queue_repair(runtime: DatasetsRuntime, dataset_id: str) -> None:
+    """Join or queue the background build that repairs the place scope of the served latest
+    version, and dispatch it to the worker. The job names no caller and no estimate, which the
+    worker reads itself, so nothing of the request is checked or charged for it. Queueing one
+    records the head as kept (`v2_versions.keep_head`), so none is due again for
+    `staleness.SCOPE_RETRY` however this one ends, a refusal no retry clears and a worker that
+    ran out of memory included. Any refusal or failure is logged, since the request already
+    has its answer."""
+    try:
+        job, inserted = runtime.job_store.create_or_join(
+            kind="build",
+            dataset=dataset_id,
+            mode="latest",
+            build_rule=runtime.build_rule,
+            estimate=Estimate(rows=0, requests=0),
+            inline=False,
+            priority="background",
+        )
+        if inserted:
+            # Before the dispatch, since a build that moves the head ends this wait.
+            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+                v2_versions.keep_head(tx, dataset_id=dataset_id)
+        _dispatched(runtime, job, written=inserted)
+    except Exception:
+        logger.warning("v2 dataset %r: queueing its repair failed", dataset_id, exc_info=True)
 
 
 def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str) -> Version:

@@ -192,6 +192,10 @@ _DATASET_STORE = {
     "1023_v2_version_stored_facts.sql": "d1889db2bb9375eebe61b7f698670de6fdf6e3b6d90e3758a6d4ac08290289f4",
     "1024_v2_version_unmarked_facts.sql": "c65d939f834a72e68f30fafcd12f8da5566bfde383612154fbbfd0d5a4af03cf",
     "1025_v2_version_rows_digest.sql": "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766",
+    "1028_reference_gate_pinned_map.sql": "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be",
+    "1029_v2_dataset_block.sql": "8867e91bebdf21cf0f0a37f5026fc93c0bc945f3eaa7e6f9ed7ba8507219f441",
+    "1030_v2_head_scope.sql": "3766e6c23023e5b95dd574f8618185bbf57ff924c9e122c63e7a33a13ccb36d3",
+    "1031_capped_place_list.sql": "4b33c31449ca0594708a9a08848c04f47b30e8bf4bb98fa168f0702d3ba4f645",
 }
 
 _PRESENTATION_STORE = {
@@ -249,6 +253,8 @@ _PRESENTATION_STORE = {
     "1004_component_mapping_cursor.sql": "99ef92b1f1e7d6f654452f748986ca62b5673af2baf0e5baba21067c17805f8b",
     "1005_citation_kind.sql": "fcb8e2d9666742f3ec6f574941f44d787e79117bdc13ed2ba94a5bb449c52b39",
     "1006_citation_kind_cite_flags.sql": "bcc284884b1191d1fb6ae7aee6702e81dcca8e69296cba783c30278318c8755a",
+    "1008_operator_withdrawal.sql": "3e4281db1a039f55a16d60c8c0106c06718fa64ac1b9f89d56e68545fa78cdf6",
+    "1009_component_intent_fill.sql": "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d",
 }
 
 

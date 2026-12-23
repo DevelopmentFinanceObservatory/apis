@@ -9,6 +9,7 @@ import pytest
 
 from dfo_apis.search.models.parts.warning_codes import (
     OPTION_COVERAGE_PROBE_FAILED,
+    OPTION_COVERAGE_TIMED_OUT,
 )
 from dfo_apis.search.models.spec.observations import (
     SeriesFacetRef,
@@ -21,7 +22,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.render.observations import series_facet_map
-from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.region.facet_probe import facet_probe
 from search.engine.region.facets import (
@@ -596,12 +597,21 @@ def test_maybe_build_facet_options_builds():
     assert options
 
 
-def test_maybe_build_facet_options_fails_open_on_graph_error():
-    """A graph error returns no options with `OPTION_COVERAGE_PROBE_FAILED`."""
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (GraphInfraError("graph down"), OPTION_COVERAGE_PROBE_FAILED),
+        (GraphDeadlineFailure("late"), OPTION_COVERAGE_TIMED_OUT),
+        (TimeoutError("late"), OPTION_COVERAGE_TIMED_OUT),
+    ],
+    ids=["failed", "graph-deadline", "deadline"],
+)
+def test_maybe_build_facet_options_fails_open_on_a_lost_read(error, code):
+    """A lost read returns no options and says why."""
     graph = facet_axis_graph()
 
     def _boom(*a, **k):
-        raise GraphInfraError("graph down")
+        raise error
 
     graph.observation_facets_batch = _boom  # type: ignore[method-assign]
     options, warn = _maybe_build_facet_options(
@@ -612,7 +622,7 @@ def test_maybe_build_facet_options_fails_open_on_graph_error():
     )
     assert options == []
     assert warn is not None
-    assert warn.code == OPTION_COVERAGE_PROBE_FAILED
+    assert warn.code == code
 
 
 def test_maybe_build_facet_options_non_infra_error_propagates():

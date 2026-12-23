@@ -26,11 +26,12 @@ def _declarations() -> Mapping[str, SeriesDeclaration]:
     return load_registry().series_declarations()
 
 
-def declared_side(shape: ShapeDraft) -> RoleAxis | None:
+def declared_side(population_type: str | None) -> RoleAxis | None:
     """The flow axis of the place in a one-way UN reading: `origin` for finance the place
     provides ("climate-specific financial support provided"), `destination` for finance it
-    receives ("gross receipts by developing countries"). `None` when undeclared."""
-    declaration = _declarations().get(shape.pop_type_dcid)
+    receives ("gross receipts by developing countries"), by the reading's `population_type`.
+    `None` when undeclared."""
+    declaration = _declarations().get(population_type or "")
     if declaration is None or declaration.side is None:
         return None
     return _SIDE_AXES[declaration.side]

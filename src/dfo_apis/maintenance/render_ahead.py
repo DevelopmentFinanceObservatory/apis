@@ -35,6 +35,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import failure_text
 from dfo_data_tools.release.serving.service import get_release_service
 
 RENDER_AHEAD_BUDGET = timedelta(minutes=45)
@@ -102,7 +103,12 @@ def render_ahead_command() -> int:
         check_one_holder(build, task="render-ahead")
         settings = DatasetsSettings.from_env()
     except (DatasetsConfigError, ValidationError) as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="render-ahead", error=str(exc))
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="render-ahead",
+            error=failure_text(exc),
+        )
         return 1
     store = LiveDatasetStore(connections=shared_pool())
     try:
@@ -145,7 +151,12 @@ def render_ahead_command() -> int:
             )(code_index=get_index())
             failed = run_render_ahead(store=store, deps=deps, deadline=deadline)
     except DatasetsStoreUnavailable as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="render-ahead", error=str(exc))
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="render-ahead",
+            error=failure_text(exc),
+        )
         return 1
     finally:
         close_shared_pool()

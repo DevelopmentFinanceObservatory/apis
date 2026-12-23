@@ -266,7 +266,6 @@ from search.engine.region.state import (
     AlternateUnevaluatedReason,
     CountriesListings,
     ResolveState,
-    TakerStatVars,
     for_shape,
     named_members,
     presence_covering,
@@ -282,6 +281,7 @@ from search.engine.region.status_rule import (
     shares_role_class,
 )
 from search.engine.region.unrealisable import unbind_unrealisable
+from search.engine.region.unshown_reads import leaves_unshown_out
 from search.engine.region.value_labels import held_value_labels, named_values
 
 logger = logging.getLogger(__name__)
@@ -1080,43 +1080,18 @@ bindings and places it is answered under."""
 def _group_stat_vars(
     state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> list[str]:
-    """The statistical variables a default-scope presence read covers for `takers`, each answered under
-    its bindings (`presence_stat_vars`, as `_read_taker_stat_vars` elected it), then for
-    the capped shapes at `group`'s indices, whose bindings are not yet known
-    (`default_scope_stat_vars`). For a taker assigned a catalogue family beyond recall, use
-    the members a mint would serve under its bindings. The full family would cost
-    one availability read per member. `takers` contains shapes returned by the role-class election, which the capped
-    menu does not."""
+    """The statistical variables a default-scope presence read covers for `takers` and the capped
+    shapes at `group`'s indices, in order. Each has a scope a decision of the request can read:
+    the members a mint serves for each taker under its bindings (`taker_stat_vars`, as
+    `_read_taker_stat_vars` elected them), which its place context and resolve take, then the
+    group's recalled members (`default_scope_stat_vars`), whose bindings are not yet known,
+    which the status rule reads D over (`_plan_status`, `availability.has_data_where_asked`)
+    and which become a shape's once it is answered. `takers` contains shapes returned by the
+    role-class election, which the capped menu does not."""
     return list(
         dict.fromkeys(
             [
-                *(sv for taker in takers for sv in _stat_vars_of(state, taker).covered),
-                *default_scope_stat_vars(
-                    [
-                        state.capped_shapes[i]
-                        for i in dict.fromkeys(group)
-                        if 0 <= i < len(state.capped_shapes)
-                    ]
-                ),
-            ]
-        )
-    )
-
-
-def _consulted_stat_vars(
-    state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
-) -> list[str]:
-    """The statistical variables of a presence read for `takers` and the capped shapes at `group`'s
-    indices (`_group_stat_vars`) whose scopes a decision of the request can read, in order:
-    the members a mint serves for each taker (`TakerStatVars.served`), which its place context
-    and resolve take, then the group's recalled members (`default_scope_stat_vars`), which
-    the status rule reads D over (`_plan_status`, `availability.has_data_where_asked`) and
-    which become a shape's once it is answered. A taker's recalled members it does not
-    serve are read by no decision, so the read probes them."""
-    return list(
-        dict.fromkeys(
-            [
-                *(sv for taker in takers for sv in _stat_vars_of(state, taker).served),
+                *(sv for taker in takers for sv in _stat_vars_of(state, taker)),
                 *default_scope_stat_vars(
                     [
                         state.capped_shapes[i]
@@ -1137,7 +1112,7 @@ def _taker_key(taker: _Taker) -> tuple[int, tuple[str, ...], RoleKeys]:
 
 
 async def _read_taker_stat_vars(state: ResolveState, takers: Iterable[_Taker]) -> None:
-    """Elect, off the event loop, the served and covered statistical variables (`taker_stat_vars`) of
+    """Elect, off the event loop, the statistical variables (`taker_stat_vars`) of
     each of `takers` that takes a default scope and that `state.taker_stat_vars` has not
     recorded it yet. For `shape` representing a catalogue family beyond its recalled members,
     the election reads the whole population, about 90 ms for a family of 9,641, so every reader on the event loop
@@ -1159,8 +1134,8 @@ async def _read_taker_stat_vars(state: ResolveState, takers: Iterable[_Taker]) -
         )
 
 
-def _stat_vars_of(state: ResolveState, taker: _Taker) -> TakerStatVars:
-    """`taker`'s served and covered statistical variables as `_read_taker_stat_vars` elected them. A taker
+def _stat_vars_of(state: ResolveState, taker: _Taker) -> tuple[str, ...]:
+    """`taker`'s statistical variables as `_read_taker_stat_vars` elected them. A taker
     it has not read is elected here."""
     key = _taker_key(taker)
     if key not in state.taker_stat_vars:
@@ -1173,17 +1148,10 @@ def _lacks_presence(
     state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> bool:
     """Whether `state.default_presence` lacks a `StatVar` the presence read covers for
-    `takers` or the capped shapes at `group`'s indices (`_group_stat_vars`), or has one it
-    consults (`_consulted_stat_vars`) unsettled (`ConsultedPresence.lacks`)."""
+    `takers` or the capped shapes at `group`'s indices (`_group_stat_vars`), or has one
+    unsettled (`ConsultedPresence.lacks`)."""
     known = state.default_presence
-    if known is None:
-        return True
-    consulted = _consulted_stat_vars(state, group, takers)
-    deciding = frozenset(consulted)
-    return any(
-        known.lacks(sv, consulted=sv in deciding)
-        for sv in dict.fromkeys([*consulted, *_group_stat_vars(state, group, takers)])
-    )
+    return known is None or any(known.lacks(sv) for sv in _group_stat_vars(state, group, takers))
 
 
 async def _unsettled_places(
@@ -1207,7 +1175,7 @@ async def _unsettled_places(
             shape,
             roles,
             index,
-            stat_vars=_stat_vars_of(state, (shape, bindings, roles)).served
+            stat_vars=_stat_vars_of(state, (shape, bindings, roles))
             if takes_default_scope(shape, roles)
             else (),
             presence=presence,
@@ -1243,10 +1211,8 @@ async def _place_contexts(
     read covers each of them that takes a default scope whatever the capped menu has at
     its index. When one does and `state.default_presence` still lacks one of their
     statistical variables or of the group's, one presence read off-thread adds those it lacks
-    (`read_default_presence`), and the result becomes `state.default_presence`. The read
-    consults the statistical variables a decision can read (`_consulted_stat_vars`) and probes the rest
-    of `_group_stat_vars`. Graph errors propagate as
-    retryable failures.
+    (`read_default_presence`), and the result becomes `state.default_presence`. Graph errors
+    propagate as retryable failures.
     """
     takers = [taker for taker in shapes if takes_default_scope(taker[0], taker[2])]
     await _read_taker_stat_vars(state, takers)
@@ -1254,12 +1220,13 @@ async def _place_contexts(
         listing, state.countries_listing = state.countries_listing, None
         if state.default_presence is None and listing is not None:
             state.default_presence = await listing
+        stat_vars = _group_stat_vars(state, group, takers)
         state.default_presence = await asyncio.to_thread(
             read_default_presence,
             graph=state.graph,
             sdmx=state.sdmx,
-            stat_vars=_group_stat_vars(state, group, takers),
-            consulted=_consulted_stat_vars(state, group, takers),
+            stat_vars=stat_vars,
+            consulted=stat_vars,
             known=state.default_presence,
             deadline=state.deadline,
         )
@@ -2118,7 +2085,6 @@ def _presence_after_listing(
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     stat_vars: list[str],
-    consulted: list[str],
     known: ConsultedPresence | None,
     deadline: float | None,
 ) -> ConsultedPresence:
@@ -2131,7 +2097,7 @@ def _presence_after_listing(
         graph=graph,
         sdmx=sdmx,
         stat_vars=stat_vars,
-        consulted=consulted,
+        consulted=stat_vars,
         known=known,
         deadline=deadline,
     )
@@ -2141,9 +2107,8 @@ def _submit_alternates_presence_read(
     state: ResolveState, group: Sequence[int], takers: Sequence[_Taker] = ()
 ) -> Future[ConsultedPresence] | None:
     """Submit the presence read of `takers` and the capped shapes at `group`'s indices
-    (`_presence_after_listing`, over `_group_stat_vars` and consulting
-    `_consulted_stat_vars`) on `_ALTERNATES_POOL` (`_submit_alternates_read`), or return
-    `None` when none is free. The listing of Earth's countries started on that pool beside
+    (`_presence_after_listing`, over `_group_stat_vars`) on `_ALTERNATES_POOL`
+    (`_submit_alternates_read`), or return `None` when none is free. The listing of Earth's countries started on that pool beside
     the elected shape's walk (`state.alternates_listing`) gives its countries."""
     return _submit_alternates_read(
         _presence_after_listing,
@@ -2151,7 +2116,6 @@ def _submit_alternates_presence_read(
         graph=state.graph,
         sdmx=state.sdmx,
         stat_vars=_group_stat_vars(state, group, takers),
-        consulted=_consulted_stat_vars(state, group, takers),
         known=state.default_presence,
         deadline=state.deadline,
     )
@@ -3732,8 +3696,9 @@ async def _suggestion_previews(
     and the observations each previewed suggestion reads, by index in `near_specs`. Only a
     buffered request previews: nearest-real suggestions have no SSE observation event. A
     suggestion minted as a composite has none (`SuggestionRead.composite`), since the rows
-    read belong to the table, not the composite."""
-    if not state.include_observations or state.stream_observations:
+    read belong to the table, not the composite. An answer that leaves the unshown out
+    previews none (`unshown_reads.leaves_unshown_out`)."""
+    if not state.include_observations or state.stream_observations or leaves_unshown_out():
         return [], {}
     entity_warnings: list[Warning] = []
     jobs: list[tuple[int, dict[str, list[str]]]] = []

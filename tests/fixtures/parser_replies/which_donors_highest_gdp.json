@@ -1,0 +1,50 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "which donors have the highest GDP",
+  "user_message": "which donors have the highest GDP",
+  "analysis": "offer",
+  "parts": [
+   {
+    "variable_text": "GDP",
+    "open_roles": [
+     "origin"
+    ],
+    "qualifiers": [
+     "highest"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "highest"
+    ],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "helpful"
+ },
+ "route": "fast",
+ "model": "x",
+ "ms": {
+  "total": 36.6072910001094,
+  "generate": 36.22587499921792
+ }
+}

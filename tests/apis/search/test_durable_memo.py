@@ -38,6 +38,8 @@ from tests.apis.search.test_response_cache_e2e import _run as run_resolve
 from tests.apis.search.test_response_cache_flow import _READING, READER, make_scope
 from tests.fixtures import FakeGraph
 
+pytestmark = pytest.mark.usefixtures("_related_reads_inline")
+
 _run = partial(run_resolve, generation=FakeGeneration(token="gen-a"))
 
 

@@ -5,8 +5,26 @@ import typing
 from collections.abc import Callable
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, SerializationInfo, SerializerFunctionWrapHandler
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
+from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import SchemaSerializer, core_schema
+
+ROW_IDENTITY = "row_identity"
+"""The serialisation context key under which a dump includes the fields only the engine and
+`/v2` read: a `PartSource`'s `identity` and `spec_id`, a `ResolvedStatVars`'s
+`per_series_members`, a `NoData`'s `search_unfinished` and `source_unsearched`, an answered
+part's `search_unfinished`, a `ResolvedScope`'s `unsettled`, an `UndatedText`'s `undated` and a
+`Departure`'s `total`."""
+
+ROW_IDENTITY_CONTEXT = {ROW_IDENTITY: True}
+"""The serialisation context that dumps the fields `ROW_IDENTITY` names."""
 
 type _Serialize = Callable[[Any, SerializerFunctionWrapHandler, SerializationInfo], Any]
 
@@ -113,3 +131,29 @@ class StrictModel(BaseModel):
     def __pydantic_on_complete__(cls) -> None:
         super().__pydantic_on_complete__()
         _keep_required_nulls(cls)
+
+
+class UndatedText(StrictModel):
+    """A model whose text for a reader can state years of another dataset than its part's."""
+
+    undated: SkipJsonSchema[str | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "the model's text as it reads without the years of another dataset, set where the "
+            "text states some. Only the engine sets it, and a dump carries it under the "
+            "`ROW_IDENTITY_CONTEXT` serialisation context alone"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Unannotated because pydantic publishes a wrap serialiser's return annotation as the
+        # model's serialisation schema.
+        data = handler(self)
+        if info.context and info.context.get(ROW_IDENTITY):
+            for name, field in type(self).model_fields.items():
+                held = getattr(self, name)
+                if field.exclude and held is not None:
+                    data[name] = held.model_dump() if isinstance(held, BaseModel) else held
+        return data

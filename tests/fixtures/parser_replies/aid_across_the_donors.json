@@ -1,0 +1,39 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "aid across the donors",
+  "user_message": "aid across the donors",
+  "parts": [
+   {
+    "variable_text": "aid"
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 13.16979200055357,
+  "generate": 12.856125002144836
+ }
+}

@@ -29,7 +29,7 @@ from dfo_apis.search.retrieval.units.departures import NO_ENTITY_WORDS, survivin
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.engine.assemble import definite_departures
+from search.engine.assemble import closest_shown, definite_departures
 from search.engine.conjoin import BINDING_FOLDED
 from search.engine.events import (
     Event,
@@ -38,6 +38,7 @@ from search.engine.events import (
     ObservationsEvent,
     PartSources,
     PlaceOptionsEvent,
+    SlotOptionsEvent,
 )
 from search.engine.region.probe_results import (
     _ObsProbeResult,
@@ -46,6 +47,7 @@ from search.engine.region.probe_results import (
 from search.engine.region.result import (
     RegionResult,
 )
+from search.engine.region.scope import stated_menus
 from search.engine.region.un_system import refused_places, refused_places_fact
 from search.engine.sources.wire import SOURCES_STEP, part_readings, sources_of
 
@@ -56,8 +58,8 @@ PLACE_OPTIONS_BUDGET_S: float = 1.0
 
 The budget is independent of the request deadline. Cold population-memo reads take
 2.6 to 5.3 s (3.5 s in a delayed-reader test). Warm reads take about 0.12 s against
-the 0.5 s `/options` target. At 1.0 s, an expired task is cancelled and its results
-dropped silently. Running executor work continues to fill the memo and the options
+the 0.5 s `/options` target. At 1.0 s, a task still running is cancelled and its results
+dropped silently. A task that has finished is sent, however late the stream gets to it. Running executor work continues to fill the memo and the options
 cache. Later stages are skipped. Clients can fetch options on demand if this event does
 not arrive. A response cache hit streams place options under the same budget
 (`stream_place_options`), since its bundle holds none.
@@ -139,8 +141,9 @@ async def _stream_slot_options(
     """Stream trailing enrichment events as slot, observation, or place tasks finish.
 
     Slot and observation tasks share the request's monotonic deadline. Place tasks
-    use the earlier of that deadline and `place_options_budget_s`. Expired tasks
-    stop blocking siblings. Slot and observation timeouts add warnings, while
+    use the earlier of that deadline and `place_options_budget_s`. Tasks still running
+    at their deadline are cancelled and stop blocking siblings. A finished task is read
+    whatever the clock says. Slot and observation timeouts add warnings, while
     place timeouts drop without one. The request's `done.timed_out` still reflects
     only the primary fan-out.
 
@@ -169,6 +172,12 @@ async def _stream_slot_options(
     # Map observation tasks to Spec ids for timeout events. Synthetic test regions
     # may lack specs. Omit their event but retain the aggregate timeout warning.
     obs_task_spec_id: dict[asyncio.Task, str] = {}
+    unsettled = {
+        spec.spec_id
+        for r in regions
+        for spec in r.specs
+        if (scope := spec.resolved.scope) is not None and scope.unsettled
+    }
     sources = part_sources(response, answered=answered, streaming=regions)
     obs_task_parts: dict[asyncio.Task, list[PartSource]] = {}
     for r in regions:
@@ -189,11 +198,10 @@ async def _stream_slot_options(
     try:
         while pending:
             now = time.monotonic()
-            next_deadline = min(task_deadline[t] for t in pending)
-            remaining = next_deadline - now
-            if remaining <= 0:
-                # Expire only due tasks. Siblings with later deadlines keep running.
-                expired = {t for t in pending if task_deadline[t] <= now}
+            # Expire only due tasks still running: a sibling step can hold the stream past
+            # the deadline of a task that has finished. Later deadlines keep running.
+            expired = {t for t in pending if task_deadline[t] <= now and not t.done()}
+            if expired:
                 pending -= expired
                 for t in expired:
                     if task_kind[t] != "place_options":
@@ -242,6 +250,7 @@ async def _stream_slot_options(
                         )
                     )
                 continue
+            remaining = max(0.0, min(task_deadline[t] for t in pending) - now)
             done, pending = await asyncio.wait(
                 pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED
             )
@@ -270,6 +279,8 @@ async def _stream_slot_options(
                     if (late := late_departures(source, events=events, warnings=warns)) is not None
                 )
                 for ev in events:
+                    if isinstance(ev, SlotOptionsEvent):
+                        (ev,) = stated_menus((ev,), unsettled=ev.spec_id in unsettled)
                     if isinstance(ev, FacetOptionsEvent) and ev.axis == "provenance":
                         ev = await _bounded_part_sources(
                             ev,
@@ -294,15 +305,19 @@ async def stream_place_options(
 ) -> AsyncGenerator[PlaceOptionsEvent]:
     """Stream the events of place-options `tasks` as each finishes, as `_stream_slot_options`
     streams a fresh run's, until the earlier of `deadline` and `place_options_budget_s`
-    from now. Tasks still running then are dropped silently, and the `finally` cancels and
-    awaits every unfinished task, including on client disconnect."""
+    from now. Tasks still running then are dropped silently, a finished one is sent however
+    late, and the `finally` cancels and awaits every unfinished task, including on client disconnect."""
     own_deadline = min(deadline, time.monotonic() + place_options_budget_s)
     pending = set(tasks)
     try:
-        while pending and (remaining := own_deadline - time.monotonic()) > 0:
+        while pending:
             done, pending = await asyncio.wait(
-                pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED
+                pending,
+                timeout=max(0.0, own_deadline - time.monotonic()),
+                return_when=asyncio.FIRST_COMPLETED,
             )
+            if not done:
+                break
             for t in done:
                 for ev in t.result():
                     yield ev
@@ -528,6 +543,7 @@ def late_departures(
         entity_words=entity_words,
         members_in_words=source.region.members_in_words,
         named_sides=source.region.named_sides,
+        closest_only=closest_shown(source.region, source.representative),
     )
     if learned == part.departures:
         return None

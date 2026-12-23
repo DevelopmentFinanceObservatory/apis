@@ -22,8 +22,9 @@ from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 from httpx import Response
 
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
-from dfo_apis.datasets.analysis.builds import build as analysis_build
+from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
@@ -31,10 +32,19 @@ from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    StaleReason,
+    dataset_stale_reason,
+)
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
-from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUED_MAX, JOB_MAX_ATTEMPTS
+from dfo_apis.datasets.serving.operations.jobs import (
+    CALLER_QUEUED_MAX,
+    CALLER_QUEUED_TOTAL_MAX,
+    JOB_MAX_ATTEMPTS,
+    rebuild_mode,
+)
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.maintenance import mark_stale
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
@@ -42,6 +52,7 @@ from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs.definition import public_definition
+from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -84,6 +95,7 @@ from tests.apis.v2.test_versions_live import (
     _enable_v2_identity,
     _imported,
     _rig,
+    _shorten,
     _sql,
     _store_definition,
     inline_builds_left,
@@ -205,18 +217,10 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
     assert again.json()["id"] == facts["id"]
 
 
-@pytest.mark.parametrize(
-    "extra, expected_status, chained",
-    [
-        ("DACAllRecipients", 201, False),
-        ("country/ZZZ", 422, False),
-        ("DACAllRecipients", 201, True),
-    ],
-    ids=["total", "unknown", "compared"],
-)
-def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, chained):
+def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
+    """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016,
+    and its version 2 equivalent, both served by `rig`. Return their ids."""
     donor = "country/DEU"
-    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
     graph = FakeMintGraphReader(
         arcs={
             _STAT_VAR: {
@@ -285,21 +289,47 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     rig.deps.registry.register_definition(
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
-    inputs = {"aid": base.spec_id}
+    public = public_definition(dict(base.identity))
+    public["roles"] = {"provider": [donor], "recipient": list(values)}
+    peer, canonical = prepare_definition(public, rules=enabled_rules())
+    assert peer != base.spec_id
+    # A definition row holds the canonical public definition its id hashes.
+    _store_definition(rig.store, peer, json.loads(canonical))
+    return base.spec_id, peer
+
+
+# `aid` less nothing, through its peer: the peer holds the same amounts, so their difference is 0.
+_LESS_NOTHING = [
+    {"as": "nothing", "op": "compare", "input": "aid", "of": "peer", "operation": "difference"},
+    {
+        "as": "combined",
+        "op": "compare",
+        "input": "aid",
+        "of": "nothing",
+        "operation": "difference",
+    },
+]
+
+
+@pytest.mark.parametrize(
+    "extra, expected_status, chained",
+    [
+        ("DACAllRecipients", 201, False),
+        ("country/ZZZ", 422, False),
+        ("DACAllRecipients", 201, True),
+    ],
+    ids=["total", "unknown", "compared"],
+)
+def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, chained):
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
+    base, peer = _recipients(rig, values)
+    inputs = {"aid": base}
     steps = []
     rank_input = "aid"
     if chained:
-        public = public_definition(dict(base.identity))
-        public["roles"] = {"provider": [donor], "recipient": list(values)}
-        peer, canonical = prepare_definition(public, rules=enabled_rules())
-        assert peer != base.spec_id
-        # A definition row holds the canonical public definition its id hashes.
-        _store_definition(rig.store, peer, json.loads(canonical))
         inputs["peer"] = peer
         rank_input = "combined"
-        steps.append(
-            {"as": rank_input, "op": "compare", "input": "aid", "of": "peer", "operation": "sum"}
-        )
+        steps.extend(_LESS_NOTHING)
     steps.append({**_rank(rank_input), "limit": 2})
     derived = _derived(rig, {"inputs": inputs, "steps": steps})
 
@@ -315,22 +345,21 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     version = created.json()
     assert version["resolved_periods"]["period"] == "2016"
     source = rig.client.get(
-        f"/v2/datasets/{base.spec_id}/versions/{version['inputs']['aid']}/data?format=json"
+        f"/v2/datasets/{base}/versions/{version['inputs']['aid']}/data?format=json"
     )
     assert source.status_code == 200, source.text
     assert {row["financingRecipient"]: row["value"] for row in source.json()["items"]} == values
     response = rig.client.get(f"/v2/datasets/{derived}/versions/{version['id']}/data?format=json")
     assert response.status_code == 200, response.text
     rows = response.json()["items"]
-    multiplier = 2 if chained else 1
     assert {row["financingRecipient"]: row["value"] for row in rows} == {
-        "country/KEN": 3000 * multiplier,
-        "country/NGA": 2000 * multiplier,
+        "country/KEN": 3000,
+        "country/NGA": 2000,
     }
     if chained:
         assert all("financingProvider" not in row for row in rows)
     else:
-        assert all(row["financingProvider"] == donor for row in rows)
+        assert all(row["financingProvider"] == "country/DEU" for row in rows)
     assert all(row["status"] is None for row in rows)
     # Route 11's rows are the CSV's rows, with its enrichment columns, an empty cell as null.
     with rig.store.transaction() as tx:
@@ -347,6 +376,106 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
         ]
         for row in rows
     ] == lines
+
+
+def test_a_sum_of_the_same_data_under_two_ids_is_refused(rig):
+    base, peer = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    step = {"as": "both", "op": "compare", "input": "aid", "of": "peer", "operation": "sum"}
+    derived = _derived(rig, {"inputs": {"aid": base, "peer": peer}, "steps": [step]})
+
+    refused = _build(rig, derived)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "place_levels_mixed")
+    assert "the step both" in problem["detail"].lower()
+
+
+_SUM = {"as": "total", "op": "aggregate", "input": "aid", "by": "period", "operation": "sum"}
+_EACH_SHARE = {"as": "part", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
+
+
+@pytest.mark.parametrize(
+    "steps, expected",
+    [
+        ([_SUM], [(None, 6000)]),
+        ([{**_SUM, "operation": "mean"}], [(None, 2000)]),
+        ([{"as": "part", "op": "share", "input": "aid", "of": "aid"}], [(None, 100)]),
+        (
+            [_SUM, _EACH_SHARE],
+            [("country/GHA", 100 / 6), ("country/KEN", 50), ("country/NGA", 100 / 3)],
+        ),
+    ],
+    ids=["sum", "mean", "share", "share-of-sum"],
+)
+def test_a_step_that_adds_recipients_up_leaves_out_the_total_they_add_up_to(rig, steps, expected):
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000}
+    base, _ = _recipients(rig, {**values, "DACAfrica": 6000})
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    version_facts = created.json()
+    assert not schema_errors("VersionFacts", version_facts)
+    [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", version_facts["id"])
+    assert not schema_errors("StoredVersionFacts", stored)
+    # The version says which rows it leaves out.
+    for facts in (version_facts, stored):
+        assert facts["warnings"]
+        for warning in facts["warnings"]:
+            assert (warning["code"], warning["severity"]) == ("members_left_out", "warn")
+            assert [member["id"] for member in warning["params"]["members"]] == ["DACAfrica"]
+            assert (warning["params"]["kind"], warning["params"]["rows"]) == ("total", 1)
+    with rig.store.transaction() as tx:
+        record = v2_versions.get_version(tx, version_facts["id"])
+    assert record is not None
+    frame = read_version_frame(record, reads=rig.runtime.build_services.reads)
+    rows = sorted(
+        ((row.get("financingRecipient"), row["value"]) for row in frame.table.to_pylist()),
+        key=str,
+    )
+    assert rows == [(member, pytest.approx(value)) for member, value in expected]
+    assert not [name for name in frame.columns if "_party_" in name]
+
+
+@pytest.mark.parametrize("ranked", [False, True], ids=["sum", "rank-of-a-sum"])
+@pytest.mark.parametrize(
+    "extra, named",
+    [("country/ZZZ", "country/ZZZ"), ("DACAfrica", "is 9,000, and")],
+    ids=["no-known-kind", "a-total-its-members-miss"],
+)
+def test_a_sum_that_could_count_twice_fails_with_the_steps_refusal(rig, extra, named, ranked):
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, extra: 9000})
+    steps = [{**_SUM, "by": ["provider", "period"]}, _rank("total")] if ranked else [_SUM]
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+
+    refused = _build(rig, derived)
+
+    assert refused.status_code == 422, refused.text
+    problem = refused.json()
+    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "place_levels_mixed")
+    assert named in problem["detail"]
+    assert "filter step on recipient" in problem["detail"]
+    assert _sql(
+        "SELECT state FROM datasets.operation WHERE kind = 'build' AND dataset = %s", derived
+    ) == [("failed",)]
+
+
+def test_a_step_call_the_engine_finds_invalid_is_a_server_fault(rig, monkeypatch, caplog):
+    base, _ = _recipients(rig, {"country/GHA": 1000})
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+
+    def invalid(*args, **kwargs):
+        raise AnalysisRefused(Refusal(code=RefusalCode.OP_SPEC_INVALID, message="bad", fix={}))
+
+    monkeypatch.setattr(derived_build, "compute_analysis", invalid)
+
+    failed = _build(rig, derived)
+
+    assert failed.status_code == 500, failed.text
+    assert failed.json()["code"] == "internal_error"
+    assert any(record.levelname == "ERROR" and record.exc_info for record in caplog.records)
 
 
 @pytest.mark.parametrize(
@@ -884,6 +1013,55 @@ def test_a_stale_input_makes_its_follower_stale_until_route_8_builds_it(rig):
     assert _stale(rig, following) is False
 
 
+def test_a_follower_of_a_short_input_is_served_while_its_repair_is_queued(rig):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    built = _build(rig, following)
+    assert built.status_code == 201
+    _shorten(base)
+
+    served = _build(rig, following)
+
+    assert (served.status_code, served.json()["id"]) == (200, built.json()["id"])
+    assert _stale(rig, following) is True
+    assert _sql(
+        "SELECT dataset, priority FROM datasets.operation WHERE kind = 'build' AND state = 'pending'"
+    ) == [(following, "background")]
+
+
+def test_a_repair_that_can_never_succeed_is_queued_once_a_retry_window(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """Its cost is over the ceiling, so the worker refuses it before it builds."""
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    cv = _build(rig, following).json()["id"]
+    _shorten(base)
+    monkeypatch.setattr(v2_jobs, "CEILING_ROWS", 0)
+    jobs = (
+        "SELECT state FROM datasets.operation WHERE kind = 'build' AND dataset = %s "
+        "AND caller IS NULL AND priority = 'background' ORDER BY created_at"
+    )
+
+    def ask() -> list[tuple]:
+        served = _build(rig, following)
+        assert (served.status_code, served.json()["id"]) == (200, cv)
+        return _sql(jobs, following)
+
+    assert ask() == [("pending",)]
+    ((job_id,),) = _sql(
+        "SELECT id FROM datasets.operation "
+        "WHERE kind = 'build' AND state = 'pending' AND dataset = %s",
+        following,
+    )
+    ended = rig.run_worker(job_id)
+    assert ended.status == "failed" and ended.problem["code"] == "too_many_rows"
+    assert ask() == [("failed",)]
+
+    _sql("UPDATE datasets.v2_dataset SET head_kept_at = now() - interval '16 minutes'")
+    assert ask() == [("failed",), ("pending",)]
+
+
 def _chain(rig, base: str, aliases: int, depth: int = 3) -> str:
     """A derive `depth` levels over `base` whose every level names the level below under
     `aliases` input names."""
@@ -1045,6 +1223,7 @@ def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):
     assert _build(rig, base).status_code == 201
     _take_down(rig, _latest(rig, base))
     following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    jobs = _sql("SELECT count(*) FROM datasets.operation")
 
     built = _build(rig, following)
 
@@ -1053,6 +1232,89 @@ def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):
     assert _sql("SELECT count(*) FROM datasets.v2_version WHERE dataset_id = %s", following) == [
         (0,)
     ]
+    # The input's dataset is blocked, so the request left no job.
+    assert _sql("SELECT count(*) FROM datasets.operation") == jobs
+
+
+@pytest.mark.parametrize(
+    ("change", "stale_base"),
+    [
+        ("stale_at = now()", StaleReason.MARKED),
+        (
+            "head_read_at = now() - interval '8 days', "
+            "head_sources_read_at = now() - interval '8 days', "
+            "head_activation_read_at = now() - interval '8 days'",
+            StaleReason.DFO_WINDOW,
+        ),
+        ("latest_version = %(other)s", None),
+        (None, StaleReason.RELEASE),
+    ],
+    ids=["marked-stale", "past-its-window", "changed-input", "release-move"],
+)
+def test_no_way_a_head_turns_stale_brings_a_blocked_dataset_back(
+    rig, monkeypatch: pytest.MonkeyPatch, change, stale_base
+):
+    """A base dataset and one that follows it, each with a version that stands, once a takedown
+    of an earlier base version has blocked the base. Whatever turns their heads stale, neither
+    builds. A changed input leaves the base fresh, so its stored version is served."""
+    _known_by_release(monkeypatch)
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    assert _build(rig, following).status_code == 201
+    first, other = _latest(rig, base), "cv_" + "7" * 32
+    # Fixed to a version of the base that stands: the block of its dataset still refuses it.
+    fixed = _derived(
+        rig, {"inputs": {"aid": {"dataset": base, "version": first}}, "steps": [_rank("aid")]}
+    )
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, inputs, expires_at) SELECT %s, dataset_id, built_at, "
+        "read_at, release, release_read_at, facts, files, '{}', expires_at "
+        "FROM datasets.v2_version WHERE id = %s",
+        other,
+        first,
+    )
+    with rig.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+            (base, "cv_" + "8" * 32),
+        )
+    if change is not None:
+        given = (other, base) if "%(other)s" in change else (base,)
+        _sql(
+            f"UPDATE datasets.v2_dataset SET {change.replace('%(other)s', '%s')} "
+            "WHERE dataset_id = %s",
+            *given,
+        )
+    release = _later_release() if change is None else current_release()
+
+    def reason(dataset_id: str) -> StaleReason | None:
+        with rig.store.transaction() as tx:
+            head = v2_versions.get_head(tx, dataset_id)
+            assert head is not None
+            return dataset_stale_reason(
+                tx,
+                head,
+                serving=ServingRelease.of(release),
+                now=v2_versions.database_now(tx),
+            )
+
+    assert reason(base) == stale_base
+    assert reason(following) == StaleReason.INPUT
+    counts = "SELECT (SELECT count(*) FROM datasets.operation), count(*) FROM datasets.v2_version"
+    before = _sql(counts)
+
+    with bound_release(release):
+        answers = {name: _build(rig, name) for name in (base, following, fixed)}
+
+    if stale_base is None:
+        served = answers.pop(base)
+        assert (served.status_code, served.json()["id"]) == (200, other)
+    for answer in answers.values():
+        assert answer.status_code == 410, answer.text
+        assert answer.json()["code"] == "version_withdrawn"
+    assert _sql(counts) == before
 
 
 def test_a_derived_build_over_the_ceiling_in_sum_is_refused(rig, monkeypatch: pytest.MonkeyPatch):
@@ -1103,12 +1365,12 @@ def test_a_derived_job_frees_its_slot_while_another_callers_input_build_runs(rig
     assert rig.runtime.job_store.get(input_job.id).state == "pending"
 
 
-def _queued(rig, dataset_id: str, caller: str):
+def _queued(rig, dataset_id: str, caller: str, *, mode: str = "latest"):
     """A worker build of `dataset_id` that `caller` queued."""
     job, inserted = rig.runtime.job_store.create_or_join(
         kind="build",
         dataset=dataset_id,
-        mode="latest",
+        mode=mode,
         build_rule=rig.runtime.build_rule,
         estimate=Estimate(rows=1, requests=1),
         inline=False,
@@ -1536,10 +1798,13 @@ def test_a_derived_build_whose_input_outlives_the_wait_hands_both_jobs_off(
 ):
     """The input build runs inline in the derived job's slot and keeps adding rows past the
     request's wait: it hands its own job off, and the derived job, finding that job live, hands
-    itself off. Neither job fails or spends an attempt."""
+    itself off to wait on it, with the caller one job short of the queue cap. Neither job fails or spends an attempt."""
     base = _base(rig)
     following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
     started = threading.Event()
+    others = [f"spec_{n:032d}" for n in range(CALLER_QUEUED_MAX - 1)]
+    for other in others:
+        _queued(rig, other, _SIGNED_IN["x-dfo-caller"])
 
     def build(**kwargs):
         started.set()
@@ -1563,12 +1828,16 @@ def test_a_derived_build_whose_input_outlives_the_wait_hands_both_jobs_off(
     assert started.is_set()
     rows = _sql(
         "SELECT dataset, id = %s, state, attempt_count - deferrals, dispatched_at IS NOT NULL, "
-        "problem FROM datasets.operation WHERE kind = 'build' ORDER BY dataset",
+        "problem FROM datasets.operation WHERE kind = 'build' AND dataset <> ALL(%s) "
+        "ORDER BY dataset",
         accepted.json()["id"],
+        others,
     )
     assert rows == sorted(
-        [(base, False, "pending", 0, True, None), (following, True, "pending", 0, True, None)]
+        [(base, False, "pending", 0, True, None), (following, True, "pending", 0, False, None)]
     )
+    waiting = rig.runtime.job_store.get(accepted.json()["id"])
+    assert rig.runtime.job_store.get(waiting.waiting_on).dataset == base
 
 
 @pytest.mark.parametrize("cause", ["full-ledger", "release-swap", "built-elsewhere"])
@@ -1638,6 +1907,151 @@ def test_a_derived_build_deferred_for_its_input_meets_its_callers_queue_cap(rig)
     assert _sql("SELECT state FROM datasets.operation WHERE dataset = %s", following) == [
         ("failed",)
     ]
+
+
+def _asked_of_the_worker(rig, dataset_id: str):
+    return rig.client.post(
+        f"/v2/datasets/{dataset_id}/versions",
+        content="{}",
+        headers={**_JSON, **_SIGNED_IN, "Prefer": "wait=0"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("tree", "others", "status"),
+    [
+        ("followed", CALLER_QUEUED_MAX - 1, 202),
+        ("followed", CALLER_QUEUED_MAX, 429),
+        ("nested", CALLER_QUEUED_MAX - 1, 202),
+        ("nested", CALLER_QUEUED_MAX, 429),
+        ("expired", CALLER_QUEUED_MAX - 1, 202),
+        ("expired", CALLER_QUEUED_MAX, 429),
+        # The build reads its fresh input as it stands, so the queued job counts too.
+        ("fresh", CALLER_QUEUED_MAX - 1, 429),
+    ],
+)
+def test_a_build_sent_to_the_worker_leaves_its_queued_input_out_of_its_callers_cap(
+    rig, tree, others, status
+):
+    """`others` queued jobs are of datasets the build does not read, and still count."""
+    base, caller = _base(rig), _SIGNED_IN["x-dfo-caller"]
+    mode = "latest"
+    if tree == "expired":
+        assert _build(rig, base).status_code == 201
+        first = _latest(rig, base)
+        derived = _fixed_derive(rig, (base, first))
+        _sql(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+            first,
+        )
+        mode = rebuild_mode(first)
+    else:
+        derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+        if tree == "fresh":
+            assert _build(rig, derived).status_code == 201
+        if tree != "followed":
+            derived = _derived(rig, {"inputs": {"in": derived}, "steps": [_rank("in")]})
+    needed = _queued(rig, base, "user:" + "d" * 32, mode=mode)
+    for n in range(others):
+        _queued(rig, f"spec_{n:032d}", caller)
+    _sql("UPDATE datasets.operation SET caller = %s WHERE id = %s", caller, needed.id)
+
+    answer = _asked_of_the_worker(rig, derived)
+
+    assert answer.status_code == status, answer.text
+    assert rig.runtime.job_store.get(needed.id).status == "queued"
+
+
+def test_derived_builds_that_share_one_queued_input_still_count_against_each_other(rig):
+    base = _base(rig)
+    _queued(rig, base, _SIGNED_IN["x-dfo-caller"])
+    derived = [
+        _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid", f"top{n}")]})
+        for n in range(CALLER_QUEUED_MAX + 1)
+    ]
+
+    answers = [_asked_of_the_worker(rig, dataset).status_code for dataset in derived]
+
+    assert answers == [202] * CALLER_QUEUED_MAX + [429]
+
+
+def _queued_past_the_limits(rig, dataset_id: str) -> None:
+    """A queued worker build of the signed-in caller's, however many the caller has."""
+    job = _queued(rig, dataset_id, "user:" + "d" * 32)
+    caller = _SIGNED_IN["x-dfo-caller"]
+    _sql("UPDATE datasets.operation SET caller = %s WHERE id = %s", caller, job.id)
+
+
+def _derive_with_queued_inputs(rig, inputs: int) -> str:
+    """A derived dataset that follows `inputs` derived datasets, each with a queued build of
+    the signed-in caller's."""
+    base = _base(rig)
+    follows = {
+        f"in{n}": _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid", f"top{n}")]})
+        for n in range(inputs)
+    }
+    for dataset in follows.values():
+        _queued_past_the_limits(rig, dataset)
+    return _derived(rig, {"inputs": follows, "steps": [_rank("in0")]})
+
+
+def test_a_callers_queued_builds_are_limited_in_all_with_those_a_build_waits_on(rig):
+    """Four builds, four that follow them, and one that follows all eight. The next build
+    follows the same eight, so `CALLER_QUEUED_MAX` alone would accept it."""
+    base = _base(rig)
+
+    def follow(names: list[str], step: str) -> str:
+        inputs = {f"in{n}": name for n, name in enumerate(names)}
+        return _derived(rig, {"inputs": inputs, "steps": [_rank("in0", step)]})
+
+    lower = [follow([base], f"low{n}") for n in range(CALLER_QUEUED_MAX)]
+    upper = [follow(lower, f"up{n}") for n in range(CALLER_QUEUED_MAX)]
+    last, refused = (follow([*lower, *upper], step) for step in ("last", "refused"))
+
+    accepted = [_asked_of_the_worker(rig, name).status_code for name in [*lower, *upper, last]]
+    answer = _asked_of_the_worker(rig, refused)
+
+    assert accepted == [202] * CALLER_QUEUED_TOTAL_MAX
+    assert (answer.status_code, answer.json()["code"]) == (429, "rate_limited")
+
+
+def test_a_hand_off_leaves_out_every_queued_input_of_the_build(rig):
+    """The build waits on its first input alone, and the second is queued as well."""
+    derived = _derive_with_queued_inputs(rig, 2)
+    for n in range(CALLER_QUEUED_MAX - 1):
+        _queued_past_the_limits(rig, f"spec_{n:032d}")
+
+    accepted = rig.client.post(
+        f"/v2/datasets/{derived}/versions",
+        content="{}",
+        headers={**_JSON, **_SIGNED_IN, "Prefer": "wait=4"},
+    )
+
+    assert accepted.status_code == 202, accepted.text
+    job = rig.runtime.job_store.get(accepted.json()["id"])
+    assert (job.status, job.deferrals) == ("queued", 1)
+    assert job.waiting_on is not None
+
+
+@pytest.mark.parametrize(("live", "status"), [(False, 503), (True, 202)])
+def test_only_a_worker_insert_reads_the_inputs_and_a_failed_read_asks_for_a_retry(
+    rig, monkeypatch, live, status
+):
+    base = _base(rig)
+    if live:
+        _queued(rig, base, "user:" + "c" * 32)
+
+    def no_connection(*_args, **_kwargs):
+        raise SpecRegistryUnavailable("no free connection")
+
+    monkeypatch.setattr(builds, "input_builds", no_connection)
+
+    answer = _asked_of_the_worker(rig, base)
+
+    assert answer.status_code == status, answer.text
+    if not live:
+        problem = answer.json()
+        assert (problem["code"], problem["action"]) == ("service_unavailable", "retry")
 
 
 @pytest.mark.parametrize(
@@ -1868,7 +2282,7 @@ def _faulty_growth(rig, monkeypatch: pytest.MonkeyPatch, base: str) -> tuple[str
     that version's id. Builds after this return compute the rows."""
     grown = {"as": "grown", "op": "growth", "input": "aid", "period": {"to": 2016}}
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [grown]})
-    compute = analysis_build.compute_analysis
+    compute = derived_build.compute_analysis
 
     def without_rows(*args, then, **kwargs):
         def emptied(computed):
@@ -1883,7 +2297,7 @@ def _faulty_growth(rig, monkeypatch: pytest.MonkeyPatch, base: str) -> tuple[str
         return compute(*args, then=emptied, **kwargs)
 
     with monkeypatch.context() as faulty:
-        faulty.setattr(analysis_build, "compute_analysis", without_rows)
+        faulty.setattr(derived_build, "compute_analysis", without_rows)
         created = _build(rig, derived)
     assert created.status_code == 201, created.text
     assert created.json()["coverage"]["rows"] == 0

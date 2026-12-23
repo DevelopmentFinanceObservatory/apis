@@ -85,6 +85,7 @@ from dfo_apis.datasets.wire.models.publish import MAX_ROWS
 from dfo_apis.datasets.wire.records.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
+from dfo_apis.stores.database.capped_place_lists import open_capped_place_lists
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -402,6 +403,8 @@ async def open_deps(
                 graph_base_url=live().graph_base_url,
             )
             register_place_scope_memo(stack, generation, name=PLACE_SCOPE_MEMO_NAME)
+            if store is not None:
+                stack.enter_context(open_capped_place_lists())
             live_graph = build_graph_client(
                 base_url=live().graph_base_url,
                 token=settings.graph_token,

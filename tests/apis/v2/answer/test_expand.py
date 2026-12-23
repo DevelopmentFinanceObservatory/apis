@@ -32,7 +32,7 @@ from search.eval.runner import build_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import build_materialise_double, offline_events
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
-from tests.apis.v2.answer.test_projection import PANEL, _offline
+from tests.apis.v2.answer.test_projection import PANEL, _fell_back, _offline
 
 pytestmark = pytest.mark.usefixtures("unchecked_edits")
 
@@ -253,6 +253,23 @@ def test_a_failed_run_drops_its_reading_and_marks_the_part_partial() -> None:
 
 
 # ---------------------------------------------------------------- deadline
+
+
+def test_a_reading_whose_place_check_did_not_settle_marks_the_part_partial() -> None:
+    settled, other = _definites()[:2]
+    (part,) = other.parts
+    assert isinstance(part, DefinitePart)
+    cut = other.model_copy(
+        update={"parts": [part.model_copy(update={"spec": _fell_back(part.spec)})]}
+    )
+
+    response = _ambiguous([["a", "b"]])
+    whole = _expand(response, _fake({"a": settled, "b": other}))
+    partial = _expand(response, _fake({"a": settled, "b": cut}))
+
+    assert "partial" not in whole["parts"][0]
+    assert partial["parts"][0].pop("partial") is True
+    assert partial == whole
 
 
 def test_the_deadline_cancels_slow_readings_and_keeps_what_finished() -> None:

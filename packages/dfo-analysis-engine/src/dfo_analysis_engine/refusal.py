@@ -51,11 +51,14 @@ from dfo_frame_grammar.grammar import ComposedUnit, UnitCell, UnitRequest
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     PLACE_LEVELS,
+    PLACE_ROLE,
     WHOLE_CELL,
     WHOLE_SIDE_POPULATIONS,
     PartyKind,
     class_column,
     enrichment_role,
+    kind_column,
+    type_column,
     whole_column,
 )
 from dfo_analysis_engine.vocabulary.unit_refs import is_relative_change
@@ -141,6 +144,9 @@ MAX_LABEL_CHARS = 200
 # How many of each side's sampled keys a key-matching refusal's message lists.
 # `fix` includes the whole sample.
 _KEY_SAMPLE_IN_MESSAGE = 5
+
+# How many of the parties beside a total `Refusal.party_totals_unsettled` names.
+_EXAMPLE_MEMBERS = 3
 
 # The party kinds a filter keeps to compare or rank a flow side's members: private parties
 # are of kind `party` too, told apart by their class.
@@ -888,12 +894,14 @@ class Refusal:
         denominator_keys: list[dict[str, str]],
         numerator_key_count: int,
         denominator_key_count: int,
+        totals_left_out: Sequence[str] = (),
     ) -> Self:
         """No numerator key has a denominator group. `numerator_keys` and
         `denominator_keys` are a sorted sample of each side's keys, each a
         `{column: value}` object under that side's column names, and the
         two counts are how many keys each side has in all, as
-        `quotient_of_no_key_matched` reports them."""
+        `quotient_of_no_key_matched` reports them. `totals_left_out` are the
+        numerator's group totals that the denominator left out."""
         return cls(
             code=RefusalCode.SHARE_OF_KEY_UNMATCHED,
             message=(
@@ -911,6 +919,7 @@ class Refusal:
                 "denominator_keys": denominator_keys,
                 "numerator_key_count": numerator_key_count,
                 "denominator_key_count": denominator_key_count,
+                **({"totals_left_out": list(totals_left_out)} if totals_left_out else {}),
             },
         )
 
@@ -939,11 +948,13 @@ class Refusal:
         denominator_keys: list[dict[str, str]],
         numerator_key_count: int,
         denominator_key_count: int,
+        totals_left_out: Sequence[str] = (),
     ) -> Self:
         """No numerator key has a denominator group. `numerator_keys` and
         `denominator_keys` are a sorted sample of each side's keys, each a
         `{column: value}` object under that side's column names, and the
-        two counts are how many keys each side has in all."""
+        two counts are how many keys each side has in all. `totals_left_out` are the
+        numerator's group totals that the denominator left out."""
         return cls(
             code=RefusalCode.QUOTIENT_OF_NO_KEY_MATCHED,
             message=(
@@ -961,6 +972,7 @@ class Refusal:
                 "denominator_keys": denominator_keys,
                 "numerator_key_count": numerator_key_count,
                 "denominator_key_count": denominator_key_count,
+                **({"totals_left_out": list(totals_left_out)} if totals_left_out else {}),
             },
         )
 
@@ -1321,7 +1333,12 @@ class Refusal:
                     f"{', '.join(_MEMBER_KINDS)} alone. Then retry with that result's frame_ref; "
                     f"{class_column(role)!r} tells private parties from official ones."
                 ),
-                fix={"column": column, "types": list(types), "member_kinds": list(_MEMBER_KINDS)},
+                fix={
+                    "column": column,
+                    "types": list(types),
+                    "member_kinds": list(_MEMBER_KINDS),
+                    **({"example_members": list(members)} if members else {}),
+                },
             )
         return cls(
             code=RefusalCode.PLACE_LEVELS_MIXED,
@@ -1338,6 +1355,156 @@ class Refusal:
                 "that carry it alone."
             ),
             fix={"column": column, "types": list(types)},
+        )
+
+    @classmethod
+    def party_totals_unsettled(
+        cls,
+        *,
+        role: str,
+        total: str,
+        total_value: float,
+        period: str,
+        overlapping: Sequence[str],
+        parties_value: float | None,
+        members_known: bool,
+    ) -> Self:
+        """`place_levels_mixed` for a sum that would add `total` to parties of its cell that may
+        lie inside it (`dfo_analysis_engine.kernel.party_totals`). `parties_value` is what those
+        parties add up to, `None` for a total beside a total on another role, and `members_known`
+        whether they are known to lie inside `total`. `fix` keeps the first few of `overlapping`
+        and their count."""
+        found = (
+            "a sum over both roles would add them"
+            if parties_value is None
+            else f"they add up to {parties_value:g}, and the total is {total_value:g}"
+        )
+        return cls(
+            code=RefusalCode.PLACE_LEVELS_MIXED,
+            message=(
+                f"The {role} parties in this frame cannot be pooled: in {period}, {total} is "
+                f"beside {len(overlapping)} parties that may lie inside it, and {found}. Filter "
+                f"the frame on {role!r} to the total alone or to the parties alone."
+            ),
+            fix={
+                "column": kind_column(role),
+                "types": [],
+                "total": total,
+                "total_value": total_value,
+                "period": period,
+                "member_count": len(overlapping),
+                "example_members": list(overlapping[:_EXAMPLE_MEMBERS]),
+                "parties_value": parties_value,
+                "members_known": members_known,
+            },
+        )
+
+    @classmethod
+    def places_overlap(
+        cls, *, places: tuple[str, str], shared: str | None, in_some_years: str | None = None
+    ) -> Self:
+        """`place_levels_mixed` for a sum that would add up two `places` that may share amounts
+        (`dfo_analysis_engine.kernel.memberships`). `shared` is a place inside both, `None`
+        where the members of the first are not known, and `in_some_years` the one of `places`
+        it has left."""
+        first, second = places
+        if shared is None:
+            found = (
+                f"the members of {first} are not all known, so it may include amounts of {second}"
+            )
+        elif in_some_years is not None:
+            found = (
+                f"{in_some_years} may include {shared}, which was in it in some years"
+                if shared in places
+                else f"both may include {shared}, which was in {in_some_years} in some years"
+            )
+        elif shared in places:
+            found = f"{first if shared == second else second} includes {shared}"
+        else:
+            found = f"both include {shared}"
+        return cls(
+            code=RefusalCode.PLACE_LEVELS_MIXED,
+            message=(
+                f"{first} and {second} cannot be added up: {found}. Filter the frame on "
+                f"{PLACE_ROLE!r} to keep one of them."
+            ),
+            fix={
+                "column": type_column(PLACE_ROLE),
+                "types": [],
+                "places": list(places),
+                "shared_member": shared,
+                "member_in_some_years_of": in_some_years,
+            },
+        )
+
+    @classmethod
+    def amounts_shared(
+        cls,
+        *,
+        refs: tuple[str, str],
+        member: str | None,
+        period: str,
+        in_some_years: str | None = None,
+        in_part: bool = False,
+        same: bool = False,
+        taken: bool = False,
+    ) -> Self:
+        """`place_levels_mixed` for a sum of two values that count one amount twice, though
+        neither names it (`dfo_analysis_engine.run.amounts`). `refs` are the place or party each
+        amount is of, which may be one, and `member` is one inside both, `None` where that is
+        not known. `in_some_years` is the one of `refs` that `member` has left. `in_part` says that
+        one of the values is a mean, a share or another figure that is no plain sum, so that how
+        often it counts the amount is not known. `same` says that the two are one amount, and
+        `taken` that both values take it away."""
+        return cls(
+            code=RefusalCode.PLACE_LEVELS_MIXED,
+            message=(
+                f"Two values for {period} cannot both be {'taken away' if taken else 'added'}, as "
+                "they count one amount or may share one. Leave one of the two out."
+            ),
+            fix={
+                "column": type_column(PLACE_ROLE),
+                "types": [],
+                "amounts_of": list(refs),
+                "shared_member": member,
+                "member_in_some_years_of": in_some_years,
+                "in_part": in_part,
+                "same_data": same,
+                "taken_away": taken,
+                "period": period,
+            },
+        )
+
+    @classmethod
+    def amounts_not_known(cls) -> Self:
+        """`place_levels_mixed` for a sum or a difference of values of a stored result whose own inputs cannot be
+        read again, so that nothing says what each value counts."""
+        return cls(
+            code=RefusalCode.PLACE_LEVELS_MIXED,
+            message=(
+                "What the values of an input add up is not known, so the result could count "
+                "amounts twice. Read the inputs it was made from."
+            ),
+            fix={"column": type_column(PLACE_ROLE), "types": [], "amounts_of": []},
+        )
+
+    @classmethod
+    def total_counted_as_party(cls, *, role: str, total: str, other: str) -> Self:
+        """`place_levels_mixed` for a mean, a maximum or a minimum that would count the group
+        total `total` as one party beside `other` (`dfo_analysis_engine.kernel.party_totals`)."""
+        return cls(
+            code=RefusalCode.PLACE_LEVELS_MIXED,
+            message=(
+                f"The {role} parties in this frame cannot be compared as single parties: {total} "
+                f"is a group total beside {other}. Filter the frame on {role!r} to the total "
+                "alone or to the parties alone, or add the role to the grouping."
+            ),
+            fix={
+                "column": kind_column(role),
+                "types": [],
+                "total": total,
+                "counted_beside": other,
+            },
         )
 
     @classmethod
@@ -1412,11 +1579,22 @@ class AnalysisRefused(Exception):
     """The engine declined the call. `refusal` has its code, retry mode,
     message and `fix`. `roots` names the root indices the refused node of a
     recipe tree reads, through its inputs and theirs (`evaluate.evaluate`),
-    `None` for a refusal raised outside one node."""
+    `None` for a refusal raised outside one node. `verb` is that node's verb, `None` as well
+    outside one. `path` is where the node is: the input slot taken at each node from the top
+    of the tree down to it."""
 
-    def __init__(self, refusal: Refusal, *, roots: tuple[int, ...] | None = None) -> None:
+    def __init__(
+        self,
+        refusal: Refusal,
+        *,
+        roots: tuple[int, ...] | None = None,
+        verb: str | None = None,
+        path: tuple[str, ...] | None = None,
+    ) -> None:
         self.refusal = refusal
         self.roots = roots
+        self.verb = verb
+        self.path = path
         super().__init__(f"{refusal.code.value}: {refusal.message}")
 
     @property

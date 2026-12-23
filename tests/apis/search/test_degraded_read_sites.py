@@ -73,6 +73,7 @@ from search.engine.region import state as region_state
 from search.engine.region.availability import read_coverage
 from search.engine.region.phase_rank_bind import _stray_requirements
 from search.engine.region.reading import ElectionFacts
+from search.engine.region.refs import provenance_labels
 from search.engine.region.related_read import PendingRelated
 from search.engine.region.state import ResolveState
 from tests.apis.search.support import _fail_open_deadline
@@ -166,7 +167,7 @@ def _relaxation_ctx(**changes: object) -> SimpleNamespace:
                 presence_for=lambda presence: presence,
             ),
             "unsettled": None,
-            "presence": SimpleNamespace(lacks=lambda _stat_var, *, consulted: True),
+            "presence": SimpleNamespace(lacks=lambda _stat_var: True),
             "date_request": None,
             "deadline": None,
             "role_class_walks": object(),
@@ -196,7 +197,7 @@ def _relaxations_presence(monkeypatch: pytest.MonkeyPatch, error: Exception) -> 
     monkeypatch.setattr(
         region_state,
         "taker_stat_vars",
-        lambda *_args: region_state.TakerStatVars(("Count_Person",), ("Count_Person",)),
+        lambda *_args: ("Count_Person",),
     )
     monkeypatch.setattr(grounding, "entity_role_keys", _no_role_keys)
     monkeypatch.setattr(place, "read_default_presence", _raising(error))
@@ -573,6 +574,13 @@ def _dated_plan(monkeypatch: pytest.MonkeyPatch, *, deadline: float | None) -> N
     assert plan is None
 
 
+def _provenance_names_timed_out() -> None:
+    reader = SimpleNamespace(
+        node_arc_targets_many=_raising(GraphDeadlineFailure("the name read timed out"))
+    )
+    assert provenance_labels(["dc/base/Unlisted"], cast(Any, reader), deadline=None) == {}
+
+
 def _related_join_timed_out(budget: ReadBudget) -> None:
     """A resubmit door's related read still running when its budget's deadline passes, so
     the join itself times out (`related_read.joined_related`)."""
@@ -592,6 +600,10 @@ _BUDGETED_SITES: dict[str, tuple[Callable[[pytest.MonkeyPatch, ReadBudget], None
     "dated-read-timed-out": (
         lambda mp, _budget: _dated_plan(mp, deadline=None),
         "unit coverage dates",
+    ),
+    "provenance-names-timed-out": (
+        lambda _mp, _budget: _provenance_names_timed_out(),
+        "provenance names",
     ),
     "related-join-timeout": (
         lambda _mp, budget: _related_join_timed_out(budget),

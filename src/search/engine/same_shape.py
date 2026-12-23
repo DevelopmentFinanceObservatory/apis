@@ -99,6 +99,7 @@ from search.engine.region.option_coverage import (
     merged_served_filter,
 )
 from search.engine.region.un_system import member_labels
+from search.engine.region.unshown_reads import shows_preview
 from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
 from search.engine.spec_build import (
     AnswerIdentity,
@@ -129,6 +130,7 @@ if TYPE_CHECKING:
     )
     from dfo_apis.search.models.spec.resolved_facts import (
         ResolvedFacet,
+        ResolvedScope,
     )
     from dfo_apis.search.models.spec.spec import (
         Spec,
@@ -138,6 +140,7 @@ if TYPE_CHECKING:
     )
     from dfo_apis.search.models.terms.entity import (
         Entity,
+        ResolvedEntity,
     )
     from dfo_apis.search.models.terms.grammar import (
         GraphRef,
@@ -147,6 +150,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.identity import (
         BaseIdentity,
     )
+    from dfo_apis.search.models.terms.vocab import EntityRoleKey
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -918,7 +922,9 @@ def collapse_same_shape(
             group, set_ref_for, facet_options_for, scope_for, preview_reads
         )
         merged = group_effective[0]
-        if merged is not group[0] and any(r.spec.resolved.observations is not None for r in group):
+        if merged.observations_relaunch is not None and any(
+            r.spec.resolved.observations is not None for r in group
+        ):
             buffered.append(merged)
         effective.extend(group_effective)
         residual_texts.extend(group_residual)
@@ -976,6 +982,14 @@ def _binds_composite(spec: Spec) -> bool:
     return binds_composite(spec.definition.identity.model_dump(mode="json", include={"facets"}))
 
 
+def _stated_scope(spec: Spec) -> tuple[EntityRoleKey, list[ResolvedEntity]] | None:
+    """The axis and members of `spec`'s defaulted scope, without whether the place check
+    behind it settled (`ResolvedScope.unsettled`), which the merge states for the group
+    (`_merged_scope`). None when it defaulted none."""
+    scope = spec.resolved.scope
+    return None if scope is None else (scope.axis, scope.members)
+
+
 def _check_merge_gates(group: list[RegionResult], base_spec: Spec) -> None:
     """Reject differences in shared window, scope, identity facets and open roles, trace
     versions, or request-bound facet values, and a composite answer beside one that is not
@@ -991,7 +1005,8 @@ def _check_merge_gates(group: list[RegionResult], base_spec: Spec) -> None:
         _without_opt_in(r.spec.resolved.trace.requested_window) != base_window for r in group[1:]
     ):
         raise _RefuseMerge
-    if any(r.spec.resolved.scope != base_spec.resolved.scope for r in group[1:]):
+    base_scope = _stated_scope(base_spec)
+    if any(_stated_scope(r.spec) != base_scope for r in group[1:]):
         raise _RefuseMerge
 
     base_facets = base_spec.definition.identity.facets
@@ -1765,7 +1780,8 @@ def _with_merged_preview(
     what a read of the merged read plan the merge rebuilt previews
     (`_merged_preview_read`), any other merge reads that, as one answer reads its preview,
     and states it as its `preview_read` (`composite_answer.PlanPreview`), so its preview and
-    its download come from one plan. Without it, it previews by one resubmit of its identity
+    its download come from one plan, unless the merged answer does not show it
+    (`unshown_reads.shows_preview`). Without it, it previews by one resubmit of its identity
     (`composite_answer.IdentityPreview`). Each reads through `reads`, the request's clients.
     Replace member preview warnings with the merged preview's warnings.
     Where the members do not preview, the merged region reads no preview.
@@ -1804,6 +1820,8 @@ def _with_merged_preview(
     warnings = tuple(w for w in merged.warnings if w.code not in member_codes)
     unread = dataclasses.replace(unread, warnings=warnings)
     if not binds and preview_read is not None:
+        if not shows_preview(preview_read, merged.spec):
+            return dataclasses.replace(unread, preview_read=preview_read)
         return dataclasses.replace(
             unread,
             preview_read=preview_read,
@@ -1897,6 +1915,11 @@ def _read_merged_previews(pending: Sequence[RegionResult]) -> list[RegionResult]
         keyed = (w.model_copy(update={"spec_id": spec.spec_id}) for w in raised)
         warnings.extend(w for w in keyed if w not in warnings)
         spec = _attach_observations(spec, (observations, None), warnings)
+        if spec.resolved.download is None and observations.series:
+            # With no merged plan, the list joins what each member's own plan serves, and the
+            # merged answer can serve fewer: at the latest year a member's can end earlier.
+            # The preview, read under the merged identity, names what the answer serves.
+            spec = _without_per_series_members(spec)
         read.append(
             dataclasses.replace(
                 region,
@@ -1908,6 +1931,13 @@ def _read_merged_previews(pending: Sequence[RegionResult]) -> list[RegionResult]
             )
         )
     return read
+
+
+def _without_per_series_members(spec: Spec) -> Spec:
+    """`spec` with no `per_series_members`, so its preview names those variables."""
+    stat_vars = spec.resolved.stat_vars.model_copy(update={"per_series_members": None})
+    resolved = spec.resolved.model_copy(update={"stat_vars": stat_vars})
+    return spec.model_copy(update={"resolved": resolved})
 
 
 type _MergedRead = tuple[SpecObservations, tuple[Warning, ...], bool]
@@ -1938,7 +1968,7 @@ def _run_together(
         await asyncio.gather(*running, return_exceptions=True)
         return [None if task in running else task.result() for task in tasks]
 
-    loop = asyncio.new_event_loop()
+    loop = asyncio.SelectorEventLoop()
     # A pool that passes context on, so every thread a read starts is tracked as the platform's are.
     loop.set_default_executor(ContextCarryingExecutor(thread_name_prefix="same-shape"))
     try:
@@ -1982,6 +2012,12 @@ def _merged_unserved_members(group: list[RegionResult]) -> tuple[GraphRef, ...]:
             if ref.ref not in served:
                 named.setdefault(ref.ref, ref)
     return tuple(named.values())
+
+
+def _merged_scope(group: list[RegionResult]) -> ResolvedScope | None:
+    """The scope the members share, `unsettled` when any member's is."""
+    scopes = [region.spec.resolved.scope for region in group]
+    return next((scope for scope in scopes if scope is not None and scope.unsettled), scopes[0])
 
 
 def _merged_data_years(group: list[RegionResult]) -> tuple[int, int] | None:
@@ -2172,11 +2208,12 @@ def _merge_group(
         coverage=counted.coverage if counted is not None else _merge_coverage(group, base_spec),
         headline=headline,
         plan=plan,
+        member_plans=served_plans,
         coverage_index=counted.coverage_index if counted is not None else None,
         resolved_sources=resolved_sources,
         slot_options=merged_slot_options,
         entity_options=entity_options,
-        scope=base_spec.resolved.scope,
+        scope=_merged_scope(group),
         inapplicable_slots=inapplicable_slots,
         unresolved_slots=unresolved_slots,
         facet_bindings=facet_bindings,

@@ -41,21 +41,24 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
     legacy_build_definition,
 )
+from dfo_apis.datasets.serving.heads.kinds import spec_id
 from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, recover_jobs
-from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
+from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, LiveJobStore
+from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import (
     ENQUEUE_TIMEOUT_SECONDS,
     FakeTaskClient,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database import definition_rows
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, discover_migrations
+from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, discover_migrations, render
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -75,6 +78,7 @@ from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS
 from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -744,7 +748,7 @@ def _raise(exc: Exception):
         ),
         (
             (builds, "store_v2_definition"),
-            SpecRegistryStoreError("store down"),
+            SpecRegistryStoreError("store down", transient=True),
             "service_unavailable",
         ),
         (
@@ -1331,6 +1335,124 @@ def test_a_head_read_past_its_sources_window_builds_again(store, tmp_path):
     ) == [(True,)]
 
 
+def _shorten(dataset: str) -> None:
+    """Mark the head as built 20 minutes ago while the full list of places could not be read."""
+    _sql(
+        "UPDATE datasets.v2_dataset SET head_read_at = t.at, head_sources_read_at = t.at, "
+        "head_activation_read_at = t.at, head_scope_unsettled_read_at = t.at "
+        "FROM (SELECT now() - interval '20 minutes' AS at) AS t WHERE dataset_id = %s",
+        dataset,
+    )
+
+
+def _refuse(exc: Exception) -> Callable[..., None]:
+    def refuse(*_args, **_kwargs) -> None:
+        raise exc
+
+    return refuse
+
+
+@pytest.mark.parametrize(
+    ("headers", "body", "broken", "queued"),
+    [
+        pytest.param({}, "{}", None, 1, id="anonymous"),
+        pytest.param({"Prefer": "wait=0"}, "{}", None, 1, id="anonymous-no-wait"),
+        pytest.param({}, _BACKGROUND, None, 1, id="anonymous-background"),
+        pytest.param(_SIGNED_IN, "{}", CallerQueueFull(limit=4, queued=4), 0, id="caller-limit"),
+        pytest.param(_SIGNED_IN, "{}", OperationBacklogFull(in_flight=1, limit=1), 0, id="full"),
+        pytest.param(
+            _SIGNED_IN, "{}", DatasetsStoreUnavailable("the store is down"), 0, id="store-down"
+        ),
+    ],
+)
+def test_a_short_head_is_served_at_once_whatever_its_repair_meets(
+    store, tmp_path, monkeypatch, headers, body, broken, queued
+):
+    """The repair is one background job under no caller, which the requests after it join, and
+    neither the estimate nor the synchronous budget is read for it."""
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _shorten(rig.dataset)
+    monkeypatch.setattr(builds, "within_sync_budget", lambda *_a, **_k: False)
+    monkeypatch.setattr(builds, "tree_estimate", _refuse(GraphReadError("the graph is down")))
+    if broken is not None:
+        monkeypatch.setattr(LiveJobStore, "create_or_join", _refuse(broken))
+
+    responses = [rig.post(headers=headers, body=body) for _ in range(2)]
+
+    assert [(r.status_code, r.json()["id"]) for r in responses] == [(200, cv)] * 2
+    assert (
+        _sql(
+            "SELECT priority, caller FROM datasets.operation WHERE kind = 'build' AND state = 'pending'"
+        )
+        == [("background", None)] * queued
+    )
+    assert rig.tasks.queues == ["background"] * queued
+
+
+def test_a_blocked_short_head_is_served_with_no_repair_until_the_block_is_lifted(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _shorten(rig.dataset)
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        rig.dataset,
+        "cv_" + "8" * 32,
+    )
+
+    blocked = rig.post()
+    queued = len(rig.tasks.enqueued)
+    _sql(
+        "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', lift_reason = 'x'"
+    )
+    lifted = rig.post()
+
+    assert [(r.status_code, r.json()["id"]) for r in (blocked, lifted)] == [(200, cv)] * 2
+    assert (queued, len(rig.tasks.enqueued)) == (0, 1)
+
+
+def test_a_repair_moves_the_short_head_and_a_failed_one_waits_with_its_staleness_told(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _shorten(rig.dataset)
+    build = v2_jobs.build_and_publish
+
+    def repair() -> Job:
+        assert rig.post().status_code == 200
+        return rig.run_worker(rig.tasks.enqueued[-1][0])
+
+    monkeypatch.setattr(v2_jobs, "build_and_publish", _refuse(RuntimeError("the build failed")))
+    failed = repair()
+    served = rig.post()
+    told = rig.client.get(f"/v2/datasets/{rig.dataset}").json()["latest_version"]["stale"]
+
+    assert (failed.status, failed.result_version) == ("succeeded", cv)
+    assert (served.status_code, told, len(rig.tasks.enqueued)) == (200, True, 1)
+
+    _sql("UPDATE datasets.v2_dataset SET head_kept_at = now() - interval '16 minutes'")
+    monkeypatch.setattr(v2_jobs, "build_and_publish", build)
+    assert repair().status == "succeeded"
+    assert _sql(
+        "SELECT coalesce(head_scope_unsettled_read_at = head_read_at, false) "
+        "FROM datasets.v2_dataset"
+    ) == [(False,)]
+    assert rig.client.get(f"/v2/datasets/{rig.dataset}").json()["latest_version"]["stale"] is False
+
+
+def test_a_short_head_that_expired_builds_as_any_other(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _shorten(rig.dataset)
+    _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute'")
+
+    built = rig.post()
+
+    assert (built.status_code, built.json()["id"]) == (201, cv)
+
+
 def test_a_release_that_left_the_rows_unchanged_rebuilds_once_then_serves(
     store, tmp_path, monkeypatch
 ):
@@ -1478,6 +1600,47 @@ def test_migration_1023_brings_old_stored_facts_to_the_stored_shape_and_runs_twi
     assert _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv) == [(stored,)]
 
 
+@pytest.mark.parametrize("case", ["served-blocked", "posted-blocked", "bound-by-the-build"])
+def test_a_v1_dataset_does_not_build_under_the_id_a_takedown_did_not_name(
+    store, tmp_path, monkeypatch, case
+):
+    """A posted v1 id resolves to a canonical one and builds the same rows. A takedown under one
+    refuses route 8 under the other with no job, and a posted id with no alias yet is refused by
+    the build that stores the alias."""
+    rig = _rig(store, tmp_path)
+    served = rig.dataset
+    posted = register_definition(rig.deps, window={"kind": "latest"})
+    stored = rig.deps.spec_reader.read_definition(served)
+    assert stored is not None
+    canonical = recompute_identity(stored.identity)
+    monkeypatch.setattr(spec_id, "served_identity", lambda *_, **__: canonical)
+    if case != "bound-by-the-build":
+        _sql(
+            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+            posted,
+            served,
+        )
+    blocked, asked = (posted, served) if case == "posted-blocked" else (served, posted)
+    withdrawn = "cv_" + "8" * 32
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        blocked,
+        withdrawn,
+    )
+
+    answer = rig.client.post(f"/v2/datasets/{asked}/versions", content="{}", headers=_JSON)
+
+    assert (answer.status_code, answer.json()["code"]) == (410, "version_withdrawn"), answer.text
+    assert withdrawn in answer.json()["detail"]
+    assert _sql("SELECT id FROM datasets.v2_version") == []
+    assert _sql("SELECT posted_spec_id, served_spec_id FROM datasets.spec_alias") == [
+        (posted, served)
+    ]
+    if case != "bound-by-the-build":
+        assert _sql("SELECT id FROM datasets.operation") == []
+
+
 def test_facts_the_image_before_facts_format_writes_after_1023_are_rewritten_by_a_later_file(
     store, tmp_path
 ):
@@ -1486,15 +1649,16 @@ def test_facts_the_image_before_facts_format_writes_after_1023_are_rewritten_by_
     included, and bring such a row to the stored shape, after which route 10 serves it."""
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
+    roles = {"RUNTIME_DB_USER": _RUNTIME or "runtime-placeholder@ci.dev"}
     later = [
-        path
+        render(path.read_text(), substitutions=roles)
         for path in discover_migrations(MIGRATIONS_DIR)
         if path.name > "1023_v2_version_stored_facts.sql"
     ]
     row = "SELECT facts::text, xmin::text FROM datasets.v2_version WHERE id = %s"
     stored = _sql(row, cv)
-    for path in later:
-        _sql(path.read_text())
+    for statements in later:
+        _sql(statements)
     assert _sql(row, cv) == stored
     _sql(
         "UPDATE datasets.v2_version SET facts = jsonb_set(facts - 'facts_format', "
@@ -1511,8 +1675,8 @@ def test_facts_the_image_before_facts_format_writes_after_1023_are_rewritten_by_
     unraised = TestClient(rig.client.app, raise_server_exceptions=False)
     assert unraised.get(path).status_code == 500
 
-    for migration in later:
-        _sql(migration.read_text())
+    for statements in later:
+        _sql(statements)
 
     facts = rig.client.get(path).json()
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)

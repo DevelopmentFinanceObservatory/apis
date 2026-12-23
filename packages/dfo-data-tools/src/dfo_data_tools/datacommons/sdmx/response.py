@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING
 
@@ -25,6 +26,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
     iter_data_csv_batches,
     iter_data_csv_rows,
     observation_schema,
+    parse_availability_json,
 )
 from dfo_data_tools.platform.telemetry.timings import count
 
@@ -39,6 +41,23 @@ _CSV_CONTENT_TYPE_MARKER = "csv"
 
 # Content-Type marker for HTML challenge pages in place of mixer error JSON.
 _HTML_CONTENT_TYPE_MARKER = "html"
+
+
+# The mixer sends `application/vnd.sdmx.structure+json;version=2.0.0` on `/availability`.
+_JSON_CONTENT_TYPE_MARKER = "json"
+
+
+# A whole string, a string the end of the bytes cuts, or a structural character.
+_JSON_TOKEN = re.compile(rb'"[^"\\]*+(?:\\.[^"\\]*+)*+(?:"|\\?\Z)|[\[\]{},]', re.DOTALL)
+
+
+# An `/availability` answer nests 10 brackets. The bound keeps a body that is
+# none from exhausting the JSON parser's stack.
+_AVAILABILITY_MAX_DEPTH = 32
+
+
+# More bytes than one listed value takes. A dcid has some tens.
+_LONGEST_ELEMENT = 1024
 
 
 # Match upstream gRPC message substrings to typed HTTP errors, in order.
@@ -296,7 +315,9 @@ def rescale_worker_byte_cap_error(
     cap = exc.cap
     observed = bytes_so_far + exc.observed
     message = f"SDMX /data or /availability read exceeded the byte cap of {cap} (observed {observed} bytes before aborting)"
-    return SdmxCapExceededError(message, cap_kind="bytes", cap=cap, observed=observed)
+    return SdmxCapExceededError(
+        message, cap_kind="bytes", cap=cap, observed=observed, list_open=exc.list_open
+    )
 
 
 class CappedByteReader(io.RawIOBase):
@@ -305,6 +326,8 @@ class CappedByteReader(io.RawIOBase):
     The counter includes headers and partial records. It is maintained here
     because `response.num_bytes_downloaded` misses pre-buffered bodies.
     `bytes_read` lets chunk mergers include the total into the next response.
+    `pending` is what the last network chunk still holds, which after a cap error
+    includes the bytes that passed the cap.
 
     With `require_line_end`, a non-empty body whose last byte is not a line
     feed raises `SdmxResponseError` at end of stream. The mixer ends every
@@ -331,6 +354,10 @@ class CappedByteReader(io.RawIOBase):
         self._last_byte = b""
         self._pending = b""
         self.bytes_read = 0
+
+    @property
+    def pending(self) -> bytes:
+        return self._pending
 
     def readable(self) -> bool:
         return True
@@ -386,6 +413,66 @@ def check_csv_content_type(response: httpx.Response) -> None:
         "not SDMX-CSV -- refusing to parse this as an empty result",
         upstream_status=response.status_code,
     )
+
+
+def read_availability_body(
+    reader: CappedByteReader, response: httpx.Response, *, component: str, max_bytes: int | None
+) -> bytes:
+    """The whole body of a 2xx `/availability` response. A body past `max_bytes` raises
+    `SdmxCapExceededError`, with `list_open` set when the response is JSON and its first
+    `max_bytes` bytes stop in the list of `component` (`stops_in_values`)."""
+    blocks: list[bytes] = []
+    try:
+        while block := reader.read(io.DEFAULT_BUFFER_SIZE):
+            blocks.append(block)
+    except SdmxCapExceededError as exc:
+        if _JSON_CONTENT_TYPE_MARKER in response.headers.get("content-type", "").lower():
+            kept = b"".join((*blocks, reader.pending))[:max_bytes]
+            exc.list_open = stops_in_values(kept, component=component)
+        raise
+    return b"".join(blocks)
+
+
+def stops_in_values(raw: bytes, *, component: str) -> bool:
+    """Whether `raw`, the first bytes of a body, are the start of an `/availability` answer that
+    stops inside the values of `component`.
+
+    `raw` is cut after the last whole element of its innermost open array, a marker is added as
+    the next element, and every open bracket is closed. The result has to be valid JSON,
+    pass `parse_availability_json`, and list the marker under `component`. That proves that the
+    bytes up to the cut are the answer's own structure and that the list had not ended there. A
+    component's `id` has to come before its `values`, as the mixer sends it: a list whose `id`
+    is still to come is not shown to be the component's. What follows the cut is at most
+    `_LONGEST_ELEMENT` bytes, taken to be the start of the next element. Nothing is known of the
+    bytes past `raw`."""
+    # Each open bracket, with where the last whole element or member inside it ends.
+    opened: list[tuple[bytes, int | None]] = []
+    for token in _JSON_TOKEN.finditer(raw):
+        match token[0]:
+            case b"[" | b"{" as bracket:
+                opened.append((bracket, None))
+                if len(opened) > _AVAILABILITY_MAX_DEPTH:
+                    return False
+            case b"]" | b"}":
+                if not opened:
+                    return False
+                opened.pop()
+            case b",":
+                if not opened:
+                    return False
+                opened[-1] = (opened[-1][0], token.start())
+    while opened and opened[-1][0] == b"{":
+        opened.pop()
+    if not opened or (end := opened[-1][1]) is None or len(raw) - end > _LONGEST_ELEMENT:
+        return False
+    closing = b"".join(b"]" if bracket == b"[" else b"}" for bracket, _ in reversed(opened))
+    marker = "<cut>"
+    try:
+        body = json.loads(raw[:end] + b"," + json.dumps(marker).encode() + closing)
+        values = parse_availability_json(body).components.get(component, ())
+    except (ValueError, SdmxResponseError):
+        return False
+    return values[-1:] == (marker,)
 
 
 def parse_availability_json_bytes(raw: bytes, *, upstream_status: int) -> dict:

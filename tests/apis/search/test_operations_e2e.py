@@ -131,6 +131,10 @@ def _query_qualifier_warnings(response) -> list[str]:
     ]
 
 
+def _givers_noted(part) -> list[str | None]:
+    return [d.asked for d in part.departures if d.code == "breakdown_not_applied"]
+
+
 def _measures_not_applied(part) -> list[str | None]:
     """What each `measure_not_applied` departure on `part` says the request asked."""
     return [d.asked for d in part.departures if d.code == "measure_not_applied"]
@@ -152,9 +156,9 @@ def _slot_defaulted_warnings(response) -> list[str]:
     ]
 
 
-def test_a_rank_operation_rides_on_its_part_with_the_donor_axis_open_and_no_warning():
-    """'top 5 donors for standard grants' carries rank over origin, binds no donor, and
-    neither warns nor notes that the phrase went unapplied."""
+def test_a_rank_operation_rides_on_its_part_with_the_donor_axis_open():
+    """'top 5 donors for standard grants' carries rank over origin, binds no donor, and notes
+    that the data does not mark them, with nothing said of the phrase itself."""
     llm = ScriptedLLM(reading(qualifiers=["top 5 donors"]))
     response = offline_resolve(
         make_request("top 5 donors for standard grants in Kenya"),
@@ -170,7 +174,8 @@ def test_a_rank_operation_rides_on_its_part_with_the_donor_axis_open_and_no_warn
     assert part.restatement is not None
     assert part.restatement.qualifiers == ["top 5 donors"]
     assert not any(e.role == "origin" for e in part.spec.resolved.entities)
-    assert _query_qualifier_warnings(response) == []
+    assert _measures_not_applied(part) == []
+    assert _givers_noted(part) == ["donors"]
     assert "was not applied" not in (part.spec.resolved.rendered_sentence or "")
     assert "was not applied" not in (response.rendered_sentence or "")
     assert "  top 5 donors" in llm.bind_prompts[QUERY]
@@ -583,7 +588,8 @@ def test_only_the_variable_an_operation_names_carries_it_or_sends_it_to_bind():
     assert by_variable[RESOLVE_DETECT_QUERY].operations == []
     assert "top 5 donors" in llm.bind_prompts[QUERY]
     assert "DROPPED QUALIFIERS" not in llm.bind_prompts[RESOLVE_DETECT_QUERY]
-    assert _query_qualifier_warnings(response) == []
+    assert _givers_noted(by_variable[QUERY]) == ["donors"]
+    assert _givers_noted(by_variable[RESOLVE_DETECT_QUERY]) == []
 
 
 def test_a_forecast_resolves_over_the_years_the_data_holds():

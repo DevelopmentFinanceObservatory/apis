@@ -2023,8 +2023,8 @@ class _CaseStore:
     def __init__(self, case: Callable[[], _V2Case]) -> None:
         self._case = case
 
-    def transaction(self) -> Any:
-        return self._case().stored.transaction()
+    def transaction(self, *, deadline: float | None = None) -> Any:
+        return self._case().stored.transaction(deadline=deadline)
 
 
 def _stored(request: Mapping[str, Any]) -> dict[str, Any]:

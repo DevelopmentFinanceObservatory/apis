@@ -21,7 +21,7 @@ composite of its total ODA that reads the bilateral destinations alone
 unallocated lines. One rule reads the destinations a part names (`destination_rule`): on a part
 naming a multilateral agency the bilateral and inclusive scopes are unavailable
 (`multilateral_destination`, naming the agency), and on a part naming all recipients they read
-the DAC's total of developing countries in its place, as their labels say (`_rebound_label`).
+the DAC's total of developing countries in its place, as their labels say (`_rebound`).
 Over destinations on the bilateral side alone the total has no core contribution, so a
 composite reading does not offer any switch to it. Where a table declares an inclusive source, the
 inclusive option serves the years both lines cover for the part (`inclusive_reach`): available

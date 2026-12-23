@@ -17,22 +17,30 @@ import re
 import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+import pg8000.exceptions
 import pytest
 from pydantic import ValidationError
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
-from dfo_apis.search.models.doors.response import Resolution, ResolveResponse
+from dfo_apis.search.models.doors.response import (
+    DefinitePart,
+    NoDataPart,
+    Resolution,
+    ResolveResponse,
+)
 from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import route
@@ -55,6 +63,7 @@ from search.engine.core import RequestBudget
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region.observations.party_totals import leaves_party_totals_out
 from search.engine.region.unread_base import warns_unread_bases
+from search.engine.withheld_figures import WithdrawnReader
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader
@@ -64,6 +73,8 @@ from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS, Question
 from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks
 from tests.fixtures import PINNED_DATE, FakeGraph, PinnedDatetime
+
+pytestmark = pytest.mark.usefixtures("_related_reads_inline")
 
 PUBLISH = "publish-secret"
 PRINCIPAL_HEADER = "x-dfo-principal"
@@ -137,7 +148,12 @@ _SKILLS = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_publishe
 and stays storable."""
 
 
-def _cell(*, llm: object | None = None, durable: Rows | None = None) -> SearchDepsCell:
+def _cell(
+    *,
+    llm: object | None = None,
+    durable: Rows | None = None,
+    withdrawn: WithdrawnReader | None = None,
+) -> SearchDepsCell:
     graph = FakeGraph()
     cache = None
     if durable is not None:
@@ -155,6 +171,7 @@ def _cell(*, llm: object | None = None, durable: Rows | None = None) -> SearchDe
         generation=FakeGeneration(token="gen-a"),
         skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
         response_cache=cache,
+        withdrawn_datasets=withdrawn,
     )
     cell = SearchDepsCell()
     cell.set(deps, request_scope=nullcontext)
@@ -368,6 +385,87 @@ def test_the_stream_equals_the_buffered_body_on_recorded_answers(case):
     assert "X-RateLimit-Remaining" in buffered.headers["access-control-expose-headers"]
 
 
+class Withdrawn:
+    """The datasets whose current stored version is withdrawn, None when it cannot be read."""
+
+    def __init__(self, *ids: str, known: bool = True) -> None:
+        self.ids = frozenset(ids) if known else None
+
+    def begin(self) -> None: ...
+
+    async def current(self) -> frozenset[str] | None:
+        return self.ids
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["withdrawn", "unchecked"])
+def test_a_part_of_a_withdrawn_dataset_shows_no_figure_beside_one_that_shows_its_own(known):
+    """The withheld part keeps its status and dataset and warns once. With no set of
+    withdrawn datasets every part is withheld."""
+    response, first, second = _two_definite_parts()
+    services = lambda: _services(Definitions(), Ledger())  # noqa: E731
+    with _recorded({"main": response}):
+        plain = _both(_app(services()), {"question": "q"})[0].json()
+        cell = _cell(withdrawn=Withdrawn(second, known=known))
+        buffered, streamed = _both(_app(services(), cell), {"question": "q"})
+
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    # A stored copy would outlive a takedown, or a check that failed.
+    assert {r.headers["cache-control"] for r in (buffered, streamed)} == {"no-store"}
+    code = "observations_withdrawn" if known else "withdrawal_check_failed"
+    parts = buffered.json()["parts"]
+    withheld = [part for part in parts if code in {w["code"] for w in part.get("warnings", [])}]
+    assert [p["dataset"]["id"] for p in withheld] == ([second] if known else [first, second])
+    if known:
+        assert parts[0] == plain["parts"][0]
+    for part in withheld:
+        before = plain["parts"][part["index"]]
+        assert (part["status"], part["dataset"]) == ("definite", before["dataset"])
+        # How many members hold data is read from the data.
+        assert "members" in before and "members" not in part
+        assert part["sentence"] != before["sentence"] or not re.search(r"\d", before["sentence"])
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["withdrawn", "unchecked"])
+@pytest.mark.parametrize("elected", [True, False], ids=["elected", "near"])
+def test_a_refusal_whose_near_match_is_withheld_is_answered(known, elected):
+    """A part names the reading Search elected, and its warning that dataset, without how many
+    series it has. It does not show a match that was only near, so no warning names that one,
+    whose definition row the answer does not store."""
+    stored = Path(__file__).parents[3] / "fixtures" / "consumer_surface_recordings"
+    recorded = json.loads((stored / "elected-reading-refused.json").read_bytes())["v1"]
+    response = Resolution.model_validate(
+        {key: value for key, value in recorded.items() if key != "status"}
+    )
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart)
+    assert part.no_data.elected_count
+    if not elected:
+        part.no_data.elected_count = None
+    near = [
+        part.no_data.flagged_match,
+        part.no_data.alternate_match,
+        *(part.no_data.nearest_real or ()),
+    ]
+    ids = [spec.spec_id for spec in near if spec is not None]
+    assert ids
+    definitions = Definitions()
+    with _recorded({"main": response}):
+        cell = _cell(withdrawn=Withdrawn(*ids, known=known))
+        buffered, streamed = _both(_app(_services(definitions, Ledger()), cell), {"question": "q"})
+    assert (buffered.status, streamed.status) == (200, 200)
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    (shown,) = buffered.json()["parts"]
+    assert shown["status"] == "no_data"
+    code = "observations_withdrawn" if known else "withdrawal_check_failed"
+    named = {w["dataset"]["id"] for w in shown.get("warnings", []) if w["code"] == code}
+    assert named == ({shown["dataset"]["id"]} if elected else set())
+    assert ("dataset" in shown) == elected
+    assert "elected_count" not in shown["refusal"].get("params", {})
+    assert "DFO elected" not in shown["refusal"]["detail"]
+
+
 @pytest.mark.parametrize("case", ["crs-001", "crs-040", "weo-044", "ids-006", "weo-008"])
 def test_every_id_the_answer_names_has_its_row_written_before_its_part(case):
     definitions = Definitions()
@@ -517,6 +615,15 @@ def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
         if second - first:
             return response, first, second - first
     raise AssertionError("no recorded answer has a second part with ids of its own")
+
+
+def _two_definite_parts() -> tuple[Resolution, str, str]:
+    """A recorded answer whose first two parts are definite over two datasets, and their ids."""
+    for _, response in PANEL:
+        ids = [part.spec.spec_id for part in response.parts if isinstance(part, DefinitePart)]
+        if len(ids) == len(response.parts) == 2 and ids[0] != ids[1]:
+            return response, ids[0], ids[1]
+    raise AssertionError("no recorded answer has two definite parts")
 
 
 def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
@@ -1221,6 +1328,38 @@ def test_an_unregistered_base_answers_dataset_unknown_before_any_read():
     assert reply.json()["code"] == "dataset_unknown"
 
 
+@pytest.mark.parametrize(
+    ("failure", "status", "code"),
+    [
+        (DatasetStoreConnectionError("dead"), 503, "service_unavailable"),
+        (pg8000.exceptions.InterfaceError("network error"), 503, "service_unavailable"),
+        (pg8000.exceptions.DatabaseError({"C": "57014"}), 503, "service_unavailable"),
+        (SpecRegistryStoreError("down", transient=True), 503, "service_unavailable"),
+        (pg8000.exceptions.DatabaseError({"C": "42601"}), 500, "internal_error"),
+        (SpecRegistryStoreError("a fault"), 500, "internal_error"),
+    ],
+    ids=["dial", "transport", "cut", "registry", "bad-statement", "registry-fault"],
+)
+def test_a_base_whose_store_does_not_answer_is_retryable(monkeypatch, failure, status, code):
+    """A statement the store refuses for good stays a fault of the service."""
+    from dfo_apis.v2.answer import base
+    from tests.apis.v2.options_support import StoredDatasets
+
+    def stored(*_: object) -> None:
+        raise failure
+
+    monkeypatch.setattr(base, "stored_dataset", stored)
+    app = build_v2_app(
+        [RouteGroup.SEARCH],
+        datasets=StoredDatasets({}).runtime(),
+        search_deps=_cell(),
+        search_answers=_services(Definitions(), Ledger()),
+        edit_checks=fake_graph_checks(),
+    )
+    reply = asyncio.run(call(app, {"base": "spec_" + "a" * 32}))
+    assert (reply.status, reply.json()["code"]) == (status, code)
+
+
 def test_route_4_is_absent_without_the_search_group():
     app = build_v2_app([RouteGroup.SERVICE], release_id=lambda: RELEASE)
     reply = asyncio.run(call(app, {"question": "q"}))
@@ -1582,31 +1721,72 @@ def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut
     assert held_past_reply < 0.5
 
 
+def deadlines_on_demand(monkeypatch) -> Callable[[], None]:
+    """A call that expires every `asyncio.timeout` and `asyncio.wait_for` open when it runs, on the loop that runs
+    it. A test reaches a deadline at the step it means to cut, however slow the steps before
+    it, and on any loop: uvloop times a set timer on its own clock, whatever `loop.time` says."""
+    opened: list[asyncio.Timeout] = []
+    real = asyncio.timeout
+
+    def timeout(delay: float | None) -> asyncio.Timeout:
+        opened.append(real(delay))
+        return opened[-1]
+
+    def expire() -> None:
+        now = asyncio.get_running_loop().time()
+        for one in opened:
+            # A timeout already left takes no new time.
+            with suppress(RuntimeError):
+                if one.when() is not None:
+                    one.reschedule(now)
+
+    monkeypatch.setattr(asyncio, "timeout", timeout)
+    # The name `asyncio.wait_for` calls.
+    monkeypatch.setattr(asyncio.timeouts, "timeout", timeout)
+    return expire
+
+
+class _HeldRead(threading.Event):
+    """A gate that calls `on_wait` when a read reaches it, and notes in `returned` that the
+    read stopped waiting."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.on_wait: Callable[[], object] = lambda: None
+        self.returned = False
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.on_wait()
+        try:
+            return super().wait(timeout)
+        finally:
+            self.returned = True
+
+
 def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
     """The quarantine read runs under the time the hard deadline leaves and is awaited no
-    longer than it, so a read held on the store ends the answer at the deadline. The read is
-    held up to 30 s, so a 15 s bound tells the two apart under any load. The identity rules
-    load first, since their one-time load inside the projection could take the deadline
-    before the read starts."""
-    runtime.runtime_rules()
-    short_budget(monkeypatch, soft=0.2, hard=2.0)
-    gate = threading.Event()
+    longer than it, so a read held on the store ends the answer at the deadline, with the
+    read still held."""
+    short_budget(monkeypatch, soft=30, hard=60)
+    expire_deadlines = deadlines_on_demand(monkeypatch)
+    gate = _HeldRead()
     definitions = Definitions(read_gate=gate)
 
-    async def run() -> tuple[Reply, float]:
-        started = time.monotonic()
+    async def run() -> tuple[Reply, bool]:
+        loop = asyncio.get_running_loop()
+        gate.on_wait = lambda: loop.call_soon_threadsafe(expire_deadlines)
         reply = await call(_app(_services(definitions, Ledger())), {"question": "q"})
-        took = time.monotonic() - started
+        held = not gate.returned
         gate.set()
         await _drained()
-        return reply, took
+        return reply, held
 
     with _recorded({"main": _PANEL["crs-001"]}):
-        reply, took = asyncio.run(run())
+        reply, held = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
-    assert took < 15
+    assert held
     assert len(definitions.read_timeouts) == 1
-    assert 0 < definitions.read_timeouts[0] <= 2000
+    assert 0 < definitions.read_timeouts[0] <= 60_000
 
 
 @pytest.mark.parametrize("sse", [False, True])

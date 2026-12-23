@@ -62,8 +62,13 @@ class SpecRegistryStoreError(SpecRegistryError):
     """Registry store failure with safe diagnostics only.
 
     Store-error text includes safe diagnostics without driver messages or exception context.
-    Logs include the exception class and SQLSTATE when available.
+    Logs include the exception class and SQLSTATE when available. `transient` says that a later
+    try can succeed (`connection.store_is_unavailable`).
     """
+
+    def __init__(self, failure: str, *, transient: bool = False) -> None:
+        super().__init__(failure)
+        self.transient = transient
 
 
 class StoredBytesMismatch(SpecRegistryError):
@@ -87,3 +92,10 @@ class SpecRegistryUnavailable(SpecRegistryError, Refusal):
     code = "service_unavailable"
     retryable = True
     detail = "the registry write pool had no connection free right now; retry"
+
+
+def registry_is_unavailable(exc: BaseException) -> bool:
+    """Whether `exc` says the registry could not answer and a later try can."""
+    return isinstance(exc, SpecRegistryUnavailable) or (
+        isinstance(exc, SpecRegistryStoreError) and exc.transient
+    )

@@ -103,11 +103,16 @@ def facets_at_own_places(
     A `StatVar` with no places maps to `{}` and is not read.
 
     `settled`, given the facets read so far, says whether the caller does not need any more of
-    them. The reads stop after the first read it accepts, and the statistical variables no read reached
-    are left out of the result. Each read is then split into the groups the graph sends
+    them. The reads stop after the first read it accepts, and the statistical variables no read
+    reached are left out of the result. Each read is then split into the groups the graph sends
     apart (`EngineGraphClient.observation_read_groups`), so `settled` is asked after every
-    request: the UN System Data Commons reads by GET, about 70 statistical variables to a request, and
-    a read of a 2,896-member family at one place is 40 of them.
+    request: the UN System Data Commons reads by GET, about 70 statistical variables to a
+    request, and a read of a 2,896-member family at one place is 40 of them. A plan of several
+    reads starts with the first `StatVar` alone, at its places, and runs in full where that does
+    not settle the caller. The read that names the `StatVar` again takes it from the request's
+    record (`request_facets.RequestFacets`) where the client has an observation cache, the
+    record had room for it and that read is at the same places; otherwise it asks for it again.
+    A plan of one read holds every `StatVar`.
     """
     by_places: dict[tuple[str, ...], list[str]] = {}
     for sv, places in places_of.items():
@@ -126,6 +131,10 @@ def facets_at_own_places(
             for chunk, places in reads
             for group in graph.observation_read_groups(chunk, list(places), needs_dates)
         ]
+        if len(reads) > 1:
+            alone = ([read_svs[0]], tuple(places_of[read_svs[0]]))
+            if reads[0] != alone:
+                reads = [alone, *reads]
 
     facets: dict[str, dict[str, list[Facet]]] = {
         sv: {} for sv, places in places_of.items() if not places
@@ -222,8 +231,10 @@ def _probe_and_scan(
     `years` window and judges them over the years that could contain its newest point.
     Stop once a member has a point in `judged_years` and every higher-ranked member has
     been read, or once every member has been read.
-    "Latest life expectancy data" at the default scope elects the family's total from its first
+    The first member is read alone where the family takes several reads (`facets_at_own_places`):
+    "latest life expectancy data" at the default scope elects the family's total from that
     read, where reading all 351 members of the catalogue family takes 27 reads of 2 to 3 s each.
+    A family one read covers is read whole.
     Without `elects`, as for a set binding, a family keeping several members, which the
     answer serves together, or a family whose `minted` members include an elected dataset,
     every member is read, and so is every member of a `facet_batch` read.
@@ -583,7 +594,8 @@ def standard_resolve(
     or `consulted_union`, so a countries fallback this request alone took that shapes the
     result keeps the answer out of the response cache.
     The result includes the union of the scopes of the statistical variables it names as
-    ``default_scope``, and none when no member asserts every bound property, since it then
+    ``default_scope``, unsettled when the scope of a member it serves, or tried ahead of the
+    one it elects, did not settle, and none when no member asserts every bound property, since it then
     serves no `StatVar`. A presence read that lacks one of those members raises
     `AssertionError`. A subject entity beside it raises too.
 
@@ -619,12 +631,16 @@ def standard_resolve(
             )
         place_dcids = list(default_presence.consulted_union(answering).places)
 
+    # The members the answer asked for: every one it serves, or tried in election order.
+    asked = answering if multi_collect else served
     # The places the default-scope facet reads covered, once they have been read.
     read_places: set[str] | None = None
 
     def scoped(result: Materialised) -> Materialised:
-        """`result` settled on the default scope of the statistical variables it serves. A scope naming a
-        place the facet reads did not cover raises. An unread place can still have data."""
+        """`result` settled on the default scope of the statistical variables it serves, unsettled
+        when that of any `asked` member is: a member with no row at its countries can have one
+        at a place this request did not read. A scope naming a place the facet reads did not
+        cover raises. An unread place can still have data."""
         if default_presence is None:
             return result
         scope = default_presence.consulted_union(result.sv_dcids)
@@ -633,6 +649,8 @@ def standard_resolve(
                 f"the default scope of {result.sv_dcids!r} settles on {sorted(unread)!r}, "
                 "which the facet reads did not cover"
             )
+        if not default_presence.consulted_union(asked).settled:
+            scope = replace(scope, every_place=False, settled=False)
         return replace(result, default_scope=scope)
 
     scope_check = default_scope_short_circuit(
@@ -788,6 +806,8 @@ def standard_resolve(
             )
         )
 
+    if not multi_collect and not serves_every:
+        asked = served[: served.index(collected[0][0]) + 1]
     return scoped(
         _materialise_collected(
             collected,

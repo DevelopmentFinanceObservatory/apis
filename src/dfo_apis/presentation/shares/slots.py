@@ -72,8 +72,9 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from functools import cached_property
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 import pyarrow.parquet as pq
 
@@ -116,9 +117,10 @@ from dfo_data_tools.assembler.pipeline.export_component import (
     export_component_data,
 )
 from dfo_data_tools.assembler.pipeline.render import render_component
-from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
+from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision, without_title
 from dfo_data_tools.materialise.output.formats import ExcelIllegalCharacterError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 
@@ -133,6 +135,7 @@ __all__ = [
     "NamedFrame",
     "RetentionUnavailable",
     "ShareSlotEmpty",
+    "ShownRevision",
     "SlotData",
     "SlotFormat",
     "SlotServed",
@@ -148,6 +151,7 @@ __all__ = [
     "serving_frame",
     "shown_card",
     "slot_card",
+    "withheld",
 ]
 
 logger = logging.getLogger(__name__)
@@ -224,9 +228,10 @@ class FrameNotServed(Exception):
 
 class FrameExpired(Exception):
     """The slot served its card on the frame a read names, and that frame is past the share
-    route's retention: its version record is gone or revoked, it links no stored frame, or its
-    `held_until` has passed. When only its `held_until` has passed, a dataset file read can
-    renew the frame's rows while their stored bytes exist. Maps to 410 `frame_expired`."""
+    route's retention: its version record is gone, it links no stored frame, or its
+    `held_until` has passed. A withdrawn frame is refused as `FrameUnavailable`. When only its
+    `held_until` has passed, a dataset file read can renew the frame's rows while their stored
+    bytes exist. Maps to 410 `frame_expired`."""
 
     def __init__(self, *, share_id: str, slot: int, frame: FrameRef, reason: str) -> None:
         self.share_id = share_id
@@ -324,6 +329,50 @@ def shown_card(share: ShareRecord, slot: int, *, deps: SharesDeps) -> ShareCard:
     if any(map(hides_v1_drawing, causes)):
         raise ShareSlotEmpty(share_id=share.id, slot=slot)
     return card
+
+
+def withheld(frame: FrameRef | None, *, deps: SharesDeps) -> bool:
+    """Whether `frame` may not be shown (`deps.check_frame`), for a read that can serve another
+    frame in its place or refuse. `named_frame` checks a frame a read names."""
+    try:
+        if frame is not None:
+            deps.check_frame(frame)
+    except FrameUnavailable:
+        return True
+    return False
+
+
+@dataclass(frozen=True)
+class ShownRevision:
+    """The card revision `card` of a slot, for one request. The revision and the standing of the
+    frame it was written on are each read once, so a reply and its ETag agree on the title."""
+
+    card: ShareCard
+    deps: SharesDeps
+
+    @cached_property
+    def record(self) -> RevisionRecord:
+        return read_stored_revision(
+            component_id=self.card.component_id,
+            revision=self.card.revision,
+            revision_store=self.deps.slot_revisions,
+        )
+
+    @cached_property
+    def _written_on(self) -> FrameRef | None:
+        """The frame the title was written on, which a snapshot made from a live share, or an
+        imported one, can show another in place of."""
+        body = cast("Mapping[str, str] | None", self.record.stored_intent.get("frame_ref"))
+        return FrameRef(**body) if body is not None else None
+
+    @cached_property
+    def _source_withheld(self) -> bool:
+        return withheld(self._written_on, deps=self.deps)
+
+    def untitled_on(self, frame: FrameRef | None) -> bool:
+        """Whether the card drawn on `frame` leaves out its stored title: the author wrote it on
+        another frame, which may no longer be shown, and it can state a figure of that frame."""
+        return frame is not None and frame != self._written_on and self._source_withheld
 
 
 def serving_frame(*, share: ShareRecord, slot: int, card: ShareCard, deps: SharesDeps) -> FrameRef:
@@ -430,10 +479,10 @@ def _serve_on_slot_frame_once[T](
                     next_check_at=now + timedelta(seconds=wait),
                 )
             logger.warning(
-                "Share %s slot %s cannot draw %s on %s; serving %s%s",
-                share.id,
+                "Share digest %s slot %s cannot draw %s on %s; serving %s%s",
+                key_digest("share", share.id),
                 slot,
-                card.component_id,
+                key_digest("component", card.component_id),
                 failing,
                 check.frame,
                 "" if wait is None else f" for {wait:g} s",
@@ -450,10 +499,10 @@ def _serve_on_slot_frame_once[T](
                 # The last good frame cannot be drawn either; the card's frame, which its
                 # share pinned, serves in its place for the same wait.
                 logger.warning(
-                    "Share %s slot %s cannot draw %s on %s; serving its own frame",
-                    share.id,
+                    "Share digest %s slot %s cannot draw %s on %s; serving its own frame",
+                    key_digest("share", share.id),
                     slot,
-                    card.component_id,
+                    key_digest("component", card.component_id),
                     check.frame,
                     exc_info=True,
                 )
@@ -466,14 +515,14 @@ def _serve_on_slot_frame_once[T](
             share_id=share.id, slot=slot, card=card, check=check, read=last
         ):
             logger.info(
-                "Share %s slot %s kept a check written during its read; this read's check "
+                "Share digest %s slot %s kept a check written during its read; this read's check "
                 "on %s was not stored",
-                share.id,
+                key_digest("share", share.id),
                 slot,
                 check.frame,
                 extra={
                     JSON_FIELDS_ATTR: {
-                        "share_id": share.id,
+                        "share_digest": key_digest("share", share.id),
                         "slot": slot,
                         "slot_check": "declined",
                     }
@@ -540,10 +589,10 @@ def _serve_kept[T](
         if check.frame == card.frame:
             raise
         logger.warning(
-            "Share %s slot %s cannot draw %s on %s; serving its own frame",
-            share.id,
+            "Share digest %s slot %s cannot draw %s on %s; serving its own frame",
+            key_digest("share", share.id),
             slot,
-            card.component_id,
+            key_digest("component", card.component_id),
             check.frame,
             exc_info=True,
             extra={JSON_FIELDS_ATTR: _refusal_fields(_drawing_refusal(exc))},
@@ -570,6 +619,8 @@ def named_frame(
     Raises:
         FrameNotServed: The slot's history has no entry of `card` on `frame`, which includes
             every frame for a note's card, or `named_card` is not `card`.
+        FrameUnavailable: `frame` is withdrawn (`revoked`), or `deps.check_frame` refuses it for
+            another reason.
         FrameExpired: `frame` is past the share route's retention: `frame_retention` does not find any servable
             version or stored frame (`RetentionUnreadable`), or its `held_until` has passed.
         RetentionUnavailable: The door has no snapshot reader, or the keyed v2 read after a v1
@@ -587,9 +638,12 @@ def named_frame(
     )
     if standing is None:
         raise FrameNotServed(share_id=share.id, slot=slot, frame=frame)
+    deps.check_frame(frame)
     try:
         retention = frame_retentions.frame_retention(frame, snapshot_reader=deps.snapshot_reader)
     except RetentionUnreadable as exc:
+        if exc.taken_down:
+            raise FrameUnavailable(reason="revoked", detail=str(exc)) from exc
         raise FrameExpired(share_id=share.id, slot=slot, frame=frame, reason=str(exc)) from exc
     except V2RecordUnreadable:
         raise RetentionUnavailable from None
@@ -622,26 +676,23 @@ def serve_slot(
     *,
     share: ShareRecord,
     slot: int,
+    shown: ShownRevision,
     format: SlotFormat,
     bundle: bool,
     deps: SharesDeps,
     named: NamedFrame | None = None,
 ) -> SlotData:
-    """Serve slot `slot` of `share` in `format`, as the export's bundle when `bundle` is set,
+    """Serve slot `slot` of `share`, which shows `shown`, in `format`, as the export's bundle when `bundle` is set,
     and record the frame served. `bundle` must be false for `json`. With `named`, which
     `named_frame` gave for the slot's card, serve the rows on its frame at its freshness and
     record nothing.
 
     Raises:
-        ShareSlotEmpty: No such slot, or it has no card.
         ComponentHoldsNoData: The card is a note or does not show any data values.
         Any refusal of the card's export on the frame it serves.
     """
     assert not (bundle and format == "json")
-    card = slot_card(share, slot)
-    record = read_stored_revision(
-        component_id=card.component_id, revision=card.revision, revision_store=deps.slot_revisions
-    )
+    card, record = shown.card, shown.record
     if card.frame is None:
         raise ComponentHoldsNoData(
             component_id=card.component_id,
@@ -650,7 +701,8 @@ def serve_slot(
         )
 
     def draw(on: FrameRef) -> ComponentExportFile:
-        return _export(card, frame=on, record=record, format=format, bundle=bundle, deps=deps)
+        deps.check_frame(on)
+        return _export(card, frame=on, shown=shown, format=format, bundle=bundle, deps=deps)
 
     served = (
         serve_on_slot_frame(share=share, slot=slot, card=card, record=record, deps=deps, draw=draw)
@@ -681,26 +733,28 @@ def serve_slot(
 
 
 def serve_slot_card(
-    *, share: ShareRecord, slot: int, deps: SharesDeps, named: NamedFrame | None = None
+    *,
+    share: ShareRecord,
+    slot: int,
+    shown: ShownRevision,
+    deps: SharesDeps,
+    named: NamedFrame | None = None,
 ) -> SlotData:
-    """Serve the card slot `slot` of `share` shows, as a component read with the `frame` it is
+    """Serve `shown`, the card slot `slot` of `share` shows, as a component read with the `frame` it is
     drawn on and `freshness`, drawn on the frame the slot serves (`serve_on_slot_frame`), and
     record the frame served. A note's card is its stored read, `current`, on no frame. With
     `named`, which `named_frame` gave for the slot's card, draw the card on its frame at its
     freshness with the retention it read, and record nothing.
 
     Raises:
-        ShareSlotEmpty: No such slot, or it has no card.
         FrameUnavailable: The frame it serves was taken down.
         Any other refusal of drawing the card on the frame it serves.
     """
-    card = slot_card(share, slot)
-    record = read_stored_revision(
-        component_id=card.component_id, revision=card.revision, revision_store=deps.slot_revisions
-    )
+    card, record = shown.card, shown.record
 
     def draw(on: FrameRef) -> dict[str, object]:
-        document = _card_document(card, frame=on, record=record, deps=deps)
+        deps.check_frame(on)
+        document = _card_document(card, frame=on, shown=shown, deps=deps)
         retention = (
             named.retention
             if named is not None
@@ -716,7 +770,7 @@ def serve_slot_card(
         document, served_on, freshness = served.drawn, served.frame, served.freshness
     elif card.frame is None:
         document = {
-            **_card_document(card, frame=None, record=record, deps=deps),
+            **_card_document(card, frame=None, shown=shown, deps=deps),
             "retention": None,
         }
     else:
@@ -767,11 +821,13 @@ def _shown_retention(
 
 
 def _card_document(
-    card: ShareCard, *, frame: FrameRef | None, record: RevisionRecord, deps: SharesDeps
+    card: ShareCard, *, frame: FrameRef | None, shown: ShownRevision, deps: SharesDeps
 ) -> dict[str, object]:
     """The components door's read of the card revision on `frame`: its stored read on the
-    frame it is stored on, or with none, else drawn on `frame`. The caller adds the frame's
+    frame it is stored on, or with none, else drawn on `frame`, with the title built from it
+    where the stored one is left out (`ShownRevision.untitled_on`). The caller adds the frame's
     retention."""
+    record = shown.record
     if frame is None or record.stored_intent.get("frame_ref") == _frame_body(frame):
         document = dict(
             get_component(
@@ -781,6 +837,7 @@ def _card_document(
             )
         )
     else:
+        untitled = shown.untitled_on(frame)
         reply = render_component(
             component_id=card.component_id,
             revision=card.revision,
@@ -789,8 +846,10 @@ def _card_document(
             revision_store=deps.slot_revisions,
             release_registry=deps.release_registry,
             vocabulary_source=deps.vocabulary_source,
+            untitled=untitled,
         )
-        document = serialize_read_reply(reply, stored_intent=record.stored_intent)
+        stated = without_title(record) if untitled else record
+        document = serialize_read_reply(reply, stored_intent=stated.stored_intent)
     return document
 
 
@@ -972,7 +1031,7 @@ def _live_check(
         last=last,
         now=now,
         deps=deps,
-        label=f"{share.id} slot {slot}",
+        label=f"{key_digest('share', share.id)} slot {slot}",
     )
     return check, True, last
 
@@ -990,7 +1049,9 @@ def ask_newest_frame(
     check is due again after `FRESHNESS_WINDOW`, or after the retry time of a pending answer."""
     due = now + FRESHNESS_WINDOW
     if deps.newest is None:
-        logger.error("Share %s cannot check for newer data: no Datasets surface answers", label)
+        logger.error(
+            "Share digest %s cannot check for newer data: no Datasets surface answers", label
+        )
         return SlotCheck(frame=last, freshness="stale", checked_at=now, next_check_at=due)
     try:
         answer = deps.newest.newest(frame, rendering=rendering)
@@ -998,7 +1059,7 @@ def ask_newest_frame(
         # Every refusal and failure of the refresh or the run leaves the slot on its last frame,
         # which the reply states as stale, until the next check.
         logger.warning(
-            "Share %s newer-data check of %s failed",
+            "Share digest %s newer-data check of %s failed",
             label,
             frame,
             exc_info=True,
@@ -1011,7 +1072,7 @@ def ask_newest_frame(
         # recipe, never cleared, and an unmigrated one, settled only by an operator's sweep,
         # both take.
         logger.info(
-            "Share %s keeps its last frame: the recipe of %s answers %s",
+            "Share digest %s keeps its last frame: the recipe of %s answers %s",
             label,
             frame,
             answer.code,
@@ -1033,14 +1094,14 @@ def _export(
     card: ShareCard,
     *,
     frame: FrameRef,
-    record: RevisionRecord,
+    shown: ShownRevision,
     format: SlotFormat,
     bundle: bool,
     deps: SharesDeps,
 ) -> ComponentExportFile:
     """The card's export on `frame`, which is a target unless the card revision is stored on
     it, bundled when `bundle` is set. JSON reads the unbundled Parquet export."""
-    target = None if record.stored_intent.get("frame_ref") == _frame_body(frame) else frame
+    target = None if shown.record.stored_intent.get("frame_ref") == _frame_body(frame) else frame
     return export_component_data(
         component_id=card.component_id,
         revision=card.revision,
@@ -1051,6 +1112,7 @@ def _export(
         site_url=deps.site.public_site_url,
         target_frame=target,
         release_registry=deps.release_registry if target is not None else None,
+        untitled=target is not None and shown.untitled_on(target),
     )
 
 

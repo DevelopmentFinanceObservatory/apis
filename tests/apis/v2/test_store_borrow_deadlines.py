@@ -25,6 +25,7 @@ from dfo_apis.presentation.components.write import Edit, WriteResult, write_comp
 from dfo_apis.stores.database.definition_rows import DefinitionRow, DefinitionRows
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.withdrawn_datasets import WithdrawnDatasets
 from dfo_apis.v2 import components
 from dfo_apis.v2.answer.described import described_identity, described_part
 from dfo_apis.v2.builds import stored_dataset
@@ -47,7 +48,9 @@ class _ExhaustedSource:
         self.borrow_timeouts: list[float | None] = []
 
     @contextmanager
-    def borrow(self, *, timeout: float | None = 30.0) -> Generator[RecordingConnection]:
+    def borrow(
+        self, *, timeout: float | None = 30.0, deadline: float | None = None
+    ) -> Generator[RecordingConnection]:
         self.borrow_timeouts.append(timeout)
         raise PoolTimeoutError("no connection")
         yield RecordingConnection()
@@ -88,6 +91,13 @@ def _definition_rows(write: bool) -> Callable[[LiveDatasetStore], Any]:
         return asyncio.run(rows.confirm([_DATASET]))
 
     return run
+
+
+def _withdrawn_datasets(store: LiveDatasetStore) -> Any:
+    """The read of the withdrawn datasets, which `WithdrawnDatasets` starts with its budget."""
+    reader = WithdrawnDatasets()
+    reader._store = store
+    return reader._read(time.monotonic() + _CUT)
 
 
 def _withdrawal() -> Edit:
@@ -155,6 +165,7 @@ def _component_read(store: LiveDatasetStore) -> Any:
             PoolTimeoutError,
             id="search-definition-row-confirm",
         ),
+        pytest.param(_withdrawn_datasets, PoolTimeoutError, id="search-withdrawn-datasets"),
         pytest.param(_component_read, PoolTimeoutError, id="component-read"),
         pytest.param(_component_write, PoolTimeoutError, id="component-write-batch"),
         pytest.param(_bound(_chart_lineage), PoolTimeoutError, id="chart-lineage"),

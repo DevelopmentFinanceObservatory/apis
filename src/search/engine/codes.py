@@ -34,7 +34,11 @@ URI. Gate codes appear only in the refusal registry.
 
 from __future__ import annotations
 
-from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_WITHDRAWN,
+    QUERY_QUALIFIER_DROPPED,
+    WITHDRAWAL_CHECK_FAILED,
+)
 from dfo_apis.search.render.observations import (
     OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
     OBSERVATIONS_PREVIEW_TOO_LARGE,
@@ -274,6 +278,10 @@ WARNING_CODES: frozenset[str] = frozenset(
         "observations_nothing_to_probe",
         "observations_clients_unavailable",
         "observations_no_points",
+        # A dataset whose current stored version is withdrawn, or an answer that could not
+        # learn which are (models/parts/warning_codes.py).
+        OBSERVATIONS_WITHDRAWN,
+        WITHDRAWAL_CHECK_FAILED,
         "availability_probe_failed",
         "place_scope_defaulted",
         QUERY_QUALIFIER_DROPPED,

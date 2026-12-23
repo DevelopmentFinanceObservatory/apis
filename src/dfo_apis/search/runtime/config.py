@@ -544,10 +544,13 @@ class SearchSettings(BaseSettings):
     # Enable raw-text response caching. The deployed model/seed pin preserves behaviour.
     response_cache_enabled: bool = True
 
-    # Exact serialised response bytes retained before LRU eviction. The cache stores encoded bytes.
+    # Bytes of stored answers retained before LRU eviction. The cache stores each answer
+    # compressed, and both caps count the compressed bytes.
     response_cache_max_bytes: int = 64 * 1024 * 1024
 
-    # Oversized responses are served without storage, protecting other entries from eviction.
+    # Compressed bytes of one answer. A larger one is served without storage, protecting other
+    # entries from eviction, and so is one whose plain size is over
+    # `search.engine.response_cache_flow.MAX_PLAIN_ENTRY_BYTES` (8 MiB).
     response_cache_max_entry_bytes: int = 2 * 1024 * 1024
 
     # Bytes used by the part memo for resubmitted identity regions, in total and per region.

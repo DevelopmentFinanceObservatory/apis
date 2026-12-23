@@ -66,6 +66,7 @@ def _scope(
     un_system_enabled: bool = True,
     definition_rows: bool = False,
     party_totals_left_out: bool = False,
+    unshown_left_out: bool = False,
     unread_base_warned: bool = False,
 ) -> dict:
     return scope_document(
@@ -89,6 +90,7 @@ def _scope(
         un_system_enabled=un_system_enabled,
         definition_rows=definition_rows,
         party_totals_left_out=party_totals_left_out,
+        unshown_left_out=unshown_left_out,
         unread_base_warned=unread_base_warned,
     )
 
@@ -422,6 +424,7 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
             _scope(party_totals_left_out=True),
             id="party_totals_left_out",
         ),
+        pytest.param("unshown_left_out", _scope(unshown_left_out=True), id="unshown_left_out"),
         pytest.param(
             "unread_base_warned", _scope(unread_base_warned=True), id="unread_base_warned"
         ),

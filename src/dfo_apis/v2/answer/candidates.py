@@ -34,10 +34,12 @@ class Mark:
 @dataclass(frozen=True, slots=True)
 class Reading:
     """One candidate of a part, its v2 form in `candidate` (with `dataset` and `sentence`),
-    and the marks that can tell its sentence apart from another reading's."""
+    the marks that can tell its sentence apart from another reading's, and whether its place
+    check did not settle (`ResolvedScope.unsettled`)."""
 
     candidate: dict[str, Any]
     marks: tuple[Mark, ...] = field(default=())
+    unsettled: bool = False
 
     @property
     def dataset_id(self) -> str:

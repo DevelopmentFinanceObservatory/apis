@@ -40,7 +40,6 @@ import secrets
 import shutil
 import sys
 import tempfile
-import traceback
 from collections import Counter
 from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -87,6 +86,8 @@ from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Trans
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_data_tools.description.records.stored import CONTENT_VERSION_PATTERN, VERSION_ID_PATTERN
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import failure_text, failure_trace
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 FETCH_ROWS = 200
 """The rows one `FETCH` of a cursor reads."""
@@ -499,6 +500,7 @@ def _declared(*groups: tuple[str, str, str]) -> Mapping[str, str]:
 
 _CALLER = "a keyed digest of a caller's address or key"
 _TOKEN = "a digest of a write token or of the request made with one"
+_SERIES = "a series of the graph and the deployment that lists it, which name no dataset"
 _MIGRATIONS = "the names and checksums of applied migration files"
 
 UNREAD = _declared(
@@ -511,6 +513,7 @@ UNREAD = _declared(
     ("datasets.artifact_reference", "principal artifact_digest reference_kind", _OWN),
     ("datasets.caller_allowance", "kind", _OWN),
     ("datasets.caller_allowance", "caller_key", _CALLER),
+    ("datasets.capped_place_list", "stat_var backend", _SERIES),
     ("datasets.component_hold", "component_id", _COMPONENT),
     ("datasets.component_hold", "drawn", _VERSION),
     ("datasets.component_live_subscription", "component_id dataset_id", _COMPONENT),
@@ -526,6 +529,10 @@ UNREAD = _declared(
     ("datasets.copy_claim", "claim_key generation state spends artifact_digest", _OWN),
     ("datasets.daily_count", "class", _OWN),
     ("datasets.daily_count", "caller_key", _CALLER),
+    ("datasets.dataset_block", "dataset_id", _DATASET),
+    ("datasets.dataset_block", "version_id", _VERSION),
+    ("datasets.dataset_block", "reason_code", _OWN),
+    ("datasets.dataset_block", "set_by lifted_by lift_reason", _OPERATOR),
     ("datasets.dataset_store_schema_migrations", "version content_sha256", _MIGRATIONS),
     ("datasets.description_record", "subject_id content_version", _KEY),
     ("datasets.description_record", "basis record", _COPY),
@@ -653,7 +660,11 @@ UNREAD = _declared(
         "the coordinates of a card's series, which name no dataset",
     ),
     ("presentation.component_subject", "owner_kind owner state moved_to", _COMPONENT),
-    ("presentation.component_withdrawal", "component_id cause withdrawn_by purge_tags", _COMPONENT),
+    (
+        "presentation.component_withdrawal",
+        "component_id cause withdrawn_by purge_tags earlier_cause earlier_withdrawn_by",
+        _COMPONENT,
+    ),
     (
         "presentation.component_write",
         "intent_key actor_key dedup_key component_id state failure",
@@ -1459,12 +1470,6 @@ def collect_part(
     return trailer
 
 
-def _sqlstate(exc: Exception) -> str | None:
-    """The SQLSTATE of a pg8000 error, whose first argument is the server's fields by letter."""
-    fields = exc.args[0] if exc.args else None
-    return fields.get("C") if isinstance(fields, dict) else None
-
-
 def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
     """Write the part to the new local file or new `gs://` object `out`. The part is written to a
     scratch file first, so a failed run leaves nothing at `out`. It writes one
@@ -1517,13 +1522,13 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
             severity="ERROR",
             task="collect-identity-references",
             error=(
-                str(exc)
+                failure_text(exc)
                 if not reading or isinstance(exc, (CollectionRefused, DatasetStoreConnectionError))
                 else "a read or the write failed; error_type and traceback say where"
             ),
             error_type=type(exc).__name__,
-            sqlstate=_sqlstate(exc),
-            traceback="".join(traceback.format_tb(exc.__traceback__)),
+            sqlstate=extract_sqlstate(exc),
+            traceback=failure_trace(exc),
         )
         return 1
     unextracted = {

@@ -61,6 +61,18 @@ from dfo_apis.search.reading.words.entity_text import (
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.posted_unit import UnitReading, measure_text, unit_text
+from dfo_apis.search.reading.words.role_sets import (
+    REFUSING_ROLES,
+    GivingRole,
+    MeasurePlace,
+    Receiver,
+    asks_for_each,
+    giver_word,
+    listed_receiver,
+    lists_givers,
+    measure_places,
+    names_every_place,
+)
 from dfo_apis.search.reading.words.role_text import (
     ROLE_TEXT_NOT_RECOGNISED,
     DoorRole,
@@ -109,6 +121,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
+from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.conjoin import assemble_region
 from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.dropped_phrases import (
@@ -136,6 +149,7 @@ from search.engine.entry.parsed_fields import (
     without_unmatched_sources,
 )
 from search.engine.entry.parser_parts import (
+    axis_entity_words,
     entity_source_requests,
     parsed_sources_alone,
     parser_name_corrections,
@@ -532,6 +546,16 @@ def interpret_parts(
     part_pins = pins if pins is not None else [{} for _ in parts]
     part_table_words = table_words if table_words is not None else [None] * len(parts)
     unit_best_effort = any(p.unit is not None for p in parts)
+    one_read = parser_query is not None and len(parts) == 1
+    text = exclusions.text if parser_query is not None else None
+    places = measure_places(text or "", [p.variable_text for p in parts])
+    givers = _givers_asked(parts, qualifier_readings, query=text, places=places)
+    # A query of several parts names places for each of them only where each asks for givers.
+    places_named = None not in givers and names_every_place(exclusions.text)
+    each = [
+        _asks_for_each_giver(p, reading, query=text, alone=one_read)
+        for p, reading in zip(parts, qualifier_readings, strict=True)
+    ]
     interpreted = tuple(
         InterpretedPart(
             pointer=pointer_prefixes[i],
@@ -540,12 +564,27 @@ def interpret_parts(
             quantity=p.quantity,
             entities=tuple(e.identity for e in p.entities or ()),
             entity_surfaces=entities[i].surfaces,
-            entity_words=entities[i].words,
+            entity_words={
+                **entities[i].words,
+                **(axis_entity_words(p, query=parser_query) if parser_query is not None else {}),
+            },
             entity_roles=_entity_roles_for_part(p, parser_query=parser_query),
             member_entities=entities[i].member_entities,
             whole_entities=entities[i].whole_entities,
             role_query=role_queries_and_warnings[i][0],
             open_axes=open_axes[i],
+            giving_role=givers[i],
+            giver_phrases=qualifier_readings[i].givers,
+            every_place=reader is not None
+            and givers[i] is not None
+            and (places_named or i in reader.every_place),
+            each_giver=each[i],
+            by_giver=each[i] or lists_givers(text or "", place=places[i], lone=one_read),
+            by_receiver=(
+                _posted_receiver(p)
+                if text is None
+                else listed_receiver(text, place=places[i], lone=one_read)
+            ),
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),
@@ -566,7 +605,6 @@ def interpret_parts(
         )
         for i, p in enumerate(parts)
     )
-    one_read = parser_query is not None and len(parts) == 1
     return InterpretedRequest(
         parts=interpreted,
         door=door,
@@ -575,6 +613,70 @@ def interpret_parts(
         members_in_words=reader is not None,
         name_corrections=(),
         timing={},
+    )
+
+
+def _giver_phrases(part: ParsedPart, reading: QualifierReading) -> list[str]:
+    """The phrases of the part that hold a word for givers and do not leave them out."""
+    asked = [phrase for phrase in part.qualifiers if phrase not in reading.negated]
+    return [phrase for phrase in asked if giver_word(phrase) is not None]
+
+
+def _giving_role(part: ParsedPart, reading: QualifierReading) -> GivingRole | None:
+    """The word by which the part itself asks for givers: in one of its phrases, or the open role
+    on their side."""
+    for phrase in _giver_phrases(part, reading):
+        return giver_word(phrase)
+    sides = [word for word in part.open_roles or () if role_axis_for_text(word) == "origin"]
+    return (giver_word(sides[0]) or "origin") if sides else None
+
+
+def _givers_asked(
+    parts: Sequence[ParsedPart],
+    readings: Sequence[QualifierReading],
+    *,
+    query: str | None,
+    places: Sequence[MeasurePlace | None],
+) -> list[GivingRole | None]:
+    """The word each part asks for givers by, which its answer notes where the data does not mark
+    them: its own (`_giving_role`), else the one the `query` a reader read holds
+    (`role_sets.giver_word`). None for a part that names its giver ("aid from France"), and for
+    one that names its places where another part asks itself or names none: "population of Kenya
+    and GDP by donor" asks for donors of the GDP."""
+    own = [_giving_role(p, reading) for p, reading in zip(parts, readings, strict=True)]
+    claims = [role is not None or not p.entities for p, role in zip(parts, own, strict=True)]
+    asked: list[GivingRole | None] = []
+    for part, role, claim, place in zip(parts, own, claims, places, strict=True):
+        named = any(role_axis_for_text(e.role_text) == "origin" for e in part.entities or ())
+        if query is None or (role is None and (named or (any(claims) and not claim))):
+            asked.append(role)
+        else:
+            word = giver_word(query, after=place)
+            asked.append(word if role in (None, "origin") and word is not None else role)
+    return asked
+
+
+def _posted_receiver(part: ParsedPart) -> Receiver | None:
+    """The receiving side a posted part opens by a word for the places on it ("recipient").
+    "destination", which a reading writes for "to all countries" too, asks for no list."""
+    axes = (class_noun_axis(word) for word in part.open_roles or () if word != "destination")
+    return "recipient" if "destination" in axes else None
+
+
+def _asks_for_each_giver(
+    part: ParsedPart, reading: QualifierReading, *, query: str | None, alone: bool
+) -> bool:
+    """Whether the part asks for a figure of each giver (`role_sets.asks_for_each`): in the
+    `query` a reader read it `alone` from, else in the part's own phrases, where the query writes
+    them, or by an open role. A part of several that states neither does not say which one asks."""
+    phrases = _giver_phrases(part, reading)
+    stated = any(giver_word(word) in REFUSING_ROLES for word in part.open_roles or ())
+    if query is not None and (alone or (stated and not phrases)):
+        return asks_for_each(query)
+    if not phrases:
+        return query is None and stated
+    return all(
+        asks_for_each(phrase if query is None else query, phrase=phrase) for phrase in phrases
     )
 
 
@@ -590,7 +692,8 @@ def _check_phrase_partition(
     """Refuse a part whose posted phrases (`parsed_fields.qualifier_phrases`) do not each
     land in exactly one place: the coded qualifiers, the bind's phrases, the exclusions
     (`QualifierReading.negated`), an operation (`PartOperations.consumed`), an open axis
-    (`QualifierReading.axis_phrases`) or the part's stated scope (`_unscoped`).
+    (`QualifierReading.axis_phrases`), the givers it asks for (`QualifierReading.givers`) or the
+    part's stated scope (`_unscoped`).
 
     Raises:
         AssertionError: A phrase lands in no place or in several, a fault of the reading.
@@ -601,6 +704,7 @@ def _check_phrase_partition(
         "exclusions": {normalize(phrase) for phrase in reading.negated},
         "operations": {normalize(phrase) for phrase in consumed},
         "open axes": {normalize(phrase) for phrase in reading.axis_phrases},
+        "givers": {normalize(phrase) for phrase in reading.givers},
         "scope": {
             normalize(phrase)
             for phrase in reading.dropped
@@ -1092,8 +1196,12 @@ async def read_request(
         # stretch blanked: compared measures stay separate parts, and the stretches no
         # field claims reach the bind of a one-part request.
         query_reading = read_parser_query(parts, query=exclusions.text)
-        parts = query_reading.parts
-        reader = dataclasses.replace(reader, unclaimed=tuple(query_reading.unclaimed))
+        posted, parts = parts, query_reading.parts
+        reader = dataclasses.replace(
+            reader,
+            unclaimed=tuple(query_reading.unclaimed),
+            every_place=query_reading.every_place,
+        )
         # Two independent resolver reads. Gather raises a fault in either as itself. A part
         # whose posted sources leave it none answers before any step (`fanout`
         # `empty_scope_result`), so neither read resolves its places.
@@ -1116,8 +1224,8 @@ async def read_request(
         read = list(parts)
         for i, part in zip(sourced, read_sourced, strict=True):
             read[i] = part
-        if read != parts:
-            parts = read
+        parts = read
+        if parts != posted:
             exclusions, scope_intakes = query_reads(inp, parts)
 
     check_entity_count(parts, pointer="/input/parts")

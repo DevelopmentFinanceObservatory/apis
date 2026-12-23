@@ -50,6 +50,7 @@ from dfo_apis.search.models.spec.spec import (
 )
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
     ProvenanceRef,
 )
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task, scoped_concurrency
@@ -324,6 +325,30 @@ def test_a_lost_merged_read_omits_the_preview_and_warns(
     assert [identity_spec_id(identity) in line for line in logged] == [True] * lost
     posted = repr(identity.model_dump(mode="json", exclude_none=True))
     assert not any(posted in line for line in logged)
+
+
+def test_a_merge_with_no_plan_names_its_per_series_variables_from_its_preview(resubmits):
+    """The members' plans can serve a variable the merged answer does not, at the latest year.
+    The preview names what the merged answer serves, and with it lost the list stands."""
+    listed = [GraphRef(ref=ref, label=ref) for ref in ("oda", "stale")]
+
+    def named() -> list[GraphRef] | None:
+        merged = _merged(
+            _member("kenya", 0, _KEN_OWN, streamed=False),
+            _member("uganda", 1, _UGA_OWN, streamed=False),
+            reads=_reads(),
+        )
+        resolved = merged.spec.resolved
+        stat_vars = resolved.stat_vars.model_copy(update={"per_series_members": listed})
+        spec = merged.spec.model_copy(
+            update={"resolved": resolved.model_copy(update={"stat_vars": stat_vars})}
+        )
+        (read,) = same_shape._read_merged_previews([dataclasses.replace(merged, specs=(spec,))])
+        return read.spec.resolved.stat_vars.per_series_members
+
+    assert named() is None
+    resubmits.failure = GraphInfraError("down")
+    assert named() == listed
 
 
 def test_a_merged_read_failing_on_a_code_fault_raises(resubmits):

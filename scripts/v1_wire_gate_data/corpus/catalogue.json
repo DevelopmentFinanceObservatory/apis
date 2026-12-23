@@ -1,0 +1,72 @@
+[
+ {
+  "id": "schema-usage-base",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/schema/usage/base"
+ },
+ {
+  "id": "schema-usage-un-system",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/schema/usage/un_system"
+ },
+ {
+  "id": "variables",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/variables",
+  "then": [
+   {
+    "fetch": "/api/graph/variables/table"
+   }
+  ]
+ },
+ {
+  "id": "variables-source",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/variables?source=dc/s/WorldBank"
+ },
+ {
+  "id": "variables-origin-invalid",
+  "expect": [
+   400
+  ],
+  "method": "GET",
+  "path": "/api/graph/variables?origin=nowhere"
+ },
+ {
+  "id": "variables-source-miss",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/graph/variables?source=dc/s/NoSuchSource_v1WireGate"
+ },
+ {
+  "id": "sources",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/sources"
+ },
+ {
+  "id": "documentation",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/documentation/dc/base/WorldDevelopmentIndicators"
+ }
+]

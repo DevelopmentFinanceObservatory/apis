@@ -3,12 +3,33 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart, ResolveRequest
+from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer import described
+from dfo_apis.v2.answer.projection import project
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from search.engine.app import search_documents
+from search.engine.deps import search_deps
+from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.test_place_scope_default import (
+    _U_FEMALE,
+    _U_OVER65,
+    DETECT_QUERY,
+    FixedBindLLM,
+    _two_members,
+    run,
+)
+from tests.apis.v2.answer.conftest import CONTEXT
+from tests.apis.v2.answer.test_projection import _definite_wire, _fell_back, _offline
+from tests.fixtures import make_resolver
 
 
 class _Parts(described.DescribedParts):
@@ -61,3 +82,113 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
 
     assert part.resolution is resolution
     assert parts.calls == calls
+
+
+def _fell_back_definite() -> Resolution:
+    _, response = _definite_wire()
+    part = response.parts[0]
+    assert isinstance(part, DefinitePart)
+    cut = part.model_copy(update={"spec": _fell_back(part.spec)})
+    return response.model_copy(update={"parts": [cut]})
+
+
+def _unfinished_refusal() -> Resolution:
+    response = _offline("ent-congo-ambiguous")
+    assert isinstance(response, Resolution)
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart)
+    no_data = part.no_data.model_copy(update={"search_unfinished": True})
+    return response.model_copy(update={"parts": [part.model_copy(update={"no_data": no_data})]})
+
+
+@pytest.mark.parametrize(
+    ("resolution", "cut"),
+    [
+        (lambda: _definite_wire()[1], False),
+        (_fell_back_definite, True),
+        (_unfinished_refusal, True),
+    ],
+    ids=["settled", "fell-back", "unfinished-refusal"],
+)
+def test_a_part_whose_place_check_did_not_settle_counts_as_cut(
+    resolution: Callable[[], Resolution], cut: bool
+) -> None:
+    """`DescribedParts.keep` keeps no cut part, so the next read checks the places again."""
+    assert described._cut(resolution()) is cut
+
+
+@pytest.mark.parametrize(
+    ("kept", "asked", "serves"),
+    [
+        ((False, True), (False, True), True),
+        ((False, True), (False, False), False),
+        ((True, True), (False, False), True),
+        ((True, False), (False, False), True),
+        ((True, False), (False, True), False),
+    ],
+)
+def test_an_answers_part_without_coverage_serves_no_ask_that_lists_its_options(
+    kept: tuple[bool, bool], asked: tuple[bool, bool], serves: bool
+) -> None:
+    """A part described for a route 4 answer without coverage lacks the option menus. Each pair
+    is the coverage and answer flags."""
+    stored = cast(Any, SimpleNamespace(spec_id="ds1", identity_digest="d1"))
+    part = cast(Any, SimpleNamespace(cut=False, coverage=kept[0], answer=kept[1]))
+    parts = described.DescribedParts()
+    stamp = FakeGeneration(token="t").stamp().key
+    parts.keep(stamp, stored, part, release="r")
+
+    found = parts.lookup(stamp, stored, release="r", coverage=asked[0], answer=asked[1])
+
+    assert (found is part) == serves
+
+
+@pytest.mark.parametrize("fell_back", [False, True])
+def test_a_part_that_lost_a_member_to_a_fallback_is_partial_and_not_kept(
+    monkeypatch: pytest.MonkeyPatch, fell_back: bool
+) -> None:
+    """A member whose place check timed out and whose one place is a city has no row, so the
+    part does not name it. The part is `partial`, asked or described, and the next describe
+    checks the places again."""
+    city = "wikidataId/Q64"
+    minted = recompute_identity(
+        run(**_two_members(city, fell_back=False)).spec.definition.identity.model_dump(
+            mode="json", exclude_none=True
+        )
+    )
+    stored = StoredDefinition(
+        spec_id=minted.spec_id,
+        schema_version=1,
+        identity=minted.identity,
+        identity_bytes=minted.identity_bytes,
+        identity_digest=minted.identity_digest,
+    )
+    monkeypatch.setattr(described, "_stored_definition", lambda _store, _id, *, deadline: stored)
+    clients = _two_members(city, fell_back=fell_back)
+    deps = search_deps(
+        resolver=make_resolver(clients["graph"]),
+        llm=FixedBindLLM(),
+        documents=search_documents(),
+        generation=FakeGeneration(token="t"),
+        **clients,
+    )
+    parts = described.DescribedParts()
+
+    part = asyncio.run(
+        described.described_part(
+            stored.spec_id, coverage=False, deps=deps, store=cast(Any, None), parts=parts
+        )
+    )
+
+    assert isinstance(part.part, DefinitePart)
+    members = [sv.ref.ref for sv in part.part.spec.resolved.members]
+    assert members == ([_U_FEMALE] if fell_back else [_U_FEMALE, _U_OVER65])
+    assert (not parts._entries) is fell_back
+    asked = offline_resolve(
+        ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=DETECT_QUERY)])),
+        llm=FixedBindLLM(),
+        **_two_members(city, fell_back=fell_back),
+    )
+    for resolution in (part.resolution, asked):
+        (projected,) = project(resolution, context=CONTEXT)["parts"]
+        assert projected.get("partial", False) is fell_back

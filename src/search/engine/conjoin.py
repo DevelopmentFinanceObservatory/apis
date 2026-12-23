@@ -76,6 +76,7 @@ from search.engine.assemble import (
     build_definite_part,
     build_no_data_part,
     build_unsupported_part,
+    closest_shown,
     skills_index_unavailable_warning,
 )
 from search.engine.envelope import make_diagnostics, make_query_echo, make_response, now_ms
@@ -278,16 +279,20 @@ def asked_form(region: RegionResult) -> ParsedPart | None:
 
 def _typed_role_sets(region: RegionResult) -> list[str]:
     """The sets of places a typed part names by a role word ("all donors", "all recipient
-    countries"; `whole_sets.whole_set`), in its restatement's words. Empty for a part a caller
-    posted, and where the refusal already says how to ask for a population
-    (`_unlisted_populations`)."""
+    countries"; `whole_sets.whole_set`), in the question's words (`RegionResult.words_of`).
+    Empty for a part a caller posted, and where the refusal already says how to ask for a
+    population (`_unlisted_populations`). Donors a series does not mark are such a set on
+    either door (`RegionResult.unmarked_givers`). Creditors are not: a group in their place
+    would answer with its own debt."""
+    if region.unmarked_givers == "donors":
+        return [region.unmarked_givers]
     if not region.members_in_words or region.restatement is None or _unlisted_populations(region):
         return []
     return [
-        entity.text
+        words
         for entity in region.restatement.entities or ()
         if not entity.excluded
-        and (named := whole_set(entity.text)) is not None
+        and (named := whole_set(words := region.words_of(entity.identity))) is not None
         and named.role is not None
     ]
 
@@ -298,10 +303,10 @@ def _no_data_entity_terms(
     """Return entity terms and candidates for no-data reasons that include them.
 
     Ambiguous entities supply terms and ordered candidate names. Role-not-admitted
-    entities supply terms only, in the request's words (``RegionResult.entity_words``).
-    Unresolved entities use ``unresolved_entity_names`` in the request's words: an
-    ambiguous one in the words its resolution read (`asked`, the region's `_asked_words`),
-    any other through ``RegionResult.words_of``. So do the names whose direction a
+    entities supply terms only, in the request's words (``RegionResult.entity_words``), and so
+    do the givers a series does not mark (``RegionResult.unmarked_givers``). Unresolved
+    entities use ``unresolved_entity_names`` in the request's words: an ambiguous one in the
+    words its resolution read (`asked`, the region's `_asked_words`), any other through ``RegionResult.words_of``. So do the names whose direction a
     ``role_not_resolved`` refusal could not tell and the whole populations a
     ``role_incompatible`` refusal found directed to the other side, each in the words the request used for it (``RegionResult.entity_words``). Other reasons or empty values return
     ``None``.
@@ -314,6 +319,8 @@ def _no_data_entity_terms(
         return entity_terms, candidates or None
     if region.no_data_reason == "entity_role_not_admitted":
         entity_terms = [region.words_of(e.text) for e in region.role_not_admitted_entities]
+        if region.unmarked_givers is not None:
+            entity_terms.append(region.unmarked_givers)
         return entity_terms or None, None
     if region.no_data_reason == "entity_not_resolved":
         terms = [
@@ -328,7 +335,12 @@ def _no_data_entity_terms(
 def _unlisted_populations(region: RegionResult) -> dict[str, UnlistedPopulation]:
     """Each population an ``entity_role_not_admitted`` region refuses because no shape lists
     it exactly (`RoleNotAdmittedEntity.unlisted`), by the words the refusal quotes for it
-    (`_no_data_entity_terms`)."""
+    (`_no_data_entity_terms`), or the givers its series does not mark
+    (`RegionResult.unmarked_givers`)."""
+    if region.unmarked_givers is not None:
+        return {
+            region.unmarked_givers: UnlistedPopulation(axis="origin", left_out=(), unmarked=True)
+        }
     return {
         region.words_of(entity.text): entity.unlisted
         for entity in region.role_not_admitted_entities
@@ -755,7 +767,8 @@ def _held_instead_options(region: RegionResult, part: ParsedPart) -> list[NoData
     ratio = f"{text} per person" if held.per == "person" and not names_ratio(text) else text
     options: list[NoDataOption | None] = []
     if held.ratio_held:
-        by_base = list(dict.fromkeys([*(part.open_roles or ()), held.base_axis]))
+        others = [w for w in part.open_roles or () if role_axis_for_text(w) != held.base_axis]
+        by_base = [*others, held.base_axis]
         parties = _directed_parties(region, directed, unstated=named)
         options.append(
             _option(
@@ -994,6 +1007,8 @@ def _status_part(
                 for warning in region.unapplied_qualifier_warnings
                 if warning in envelope_warnings
             ],
+            search_unfinished=region.search_unfinished,
+            closest_only=closest_shown(region, representative),
         )
     if region.status == "candidates":
         # Each reading states its conversion offer, so a null one during a catalogue
@@ -1019,23 +1034,28 @@ def _status_part(
             skills_index=skills_index,
             # Part-wide facts come from warnings without a spec id. Facts for particular
             # readings stay on the warnings tagged with their spec ids.
-            departure_facts=surviving_facts(
-                raised,
-                [
-                    w
-                    for w in (
-                        *region.warnings,
-                        *region.unapplied_qualifier_warnings,
-                        *envelope_warnings,
-                    )
-                    if w.spec_id is None
-                ],
+            departure_facts=(
+                *surviving_facts(
+                    raised,
+                    [
+                        w
+                        for w in (
+                            *region.warnings,
+                            *region.unapplied_qualifier_warnings,
+                            *envelope_warnings,
+                        )
+                        if w.spec_id is None
+                    ],
+                ),
+                *region.inferred_facts,
             ),
             reading_facts=region.unpublished_whole_facts,
             request_words=region.entity_words is not None,
             name_corrections=region.name_corrections,
             asked_axes=region.every_member_axes,
             assumption_echoes=region.reading_assumption_echoes,
+            search_unfinished=region.search_unfinished,
+            closest_only=region.closest_only,
         )
     if region.status == "unsupported":
         assert region.unsupported is not None, (
@@ -1114,6 +1134,9 @@ def _status_part(
         source_code_refusal=region.source_code_refusal,
         members_in_words=region.members_in_words,
         role_sets=_typed_role_sets(region),
+        source_unanswered=region.source_unanswered,
+        search_unfinished=region.search_unfinished,
+        source_unsearched=region.source_unsearched,
     )
 
 

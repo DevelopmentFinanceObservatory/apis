@@ -51,14 +51,15 @@ from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance import (
+    capped_place_lists,
     descriptions,
     frame1_backfill,
     frame_facts_backfills,
     render_ahead,
     upkeep,
 )
+from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance import references as maintenance_references
 from dfo_apis.maintenance.recipes import restore
 from dfo_apis.maintenance.reconciliation import sweep_tier
@@ -438,6 +439,7 @@ _JOB_ENV = {
     "DATASET_STORE_INSTANCE_CONNECTION_NAME": "project:region:instance",
     "DATASET_STORE_RUNTIME_DB_USER": "runtime@project.iam",
     "DATASETS_OPERATION_DEADLINE_SECONDS": "36000",
+    "DATASETS_SDMX_BASE_URL": "http://sdmx.test",
     "DFO_PUBLIC_SITE_URL": "https://site.example",
 }
 
@@ -485,6 +487,7 @@ def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys)
     monkeypatch.setattr(
         upkeep, "delete_aged_daily_counts", lambda *, store: cleaned.append(store) or 0
     )
+    monkeypatch.setattr(capped_place_lists, "due_series", lambda tx, **_: [])
     try:
         assert maintenance.main(["age-operations"]) == 0
     finally:
@@ -530,6 +533,7 @@ def test_age_operations_counts_the_operations_it_aged_when_the_refusal_delete_fa
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "delete_aged_sum_refusals", failing)
     monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: 0)
+    monkeypatch.setattr(upkeep, "run_recheck_place_lists", lambda *, store: None)
     try:
         assert maintenance.main(["age-operations"]) == 1
     finally:
@@ -564,7 +568,7 @@ class _V2TablesStore:
         yield _Transaction()
 
 
-def test_a_failed_v2_retention_step_logs_its_message_and_traceback(monkeypatch, capsys):
+def test_a_failed_v2_retention_step_logs_its_type_and_frames(monkeypatch, capsys):
     def failing(store: object) -> int:
         raise RuntimeError("the mark lost its connection")
 
@@ -577,7 +581,7 @@ def test_a_failed_v2_retention_step_logs_its_message_and_traceback(monkeypatch, 
         "event": "datasets_maintenance_failed",
         "severity": "ERROR",
         "step": "mark_expired",
-        "error": "the mark lost its connection",
+        "error": "RuntimeError: the mark lost its connection",
         "error_type": "RuntimeError",
     }
     assert line["stack_trace"].startswith("Traceback")
@@ -756,10 +760,11 @@ def test_rewrite_warnings_runs_from_the_job_environment_alone(monkeypatch, capsy
     monkeypatch.setattr(upkeep, "rewrite_old_formats", partial(pages, fail=False))
     assert maintenance.main(["rewrite-warnings"]) == 0
     monkeypatch.setattr(upkeep, "rewrite_old_formats", partial(pages, fail=True))
-    with pytest.raises(RuntimeError, match="lock timeout"):
-        maintenance.main(["rewrite-warnings"])
+    assert maintenance.main(["rewrite-warnings"]) == 1
 
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    out, err = capsys.readouterr()
+    assert json.loads(err)["error"] == "RuntimeError step='rewrite-warnings': lock timeout"
+    lines = [json.loads(line) for line in out.splitlines()]
     assert [
         (line["severity"], line["rewritten_warning_rows"])
         for line in lines

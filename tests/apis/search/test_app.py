@@ -1254,7 +1254,9 @@ class _CountingLLM(FakeLLM):
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 
-def _cached_client(monkeypatch) -> tuple[TestClient, _CountingLLM]:
+def _cached_client(
+    monkeypatch, cache: ResponseCache | None = None
+) -> tuple[TestClient, _CountingLLM]:
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _PRINCIPAL)
     graph = FakeGraph()
     llm = _CountingLLM()
@@ -1264,7 +1266,7 @@ def _cached_client(monkeypatch) -> tuple[TestClient, _CountingLLM]:
         llm=llm,
         sdmx=FakeSdmxClient(),
         materialise_graph=member_walk_reader(graph),
-        response_cache=ResponseCache(),
+        response_cache=cache if cache is not None else ResponseCache(),
     )
     return TestClient(app, raise_server_exceptions=True), llm
 
@@ -1300,6 +1302,17 @@ def test_skip_cache_runs_an_api_key_request_again_past_a_cached_answer(monkeypat
     assert calls[0] > 0
     assert calls[1] == calls[4] == 0
     assert calls[2] == calls[3] == calls[0]
+    assert [line["not_stored"] for line in lines] == [None] * 5
+
+
+def test_the_resolve_line_says_why_an_answer_was_not_stored(monkeypatch):
+    """An answer over the entry cap runs again on its repeat, and each line says why."""
+    client, _ = _cached_client(monkeypatch, ResponseCache(max_entry_bytes=100))
+    with resolve_log_lines() as lines:
+        for _ in range(2):
+            assert _post(client, headers=_API_KEY_CALLER).status_code == 200
+
+    assert [(line["cache"], line["not_stored"]) for line in lines] == [("miss", "size")] * 2
 
 
 class _CountingMemo(ResponseCache):

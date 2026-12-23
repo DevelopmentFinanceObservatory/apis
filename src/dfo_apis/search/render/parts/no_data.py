@@ -164,6 +164,15 @@ NO_DATA_PHRASES: dict[str, str] = {
 GENERIC_NO_DATA = "No data is available for this query."
 
 
+def _source_unanswered_phrase(variable_term: str | None) -> str:
+    """The `timed_out` phrase of a part whose search a data source left incomplete."""
+    search = f'the search for "{variable_term}"' if variable_term else "the search"
+    return (
+        f"A data source did not answer in time, so {search} is incomplete. "
+        "Ask the same question again."
+    )
+
+
 # Variable-term templates for the five supported reasons. no_data_phrase
 # formats {t}. Other reasons use their term-free phrase.
 _VARIABLE_TERM_PHRASES: dict[str, str] = {
@@ -250,17 +259,20 @@ class UnlistedPopulation:
     totals aside, that every source reports there and the population leaves out, sorted, and
     never empty: a population whose sources do not share any such class has no account here. Where
     some source lists it exactly, but none that also lists the request's other populations,
-    `listed_alone` is true and `left_out` empty."""
+    `listed_alone` is true and `left_out` empty. Where the data found lists places and does not
+    mark which of them are the population's, `unmarked` is true and `left_out` empty."""
 
     axis: RoleAxis
     left_out: tuple[PartyClass, ...]
     listed_alone: bool = False
+    unmarked: bool = False
 
     def __post_init__(self) -> None:
-        if bool(self.left_out) == self.listed_alone:
+        if [bool(self.left_out), self.listed_alone, self.unmarked].count(True) != 1:
             raise ValueError(
-                "UnlistedPopulation names the classes it leaves out unless it lists alone: "
-                f"left_out={self.left_out!r}, listed_alone={self.listed_alone}"
+                "UnlistedPopulation names the classes it leaves out, lists alone or is unmarked: "
+                f"left_out={self.left_out!r}, listed_alone={self.listed_alone}, "
+                f"unmarked={self.unmarked}"
             )
 
 
@@ -278,8 +290,12 @@ def _unlisted_phrase(
     """The entity_role_not_admitted phrase for populations no source lists exactly
     (`UnlistedPopulation`): for each, the classes of party every source reports beside it, and
     the two ways to ask instead. Populations each listed alone are named together, as ones
-    no source lists side by side."""
+    no source lists side by side. An unmarked one says only that the data found does not mark
+    it, since other data may."""
     data = f'the "{variable_term}" data' if variable_term else "the data"
+    if all(unlisted[term].unmarked for term in terms):
+        found = f'The "{variable_term}" data found' if variable_term else "The data found"
+        return f"{found} does not mark which places are {join_labels(list(terms))}."
     if any(unlisted[term].listed_alone for term in terms):
         joined = join_labels([f'"{term}"' for term in terms])
         return (
@@ -315,6 +331,7 @@ def no_data_phrase(
     scope: ScopeSources | None = None,
     source_code_refusal: SourceCodeRefusal | None = None,
     members_in_words: bool = False,
+    source_unanswered: bool = False,
 ) -> str:
     """Map a reason to its phrase, using query terms where supported.
 
@@ -341,6 +358,9 @@ def no_data_phrase(
     ``members_in_words`` is whether the asker typed the question, which words the next step
     of an entity_not_resolved whole set (`_not_resolved_phrase`).
 
+    ``source_unanswered`` is whether a timed_out part rests on a data source that did not
+    answer, which the phrase says in place of the request's time limit.
+
     ``source_terms`` are quoted and joined for source_not_resolved and
     source_ambiguous, where ``ambiguous_candidates`` has the labels of the
     sources the wording matches. The source-code reasons are worded from
@@ -366,6 +386,8 @@ def no_data_phrase(
     """
     if variable_term is not None:
         variable_term = variable_term.strip() or None
+    if reason == "timed_out" and source_unanswered:
+        return _source_unanswered_phrase(variable_term)
     if reason in ("source_not_resolved", "source_ambiguous"):
         return _source_phrase(reason, source_terms, ambiguous_candidates)
     if reason in _SOURCE_CODE_REASONS:
@@ -755,6 +777,7 @@ def no_data_message(
     held: str | None = None,
     source_code_refusal: SourceCodeRefusal | None = None,
     members_in_words: bool = False,
+    source_unanswered: bool = False,
     role_sets: Sequence[str] = (),
 ) -> str:
     """The bare no-data sentence: `no_data_phrase` with every term given, plus the guidance
@@ -780,6 +803,7 @@ def no_data_message(
         scope=scope,
         source_code_refusal=source_code_refusal,
         members_in_words=members_in_words,
+        source_unanswered=source_unanswered,
     )
     text = _bare_no_data_text(phrase, reason)
     if denominator is not None:
@@ -1136,6 +1160,7 @@ def no_data_sentence_plan(
     departures: Sequence[Departure] = (),
     source_code_refusal: SourceCodeRefusal | None = None,
     members_in_words: bool = False,
+    source_unanswered: bool = False,
     role_sets: Sequence[str] = (),
 ) -> list[SentenceToken]:
     """Build a no-data plan: a verdict, a near-match's sentence when one is available,
@@ -1224,6 +1249,7 @@ def no_data_sentence_plan(
             denominator=denominator,
             source_code_refusal=source_code_refusal,
             members_in_words=members_in_words,
+            source_unanswered=source_unanswered,
         )
     for closing in (
         held,
@@ -1259,6 +1285,7 @@ def _no_data_verdict_plan(
     denominator: NoDataDenominator | None,
     source_code_refusal: SourceCodeRefusal | None,
     members_in_words: bool,
+    source_unanswered: bool,
 ) -> list[SentenceToken]:
     """The no-data plan before its departures and its scope sentence
     (`no_data_sentence_plan`)."""
@@ -1364,6 +1391,7 @@ def _no_data_verdict_plan(
                 scope=scope,
                 source_code_refusal=source_code_refusal,
                 members_in_words=members_in_words,
+                source_unanswered=source_unanswered,
             ),
             reason,
         )

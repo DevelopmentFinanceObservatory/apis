@@ -60,7 +60,11 @@ PART_FIELDS: Mapping[str, str] = {
     "provenance": "sources: folded by ParsedPart into one included mention with node",
     "source_code": "code: a pinned code answers as pinned and reads no quantity",
     "operations": "steps: verb, phrase, over as given, target_year to period",
-    "open_roles": "open_roles: provider to origin, recipient to destination (_AXIS_OF_ROLE)",
+    "open_roles": (
+        "open_roles: provider to origin, recipient to destination (_AXIS_OF_ROLE), so "
+        "a word such as donor is asked again by its axis, and a restatement that has to keep "
+        "the word states it among its qualifiers"
+    ),
     "separate": "separate",
     "dates": "time, in words (_time_words), from the engine only",
     "unit": "unit, in words, and text for the words that join the measure, from the engine only",

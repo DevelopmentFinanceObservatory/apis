@@ -19,7 +19,9 @@ conversion to each entity's currency cannot identify its currency. The rates do 
 out, since the period a unit request shows already has them.
 
 Rows are null when a member the plan reads is missing from the release's coverage view, since
-the mint reads it and the count would understate. They are an upper bound (`rows_exact`
+the mint reads it and the count would understate. They are null too when the answer covers
+the countries with data because the check of every place did not settle in its request
+(`ResolvedScope.unsettled`), since the mint reads every place. They are an upper bound (`rows_exact`
 false) under a conversion the count cannot follow in memory
 (`unit.conversion.counted_exact`), and when an observation group's facets have no complete date list
 and their observation counts can overlap or run past the range (`_points_exact`), or a
@@ -66,7 +68,6 @@ from dfo_apis.search.retrieval.plans.plan_series import (
 )
 from dfo_apis.search.retrieval.plans.read_plan import (
     dated_without_complete_dates,
-    series_point_dates,
     series_points,
 )
 from dfo_apis.search.retrieval.units.conversion import (
@@ -107,6 +108,7 @@ def download_facts(
     conversion: CountConversion,
     provenance: str | None,
     retained: Retained | None = None,
+    scope_settled: bool = True,
 ) -> DownloadFacts:
     """The facts of the default file a mint of the answer's Spec writes.
 
@@ -121,6 +123,8 @@ def download_facts(
         retained: For a role-bearing plan whose definition leaves party totals out, the
             groups a build keeps (`party_totals.retained_rows` over `download_years`), which
             the counts state in place of the uncut coverage read.
+        scope_settled: Whether the plan's default place scope, if it has one, is the one a
+            mint reads. A countries fallback this request alone took is not.
     """
     years = download_years(plan, requested_window)
     kept = conversion if isinstance(conversion, CountedConversion) else None
@@ -130,7 +134,7 @@ def download_facts(
         else _coverage_extent(plan, coverage_index, years, kept, retained)
     )
     licence = provenance_licence(provenance) if provenance is not None else None
-    if extent is None:
+    if extent is None or not scope_settled:
         return DownloadFacts(rows=None, rows_exact=False, series=None, window=None, licence=licence)
     return DownloadFacts(
         rows=extent.rows,
@@ -200,7 +204,7 @@ def series_rows(
     if kept is None:
         return series_points(series, read), _points_exact(series, read)
     if not dated_without_complete_dates(series.group):
-        dates = series_point_dates(series, read)
+        dates = series.point_dates(read)
         return sum(1 for d in dates if year_of(d) in kept), True
     span = series_dates(series, years)
     first, last = (year_of(span[0]), year_of(span[1])) if span is not None else (None, None)
@@ -367,7 +371,7 @@ def answer_years(
 def _held_series_years(series: PlanSeries) -> tuple[frozenset[int], frozenset[int]] | None:
     """The years a read of `series` over every date serves, as the union of `_facet_years`
     over its group's facets, a continuing facet included, as the download extent counts them
-    (`pair_extent`, `series_point_dates`): those its facets prove have a point, and those
+    (`pair_extent`, `PlanSeries.point_dates`): those its facets prove have a point, and those
     they can have one in. None when a facet's span has an unknown bound."""
     proven: set[int] = set()
     possible: set[int] = set()
@@ -498,12 +502,10 @@ def _served_entity_years(
 
 def series_years(series: PlanSeries, years: PlanYears) -> frozenset[int]:
     """The years a standard observation group serves under `years`: its kept dates' years when its
-    facets include them all (`series_point_dates`), else every year of its span."""
+    facets include them all (`PlanSeries.point_dates`), else every year of its span."""
     if years != "latest" and not dated_without_complete_dates(series.group):
         read = years if isinstance(years, TimeWindow) else None
-        return frozenset(
-            year for d in series_point_dates(series, read) if (year := year_of(d)) is not None
-        )
+        return frozenset(year for d in series.point_dates(read) if (year := year_of(d)) is not None)
     span = series_dates(series, years)
     first, last = (year_of(span[0]), year_of(span[1])) if span is not None else (None, None)
     return (

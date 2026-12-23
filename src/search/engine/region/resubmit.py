@@ -6,7 +6,6 @@ which elects the identity's members and rebuilds the shape from their arcs.
 
 from __future__ import annotations
 
-import dataclasses
 import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
@@ -37,7 +36,7 @@ from search.engine.region.resubmit_request import (
     plan_scoped_reads,
     posted_definition_plan,
 )
-from search.engine.region.result import RegionResult
+from search.engine.region.result import RegionResult, stating_lost_reads
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import with_un_unavailable_warning
 
@@ -224,4 +223,4 @@ def resolve_spec_resubmit(
         raise _with_nested_identity_pointer(exc) from exc
     result = with_un_unavailable_warning(result, un_blocked)
     # A read the promote swallowed marks the part degraded, so no cache stores it.
-    return dataclasses.replace(result, degraded=True) if lost.degraded else result
+    return stating_lost_reads(result, lost)

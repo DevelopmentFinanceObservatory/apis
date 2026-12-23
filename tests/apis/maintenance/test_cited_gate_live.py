@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.maintenance.cited_gate import (
     CitedGate,
     CitingReference,
@@ -24,9 +25,13 @@ from dfo_apis.maintenance.conversation_export import ConversationExport, Role
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from tests.apis.datasets.serving.builds._support import DirectoryObjects
+from tests.apis.maintenance._holder_guide import holder_queries
 from tests.apis.maintenance.test_pin_migration_live import (
+    _COMPONENT,
     _OLD,
+    _PRINCIPAL,
     _migrate,
     _other_dataset,
     _pin,
@@ -195,7 +200,16 @@ def test_a_kept_version_with_no_live_hold_fails_the_gate(store, tmp_path: Path):
         "UPDATE datasets.v2_version SET expires_at = now() + interval '1 day' WHERE id = %s",
         kept,
     )
-    assert _classes(_gate(store, rig)) == {"kept_unheld": 1}
+    unheld = _gate(
+        store, rig, references=[CitingReference((_OLD, old), slot_holder("ShareAaa", 2))]
+    )
+    assert _classes(unheld) == {"kept_unheld": 1}
+    (failing,) = unheld.failing
+    assert f"share digest {key_digest('share', 'ShareAaa')} slot 2" in failing.detail
+    assert f"component digest {key_digest('component', _COMPONENT)}" in failing.detail
+    assert "ShareAaa" not in failing.detail and _COMPONENT not in failing.detail
+    pin = holder_queries(digest=key_digest("pin", _PRINCIPAL))["datasets.artifact_reference"]
+    assert _sql(pin) == [(_PRINCIPAL,)]
 
 
 @pytest.mark.parametrize(

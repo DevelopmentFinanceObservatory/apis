@@ -53,6 +53,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest
+from dfo_apis.search.reading.words.role_sets import GivingRole
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.phrases.labels import join_labels
@@ -85,6 +86,7 @@ from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     EngineInputError,
     graph_read_cut,
+    may_answer_later,
 )
 from dfo_apis.search.scope.axes.basis import identity_basis_record
 from dfo_apis.search.scope.build import build_part_scope
@@ -180,6 +182,8 @@ from search.engine.region.requirements import (
 from search.engine.region.result import (
     RegionResult,
     every_member_phrases,
+    stating_lost_reads,
+    unfinished_search_result,
     unserved_scope_refusal,
 )
 from search.engine.region.scope_decision import (
@@ -241,7 +245,7 @@ _REQUEST_REFUSALS: Final = (
 
 _UN_PASS_INCOMPLETE: Final = (
     "The search over the UN System Data Commons' variables did not complete; "
-    "candidates come from our Data Commons only."
+    "only our Data Commons was searched in full."
 )
 
 
@@ -286,6 +290,7 @@ async def resolve_variable(
     scope_intake: ScopeIntake | None = None,
     sources_alone: str | None = None,
     posted_quantity: ParsedQuantity | None = None,
+    givers_alone: GivingRole | None = None,
 ) -> RegionResult:
     """Run recall, binding, materialisation, and answer assembly for one variable.
 
@@ -349,6 +354,8 @@ async def resolve_variable(
     pass's result records whether those words name a measure it rests on
     (`RegionResult.elected_measure_unnamed`). `posted_quantity` is the quantity the part
     posts (`ResolveState.posted_quantity`), and None reads as a plain amount or count.
+    `givers_alone` is the word of a part that asks for each of its givers and names no class of
+    places (`ResolveState.givers_alone`).
 
     `graph` and `sdmx` are shared, thread-safe clients. Dev-finance role-keyed observation and
     availability reads use `sdmx`. `llm` is stateless per call. `binder` reads the quantity
@@ -423,6 +430,7 @@ async def resolve_variable(
         return ResolveState(
             sources_alone=sources_alone,
             posted_quantity=posted_quantity,
+            givers_alone=givers_alone,
             party_words_off=party_words_off,
             variable=variable,
             entities=entities,
@@ -563,10 +571,28 @@ async def resolve_variable(
                                 ),
                                 started=default_pass,
                             )
+                        if default_pass.failed and result.status == "no_data":
+                            unfinished = (
+                                default_pass.unfinished
+                                and result.no_data_reason == "no_observations"
+                            )
+                            result = dataclasses.replace(
+                                result,
+                                source_unsearched=True,
+                                search_unfinished=result.search_unfinished or unfinished,
+                            )
                     finally:
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
                 result = with_un_unavailable_warning(result, un_blocked)
+                # A party reading without data is dropped, so only the last reading of the
+                # part states that its search did not finish. It is stated after the
+                # default-after-others pass, which reads our refusal and may answer the part.
+                if party_words_off and result.status == "no_data" and result.search_unfinished:
+                    refusal = result
+                    result = unfinished_search_result(result, later_years=default_pass.unfinished)
+                    if result.source_unanswered:
+                        await cancel_trailing_tasks([refusal])
                 # The withheld re-read runs once per request (`claim_withheld_read`) and serves
                 # only a subject-only no-data answer (`withheld.elected_series`). A party
                 # reading stands only when it answers with the party on its axis
@@ -618,8 +644,7 @@ async def resolve_variable(
             # the sources that limited it. A no-data result is our pass's, whose scope marks
             # the exclusions that removed nothing.
             result = dataclasses.replace(result, source_scope=state.scope)
-        result = dataclasses.replace(result, degraded=True) if lost.degraded else result
-        return result, lost
+        return stating_lost_reads(result, lost), lost
 
     # A part stating a word that names a party (`place_roles.stated_party_words`) is read
     # with it first. The answer stands only when every Spec binds the party on the word's
@@ -991,11 +1016,15 @@ def _stating_unevaluated(result: RegionResult, state: ResolveState) -> RegionRes
 @dataclasses.dataclass(slots=True)
 class _DefaultPassStarted:
     """Whether a reading of the part started the pass `_default_after_others` runs, which
-    runs once per part whatever readings resolve it, and whether the part's party reading
-    was withdrawn (`PartyReadingWithdrawn`), after which no reading runs it."""
+    runs once per part whatever readings resolve it, whether the part's party reading
+    was withdrawn (`PartyReadingWithdrawn`), after which no reading runs it, whether the
+    pass or its plan failed, or had no time to start, and whether such a pass may answer when
+    the question is asked again (`errors.may_answer_later`)."""
 
     started: bool = False
     party_withdrawn: bool = False
+    failed: bool = False
+    unfinished: bool = False
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -1110,8 +1139,7 @@ async def _default_after_others(
     plan's scope (`scoped_state`): its recall and phases, read through the catalogue
     scoped to the scope, with no detection of the door's and no events, the stream's
     describing our pass. It runs on the time the passes before it left, ending
-    `_UN_PASS_RESERVE_S` before `deadline`, and a pass with none left does not start, which
-    notes a cut read so no cache stores the no data that an eligible source might answer. Its
+    `_UN_PASS_RESERVE_S` before `deadline`, and a pass with none left does not start. Its
     answer stands when it is `definite`, its binder did not rate "none of the shapes" above
     its pick (`BindResult.none_first`), its elected shape names its datasets, and the
     members its bindings elect and those our pass's bindings elect each share known
@@ -1130,28 +1158,38 @@ async def _default_after_others(
 
     The pass records its reads apart. A standing answer hands them all on (`carry`). A
     dropped one hands on its lost and cut reads as cut alone, so no cache stores the part
-    and the part is not degraded by an answer it does not show. A pass that fails upstream
-    (`_UPSTREAM_FAILURES`) leaves `result` standing and the part degraded, so no cache
-    stores it. The pass marks `started` once it starts, whatever its answer, so a later
-    reading of the part runs none. A part whose party reading was withdrawn runs none
-    (`_DefaultPassStarted.party_withdrawn`): the reading without party words would answer
-    for every party of the later dataset, dropping the one the question names, so our
-    pass's no data stands. A party reading the pass withdraws (`PartyReadingWithdrawn`) and a refusal
-    of the whole request (`_REQUEST_REFUSALS`) in the pass leave `result` standing, since
-    `result` answered the question before any such dataset existed, and any other failure,
-    in the plan, the pass or the check of its answer, is a defect, logged, that leaves it
-    standing too. Cancellation propagates. Whichever answer stands includes both passes'
-    step timings and model usage, and the dropped answer's trailing tasks are cancelled
+    and the part is not degraded by an answer it does not show. A pass with no time to
+    start, or that fails upstream (`_UPSTREAM_FAILURES`), leaves `result` standing with a cut or
+    degraded read noted, so no cache stores the part. Where the pass may answer when the
+    question is asked again (`errors.may_answer_later`), it marks `started` unfinished, and
+    `resolve_variable` answers the part as one whose search did not finish. Whatever stopped
+    it, the part is marked `RegionResult.source_unsearched`. The pass marks
+    `started` once it starts, whatever its answer, so a later reading of the part runs none. A
+    part whose party reading was withdrawn runs none (`_DefaultPassStarted.party_withdrawn`):
+    the reading without party words would answer for every party of the later dataset, dropping
+    the one the question names, so our pass's no data stands. A party reading the pass withdraws
+    (`PartyReadingWithdrawn`) and a refusal of the whole request (`_REQUEST_REFUSALS`) in the
+    pass leave `result` standing, since `result` answered the question before any such dataset
+    existed, and any other failure, in the plan, the pass or the check of its answer, is a
+    defect, logged, that leaves it standing with a cut read noted, so no cache stores it.
+    Cancellation propagates. Whichever answer stands includes both passes' step timings and
+    model usage, and the dropped answer's trailing tasks are cancelled
     (`deadline.cancel_trailing_tasks`)."""
+    # The pass has not run for this part, so a mark left by a plan or a deadline that stopped
+    # another reading of it says nothing of this one.
+    started.failed = started.unfinished = False
     try:
         plan = _default_after_others_plan(result, first)
-    except Exception:
+    except Exception as exc:
         logger.exception("the default-after-others plan of part %d failed", first.variable_index)
+        note_lost_read("default-after-others pass", exc, cut=True)
+        started.failed = True
         return result
     if isinstance(plan, str):
         _log_default_after_others(first, result, outcome=f"skipped:{plan}")
         return result
     if started.party_withdrawn:
+        started.failed = True
         _log_default_after_others(first, result, outcome="skipped:party_withdrawn")
         return result
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
@@ -1160,6 +1198,7 @@ async def _default_after_others(
         note_lost_read(
             "default-after-others pass", TimeoutError("no time left for the pass"), cut=True
         )
+        started.failed = started.unfinished = True
         return result
     started.started = True
     state = scoped_state(plan.scope, bound)
@@ -1175,10 +1214,12 @@ async def _default_after_others(
                     second = await _run_phases(state)
         facts, outcome = _defaulted_facts(second, first=first, state=state, plan=plan)
     except Exception as exc:
+        started.failed = True
         withdrawn = isinstance(exc, PartyReadingWithdrawn)
         outcome = "kept:party_reading_withdrawn" if withdrawn else f"error:{type(exc).__name__}"
         _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
         if isinstance(exc, _UPSTREAM_FAILURES):
+            started.unfinished = may_answer_later(exc)
             if graph_read_cut(exc):
                 note_lost_read("default-after-others pass", exc, cut=True)
             else:
@@ -1187,6 +1228,7 @@ async def _default_after_others(
             logger.exception(
                 "the default-after-others pass of part %d failed", first.variable_index
             )
+            note_lost_read("default-after-others pass", exc, cut=True)
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
         if second is not None:
             await cancel_trailing_tasks([second])
@@ -1241,7 +1283,7 @@ def _defaulted_facts(
     reads DAC2a's net ODA, and IATI answers with its gross disbursements."""
     if second.status != "definite":
         return (), f"kept:{second.status}/{second.no_data_reason}"
-    if state.bind_decision is not None and state.bind_decision.none_first:
+    if _pick_doubted(state):
         return (), "kept:doubted"
     ours = elected_measure_values(first.shape_draft, first.bindings)
     theirs = elected_measure_values(state.shape_draft, state.bindings)
@@ -1360,7 +1402,8 @@ async def _fill_gap(
     pass as the UN variable the UN resolve may recall too, and the UN pass would elect it
     again. It waits for the leg at most `SEARCH_UN_FIRST_PASS_WAIT_S` from the start
     of our derivation, and ends `_UN_PASS_RESERVE_S` before `deadline`. Its answer stands
-    when it is `definite` or `candidates`, unless both binders doubted their picks, or when
+    when it is `definite` or `candidates`, unless both binders doubted their picks and ours
+    answers, or when
     both passes refuse and it includes an `alternate_match` and `result` includes none. Of
     two refusals, the one offering a reading with data at the place stands, as status rule
     1 has a nominee ride on a refusal, and so does a UN refusal on a shape it elected with a
@@ -1371,34 +1414,49 @@ async def _fill_gap(
     also stands when the UN pass's elected shape matches the phrase only weakly
     (`_representative_score_is_weak`): such an answer has no better claim to the question
     than the alternate. The answer includes both passes' step timings and model usage, and
-    states `alternates_unevaluated` when either pass left an alternate unevaluated. The
+    states `alternates_unevaluated` when either pass left an alternate unevaluated. An answer
+    of either pass stands as the closest measure where both binders doubted their picks, also
+    where ours has no data (`RegionResult.closest_only`). The
     dropped answer's trailing tasks are cancelled (`deadline.cancel_trailing_tasks`).
 
     A UN leg that failed, or was not in by its wait, and a UN pass that fails upstream
     (`_UPSTREAM_FAILURES`) or has no time to start, leave `result` standing with
     `un_system_unavailable`, only ever on an answer the UN pool could have changed: a
-    `no_data` one or a doubted one. A leg our pass waited for and missed
-    (`ResolveState.un_pool`) is the exception: the menu lacked the pool, so every answer
-    includes the warning and no UN pass runs. A pool merged onto our pass's menu is the UN
-    pass's pool when ours ends `no_data`. After a doubted answer the UN pass runs over the
-    merged shapes the menu did not select (`_unseated_un_shapes`), since the binder
-    rated "none" above only the ones it saw. What the leg's reads could not serve
-    (`UnPool.unserved`, `UnPool.lost`) joins the part's records only when the pool reaches
-    a menu, so an answer our pass serves without it includes none of it. An index-sourced shape
-    meeting a default scope (`DefaultScopeIndexSourcedError`) or a conversion-table refusal
-    (`RATE_TABLE_REFUSALS`)
-    in the UN pass propagates, since each refuses the request on every door; a UN answer
-    leaving terms unmet refuses `qualifier_not_bound` before any of them (`_run_phases`),
-    and that refusal meets ours by the rules above. Any other
-    failure is a defect, logged, and leaves `result` standing. Cancellation propagates. The UN pass does not send any events: the frame, shape and
-    step events on the stream describe our pass.
+    `no_data` one or a doubted one. Where the failure may pass when the question is asked
+    again (`errors.may_answer_later`), either is marked `RegionResult.search_unfinished`, and
+    unless the default-after-others pass answers the `no_data` part, `resolve_variable`
+    answers it `timed_out`, since the pool might have held the answer, or keeps a refusal the reader can act on (`result.unfinished_search_result`). A
+    failure the same words meet each time keeps our reason. So does a UN pass that ran to its
+    end over the reads it swallowed, since it elected over the UN shapes. A leg our pass waited
+    for and missed (`ResolveState.un_pool`) is the exception: the menu lacked the pool, so every
+    answer includes the warning and no UN pass runs. A pool merged onto our pass's menu is the
+    UN pass's pool when ours ends `no_data`. After a doubted answer the UN pass runs over the
+    merged shapes the menu did not select (`_unseated_un_shapes`), since the binder rated "none"
+    above only the ones it saw. What the leg's reads could not serve (`UnPool.unserved`,
+    `UnPool.lost`) joins the part's records only when the pool reaches a menu, so an answer our
+    pass serves without it includes none of it. An index-sourced shape meeting a default scope
+    (`DefaultScopeIndexSourcedError`) or a conversion-table refusal (`RATE_TABLE_REFUSALS`) in
+    the UN pass propagates, since each refuses the request on every door; a UN answer leaving
+    terms unmet refuses `qualifier_not_bound` before any of them (`_run_phases`), and that
+    refusal meets ours by the rules above. Any other failure is a defect, logged, and leaves
+    `result` standing with a cut read noted, so no cache stores it, and a `no_data` one marked
+    `RegionResult.source_unsearched`. Cancellation propagates. The UN pass does not
+    send any events: the frame, shape and step events on the stream describe our pass.
+
+    After a doubted answer of ours, a UN pass whose binder doubts its pick too ends after its
+    bind (`_run_phases`, `ends_on_doubt`), since `result` stands whatever it would read. That
+    pass counts as finished: only what the leg and the pass lost up to that bind marks the
+    part. It runs in full where `result` rests on a measure the words do not name
+    (`RegionResult.elected_measure_unnamed`), since whether the UN answer does too is read
+    from its specs.
     """
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
     merged = first.un_pool
+    skip = _un_pass_skip(result, first)
     if merged is not None and merged.missed is not None:
         _log_gap_fill(first, result, un_pass="skipped:un_unavailable")
-        return _with_un_search_warning(result, merged.missed)
-    skip = _un_pass_skip(result, first)
+        unfinished = skip is None and not merged.refused
+        return _with_un_search_warning(result, merged.missed, unfinished=unfinished)
     leg = first.un_leg
     if skip is not None or leg is None:
         # A part that ended before derivation started no UN leg.
@@ -1407,7 +1465,7 @@ async def _fill_gap(
     pool = merged if merged is not None else await un_pool_shapes(leg, bound=bound)
     if pool.missed is not None:
         _log_gap_fill(first, result, un_pass="skipped:un_unavailable")
-        return _with_un_search_warning(result, pool.missed)
+        return _with_un_search_warning(result, pool.missed, unfinished=not pool.refused)
     doubted = _doubted(result, first)
     shapes = _unseated_un_shapes(first) if merged is not None and doubted else pool.shapes
     elected = first.shape_draft
@@ -1423,7 +1481,7 @@ async def _fill_gap(
         return result
     if bound is not None and time.monotonic() >= bound:
         _log_gap_fill(first, result, un_pass="skipped:deadline")
-        return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
+        return _with_un_search_warning(result, _UN_PASS_INCOMPLETE, unfinished=True)
 
     # The leg's reads bear on the answer only now the UN pass runs over its shapes, unless
     # our pass's menu already included them.
@@ -1433,10 +1491,13 @@ async def _fill_gap(
     state = un_state(bound)
     state.rcl = first.rcl
     state.shapes_found = shapes
+    # `result.elected_measure_unnamed` holds only if the words do not name the UN answer's
+    # measure either, which is read from the specs of a pass that runs to its end.
+    ends_on_doubt = doubted and not result.elected_measure_unnamed
     t0 = now_ms()
     try:
         async with asyncio.timeout(None if bound is None else bound - time.monotonic()):
-            second = await _run_phases(state)
+            second = await _run_phases(state, ends_on_doubt=ends_on_doubt)
     except Exception as exc:
         _log_gap_fill(
             first,
@@ -1447,20 +1508,26 @@ async def _fill_gap(
         if isinstance(exc, _REQUEST_REFUSALS):
             raise
         if isinstance(exc, _UPSTREAM_FAILURES):
-            return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
+            return _with_un_search_warning(
+                result, _UN_PASS_INCOMPLETE, unfinished=may_answer_later(exc)
+            )
         logger.exception("the UN pass of part %d failed", first.variable_index)
-        return _unproven_no_measure(result)
+        note_lost_read("UN pass", exc, cut=True)
+        return _unproven_no_measure(
+            dataclasses.replace(result, source_unsearched=result.status == "no_data")
+        )
     un_elected = state.shape_draft
+    un_doubted = _pick_doubted(state)
+    ended = ends_on_doubt and un_doubted
     _log_gap_fill(
         first,
         result,
-        un_pass=f"ran:{second.status}/{second.no_data_reason}",
+        un_pass="ended:doubted" if ended else f"ran:{second.status}/{second.no_data_reason}",
         un_ms=now_ms() - t0,
     )
     un_score = None if un_elected is None else un_elected.measured_score
     un_weak = _representative_score_is_weak(un_score)
     displaces_alternate = result.alternate_match is None or (un_elected is not None and not un_weak)
-    un_doubted = state.bind_decision is not None and state.bind_decision.none_first
     answers = (
         second.status in ("definite", "candidates")
         and displaces_alternate
@@ -1498,6 +1565,7 @@ async def _fill_gap(
     # The words name no measure only where neither pass found one they name, whichever
     # answer stands: each pass either matched none or elected one the words do not name.
     other_unnamed = other.no_measure_matched or other.elected_measure_unnamed
+    our_decision = first.bind_decision
     return dataclasses.replace(
         chosen,
         warnings=(*chosen.warnings, *carried),
@@ -1505,7 +1573,14 @@ async def _fill_gap(
         llm_usage=sum_usage(result.llm_usage, second.llm_usage),
         no_measure_matched=chosen.no_measure_matched and other_unnamed,
         elected_measure_unnamed=chosen.elected_measure_unnamed and other_unnamed,
+        closest_only=un_doubted and our_decision is not None and our_decision.none_first,
     )
+
+
+def _pick_doubted(state: ResolveState) -> bool:
+    """Whether the pass `state` ran has bound, and its binder rated "none of the shapes"
+    above its pick (`BindResult.none_first`). Only the bind writes that rating."""
+    return state.bind_decision is not None and state.bind_decision.none_first
 
 
 def _doubted(result: RegionResult, first: ResolveState) -> bool:
@@ -1513,12 +1588,10 @@ def _doubted(result: RegionResult, first: ResolveState) -> bool:
     above (`BindResult.none_first`), on the resolution without party words
     (`ResolveState.party_words_off`). A UN answer binds no party, so on the resolution with
     them it could only fail `binds_each_party` and send the part to the other one."""
-    decision = first.bind_decision
     return (
         result.status in ("definite", "candidates")
         and first.party_words_off
-        and decision is not None
-        and decision.none_first
+        and _pick_doubted(first)
     )
 
 
@@ -1529,7 +1602,7 @@ def _un_pass_skip(result: RegionResult, first: ResolveState) -> str | None:
     (`_doubted`) one the UN pool may fill better, unless our pass's menu seated every shape
     of the UN pool merged onto it (`ResolveState.un_pool`, `_unseated_un_shapes`): the
     binder rated "none" above those shapes too, and a UN pass would only elect again among
-    them. A refusal about the request's entities or a
+    them. A menu that missed its UN pool (`UnPool.missed`) showed none of it. A refusal about the request's entities or a
     `source_ambiguous` one stands, since the UN pool resolves neither. So does the answer of
     a part with variables identified by a publisher code (`ResolveState.source_code`), which answers
     from those alone, and that of a part whose
@@ -1543,7 +1616,8 @@ def _un_pass_skip(result: RegionResult, first: ResolveState) -> str | None:
     if result.status != "no_data":
         if not _doubted(result, first):
             return "answered"
-        if first.un_pool is not None and not _unseated_un_shapes(first):
+        merged = first.un_pool
+        if merged is not None and merged.missed is None and not _unseated_un_shapes(first):
             return "merged"
     if result.no_data_reason in _ENTITY_TERMINALS:
         return "entity"
@@ -1568,11 +1642,22 @@ def _unseated_un_shapes(first: ResolveState) -> list[ShapeDraft]:
     return [shape for shape in merged.shapes if shape.shape_id not in seated]
 
 
-def _with_un_search_warning(result: RegionResult, message: str) -> RegionResult:
+def _with_un_search_warning(
+    result: RegionResult, message: str, *, unfinished: bool
+) -> RegionResult:
     """`result` with the warning that the UN pass read less than it meant to, and with
-    neither fact that the words name no measure (`_unproven_no_measure`)."""
+    neither fact that the words name no measure (`_unproven_no_measure`). `unfinished` says
+    that the UN pass could have filled or replaced `result` (`_un_pass_skip`) and may do so when
+    the question is asked again (`errors.may_answer_later`), which marks the result
+    `RegionResult.search_unfinished`."""
     warning = Warning(code=UN_SYSTEM_UNAVAILABLE, severity="warn", message=message)
-    return _unproven_no_measure(dataclasses.replace(result, warnings=(*result.warnings, warning)))
+    return _unproven_no_measure(
+        dataclasses.replace(
+            result,
+            warnings=(*result.warnings, warning),
+            search_unfinished=unfinished,
+        )
+    )
 
 
 def _unproven_no_measure(result: RegionResult) -> RegionResult:
@@ -1587,7 +1672,8 @@ def _log_gap_fill(
 ) -> None:
     """One line per part: our pass's status, the pool of the shape it elected
     (`ShapeDraft.pool`, `-` when it elected none), what the UN pass did (why it was
-    skipped, or the status it reached and its time), whether our pass's bind asked
+    skipped, `ended:doubted` when it ended after its bind (`_run_phases`), or
+    the status it reached, and its time), whether our pass's bind asked
     (`_UniversalBindOutput.ask`), which its status alone does not show once a declined
     reading or a source-named term refuses in its place, whether our pass's menu included
     the UN pool (`ResolveState.un_pool`), and whether its binder doubted its answer
@@ -1662,7 +1748,7 @@ def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionRes
     )
 
 
-async def _run_phases(state: ResolveState) -> RegionResult:
+async def _run_phases(state: ResolveState, *, ends_on_doubt: bool = False) -> RegionResult:
     """Run `_PHASES` in order until one returns the terminal result. Once the pass's menu
     stands (`ResolveState.capped_shapes`), every later read goes through the catalogue scoped
     to the part's sources (`ResolveState.scope`), so a part that only excludes sources ranks
@@ -1677,7 +1763,11 @@ async def _run_phases(state: ResolveState) -> RegionResult:
     (`phase_election.judge_coverage`): when materialisation has read the answer, or
     before a refusal returned once the bindings are final is first judged. Each candidate
     offered beside or in place of it is judged on its read at assembly
-    (`phase_election.judge_answer_coverage`)."""
+    (`phase_election.judge_answer_coverage`).
+
+    With `ends_on_doubt`, a pass whose binder doubts its pick (`_pick_doubted`) ends as
+    `variable_not_resolved`, before it elects, with its timing and model usage. That refusal
+    is no answer to serve: the caller has one that stands over it."""
     scoped = False
     settled = False
     unbooked: dict[str, int] = {}
@@ -1729,6 +1819,8 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                 )
                 if result is None:
                     settled = settled or phase is _phase_settle
+                    if ends_on_doubt and _pick_doubted(state):
+                        return state.no_data("variable_not_resolved", llm_usage=state.var_usage)
                 else:
                     # Only a vetted election can report qualifier matches: earlier terminals
                     # may include pre-bind candidates without a forced binding or elected shape.
