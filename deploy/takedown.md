@@ -46,9 +46,13 @@ mkdir -p "$INCIDENT" && echo "API ${API_URL:?} incident folder $INCIDENT"
 Then paste these functions. `api` reads an address of the API, `ids` lists the versions an address names, and `rows` prints the figures of a version. `datasets-maintenance` runs a command in the job, prints its output and exit code, and saves the output in the incident folder. With it, you can paste each command that a run prints as it is.
 
 ```sh
-api() { curl -sSL -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$API_URL$1"; }
+api() {
+  local address="$API_URL$1"; shift
+  curl -sSL -H "X-Serverless-Authorization: Bearer $(gcloud auth print-identity-token)" "$@" "$address"
+}
 
 ids() {
+  local line pair code
   api "$1" | python3 -I -c '
 import json, re, sys
 found = set()
@@ -66,7 +70,20 @@ def walk(value, key=""):
         found.add("%s  (%s)" % (value, key))
 body = json.load(sys.stdin)
 walk(body)
-print("\n".join(sorted(found)) or "no version named: " + json.dumps(body)[:600])'
+print("\n".join(sorted(found)) or "no version named: " + json.dumps(body)[:600])' |
+  while IFS= read -r line; do
+    case "$line" in
+      spec_*@cv_*)
+        pair=$line
+        code=$(api "/v2/datasets/${pair%@*}/versions/${pair#*@}" -o /dev/null -w '%{http_code}' </dev/null)
+        case "$code" in
+          200 | 410) line="${pair#*@}  (of ${pair%@*})" ;;
+          404) ;;
+          *) line="$pair  (not checked, HTTP $code: run ids again)" ;;
+        esac ;;
+    esac
+    printf '%s\n' "$line"
+  done
 }
 
 rows() {
@@ -134,9 +151,9 @@ Find your link in this table. A website address ends with the id that the table 
 | `/api/datasets/spec_.../cv_...` | Nothing | `spec_...@cv_...`, both ids joined by `@` |
 | `/v2/datasets/spec_...`, with no version | `ids /v2/datasets/spec_...` | The `cv_...` printed. It is the latest. List the older ones with `ids /v2/datasets/spec_.../versions` |
 | `/api/datasets/spec_...`, with no version | `ids /api/datasets/spec_.../versions` | `spec_...@cv_...`, with the dataset from your link |
-| A share, `/s/SHARE_ID` or `/embed/SHARE_ID` | `ids /api/presentation/shares/SHARE_ID` | Each line is one table the share shows |
+| A share, `/s/SHARE_ID` or `/embed/SHARE_ID` | `ids /api/presentation/shares/SHARE_ID` | The first id on each line. `ids` prints a `cv_...` alone for a `/v2` version, and `spec_...@cv_...` for an `/api` one |
 | A chart, `comp_...` or `cmp_...` | `ids /v2/components/comp_...` | The `cv_...` marked `(version)` |
-| An analysis, `ops_...@ocv_...`, from any row above | `ids /api/datasets/frames/ops_.../ocv_.../recipe` | Each `spec_...@cv_...` printed. An analysis has no takedown of its own. It closes with a version it was computed from |
+| An analysis, `ops_...@ocv_...`, from any row above | `ids /api/datasets/frames/ops_.../ocv_.../recipe` | The first id on each line. An analysis has no takedown of its own. It closes with a version it was computed from |
 
 A private chart answers 404 to everyone but its owner, so ask the owner for a link to the data.
 
@@ -164,7 +181,7 @@ unset REVISION IMAGE SERVING
 REVISION=$(gcloud run services describe "$NAMESPACE-apis" --project="$PROJECT_ID" --region="$REGION" --format=json |
   python3 -I -c 'import json, sys; t = [x["revisionName"] for x in json.load(sys.stdin)["status"]["traffic"] if x.get("percent")]; assert len(t) == 1, t; print(t[0])') &&
 IMAGE=$(gcloud run revisions describe "${REVISION:?}" --project="$PROJECT_ID" --region="$REGION" --format='value(status.imageDigest)') &&
-SERVING=$(curl -s -D - -o /dev/null -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$API_URL/v2/openapi.json" |
+SERVING=$(curl -s -D - -o /dev/null -H "X-Serverless-Authorization: Bearer $(gcloud auth print-identity-token)" "$API_URL/v2/openapi.json" |
   tr -d '\r' | awk 'tolower($1) == "x-dfo-commit:" { print $2 }') &&
 gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --image="${IMAGE:?}" &&
 echo "serving ${SERVING:?} on $IMAGE"
@@ -271,7 +288,7 @@ Go back to the first version. Paste the `command` of its last `datasets_takedown
 --accept-standing spec_4f1c2a9be07d43568a1b9c0d2e3f4a5b@cv_1d2e3f405162738495a6b7c8d9e0f1a2
 ```
 
-A repeat is safe: it changes nothing that is already done. Nothing stores what you accept, but the next printed `command` contains it. You are done when both of these hold for each version you took down:
+A repeat is safe: it changes nothing that is already done. Nothing stores what you accept, but the next printed `command` contains it. On `/v2`, a repeat cannot read the withdrawn rows, so it can list a sound version for the first time, as `not_compared:rows`. Read it and accept it as in step 6. You are done when both of these hold for each version you took down:
 
 - the run ends with `exit 0`
 - its last `== datasets_...` line is `datasets_version_taken_down`. A run can exit 0 and still end with `datasets_takedown_unfinished`, for old charts or for copies in the cache. Do what its `next` says and repeat
@@ -469,16 +486,29 @@ If `still_refused_by` names a dataset, that one needs a lift of its own. Exit 1 
 JOB="$NAMESPACE-datasets-maintenance" datasets-maintenance admin lift-block "$DATASET" --by "$OPERATOR" --reason "$REASON" --apply
 ```
 
-The line `datasets_block_lifted` confirms it. Have the dataset built, with the first command for `/v2` and the second for `/api`:
+The line `datasets_block_lifted` confirms it. One lift can end the blocks of several ids, which `blocks` names.
+
+Then have each dataset of `blocks` built. `blocked_datasets` can have two ids for one dataset, one for `/api` and one for `/v2`. The ids in `revoked_pairs` of the takedown are for `/api`. **Send the `/api` command first for every id**, because an `/api` id sent to `/v2` makes a new public dataset there. Set `DATASET` to the id:
 
 ```sh
-curl -sS -X POST -H "Authorization: Bearer $(gcloud auth print-identity-token)" -H 'Content-Type: application/json' \
-  -d '{}' "$API_URL/v2/datasets/$DATASET/versions"
-curl -sS -X POST -H "Authorization: Bearer $(gcloud auth print-identity-token)" -H 'Content-Type: application/json' \
-  -d "{\"input\": {\"kind\": \"spec_id\", \"spec_id\": \"$DATASET\"}}" "$API_URL/api/datasets"
+api /api/datasets -H 'Content-Type: application/json' \
+  -d "{\"input\": {\"kind\": \"spec_id\", \"spec_id\": \"$DATASET\"}}"
 ```
 
-A dataset that only one of the two knows answers `dataset_unknown` or `spec_not_found` on the other. A good answer names a new `cv_...`. Read it with `rows` and check the figure. If the build is still running, send the request again. If the answer is a 410, the build found the withdrawn rows again: check the source, and send it again after 15 minutes, because the API does not build sooner.
+If the answer is a 409 `spec_not_exportable` with the detail `Version 2 requires the v2 data path`, the id is for `/v2` and nothing was built. Send this one for it:
+
+```sh
+api "/v2/datasets/$DATASET/versions" -H 'Content-Type: application/json' -d '{}'
+```
+
+A good answer names a `cv_...` that is not withdrawn: `content_version` on `/api`, `id` on `/v2`. Read it with `rows` and check the figure. If the build is still running, send the same command again.
+
+A 410 has two possible causes:
+
+- On `/api`, `snapshot_revoked` can mean that no build has run. For 15 minutes after its last check of a dataset, `/api` answers from what it has, and that is the withdrawn version. The source can be correct all the same. Wait 15 minutes and send the command again. If the second answer is a 410 too, a build ran and found the withdrawn rows again.
+- On `/v2`, the lift makes the next request build. `version_withdrawn` after a lift means that the build found the withdrawn rows again.
+
+When a build found the withdrawn rows, the source that the API serves is not corrected. Correct it, wait 15 minutes, and send the command again.
 
 ## What exit 0 does not prove
 
@@ -542,12 +572,17 @@ The `recover` task of the maintenance job reports unfinished takedowns. Where it
 
 ### Read the commit when the API does not answer
 
-The image that the revision was made from has the commit as its tag:
+The image has its commit inside, and the job prints it when it refuses a wrong one. The block in step 3 has set `IMAGE`. This moves the job to that image, then asks for a takedown with a commit of zeros, which is refused before anything is read or written:
 
 ```sh
-SERVING=$(gcloud run revisions describe "${REVISION:?}" --project="$PROJECT_ID" --region="$REGION" --format='value(spec.containers[0].image)') &&
-SERVING=${SERVING##*:} && echo "serving ${SERVING:?}"
-gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --image="${IMAGE:?}"
+gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --image="${IMAGE:?}" &&
+datasets-maintenance admin takedown "$VERSION" --reason 'Read the commit' --serving 0000000000000000000000000000000000000000 --dry-run
+```
+
+The run ends with `exit 1`. Put the `image_commit` of its `datasets_maintenance_failed` line in `SERVING`, in place of this example, and go on with step 3:
+
+```sh
+SERVING=3f9d2c7a1b5e8046d2c1a9f7e3b4d5c60718293a
 ```
 
 ### The serving image lacks a protection
