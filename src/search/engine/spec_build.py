@@ -1584,7 +1584,8 @@ def build_spec(
             that states no ``scope``. Where it, or ``scope`` itself, did not
             (`ResolvedScope.unsettled`), a mint reads more places than the answer, so the
             Spec states no count of the whole as exact: no download rows, no coverage
-            count, no rows or coverage of a slot option, and a member count that is a floor.
+            count, no rows or coverage of a slot option, no years with data, and a member count that
+            is a floor.
         Other optional arguments populate response metadata, including render data,
             facets, observations, scope, qualifiers, and open-axis facts. Slot provenance
             properties, scope, qualifiers, open-axis facts, and role-axis facts never feed
@@ -1725,7 +1726,7 @@ def build_spec(
                 scope_settled=scope_settled,
             )
         free = window_free(plan)
-        if free is not None:
+        if free is not None and scope_settled:
             years_with_data = answer_years(
                 free,
                 coverage_index,
