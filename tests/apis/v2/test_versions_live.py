@@ -1394,16 +1394,20 @@ def test_a_short_head_is_served_at_once_whatever_its_repair_meets(
     assert rig.tasks.queues == ["background"] * queued
 
 
+def _block(dataset_id: str) -> None:
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        dataset_id,
+        "cv_" + "8" * 32,
+    )
+
+
 def test_a_blocked_short_head_is_served_with_no_repair_until_the_block_is_lifted(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     _shorten(rig.dataset)
-    _sql(
-        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
-        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
-        rig.dataset,
-        "cv_" + "8" * 32,
-    )
+    _block(rig.dataset)
 
     blocked = rig.post()
     queued = len(rig.tasks.enqueued)
@@ -2123,6 +2127,39 @@ def test_following_route_11_s_rebuild_for_a_gone_object_serves_the_file_again(
         before.facts,
     )
     assert after.built_at > before.built_at
+
+
+@pytest.mark.parametrize("during_the_build", [False, True], ids=["before", "during"])
+def test_a_rebuild_replaces_no_lost_file_of_a_blocked_dataset(
+    store, tmp_path, monkeypatch, during_the_build
+):
+    """The block refuses the rebuild at once, or, set once the build has found the file lost, at
+    publication."""
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    before = _version(store, cv)
+    lost = before.files["data"].object_name
+    (rig.files.objects.root / lost).unlink()
+    real_exists = rig.files.objects.exists
+    found_lost: list[str] = []
+
+    def block_once_lost(object_name: str) -> bool:
+        there = real_exists(object_name)
+        if not there:
+            found_lost.append(object_name)
+            _block(rig.dataset)
+        return there
+
+    if during_the_build:
+        monkeypatch.setattr(rig.files.objects, "exists", block_once_lost)
+    else:
+        _block(rig.dataset)
+
+    refused = rig.post(body=_rebuild(cv))
+
+    assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+    assert found_lost == ([lost] if during_the_build else [])
+    assert _version(store, cv) == before
 
 
 def test_a_rebuild_whose_file_lookup_fails_fails_its_job_for_a_retry(store, tmp_path, monkeypatch):
