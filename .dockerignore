@@ -380,6 +380,7 @@
 !packages/descriptions/src/dfo_descriptions/vectors/description-caveat-change-left-out-without-period-rejected.json
 !packages/descriptions/src/dfo_descriptions/vectors/description-caveat-change-left-out.json
 !packages/descriptions/src/dfo_descriptions/vectors/description-caveat-kind-unknown-rejected.json
+!packages/descriptions/src/dfo_descriptions/vectors/description-caveat-places-or-donors-overlap-names-entities-rejected.json
 !packages/descriptions/src/dfo_descriptions/vectors/description-caveat-reason-on-coverage-gap-rejected.json
 !packages/descriptions/src/dfo_descriptions/vectors/description-caveat-reporters-combined-beside-summed-rejected.json
 !packages/descriptions/src/dfo_descriptions/vectors/description-caveat-reporters-combined-names-series-rejected.json
@@ -392,6 +393,7 @@
 !packages/descriptions/src/dfo_descriptions/vectors/description-caveat-reporters-summed.json
 !packages/descriptions/src/dfo_descriptions/vectors/description-caveat-step-with-steps-null-rejected.json
 !packages/descriptions/src/dfo_descriptions/vectors/description-caveat-unknown-step-rejected.json
+!packages/descriptions/src/dfo_descriptions/vectors/description-caveat-version-warnings.json
 !packages/descriptions/src/dfo_descriptions/vectors/description-caveat-without-target-rejected.json
 !packages/descriptions/src/dfo_descriptions/vectors/description-caveat-without-text-rejected.json
 !packages/descriptions/src/dfo_descriptions/vectors/description-cite-id-trailing-newline-rejected.json

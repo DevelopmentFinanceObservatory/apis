@@ -24,7 +24,7 @@ import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from time import monotonic
-from typing import TYPE_CHECKING, Literal
+from typing import Literal, Protocol
 
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
 
@@ -55,9 +55,6 @@ from dfo_data_tools.materialise.reads.enrichment import (
     EnrichmentLookup,
     row_party_cell,
 )
-
-if TYPE_CHECKING:
-    from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot
 
 logger = logging.getLogger(__name__)
 
@@ -175,11 +172,18 @@ class BuildReads(OverlapReads):
             self._ends_at = ends_at + monotonic() - started
 
 
+class ReadRoot(Protocol):
+    """A root of a run, with the variables summed into it when it was read, as bare dcids."""
+
+    @property
+    def stat_vars_summed(self) -> Sequence[str]: ...
+
+
 def run_memberships(
     *,
     codes: CodeIndex,
     reads: OverlapReads,
-    roots: Sequence[ResolvedRoot],
+    roots: Sequence[ReadRoot],
     frames: Mapping[int, RootFrame],
 ) -> Memberships:
     """The members of each party total `codes` declares, the places that overlap by the declared
@@ -406,7 +410,7 @@ def _party(
 
 
 def _summed_variables(
-    roots: Sequence[ResolvedRoot], frames: Mapping[int, RootFrame]
+    roots: Sequence[ReadRoot], frames: Mapping[int, RootFrame]
 ) -> dict[str, frozenset[str]]:
     """The variables each `stat_var` cell of a root read summed adds up, by the cell. A sum of
     several variables is written under its dataset's own ref, so two datasets of one measure, such
