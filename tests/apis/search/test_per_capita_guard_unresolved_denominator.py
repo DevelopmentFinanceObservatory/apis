@@ -29,10 +29,16 @@ from dfo_apis.search.reading.matches.quantity import QuantityOutput, posted_quan
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.conjoin import assemble_region
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import RatingBinder, elected_reply
-from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_coverage import (
+    FakeCoverageService,
+    build_coverage_index,
+    empty_coverage_snapshot,
+)
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._replies import NO_RATING
 from tests.fixtures import FakeGraph, _load_json, make_resolver
@@ -243,6 +249,7 @@ def _resolve(
     graph_cls: type[_ArcsSpyGraph] = _ArcsSpyGraph,
     roles: list[DoorRole] | None = None,
     unstated: Collection[str] = (),
+    coverage: CoverageSnapshot | None = None,
 ):
     """Resolve `query` over `svs`, ranked in that order, with bind electing the first shape
     on its menu, or as `llm` reads it, and the part's quantity as `llm` states it, and every shape materialising with data unless its
@@ -290,7 +297,7 @@ def _resolve(
             llm=llm,
             base_timing={},
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            coverage=empty_coverage_snapshot(),
+            coverage=coverage or empty_coverage_snapshot(),
             entity_roles={name: roles} if roles else None,
             binder=RatingBinder(GeminiBinder(), dict.fromkeys(unstated, 0.0)),
         )
@@ -925,6 +932,69 @@ def test_ghana_debt_to_gdp_flags_the_share_of_gni_with_the_debt_stock_nearest(mo
     assert result.denominator is not None
     assert result.denominator.asked is not None and result.denominator.asked.ref == _GDP_REAL
     assert result.denominator.found is not None and result.denominator.found.ref == _GNI_REAL
+
+
+_CREDITOR_AND_DEBTOR = RoleNames(donor="creditor", recipient="debtor")
+_CREDITOR = RoleNames(donor="creditor", recipient=None)
+_OWED_BY_GHANA = ("country/NOR", "country/GHA")
+_OWED_TO_GHANA = ("country/GHA", ABSENT_ENTITY)
+
+
+@pytest.mark.parametrize(
+    ("words", "side", "roles", "rows", "offered"),
+    [
+        pytest.param(
+            "from Ghana", "origin", _CREDITOR_AND_DEBTOR, _OWED_BY_GHANA, None, id="from-debtor"
+        ),
+        pytest.param("from Ghana", "origin", _CREDITOR, _OWED_TO_GHANA, "origin", id="from"),
+        pytest.param("to Ghana", "destination", _CREDITOR, _OWED_TO_GHANA, None, id="to-creditor"),
+        pytest.param(
+            "to Ghana",
+            "destination",
+            _CREDITOR_AND_DEBTOR,
+            _OWED_BY_GHANA,
+            "destination",
+            id="to",
+        ),
+        pytest.param(
+            "Ghana", None, _CREDITOR_AND_DEBTOR, _OWED_BY_GHANA, "observationAbout", id="no-side"
+        ),
+    ],
+)
+def test_a_level_reads_the_place_on_the_side_the_question_states(
+    words, side, roles, rows, offered, monkeypatch
+):
+    """The share of GNI has no flow role and reads Ghana as its subject. The stock has a
+    creditor, a debtor or both, so it is offered with Ghana on the side the question states
+    alone. Where the question states none it is offered for the debt Ghana owes."""
+    stock = _GHANA_DEBT_NODES[_IDS_STOCK]
+    declared = [{"dcid": role} for role in (roles.donor, roles.recipient) if role]
+    flows = {"observationProperties": {"nodes": declared}}
+    index = build_coverage_index(
+        [(_IDS_STOCK, "f1", *rows, [2019, 2020, 2021])],
+        role_names={_IDS_STOCK: roles},
+    )
+    query = f"debt as a share of GDP {words}"
+    result, _, _ = _resolve(
+        query,
+        nodes={
+            **_GHANA_DEBT_NODES,
+            "country/NOR": {"label": "Norway", "type": "Country"},
+            _IDS_STOCK: {**stock, "arcs": {**stock["arcs"], **flows}},
+        },
+        svs=[_IDS_STOCK, _IDS_SHARE_OF_GNI, _MILITARY_SHARE_OF_GDP],
+        place=_GHANA,
+        monkeypatch=monkeypatch,
+        llm=_ReadingLLM("Outstanding external debt (% of GNI)", base_words="GDP"),
+        roles=None if side is None else [DoorRole(axis=side, span=words)],
+        coverage=FakeCoverageService(index).snapshot(),
+    )
+    assert result.no_data_reason == "denominator_not_available"
+    assert [_members(spec) for spec in result.flagged_match or ()] == [[_IDS_SHARE_OF_GNI]]
+    assert [
+        (_members(spec), [(e.role, e.ref) for e in spec.resolved.entities])
+        for spec in result.nearest_real or ()
+    ] == ([] if offered is None else [([_IDS_STOCK], [(offered, "country/GHA")])])
 
 
 @pytest.mark.parametrize(

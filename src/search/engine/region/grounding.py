@@ -1162,6 +1162,16 @@ def _relaxation_place(
     return dataclasses.replace(unsettled, shape=shape)
 
 
+def _reads_an_origin_as_destination(ctx: _RelaxationProbeContext, shape: ShapeDraft) -> bool:
+    """Whether a relaxed query answered through `shape` would read as its destination a place
+    the question names as an origin. The answer's shape has no flow role and dropped that side,
+    and the walk returned a shape that has one, whose read takes the subject as its
+    destination."""
+    return is_role_bearing(shape) and any(
+        axis == "origin" for _name, axis in ctx.place.roles.discarded_directions
+    )
+
+
 def _relaxation_places(place: PlaceContext) -> list[str]:
     """The places a relaxed suggestion is probed at in `place`: the context's probe places,
     else its one bound place."""
@@ -1289,9 +1299,10 @@ def _relaxed_binding_suggestion(
     ground_warnings, probe_warning)`. `walked` is what the mint states of the members that
     query's walk settled.
 
-    No data, no statistical variables, places over the bound on the places a Spec binds
-    (`PlaceSetTooLargeError`), or any exception does not return any suggestion. Ground warnings are None
-    until grounding runs. Probe warnings report option-coverage failures, from a probe over
+    No data, no statistical variables, a place on the side opposite to the one the question
+    states (`_reads_an_origin_as_destination`), places over the bound on the places a Spec
+    binds (`PlaceSetTooLargeError`), or any exception does not return any suggestion.
+    Ground warnings are None until grounding runs. Probe warnings report option-coverage failures, from a probe over
     the suggestion's places. This optional no-data probe fails open and leaves the
     resolved response intact.
     """
@@ -1304,6 +1315,9 @@ def _relaxed_binding_suggestion(
         named_entity_data,
         roles_read,
     )
+
+    if _reads_an_origin_as_destination(ctx, shape):
+        return None, None, None, None
 
     ground_warnings: list[Warning] | None = None
     probe_warning: Warning | None = None
@@ -1708,7 +1722,9 @@ def _suggest_nearest_real(
 
     With `level`, a shape and the relaxation that reaches it, the one relaxation probed is
     that shape under the same bindings: the level reading of a shape that divides by a
-    denominator (`phase_place_materialise._level_relaxation`).
+    denominator (`phase_place_materialise._level_relaxation`). `place`, `unsettled` and
+    `bindings` are then the level's own where it was assigned the question's places
+    (`phase_place_materialise._relaxed_from`).
     """
     from search.engine.region.reading import ElectionFacts
 

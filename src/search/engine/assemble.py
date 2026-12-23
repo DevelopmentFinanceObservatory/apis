@@ -44,7 +44,7 @@ from dfo_apis.search.models.parts.envelope import (
     Timing,
     Warning,
 )
-from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
+from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED, ELECTED_SHAPE_NO_DATA
 from dfo_apis.search.models.spec.scope import (
     PartScope,
 )
@@ -746,7 +746,8 @@ def build_no_data_part(
     `window_gap_fact` is the `year_unavailable` fact for a selected reading with data
     at the requested place outside the requested years (`departures.window_gap_fact`).
     The part includes it unless it shows an alternate, and leaves out a `direction_discarded`
-    fact where the alternate it shows has a provider or a recipient.
+    fact, and the selected reading's `direction_discarded` warning, where the alternate it
+    shows has a provider or a recipient.
     ``departure_facts`` are the raised facts whose warnings appear on the part or envelope,
     stated without the request's words when ``request_words`` is false (a resubmit).
     An alternate adds its reading's `closest_match` fact (`_with_closest_match`) and its
@@ -764,8 +765,9 @@ def build_no_data_part(
         entity.role != "observationAbout" for entity in alternate_match.resolved.entities
     ):
         # "This measure has no recipients" is true of the selected reading, not of an alternate
-        # that reads the place on its side.
+        # that reads the place on its side. The selected reading's warning has no `spec_id`.
         departure_facts = [f for f in departure_facts if f.code != "direction_discarded"]
+        warnings = [w for w in warnings if w.code != DIRECTION_DISCARDED or w.spec_id is not None]
     scope_fact = scope_limited_fact(flagged_match) if flagged_match is not None else None
     alternate_facts = (
         reading_facts.get(alternate_match.spec_id, ()) if alternate_match is not None else ()

@@ -16,9 +16,10 @@ import pytest
 from dfo_apis.search.families.series import equivalent_series
 from dfo_apis.search.families.series.equivalent_series import EquivalentCluster
 from dfo_apis.search.models.doors.response import Resolution
-from dfo_apis.search.models.parts.warning_codes import ONLY_ALTERNATE_HAS_DATA
+from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED, ONLY_ALTERNATE_HAS_DATA
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.v2.answer.projection import project
+from dfo_apis.v2.edit_checks import unchecked
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
@@ -158,7 +159,8 @@ def _bodies(result: RegionResult, query: str) -> tuple[Any, dict]:
     )
     assert isinstance(response, Resolution)
     (part,) = response.parts
-    (projected,) = project(response, context=CONTEXT)["parts"]
+    with unchecked():
+        (projected,) = project(response, context=CONTEXT)["parts"]
     return part, projected
 
 
@@ -257,15 +259,26 @@ def test_a_nominee_on_the_other_side_is_offered_on_a_question_that_states_none(
     assert projected["refusal"]["next"] == [{"method": "GET", "href": alternate["dataset"]["href"]}]
 
 
-def test_a_nominee_with_the_side_the_elected_shape_lacks_is_offered(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("offered", [True, False], ids=["offered", "nothing-offered"])
+def test_a_part_offering_the_stated_side_does_not_say_the_measure_lacks_it(
+    monkeypatch: pytest.MonkeyPatch, offered: bool
 ) -> None:
     """The elected shape has no recipient, so it reads Kenya as its subject, and the nominee
-    reads it as the recipient the question states. The part does not say that the measure has
-    no recipients, which is false of the reading it offers."""
+    reads it as the recipient the question states. "This measure has no recipients" is false
+    of the reading the part offers, so neither a departure nor a warning says it. Where the
+    nominee has no data the part offers nothing, and both say it of the elected shape."""
     query = "aid to Kenya"
-    result = _run(monkeypatch, query=query, entities=("Kenya",), declares=((), _BOTH))
-    assert result.alternate_match is not None
-    assert _sides(result.alternate_match) == [("destination", _KEN)]
-    part, _projected = _bodies(result, query)
-    assert "direction_discarded" not in {d.code for d in part.departures}
+    rows = {_FIRST: (_NOR, _KEN) if offered else (_KEN, _NOR)}
+    result = _run(monkeypatch, query=query, entities=("Kenya",), declares=((), _BOTH), data=rows)
+    part, projected = _bodies(result, query)
+    alternate = part.no_data.alternate_match
+    assert [_sides(s) for s in _readings(result)] == ([[("destination", _KEN)]] if offered else [])
+    assert (alternate is not None) is offered
+    stated = {
+        "departure": {d.code for d in part.departures},
+        "api": {w.code for w in part.warnings},
+        "v2": {w["code"] for w in projected["warnings"]},
+    }
+    assert {name for name, codes in stated.items() if DIRECTION_DISCARDED in codes} == (
+        set() if offered else set(stated)
+    )

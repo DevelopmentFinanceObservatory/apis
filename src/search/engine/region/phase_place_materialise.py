@@ -243,6 +243,7 @@ from search.engine.region.place_roles import (
     PlacedRoles,
     PlaceRoleRefusal,
     bind_alternate_place_roles,
+    bind_place_roles,
     bound_after_election,
     direction_assignments,
     first_spellings,
@@ -3595,15 +3596,48 @@ class _NearestRealProbe:
     presence: ConsultedPresence | None
 
 
+@dataclass(frozen=True, slots=True)
+class _RelaxedFrom:
+    """What the nearest-real probe relaxes: a shape with its bindings and its places, settled
+    and before its place sets settle."""
+
+    shape: ShapeDraft
+    bindings: list[SlotBindingDraft]
+    place: PlaceContext
+    unsettled: UnsettledPlace | None
+
+
+async def _relaxed_from(state: ResolveState, level: ShapeDraft | None) -> _RelaxedFrom | None:
+    """The reading the probe relaxes, the elected shape's as the state has it.
+
+    An elected shape with no flow role reads each place as its subject and drops the side the
+    question states for it. A `level` with flow roles has that side, so the question's places
+    are assigned to the level itself (`bind_place_roles`), as an alternate's are. `None` when
+    the level cannot bind them there."""
+    if level is None or not is_role_bearing(level) or not state.place.roles.discarded_directions:
+        return _RelaxedFrom(state.shape_draft, state.bindings, state.place, state.unsettled_place)
+    assignment = bind_place_roles(state, level)
+    if not isinstance(assignment, PlaceAssignment):
+        return None
+    (unsettled,) = await _unsettled_places(
+        state, [(level, state.bindings, assignment)], state.default_presence
+    )
+    try:
+        place = unsettled.unread()
+    except PlaceSetRefusedError:
+        return None
+    return _RelaxedFrom(level, with_where(state.bindings, place), place, unsettled)
+
+
 async def _nearest_real_for(
     state: ResolveState, *, level: tuple[ShapeDraft, Relaxation] | None = None
 ) -> tuple[NearestRealSpec, ...] | None:
     """Probe one-binding relaxations, with a limit of 2 suggestions, or, with `level`, the
     one level reading of the elected shape (`_level_relaxation`).
 
-    Each relaxation is probed in the original answer's place context and each suggestion is
-    read over that place (`SuggestionRead.place`): the preview binds the places the
-    suggestion's statistical variables settle on. If the shape in play lacks the
+    Each relaxation is probed in the original answer's place context, or a level's own
+    (`_relaxed_from`), and each suggestion is read over that place (`SuggestionRead.place`):
+    the preview binds the places the suggestion's statistical variables settle on. If the shape in play lacks the
     suggestion's scope warning, include that warning stamped with the suggestion's
     `spec_id`. Fetch observations for survivors
     only on the buffered path. Return ``None`` when no relaxation finds data.
@@ -3615,10 +3649,13 @@ async def _nearest_real_for(
     preview runs after the probe, under a separate budget (`_read_preview`), and a suggestion
     whose preview is lost states the reason in its observations.
     """
+    source: _RelaxedFrom | None = None
     probe: _NearestRealProbe | None = None
     with fail_open_reads("nearest-real suggestions", budget_s=settings().nearest_real_budget_s):
-        probe = await _probe_nearest_real(state, level=level)
-    if probe is None:
+        source = await _relaxed_from(state, None if level is None else level[0])
+        if source is not None:
+            probe = await _probe_nearest_real(state, source, level=level)
+    if source is None or probe is None:
         return None
     if probe.presence is not None:
         known = state.default_presence
@@ -3637,7 +3674,7 @@ async def _nearest_real_for(
         [(spec.spec_id, probe.reads[spec.spec_id].place) for spec in near_specs],
         departure_facts=state.departure_facts,
     )
-    entity_warnings, previews = await _suggestion_previews(state, near_specs, probe.reads)
+    entity_warnings, previews = await _suggestion_previews(state, source, near_specs, probe.reads)
     for warning in entity_warnings:
         if warning not in state.warnings:
             state.warnings.append(warning)
@@ -3649,17 +3686,17 @@ async def _nearest_real_for(
 
 
 async def _probe_nearest_real(
-    state: ResolveState, *, level: tuple[ShapeDraft, Relaxation] | None
+    state: ResolveState, source: _RelaxedFrom, *, level: tuple[ShapeDraft, Relaxation] | None
 ) -> _NearestRealProbe:
-    """`_nearest_real_for`'s probe: the relaxed specs, each reconfirmed against the graph,
-    with their warnings and the reads that found them."""
+    """`_nearest_real_for`'s probe of `source`: the relaxed specs, each reconfirmed
+    against the graph, with their warnings and the reads that found them."""
     near_specs, near_warnings, near_reads, near_presence = await asyncio.to_thread(
         _suggest_nearest_real,
         graph=state.graph,
         sdmx=state.sdmx,
-        shape_draft=state.shape_draft,
-        bindings=state.bindings,
-        place=state.place,
+        shape_draft=source.shape,
+        bindings=source.bindings,
+        place=source.place,
         presence=state.default_presence,
         date_request=state.date_request,
         deadline=state.deadline,
@@ -3672,9 +3709,9 @@ async def _probe_nearest_real(
         grouped_properties=state.grouped_properties,
         measure_elected_properties=state.measure_elected_properties,
         defaulted_properties=state.defaulted_properties,
-        named_groups=request_named_groups(state, state.place.roles),
+        named_groups=request_named_groups(state, source.place.roles),
         coverage=state.coverage,
-        unsettled=state.unsettled_place,
+        unsettled=source.unsettled,
         pin_scope=state.pin_scope,
         level=level,
         scope_selection=state.scope_selection,
@@ -3689,6 +3726,7 @@ async def _probe_nearest_real(
 
 async def _suggestion_previews(
     state: ResolveState,
+    source: _RelaxedFrom,
     near_specs: Sequence[NearestRealSpec],
     near_reads: Mapping[str, SuggestionRead],
 ) -> tuple[list[Warning], dict[int, tuple[SpecObservations, Warning | None]]]:
@@ -3707,7 +3745,7 @@ async def _suggestion_previews(
             continue
         place = near_reads[near_spec.spec_id].place
         obs_entities, obs_entities_warn = _observation_entities(
-            state.shape_draft,
+            source.shape,
             destination_dcids=place.probe_places,
             destination_dcid=place.roles.obs_destination_dcid,
             origin_dcids=place.roles.origin_dcids,
@@ -3718,7 +3756,9 @@ async def _suggestion_previews(
             jobs.append((index, obs_entities))
     results = await asyncio.gather(
         *[
-            _read_preview(state, near_specs[index], near_reads[near_specs[index].spec_id], entities)
+            _read_preview(
+                state, source, near_specs[index], near_reads[near_specs[index].spec_id], entities
+            )
             for index, entities in jobs
         ]
     )
@@ -3742,6 +3782,7 @@ _PREVIEW_READ_FAILED = omitted_observations(
 
 async def _read_preview(
     state: ResolveState,
+    source: _RelaxedFrom,
     near_spec: NearestRealSpec,
     near_read: SuggestionRead,
     obs_entities: dict[str, list[str]],
@@ -3772,7 +3813,7 @@ async def _read_preview(
                 rate_cache=state.rate_cache,
                 coverage=state.coverage,
                 member_facts=near_read.member_facts,
-                party_totals=suggestion_party_totals(state.place.roles.open_axes),
+                party_totals=suggestion_party_totals(source.place.roles.open_axes),
             )
         except READ_DEADLINE_ERRORS:
             preview = _PREVIEW_TIMED_OUT, None
