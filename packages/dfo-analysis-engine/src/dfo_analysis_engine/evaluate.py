@@ -37,6 +37,7 @@ Every refusal is raised as `refusal.AnalysisRefused`.
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -45,9 +46,11 @@ import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
 from pydantic import TypeAdapter, ValidationError
 
+from dfo_analysis_engine.amounts import counted_twice
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.artifact import Exclusion
 from dfo_analysis_engine.calls import (
+    ADDING,
     DEFAULT_COVERAGE_FLOOR,
     DEFAULT_MAX_FRAME_ROWS,
     CarriedFacts,
@@ -63,6 +66,7 @@ from dfo_analysis_engine.calls import (
     refused_parameter,
 )
 from dfo_analysis_engine.engine.columnar import no_sets
+from dfo_analysis_engine.engine.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import OpSpecVariant
@@ -128,13 +132,54 @@ class Policy:
     whose rows a call reads (`_data_roots`), gives the members of each party total those
     roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
     the totals it leaves out that it does not rank, and the totals with no declared group
-    (`steps.unranked_counts`). `None` counts none."""
+    (`steps.unranked_counts`). `None` counts none. `memberships` says which places and parties
+    overlap, by which the values of the last step state what they count twice
+    (`Evaluation.counted_twice`). `None` checks nothing."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
     overlapping_reporters: frozenset[str] = frozenset()
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
+    memberships: Memberships | None = None
+
+
+logger = logging.getLogger(__name__)
+
+# The verbs that add values of their inputs, and those that take one from another.
+_ADDING_VERBS = frozenset({"aggregate", "sum_of", "share_of", "quotient_of"})
+_TAKING_VERBS = frozenset({"compare", "growth"})
+
+type StepCall = tuple[str, Mapping[str, Any]]
+"""The verb of a step, and its parameters."""
+
+
+def _recorded_call(node: Mapping[str, Any]) -> StepCall | None:
+    op_spec = node.get("op_spec")
+    return None if op_spec is None else (op_spec["verb"], op_spec["parameters"])
+
+
+def may_add(
+    node: Mapping[str, Any],
+    *,
+    call_of: Callable[[Mapping[str, Any]], StepCall | None] = _recorded_call,
+    taken: bool = False,
+) -> bool:
+    """Whether a value of the tree `node` may add two amounts: a step sums or averages values, or
+    takes a difference from another, which adds what the second takes away. `call_of` reads the call
+    of a node, `None` for a root, and `taken` says that a step above takes a difference."""
+    if (call := call_of(node)) is None:
+        return False
+    verb, parameters = call
+    takes = verb in _TAKING_VERBS
+    return (
+        verb in _ADDING_VERBS
+        or (verb == "rank" and parameters.get("aggregation") in ADDING)
+        or (takes and taken)
+        or any(
+            may_add(each, call_of=call_of, taken=takes or taken) for each in node["inputs"].values()
+        )
+    )
 
 
 _EXACT = Policy()
@@ -181,7 +226,9 @@ class Evaluation:
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
     `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in `calls.call_verb`'s
-    order, `frame_ref` first, and each root node as `{"root": i}`."""
+    order, `frame_ref` first, and each root node as `{"root": i}`. `counted_twice` is two places or
+    parties that a value of the frame adds up although both include the same amounts, or may
+    (`amounts.counted_twice`)."""
 
     ref: FrameRef
     frame: Frame
@@ -193,6 +240,7 @@ class Evaluation:
     tree: dict[str, Any] = field(repr=False)
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
     carry: dict[str, Any] = field(default_factory=dict, repr=False)
+    counted_twice: CountedTwice | None = None
 
 
 def evaluate(
@@ -229,7 +277,24 @@ def evaluate(
         tree=tree,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
+        counted_twice=None
+        if policy.memberships is None or not may_add(recipe)
+        else _counted_twice(call.amounts, memberships=policy.memberships),
     )
+
+
+def _counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> CountedTwice | None:
+    """`amounts.counted_twice`, or a finding that names nothing, logged, where it could not be read:
+    it warns of a result and never refuses one, so no error of it leaves here."""
+    if amounts is not None and amounts.failed:
+        memberships.failed()
+        return CountedTwice()
+    try:
+        return counted_twice(amounts, memberships=memberships)
+    except Exception:
+        logger.warning("What a result counts twice could not be checked", exc_info=True)
+        memberships.failed()
+        return CountedTwice()
 
 
 def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) -> CarriedFacts:
@@ -579,6 +644,7 @@ class _Walk:
                 total_members=None
                 if self.policy.total_members is None
                 else self.policy.total_members(_data_roots(node)),
+                with_amounts=self.policy.memberships is not None,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:

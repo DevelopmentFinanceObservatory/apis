@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import heapq
 import math
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, Self, cast
 
@@ -267,6 +267,10 @@ class SideSums:
         )
 
 
+type SummedRows = Callable[[Side, pa.Table, tuple[str, ...]], None]
+"""Told the rows one side sums and the columns it sums them by."""
+
+
 def sum_side(
     frame: Frame,
     *,
@@ -275,6 +279,7 @@ def sum_side(
     by: Sequence[str],
     pinned_unit: UnitCell | None,
     numerator_by: Sequence[str] = (),
+    summed: SummedRows | None = None,
 ) -> SideSums:
     """Narrow `frame` to `entity`'s rows, resolve unit/facets over
     exactly that slice, then sum (`sums.summed_total`) every remaining row sharing
@@ -331,6 +336,8 @@ def sum_side(
         raise ComposedUnitSumError(resolved.unit, side=side)
     cells = _cells(groups, by=by, values=_cell_sums(table, groups, rows))
     _refuse_overflow(cells)
+    if summed is not None:
+        summed(side, table, (*by, TIME_PERIOD_COLUMN))
     return SideSums(
         stat_var=stat_var,
         cells=cells,
