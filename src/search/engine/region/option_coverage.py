@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, get_args
 
@@ -727,12 +727,10 @@ def option_axis_facts(
     known (`_known_option_members`), and stays uncounted where they are not
     (`OptionServedFact.undecided`). Under an answer that leaves flow axes
     open, a pick whose members do not declare every open axis gets a zero count
-    (`_serving_open_keys`). A menu counted at zero for every option while members include
-    some of them, under an answer that serves data, means the coverage index and the
-    members disagree (a facet without metadata, a population that differs from the one
-    materialised) when the slot is unbound or an option overlaps its bound value, so it
-    does not get any fact and the coverage probe counts it (`_drifted`). A bound root's menu of the
-    other roots alone overlaps nothing and may count zero throughout.
+    (`_serving_open_keys`). A menu counted at zero for every option is dropped, since a pick
+    reads the coverage the count reads and has no data either. The exception is a menu that
+    offers a value of a variable the answer serves, which gets no fact and stays uncounted
+    (`_contradicts_answer`).
 
     A subject-place family's served test needs graph reads, so an unbound slot uses the
     observation groups `plan` serves in its years (`_plan_series`), unless none of their variables
@@ -828,7 +826,7 @@ def option_axis_facts(
             },
             undecided=undecided.get(prop, frozenset()),
         )
-        if not _drifted(fact, picks, current=bound.get(prop), shape_id=shape.shape_id):
+        if not _contradicts_answer(fact, picks, member_facts, shape_id=shape.shape_id):
             facts.append(fact)
     return tuple(facts)
 
@@ -865,39 +863,25 @@ def _serving_open_keys(
     return []
 
 
-def _drifted(
+def _contradicts_answer(
     fact: OptionServedFact,
     picks: Mapping[str, Sequence[str]],
+    served_members: Container[str],
     *,
-    current: Sequence[str] | None,
     shape_id: str,
 ) -> bool:
-    """Whether `fact` counts zero for every option while members include some
-    of them (`picks`), logged as a warning. A definite answer serves its bound slot's
-    `current` values or, for an unbound slot, the family its options partition. `current`
-    has the bound values as `CodeIndex.expansion` widens them
-    (`bound_values_from_bindings`): with their descendants in a system declared
-    `disjoint_from_children`, and alone in one whose parent is the total of its children
-    (`dac1AidType`, `dac2aAidType`). An empty count is the coverage index disagreeing with
-    the members, which would hide the dimension from the reader, when the slot is unbound
-    or an option overlaps the current values: it lies under one of them, as the current
-    value itself or a child does, or one lies under it, as under the parent. A bound root's
-    menu of the other roots alone may count
-    zero throughout, as may a menu none of whose options any member includes; each serves
-    nothing and is dropped."""
-    if any(fact.served.values()) or not any(picks.values()):
+    """Whether `fact` counts zero for every option though a pick of one (`picks`) reads a
+    variable the answer serves (`served_members`), logged as a warning. The answer has rows
+    of that variable, so the count is wrong, as when its facets lack metadata, and the
+    menu stays uncounted. A menu whose picks read other variables alone counts zero when they
+    have no data for the answer's entities and years."""
+    if any(fact.served.values()) or not any(
+        sv in served_members for members in picks.values() for sv in members
+    ):
         return False
-    if current is not None:
-        index = get_index()
-        bound = set(current)
-        below = {d for value in current for d in index.descendants(value)}
-        if not any(
-            option in below or bound.intersection(index.descendants(option)) for option in picks
-        ):
-            return False
     logger.warning(
-        "option counting found no served series for any option of %r on shape_id=%r; "
-        "leaving the menu to the coverage probe",
+        "option counting found no served series for any option of %r on shape_id=%r, though "
+        "the answer serves a variable one of them reads; leaving the menu uncounted",
         fact.property,
         shape_id,
     )

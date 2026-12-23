@@ -863,7 +863,7 @@ def test_an_edit_the_index_decides_elects_the_index_family():
 def test_a_menu_counted_at_zero_for_every_option_is_left_uncounted(monkeypatch, caplog):
     """When the coverage index serves none of an answer's members, as when its facets lack
     metadata, counting finds no series for any option. The answer still serves data, so
-    the menus stay, uncounted, for the probe, and a warning names the drift."""
+    the menus with a served option stay, uncounted, under a warning."""
     monkeypatch.setattr(
         "search.engine.region.option_coverage.RoleServedFilter.served",
         lambda self, member_facts: {},
@@ -878,7 +878,7 @@ def test_a_menu_counted_at_zero_for_every_option_is_left_uncounted(monkeypatch, 
 _DAC2A_GROSS = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType{}_Nominal"
 
 
-def test_a_bound_root_whose_other_roots_serve_nothing_is_counted_without_drift(monkeypatch, caplog):
+def test_a_bound_root_whose_other_roots_serve_nothing_loses_its_menu(monkeypatch, caplog):
     """Gross DAC2a disbursements of aid type 216 from Germany to Guatemala. The aid-type
     menu is the other roots, and members carry 206, 207 and 213, but only France reports
     them, so only 216 has a series from Germany. The other roots are disjoint from 216, so the zero counts are counted as they
@@ -911,57 +911,35 @@ def test_a_bound_root_whose_other_roots_serve_nothing_is_counted_without_drift(m
     assert "dac2aAidType" not in menus
 
 
-# `dac2aAidType` declares a parent the total of its children, so binding DAC2aAidType206
-# expands to it alone.
-_DAC2A_206_CHILDREN = ("DAC2aAidType201", "DAC2aAidType210", "DAC2aAidType218", "DAC2aAidType219")
-
-
 @pytest.mark.parametrize(
-    ("picks", "current", "drifted"),
+    ("picks", "served_members", "kept"),
     [
-        pytest.param({_OOF: ["sv_oof"]}, None, True, id="members-carry-an-option"),
-        pytest.param({_OOF: []}, None, False, id="no-member-carries-any-option"),
-        pytest.param({_OOF: ["sv_oof"]}, [_OOF], True, id="bound-flat-value-in-its-menu"),
+        pytest.param({_OOF: ["sv_oof"]}, {"sv_oof"}, True, id="an-option-is-served"),
+        pytest.param({_OOF: ["sv_oof"]}, {"sv_total"}, False, id="only-the-total-is-served"),
+        pytest.param({_OOF: []}, {"sv_oof"}, False, id="no-member-has-any-option"),
         pytest.param(
-            {"CRSPurposeCode121": ["sv_121"], "CRSPurposeCode100": ["sv_100"]},
-            ["CRSPurposeCode120", "CRSPurposeCode121"],
+            {"CRSPurposeCode121": ["sv_121"], "CRSPurposeCode100": ["sv_110", "sv_120"]},
+            {"sv_120"},
             True,
-            id="bound-node-beside-its-child-and-parent",
+            id="bound-node-beside-its-parent",
         ),
         pytest.param(
-            {"DAC2aAidType206": ["sv_206"], "DAC2aAidType216": ["sv_216"]},
-            ["DAC2aAidType106"],
+            {"DAC2aAidType206": ["sv_206"], "DAC2aAidType213": ["sv_213"]},
+            {"sv_216"},
             False,
             id="bound-root-beside-other-roots",
         ),
-        pytest.param(
-            {
-                **{child: [f"sv_{child}"] for child in _DAC2A_206_CHILDREN},
-                "DAC2aAidType106": ["sv_106"],
-                "DAC2aAidType216": ["sv_216"],
-            },
-            ["DAC2aAidType206"],
-            True,
-            id="bound-total-parent-root-beside-its-children",
-        ),
-        pytest.param(
-            {"DAC2aAidType206": ["sv_206"], "DAC2aAidType218": ["sv_218"]},
-            ["DAC2aAidType201"],
-            True,
-            id="bound-total-parent-node-beside-its-parent",
-        ),
     ],
 )
-def test_only_a_menu_whose_options_members_carry_counts_as_drift(picks, current, drifted):
-    """A menu counted at zero throughout is drift when the answer's members carry an option
-    that overlaps what the answer serves. When none carries any, as for a value another
-    family's vocabulary lists, the menu serves nothing and is dropped. A bound root's menu
-    of the other roots is disjoint from the bound value, so zero is a valid count."""
-    from search.engine.region.option_coverage import _drifted
+def test_only_a_zero_menu_with_a_served_option_stays_uncounted(picks, served_members, kept):
+    """A menu counted at zero throughout is wrong when a pick reads a variable the answer
+    serves, since that option has data. When the answer serves other variables alone, as
+    the family's total beside parts with no rows for its places, every pick has no data."""
+    from search.engine.region.option_coverage import _contradicts_answer
 
     fact = OptionServedFact(property=_FLOW, served={value: {} for value in picks})
 
-    assert _drifted(fact, picks, current=current, shape_id="aid") is drifted
+    assert _contradicts_answer(fact, picks, served_members, shape_id="aid") is kept
 
 
 # ---------------------------------------------------------------------------
@@ -989,18 +967,10 @@ def _instrument_pick(value: str, *roles: str):
     return _IndexPick(dataset="ids", members={row.dcid: IndexMemberFacts(row=row, dataset="ids")})
 
 
-@pytest.mark.parametrize(
-    ("open_axes", "counted"),
-    [
-        pytest.param(frozenset({"origin"}), {"Loans": 1}, id="open-creditor"),
-        pytest.param(frozenset(), {"Bonds": 1, "Loans": 1}, id="no-open-axis"),
-    ],
-)
-def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, open_axes, counted):
-    """Debt owed by Kenya to every creditor, by instrument. The bonds pick elects a family
-    holding only the debtor-level total, whose resubmit refuses `open_role_unavailable`, so
-    it counts nothing. The loans pick elects a by-creditor twin and counts its series. With
-    no open axis both picks count."""
+def _instrument_facts(monkeypatch, *, open_axes, answer_members, series):
+    """The facts of the instrument menu of an answer on Kenya's debt that serves
+    `answer_members`, where each variable has the served series `series` gives it. The bonds
+    pick elects a family of the debtor-level total, the loans pick a by-creditor twin."""
     from typing import cast
 
     from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
@@ -1016,7 +986,7 @@ def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, op
     )
     monkeypatch.setattr(
         "search.engine.region.option_coverage.RoleServedFilter.served",
-        lambda self, member_facts: {sv: _served(**{sv: 1}) for sv in member_facts},
+        lambda self, member_facts: {sv: series(sv) for sv in member_facts},
     )
     shape = ShapeDraft(
         shape_id="debt",
@@ -1028,13 +998,12 @@ def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, op
         meas_denom_dcid=None,
         slot_keys=(SlotKeyDraft(axis="what", property_dcid=_INSTRUMENT, label="instrument"),),
     )
-
-    [fact] = option_axis_facts(
+    return option_axis_facts(
         shape,
         [],
         menus={_INSTRUMENT: ["Bonds", "Loans"]},
         plan=cast(PairPlan, object()),
-        member_facts={},
+        member_facts=dict.fromkeys(answer_members),
         served_filter=RoleServedFilter(
             probe_entities={"debtor": ["country/KEN"]},
             open_axes=open_axes,
@@ -1044,7 +1013,43 @@ def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, op
         facets_pinned=False,
     )
 
+
+@pytest.mark.parametrize(
+    ("open_axes", "counted"),
+    [
+        pytest.param(frozenset({"origin"}), {"Loans": 1}, id="open-creditor"),
+        pytest.param(frozenset(), {"Bonds": 1, "Loans": 1}, id="no-open-axis"),
+    ],
+)
+def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, open_axes, counted):
+    """Debt owed by Kenya to every creditor, by instrument. The bonds pick's resubmit
+    refuses `open_role_unavailable`, so it counts nothing. The loans pick counts its series.
+    With no open axis both picks count."""
+    [fact] = _instrument_facts(
+        monkeypatch,
+        open_axes=open_axes,
+        answer_members=(),
+        series=lambda sv: _served(**{sv: 1}),
+    )
+
     assert {value: len(series) for value, series in fact.served.items() if series} == counted
+
+
+@pytest.mark.parametrize(
+    ("answer_member", "counted"),
+    [("Debt_Total", True), ("Debt_Loans", False)],
+    ids=["total-served", "part-served"],
+)
+def test_a_menu_without_data_has_a_zero_fact_unless_the_answer_serves_an_option(
+    monkeypatch, answer_member, counted
+):
+    """No instrument has a series for Kenya. An answer that serves the total gets a fact of
+    zeros, which drops the menu. One that serves a loans variable proves the count wrong."""
+    facts = _instrument_facts(
+        monkeypatch, open_axes=frozenset(), answer_members=(answer_member,), series=lambda sv: {}
+    )
+
+    assert [fact.served for fact in facts] == ([{"Bonds": {}, "Loans": {}}] if counted else [])
 
 
 # ---------------------------------------------------------------------------
