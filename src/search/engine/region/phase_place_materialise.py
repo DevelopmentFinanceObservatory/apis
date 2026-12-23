@@ -235,6 +235,7 @@ from search.engine.region.place_context import (
     settle_sets,
     settled_shape,
     stamp_offered_place_warnings,
+    subject_as_destination,
     takes_default_scope,
     with_where,
 )
@@ -3613,9 +3614,11 @@ async def _relaxed_from(state: ResolveState, level: ShapeDraft | None) -> _Relax
     An elected shape with no flow role reads each place as its subject and drops the side the
     question states for it. A `level` with flow roles has that side, so the question's places
     are assigned to the level itself (`bind_place_roles`), as an alternate's are. `None` when
-    the level cannot bind them there."""
+    the level cannot bind them there. Where the question states no side the level reads each
+    place as its destination, and names it there (`subject_as_destination`)."""
     if level is None or not is_role_bearing(level) or not state.place.roles.discarded_directions:
-        return _RelaxedFrom(state.shape_draft, state.bindings, state.place, state.unsettled_place)
+        place = state.place if level is None else subject_as_destination(level, state.place)
+        return _RelaxedFrom(state.shape_draft, state.bindings, place, state.unsettled_place)
     assignment = bind_place_roles(state, level)
     if not isinstance(assignment, PlaceAssignment):
         return None
@@ -3743,9 +3746,10 @@ async def _suggestion_previews(
     for index, near_spec in enumerate(near_specs):
         if near_reads[near_spec.spec_id].composite:
             continue
-        place = near_reads[near_spec.spec_id].place
+        near_read = near_reads[near_spec.spec_id]
+        place = near_read.place
         obs_entities, obs_entities_warn = _observation_entities(
-            source.shape,
+            near_read.shape,
             destination_dcids=place.probe_places,
             destination_dcid=place.roles.obs_destination_dcid,
             origin_dcids=place.roles.origin_dcids,

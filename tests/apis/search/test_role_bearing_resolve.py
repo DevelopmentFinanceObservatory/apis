@@ -1199,13 +1199,16 @@ def test_the_nearest_real_relaxation_probe_carries_the_caller_own_deadline(monke
     assert graph.observed_deadlines == [777.5]
 
 
-@pytest.mark.parametrize(("axis", "offered"), [("destination", 1), ("origin", 0)])
+@pytest.mark.parametrize(
+    ("axis", "offered"), [("destination", [("destination", "country/KEN")]), ("origin", [])]
+)
 def test_a_relaxation_reads_no_stated_origin_as_its_destination(
-    monkeypatch, axis: str, offered: int
+    monkeypatch, axis: str, offered: list[tuple[str, str]]
 ) -> None:
     """The answer's shape read Kenya as its subject, and the relaxed query's walk returned a
-    shape with flow roles, whose read takes the subject as the destination."""
+    shape with flow roles, whose read takes the subject as the destination and names it there."""
     suggestions, _warnings, _graph = _relax_the_role_bearing_shape(
         monkeypatch, dropped=(("Kenya", axis),)
     )
-    assert len(suggestions) == offered
+    entities = [(e.role, e.ref) for spec in suggestions for e in spec.resolved.entities]
+    assert entities == offered

@@ -1133,12 +1133,14 @@ class _RelaxationProbeContext:
 
 @dataclasses.dataclass(slots=True, frozen=True)
 class SuggestionRead:
-    """What a nearest-real suggestion is read over: its read plan, its place context,
+    """What a nearest-real suggestion is read over: its read plan, its shape, its place context,
     the original answer's context settled on the suggestion's result
     (`PlaceContext.settled`), as a resubmit of the suggestion settles it, and its members'
     facts (`Materialised.member_facts`), which label its preview rows."""
 
     plan: ReadPlan | None
+    # The shape the suggestion answers with, whose roles its preview's entities take.
+    shape: ShapeDraft
     place: PlaceContext
     member_facts: Mapping[str, MemberFacts] | None
     # Whether the suggestion is minted as a composite (`reading.decide_read_scope`), whose
@@ -1155,10 +1157,13 @@ def _relaxation_place(
     answer's places before its sets settled, set to `shape`, so the relaxation settles them
     on its read. Where a walk turns the shape from role-bearing to subject-only, or the
     reverse, the assignment describes another kind of shape, and the places are the original
-    answer's context."""
+    answer's context, whose subject a shape with flow roles reads as its destination
+    (`place_context.subject_as_destination`)."""
+    from search.engine.region.place_context import subject_as_destination
+
     unsettled = ctx.unsettled
     if unsettled is None or is_role_bearing(shape) != is_role_bearing(unsettled.shape):
-        return ctx.place
+        return subject_as_destination(shape, ctx.place)
     return dataclasses.replace(unsettled, shape=shape)
 
 
@@ -1623,6 +1628,7 @@ def _relaxed_binding_suggestion(
                 ),
                 SuggestionRead(
                     plan=mat.read_plan,
+                    shape=shape,
                     place=place,
                     member_facts=mat.member_facts,
                     composite=mint is not None,
