@@ -103,11 +103,14 @@ def facets_at_own_places(
     A `StatVar` with no places maps to `{}` and is not read.
 
     `settled`, given the facets read so far, says whether the caller does not need any more of
-    them. The reads stop after the first read it accepts, and the statistical variables no read reached
-    are left out of the result. Each read is then split into the groups the graph sends
+    them. The reads stop after the first read it accepts, and the statistical variables no read
+    reached are left out of the result. Each read is then split into the groups the graph sends
     apart (`EngineGraphClient.observation_read_groups`), so `settled` is asked after every
-    request: the UN System Data Commons reads by GET, about 70 statistical variables to a request, and
-    a read of a 2,896-member family at one place is 40 of them.
+    request: the UN System Data Commons reads by GET, about 70 statistical variables to a
+    request, and a read of a 2,896-member family at one place is 40 of them. A plan of several
+    reads starts with the first `StatVar` alone, at its places, and runs in full where that does
+    not settle the caller; the request's record serves the `StatVar` to the read that names it
+    again (`request_facets.RequestFacets`). A plan of one read holds every `StatVar`.
     """
     by_places: dict[tuple[str, ...], list[str]] = {}
     for sv, places in places_of.items():
@@ -126,6 +129,10 @@ def facets_at_own_places(
             for chunk, places in reads
             for group in graph.observation_read_groups(chunk, list(places), needs_dates)
         ]
+        if len(reads) > 1:
+            alone = ([read_svs[0]], tuple(places_of[read_svs[0]]))
+            if reads[0] != alone:
+                reads = [alone, *reads]
 
     facets: dict[str, dict[str, list[Facet]]] = {
         sv: {} for sv, places in places_of.items() if not places
@@ -222,8 +229,10 @@ def _probe_and_scan(
     `years` window and judges them over the years that could contain its newest point.
     Stop once a member has a point in `judged_years` and every higher-ranked member has
     been read, or once every member has been read.
-    "Latest life expectancy data" at the default scope elects the family's total from its first
+    The first member is read alone where the family takes several reads (`facets_at_own_places`):
+    "latest life expectancy data" at the default scope elects the family's total from that
     read, where reading all 351 members of the catalogue family takes 27 reads of 2 to 3 s each.
+    A family one read covers is read whole.
     Without `elects`, as for a set binding, a family keeping several members, which the
     answer serves together, or a family whose `minted` members include an elected dataset,
     every member is read, and so is every member of a `facet_batch` read.
