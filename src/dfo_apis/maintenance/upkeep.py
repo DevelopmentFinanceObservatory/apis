@@ -21,6 +21,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.principals import ACCOUNT_LABEL_PATTERN
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
+from dfo_apis.datasets.identities.dataset_ids import dataset_ids
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
 from dfo_apis.datasets.runtime.config import (
@@ -1370,7 +1371,9 @@ def _references_of(
 ) -> set[pinned_map.VersionReference]:
     """`versions`, and for each v2 one the v1 pairs that hold its rows."""
     named = set(versions)
-    return named | pinned_map.version_references(tx, [v for v in named if isinstance(v, str)])
+    return named | pinned_map.version_references(
+        tx, [v for v in named if isinstance(v, str)], linked=dataset_ids
+    )
 
 
 def shares_showing(
@@ -1439,7 +1442,7 @@ def _report_old_cards(
     v2 = [each for each in named if isinstance(each, str)]
     try:
         with store.transaction() as tx:
-            found = pinned_map.api_versions(tx, v2)
+            found = pinned_map.api_versions(tx, v2, linked=dataset_ids)
         drawn: set[pinned_map.VersionReference] = set(v2)
         drawn |= {ref for each in found.values() for ref in each.references(each.mapped)}
         closed = named | {ref for each in found.values() for ref in each.references(each.pairs)}
@@ -1466,6 +1469,44 @@ def _unsearched_fields(unsearched: Mapping[str, str]) -> dict[str, object]:
         "api_versions_unsearched": len(unsearched),
         "api_versions_unsearched_named": dict(unsearched),
     }
+
+
+def _report_uncovered(version: str, uncovered: Mapping[str, str]) -> dict[str, object]:
+    """Name each v1 id of `uncovered`, whose v2 id cannot be worked out, on a
+    `datasets_takedown_not_covered` line, and return the field of the takedown's own line."""
+    for spec_id, reason in sorted(uncovered.items()):
+        emit(
+            "datasets_takedown_not_covered",
+            severity="WARNING",
+            version=version,
+            dataset=spec_id,
+            reason=reason,
+            detail=f"not covered on /v2: {spec_id} ({reason}). Its /v2 id cannot be worked out, so "
+            "a /v2 build of the same question is not refused. No step of yours clears this line, "
+            "and every run repeats it",
+        )
+    return {"uncovered_in_v2": dict(uncovered)}
+
+
+def _id_effects(family: pinned_map.ApiFamily, *, blocks: bool) -> dict[str, str]:
+    """What a takedown of `family` does under each id the dataset has or can have in v2. It
+    `blocks` those that name the dataset, and refuses the withdrawn rows alone under one of
+    another family, which can be a sound dataset of another source."""
+    return {
+        dataset: "blocked"
+        if blocks and dataset in family.ids
+        else "rows refused"
+        if versions
+        else "open: the rows have no digest"
+        for dataset, versions in sorted(family.v2_by_dataset.items())
+    }
+
+
+def _standing_steps(standing: Sequence[str], next_run: _NextTakedown) -> list[str]:
+    """What to do about each v2 version in `standing`, with its command."""
+    return [
+        f"take down {each} as well: `{next_run.command(each, None, v2=True)}`" for each in standing
+    ]
 
 
 # What an operator needs to know of the files a takedown leaves.
@@ -1814,7 +1855,7 @@ def _find_overlaps(
     known = same.known
     if not known:
         with store.transaction() as tx:
-            known = pinned_map.version_references(tx, reached)
+            known = pinned_map.version_references(tx, reached, linked=dataset_ids)
         known |= api.references if api is not None else set()
     unrecorded: dict[str, set[str]] = {}
     for other, by_kind in same.others:
@@ -1895,7 +1936,7 @@ def _find_same_data(
 ) -> _SameData:
     """The versions outside `reached` that may hold the same data, and what draws on each."""
     try:
-        data = same_data.find_same_data(store, version, reached, api=api)
+        data = same_data.find_same_data(store, version, reached, linked=dataset_ids, api=api)
     except Exception as exc:
         return _SameData(error=_unread(exc))
     others = list(data.others)
@@ -2057,11 +2098,12 @@ def _plan_takedown(
                 if source_corrected
                 else dataset_blocks.would_block(tx, dataset_blocks.v2_pairs(tx, closure))
             )
-            api = pinned_map.api_versions(tx, closure)
+            api = pinned_map.api_versions(tx, closure, linked=dataset_ids)
             pairs = set().union(*(each.pairs for each in api.values()))
             would_revoke = pairs - pinned_map.revoked_pairs(tx, pairs)
             unsearched = pinned_map.versions_unsearched(tx, api)
             refused_in_v2, standing_in_v2 = pinned_map.under_other_ids(tx, api)
+        uncovered = {spec: why for each in api.values() for spec, why in each.uncovered.items()}
         reached = _reached_versions(store, version, closure)
         artifacts, withdrawn = None, overlaps.WithdrawnRows()
         try:
@@ -2106,6 +2148,7 @@ def _plan_takedown(
         else "WARNING"
         if shares.owed
         or standing_in_v2
+        or uncovered
         or others.check
         or unsearched
         or cards.left
@@ -2121,6 +2164,7 @@ def _plan_takedown(
         would_revoke=sorted(f"{dataset}@{old}" for dataset, old in would_revoke),
         refused_in_v2=refused_in_v2,
         standing_in_v2=standing_in_v2,
+        **_report_uncovered(version, uncovered),
         **_unsearched_fields(unsearched),
         block_limits=_BLOCK_LIMITS,
         reason_is_public=_REASON_IS_PUBLIC,
@@ -2134,7 +2178,7 @@ def _plan_takedown(
     )
     if not read:
         return 1
-    return TAKEDOWN_AFTERMATH_NOT_RUN if standing_in_v2 or shares.owed else 0
+    return TAKEDOWN_AFTERMATH_NOT_RUN if standing_in_v2 or uncovered or shares.owed else 0
 
 
 def _block_fields(outcome: Takedown) -> dict[str, object]:
@@ -2224,7 +2268,9 @@ def _takedown_impact(
 ) -> tuple[TakedownImpact, int, bool]:
     with store.transaction() as tx:
         # The gateway caches both v2 version URLs and their v1 aliases.
-        file_tags = sorted({*versions, *pinned_map.legacy_content_versions(tx, versions)})
+        file_tags = sorted(
+            {*versions, *pinned_map.legacy_content_versions(tx, versions, linked=dataset_ids)}
+        )
 
     impact = TakedownImpact(tuple(versions))
     failed = False
@@ -2318,7 +2364,7 @@ def _take_down_api(
             would_block = (
                 []
                 if source_corrected or not dry_run
-                else dataset_blocks.would_block(tx, family.bases)
+                else dataset_blocks.would_block(tx, family.blocked)
             )
         withdrawn = overlaps.read_withdrawn(store, artifacts, [family.root])
         cards = _report_old_cards(store, version, family.references)
@@ -2353,13 +2399,17 @@ def _take_down_api(
         "undo": _NO_UNDO,
         "block_limits": _BLOCK_LIMITS,
         "refused_in_v2": family.v2_versions,
+        "standing_in_v2": family.standing_beside,
+        "dataset_ids": _id_effects(family, blocks=not source_corrected),
+        **_report_uncovered(version, family.uncovered),
         **_unsearched_fields(unsearched),
         **cards.fields,
         **shares.fields,
         **files,
         **others.fields,
     }
-    check = shares.owed or others.check or unsearched
+    owed = bool(shares.owed or family.standing_beside or family.uncovered)
+    check = owed or others.check or unsearched
     severity = "ERROR" if failed else "WARNING" if check else "INFO"
     if outcome is None:
         emit(
@@ -2400,7 +2450,14 @@ def _take_down_api(
             not_done.append("the old cards (cmp_) that draw on these versions could not be read")
         if not files_read:
             not_done.append("the files left in the buckets could not be read")
+        if family.standing_beside:
+            not_done.append(
+                f"{len(family.standing_beside)} /v2 versions with the same rows, or with those of a "
+                "cut, are still served"
+            )
         if not_done:
+            steps = [] if components_on else [_REPEAT]
+            steps += _standing_steps(family.standing_beside, next_run)
             emit(
                 "datasets_takedown_unfinished",
                 severity="WARNING",
@@ -2408,7 +2465,7 @@ def _take_down_api(
                 versions=sorted("@".join(each) for each in family.pairs),
                 done=[*done, *shares.done],
                 not_done=not_done,
-                next=["correct the cause and repeat this command"] if components_on else [_REPEAT],
+                next=steps or ["correct the cause and repeat this command"],
                 command=_command_line(
                     "admin",
                     "takedown",
@@ -2424,7 +2481,7 @@ def _take_down_api(
         return 1
     if outcome is not None and outcome.withdrawing:
         return TAKEDOWN_WITHDRAWING
-    return TAKEDOWN_AFTERMATH_NOT_RUN if shares.owed else 0
+    return TAKEDOWN_AFTERMATH_NOT_RUN if owed else 0
 
 
 def takedown_command(
@@ -2592,7 +2649,7 @@ def takedown_command(
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accept_unnamed)
         with store.transaction() as tx:
-            api = pinned_map.api_versions(tx, reached)
+            api = pinned_map.api_versions(tx, reached, linked=dataset_ids)
         pairs = set().union(*(each.pairs for each in api.values()))
         files, files_read = _report_api_files(store, version, pairs)
         others = _report_other_versions(
@@ -2630,6 +2687,7 @@ def takedown_command(
         else "WARNING"
         if aftermath_owed
         or outcome.standing_in_v2
+        or outcome.uncovered_in_v2
         or shares.owed
         or others.check
         or outcome.unsearched
@@ -2647,6 +2705,7 @@ def takedown_command(
         revoked_pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in outcome.revoked],
         refused_in_v2=outcome.refused_in_v2,
         standing_in_v2=outcome.standing_in_v2,
+        **_report_uncovered(version, outcome.uncovered_in_v2),
         **_unsearched_fields(outcome.unsearched),
         tombstoned_objects=len(outcome.tombstoned),
         failed_writes=outcome.failed,
@@ -2702,10 +2761,7 @@ def takedown_command(
     not_done += shares.not_done
     if not_done:
         steps = [] if components_on else [_REPEAT]
-        steps += [
-            f"take down {each} as well: `{next_run.command(each, None, v2=True)}`"
-            for each in outcome.standing_in_v2
-        ]
+        steps += _standing_steps(outcome.standing_in_v2, next_run)
         if components_on and impact.unscheduled and not withdraw_live_slots:
             # They became movable after the check that refuses such a run, so they were left up.
             steps.append(_UNSCHEDULED_NEXT)
@@ -2742,7 +2798,7 @@ def takedown_command(
         return 1
     if outcome.withdrawing:
         return TAKEDOWN_WITHDRAWING
-    owed = aftermath_owed or outcome.standing_in_v2 or shares.owed
+    owed = aftermath_owed or outcome.standing_in_v2 or outcome.uncovered_in_v2 or shares.owed
     return TAKEDOWN_AFTERMATH_NOT_RUN if owed else 0
 
 

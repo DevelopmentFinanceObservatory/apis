@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import cast
 
-from dfo_apis.stores.database import dataset_blocks, v2_versions
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.version_id import base_version_id
 
@@ -59,13 +59,12 @@ HONOURS = "withdrawn_rows_in_api"
 
 
 def withdrawal_of_rows(
-    tx: Transaction, dataset_id: str, rows_sha256: str
+    tx: Transaction, dataset_ids: Collection[str], rows_sha256: str
 ) -> v2_versions.Withdrawal | None:
-    """The withdrawal of the base version of the dataset that holds the rows with the digest
-    `rows_sha256`, under any of the dataset's ids (`dataset_blocks.ids_of`)."""
+    """The withdrawal of the base version that holds the rows with the digest `rows_sha256`, under
+    any of `dataset_ids`, the ids of one dataset (`dataset_blocks.DatasetIds.possible`)."""
     versions = [
-        base_version_id(dataset_id=each, rows_sha256=rows_sha256)
-        for each in sorted(dataset_blocks.ids_of(tx, [dataset_id])[dataset_id])
+        base_version_id(dataset_id=each, rows_sha256=rows_sha256) for each in sorted(dataset_ids)
     ]
     found = v2_versions.withdrawals_of(tx, versions)
     return found[0] if found else None

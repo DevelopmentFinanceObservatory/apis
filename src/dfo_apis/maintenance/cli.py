@@ -55,7 +55,8 @@ both buckets. It exits 1 when a listing or a write failed, which a second run re
 version is `withdrawing`, 4 once all are `purged` while `DFO_TAKEDOWN_COMPONENTS` is off and
 live components or pages still draw on the versions it reached, or that count could not be read,
 or shares are left for a person to settle, or a version with the same rows stands under another
-id of the dataset (`standing_in_v2`), which needs its own takedown, and 0 once all are `purged`
+id of the dataset (`standing_in_v2`), which needs its own takedown, or the v2 id of a v1 definition
+cannot be worked out (`uncovered_in_v2`), which no step clears, and 0 once all are `purged`
 with nothing owed. A second run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
 landed under its versions' prefixes since the first. A run for a withdrawn `cv_` whose version
 row is gone tombstones the objects under its prefix and nothing else. It refuses before writing
@@ -71,7 +72,9 @@ the edge, are left as they are, as the line says. `--by` names who took it down,
 `admin takedown DATASET@VERSION --reason TEXT` takes down a version behind `/api` that v2 does not
 hold (`takedown.take_down_api`). In one transaction it revokes every version of the dataset with
 its rows and what groups or cuts one, withdraws the ids v2 would give the rows (`refused_in_v2`),
-and blocks the dataset, with `--by` as who set it. It refuses `--replaced-by`, and a version whose rows a standing v2 version has, naming in `next` the
+and blocks the dataset, with `--by` as who set it. The v2 ids are those rows bind to the dataset and
+those computed from its v1 definition (`identities.dataset_ids`), and `dataset_ids` lists each with
+whether it is blocked or refuses the rows alone. It refuses `--replaced-by`, and a version whose rows a standing v2 version has, naming in `next` the
 command for that one. It leaves the files in place. Both forms name the files of the `/api`
 versions they revoke on `datasets_takedown_files_left` lines and count them as `api_files_left`.
 
@@ -163,9 +166,10 @@ run gets a `datasets_blocked_import_accept_unmatched` `WARNING` line. Both lines
 
 `admin lift-block spec_... --reason TEXT [--by NAME] [--apply]` runs by hand, once the source is
 corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
-it, and marks stale each of them whose latest version is withdrawn, so the next request builds.
+it, with those of the v2 ids its v1 definition imports to, or of the v1 dataset that imports to it,
+and marks stale each of them whose latest version is withdrawn, so the next request builds.
 `/api` marks nothing stale: a dataset whose head names a version taken down answers its `410` until
-the head is past its maximum age or its source changes.
+a `POST` more than a recheck window after its last build builds it again.
 Without `--apply` it writes nothing. Its `datasets_block_lifted` line, or
 `datasets_block_lift_planned`, gives for each block the version it was set for, by whom and when,
 and `next_build`: `same_withdrawn_version` when the release the job reads gives every source the

@@ -12,9 +12,9 @@ For an approved question use `--question "$QUESTION"` in place of the dataset op
 
 ## Website dataset files
 
-[Version takedown](takedown.md) purges the website's direct v2 version tags and their mapped v1 aliases in batches of at most 100. Check the maintenance job has the correct `CLOUDFLARE_ZONE_ID` and a secret binding for `CLOUDFLARE_PURGE_API_TOKEN`. Enable component coverage and keep `DFO_EDGE_PURGE_DATASET_FILES=true` for that run.
+[Version takedown](takedown.md) purges the website's direct v2 version tags and their mapped v1 aliases in batches of at most 100. Check the maintenance job has the correct `CLOUDFLARE_ZONE_ID` and a secret binding for `CLOUDFLARE_PURGE_API_TOKEN`. Enable component coverage and keep `DFO_EDGE_PURGE_DATASET_FILES=true` for that run in production. On v2 the setting is `false`, and the run prints `dataset_file_purge_skipped` and purges nothing, since no edge stands in front of v2.
 
-Compare `dataset_tags_purged` with the distinct union of withdrawn versions, their derivatives, and their mapped aliases. Investigate `dataset_file_purge_failed` or `dataset_file_purge_skipped`. Restore the job configuration and repeat the same takedown after a failure. Verify previously cached download URLs, including any query strings in issued links, without bypassing the cache.
+Compare `dataset_tags_purged` with the distinct union of withdrawn versions, their derivatives, and their mapped aliases. In production, investigate `dataset_file_purge_failed` or `dataset_file_purge_skipped`. Restore the job configuration and repeat the same takedown after a failure. Verify previously cached download URLs, including any query strings in issued links, without bypassing the cache.
 
 ## Component and page tags
 

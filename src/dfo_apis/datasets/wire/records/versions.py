@@ -264,7 +264,8 @@ class VersionRecord:
     # version row. `None` writes no record.
     describer: VersionDescriber | None = field(default=None, compare=False)
     # The dataset and version of each root of the recipe a published frame came with, which is
-    # stored after the version. The write judges them for withdrawals and does not store them.
+    # stored after the version, with an empty text for what a root leaves out. The write judges them
+    # for withdrawals and does not store them.
     recipe_roots: tuple[tuple[str, str], ...] = field(default=(), compare=False)
 
     def __post_init__(self) -> None:

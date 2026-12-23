@@ -37,7 +37,8 @@ takedown`), and proving a version's objects are tombstones (`recover`).
    `replaced_by`. A version is withdrawn when its own row exists, and no read follows
    inputs. The transaction also withdraws the id a build of the same rows would get under each
    other id of the dataset (`pinned_map.under_other_ids`), as `take_down_api` does, so v2 refuses
-   the rows after a lift whichever id it builds them under. A version that already stands under
+   the rows after a lift whichever id it builds them under. The ids are those rows bind, and those
+   computed from a v1 definition that no row binds (`identities.dataset_ids`). A version that already stands under
    one of them needs its own takedown, and is named in `Takedown.standing_in_v2`. The transaction marks stale every dataset whose `latest_version` is a version whose
    row is new, locking the dataset rows in `dataset_id` order, the order route 5 and the daily
    delete take them. It writes the v1 revocation of each v1 pair that holds the rows of a version
@@ -96,6 +97,7 @@ from typing import Literal
 
 from google.api_core.exceptions import GoogleAPICallError
 
+from dfo_apis.datasets.identities.dataset_ids import dataset_ids
 from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
@@ -181,7 +183,8 @@ class Takedown:
     with the rows withdrawn, with why (`pinned_map.versions_unsearched`), `refused_in_v2` the ids
     that v2 refuses to build the rows under, which no version has, and `standing_in_v2`
     the versions with the same rows under another id of the dataset, which stay served until each is
-    taken down (`pinned_map.under_other_ids`),
+    taken down (`pinned_map.under_other_ids`), `uncovered_in_v2` the v1 ids whose v2 id cannot be
+    worked out, with why (`DatasetIds.uncovered`),
     `tombstoned` the tombstones it wrote as `tier:name`, `soft_deleted` the pinned objects a
     tombstone replaced, whose old generation the operator removes, and `failed` each listing, read
     or write that failed. `withdrawing` lists the versions of the closure, and the ids of
@@ -199,6 +202,7 @@ class Takedown:
     unsearched: dict[str, str] = field(default_factory=dict)
     refused_in_v2: list[str] = field(default_factory=list)
     standing_in_v2: list[str] = field(default_factory=list)
+    uncovered_in_v2: dict[str, str] = field(default_factory=dict)
     tombstoned: list[str] = field(default_factory=list)
     soft_deleted: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
@@ -308,7 +312,7 @@ class ApiTakedown:
 
 
 def _api_family(tx: Transaction, pair: tuple[str, str]) -> pinned_map.ApiFamily:
-    family = pinned_map.api_family(tx, *pair)
+    family = pinned_map.api_family(tx, *pair, linked=dataset_ids)
     if family is None:
         raise TakedownRefused(f"no version behind /api is recorded as {'@'.join(pair)}")
     if family.standing:
@@ -349,7 +353,10 @@ def take_down_api(
     block the dataset, in one transaction under the retention lock held exclusive. A pair that
     groups or cuts another takes down the one it was made from, since the sum alone withdraws no
     figure. It also withdraws the v2 version a build of the rows would make under each id of the
-    dataset, which has no version row, so v2 refuses them after a lift as v1 does. A v2 build that is
+    dataset, which has no version row, so v2 refuses them after a lift as v1 does. The ids are those
+    rows bind and those computed from the v1 definition (`identities.dataset_ids`), and the block
+    covers each id the definition imports to. A v2 version of `ApiFamily.standing_beside` stays up
+    and needs a takedown of its own. A v2 build that is
     writing files at that moment has them tombstoned (`reconcile_withdrawn`), and is refused.
     The v1 files stay: a v1 file is named by the digest of its bytes, so another version can
     have the same one. `source_corrected` and `time_limit` are `take_down`'s.
@@ -380,7 +387,7 @@ def take_down_api(
             revoked = pinned_map.revoke_pairs(tx, [(*each, reason) for each in family.pairs])
             unsearched = unsearched_beside(tx, family)
             blocks = dataset_blocks.set_blocks(
-                tx, family.bases, set_by=withdrawn_by, source_corrected=source_corrected
+                tx, family.blocked, set_by=withdrawn_by, source_corrected=source_corrected
             )
             blocked = dataset_blocks.blocked_datasets(tx, [block.dataset_id for block in blocks])
     except Exception as exc:
@@ -414,8 +421,24 @@ def _refuse_rows(
     replaced_by: str | None = None,
 ) -> list[str]:
     """Withdraw each of `versions`, the ids a v2 build of the withdrawn rows gets under the ids of
-    the dataset, so v2 refuses the rows after a lift under any of them. None has a version that
-    stands, and the caller holds their write locks. Return those not withdrawn before."""
+    the dataset, so v2 refuses the rows after a lift under any of them. The caller holds their
+    write locks. Return those not withdrawn before.
+
+    Raises:
+        TakedownRefused: One has a version that stands, whose withdrawal has to close the
+            versions derived from it too (`take_down`).
+    """
+    standing = [
+        each
+        for each in versions
+        if v2_versions.get_version(tx, each) is not None
+        and v2_versions.get_withdrawal(tx, each) is None
+    ]
+    if standing:
+        raise TakedownRefused(
+            f"these versions of /v2 with the withdrawn rows stand: {', '.join(standing)}. "
+            "Take each down by its id first"
+        )
     return [
         each
         for each in versions
@@ -479,7 +502,9 @@ def _withdraw_closure(
     v2_versions.lock_retention(tx, exclusive=True)
     derived = v2_versions.derived_closure(tx, root)
     closure = [root, *derived]
-    found = pinned_map.api_versions(tx, closure)
+    found = pinned_map.api_versions(tx, closure, linked=dataset_ids)
+    for each in found.values():
+        outcome.uncovered_in_v2 |= each.uncovered
     outcome.refused_in_v2, outcome.standing_in_v2 = pinned_map.under_other_ids(tx, found)
     writes = sorted([*closure, *outcome.refused_in_v2])
     waits.append(f"the write locks of {', '.join(writes)}")
@@ -619,7 +644,8 @@ def lift_block(
 ) -> LiftedBlock:
     """Lift the block of `dataset_id` and those its takedowns put on datasets derived from it
     (`dataset_blocks.lift`), so their next request builds: each one whose latest version is
-    withdrawn is marked stale. Without `apply` the same statements run and are rolled back. The
+    withdrawn is marked stale. The blocks of a v1 dataset and of the v2 ids its definition imports
+    to are lifted together, whichever of them is `dataset_id` (`_ids_to_lift`). Without `apply` the same statements run and are rolled back. The
     withdrawals stay. `serving` is the release `next_build` compares with, `None` when it could
     not be read.
 
@@ -632,9 +658,12 @@ def lift_block(
     lifted: LiftedBlock | None = None
     try:
         with store.transaction(deadline=bounded_deadline(None)) as tx:
-            own, derived = dataset_blocks.lift(tx, dataset_id, lifted_by=lifted_by, reason=reason)
+            also = _ids_to_lift(tx, dataset_id)
+            own, derived = dataset_blocks.lift(
+                tx, dataset_id, lifted_by=lifted_by, reason=reason, also=also
+            )
             if not own:
-                earlier = dataset_blocks.blocks_of(tx, dataset_id)
+                earlier = dataset_blocks.blocks_of(tx, dataset_id, also=also)
                 raise NotBlocked(
                     f"{dataset_id} has no block"
                     if not earlier
@@ -648,7 +677,7 @@ def lift_block(
                 next_build={
                     block.version_id: _next_build(tx, block.version_id, serving) for block in own
                 },
-                still_refused_by=dataset_blocks.refusing_block(tx, dataset_id),
+                still_refused_by=dataset_blocks.refusing_block(tx, dataset_id, also=also),
             )
             if not apply:
                 raise _DryRun
@@ -656,6 +685,15 @@ def lift_block(
         pass
     assert lifted is not None
     return lifted
+
+
+def _ids_to_lift(tx: Transaction, dataset_id: str) -> frozenset[str]:
+    """The ids of the dataset (`DatasetIds.own`), with those of each blocked dataset that imports
+    to one of them. A v2 id does not lead to the v1 definition by itself, so the blocked datasets
+    are read."""
+    own = dataset_ids(tx, [dataset_id])[dataset_id].own
+    blocked = dataset_ids(tx, dataset_blocks.standing(tx))
+    return own.union(*(each.own for each in blocked.values() if each.own & own))
 
 
 def _next_build(tx: Transaction, version_id: str, serving: ServingRelease | None) -> NextBuild:

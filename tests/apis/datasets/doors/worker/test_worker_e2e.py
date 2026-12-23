@@ -591,7 +591,9 @@ def test_a_job_that_built_the_withdrawn_version_runs_again_once_the_source_is_co
     api_client, operation_store, forwarded, runs, clock, minted, _requests = _head_check_rig(
         body=lambda: body["text"]
     )
-    monkeypatch.setattr(kinds.spec_id, "within_sync_budget", lambda estimate, **_: False)
+    # The mint admits its own rebuild, except of a withdrawn version, which `serve_current` admits.
+    for module in (kinds.spec_id, heads_current):
+        monkeypatch.setattr(module, "within_sync_budget", lambda estimate, **_: False)
     clock["t"] += _MAX_AGE
     submitted = api_client.post("/api/datasets", json=_HAPPY_PATH_BODY)
     operation_id = submitted.json()["operation"]["operation_id"]

@@ -48,6 +48,7 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
 from dfo_apis.datasets.serving.heads.kinds import spec_id
 from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
+from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads import serve
 from dfo_apis.datasets.serving.reads.definition_deps import (
@@ -58,6 +59,7 @@ from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
@@ -114,6 +116,10 @@ _PROVENANCE = "OECD_DAC2A"
 _REFRESH_DATE = "2026-10-07"
 _RECHECK = timedelta(seconds=900)
 _MAX_AGE = timedelta(hours=24)
+_OLD_DAC2A_SOURCE = {"ref": "provenance/OECDDAC2A", "token": "2026-01-01"}
+"""A source of a run that recorded no provider membership."""
+_CORRECTION = ("1000", "1001")
+"""A value of the source's answer before and after its correction."""
 _START = datetime(2026, 10, 11, 9, 0, tzinfo=UTC)
 _DFO_SOURCE = FakeCatalogue(
     provenances={_PROVENANCE: provenance_row(_PROVENANCE, DFO)},
@@ -350,6 +356,16 @@ def test_past_the_recheck_window_an_unchanged_fingerprint_costs_one_graph_read(v
     assert head is not None and head.confirmed_at == rig.clock.at
 
 
+def _revoke_head(rig: _Rig, content_version: str) -> None:
+    """Withdraw the version alone, as a takedown whose block an operator lifted leaves it."""
+    with rig.version_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation "
+            "(subject_id, content_version, reason, revoked_at) VALUES (%s, %s, %s, %s)",
+            (rig.stored.spec_id, content_version, "error", rig.clock.at),
+        )
+
+
 @pytest.mark.parametrize(
     ("elapsed", "blocked", "builds"),
     [
@@ -366,12 +382,7 @@ def test_a_revoked_head_is_not_confirmed_by_an_unchanged_source(
     rig = _Rig(version_store, dated=True)
     minted, _ = rig.serve()
     runs = rig.materialisation_runs()
-    with version_store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.version_revocation "
-            "(subject_id, content_version, reason, revoked_at) VALUES (%s, %s, %s, %s)",
-            (rig.stored.spec_id, minted.content_version, "error", rig.clock.at),
-        )
+    _revoke_head(rig, minted.content_version)
     if blocked:
         block_dataset(version_store, rig.stored.spec_id)
     rig.clock.at += elapsed
@@ -383,6 +394,82 @@ def test_a_revoked_head_is_not_confirmed_by_an_unchanged_source(
 
     assert rig.materialisation_runs() - runs == builds
     assert (rig.transport.requests > 0) == bool(builds)
+
+
+@pytest.mark.parametrize("state", ["full-list", "scope-unsettled", "old-donor-membership"])
+@pytest.mark.parametrize("fails", ["build", "member-read"])
+@pytest.mark.parametrize("past", [_RECHECK, _MAX_AGE], ids=["window", "maximum-age"])
+def test_a_failed_rebuild_of_a_revoked_head_is_tried_once_a_window(
+    version_store, monkeypatch, state, fails, past
+):
+    """The call that tried names the failure, and the withdrawal refuses the next ones, whatever
+    else would rebuild the head. A source that answers again publishes the correction."""
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    if state == "scope-unsettled":
+        rig.shorten_head()
+    elif state == "old-donor-membership":
+        rig.set_head_dependencies(rig.head_dependencies() | {"sources": [_OLD_DAC2A_SOURCE]})
+    _revoke_head(rig, minted.content_version)
+    resolve, build = rig.resolve, serve.build_version
+    asked: list[int] = []
+
+    def down(*_args, **_kwargs):
+        asked.append(1)
+        return _graph_down()
+
+    if fails == "build":
+        monkeypatch.setattr(serve, "build_version", down)
+    else:
+        rig.resolve = down
+
+    for elapsed, error in (
+        (past, GraphReadError),
+        (timedelta(0), SnapshotRevoked),
+        (_RECHECK - timedelta(seconds=1), SnapshotRevoked),
+        (timedelta(seconds=1), GraphReadError),
+        (timedelta(0), SnapshotRevoked),
+    ):
+        rig.clock.at += elapsed
+        with pytest.raises(error):
+            rig.serve()
+    assert len(asked) == 2
+
+    rig.resolve = resolve
+    monkeypatch.setattr(serve, "build_version", build)
+    rig.transport = _CountingSdmx(_CSV_BODY.replace(*_CORRECTION))
+    rig.deps = replace(
+        rig.deps,
+        sdmx=SdmxClient(base_url="https://datacommons.one.org/core/api", transport=rig.transport),
+    )
+    rig.clock.at += _RECHECK
+    corrected, fields = rig.serve()
+    assert corrected.content_version != minted.content_version
+    assert fields["rebuild_reason"] == "revoked"
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [OperationBacklogFull(in_flight=1, limit=1), MintBackpressure()],
+    ids=["full-queue", "full-ledger"],
+)
+def test_a_rebuild_of_a_revoked_head_that_never_reached_a_source_starts_no_window(
+    version_store, monkeypatch, refusal
+):
+    rig = _Rig(version_store, dated=True)
+    minted, _ = rig.serve()
+    _revoke_head(rig, minted.content_version)
+    before = rig.deps.head_store.read_head(rig.stored.spec_id)
+    rig.clock.at += _RECHECK
+
+    def refuse(**_kwargs):
+        raise refusal
+
+    monkeypatch.setattr(current, "submit_over_budget", refuse)
+    with pytest.raises(type(refusal)):
+        rig.serve()
+
+    assert rig.deps.head_store.read_head(rig.stored.spec_id) == before
 
 
 def test_a_head_minted_at_the_countries_fallback_rebuilds_past_the_recheck_window(version_store):
@@ -679,14 +766,19 @@ def test_a_takedown_during_a_repair_is_read_before_the_head_answers(
     assert rig.materialisation_runs() == 1
 
 
-@pytest.mark.parametrize("blocked", [False, True])
-def test_a_mint_answers_from_a_short_head_whose_repair_goes_to_the_worker_unless_blocked(
-    version_store, monkeypatch, blocked
+@pytest.mark.parametrize("state", ["short", "blocked", "revoked"])
+def test_a_mint_queues_one_repair_of_a_short_head_or_rebuild_of_a_revoked_one_a_window(
+    version_store, monkeypatch, state
 ):
+    """A short head answers meanwhile, and queues nothing under a block. A revoked one answers
+    the operation, whose failed row does not restart inside the window."""
     rig = _Rig(version_store, dated=True)
     minted, _ = rig.serve()
-    rig.shorten_head()
-    if blocked:
+    if state == "revoked":
+        _revoke_head(rig, minted.content_version)
+    else:
+        rig.shorten_head()
+    if state == "blocked":
         _block(monkeypatch, rig)
     rig.clock.at += _RECHECK
     operations = LiveOperationStore(store=FakeOperationDatasetStore(clock=rig.clock))
@@ -714,15 +806,16 @@ def test_a_mint_answers_from_a_short_head_whose_repair_goes_to_the_worker_unless
 
     def queued_by_a_mint() -> int:
         """The tasks created once the mint has answered. The worker then loses its run."""
-        manifest = spec_id.serve_mint(
-            rig.stored,
-            requests=[rig.request],
-            options=rig.options,
-            deps=cast(MintDeps, deps),
-            trace_id=None,
-        )
-        assert manifest.trace["served_from"] == "head"
-        assert manifest.content_version == minted.content_version
+        with pytest.raises(OperationSubmitted) if state == "revoked" else nullcontext():
+            manifest = spec_id.serve_mint(
+                rig.stored,
+                requests=[rig.request],
+                options=rig.options,
+                deps=cast(MintDeps, deps),
+                trace_id=None,
+            )
+            assert manifest.trace["served_from"] == "head"
+            assert manifest.content_version == minted.content_version
         for operation_id, _ in tasks.enqueued:
             row = operations.get(operation_id)
             assert row is not None
@@ -747,7 +840,7 @@ def test_a_mint_answers_from_a_short_head_whose_repair_goes_to_the_worker_unless
         rig.clock.at += elapsed
         queued.append(queued_by_a_mint())
 
-    assert queued == ([0, 0, 0] if blocked else [1, 1, 2])
+    assert queued == ([0, 0, 0] if state == "blocked" else [1, 1, 2])
 
 
 _FIRST_FAMILY = MemberFamily(digest="a" * 64, count=3)
@@ -1288,9 +1381,7 @@ def test_a_fresh_head_of_a_run_over_dac2a_without_the_donor_membership_rebuilds(
     rig = _Rig(version_store, dated=True)
     rig.serve()
     stored = rig.head_dependencies()
-    rig.set_head_dependencies(
-        {**stored, "sources": [{"ref": "provenance/OECDDAC2A", "token": "2026-01-01"}]}
-    )
+    rig.set_head_dependencies({**stored, "sources": [_OLD_DAC2A_SOURCE]})
 
     rebuilt, fields = rig.serve()
 

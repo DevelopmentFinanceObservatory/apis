@@ -140,7 +140,8 @@ def confirm_kept_head(head: SubjectHead, *, reason: str, deps: DefinitionDeps) -
     """Confirm `head` after a rebuild of it for `reason` failed or fell short, so it serves for
     a recheck window before the next one is tried, stating the family it stated before. The
     log line gives the head's age, which the confirmation leaves out of `confirmed_at`. Called
-    from the handler of the rebuild's exception, which the line includes. A blocked dataset
+    from the handler of the rebuild's exception, which the line includes. A head on a revoked
+    version serves nothing, and its window only spaces its rebuilds. A blocked dataset
     (`build_blocked`) is not confirmed, so its next rebuild is due as soon as the block is
     lifted. A failure to write the confirmation is logged, and the next call then tries the
     rebuild."""
@@ -256,7 +257,7 @@ _LABELS_INCOMPLETE = "labels_incomplete"
 
 
 # A head whose version is revoked answers nothing, so matching sources do not keep it.
-_REVOKED = "revoked"
+REVOKED = "revoked"
 SCOPE_UNSETTLED = "scope_unsettled"
 
 
@@ -421,12 +422,19 @@ def judge_head(
     A head whose version is revoked (`SubjectHead.revoked`) is never confirmed either: past the
     recheck window it rebuilds with no fingerprint read, whatever its scope, since a correction
     can leave every fingerprint member as it was. A rebuild that finds the withdrawn rows again
-    moves the head's timestamps, so it is the only one in its window. While a takedown blocks
+    moves the head's timestamps, and one that fails confirms the head (`confirm_kept_head`), so
+    either is the only one in its window, and the head's withdrawal refuses the calls meanwhile.
+    Neither the head's age, its labels nor its `latest` periods ask for an earlier one. A
+    replaced import does, since a new import can hold the correction. While a takedown blocks
     the dataset the rebuild is refused before it reads a source
     (`current.materialise_and_record`)."""
     subject_id = stored.spec_id
     if head is None:
         return Freshness(head=None, rebuild_reason=_NO_HEAD)
+    if head.revoked:
+        if head_is_fresh(head, now=now, deps=deps):
+            return Freshness(head=head)
+        return Freshness(head=None, rebuild_reason=REVOKED)
     if _serves_mixed_latest_years(head):
         return Freshness(head=None, rebuild_reason=_LATEST_YEARS)
     if _donor_membership_moved(head):
@@ -439,8 +447,6 @@ def judge_head(
         return Freshness(head=None, rebuild_reason=_MAX_AGE)
     if _labels_repair_due(head, now=now, deps=deps):
         return Freshness(head=None, rebuild_reason=_LABELS_INCOMPLETE)
-    if head.revoked:
-        return Freshness(head=None, rebuild_reason=_REVOKED)
     if scope_unsettled(head.dependencies):
         return Freshness(head=None, rebuild_reason=SCOPE_UNSETTLED)
     changed, resolved = source_change(

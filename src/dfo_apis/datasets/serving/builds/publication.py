@@ -23,7 +23,10 @@ it or after it:
    costs one build and route 8 then answers the `410` without building again. A newer head,
    a `cv_` whose row is gone, or a withdrawal the `cv_` inherits from an input
    (`Withdrawal.inherited_from`), leaves the head, `checked_at` and the stale mark: an
-   inherited refusal says nothing about the sources the build read. A build registers the
+   inherited refusal says nothing about the sources the build read. When the head's own version
+   is withdrawn and no block refuses its builds, the head is then recorded as kept
+   (`_space_withdrawn_head`), so the next build is due a window later
+   (`staleness.withdrawn_head_due`). A build registers the
    names it writes before it uploads anything (`write_grants.register`), which refuses a
    withdrawn `cv_` or input, and is refused here the same way (`refuse_withdrawn`), so that
    build writes no objects. This check stays for a takedown that commits in between.
@@ -101,7 +104,8 @@ timed out or failed (`BuiltVersion.scope_unsettled`) does not replace a head tha
 list and that route 8 can serve. After the withdrawal check it writes no version, records that
 the head was kept (`v2_versions.keep_head`) and completes the job with the head's version, so
 its files are orphans. A build that raises while it repairs a head at such a scope keeps that
-head the same way (`keep_after_failure`). No build of the dataset is then due for
+head the same way (`keep_after_failure`), and one that raises over a withdrawn head fails its
+job and records the head as kept. No build of the dataset is then due for
 `staleness.SCOPE_RETRY` (`staleness.dataset_build_reason`), and the head stays as stale as the
 staleness rule finds it. Neither records anything for a blocked dataset: its build fails with
 the block's problem, and route 8 serves the stored version all the same.
@@ -530,13 +534,15 @@ def _refuse(
     (`observe_head` sets `checked_at`), as the module docstring's step 2 describes. A
     withdrawal the `cv_` inherits from an input, or one of an input, observes nothing. The head
     can only name a version row of its dataset, so a `cv_` with no such row observes
-    nothing. A build that keeps the head (`_keep_full_head`) refuses nothing."""
+    nothing. A `latest` build that observed nothing over a withdrawn head starts that head's
+    window (`_space_withdrawn_head`). A build that keeps the head (`_keep_full_head`) refuses nothing."""
     kept = _keep_full_head(tx, job=job, observation=observation, serving=serving)
     if kept is not None:
         return kept
+    observed = False
     if own is not None and own.inherited_from is None and job.mode == "latest":
         version = v2_versions.get_version(tx, version_id)
-        if (
+        observed = (
             version is not None
             and version.dataset_id == dataset_id
             and v2_versions.observe_head(
@@ -546,10 +552,29 @@ def _refuse(
                 observation=observation,
                 sources=sources,
             )
-        ):
+        )
+        if observed:
             v2_versions.clear_stale(tx, dataset_id=dataset_id, read_at=observation.read_at)
+    if job.mode == "latest" and not observed:
+        v2_versions.lock_dataset(tx, dataset_id)
+        _space_withdrawn_head(tx, dataset_id)
     fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
     return Refused(version_id=version_id, problem=problem)
+
+
+def _space_withdrawn_head(tx: Transaction, dataset_id: str) -> bool:
+    """Whether the latest version of `dataset_id` is withdrawn, so route 8 cannot serve it. Such
+    a head is recorded as kept after a build that did not move it, unless a block refuses its
+    builds, so the next one is due a window later (`staleness.withdrawn_head_due`). The caller
+    holds the dataset row."""
+    if not any(
+        v2_versions.get_withdrawal(tx, version_id) is not None
+        for version_id in _head_version(tx, dataset_id)
+    ):
+        return False
+    if dataset_blocks.refusing_block(tx, dataset_id) is None:
+        v2_versions.keep_head(tx, dataset_id=dataset_id)
+    return True
 
 
 def _keepable(
@@ -594,7 +619,9 @@ def keep_after_failure(
     raised, when that head is stale only because its own build took the countries for the full
     list of places (`StaleReason.SCOPE_UNSETTLED`) under `serving`. `None` when the job fails
     as any other does: a rebuild of a named version, a head stale for another reason, one route 8
-    cannot serve, or a job another attempt owns."""
+    cannot serve, or a job another attempt owns. A withdrawn head is recorded as kept before its
+    job fails (`_space_withdrawn_head`), so a source that does not answer is asked once a
+    window."""
     if job.mode != "latest":
         return None
     with store.transaction(deadline=bounded_deadline(None)) as tx:
@@ -604,7 +631,7 @@ def keep_after_failure(
         v2_versions.lock_versions(tx, _head_version(tx, job.dataset))
         v2_versions.lock_dataset(tx, job.dataset)
         head = v2_versions.get_head(tx, job.dataset)
-        if head is None:
+        if head is None or _space_withdrawn_head(tx, job.dataset):
             return None
         now = v2_versions.database_now(tx)
         reason = dataset_stale_reason(tx, head, serving=serving, now=now)
