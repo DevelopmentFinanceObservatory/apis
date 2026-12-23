@@ -83,8 +83,6 @@ from dfo_analysis_engine.kernel.columnar import (
 )
 from dfo_analysis_engine.kernel.party_totals import (
     PartyMembers,
-    refuse_crossed_totals,
-    refuse_totals_counted_as_parties,
     totals_left_out,
 )
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -405,7 +403,6 @@ def without_party_totals(
     keyed: Collection[str] = (),
     side: ExclusionSide | None = None,
     members: PartyMembers | None = None,
-    counted_by: Sequence[str] | None = None,
 ) -> tuple[Frame, Exclusions]:
     """`frame` less the rows of every flow party in `columns` whose
     `{role}_party_kind` cell is `total`, with one `party_total` exclusion per role
@@ -432,9 +429,8 @@ def without_party_totals(
 
     Given the `members` of each total, a role outside `ranked` follows the rule of
     `dfo_analysis_engine.kernel.party_totals` in place of the paragraphs above that read whole
-    and class columns: each cell keeps, leaves out or refuses its totals on what its own parties
-    add up to, and `keyed` are all the columns the verb groups by. `counted_by` are the columns
-    a mean, a maximum or a minimum groups by, which refuses a total beside any other party.
+    and class columns: each cell keeps its totals or leaves them out on what its own parties
+    add up to, and `keyed` are all the columns the verb groups by.
     """
     kept, exclusions = _party_rows_kept(
         frame,
@@ -444,7 +440,6 @@ def without_party_totals(
         keyed=keyed,
         side=side,
         members=members,
-        counted_by=counted_by,
     )
     if kept is None:
         return frame, exclusions
@@ -547,15 +542,13 @@ def _party_rows_kept(
     keyed: Collection[str],
     side: ExclusionSide | None,
     members: PartyMembers | None,
-    counted_by: Sequence[str] | None = None,
 ) -> tuple[pa.Array | None, Exclusions]:
     """The positions of `table`, rows of `frame`, that `without_party_totals`
     keeps, `None` when it keeps all of them, and its exclusions."""
     positions = pa.array(range(table.num_rows), type=pa.int64())
     exclusions = Exclusions()
     original = table
-    columns = tuple(dict.fromkeys(columns))
-    for column in columns:
+    for column in dict.fromkeys(columns):
         if column not in PARTY_ROLES or count_distinct(table, column) < 2:
             continue
         kinds = kind_column(column)
@@ -587,7 +580,6 @@ def _party_rows_kept(
                         table,
                         role=column,
                         members=members,
-                        unsettled="refuse" if counted_by is None else "keep",
                         keyed_by=(*keyed, TIME_PERIOD_COLUMN) if column in keyed else None,
                     )
                 )
@@ -606,18 +598,6 @@ def _party_rows_kept(
             keep = array_kernel("invert", is_dropped)
             table = table.filter(keep)
             positions = positions.filter(keep)
-    if members is not None:
-        pooled = [
-            column
-            for column in columns
-            if column in PARTY_ROLES
-            and column not in ranked
-            and column not in keyed
-            and kind_column(column) in frame.columns
-        ]
-        if counted_by is not None:
-            refuse_totals_counted_as_parties(table, pooled, by=counted_by)
-        refuse_crossed_totals(table, pooled, members=members)
     if table is original:
         return None, exclusions
     return positions, exclusions

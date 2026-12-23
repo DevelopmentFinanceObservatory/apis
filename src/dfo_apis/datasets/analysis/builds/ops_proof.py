@@ -62,7 +62,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
@@ -126,7 +126,7 @@ from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "7"
+PROOF_CHECKS = "8"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -135,9 +135,8 @@ the recipes each `ops_` id was proven by; "4" reads the legacy recipe live (`liv
 checks every root record's version, anchor roots included, and keys each proof by its
 identity within one run; "5" computes both trees over the columns the derived build supplies
 (`StoredVersions.reading`); "6" computes the legacy tree over the columns its own roots asked
-for; "7" refuses the definition's sum over places that share amounts
-(`place_overlaps.PlaceOverlaps`), whether the summed values still name them or not
-(`dfo_analysis_engine.run.amounts`)."""
+for; "7" refuses the definition's sum over places or parties that share
+amounts; "8" computes that sum, so the definition's rows compare with the legacy tree's."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -296,11 +295,14 @@ type Compute = Callable[[AnalysisRequest, RootSource], str]
 
 def _computed_digest(request: AnalysisRequest, source: RootSource) -> str:
     """The output digest of `request`'s frame less the enrichment columns, which no version
-    stores. Only a derived build's source gives the members of the party totals."""
+    stores. Only a derived build's source gives the members of the party totals, and no digest reads
+    what the values count twice, so nothing is checked."""
     computed = compute_analysis(
         request,
         source=source,
-        memberships=source.memberships if isinstance(source, StoredVersions) else None,
+        memberships=replace(source.memberships, check=False)
+        if isinstance(source, StoredVersions)
+        else None,
     )
     frame = computed.evaluation.frame
     described = [

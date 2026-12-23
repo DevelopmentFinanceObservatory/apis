@@ -151,13 +151,7 @@ type Labels = Callable[[Collection[str]], Mapping[str, str]]
 
 # The entries of a refusal's `fix` that name places or parties.
 _REF_KEYS = (
-    "amounts_of",
-    "counted_beside",
     "example_members",
-    "member_in_some_years_of",
-    "places",
-    "shared_member",
-    "total",
     "totals_left_out",
 )
 # Encloses an id in a detail until its name is put beside it.
@@ -233,10 +227,6 @@ def _step_detail(
     lines: Mapping[str, Lines],
 ) -> str:
     step = _step_words(verb, definition) if name is None else f"the step {name}"
-    if "places" in refusal.fix:
-        return _sentence(_overlapping_places(refusal.fix, step=step, verb=verb))
-    if "amounts_of" in refusal.fix:
-        return _sentence(_shared_amounts(refusal.fix, step=step))
     if refusal.code is RefusalCode.PLACE_LEVELS_MIXED:
         return _levels_mixed(refusal, verb=verb, lines=lines)
     if totals := refusal.fix.get("totals_left_out"):
@@ -275,15 +265,6 @@ def _levels_mixed(refusal: Refusal, *, verb: str | None, lines: Mapping[str, Lin
     # A step cannot filter on a flow role its input's definition does not name.
     unnamed = [name for name, line in lines.items() if is_party and word not in line.names]
     opening = f"add {word} to open_roles in the definition of {_inputs(unnamed)}"
-    if "total" in fix:
-        found = _unsettled_total(fix, word=word)
-        if unnamed:
-            return f"{found} {_sentence(opening)}, which leaves group totals out."
-        return (
-            f"{found} Add a filter step on {word} that keeps {fix['total']} alone or the others "
-            f"alone. An input that lists {word} in open_roles can set party_totals to left_out."
-            + (f" Or keep {word} in the step's by." if "counted_beside" in fix else "")
-        )
     first = f"{opening}, then " if unnamed else ""
     if is_party and (members := fix.get("example_members")):
         one = len(members) == 1
@@ -320,129 +301,6 @@ def _total_not_divided_by(totals: Sequence[str], *, step: str) -> str:
         f"{'it' if one else 'them'} there can include the same amounts. Filter the of input to "
         f"keep {'that total' if one else 'one of those totals'} alone"
         f"{'' if one else ', and divide the same one by it'}."
-    )
-
-
-def _overlapping_places(fix: Mapping[str, Any], *, step: str, verb: str | None) -> str:
-    first, second = fix["places"]
-    shared = fix["shared_member"]
-    if (group := fix["member_in_some_years_of"]) is not None:
-        found = (
-            f"{step} would add up {first} and {second}, and "
-            f"{_in_some_years(shared, group, (first, second))}, so it could count amounts twice."
-        )
-        fixes = "Add a filter step on place that keeps one of the two"
-        return (
-            f"{found} {fixes}, or keep place in the step's by."
-            if verb == _AGGREGATE
-            else f"{found} {fixes}."
-        )
-    if shared is None:
-        found = (
-            f"{step} would add up {first} and {second}, and the members of {first} are not all "
-            "known, so it could count amounts twice."
-        )
-    elif shared in fix["places"]:
-        whole = first if shared == second else second
-        found = (
-            f"{step} would add up {first} and {second}, and {whole} includes {shared}, so amounts "
-            "would count twice."
-        )
-    else:
-        found = (
-            f"{step} would add up {first} and {second}, which both include {shared}, so amounts "
-            "would count twice."
-        )
-    fixes = "Add a filter step on place that keeps places apart from one another"
-    return (
-        f"{found} {fixes}, or keep place in the step's by."
-        if verb == _AGGREGATE
-        else f"{found} {fixes}."
-    )
-
-
-def _in_some_years(shared: str, group: str, refs: tuple[str, str]) -> str:
-    """That `shared`, which has left `group`, may be counted in both of `refs`."""
-    if shared in refs:
-        return f"{group} may include {shared}, which was in the group in some years"
-    return f"both may include {shared}, which was in {group} in some years"
-
-
-def _shared_amounts(fix: Mapping[str, Any], *, step: str) -> str:
-    if not fix["amounts_of"]:
-        return (
-            f"{step} reads values of an input that was itself computed, and what they add up is "
-            "not known, so the result could count amounts twice. Read the datasets that input was "
-            "made from and repeat its steps here, or make that input from fewer rows."
-        )
-    first, second = fix["amounts_of"]
-    shared = fix["shared_member"]
-    taken = fix.get("taken_away", False)
-    # The step may be a difference, which adds what an earlier step took away.
-    opening = (
-        f"the result of {step} would {'take away' if taken else 'count'} two values for "
-        f"{fix['period']}"
-    )
-    twice = "amounts would be taken away twice" if taken else "amounts would count twice"
-    if fix.get("in_part"):
-        found = (
-            f"{opening}, one that counts {first} and one that counts {second}. At least one of the "
-            "two is a mean, a share, a largest or smallest value or a relative growth, so how "
-            "often it counts an amount is not known, and the result could count amounts twice."
-        )
-    elif fix.get("same_data"):
-        named = f" for {first}" if first else ""
-        found = f"{opening} that both count the same data{named}, so {twice}."
-    elif first == second:
-        found = f"{opening} that both include {first}, so {twice}."
-    elif (group := fix["member_in_some_years_of"]) is not None:
-        found = (
-            f"{opening}, one with {first} and one with {second}, and "
-            f"{_in_some_years(shared, group, (first, second))}, so it could count amounts twice."
-        )
-    elif shared is None:
-        found = (
-            f"{opening}, one with {first} and one with {second}, and it is not known whether those "
-            "share members, so it could count amounts twice."
-        )
-    elif shared in (first, second):
-        whole = first if shared == second else second
-        found = (
-            f"{opening}, one with {first} and one with {second}, and {whole} includes {shared}, so "
-            f"{twice}."
-        )
-    else:
-        found = (
-            f"{opening}, one with {first} and one with {second}, which both include {shared}, so "
-            f"{twice}."
-        )
-    return f"{found} Leave one of the two out."
-
-
-def _unsettled_total(fix: Mapping[str, Any], *, word: str) -> str:
-    if other := fix.get("counted_beside"):
-        return (
-            f"{fix['total']} is a group total beside {other}, and a mean, max or min would count "
-            f"it as one {word}."
-        )
-    total, value, period = fix["total"], fix["total_value"], fix["period"]
-    others, count = _listed(fix["example_members"]), fix["member_count"]
-    beside = f"the {count} {word}s beside it" if count > 3 else others
-    if fix["parties_value"] is None:
-        return (
-            f"In {period}, {total} may include the same amounts as {beside}, so a sum could "
-            "count them twice."
-        )
-    added = f"{'is' if count == 1 else 'add up to'} {fix['parties_value']:,.10g}"
-    if not fix["members_known"]:
-        return (
-            f"In {period}, {total} is {value:,.10g}, and {beside} {added}. It is not known "
-            f"whether {total} includes {'that amount' if count == 1 else 'those amounts'}, so a "
-            "sum could count them twice."
-        )
-    return (
-        f"In {period}, {total} is {value:,.10g}, and {beside} {added}. A sum of them all "
-        f"would count amounts twice, and a sum without {total} would not match it."
     )
 
 

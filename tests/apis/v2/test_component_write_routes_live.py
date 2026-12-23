@@ -2530,9 +2530,9 @@ _LATEST = {"anchor": "latest", "offset": 0}
 _MEMBERS = {"line": "line_chart", "bar": "bar_chart", "table": "table", "key_number": "stat_card"}
 
 
-def _publish_countries(store, rig, base, version, countries):
-    """Make `version` the dataset's latest: the facts of version `base`, over one value for each
-    of `countries` in 2024."""
+def _publish_countries(store, rig, base, version, countries, *, warnings=None):
+    """Make `version` the dataset's latest: the facts of version `base`, with `warnings` when
+    given, over one value for each of `countries` in 2024."""
     from tests.apis.presentation.components.test_chart import source
 
     stream, _ = source(*((country, "2024", place) for place, country in enumerate(countries, 1)))
@@ -2542,9 +2542,11 @@ def _publish_countries(store, rig, base, version, countries):
         sink.write(data)
     file = RecordedFile(name, len(data), hashlib.sha256(data).hexdigest())
     with store.transaction() as tx:
+        original = get_version(tx, base)
         copied = replace(
-            get_version(tx, base),
+            original,
             version_id=version,
+            facts={**original.facts, **({} if warnings is None else {"warnings": warnings})},
             files={"parquet": file},
             kept_at=None,
             resolved_periods=None,
@@ -2707,6 +2709,67 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
             definition=PASS_LABELS,
         ),
     )
+
+
+def test_a_component_states_the_warnings_of_the_version_it_draws(
+    store, presentation, tmp_path, monkeypatch
+):
+    """On both routes, on a live component before and after its version changes, and on an item
+    of a page. A warning about how DFO prepared the version is on the version alone."""
+    from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
+
+    mint = install_signer(tmp_path, monkeypatch)
+    guest = mint(tier="guest", sub=GUEST, scope="components", adr=ADDRESS)
+    client, rig = _writer_client(store, presentation, tmp_path)
+    website = _drawing_client(presentation, rig)
+    base = version_fixtures._built(rig)["id"]
+    first, second = "cv_" + "6" * 32, "cv_" + "7" * 32
+    kenya = {"id": "country/KEN", "label": "Kenya"}
+    overlap = {
+        "code": "places_or_donors_overlap",
+        "severity": "warn",
+        "detail": "A figure here adds up Kenya twice.",
+        "params": {"members": [kenya], "shared": kenya},
+    }
+    summed, stale, unlisted = (
+        {"code": code, "severity": "warn", "detail": code}
+        for code in ("reporters_summed", "origin_catalogue_stale", "members_left_out_later")
+    )
+
+    def publish(version, warnings):
+        _publish_countries(store, rig, base, version, ["country/KEN"], warnings=warnings)
+
+    def warnings(component_id):
+        drawn = website.get(DRAWING_PATH.format(component_id=component_id), headers=_FIRST_PARTY)
+        public = client.get(f"{_PATH}/{component_id}")
+        assert drawn.status_code == public.status_code == 200, (drawn.text, public.text)
+        assert drawn.json().get("warnings") == public.json().get("warnings")
+        return public.json().get("warnings")
+
+    publish(first, [stale, overlap, unlisted])
+    card = {"kind": "table", "source": {"dataset": rig.dataset}}
+    live = client.post(_PATH, json=card, headers=guest).json()["id"]
+    *of_version, not_kept = warnings(live)
+    assert (of_version, not_kept["code"]) == ([overlap, unlisted], "not_kept")
+    fixed = {**card, "source": {"dataset": rig.dataset, "version": first}}
+    kept = client.post(_PATH, json=fixed, headers=mint()).json()["id"]
+    page = client.post(_PATH, json={"kind": "page", "items": [kept]}, headers=mint()).json()["id"]
+
+    assert warnings(kept) == [overlap, unlisted]
+    (item,) = client.get(f"{_PATH}/{page}?expand=items").json()["items"]
+    assert item["warnings"] == [overlap, unlisted]
+
+    publish(second, [summed])
+    services = rig.runtime.build_services
+    deps = component_pass.PassDeps(
+        presentation, store, services.copies, services.reads, definition=PASS_LABELS
+    )
+    switched = component_pass.switch_component(
+        deps=deps, component_id=live, dataset_id=rig.dataset, target=second
+    )
+    assert switched == "switched"
+    assert [one["code"] for one in warnings(live)] == ["reporters_summed", "not_kept"]
+    assert warnings(kept) == [overlap, unlisted]
 
 
 @pytest.mark.parametrize("gone", ["expired", "withdrawn", "lost"])

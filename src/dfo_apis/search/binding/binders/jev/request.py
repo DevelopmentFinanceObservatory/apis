@@ -44,6 +44,7 @@ from dfo_apis.search.binding.binders.jev.menu import (
 )
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.reading.matches.qualifier_lookup import UNION_CONNECTIVES
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 
 type JevRequest = tuple[dict[str, JSONContent], dict[str, JevQuestion]]
@@ -427,6 +428,33 @@ def span_occurrences(variable: str, span: str) -> tuple[frozenset[int], ...]:
         for j in range(i, min(i + _MAX_SPAN_WORDS, len(words)))
         if variable[words[i].start() : words[j].end()] == span
     )
+
+
+def label_occurrences(variable: str, label: str) -> tuple[frozenset[int], ...]:
+    """Each run of `variable` made of the words of `label` in the label's order, as the
+    positions of the words it covers, words split as `spans` splits them, in phrase order.
+    Case and the words that join alternatives (`UNION_CONNECTIVES`) are set aside, so
+    "public and publicly guaranteed debt" has one run of the label "public or publicly
+    guaranteed", and "publicly guaranteed and public debt" has none."""
+    asked = [word for word in _folded_words(label) if word not in UNION_CONNECTIVES]
+    words = _folded_words(variable)
+    content = [k for k, word in enumerate(words) if word not in UNION_CONNECTIVES]
+    if not asked:
+        return ()
+    runs = [content[i : i + len(asked)] for i in range(len(content) - len(asked) + 1)]
+    return tuple(
+        frozenset(range(run[0], run[-1] + 1)) for run in runs if [words[k] for k in run] == asked
+    )
+
+
+def joins_alternatives(label: str) -> bool:
+    """Whether `label` names a union, by a word that joins alternatives
+    (`UNION_CONNECTIVES`), as "public or publicly guaranteed" does."""
+    return not UNION_CONNECTIVES.isdisjoint(_folded_words(label))
+
+
+def _folded_words(text: str) -> list[str]:
+    return [word.casefold() for word in _WORD_RE.findall(text)]
 
 
 def word_positions(variable: str, start: int, end: int) -> frozenset[int]:

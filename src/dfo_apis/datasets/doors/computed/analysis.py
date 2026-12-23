@@ -134,7 +134,10 @@ the pending body with no operations and `Retry-After` 5 and logs one
 `datasets_analysis_heads_unsettled` line. A key that has a stored answer whose frame
 file is still served answers that body there (`analysis.stored_answer`), taking no analysis
 thread and no ledger reservation, so stored answers keep answering while every analysis thread
-computes. Any other run then waits for a thread of the analysis executor
+computes. One whose check of what its sums count twice failed 15 minutes ago or longer
+(`Answered.recheck`) is computed again, and still answers where that run finds no thread, joins one
+of its key, or fails (`analysis_routes.unless_taken_down`). One that fails is not made again
+by this process for 15 minutes (`RunningAnalyses.check_failed`). Any other run then waits for a thread of the analysis executor
 (`DATASETS_ANALYSIS_MAX_CONCURRENCY`) as keying waits for a slot, up to `_RUN_WAIT_SECONDS`
 or its deadline with `_RUN_QUEUE_PER_THREAD` runs waiting per thread, refusing retryable
 `service_unavailable` (503) at either bound or on a release swap, and computes the key it was
@@ -177,12 +180,14 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Awaitable, Callable, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal
 
+import cachetools
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -200,6 +205,7 @@ from dfo_apis.datasets.analysis.derived import record_facts
 from dfo_apis.datasets.analysis.roots.plans import CarriedReads
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner.answers import (
+    UNCHECKED_FOR,
     Answered,
     PreparedAnalysis,
     prepare_analysis,
@@ -639,6 +645,9 @@ def analysis_permit(current: Deps, deps: DefinitionDeps) -> Permit:
 # The `Retry-After` of a request that joins a run already computing its key.
 _JOIN_RETRY_AFTER_S = 5.0
 
+# The most keys of failed checks one process has, the oldest leaving first.
+_MOST_FAILED_CHECKS = 4_096
+
 
 class RunningAnalyses:
     """The request keys this process is computing.
@@ -646,11 +655,26 @@ class RunningAnalyses:
     One instance serves every caller that runs a keyed analysis in the process: the analysis
     door, and the live share slot check (`dfo_apis.presentation.reads.newest_frames`) when the app mounts
     both surfaces. So a key computes once, and every other caller answers pending meanwhile.
+    It also has the keys whose run to check a stored answer again failed in the last
+    `UNCHECKED_FOR` by `timer`, which answer as stored until then.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, timer: Callable[[], float] = time.monotonic) -> None:
         self._lock = threading.Lock()
         self._keys: set[str] = set()
+        self._failed_checks: cachetools.TTLCache[str, bool] = cachetools.TTLCache(
+            maxsize=_MOST_FAILED_CHECKS, ttl=UNCHECKED_FOR.total_seconds(), timer=timer
+        )
+
+    def note_failed_check(self, key: str) -> None:
+        """Let the answer stored under `key` stand for `UNCHECKED_FOR` more."""
+        with self._lock:
+            self._failed_checks[key] = True
+
+    def check_failed(self, key: str) -> bool:
+        """Whether a run to check the answer of `key` again failed in the last `UNCHECKED_FOR`."""
+        with self._lock:
+            return key in self._failed_checks
 
     @contextmanager
     def claim(self, key: str) -> Generator[None]:
@@ -692,12 +716,14 @@ class Keyed:
     datasets whose heads need settling first (`HeadsUnsettled`), and with none a root needs
     a frame read to be keyed (`RenderNeeded`), so the run is prepared on its analysis thread.
     `versions` is the dataset version each newest dataset the key read, by its served id,
-    which every later stage reads in place of its head."""
+    which every later stage reads in place of its head. `unchecked` is a stored answer due a new
+    check (`Answered.recheck`), which answers where the run cannot start or fails."""
 
     body: AnalysisRequest
     source: RootSource | None
     prepared: PreparedAnalysis | None
     answer: dict[str, Any] | None
+    unchecked: dict[str, Any] | None = None
     versions: Mapping[str, str] = field(default_factory=dict)
     unsettled: Mapping[str, str] = field(default_factory=dict)
 
@@ -797,16 +823,21 @@ def keyed(
         summary=wants_summary(body),
         on_hit=renew_on_hit(current),
     )
+    stored = (
+        None
+        if answer is None
+        else ready(
+            answer, body=body, prepared=prepared, current=current, code_index=deps.code_index
+        )
+    )
+    recheck = answer is not None and answer.recheck
     return Keyed(
         body=body,
         source=source,
         prepared=prepared,
         versions=source.versions,
-        answer=None
-        if answer is None
-        else ready(
-            answer, body=body, prepared=prepared, current=current, code_index=deps.code_index
-        ),
+        answer=None if recheck else stored,
+        unchecked=stored if recheck else None,
     )
 
 

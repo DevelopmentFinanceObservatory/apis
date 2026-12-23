@@ -399,6 +399,7 @@ def export_component_data(
                 prepared_at=prepared_at,
                 site_url=site_url,
                 links=BundleLinks(version=f"{site_url}{route}"),
+                warnings=card.warnings,
                 emit_v2_paths=emits_v2_paths(),
             ),
             codes=codes,
@@ -456,12 +457,13 @@ def component_shown_rows(
 
 @dataclass(frozen=True)
 class _ShownCard:
-    """A data card's stored revision, its card (the one rendered on a target frame, if any),
-    the frame it draws, and the points it shows on it."""
+    """A data card's stored revision, its card (the one rendered on a target frame, if any)
+    with its `warnings` (`_reader_warnings`), the frame it draws, and the points it shows on it."""
 
     record: RevisionRecord
     created_at: datetime
     component: Mapping[str, object]
+    warnings: tuple[str, ...]
     frame_ref: FrameRef
     resolved_frame: ResolvedFrame
     keyed: _KeyedFrame
@@ -489,6 +491,10 @@ def _shown_card(
             "its created_at"
         )
     component = cast("Mapping[str, object]", record.resolved_payload["component"])
+    warnings = _reader_warnings(
+        provenance=record.resolved_payload.get("provenance"),
+        description=record.resolved_payload.get("description"),
+    )
     member = cast(str, component["type"])
     if member not in _DATA_MEMBER_TYPES:
         raise ComponentHoldsNoData(
@@ -507,6 +513,9 @@ def _shown_card(
             release_registry=release_registry,
         )
         component = rendering.minted.component
+        warnings = _reader_warnings(
+            provenance=rendering.minted.provenance, description=rendering.minted.description
+        )
         series_coordinates = rendering.series_coordinates
         frame_ref = target_frame
         resolved_frame = rendering.resolved_frame
@@ -552,11 +561,27 @@ def _shown_card(
         record=record,
         created_at=created_at,
         component=component,
+        warnings=warnings,
         frame_ref=frame_ref,
         resolved_frame=resolved_frame,
         keyed=keyed,
         shown=shown,
         mismatch=mismatch,
+    )
+
+
+def _reader_warnings(*, provenance: object, description: object) -> tuple[str, ...]:
+    """What a card tells a reader of its figures: the caveats of its description, or, on a card
+    without one, the warnings of its provenance but those about how DFO prepared the version, whose
+    kind is `provisional`. A card stored with neither tells none."""
+    if description is not None:
+        caveats = cast("Mapping[str, Sequence[Mapping[str, str]]]", description).get("caveats", ())
+        return tuple(caveat["text"] for caveat in caveats)
+    stated = cast("Mapping[str, Sequence[Mapping[str, str]]]", provenance or {})
+    return tuple(
+        warning["detail"]
+        for warning in stated.get("warnings", ())
+        if warning["kind"] != "provisional"
     )
 
 

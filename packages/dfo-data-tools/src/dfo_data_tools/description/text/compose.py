@@ -169,6 +169,7 @@ def describe_card(
     frame: VersionRef | None = None,
     steps: Sequence[Step] | None = None,
     caveats: Sequence[CaveatFact] = (),
+    warnings: Sequence[Wire] = (),
     inputs: Sequence[DescriptionRecord] = (),
     marked: Sequence[Mapping[str, object]] | None = None,
 ) -> dict[str, Any]:
@@ -200,6 +201,8 @@ def describe_card(
             after its selection. At most `MAX_CARD_STEPS` less the selection.
         caveats: facts about the card's selection, such as the observation group a rolling card leaves
             out, worded as the version's caveats are and served ahead of them.
+        warnings: the version's warnings that its record does not state, each a caveat with
+            its `kind` and `text`, served first.
         inputs: for a computed version, the records of the versions it was computed from
             that are available. Ignored for a dataset version.
         marked: the version's `incomplete_after` entries a row the card draws reaches
@@ -252,7 +255,10 @@ def describe_card(
             **blocks.partial_periods(marked, record, words),
         },
         "steps": served,
-        "caveats": _caveats(record, words, numbered, card=caveats, selection=selection),
+        "caveats": [
+            *warnings,
+            *_caveats(record, words, numbered, card=caveats, selection=selection),
+        ][: blocks.CAVEATS_MAX],
         "cite": {
             "component_id": component_id,
             "revision": revision,

@@ -1055,6 +1055,57 @@ def test_a_note_holds_no_data(frame_store, revision_store, release_registry):
         _export(created, frame_store=frame_store, revision_store=revision_store)
 
 
+_OVERLAP = "A figure here adds up World and Kenya."
+
+
+@pytest.mark.parametrize(
+    ("members", "stated"),
+    [
+        (
+            {
+                "provenance": {
+                    "warnings": [
+                        {"kind": "comparability_break", "detail": _OVERLAP},
+                        {"kind": "provisional", "detail": "The catalogue is old."},
+                    ]
+                }
+            },
+            [_OVERLAP],
+        ),
+        (
+            {"description": {"caveats": [{"kind": "places_or_donors_overlap", "text": _OVERLAP}]}},
+            [_OVERLAP],
+        ),
+        ({"provenance": {}}, []),
+        ({}, []),
+    ],
+    ids=["warnings", "caveats", "stored-without-warnings", "stored-with-neither"],
+)
+def test_a_bundle_states_the_warnings_of_its_card(
+    frame_store, revision_store, release_registry, members, stated
+):
+    created = _create(
+        member="line_chart",
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+    records = revision_store._revisions[created.component_id]
+    payload = {
+        name: held
+        for name, held in records[-1].resolved_payload.items()
+        if name not in ("provenance", "description")
+    }
+    records[-1] = dataclasses.replace(records[-1], resolved_payload={**payload, **members})
+
+    exported = _export(created, frame_store=frame_store, revision_store=revision_store, bundle=True)
+    readme = _unzip(exported.data)["README.md"].decode("utf-8")
+
+    _, _, section = readme.partition("## Before you use the figures\n\n")
+    lines = section.split("\n\n")[0].splitlines()
+    assert lines == [f"- {text}" for text in stated]
+
+
 def test_a_revision_stored_without_series_coordinates_holds_no_data(
     frame_store, revision_store, release_registry
 ):

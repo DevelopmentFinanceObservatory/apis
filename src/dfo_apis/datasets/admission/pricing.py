@@ -514,10 +514,9 @@ LOW_CARDINALITY_GROUPS = 80_000
 # 2 x 250,000-row output, times 1.25. A join writes at most `join_output_rows` rows.
 JOIN_BYTES_PER_OUTPUT_ROW = 1_750
 # Bytes a row of what a run's values add up takes (`dfo_analysis_engine.run.amounts`), while a sum
-# compares two sets of them: the worst measured, 1,033, times 1.25. It is two sides over 300,000
-# rows and two years with eight role columns, the most one dataset has, group totals beside members
-# on both flow roles, sectors that change sides from one year to the other, and a reporter that one
-# side alone names.
+# compares two sets of them. A comparison of two sides over 300,000 rows and two years, with eight
+# role columns, the most one dataset has, takes up to 827 of resident memory. The price is about
+# 1.55 times that.
 AMOUNT_BYTES_PER_ROW = 1_290
 # What a run has beside its roots and the engine: the store of its output, written a row
 # group at a time, and its digest, as a render from a stored frame has them.

@@ -61,7 +61,7 @@ from dfo_analysis_engine.kernel.common import (
     validate_entity_columns,
     without_party_totals,
 )
-from dfo_analysis_engine.kernel.memberships import Memberships, parties_of, require_places_apart
+from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
 from dfo_analysis_engine.verbs.aggregate import (
     ComposedUnitSumError,
     refuse_untyped_code_groups,
@@ -269,7 +269,7 @@ class SideSums:
 
 
 type SummedRows = Callable[[Side, pa.Table, tuple[str, ...]], None]
-"""Told the rows one side sums and the columns it sums them by, before it does."""
+"""Told the rows one side sums and the columns it sums them by."""
 
 
 def sum_side(
@@ -296,8 +296,8 @@ def sum_side(
     frame has no grain for, and (`PlaceLevelsMixedError`) if `frame`'s
     places do not share any level, whether this side sums across them or keys by them,
     as the harness's `planner.shapes` refuses either side of a share over such a frame.
-    Given `memberships`, a side refuses two overlapping places it sums across
-    (`PlacesOverlapError`) in place of that rule.
+    Given `memberships`, a side sums places of any level in place of that rule, and what its
+    sums count twice is found by `dfo_analysis_engine.run.amounts`.
     A flow party that totals other parties is left out of the side, whether
     the side sums across its role or keys by it, unless `entity` binds that
     role (`without_party_totals`). A whole total beside members of other
@@ -331,8 +331,6 @@ def sum_side(
         frame, entity=entity, pinned_unit=pinned_unit, exclude_unitless=True, side=side
     )
     exclusions = combine_exclusions(party_exclusions, exclusions)
-    if memberships is not None:
-        require_places_apart(table, keys=(*by, TIME_PERIOD_COLUMN), overlapping=memberships.places)
     if summed is not None:
         summed(side, table, (*by, TIME_PERIOD_COLUMN))
 

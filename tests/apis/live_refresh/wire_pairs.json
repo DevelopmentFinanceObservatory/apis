@@ -16,7 +16,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000001",
           "revision": 1,
-          "catalog_version": "2026.12.5",
+          "catalog_version": "2026.12.6",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -78,7 +78,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.12.5",
+            "catalog_version": "2026.12.6",
             "component_id": "cmp_000000000000000000000001",
             "revision": 1,
             "provenance": {
@@ -697,7 +697,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000001",
           "revision": 1,
-          "catalog_version": "2026.12.5",
+          "catalog_version": "2026.12.6",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -759,7 +759,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.12.5",
+            "catalog_version": "2026.12.6",
             "component_id": "cmp_000000000000000000000001",
             "revision": 1,
             "provenance": {
@@ -1149,7 +1149,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000002",
           "revision": 1,
-          "catalog_version": "2026.12.5",
+          "catalog_version": "2026.12.6",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -1236,7 +1236,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.12.5",
+            "catalog_version": "2026.12.6",
             "component_id": "cmp_000000000000000000000002",
             "revision": 1,
             "provenance": {

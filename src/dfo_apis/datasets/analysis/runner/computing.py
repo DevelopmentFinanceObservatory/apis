@@ -20,10 +20,11 @@ from dfo_analysis_engine.run.evaluate import (
     Evaluation,
     Policy,
     RootFrame,
+    StepCall,
     carried_through,
     evaluate,
     latest_period_of,
-    reads_amounts,
+    may_add,
     verb_of,
 )
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -31,6 +32,12 @@ from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.admission.pricing import Price
+from dfo_apis.datasets.analysis.counted_twice import (
+    OverlapCheck,
+    OverlapReads,
+    named_overlaps,
+    run_memberships,
+)
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.forms import (
     ROOT_RECORD_MEMBERS,
@@ -77,6 +84,7 @@ from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.wire.models.manifest import RecordRead
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 __all__ = [
     "ANSWER_FORMAT",
@@ -360,41 +368,62 @@ def root_reads(located: Sequence[LocatedRoot]) -> list[pricing.RootRead]:
     return reads
 
 
-# The fewest rows of what its values add up a run that states them may hold, so a small tree is
-# not refused for a step that repeats a few rows.
-_FEWEST_AMOUNT_ROWS = 10_000
+def step_call(node: Mapping[str, Any]) -> StepCall | None:
+    """The call of a node of the working tree, `None` for a root."""
+    if (step := node.get("step")) is not None:
+        return step.verb, step.arguments
+    op_spec = node.get("op_spec")
+    return None if op_spec is None else (op_spec["verb"], op_spec["parameters"])
+
+
+UNPRICED_AMOUNT_ROWS = pricing.ANALYSIS_BASE_BYTES // pricing.AMOUNT_BYTES_PER_ROW
+"""The amounts a run may hold for the check of what its values count twice, beside those its price
+counts (`amount_rows`) and its root rows once, which the engine term covers: 78,033 rows at 1,290
+bytes in the 96 MiB the run reserves to store its output, which the check ends before. Above them
+all the check is not made, and the answer says so."""
+
+
+def most_amount_rows(frames: Sequence[Frame], *, priced: int = 0) -> int:
+    """The most amounts one sum of a run over `frames` may hold (`Memberships.most_rows`), with the
+    `priced` rows its price counts for them. The check compares one sum at a time, and what a share
+    or a quotient divides by is a sum of its own, so each side has the root rows once. Beside the
+    sum it compares, a run holds twelve bytes for each row of the others, one for each share or
+    quotient under the result. The largest sum on `/api`, over the 2,000,000 root rows a run may
+    read, has 2,078,033 rows, so a share holds 25 MB of row numbers for each of its two."""
+    return UNPRICED_AMOUNT_ROWS + priced + sum(frame.num_rows for frame in frames)
 
 
 def amount_rows(
     working: Mapping[str, Any], located: Sequence[LocatedRoot], *, memberships: Memberships | None
 ) -> int:
-    """The most rows a run of `working` holds to state what its values add up
-    (`dfo_analysis_engine.run.amounts`), 0 for a tree that states none: every step sums rows
-    that name their own amounts, and none combines two frames that do not. Each root counts once
-    for each place the tree reads it at, and twice under a join, which gives a value the amounts of two rows."""
-    if memberships is None:
+    """The most rows a run of `working` counts to state what its values add up
+    (`dfo_analysis_engine.run.amounts`), 0 where no step adds two results, or a result of another
+    step: the price of a step that sums rows covers counting them once
+    (`pricing.REDUCER_BYTES_PER_ROW`). Each root counts once for each place the tree reads it at,
+    with the rows its own rows add up, and twice under a join, which gives a value the amounts of
+    two rows."""
+    if memberships is None or not memberships.check:
         return 0
-    states = False
+    combines = False
 
-    def under(node: Mapping[str, Any], *, wanted: bool) -> tuple[int, bool]:
-        """The rows the values of `node` add up, and whether its rows name them."""
-        nonlocal states
+    def under(node: Mapping[str, Any], *, taken: bool) -> tuple[int, bool]:
+        """The rows the values of `node` add up, and whether each row is an amount of its own."""
+        nonlocal combines
         if "root" in node:
             root = located[node["root"]]
-            held = root.rows or 0
-            return max(held, root.amount_rows or 0), root.amount_rows is None
+            return max(root.rows or 0, root.amount_rows or 0), root.amount_rows is None
         verb = verb_of(node)
-        adds = reads_amounts(node, stated=lambda root: located[root].amount_rows is not None)
-        inputs = [under(child, wanted=wanted or adds) for child in node["inputs"].values()]
+        adds = may_add({**node, "inputs": {}}, call_of=step_call, taken=taken)
+        below = taken or verb in (Verb.COMPARE, Verb.GROWTH)
+        inputs = [under(child, taken=below) for child in node["inputs"].values()]
         named = all(names for _, names in inputs)
-        states = states or verb is Verb.SUM_OF or (adds and not named)
+        combines = combines or verb is Verb.SUM_OF or (adds and not named)
         # A filter keeps every column, and any other step may drop one.
         named = named and verb is Verb.FILTER
-        states = states or (wanted and not named)
         return sum(rows for rows, _ in inputs) * (2 if verb is Verb.JOIN else 1), named
 
-    rows, _ = under(working, wanted=memberships.with_result)
-    return max(rows, _FEWEST_AMOUNT_ROWS) if states else 0
+    rows, named = under(working, taken=False)
+    return rows if combines or (memberships.with_result and not named) else 0
 
 
 def run_price(
@@ -434,7 +463,9 @@ class Computed:
     """A tree computed and not stored: the engine's evaluation, the roots it read in the
     recipe's order, the `stat_var` values of each root's frame by its index in the tree, the
     output digest of its frame, the overlapping reporters the engine's policy read
-    (`overlapping_reporters`), and the facts basis its stored answer keeps (`facts_basis`)."""
+    (`overlapping_reporters`), the facts basis its stored answer keeps (`facts_basis`), and
+    whether the check of what its sums count twice was made or failed, `None` where the run makes
+    none (`counted_twice.OverlapReads.outcome`)."""
 
     evaluation: Evaluation
     roots: tuple[ResolvedRoot, ...]
@@ -442,6 +473,7 @@ class Computed:
     output_digest: str
     overlapping: frozenset[str]
     facts_basis: Mapping[str, Any] | None = None
+    overlap_check: OverlapCheck | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -449,8 +481,8 @@ class ComputedFacts:
     """What a run or a verification keeps of a `Computed` once its frame is freed: the facts
     of its evaluation, its roots without their read handles, the `stat_var` values of each
     root's frame by its index in the tree, the output digest of its frame, the overlapping
-    reporters the engine's policy read, and the facts basis its stored answer keeps
-    (`facts_basis`)."""
+    reporters the engine's policy read, the facts basis its stored answer keeps
+    (`facts_basis`), and how the check of what its sums count twice went."""
 
     evaluation: EvaluationFacts
     roots: tuple[ResolvedRoot, ...]
@@ -458,6 +490,7 @@ class ComputedFacts:
     output_digest: str
     overlapping: frozenset[str]
     facts_basis: Mapping[str, Any] | None = None
+    overlap_check: OverlapCheck | None = None
 
     @classmethod
     def of(cls, computed: Computed) -> ComputedFacts:
@@ -468,6 +501,7 @@ class ComputedFacts:
             output_digest=computed.output_digest,
             overlapping=computed.overlapping,
             facts_basis=computed.facts_basis,
+            overlap_check=computed.overlap_check,
         )
 
     @property
@@ -503,15 +537,25 @@ def evaluated(
     bounds: AnalysisBounds,
     latest: bool,
     memberships: Memberships | None = None,
+    priced_amounts: int = 0,
+    enrichment: EnrichmentLookup | None = None,
 ) -> Computed:
     """Read the resolved roots and evaluate the working tree over them. The caller has the
-    run's ledger reservation.
+    run's ledger reservation. With `enrichment`, the result states the places or parties its
+    values count twice (`counted_twice.run_memberships`), and its figures are as without.
+    `memberships`, for a build of a derived version, decide as well which group totals a sum
+    leaves out (`dfo_analysis_engine.run.evaluate.Policy.sums_by_members`). Its price counts
+    `priced_amounts` rows for the check (`amount_rows`). A caller gives one of the two or neither.
 
     Raises:
         AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes the rows
             the publish door stores (`PUBLISH_MAX_ROWS`), refused before it is digested.
     """
     frames = read_roots(resolved, source=source, cap=bounds.max_root_rows)
+    if memberships is not None:
+        memberships = replace(
+            memberships, most_rows=most_amount_rows(frames, priced=priced_amounts)
+        )
     computed = evaluated_frames(
         working,
         resolved,
@@ -520,6 +564,7 @@ def evaluated(
         latest=latest,
         codes=source.code_index,
         memberships=memberships,
+        enrichment=enrichment,
     )
     if source.code_index is None:
         return computed
@@ -561,10 +606,12 @@ def evaluated_frames(
     latest: bool,
     codes: CodeIndex | None,
     memberships: Memberships | None = None,
+    enrichment: EnrichmentLookup | None = None,
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
-    (`Engine.matched`). Times under the `evaluate` phase.
+    (`Engine.matched`). `memberships` and `enrichment` are as `evaluated` takes them. Times under
+    the `evaluate` phase.
 
     Raises:
         AnalysisTooLarge: The frame passes the rows the publish door stores
@@ -579,6 +626,7 @@ def evaluated_frames(
             latest=latest,
             codes=codes,
             memberships=memberships,
+            enrichment=enrichment,
         )
 
 
@@ -591,6 +639,7 @@ def _evaluated_tree(
     latest: bool,
     codes: CodeIndex | None,
     memberships: Memberships | None,
+    enrichment: EnrichmentLookup | None,
 ) -> Computed:
     """`evaluated_frames` outside its phase."""
     engine = Engine(frames=frames, resolved=resolved, codes=codes)
@@ -626,6 +675,15 @@ def _evaluated_tree(
         assert anchor is not None
         fill_literals(tree, anchor.period)
     overlapping = overlapping_reporters(codes)
+    # The caller's memberships settle the totals of its sums. Those read here only check them.
+    sums_by_members = memberships is not None
+    overlap_reads = None
+    if memberships is None and codes is not None and enrichment is not None:
+        overlap_reads = OverlapReads(enrichment=enrichment)
+        memberships = replace(
+            run_memberships(codes=codes, reads=overlap_reads, roots=ordered, frames=inputs),
+            most_rows=most_amount_rows(frames),
+        )
     try:
         evaluation = evaluate(
             tree,
@@ -636,6 +694,7 @@ def _evaluated_tree(
                 overlapping_reporters=overlapping,
                 total_members=party_total_members(codes, ordered),
                 memberships=memberships,
+                sums_by_members=sums_by_members,
             ),
         )
     except AnalysisRefused as refused:
@@ -649,6 +708,8 @@ def _evaluated_tree(
         raise AnalysisRefused(
             named, roots=refused.roots, verb=refused.verb, path=refused.path
         ) from refused
+    if codes is not None and overlap_reads is not None:
+        evaluation = named_overlaps(evaluation, codes=codes, reads=overlap_reads)
     rows = evaluation.frame.num_rows
     if rows > PUBLISH_MAX_ROWS:
         raise AnalysisTooLarge(
@@ -664,6 +725,7 @@ def _evaluated_tree(
         output_digest=output_digest(evaluation.frame, names),
         facts_basis=facts_basis(evaluation, order),
         overlapping=overlapping,
+        overlap_check=None if overlap_reads is None else overlap_reads.outcome,
     )
 
 
@@ -863,7 +925,8 @@ def compute_analysis(
     record names (`plan_roots`, `pinned_records`).
 
     `memberships` gives the parties inside each group total, by which a sum over a flow role
-    treats its totals (`dfo_analysis_engine.kernel.party_totals`). `None` sums as version 1 does. The price counts
+    treats its totals (`dfo_analysis_engine.kernel.party_totals`), and what its result counts
+    twice. `None` sums as version 1 does and checks nothing. The price counts
     what the run holds to state what its values add up (`amount_rows`), and the `beside` bytes
     its caller holds.
 
@@ -879,8 +942,6 @@ def compute_analysis(
     working, resolved = merged_roots(working, resolved)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
     held = amount_rows(working, located, memberships=memberships)
-    if memberships is not None:
-        memberships = replace(memberships, most_amounts=max(held, _FEWEST_AMOUNT_ROWS))
     price = run_price(
         working, located, bounds=bounds, ledger=ledger, amount_rows=held, beside=beside
     )
@@ -892,6 +953,7 @@ def compute_analysis(
             bounds=bounds,
             latest=request.latest is True,
             memberships=memberships,
+            priced_amounts=held,
         )
         if then is None:
             return computed
@@ -933,6 +995,13 @@ def compute_analysis(
 # of every verb, misses once and is computed again, and every derived frame's move facts record
 # is written again under the new stamp.
 ANSWER_FORMAT = "analysis_answer/15"
+
+OVERLAP_CHECK_FORMAT = 2
+"""The format of what an answer states of the amounts its sums count twice
+(`dfo_apis.datasets.analysis.counted_twice`). It is a member of the request key of a tree whose
+values may add two amounts (`dfo_analysis_engine.run.evaluate.may_add`) and of no other, so raising
+it computes those answers again and leaves the rest stored. Format 2 states the amounts taken away
+twice."""
 
 
 def matched_root_variables(

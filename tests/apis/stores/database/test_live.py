@@ -1397,6 +1397,7 @@ def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version
     answers.write_answer(
         AnswerRecord(request_key=key, spec_id=subject_id, content_version="ocv1", body={"rows": 1})
     )
+    first = answers.read_answer(request_key=key)
     basis = {"carry": {"root": 0}, "roots": [0], "periods": ["2020"]}
     answers.write_answer(
         AnswerRecord(
@@ -1408,14 +1409,18 @@ def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version
         )
     )
 
-    assert answers.read_answer(request_key=key) == AnswerRecord(
+    second = answers.read_answer(request_key=key)
+    # An unchecked answer expires by this time, so a replacement renews it.
+    assert second.recorded_at > first.recorded_at
+    assert replace(second, recorded_at=None) == AnswerRecord(
         request_key=key,
         spec_id=subject_id,
         content_version="ocv1",
         body={"rows": 2, "summary": {}},
         facts_basis=basis,
     )
-    assert answers.read_answer(request_key=key, summary=False) == AnswerRecord(
+    bare = answers.read_answer(request_key=key, summary=False)
+    assert replace(bare, recorded_at=None) == AnswerRecord(
         request_key=key,
         spec_id=subject_id,
         content_version="ocv1",
@@ -1705,6 +1710,40 @@ def test_a_run_warning_leaves_a_full_size_posted_recipe_as_posted(live_store):
         )
     ).model_dump(mode="json")
     assert manifest["warnings"] == list(other.warnings)
+
+
+def test_a_run_that_settles_a_code_withdraws_it_from_every_warning_row_of_its_frame(live_store):
+    subject_id = _recipe_frame(live_store)
+    recipes = LiveRecipeStore(store=live_store)
+    replay_key = f"rpk_{uuid4().hex}"
+    record = RecipeRecord(
+        spec_id=subject_id,
+        content_version="ocv1",
+        normal_form_hash="rnf_" + "0" * 32,
+        replay_key=replay_key,
+        body={"replay_key": replay_key},
+    )
+    overlap = {**_SUMMED_WARNING, "code": "places_or_donors_overlap"}
+    counted = {**_SUMMED_WARNING, "reporting_organisation_count": 3}
+    both, alone = (
+        RunWarnings(
+            policy_key=key * 64,
+            overlapping_reporters=frozenset(),
+            summed_reporters=frozenset(),
+            warnings=warnings,
+        )
+        for key, warnings in (("a", (counted, overlap)), ("b", (overlap,)))
+    )
+    for held in (both, alone):
+        recipes.write_recipe(record, run_warnings=held)
+
+    recipes.write_recipe(
+        record, run_warnings=replace(alone, warnings=(), settled=frozenset({overlap["code"]}))
+    )
+
+    assert recipes.read_run_warnings(spec_id=subject_id, content_version="ocv1") == [
+        replace(both, warnings=(counted,))
+    ]
 
 
 def test_a_run_warning_row_holds_its_reporter_count_beside_warnings_the_dev_image_reads(
