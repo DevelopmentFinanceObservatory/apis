@@ -16,6 +16,7 @@ from dfo_apis.maintenance.capped_place_lists import (
     Rechecked,
     recheck_place_lists,
 )
+from dfo_apis.stores.database.capped_place_lists import DueSeries
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError, SdmxHttpError
 from dfo_data_tools.materialise.reads.place_scope import SeriesList
 
@@ -40,8 +41,9 @@ class _Reader:
 
 
 class _Rows:
-    def __init__(self, *due: SeriesList) -> None:
+    def __init__(self, *due: DueSeries) -> None:
         self.due = list(due)
+        self.failed: list[str] = []
         self.renewed: list[str] = []
         self.deleted: list[str] = []
 
@@ -61,13 +63,25 @@ def _recheck(monkeypatch: pytest.MonkeyPatch, rows: _Rows, **options: Any) -> Re
         "record_passed_cap",
         lambda tx, series: rows.renewed.append(series.stat_var),
     )
+    monkeypatch.setattr(
+        capped_place_lists,
+        "record_failed_read",
+        lambda tx, series: rows.failed.append(series.stat_var),
+    )
     monkeypatch.setattr(capped_place_lists, "delete_series", delete)
     readers = cast(Any, {_OURS: _Reader(), _UN: _Reader()})
     return recheck_place_lists(store=cast(Any, rows), readers=readers, **options)
 
 
-def _ours(*names: str) -> list[SeriesList]:
-    return [SeriesList(name, _OURS) for name in names]
+def _ours(*names: str, failed_before: bool = False) -> list[DueSeries]:
+    return [DueSeries(SeriesList(name, _OURS), failed_before) for name in names]
+
+
+def _un(*names: str) -> list[DueSeries]:
+    return [DueSeries(SeriesList(name, _UN), failed_before=False) for name in names]
+
+
+_DOWN = [f"down_{n}" for n in range(FAILED_IN_A_ROW)]
 
 
 @pytest.mark.parametrize(
@@ -82,18 +96,32 @@ def _ours(*names: str) -> list[SeriesList]:
         ),
         pytest.param(_ours("short_1", "short_2"), [], [], None, id="no-list-passed-the-cap"),
         pytest.param(
-            [SeriesList("short", _OURS), SeriesList("long", _UN)],
+            [*_ours("short"), *_un("long")],
             ["long"],
             [],
             None,
             id="another-backend-proves-nothing",
         ),
         pytest.param(
-            _ours("long", "short", *(f"down_{n}" for n in range(FAILED_IN_A_ROW)), "long_unread"),
+            _ours("long", "short", *_DOWN, "long_unread"),
             ["long"],
             [],
             "failed_reads",
             id="failed-reads-in-a-row-stop-the-pass",
+        ),
+        pytest.param(
+            [*_ours(*_DOWN, "long_unread"), *_un("short", "long")],
+            ["long"],
+            ["short"],
+            "failed_reads",
+            id="one-backend-s-failures-stop-its-own-rows-alone",
+        ),
+        pytest.param(
+            [*_ours("short", "long"), *_ours(*_DOWN, "long_unread", failed_before=True)],
+            ["long"],
+            ["short"],
+            "failed_reads",
+            id="rows-that-failed-before-hold-back-no-deletion",
         ),
         pytest.param(
             _ours("down_1", "down_2", "short", "down_3", "down_4", "long"),
@@ -112,11 +140,23 @@ def test_a_pass_renews_and_deletes(monkeypatch, due, renewed, deleted, stopped) 
     assert (rows.renewed, rows.deleted, done.stopped) == (renewed, deleted, stopped)
 
 
-def test_a_pass_out_of_time_deletes_nothing(monkeypatch) -> None:
-    rows = _Rows(*_ours("long", "short", "long_unread"))
+def test_a_failed_read_is_marked(monkeypatch) -> None:
+    rows = _Rows(*_ours("short", "down", "long", "slow"))
+
+    done = _recheck(monkeypatch, rows)
+
+    assert (rows.failed, done.failed) == (["down", "slow"], 2)
+
+
+@pytest.mark.parametrize("failed_before", [False, True])
+def test_a_pass_out_of_time_deletes_where_only_marked_rows_are_unread(
+    monkeypatch, failed_before: bool
+) -> None:
+    rows = _Rows(*_ours("long", "short"), *_ours("long_unread", failed_before=failed_before))
     # The clock reads the start, then once before each read.
     ticks = count(0.0, PASS_SECONDS / 3)
 
     done = _recheck(monkeypatch, rows, clock=lambda: next(ticks))
 
-    assert (rows.renewed, rows.deleted, done.stopped) == (["long"], [], "time")
+    deleted = ["short"] if failed_before else []
+    assert (rows.renewed, rows.deleted, done.stopped) == (["long"], deleted, "time")

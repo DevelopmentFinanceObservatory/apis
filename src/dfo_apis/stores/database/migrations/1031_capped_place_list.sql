@@ -6,7 +6,8 @@
 -- `backend` is the API root the list was read from. `last_seen` is the last read that passed the
 -- cap: the lookup ignores a row more than 60 days old, and the daily `datasets-maintenance
 -- age-operations` run reads a list again after 30 (`dfo_apis.stores.database.capped_place_lists`).
--- The row holds under every graph release and source scope. A failed read writes no row.
+-- `failed_at` is the daily run's last failed read since then: the run reads such a row after the
+-- others. The row holds under every graph release and source scope. A failed read adds no row.
 --
 -- 0001_bootstrap.sql's ALTER DEFAULT PRIVILEGES gives the runtime role its access, and
 -- 0012_worker_role.sql makes the worker role a member of it. The migration only creates a table,
@@ -18,5 +19,6 @@ CREATE TABLE IF NOT EXISTS datasets.capped_place_list (
     backend text NOT NULL CHECK (backend <> ''),
     first_seen timestamptz NOT NULL DEFAULT now(),
     last_seen timestamptz NOT NULL DEFAULT now() CHECK (last_seen >= first_seen),
+    failed_at timestamptz,
     PRIMARY KEY (stat_var, backend)
 );

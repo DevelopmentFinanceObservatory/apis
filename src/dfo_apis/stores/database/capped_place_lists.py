@@ -22,7 +22,7 @@ import time
 from collections.abc import Callable, Collection, Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-from typing import cast
+from typing import NamedTuple, cast
 
 from dfo_apis.stores.database.definition_rows import bound_statement
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
@@ -62,27 +62,48 @@ def listed_series(tx: Transaction, series: Collection[SeriesList]) -> frozenset[
 
 
 def record_passed_cap(tx: Transaction, series: SeriesList) -> None:
-    """Add `series`, or renew its row."""
+    """Add `series`, or renew its row. `now()` is when a transaction started, so of two first
+    writes at once the later to insert can hold the earlier time. The row keeps the later one."""
     tx.execute(
-        "INSERT INTO datasets.capped_place_list (stat_var, backend) VALUES (%s, %s) "
-        "ON CONFLICT (stat_var, backend) DO UPDATE SET last_seen = excluded.last_seen",
+        "INSERT INTO datasets.capped_place_list AS c (stat_var, backend) VALUES (%s, %s) "
+        "ON CONFLICT (stat_var, backend) DO UPDATE SET "
+        "last_seen = greatest(c.last_seen, excluded.last_seen), failed_at = NULL",
         (series.stat_var, series.backend),
     )
 
 
+def record_failed_read(tx: Transaction, series: SeriesList) -> None:
+    """Note on the row of `series` that a second read of its list failed. A row that has gone
+    stays gone."""
+    tx.execute(
+        "UPDATE datasets.capped_place_list SET failed_at = now() "
+        "WHERE stat_var = %s AND backend = %s",
+        (series.stat_var, series.backend),
+    )
+
+
+class DueSeries(NamedTuple):
+    """A series due a new read. `failed_before` says the last read of it by the daily job
+    failed."""
+
+    series: SeriesList
+    failed_before: bool
+
+
 def due_series(
     tx: Transaction, *, backends: Collection[str], now: datetime, limit: int
-) -> list[SeriesList]:
-    """Up to `limit` series of `backends` whose list is due a new read at `now`, the longest
-    unread first. A row past `IGNORED_AFTER` is not due: the next request that needs the series
-    reads its list."""
+) -> list[DueSeries]:
+    """Up to `limit` series of `backends` whose list is due a new read at `now`: the longest
+    unread first, then those whose last read failed, the oldest failure first. A row past
+    `IGNORED_AFTER` is not due: the next request that needs the series reads its list."""
     rows = tx.fetch_all(
-        "SELECT stat_var, backend FROM datasets.capped_place_list "
+        "SELECT stat_var, backend, failed_at IS NOT NULL AS failed_before "
+        "FROM datasets.capped_place_list "
         "WHERE backend = ANY(%s) AND last_seen <= %s AND last_seen > %s "
-        "ORDER BY last_seen, stat_var, backend LIMIT %s",
+        "ORDER BY failed_at NULLS FIRST, last_seen, stat_var, backend LIMIT %s",
         (sorted(backends), now - RECHECK_AFTER, now - IGNORED_AFTER, limit),
     )
-    return [_series(row) for row in rows]
+    return [DueSeries(_series(row), cast("dict[str, bool]", row)["failed_before"]) for row in rows]
 
 
 def delete_series(tx: Transaction, series: Sequence[SeriesList], *, now: datetime) -> int:

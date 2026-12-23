@@ -65,7 +65,8 @@ MAX_EVERY_PLACE: Final = 5_000
 """The most places a StatVar's unfiltered read returns before its scope falls back to countries.
 It admits GDP (1,996 places on dev) and life expectancy (1,846). A group's facet probe
 counts each member's own places against `facets._MAX_COLLECTION_PROBE_PAIRS` (200,000), so 40
-members at a full 5,000-place scope fit."""
+members at a full 5,000-place scope fit. A row of `datasets.capped_place_list` does not name the
+cap its list passed, so raising this cap or `MAX_EVERY_PLACE_BYTES` means emptying that table."""
 
 
 MAX_EVERY_PLACE_BYTES: Final = MAX_EVERY_PLACE * 64
@@ -488,8 +489,10 @@ def end_flight(key: MemoKey, flight: Future[Outcome], *, outcome: Outcome | None
 
 def every_place(stat_var: str, reader: AvailabilityReader, *, deadline: float) -> Outcome:
     """The unfiltered read under the caps, `SETTLE_SECONDS` and `deadline`. A list past a cap
-    answers `OVER_CAP`. A server error answers `DEFINITE`, as does an error response whose own
-    body passed the byte cap. A gateway status, either time bound, or a `deadline` already past
+    answers `OVER_CAP`: one counted past the cap of places, or one still open where the byte cap
+    cut an availability answer (`SdmxCapExceededError.list_open`). A server error answers
+    `DEFINITE`, as does any other body past the byte cap, such as an error or an HTML page sent
+    with status 200. A gateway status, either time bound, or a `deadline` already past
     before the read answers `TRANSIENT`, as does a GET refused because no call waits on the read
     (`ClaimRefusedError`). Each fallback logs a warning. Any other read failure,
     an error with `upstream_status` or one of `READ_FAILURES`, raises
@@ -506,10 +509,11 @@ def every_place(stat_var: str, reader: AvailabilityReader, *, deadline: float) -
             read_seconds=SETTLE_SECONDS,
         )
     except SdmxCapExceededError as exc:
-        if exc.error_status is not None:
-            cause = f"the body of an HTTP {exc.error_status} passed a cap: {exc}"
-            return fallback(stat_var, Fallback.DEFINITE, cause)
-        return fallback(stat_var, Fallback.OVER_CAP, f"the read passed a cap: {exc}")
+        if exc.cap_kind == "values" or exc.list_open:
+            return fallback(stat_var, Fallback.OVER_CAP, f"the list passed a cap: {exc}")
+        return fallback(
+            stat_var, Fallback.DEFINITE, f"a body that shows no list passed a cap: {exc}"
+        )
     except ClaimRefusedError as exc:
         return fallback(stat_var, Fallback.TRANSIENT, f"its callers left mid-read: {exc}")
     except TimeoutError as exc:

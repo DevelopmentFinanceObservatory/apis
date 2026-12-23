@@ -8,8 +8,8 @@ memo on it, and release it after their clients close.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
-from contextlib import AsyncExitStack
+from collections.abc import Callable, Iterator
+from contextlib import AsyncExitStack, contextmanager
 from typing import Any, cast
 
 import pytest
@@ -22,7 +22,13 @@ from dfo_apis.datasets.runtime import generation as generation_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import OperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.maintenance import capped_place_lists
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
+from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.stores.database.capped_place_lists import CappedPlaceLists
+from dfo_apis.stores.database.store import DatasetStore
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
@@ -304,3 +310,37 @@ def test_the_shared_provider_is_one_graph_generation_per_process(
 
     assert isinstance(first, GraphGeneration)
     assert first is second
+
+
+@pytest.mark.usefixtures("live_clients")
+def test_the_daily_recheck_asks_for_the_backends_the_services_record_under(
+    monkeypatch: pytest.MonkeyPatch, events: _Events
+) -> None:
+    """A row's backend is the `source_key` of the client that read its list, so the job finds the
+    rows of Datasets and of Search only under the keys of their clients."""
+    root = "https://sdmx.example.org"
+    monkeypatch.setenv("DATASETS_SDMX_BASE_URL", f"{root}/core/api")
+    _open_deps()
+    datasets = {SdmxClient(**client.kwargs).source_key() for client in events.sdmx_clients}
+    settings = search_settings().model_copy(update={"graph_base": root})
+    search_un = LiveGraphClient.from_search_settings(settings).un_availability()
+    assert search_un is not None
+    search = {LiveSdmxClient(base=root).source_key(), search_un.source_key()}
+
+    asked: list[set[str]] = []
+    monkeypatch.setattr(
+        capped_place_lists,
+        "due_series",
+        lambda tx, *, backends, **_: asked.append({*backends}) or [],
+    )
+    capped_place_lists.run_recheck_place_lists(store=cast(DatasetStore, _NoRows()))
+
+    assert len(datasets) == 2
+    assert asked == [datasets]
+    assert search == datasets
+
+
+class _NoRows:
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        yield None

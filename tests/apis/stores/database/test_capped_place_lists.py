@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import Future
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -79,6 +80,23 @@ def test_a_slow_lookup_holds_a_request_for_its_bound_alone(database: _Database) 
     lists.close()
     # The database holds the transaction for 5 s unless released.
     assert LOOKUP_SECONDS <= waited < 4
+
+
+def test_a_request_waits_a_tenth_of_a_second_for_a_lookup(
+    database: _Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waits: list[float | None] = []
+
+    class _Unanswered(Future):
+        def result(self, timeout: float | None = None) -> object:
+            waits.append(timeout)
+            raise TimeoutError
+
+    lists = CappedPlaceLists()
+    monkeypatch.setattr(lists._lookups, "submit", lambda *_: _Unanswered())
+    assert lists.listed([_LISTED]) == frozenset()
+    lists.close()
+    assert waits == [0.1]
 
 
 def test_a_failed_write_is_logged_and_raises_nothing(

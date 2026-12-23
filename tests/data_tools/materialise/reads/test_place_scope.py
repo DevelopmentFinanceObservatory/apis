@@ -487,12 +487,18 @@ def test_a_new_stamp_misses_the_memo_without_a_clear():
             "over cap",
         ),
         (
-            SdmxCapExceededError("bytes", cap_kind="bytes", cap=MAX_EVERY_PLACE_BYTES, observed=1),
+            SdmxCapExceededError(
+                "bytes", cap_kind="bytes", cap=MAX_EVERY_PLACE_BYTES, observed=1, list_open=True
+            ),
             "over cap",
+        ),
+        (
+            SdmxCapExceededError("bytes", cap_kind="bytes", cap=MAX_EVERY_PLACE_BYTES, observed=1),
+            "definite",
         ),
         (SdmxHttpError("server error", upstream_status=500), "definite"),
     ],
-    ids=["value-cap", "byte-cap", "http-500"],
+    ids=["value-cap", "byte-cap", "byte-cap-no-list", "http-500"],
 )
 def test_a_cap_or_server_error_falls_back_to_countries_and_is_memoised(error, logged, caplog):
     availability = _Availability(errors={"D": error})
@@ -783,15 +789,64 @@ def test_a_row_another_process_added_is_found_at_the_next_need():
     assert availability.read_stat_vars() == ["A"]
 
 
-_LONG_BODY = b" " * (MAX_EVERY_PLACE_BYTES + 1)
+_LONG = MAX_EVERY_PLACE_BYTES + 1
+_STRUCTURE = "application/vnd.sdmx.structure+json;version=2.0.0"
+_PLACES = [f"geoId/{n:09}" for n in range(MAX_EVERY_PLACE_BYTES // 16)]
+
+
+def _sorted_answer(places: Sequence[str]) -> bytes:
+    """An answer whose members are in name order and whose places are strings, as the mixer's
+    recorded answers are (`sdmx/fixtures/availability_observation_about.json`)."""
+    values = {"id": "observationAbout", "include": True, "values": list(places)}
+    region = {"include": True, "keyValues": [values]}
+    constraint = {"agencyID": "DC", "cubeRegions": [region], "id": "DF_OBS_AVAILABILITY"}
+    schema = "https://json.sdmx.org/2.0.0/sdmx-json-structure-schema.json"
+    return json.dumps({"$schema": schema, "data": {"dataConstraints": [constraint]}}).encode()
+
+
+def _object_answer(places: Sequence[str]) -> bytes:
+    """An answer in the order of the mixer's formatter (`availability_formatter.go`), which
+    leads with `meta` and sends each place as an object, without spaces."""
+    values = [{"value": place} for place in places]
+    region = {
+        "include": True,
+        "keyValues": [{"id": "observationAbout", "include": True, "values": values}],
+    }
+    constraint = {"id": "DF_OBS_AVAILABILITY", "agencyID": "DC", "cubeRegions": [region]}
+    body = {"meta": {"sender": {"id": "DC"}}, "data": {"dataConstraints": [constraint]}}
+    return json.dumps(body, separators=(",", ":")).encode()
+
+
+def _answer(status: int, content: bytes, content_type: str = _STRUCTURE) -> httpx.Response:
+    return httpx.Response(status, content=content, headers={"content-type": content_type})
 
 
 @pytest.mark.parametrize(
     ("response", "recorded"),
     [
-        pytest.param(httpx.Response(200, content=_LONG_BODY), True, id="list-past-the-cap"),
+        pytest.param(_answer(200, _sorted_answer(_PLACES)), True, id="long-list-of-strings"),
+        pytest.param(_answer(200, _object_answer(_PLACES)), True, id="long-list-of-objects"),
+        pytest.param(
+            _answer(200, b"<html>" + b"<p>[1, 2]</p>" * _LONG, "text/html"), False, id="html-page"
+        ),
+        pytest.param(
+            _answer(200, _sorted_answer(_PLACES), "text/html"), False, id="a-list-sent-as-html"
+        ),
+        pytest.param(
+            _answer(200, json.dumps({"code": 14, "message": "a, b" * _LONG}).encode()),
+            False,
+            id="json-error",
+        ),
+        pytest.param(
+            _answer(200, _sorted_answer(_PLACES[:5]) + b" " * _LONG), False, id="short-list-padded"
+        ),
+        pytest.param(
+            _answer(200, _sorted_answer(_PLACES)[:1_000] + b"<p>" * _LONG),
+            False,
+            id="a-list-that-breaks-off",
+        ),
         pytest.param(httpx.Response(500, json={"message": "internal"}), False, id="http-500"),
-        pytest.param(httpx.Response(500, content=_LONG_BODY), False, id="long-error-body"),
+        pytest.param(_answer(500, _sorted_answer(_PLACES)), False, id="long-error-body"),
     ],
 )
 def test_only_a_list_past_the_cap_is_recorded(response: httpx.Response, recorded: bool):

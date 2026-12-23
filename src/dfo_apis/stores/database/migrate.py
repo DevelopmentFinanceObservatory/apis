@@ -321,7 +321,7 @@ _ROLLBACK_SAFE = {
     ),
     # A new table the prior image never names. It reads every list of places itself.
     (_BOOKKEEPING_TABLE, "1031_capped_place_list.sql"): RollbackApproval(
-        "79a8c51e3011dcba5c6447455034095b87cae8fff76d8274249a97ccdca34cca"
+        "4b33c31449ca0594708a9a08848c04f47b30e8bf4bb98fa168f0702d3ba4f645"
     ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
