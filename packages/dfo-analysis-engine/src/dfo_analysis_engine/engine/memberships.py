@@ -58,8 +58,14 @@ type PlacesOverlapping = Callable[[Collection[str]], Iterable[PlaceOverlap | Pla
 """The places given that share a member, or that may: every two known to share one first, then the
 groups not told apart. A caller may stop reading them at any one."""
 
-type PlaceIncludes = Callable[[str, str], bool]
-"""Whether the first of two places is known to include all of the second."""
+type LeftOver = Callable[[str, str, str, Collection[str], str], str | None]
+"""A country or a party, in the role column named first, that the next two places or parties both
+include, or are, in all of the period named last, and that none of the group taken away includes, in
+any year, or may include. `None` where there is none or it is not known."""
+
+type MayMeet = Callable[[str, str, str], bool]
+"""Whether two parties of the role column named first may ever have included the same amounts, by
+their past members too."""
 
 type PartyDescribed = Callable[[str, str, str, str | None], PartyCells]
 """What is known of a party, given its role column, its id, and the period and provenance of a row
@@ -73,29 +79,47 @@ summed under the cell's name."""
 @dataclass(frozen=True, slots=True)
 class CountedRows:
     """Rows of `source` that values of a frame count: `rows` are row numbers in `source`, whose
-    columns identify an amount (`dfo_analysis_engine.amounts.amount_columns`), and `values`,
-    beside each, the row number in the frame of the value that counts it. `in_part` says that a
-    value is no plain sum of them, as a mean or a share is not, and `taken` that they are taken
-    away, as those of the side a difference subtracts are. `chosen` says that their values chose
-    them among others, as a largest value does its row, and `in_doubt` that a value counts one of the
-    rows it has here and not which, as a largest value that several rows share does."""
+    columns identify an amount (`dfo_analysis_engine.amounts.amount_columns`), and `values`, beside
+    each, the row number in the frame of the value that counts it. `in_part` says that a value is no
+    plain sum of them, as a mean or a share is not, and `taken` that they are taken away, as those
+    of the side a difference subtracts are. `chosen` says that their values chose them among others,
+    as a largest value does its row, and `in_doubt` that a value counts one of the rows it has here
+    and not which, as a largest value that several rows share does. `again` says that a sum added
+    the value's other side to itself. Two rows with one number of `sides` were read together and are
+    of one place, or are told apart by the step that read them, so they are no two amounts to
+    compare."""
 
     source: pa.Table
     rows: pa.Array
     values: pa.Array
+    sides: pa.Array
     in_part: bool = False
     taken: bool = False
     chosen: bool = False
     in_doubt: bool = False
+    again: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Divisors:
+    """The sums that values of a frame are divided by. The `values` of `parts` number the sums, and
+    `sums`, beside each of `values`, is the one a value of the frame is divided by."""
+
+    parts: tuple[CountedRows, ...]
+    sums: pa.Array
+    values: pa.Array
 
 
 @dataclass(frozen=True, slots=True)
 class Amounts:
     """What the values of a frame add up: the `parts`, or `None` where it is not known. A value
-    with no row in any part counts none. The parts hold row numbers alone, two a counted row, and
-    share the columns of the frames they number."""
+    with no row in any part counts none. The parts hold row numbers alone, three a counted row, and
+    share the columns of the frames they number. `divisors` are the sums the values were divided by,
+    in any step. `failed` says that an error, and no limit, left them not known."""
 
     parts: tuple[CountedRows, ...] | None
+    divisors: tuple[Divisors, ...] = ()
+    failed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,13 +148,15 @@ class CountedTwice:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Memberships:
     """What lies inside the groups of a frame: the `parties` of each group total
-    (`dfo_analysis_engine.engine.party_overlaps`), which `places` overlap, whether one place
-    `includes` another, what is known of one `party`, and the `variables` a root's `stat_var` cell
-    adds up. `failed` is called where a check cannot be made."""
+    (`dfo_analysis_engine.engine.party_overlaps`), which `places` overlap, what is known of one
+    `party`, what two of them share that others leave (`left_over`), which parties `may_meet`, and
+    the `variables` a root's `stat_var` cell adds up. `failed` is called where a check cannot be
+    made."""
 
     parties: PartyMembers
     places: PlacesOverlapping
     party: PartyDescribed
-    includes: PlaceIncludes = lambda one, other: one == other
+    left_over: LeftOver = lambda role, one, other, taken, period: None
+    may_meet: MayMeet = lambda role, one, other: False
     variables: VariablesRead = lambda stat_var: frozenset({stat_var})
     failed: Callable[[], None] = lambda: None

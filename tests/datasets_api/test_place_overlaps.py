@@ -229,7 +229,7 @@ def test_a_containing_place_with_no_id_is_a_failed_read():
     enrichment = EnrichmentLookup(cast(Any, FakeMintGraphReader(arcs=arcs)))
 
     with pytest.raises(GraphReadError):
-        next(PlaceOverlaps(reads=enrichment)((_NO_LIST, "geoId/06")), None)
+        list(PlaceOverlaps(reads=enrichment)((_NO_LIST, "geoId/06")))
 
 
 def test_countries_alone_are_told_apart_with_no_read():

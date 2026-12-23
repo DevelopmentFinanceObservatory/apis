@@ -354,6 +354,7 @@ from dfo_analysis_engine.evaluate import (
     Evaluation,
     Policy,
     RootFrame,
+    StepCall,
     carried_through,
     evaluate,
     latest_period_of,
@@ -1377,7 +1378,7 @@ class EvaluationFacts:
     execution identity, the latest
     period the rolling op-specs count from, `None` for a tree of fixed periods, and its steps
     (`Evaluation.steps`), which have no frame and state the reporters each step adds
-    (`analysis_warnings`)."""
+    (`analysis_warnings`), and what its values count twice (`Evaluation.counted_twice`)."""
 
     ref: FrameRef
     tree: dict[str, Any] = field(repr=False)
@@ -1386,6 +1387,7 @@ class EvaluationFacts:
     execution_identity: ExecutionIdentity
     resolved_periods: ResolvedPeriods | None
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
+    counted_twice: CountedTwice | None = None
 
     @classmethod
     def of(cls, evaluation: Evaluation) -> EvaluationFacts:
@@ -1397,6 +1399,7 @@ class EvaluationFacts:
             execution_identity=evaluation.execution_identity,
             resolved_periods=evaluation.resolved_periods,
             steps=tuple(evaluation.steps),
+            counted_twice=evaluation.counted_twice,
         )
 
 
@@ -1662,8 +1665,8 @@ def analysis_warnings(
     `reporters_summed` already says the frame has several, so the tree raises one of the
     two.
 
-    After either, `places_or_donors_overlap` when a step adds two places or parties that include
-    the same amounts, or may (`_overlap_warnings`)."""
+    After either, `places_or_donors_overlap` when a value of the result adds two places or parties
+    that include the same amounts, or may (`_overlap_warnings`)."""
     return [*_reporter_warnings(evaluation, roots), *_overlap_warnings(evaluation)]
 
 
@@ -1686,22 +1689,10 @@ def _reporter_warnings(
     ]
 
 
-def surest_overlap(evaluation: Evaluation | EvaluationFacts) -> CountedTwice | None:
-    """The surest of what the steps of `evaluation` count twice (`EvaluatedStep.counted_twice`), the
-    later step's of two as sure."""
-    found = [
-        step.counted_twice
-        for step in sorted(evaluation.steps, key=lambda step: step.node)
-        if step.counted_twice is not None
-    ]
-    return min(found, key=lambda one: one.doubt, default=None)
-
-
 def _overlap_warnings(evaluation: Evaluation | EvaluationFacts) -> list[WarningModel]:
-    """One `places_or_donors_overlap` warning for what the steps of `evaluation` count twice
-    (`surest_overlap`). None where no step counts an amount twice."""
-    first = surest_overlap(evaluation)
-    if first is None:
+    """One `places_or_donors_overlap` warning for what the values of `evaluation` count twice
+    (`Evaluation.counted_twice`), none where they count no amount twice."""
+    if (first := evaluation.counted_twice) is None:
         return []
 
     def shown(ref: str) -> str:
@@ -3458,7 +3449,7 @@ def _run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
     overlap = frozenset({PLACES_OR_DONORS_OVERLAP})
     checked = computed.overlap_check == "made"
     settled, undecided = (overlap, frozenset()) if checked else (frozenset(), overlap)
-    if not checked and ((found := surest_overlap(computed.evaluation)) is None or not found.member):
+    if not checked and ((found := computed.evaluation.counted_twice) is None or not found.member):
         warnings = [warning for warning in warnings if warning.code != PLACES_OR_DONORS_OVERLAP]
     if not warnings:
         return (
@@ -4386,9 +4377,9 @@ ANSWER_FORMAT = "analysis_answer/15"
 
 OVERLAP_CHECK_FORMAT = 1
 """The format of what an answer states of the amounts its sums count twice
-(`datasets_api.counted_twice`). It is a member of the request key of a tree
-with a step that adds values (`dfo_analysis_engine.evaluate.may_add`) and of no other, so
-raising it computes those answers again and leaves the rest stored."""
+(`datasets_api.counted_twice`). It is a member of the request key of a tree whose values may add two
+amounts (`dfo_analysis_engine.evaluate.may_add`) and of no other, so raising it computes those
+answers again and leaves the rest stored."""
 
 
 def _keyed_tree(node: object) -> object:
@@ -4402,15 +4393,12 @@ def _keyed_tree(node: object) -> object:
     return node
 
 
-def _may_add(node: Mapping[str, Any]) -> bool:
-    """Whether a step of the working tree `node` may add values (`may_add`)."""
+def _call_of(node: Mapping[str, Any]) -> StepCall | None:
+    """The call of a node of the working tree, `None` for a root."""
     if (step := node.get("step")) is not None:
-        adds = may_add(step.verb, step.arguments)
-    elif (op_spec := node.get("op_spec")) is not None:
-        adds = may_add(op_spec["verb"], op_spec["parameters"])
-    else:
-        return False
-    return adds or any(map(_may_add, node["inputs"].values()))
+        return step.verb, step.arguments
+    op_spec = node.get("op_spec")
+    return None if op_spec is None else (op_spec["verb"], op_spec["parameters"])
 
 
 def request_key(
@@ -4447,7 +4435,7 @@ def request_key(
         "overlap_policy": overlap_policy_key(overlapping),
         "execution_identity": current_execution_identity().canonical_string(),
     }
-    if _may_add(working):
+    if may_add(working, call_of=_call_of):
         preimage["overlap_check"] = OVERLAP_CHECK_FORMAT
     if any(root.pinned is not None for root in resolved):
         preimage["pins"] = [

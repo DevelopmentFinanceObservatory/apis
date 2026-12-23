@@ -1,4 +1,4 @@
-"""What each value of a result adds up, kept so that a later sum can tell what it counts twice.
+"""What each value of a result adds up, kept to tell at the last step what it counts twice.
 
 A sum over places or parties leaves a frame that does not name them. A later step that adds two
 such values, such as a sum for Kenya and a sum for the World, reads two rows with nothing to say
@@ -12,7 +12,11 @@ that the one includes the other. So a step states, beside its rows, the amounts 
   taken from alone (`picked`).
 - A `sum_of` gives a value the amounts of both sides.
 - A `compare` gives a difference the amounts of both sides, those of the side it subtracts as
-  taken away.
+  taken away, and a `growth` those of its start.
+
+The sums a share or a quotient divides by are kept beside them (`Divisors`), since no later step
+takes anything from those. What the values of the last step count twice is read once, from all of
+this (`counted_twice`), so an amount a later step takes away or filters out is no finding.
 
 A frame whose rows still name their own cells states none, since each row is one amount.
 `dfo_analysis_engine.shared_amounts` finds the amounts two values share.
@@ -34,7 +38,13 @@ from dfo_frame_grammar.grammar import (
 
 from dfo_analysis_engine.engine.columnar import distinct
 from dfo_analysis_engine.engine.common import entity_roles
-from dfo_analysis_engine.engine.memberships import Amounts, CountedRows, CountedTwice, Memberships
+from dfo_analysis_engine.engine.memberships import (
+    Amounts,
+    CountedRows,
+    CountedTwice,
+    Divisors,
+    Memberships,
+)
 from dfo_analysis_engine.place_type import (
     COUNTRY_LEVEL,
     LEVELS_IN_COUNTRIES,
@@ -42,27 +52,30 @@ from dfo_analysis_engine.place_type import (
     levels_of,
     type_column,
 )
-from dfo_analysis_engine.row_codes import dense, plain, row_codes, row_numbers, text_codes
+from dfo_analysis_engine.row_codes import combined, dense, plain, row_codes, row_numbers, text_codes
 from dfo_analysis_engine.shared_amounts import (
     PROVENANCE,
     Added,
+    same_amounts,
     shared_amount,
 )
 
 NOT_KNOWN = Amounts(parts=None)
+FAILED = Amounts(parts=None, failed=True)
 
 _MOST_A_ROW = 4
 _MOST_ANYWHERE = 1_000_000
 """The most rows a result's amounts have: `_MOST_A_ROW` for each row they are read from, or
 `_MOST_ANYWHERE` where that is more. A join that repeats a large total beside every row passes it,
-and what its values add up is then not known. A row takes eight bytes."""
+and what its values add up is then not known. A row takes twelve bytes."""
 
 
 @dataclass(frozen=True, kw_only=True)
 class Feed:
     """Rows a step reads: the `rows` it uses of `frame`, whose values add up `amounts`, and the
     column of `rows` that each column of the result in `on` was read from. `in_part`, `taken`,
-    `chosen` and `in_doubt` say how the step counts them (`CountedRows`)."""
+    `chosen` and `in_doubt` say how the step counts them (`CountedRows`). `adds` says that the step
+    adds them to those of the feed before, which may be the same (`CountedRows.again`)."""
 
     frame: Frame
     amounts: Amounts | None
@@ -72,6 +85,7 @@ class Feed:
     taken: bool = False
     chosen: bool = False
     in_doubt: bool = False
+    adds: bool = False
 
 
 def amount_columns(frame: Frame) -> list[str]:
@@ -93,13 +107,33 @@ def names_its_amounts(frame: Frame, read: Sequence[tuple[Frame, Amounts | None]]
     return all(amounts is None and held.issuperset(amount_columns(each)) for each, amounts in read)
 
 
-def fed(result: pa.Table, feeds: Sequence[Feed]) -> Amounts:
-    """The amounts each row of `result` counts, from the rows of `feeds` it matches."""
+def fed(result: pa.Table, feeds: Sequence[Feed], *, divisor: Feed | None = None) -> Amounts:
+    """The amounts each row of `result` counts, from the rows of `feeds` it matches, and those of
+    the sum of `divisor` rows it is divided by."""
     parts: list[CountedRows] = []
+    divisors: list[Divisors] = []
+    if divisor is not None:
+        by = {name: divisor.rows.column(held) for name, held in divisor.on.items()}
+        sums = pa.table(by).group_by(list(by)).aggregate([])
+        summed = fed(sums, [divisor])
+        if summed.parts is None:
+            return summed
+        rows, cells = row_codes(
+            [(result.column(name), sums.column(name)) for name in by],
+            counts=(result.num_rows, sums.num_rows),
+        )
+        at = array_kernel("index_in", rows, value_set=cells)
+        values = row_numbers(result.num_rows)
+        divisors.append(Divisors(parts=summed.parts, sums=at, values=values))
+        for each in summed.divisors:
+            joined = _paired(at, each.values, most=_MOST_ANYWHERE)
+            if joined is None:
+                return NOT_KNOWN
+            divisors.append(replace(each, sums=each.sums.take(joined[1]), values=joined[0]))
     read = 0
     for feed in feeds:
         if feed.amounts is not None and feed.amounts.parts is None:
-            return NOT_KNOWN
+            return feed.amounts
         read += feed.rows.num_rows
         read += sum(len(part.rows) for part in _parts(feed.amounts))
     room = max(_MOST_ANYWHERE, _MOST_A_ROW * read)
@@ -112,12 +146,14 @@ def fed(result: pa.Table, feeds: Sequence[Feed]) -> Amounts:
         if matched is None:
             return NOT_KNOWN
         rows, values = matched
+        mine_before = len(parts)
         if feed.amounts is None:
             parts.append(
                 CountedRows(
                     source=feed.rows.select(amount_columns(feed.frame)),
                     rows=rows,
                     values=values,
+                    sides=_sides(feed, rows, values),
                     in_part=feed.in_part,
                     taken=feed.taken,
                     chosen=feed.chosen,
@@ -125,6 +161,8 @@ def fed(result: pa.Table, feeds: Sequence[Feed]) -> Amounts:
                 )
             )
             room -= len(rows)
+            if feed.adds:
+                parts[mine_before:] = _again(parts[:mine_before], parts[mine_before:])
             continue
         sources = _source_rows(feed.rows, feed.frame).take(rows)
         for part in _parts(feed.amounts):
@@ -137,6 +175,7 @@ def fed(result: pa.Table, feeds: Sequence[Feed]) -> Amounts:
                     part,
                     rows=part.rows.take(counted),
                     values=values.take(at),
+                    sides=part.sides.take(counted),
                     in_part=part.in_part or feed.in_part,
                     taken=part.taken != feed.taken,
                     chosen=part.chosen or feed.chosen,
@@ -144,7 +183,17 @@ def fed(result: pa.Table, feeds: Sequence[Feed]) -> Amounts:
                 )
             )
             room -= len(counted)
-    return Amounts(parts=tuple(parts))
+        if feed.adds:
+            parts[mine_before:] = _again(parts[:mine_before], parts[mine_before:])
+        # A value taken from one of some equal rows was divided by a sum of one, not known which.
+        for each in () if feed.in_doubt else feed.amounts.divisors:
+            joined = _paired(each.values, sources, most=room)
+            if joined is None:
+                return NOT_KNOWN
+            counted, at = joined
+            divisors.append(replace(each, sums=each.sums.take(counted), values=values.take(at)))
+            room -= len(counted)
+    return Amounts(parts=tuple(parts), divisors=tuple(divisors))
 
 
 def picked(feed: Feed, *, largest: bool) -> tuple[Feed, ...]:
@@ -183,72 +232,87 @@ def _parts(amounts: Amounts | None) -> tuple[CountedRows, ...]:
     return () if amounts is None or amounts.parts is None else amounts.parts
 
 
-def shared_by_sum_of(
-    result: pa.Table, left: Feed, right: Feed, *, memberships: Memberships
-) -> CountedTwice | None:
-    """What a `sum_of` counts twice where it adds a value of `left` to one of `right`."""
-    added: list[Added] = []
-    for number, feed in enumerate((left, right)):
-        amounts = fed(result, [feed])
-        if amounts.parts is None:
-            return CountedTwice()
-        added.extend(
-            Added(
-                counted=part,
-                cells=part.values,
-                sides=pa.repeat(pa.scalar(number, pa.int32()), len(part.rows)),
-            )
-            for part in amounts.parts
-        )
-    return shared_amount(added, memberships=memberships)
-
-
-def shared_by_cells(
-    rows: pa.Table,
-    *,
-    frame: Frame,
-    amounts: Amounts | None,
-    keys: Sequence[str],
-    memberships: Memberships,
-) -> CountedTwice | None:
-    """What a sum or a mean of `rows`, rows of `frame`, into a value for each of `keys` counts
-    twice.
-
-    In a frame whose rows name their own amounts, two rows of one place share nothing, since the
-    parties of a flow role have had their totals left out (`engine.common.without_party_totals`)."""
-    if amounts is None and (
-        PLACE_ROLE in keys
-        or PLACE_ROLE not in rows.column_names
-        or _at_one_level_in_countries(rows)
-    ):
-        return None
-    cells, count = dense(
-        row_codes([(rows.column(key),) for key in keys], counts=(rows.num_rows,))[0]
-    )
-    if count == rows.num_rows:
-        return None
+def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> CountedTwice | None:
+    """What a value of a frame counts twice, the surest found, given what the frame's values add up:
+    in its own sum, or in one it was divided by. A row that names its one amount counts none
+    twice."""
     if amounts is None:
-        numbers = row_numbers(rows.num_rows)
-        each = CountedRows(source=rows.select(amount_columns(frame)), rows=numbers, values=numbers)
-        (places,), _ = text_codes([rows.column(PLACE_ROLE)])
-        return shared_amount(
-            [Added(counted=each, cells=cells, sides=places)], memberships=memberships
-        )
+        return None
     if amounts.parts is None:
         return CountedTwice()
-    sources = _source_rows(rows, frame)
+    found = [shared_amount(_added(amounts.parts), memberships=memberships)]
+    for divisors in amounts.divisors:
+        read = divisors.sums.unique()
+        parts = [
+            _of_rows(part, array_kernel("is_in", part.values, value_set=read))
+            for part in divisors.parts
+        ]
+        found.append(shared_amount(_added(parts), memberships=memberships))
+    return min((one for one in found if one is not None), key=lambda one: one.doubt, default=None)
+
+
+def _added(parts: Sequence[CountedRows]) -> list[Added]:
     added = []
-    for part in amounts.parts:
-        at = array_kernel("index_in", part.values, value_set=sources)
-        read = array_kernel("is_valid", at)
-        added.append(
-            Added(
-                counted=replace(part, rows=part.rows.filter(read), values=part.values.filter(read)),
-                cells=cells.take(at.filter(read)),
-                sides=part.values.filter(read),
-            )
+    above = 0
+    for part in parts:
+        sides = array_kernel("add", part.sides, pa.scalar(above, pa.int32()))
+        added.append(Added(counted=part, cells=part.values, sides=sides))
+        above += (scalar_kernel("max", part.sides).as_py() or 0) + 1
+    return added
+
+
+def _of_rows(part: CountedRows, kept: pa.Array) -> CountedRows:
+    return replace(
+        part,
+        rows=part.rows.filter(kept),
+        values=part.values.filter(kept),
+        sides=part.sides.filter(kept),
+    )
+
+
+def _sides(feed: Feed, rows: pa.Array, values: pa.Array) -> pa.Array:
+    """A number for each of `rows`, rows of `feed` that `values` count, one number for those of a
+    value and place. The parties of a flow role have had their totals left out
+    (`engine.common.without_party_totals`), so the parties of one place share nothing. Nor do places
+    at one level inside countries, and of rows in doubt a value has one alone."""
+    value = dense(values)
+    if (
+        PLACE_ROLE not in feed.rows.column_names
+        or feed.in_doubt
+        or _at_one_level_in_countries(feed.rows)
+    ):
+        return value[0]
+    (places,), texts = text_codes([feed.rows.column(PLACE_ROLE)])
+    codes = [([value[0]], value[1] + 1), ([places.take(rows)], len(texts) + 1)]
+    return dense(combined(codes, counts=(len(rows),))[0])[0]
+
+
+def _again(before: Sequence[CountedRows], parts: Sequence[CountedRows]) -> list[CountedRows]:
+    """`parts` with those of a value that `before` has exactly the same amounts of as `again`."""
+    if not before or not parts:
+        return list(parts)
+    ones, others = (
+        pa.table({"value": pa.concat_arrays([part.values for part in held])})
+        .group_by("value")
+        .aggregate([([], "count_all")])
+        for held in (before, parts)
+    )
+    alike = ones.join(others, keys=["value", "count_all"], join_type="inner")
+    values = alike.column("value").combine_chunks()
+    if not len(values):
+        return list(parts)
+    same = same_amounts(
+        *(
+            [_of_rows(part, array_kernel("is_in", part.values, value_set=values)) for part in held]
+            for held in (before, parts)
         )
-    return shared_amount(added, memberships=memberships)
+    )
+    found = []
+    for part in parts:
+        repeated = array_kernel("is_in", part.values, value_set=same)
+        found.append(replace(_of_rows(part, repeated), again=True))
+        found.append(_of_rows(part, array_kernel("invert", repeated)))
+    return [part for part in found if len(part.rows)]
 
 
 def _at_one_level_in_countries(rows: pa.Table) -> bool:

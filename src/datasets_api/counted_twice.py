@@ -1,12 +1,12 @@
 """What a run tells the engine of the places and parties it adds up.
 
-`run_memberships` gives `dfo_analysis_engine.evaluate.Policy.memberships`, by which each step
-that sums or averages states two places or parties it adds although both include the same amounts,
-such as Kenya and the World (`EvaluatedStep.counted_twice`). `analysis.analysis_warnings` turns the
-steps' findings into one `places_or_donors_overlap` warning.
+`run_memberships` gives `dfo_analysis_engine.evaluate.Policy.memberships`, by which an evaluation
+states two places or parties that a value of its result adds up although both include the same
+amounts, such as Kenya and the World (`Evaluation.counted_twice`). `analysis.analysis_warnings`
+turns the finding into one `places_or_donors_overlap` warning.
 
 Most runs read no graph for this, since the declared lists tell countries apart. One that does
-spends `GRAPH_BUDGET_S` on it at most, in all its steps together, and checks no more after a read
+spends `GRAPH_BUDGET_S` on it at most, and checks no more after a read
 fails. The overlap is then unknown, the warning says so, and `OverlapReads.failed` marks the stored
 answer, which a request 15 minutes later computes and checks again (`analysis.UNCHECKED_FOR`). The
 names of what is found are read last, in the time left (`named_overlaps`).
@@ -17,19 +17,20 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from time import monotonic
 from typing import TYPE_CHECKING, Literal
 
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
 
 from code_index.query import CodeIndex
-from datasets_api.place_overlaps import PlaceOverlaps
+from datasets_api.place_overlaps import PlaceOverlaps, first_day
 from dc_graph.errors import GraphReadError
 from dfo_analysis_engine.engine.columnar import distinct
 from dfo_analysis_engine.engine.memberships import Memberships, PlaceOverlap, PlacesNotTold
 from dfo_analysis_engine.engine.party_overlaps import PartyCells
 from dfo_analysis_engine.evaluate import Evaluation, RootFrame
+from dfo_analysis_engine.place_type import PLACE_ROLE
 from materialise.enrichment import (
     PARTY_CLASS_FIELD,
     PARTY_KIND_FIELD,
@@ -140,10 +141,19 @@ def run_memberships(
     of `roots`, by its index in `frames`, summed when it was read."""
     summed = _summed_variables(roots, frames)
     overlaps = PlaceOverlaps(reads=reads)
+    parties = _Parties(codes=codes)
+
+    def left_over(
+        role: str, one: str, other: str, taken: Collection[str], period: str
+    ) -> str | None:
+        known = overlaps if role == PLACE_ROLE else parties
+        return known.left_over(one, other, taken, period)
+
     return Memberships(
         parties=functools.partial(total_members, codes),
         places=functools.partial(_places_overlapping, reads, overlaps),
-        includes=overlaps.includes,
+        left_over=left_over,
+        may_meet=lambda _role, one, other: parties.may_meet(one, other),
         party=functools.partial(_party, codes),
         variables=lambda stat_var: summed.get(stat_var) or frozenset({stat_var}),
         failed=reads.fail,
@@ -151,25 +161,19 @@ def run_memberships(
 
 
 def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapReads) -> Evaluation:
-    """`evaluation` with the names of the places and parties its steps count twice, from `codes`
+    """`evaluation` with the names of the places and parties its values count twice, from `codes`
     and then the graph. One whose name is not known or cannot be read is given as its ref."""
-    found = [step.counted_twice for step in evaluation.steps if step.counted_twice is not None]
-    refs = sorted({ref for one in found for ref in (*one.refs, one.member) if ref})
+    found = evaluation.counted_twice
+    if found is None:
+        return evaluation
+    refs = sorted({ref for ref in (*found.refs, found.member) if ref})
     names = {
         ref: party.label
         for ref in refs
         if (party := codes.parties.get(ref)) is not None and party.label
     }
     names |= reads.names([ref for ref in refs if ref not in names])
-    if not names:
-        return evaluation
-    steps = tuple(
-        step
-        if step.counted_twice is None
-        else replace(step, counted_twice=replace(step.counted_twice, names=names))
-        for step in evaluation.steps
-    )
-    return replace(evaluation, steps=steps)
+    return replace(evaluation, counted_twice=replace(found, names=names)) if names else evaluation
 
 
 def total_members(codes: CodeIndex, total: str) -> frozenset[str] | None:
@@ -194,15 +198,83 @@ def total_members(codes: CodeIndex, total: str) -> frozenset[str] | None:
 def _places_overlapping(
     reads: OverlapReads, overlaps: PlaceOverlaps, places: Collection[str]
 ) -> Iterator[PlaceOverlap | PlacesNotTold]:
-    """The overlaps of `places`, and, where they cannot be read, all of them once as not told
-    apart, with no two named."""
+    """The overlaps of `places`, those the lists give and leave open where the graph cannot be
+    read."""
     try:
         yield from overlaps(places)
     except Exception:
         logger.warning("Which places overlap could not be read", exc_info=True)
         reads.fail()
-        every = frozenset(places)
-        yield PlacesNotTold(every, every, named=False)
+
+
+@dataclass(kw_only=True)
+class _Parties:
+    """What the parties of `codes` include, for telling whether two still share one beside others
+    that are taken away."""
+
+    codes: CodeIndex
+    _inside: dict[tuple[str, str], frozenset[str]] = field(default_factory=dict, init=False)
+    _reached: dict[str, frozenset[str] | None] = field(default_factory=dict, init=False)
+
+    def left_over(self, one: str, other: str, taken: Collection[str], period: str) -> str | None:
+        """A party in both of two from before `period` on, or that is one of them, and that none of
+        `taken` includes, in any year, or may include: one of the two before another, and `None`
+        where none is known."""
+        start = first_day(period)
+        inside = self._members(one, start) & self._members(other, start)
+        for ref in sorted(taken):
+            if not inside or (held := self._reach(ref)) is None:
+                return None
+            inside -= held
+        return min(inside, key=lambda ref: (ref not in (one, other), ref), default=None)
+
+    def may_meet(self, one: str, other: str) -> bool:
+        """Whether two parties may include the same amounts in any year."""
+        held, beside = self._reach(one), self._reach(other)
+        return one == other or held is None or beside is None or not held.isdisjoint(beside)
+
+    def _members(self, ref: str, start: str) -> frozenset[str]:
+        """The parties surely in `ref` from the day `start` on, none of them a total."""
+        if (ref, start) not in self._inside:
+            self._inside[ref, start] = self._parties_in(ref, start)
+        return self._inside[ref, start]
+
+    def _parties_in(self, ref: str, start: str) -> frozenset[str]:
+        from entity_resolution.place_members import joined_later
+        from entity_resolution.shared import shared_membership_policy
+
+        if self._is_party(ref):
+            return frozenset({ref})
+        row, members = self.codes.parties.get(ref), total_members(self.codes, ref)
+        if row is None or row.totals is None or members is None:
+            return frozenset()
+        later = joined_later(shared_membership_policy(), row.totals, start)
+        return frozenset(filter(self._is_party, members - later))
+
+    def _reach(self, ref: str) -> frozenset[str] | None:
+        """The parties `ref` includes any amount of in any year, `None` where it may include others.
+        A party reaches its own parts, such as an agency of a country, and what it is a part of."""
+        if ref not in self._reached:
+            self._reached[ref] = self._parties_reached(ref)
+        return self._reached[ref]
+
+    def _parties_reached(self, ref: str) -> frozenset[str] | None:
+        from entity_resolution.place_members import past_countries, place_members
+        from entity_resolution.shared import shared_membership_policy
+
+        if self._is_party(ref):
+            return frozenset({*self.codes.party_ancestors(ref), *self.codes.party_descendants(ref)})
+        row, members = self.codes.parties.get(ref), total_members(self.codes, ref)
+        if row is None or row.totals is None or members is None:
+            return None
+        if row.totals in place_members().may_lack:
+            return None
+        return members | past_countries(shared_membership_policy(), row.totals) | {ref}
+
+    def _is_party(self, ref: str) -> bool:
+        """Whether `ref` is one party in every dataset."""
+        row = self.codes.parties.get(ref)
+        return row is not None and {row.kind, *(kind for _, kind in row.dataset_kinds)} == {"party"}
 
 
 def _party(

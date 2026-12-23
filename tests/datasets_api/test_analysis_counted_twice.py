@@ -30,7 +30,7 @@ from datasets_api.manifest_models import WarningModel
 from datasets_api.recipe_store import RunWarnings
 from dc_graph.errors import GraphReadError
 from dfo_analysis_engine import amounts, shared_amounts
-from dfo_analysis_engine.amounts import Feed, fed, shared_by_cells
+from dfo_analysis_engine.amounts import Feed, fed
 from dfo_analysis_engine.engine.memberships import (
     CountedRows,
     CountedTwice,
@@ -511,21 +511,26 @@ def test_many_places_the_graph_does_not_answer_for_are_never_listed_in_pairs(kno
     _, result = _run(_total(_root()), _places(*rows), enrichment=_reads(_DownGraph()))
 
     [warning] = _warnings(result)
-    assert len(asked) <= len(places)
+    assert len(asked) <= 5_000
     assert (_WORLD in warning["message"]) is (known is not None)
     assert ("could not be checked" in warning["message"]) is (known is None)
+
+
+def _added_up(
+    frame: Any, *, by: list[str], memberships: Memberships, counted: Any = None
+) -> CountedTwice | None:
+    """What the sums of the rows of `frame` by the columns `by`, each row with its amounts
+    `counted`, count twice."""
+    sums = frame.table.group_by(by).aggregate([]) if by else pa.table({"all": ["1"]})
+    rows = frame.table.append_column("all", pa.repeat("1", frame.num_rows))
+    feed = Feed(frame=frame, amounts=counted, rows=rows, on={key: key for key in by or ["all"]})
+    return amounts.counted_twice(fed(sums, [feed]), memberships=memberships)
 
 
 def _shared_of(*periods: tuple[str, str], pairs: Any = ()) -> CountedTwice | None:
     """What one sum over places and periods, each `(place, period)`, counts twice."""
     frame = _places(*((place, 1.0, period) for place, period in periods))
-    return shared_by_cells(
-        frame.table,
-        frame=frame,
-        amounts=None,
-        keys=[],
-        memberships=dataclasses.replace(_KNOWN, places=lambda _: pairs),
-    )
+    return _added_up(frame, by=[], memberships=dataclasses.replace(_KNOWN, places=lambda _: pairs))
 
 
 def test_the_overlaps_a_search_takes_of_one_column_are_limited(monkeypatch):
@@ -696,8 +701,9 @@ def test_a_run_whose_check_failed_keeps_the_warning_a_checked_run_stored():
         (step("rank", _root(), rank_by=["observationAbout"], aggregation="sum"), True),
         (step("rank", _root(), rank_by=["observationAbout"]), False),
         (step("compare", _root(), _root()), False),
+        (step("compare", _root(), step("compare", _root(), _root())), True),
     ],
-    ids=["aggregate", "below", "rank-sum", "rank", "compare"],
+    ids=["aggregate", "below", "rank-sum", "rank", "compare", "difference-of-a-difference"],
 )
 def test_the_check_is_in_the_key_of_a_tree_that_adds_values_alone(tree, keyed, monkeypatch):
     def key() -> str:
@@ -777,12 +783,8 @@ def _checked(frame: Any, memberships: Memberships) -> CountedTwice | None:
     counted = fed(
         result, [Feed(frame=frame, amounts=None, rows=frame.table, on={k: k for k in by})]
     )
-    return shared_by_cells(
-        result,
-        frame=_frame_of(result),
-        amounts=counted,
-        keys=["time_period"],
-        memberships=memberships,
+    return _added_up(
+        _frame_of(result), by=["time_period"], memberships=memberships, counted=counted
     )
 
 
@@ -951,7 +953,6 @@ def test_a_name_that_cannot_be_read_stops_no_other_check(sides):
     assert analysis.OVERLAP_UNCHECKED not in (row["facts_basis"] or {})
 
 
-_UNSURE = "It could not be checked whether the places"
 _W, _A, _K, _N = _WORLD, "africa", _KENYA, _NIGERIA
 _EAST, _WEST, _POOR = "EasternAfrica", "WesternAfrica", _LOW_INCOME
 
@@ -964,15 +965,28 @@ _EAST, _WEST, _POOR = "EasternAfrica", "WesternAfrica", _LOW_INCOME
         (_both(_less(_only(_W), _only(_A)), _only(_EAST)), None),
         (_both(_both(_less(_only(_W), _only(_A)), _only(_K)), _only(_N)), None),
         (_both(_less(_only(_W), _only(_A)), _only(_K, spec_id=_OTHER)), None),
-        (_both(_both(_less(_only(_W), _only(_A)), _only(_K)), _only(_K)), (_K,)),
-        (_both(_less(_only(_W), _only(_A)), _both(_only(_K), _only(_K))), (_K,)),
-        (_both(_both(_less(_only(_W), _only(_A)), _only(_EAST)), _only(_K)), (_K,)),
+        (_both(_both(_less(_only(_W), _only(_A)), _only(_K)), _only(_K)), None),
+        (_both(_less(_only(_W), _only(_A)), _both(_only(_K), _only(_K))), None),
+        (_both(_both(_less(_only(_W), _only(_A)), _only(_EAST)), _only(_K)), None),
         (_both(_less(_only(_W), _only(_K)), _only(_A)), (_W, _A)),
         (_both(_less(_only(_W), _only(_A)), _only("country/FRA")), (_W, "country/FRA")),
         (_both(_less(_only(_W), _only(_A)), _only(_W)), (_W,)),
-        (_both(_less(_less(_only(_W), _only(_EAST)), _only(_WEST)), _only(_A)), (_UNSURE,)),
+        (_both(_less(_less(_only(_W), _only(_EAST)), _only(_WEST)), _only(_A)), (_W, _A)),
         (_both(_less(_only(_W), _only(_A)), _only(_POOR)), (_W, _POOR)),
         (_both(_less(_only(_W), _only(_A)), _less(_only(_EAST), _only(_K))), None),
+        (_both(_less(_only(_W), _only(_K)), _only(_N)), (_W, _N)),
+        (_both(_both(_less(_only(_W), _only(_K)), _only(_A)), _only(_K)), (_W, _A)),
+        (_both(_less(_only(_W), _only("WorldBankLowAndMiddleIncome")), _only(_POOR)), None),
+        (_both(_less(_only(_W), _only("groups/EEA")), _only("EuropeanUnion")), None),
+        (_both(_less(_only(_W), _only(_A)), _only("country/ZAR")), None),
+        (_less(_both(_only(_W), _only(_K)), _only(_K)), None),
+        (_less(_both(_only(_W), _only(_K)), _only(_A)), None),
+        (_less(_both(_only(_W), _only(_K)), _only(_N)), (_W, _K)),
+        (_less(_less(_only(_W), _only(_A)), _only(_K)), None),
+        (_less(_only(_N), _less(_only(_K), _only(_W))), (_W, _N)),
+        (_both(_only(_K, _N), _only(_K, _N)), None),
+        (_both(_only(_K, _N), _only(_K)), (_K,)),
+        (_both(_only(_W), _both(_only(_K), _only(_K))), (_W, _K)),
     ],
     ids=[
         "member-back",
@@ -989,10 +1003,24 @@ _EAST, _WEST, _POOR = "EasternAfrica", "WesternAfrica", _LOW_INCOME
         "parts-taken",
         "partly-in-what-was-taken",
         "part-of-a-region-back",
+        "another-country",
+        "region-and-the-member-taken",
+        "part-of-an-income-group",
+        "group-in-a-group",
+        "former-state",
+        "member-taken-later",
+        "region-taken-later",
+        "another-taken-later",
+        "taken-twice",
+        "less-a-difference",
+        "a-sum-and-itself",
+        "a-sum-and-a-part-of-it",
+        "a-figure-and-itself-beside-the-world",
     ],
 )
 def test_a_place_is_counted_as_often_as_it_is_added_less_what_is_taken_away(tree, warned):
-    places = (_W, _A, _K, _N, _EAST, _WEST, _POOR, "country/FRA")
+    places = (_W, _A, _K, _N, _EAST, _WEST, _POOR, "country/FRA", "country/ZAR")
+    places += ("WorldBankLowAndMiddleIncome", "groups/EEA", "EuropeanUnion")
     data = _places(*((place, float(at + 1)) for at, place in enumerate(places)))
     _, result = _run(tree, data, data)
 
@@ -1003,7 +1031,7 @@ def test_a_place_is_counted_as_often_as_it_is_added_less_what_is_taken_away(tree
 
 @pytest.mark.parametrize(
     ("added", "warned"),
-    [((_GERMANY,), False), ((_GERMANY, _GERMANY), True), (("country/NLD",), True)],
+    [((_GERMANY,), False), ((_GERMANY, _GERMANY), False), (("country/NLD",), True)],
 )
 def test_a_total_taken_away_takes_its_donors_with_it(added, warned):
     """DAC countries less the G7, plus Germany, counts Germany once."""
@@ -1029,7 +1057,7 @@ def test_a_total_taken_away_takes_its_donors_with_it(added, warned):
         ({"stat_var_gender": "Male"}, {"stat_var_gender": "Female"}, True),
         ({"stat_var_gender": "Female"}, {"stat_var_gender": "Female"}, False),
         ({"stat_var": "dcid:Count_Death"}, {}, True),
-        ({"in_part": True}, {}, True),
+        ({"in_part": True}, {}, False),
     ],
     ids=["alike", "another-year", "another-gender", "one-gender", "another-variable", "in-part"],
 )
@@ -1052,6 +1080,7 @@ def test_only_an_amount_of_its_kind_and_year_takes_another_away(africa, kenya, w
                 source=pa.Table.from_pylist([cells | own], schema=schema),
                 rows=zero,
                 values=zero,
+                sides=zero,
                 in_part=in_part,
                 taken=taken,
             ),
@@ -1065,8 +1094,100 @@ def test_only_an_amount_of_its_kind_and_year_takes_another_away(africa, kenya, w
             PlaceOverlap(places=pair, shared=max(pair, key=order.index))
             for pair in combinations(refs, 2)
         ],
-        includes=lambda one, other: order.index(one) <= order.index(other),
     )
     parts = [added(_WORLD, 0), added("africa", 0, taken=True, **africa), added(_KENYA, 1, **kenya)]
 
     assert (shared_amounts.shared_amount(parts, memberships=memberships) is not None) is warned
+
+
+def _kept(data: Any, column: str, *values: str) -> dict[str, Any]:
+    predicate = {"kind": "category_match", "column": column, "values": list(values)}
+    return step("filter", data, predicates=[predicate])
+
+
+_YEARS = _places((_WORLD, 9.0, "2020"), (_KENYA, 1.0, "2020"), (_KENYA, 2.0, "2021"))
+
+
+@pytest.mark.parametrize(
+    ("tree", "warned"),
+    [
+        (_total(_root()), True),
+        (_kept(_total(_root()), "time_period", "2020"), True),
+        (_kept(_total(_root()), "time_period", "2021"), False),
+        (step("share_of", _kept(_root(), "observationAbout", _KENYA), _total(_root())), True),
+        (
+            _kept(
+                step("share_of", _kept(_root(), "observationAbout", _KENYA), _total(_root())),
+                "time_period",
+                "2021",
+            ),
+            False,
+        ),
+        (step("growth", _total(_root()), window_start="2020", window_end="2021"), False),
+        (
+            _both(
+                _kept(_root(), "observationAbout", _WORLD),
+                _kept(_root(), "observationAbout", _KENYA),
+            ),
+            True,
+        ),
+    ],
+    ids=[
+        "sum",
+        "the-year-kept",
+        "the-year-left-out",
+        "divided-by",
+        "divided-by-and-left-out",
+        "twice-at-the-start-of-a-growth",
+        "one-year-of-two",
+    ],
+)
+def test_only_what_the_values_of_the_last_step_count_is_checked(tree, warned):
+    _, result = _run(tree, _YEARS)
+
+    assert bool(_warnings(result)) is warned
+
+
+@pytest.mark.parametrize(
+    ("tree", "warned"),
+    [
+        (_both(_less(_only(_W), _only(_K)), _only(_N, "geoId/06")), True),
+        (_both(_less(_only(_W), _only(_A)), _only(_K, "geoId/06")), False),
+        (_both(_less(_only(_W), _only(_A)), _only("country/FRA")), False),
+    ],
+    ids=["countries", "one-in-what-was-taken", "not-in-what-was-taken"],
+)
+def test_two_countries_are_told_apart_though_the_graph_is_down(tree, warned):
+    """A certain finding is one the lists alone give, so it is stored."""
+    places = (_W, _A, _K, _N, "country/FRA", "geoId/06")
+    data = _places(*((place, float(at + 1)) for at, place in enumerate(places)))
+    stores, result = _run(tree, data, enrichment=_reads(_DownGraph()))
+
+    messages = [each["message"] for each in _warnings(result)]
+    assert any(f"({_N})" in message for message in messages) is warned
+    assert not any(f"({_K})" in message for message in messages)
+    assert _stored(stores)[1] == ([_CODE] if warned else [])
+
+
+def test_an_answer_whose_amounts_could_not_be_read_says_so_once(monkeypatch):
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the amounts of a step")
+
+    monkeypatch.setattr("dfo_analysis_engine.calls.fed", broken)
+    tree = _both(_both(_only(_W), _only(_K)), _only(_N))
+    _, result = _run(tree, _places((_W, 9.0), (_K, 1.0), (_N, 2.0)))
+
+    [warning] = _warnings(result)
+    assert "could not be checked" in warning["message"]
+
+    adds_nothing = step("compare", _root(), _root(_OTHER))
+    assert _warnings(_run(adds_nothing, _places((_W, 9.0)), _places((_K, 1.0)))[1]) == []
+
+
+def test_the_world_less_a_group_and_each_of_its_members_over_many_years_is_no_finding():
+    members = sorted(place_members().regions["africa"] & place_members().countries)
+    years = [str(1960 + at) for at in range(60)]
+    data = _places(*((place, 1.0, year) for place in (_W, _A, *members) for year in years))
+    _, result = _run(_both(_less(_only(_W), _only(_A)), _only(*members)), data)
+
+    assert _warnings(result) == []

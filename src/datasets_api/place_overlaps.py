@@ -26,19 +26,29 @@ overlap too.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+import logging
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+from dfo_frame_grammar.grammar import parse_time_period
 
 from dc_graph.client import UNRESOLVED_NODE
 from dc_graph.errors import GraphReadError
 from dfo_analysis_engine.engine.memberships import PlaceOverlap, PlacesNotTold
 from dfo_analysis_engine.place_type import PLACE_LEVELS, UNTYPED, at_one_level, levels_of
 
+logger = logging.getLogger(__name__)
+
 EARTH = "Earth"
 _BATCH_REFS = 8_000
 """The most places one graph read names."""
 _COUNTRY_PREFIX = "country/"
+
+
+def first_day(period: str) -> str:
+    """The first day of a `time_period` cell, an ISO date."""
+    return (parse_time_period(period).start + "-01-01")[:10]
 
 
 _NO_KIND = frozenset({UNTYPED, "Place"})
@@ -63,10 +73,13 @@ class PlaceOverlaps:
     reads: PlaceReads
     _types_read: dict[str, str] = field(default_factory=dict, init=False)
     _arcs: dict[str, tuple[str, ...]] = field(default_factory=dict, init=False)
+    _inside: dict[tuple[str, str], frozenset[str]] = field(default_factory=dict, init=False)
+    _reached: dict[str, frozenset[str] | None] = field(default_factory=dict, init=False)
 
     def __call__(self, places: Collection[str]) -> Iterator[PlaceOverlap | PlacesNotTold]:
         """Every two of `places` known to share a place, those the lists alone give before any
-        read, then the groups of `places` not told apart.
+        read, then the groups of `places` not told apart. Where a read fails, those that the lists
+        leave open are given as not told apart, with no two named, before the error.
 
         Raises:
             GraphReadError: The types or the containing places cannot be read.
@@ -101,6 +114,18 @@ class PlaceOverlaps:
                     if not lists.apart(holder, ref) and new(holder, ref):
                         yield PlaceOverlap(places=(holder, ref), shared=country)
                 holders[country].append(ref)
+        try:
+            yield from self._by_reads(refs, lists, holders, new)
+        except Exception:
+            yield from _in_some_years(_those_that_left(refs, lists), holders, lists, new)
+            yield from _may_have_had(refs, lists)
+            yield from _not_read(refs, lists)
+            raise
+
+    def _by_reads(
+        self, refs: list[str], lists: _Lists, holders: Mapping[str, Sequence[str]], new: _New
+    ) -> Iterator[PlaceOverlap | PlacesNotTold]:
+        """The overlaps of `refs` that the lists do not settle, `holders` of each country given."""
         types = self._types(refs)
         if not (lists.regions or lists.parts or lists.unlisted) and at_one_level(
             set(types.values()), place_count=lambda: len(refs)
@@ -126,44 +151,63 @@ class PlaceOverlaps:
             for container in sorted(above & named):
                 if new(container, ref):
                     yield PlaceOverlap(places=(container, ref), shared=ref)
-        left: dict[str, list[str]] = {}
-        for ref in refs:
-            for country in sorted(lists.past.get(ref, ())):
-                left.setdefault(country, []).append(ref)
-        for country, groups_left in sorted(left.items()):
-            for group in groups_left:
-                for other in (*holders.get(country, ()), *groups_left):
-                    if not lists.apart(group, other) and new(group, other):
-                        yield PlaceOverlap(
-                            places=(group, other), shared=country, in_some_years=group
-                        )
+        left = _those_that_left(refs, lists)
+        yield from _in_some_years(left, holders, lists, new)
         for ref in rest:
             for container in sorted(containers[ref] & left.keys()):
                 for group in left[container]:
                     if new(group, ref):
                         yield PlaceOverlap(places=(group, ref), shared=ref, in_some_years=group)
         yield from self._not_told(refs, rest, lists.unlisted, types, containers)
-        for ref in refs:
-            if ref in lists.may_lack:
-                others = frozenset(
-                    other for other in refs if other != ref and not lists.apart(ref, other)
-                )
-                if others:
-                    yield PlacesNotTold(frozenset({ref}), others)
+        yield from _may_have_had(refs, lists)
 
-    def includes(self, one: str, other: str) -> bool:
-        """Whether `one` is known to include all of `other`, in every year, by the lists and the
-        arcs read."""
-        if one in (EARTH, other):
-            return True
-        lists = _declared((one, other))
-        held = lists.regions.get(one, frozenset())
-        if other in lists.regions and other not in lists.may_lack:
-            inside = lists.regions[other] | lists.past.get(other, frozenset())
-            if held >= inside:
-                return True
-        above = _above(other, {**self._arcs, **{ref: (at,) for ref, at in lists.parts.items()}})
-        return other in held or one in above or not held.isdisjoint(above)
+    def left_over(self, one: str, other: str, taken: Collection[str], period: str) -> str | None:
+        """A country in both of two places from before `period` on, or that is one of them, and that
+        none of `taken` includes, in any year, or may include: one of the two before another. `None`
+        where there is none, or where the arcs that would tell cannot be read. A region and a former
+        state are no such country themselves."""
+        start = first_day(period)
+        inside = self._members(one, start) & self._members(other, start)
+        for ref in sorted(taken):
+            if not inside:
+                return None
+            if ref not in self._reached:
+                self._reached[ref] = self._reach(ref)
+            if (held := self._reached[ref]) is None:
+                return None
+            inside -= held
+        if inside and any(self._reached[ref] != {ref} for ref in taken):
+            try:
+                above = self._containers(sorted(inside), {})
+            except Exception:
+                logger.warning(
+                    "Which groups some countries are in could not be read", exc_info=True
+                )
+                return None
+            inside = {ref for ref in inside if above[ref].isdisjoint(taken)}
+        return min(inside, key=lambda ref: (ref not in (one, other), ref), default=None)
+
+    def _members(self, ref: str, start: str) -> frozenset[str]:
+        """The countries surely in `ref` from the day `start` on, a country in itself."""
+        if (ref, start) not in self._inside:
+            self._inside[ref, start] = _countries_in(ref, start)
+        return self._inside[ref, start]
+
+    def _reach(self, ref: str) -> frozenset[str] | None:
+        """The countries `ref` includes any of in any year, `None` where it may include others."""
+        lists = _declared((ref,))
+        if ref == EARTH or ref in lists.may_lack or ref in lists.unlisted:
+            return None
+        if ref in lists.regions:
+            return lists.regions[ref] | lists.past.get(ref, frozenset()) | {ref}
+        if ref in lists.countries:
+            return frozenset({ref})
+        try:
+            above = self._containers([ref], lists.parts)[ref]
+        except Exception:
+            logger.warning("The country of a place could not be read", exc_info=True)
+            return None
+        return frozenset(filter(_is_country, above)) or None
 
     def _not_told(
         self,
@@ -269,6 +313,67 @@ class _Lists:
     apart: Callable[[str, str], bool]
     past: Mapping[str, frozenset[str]]
     may_lack: frozenset[str]
+
+
+type _New = Callable[[str, str], bool]
+"""Whether two places differ and their overlap was not found before."""
+
+
+def _those_that_left(refs: Iterable[str], lists: _Lists) -> dict[str, list[str]]:
+    """The groups of `refs` that each country has left."""
+    left: dict[str, list[str]] = {}
+    for ref in refs:
+        for country in sorted(lists.past.get(ref, ())):
+            left.setdefault(country, []).append(ref)
+    return left
+
+
+def _in_some_years(
+    left: Mapping[str, Sequence[str]],
+    holders: Mapping[str, Sequence[str]],
+    lists: _Lists,
+    new: _New,
+) -> Iterator[PlaceOverlap]:
+    for country, groups in sorted(left.items()):
+        for group in groups:
+            for other in (*holders.get(country, ()), *groups):
+                if not lists.apart(group, other) and new(group, other):
+                    yield PlaceOverlap(places=(group, other), shared=country, in_some_years=group)
+
+
+def _may_have_had(refs: Sequence[str], lists: _Lists) -> Iterator[PlacesNotTold]:
+    for ref in refs:
+        if ref in lists.may_lack:
+            others = frozenset(
+                other for other in refs if other != ref and not lists.apart(ref, other)
+            )
+            if others:
+                yield PlacesNotTold(frozenset({ref}), others)
+
+
+def _not_read(refs: Sequence[str], lists: _Lists) -> Iterator[PlacesNotTold]:
+    """What the lists leave open among `refs` where the graph cannot be read: a place no list has,
+    beside every other, and a country beside a region that does not list it."""
+    every = frozenset(refs)
+    if rest := every - lists.regions.keys() - lists.countries:
+        yield PlacesNotTold(rest, every, named=False)
+    for ref, held in sorted(lists.regions.items()):
+        if others := lists.countries - held:
+            yield PlacesNotTold(frozenset({ref}), others, named=False)
+
+
+def _countries_in(ref: str, start: str) -> frozenset[str]:
+    from entity_resolution.place_members import joined_later, place_members
+    from entity_resolution.shared import shared_membership_policy
+
+    known = place_members()
+    countries = known.countries - known.regions.keys()
+    if ref == EARTH:
+        return countries
+    if _is_country(ref):
+        return countries & {ref}
+    declared = _declared((ref,)).regions.get(ref, frozenset())
+    return countries & declared - joined_later(shared_membership_policy(), ref, start)
 
 
 def _declared(refs: Collection[str]) -> _Lists:
