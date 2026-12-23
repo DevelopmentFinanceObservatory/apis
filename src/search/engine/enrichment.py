@@ -26,7 +26,7 @@ from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.options import FacetOptions
 from dfo_apis.search.models.spec.spec_id import held_offers, note_offers
 from dfo_apis.search.retrieval.units.departures import NO_ENTITY_WORDS, surviving_facts
-from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.runtime.budgets.deadline import await_read
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.assemble import closest_shown, definite_departures
@@ -344,9 +344,8 @@ async def _bounded_part_sources(
     if time.monotonic() >= deadline:
         return event
     try:
-        rebuilt, offered = await await_bounded(
-            asyncio.to_thread(
-                held_offers,
+        rebuilt, offered = await await_read(
+            lambda: held_offers(
                 _with_part_sources,
                 event,
                 response=response,

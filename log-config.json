@@ -20,6 +20,9 @@
     "dfo_apis.datasets": {
       "level": "INFO"
     },
+    "dfo_apis.v2": {
+      "level": "INFO"
+    },
     "dfo_apis.maintenance": {
       "level": "INFO"
     },

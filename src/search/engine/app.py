@@ -95,7 +95,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
     bound_conversion_catalogue,
     load_conversion_catalogue,
 )
-from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.runtime.budgets.deadline import await_read
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, build_memo
 from dfo_apis.search.runtime.clients.spend import unmetered
@@ -802,8 +802,8 @@ async def _role_options(
     catalogue = current_catalogue()
     # Separate worker hops provide a cancellation boundary. An elapsed deadline maps to 504.
     deadline = time.monotonic() + settings().request_timeout_s
-    target = await await_bounded(
-        asyncio.to_thread(
+    target = await await_read(
+        functools.partial(
             resolve_options_target,
             body,
             graph=deps.graph,
@@ -844,7 +844,7 @@ async def _role_options(
         # A shared compute reads by its flight's deadline, so this request's deadline never
         # cuts a result others reuse. get_or_compute bounds this request's wait.
         return await options_response_cache.get_or_compute(key, _compute, deadline=deadline)
-    return await await_bounded(asyncio.to_thread(_compute, deadline), deadline=deadline)
+    return await await_read(functools.partial(_compute, deadline), deadline=deadline)
 
 
 async def list_options(

@@ -26,6 +26,7 @@ from dfo_apis.maintenance.identity_parts import (
     SOURCES,
     UNGRANTED,
     Part,
+    PartRefused,
     read_part,
 )
 from dfo_apis.maintenance.identity_snapshot import (
@@ -44,7 +45,15 @@ from dfo_apis.stores.database.migrate import (
 )
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.v2_versions import Version, insert_dataset, insert_version
+from dfo_apis.stores.dataset_records.snapshot import (
+    EVERY_FACTS_ROW,
+    LiveSnapshotReader,
+    ManifestFacts,
+    manifest_facts_document,
+)
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
+from tests.apis.datasets.doors.minting.test_mint_composite import _composite_client, _mint
 from tests.apis.presentation.components.test_component_write_crash_live import (
     presentation,  # noqa: F401 (fixture)
 )
@@ -56,6 +65,8 @@ from tests.apis.stores.database.live_database import (
     database_name,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.scripts.test_identity_assemble import joined
+from tests.scripts.test_identity_assemble import part as part_text
 
 pytestmark = [
     pytest.mark.live,
@@ -858,6 +869,82 @@ def _alter(*statements: str) -> None:
         conn.run(statement)
     conn.commit()
     conn.close()
+
+
+def test_the_component_digests_of_a_composite_are_left_out_and_any_other_key_stops_the_assembler(
+    datasets,
+    presentation,  # noqa: F811
+):
+    """The mint route and the v2 version writer store the rows. A composite's trace states the
+    digest of each component's frame, which no store holds."""
+    _artifacts, client = _composite_client(datasets)
+    minted = _mint(client)
+    assert minted.status_code == 200, minted.text
+    spec_id = minted.json()["definition"]["spec_id"]
+    version = minted.json()["content_version"]
+    components = [entry["content_version"] for entry in minted.json()["trace"]["components"]]
+    assert len({version, *components}) == 3
+    stored = LiveSnapshotReader(store=datasets, facts_stamp=EVERY_FACTS_ROW).read_version(
+        subject_id=spec_id, content_version=version
+    )
+    assert stored is not None
+    assert isinstance(stored.facts, ManifestFacts)
+    now = datetime.now(UTC)
+    with datasets.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+            "identity_digest, trace_id) VALUES (%s, 'spec1', %s, 'd', 't')",
+            (spec_id, b"{}"),
+        )
+        insert_dataset(tx, dataset_id=spec_id, identity_version="spec1")
+        assert insert_version(
+            tx,
+            Version(
+                version_id=version,
+                dataset_id=spec_id,
+                built_at=now,
+                read_at=now,
+                release="r",
+                release_read_at=now,
+                facts={},
+                files={},
+                manifest=manifest_facts_document(stored.facts),
+            ),
+        )
+
+    def _part() -> str:
+        out = io.StringIO()
+        collect_part(
+            out, release="rel-1", datasets=datasets, presentation=presentation, objects=_NoObjects()
+        )
+        return out.getvalue()
+
+    text = _part()
+    trailer = read_part(text.splitlines(), name="apis").trailer
+    record = "datasets.version_record"
+    columns = (f"{record}.immutable_body", f"{record}.trace", "datasets.v2_version.manifest")
+    assert trailer.unextracted_versions == ()
+    assert {name: trailer.computed_frames[name] for name in columns} == dict.fromkeys(columns, 2)
+    others = (part_text("ai"), part_text("website"))
+    joined(text, *others)
+
+    # A key beside the digest, a digest under the known key elsewhere, and a longer value at the
+    # known key.
+    strays = {
+        "{components,0,base_version}": "cv_" + "5" * 32,
+        "{content_version}": "cv_" + "6" * 32,
+        "{components,1,content_version}": f"{spec_id}@cv_{'7' * 32}",
+    }
+    for path, stray in strays.items():
+        _alter(
+            f"UPDATE {record} SET trace = jsonb_set(trace, '{path}', '\"{stray}\"')",
+        )
+    text = _part()
+    assert read_part(text.splitlines(), name="apis").trailer.version_columns == dict.fromkeys(
+        strays.values(), (f"{record}.trace",)
+    )
+    with pytest.raises(PartRefused, match="versions no reference names"):
+        joined(text, *others)
 
 
 def test_every_declared_column_exists_and_anything_undeclared_stops_the_run(

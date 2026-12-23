@@ -65,8 +65,9 @@ class Assumption(StrictModel):
             "code's full label for a declared default ('official development assistance' "
             "for CRSTypeOfFlow10, whose short name is 'ODA'), "
             "'every' and the role's noun in the answer's flow family for an open role "
-            "('every provider', 'every creditor'), and 'every country with data', 'every place' "
-            "or 'the world as a whole' for the place scope, as its members are"
+            "('every provider', 'every creditor'), and 'every country with data', 'every place', "
+            "'every place that could be checked' or 'the world as a whole' for the place scope, "
+            "as its members and its place check are"
         ),
     )
     refs: list[Annotated[str, Field(max_length=_MAX_REF_CHARS)]] = Field(

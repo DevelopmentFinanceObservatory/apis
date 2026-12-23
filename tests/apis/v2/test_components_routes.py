@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
@@ -1240,3 +1241,107 @@ def test_a_foreign_origin_write_is_refused_before_it_counts_in_the_write_window(
     )
     assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
     assert admitted == []
+
+
+@pytest.mark.parametrize(
+    ("change", "code", "logged"),
+    [
+        pytest.param(
+            {},
+            "binding_invalid",
+            "code=binding_invalid pointer=/select/intent cause=BindingInvalid "
+            "raised_in=_default_category_dimension cause_pointer=/select",
+            id="a-bar-over-two-places-and-two-years",
+        ),
+        pytest.param(
+            {"select": {"intent": {"select": {"my secret": "x"}}}},
+            "binding_invalid",
+            "code=binding_invalid pointer=/select/intent cause=BindingInvalid "
+            "raised_in=_resolve_by_bindings cause_pointer=/select/*",
+            id="a-dimension-the-caller-made-up",
+        ),
+        pytest.param(
+            {"select": {"intent": {"select": {"07700900123": "x"}}}},
+            "binding_invalid",
+            "code=binding_invalid pointer=/select/intent cause=BindingInvalid "
+            "raised_in=_resolve_by_bindings cause_pointer=/select/*",
+            id="a-phone-number-for-a-dimension",
+        ),
+        pytest.param(
+            {"my secret": 1},
+            "request_invalid",
+            "code=request_invalid pointer= cause=ValidationError:additionalProperties "
+            "raised_in=None cause_pointer=None",
+            id="a-member-the-contract-lacks",
+        ),
+    ],
+)
+@pytest.mark.parametrize("method", ["POST", "PATCH"])
+def test_a_refused_write_logs_why_without_the_callers_words(
+    monkeypatch, caplog, method, change, code, logged
+):
+    from fastapi import FastAPI
+
+    from dfo_apis.v2 import component_writes
+    from dfo_apis.v2.problems import include_routes, install_problem_handlers
+    from tests.apis.presentation.components.test_chart import source
+
+    stream, version = source(
+        *((f"country/{code}", year, 1.0) for code in ("ETH", "KEN") for year in ("2023", "2024"))
+    )
+    runtime = SimpleNamespace(
+        page_reads=PageReads(),
+        request_scope=nullcontext,
+        store=None,
+        files=SimpleNamespace(open=lambda tier, name: nullcontext(stream)),
+    )
+
+    class _Admission:
+        async def admit(self, request, work_class, **kwargs):
+            return SimpleNamespace(caller=None, window=None)
+
+    def write(*, runtime, payload=None, patch=None, **_):
+        component_writes._check_selection(runtime, version, kind="bar", state=payload or patch)
+
+    monkeypatch.setattr(component_writes, "_admission", lambda runtime: _Admission())
+    monkeypatch.setattr(component_writes, "_create", write)
+    monkeypatch.setattr(component_writes, "_revise", write)
+    app = FastAPI()
+    install_problem_handlers(app)
+    include_routes(
+        app,
+        component_writes.component_writes_router(
+            presentation=Store,
+            datasets=lambda: runtime,
+            legacy_frames=lambda: None,
+            allowed_origins=[],
+        ),
+    )
+    body = {
+        "kind": "bar",
+        "title": "my secret title",
+        "source": {"dataset": version.dataset_id},
+        "select": {"intent": {}},
+        **change,
+    }
+    path = "/v2/components" if method == "POST" else f"/v2/components/{NOTE}"
+    media = "application/json" if method == "POST" else "application/merge-patch+json"
+    with caplog.at_level("INFO", logger=component_writes.__name__):
+        refused = TestClient(app).request(
+            method, path, content=json.dumps(body), headers={"Content-Type": media}
+        )
+    assert refused.json()["code"] == code, refused.text
+    (line,) = [
+        record.getMessage() for record in caplog.records if record.name == component_writes.__name__
+    ]
+    digest = None if method == "POST" else key_digest("component", NOTE)
+    assert line == f"component_write_refused route={method} component_digest={digest} {logged}"
+    assert "secret" not in caplog.text
+
+
+def test_the_origin_of_a_refusal_whose_causes_form_a_cycle_is_the_last_new_one():
+    from dfo_apis.v2.component_writes import _origin
+
+    first, second = ValueError(), KeyError()
+    first.__cause__, second.__cause__ = second, first
+    assert _origin(first) is second

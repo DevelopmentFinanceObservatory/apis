@@ -19,6 +19,7 @@ from dfo_apis.presentation.components.selection import SelectionRejected, encode
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
 from dfo_data_tools.assembler.core.errors import AssemblerRefusal, ReleaseMismatch
 from dfo_data_tools.assembler.core.ports import (
     TRANSIENT_FRAME_REASONS,
@@ -145,17 +146,24 @@ def drawing_difference(
     """The first difference a reader could see between v1's drawing and the `/v2` one, as its
     code and its place, or `None`.
 
-    Four differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
+    Five differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
     drawing records, since an old card predates it (a new member of a unit, a point or a label is
     a difference); a label or unit that v1 stored as a bare
     graph id where `/v2` shows the graph's name of that same id (`name_of`); and, unless the card
     is `titled`, the text of its title, which the drawing makes up when the card's intent holds
-    none."""
+    none; and a key number's saved title that states the drawn one twice, as "X — X" cut to
+    `LABEL_MAX`, which v1 made up for a series named by its measure."""
 
     def compare(
         old: object, new: object, code: DeferralCode, place: str
     ) -> tuple[DeferralCode, str] | None:
         if old == new or (not titled and place == "/title/text" and old and new):
+            return None
+        if (
+            place == "/title/text"
+            and saved.get("type") == "stat_card"
+            and old == f"{new} — {new}"[:LABEL_MAX]
+        ):
             return None
         if isinstance(old, dict) and isinstance(new, dict):
             for key in sorted((old.keys() | new.keys()) - _INTERNAL):

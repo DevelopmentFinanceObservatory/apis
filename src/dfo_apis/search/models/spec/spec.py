@@ -129,7 +129,8 @@ class ResolvedSpec(StrictModel):
             "identity binds its provenance, measurementMethod and unit facets. Absent for a "
             "composite answer, an answer with no read plan or one read in the years a composite "
             "serves, a unit request whose conversion or exchange rates cannot be read in "
-            "memory, a role-bearing answer with no coverage artifact or one lacking a served "
+            "memory, an answer whose place check did not finish, a role-bearing answer with no "
+            "coverage artifact or one lacking a served "
             "StatVar, a standard answer whose facets leave a first or last date unknown, and an "
             "answer whose series hold no year"
         ),

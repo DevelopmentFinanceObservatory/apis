@@ -706,6 +706,19 @@ the form of a dataset version and names none: the frame's own pair is `ops_` and
 states it for its result and again in its summary (`requests.AnalysisResult.body`), and no step
 or root of it has one."""
 
+COMPONENT_FRAMES: Mapping[str, str] = MappingProxyType(
+    {
+        "datasets.version_record.immutable_body": "{trace,components}",
+        "datasets.version_record.trace": "{components}",
+        "datasets.v2_version.manifest": "{trace,components}",
+    }
+)
+"""The path of the components a composite's frame was composed from, by the JSON column that has its
+trace (`composite.ComponentSummary.as_trace_entry`). The `content_version` of each is the digest of
+the frame its rows alone make. That frame is composed in memory and never stored, the entry has no
+dataset id beside the digest, and no reader of the entries takes the digest, so it is no reference.
+Every other member of an entry, and every other key of the trace, is searched."""
+
 _MINTS, _ANCHORS, _FRAMES = "mints/", "anchors/", "frames/"
 _EXPORTS = ("exports/conversation-frames/", "exports/identity-references/")
 BUCKET_COLUMNS = MappingProxyType(
@@ -920,8 +933,8 @@ _DIGEST = "^cv_[0-9a-f]{32}$"
 def search_sql(table: str, columns: Sequence[str], *, also: Sequence[str] = ()) -> str:
     """One row per row of `table`: for each of `columns`, the ids and versions in the text of the
     whole value (`IN_TEXT`), repeats included, as `c0`, `c1` and so on, then the columns `also` as
-    they are. The text of a column of `COMPUTED_FRAMES` is without the digests at its paths, and
-    `computed0` and so on count them. No other text is returned. `_snapshot` makes `::text` print the printable bytes of a `bytea` as they are,
+    they are. The text of a column of `COMPUTED_FRAMES` or `COMPONENT_FRAMES` is without the digests
+    at its paths, and `computed0` and so on count them. No other text is returned. `_snapshot` makes `::text` print the printable bytes of a `bytea` as they are,
     also inside an array, a domain or a row."""
     texts, counts = [f't."{name}"' for name in columns], ""
     for i, name in enumerate(columns):
@@ -934,6 +947,20 @@ def search_sql(table: str, columns: Sequence[str], *, also: Sequence[str] = ()) 
                 for path, digest in zip(paths, held, strict=True)
             )
             texts[i] += ")"
+        elif path := COMPONENT_FRAMES.get(f"{table}.{name}"):
+            document, held = texts[i], f"coalesce(one ->> 'content_version' ~ '{_DIGEST}', false)"
+            listed = f"jsonb_typeof({document} #> '{path}') = 'array'"
+            entries = f"jsonb_array_elements({document} #> '{path}')"
+            counts += (
+                f", CASE WHEN {listed} THEN (SELECT count(*) FROM {entries} AS one "
+                f"WHERE {held}) ELSE 0 END AS computed{i}"
+            )
+            texts[i] = (
+                f"(CASE WHEN {listed} THEN jsonb_set({document}, '{path}', (SELECT "
+                f"coalesce(jsonb_agg(CASE WHEN {held} THEN one - 'content_version' ELSE one END "
+                f"ORDER BY n), '[]') FROM {entries} WITH ORDINALITY AS e(one, n))) "
+                f"ELSE {document} END)"
+            )
     return (
         "SELECT "
         + ", ".join(
@@ -1206,7 +1233,7 @@ def _search(tx: Transaction, collected: _Collected, table: str, columns: Sequenc
     for row in _stream(tx, search_sql(table, columns, also=also), rows=SEARCH_ROWS):
         expiring = row.get("kind") in _CACHED_KINDS
         for i, name in enumerate(names):
-            if name in COMPUTED_FRAMES:
+            if (name in COMPUTED_FRAMES or name in COMPONENT_FRAMES) and row[f"computed{i}"]:
                 collected.computed_frames[name] += cast(int, row[f"computed{i}"])
         for i, (kept, cache) in enumerate(zip(found, cached, strict=True)):
             matches = cast("list[str]", row[f"c{i}"])

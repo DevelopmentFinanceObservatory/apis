@@ -586,7 +586,9 @@ def test_a_bound_place_the_peers_scope_cannot_anchor_on_lists_no_options(
         response = _options(v2, SOLOLA_LIFE_EXPECTANCY, "place")
     assert _page(response) == []
     assert response.headers["Cache-Control"] == "no-store"
-    assert "AdministrativeArea1" in caplog.text
+    (line,) = [r.getMessage() for r in caplog.records if r.name == options_module.__name__]
+    assert line.startswith("route 7 lists no place options for ")
+    assert line.endswith(": unsupported_peers_anchor_type (1 bound)")
 
 
 @pytest.mark.parametrize("role", ["crsSector", "place"])
