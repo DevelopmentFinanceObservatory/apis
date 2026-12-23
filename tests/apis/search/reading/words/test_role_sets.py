@@ -131,7 +131,18 @@ def test_only_a_figure_of_each_giver_is_asked_for_alone(query, phrase, each):
         ("aid provided by donors", True),
         ("aid from all donors", False),
         ("number of donors", False),
-        # One amount: the plural names who gave it, unless "by" follows the measure.
+        ("aid across the donors", True),
+        ("aid given by the donor", False),
+        # One amount: the plural names who gave it only after a verb of giving.
+        ("total aid to Kenya by donors", True),
+        ("total aid in 2022 by year and donors", True),
+        ("total assistance to Kenya by donors", True),
+        ("total assistance given by donors", False),
+        ("total aid given annually by donors", False),
+        ("total aid given by the donors", False),
+        ("total aid given by donor type", True),
+        ("aid given by donors as a share of total GNI", True),
+        ("assistance given by donors as a share of total GNI", True),
         ("how much aid was given by donors in 2022", False),
         ("total aid given by donors to Kenya", False),
         ("total aid across donors", False),
@@ -157,6 +168,8 @@ def test_a_lone_measure_is_asked_for_giver_by_giver(query, lists):
         ("food aid by donor and total aid", ["aid", "food aid"], [False, True]),
         ("aid by donor and aid by recipient", ["aid", "aid"], [True, False]),
         ("aid by donor", ["aid", "assistance"], [True, False]),
+        # "Total" is said of the part it stands before.
+        ("total GDP and aid given by donors", ["GDP", "aid given"], [False, True]),
     ],
 )
 def test_each_of_several_measures_is_read_by_the_words_beside_it(query, measures, lists):

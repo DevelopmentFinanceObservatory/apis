@@ -1,0 +1,56 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "total debt of Kenya by creditors",
+  "user_message": "total debt of Kenya by creditors",
+  "parts": [
+   {
+    "variable_text": "debt",
+    "entities": [
+     {
+      "text": "Kenya",
+      "role_text": "to"
+     }
+    ],
+    "qualifiers": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "debt",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "total"
+    ],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [
+   {
+    "text": "Kenya",
+    "role": "destination",
+    "excluded": false
+   }
+  ],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 64.8019580039545,
+  "generate": 39.25779100245563
+ }
+}

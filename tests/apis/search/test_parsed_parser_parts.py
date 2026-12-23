@@ -556,6 +556,12 @@ def test_a_side_opened_with_no_word_for_givers_is_noted_in_general_terms() -> No
         ("aid_by_donor_annually", [["donor"]]),
         ("aid_by_donor_chart", [["donor"]]),
         ("aid_across_donors", [["donor"]]),
+        ("aid_across_the_donors", [["donor"]]),
+        ("total_debt_of_kenya_by_creditors", [["creditor"]]),
+        ("total_aid_in_2022_by_donors", [["donor"]]),
+        ("total_aid_to_kenya_by_donors", [["donor"]]),
+        # The total is the GNI's.
+        ("aid_given_by_donors_share_of_total_gni", [["donor"]]),
         # One amount is asked for, which the donors gave.
         ("how_much_aid_given_by_donors", [None]),
         ("total_aid_given_by_donors_to_kenya", [None]),

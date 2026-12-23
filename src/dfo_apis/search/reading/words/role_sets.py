@@ -64,6 +64,15 @@ _PER = frozenset({"per", "pro", "por", "par"})
 _OF = frozenset({"of", "for", "in", "de", "des", "dos", "pour", "para", "en", "dans", "em", "von"})
 _THE = frozenset({"the", "los", "les", "os"})
 _SIDE = frozenset({"to", "from", "by"})
+# After one of these, "by donors" names who gave the amount asked for ("total aid given by
+# donors"). After a verb missing here the question lists the donors.
+_GAVE = frozenset(
+    {
+        "given", "provided", "disbursed", "committed", "funded", "financed", "granted", "lent",
+        "loaned", "owed", "held", "paid", "spent", "sent", "donated", "contributed", "pledged",
+        "delivered", "extended", "supplied", "offered", "allocated",
+    }
+)  # fmt: skip
 _LISTING = _BY | _PER | {"across"}
 _BEFORE_GIVERS = _LISTING | _OF | _THE | _SIDE | _EACH | {"all"}
 _AND = frozenset({"and", "or", "&", "/", ",", "y", "e", "et", "und"})
@@ -103,10 +112,12 @@ class _Phrase:
 
 
 class MeasurePlace(NamedTuple):
-    """The words of a query a part's measure stands at, `end` the first after it."""
+    """The words of a query a part's measure stands at, `end` the first after it. `own` is the
+    first word after the measure before it, where the part's own words start."""
 
     start: int
     end: int
+    own: int = 0
 
 
 def givers_noun(role: GivingRole) -> str:
@@ -129,7 +140,11 @@ def measure_places(query: str, measures: Sequence[str]) -> list[MeasurePlace | N
                 places[i] = MeasurePlace(at, span.stop)
                 taken.update(span)
                 break
-    return places
+    ends = [place.end for place in places if place is not None]
+    return [
+        place and place._replace(own=max((end for end in ends if end <= place.start), default=0))
+        for place in places
+    ]
 
 
 def giver_word(query: str, *, after: MeasurePlace | None = None) -> GivingRole | None:
@@ -189,24 +204,37 @@ def lists_givers(query: str, *, place: MeasurePlace | None, lone: bool) -> bool:
     """Whether `query` asks for the answer of the part whose measure stands at `place` giver by
     giver, so the part lists that side where its data has it: a closed form ("aid from every
     donor") or a word for givers after "by", "per" or "across" ("aid by donors", "aid by donor
-    type"). Only the words in the measure or straight after it ask, but for a `lone` part. A
-    question for one amount ("how much", "total") has the plural name who gave it, as in "total
-    aid given by donors", unless "by" or "per" follows the measure."""
+    type"). Only the words in the measure or straight after it ask, but for a `lone` part. Where
+    the part asks for one amount (`_one_amount`), "across donors" and the plural after a verb of
+    giving say who gave it, as in "total aid given by donors"."""
     words = _words(query)
-    beside = words[place.end] if place is not None and place.end < len(words) else None
-    one_amount = "total" in words or any(
-        _stands(words, ["how", "much"], i) for i in range(len(words))
-    )
     for i, found in _phrases(words):
         if _asks(words, i, found):
             lists = not _on_a_side(words, i, found)
         else:
-            lists = _list_opener(words, i) in _LISTING and (
-                found.singular or not one_amount or beside in _BY | _PER
-            )
+            article = found.plural and i > 0 and words[i - 1] in _THE
+            at = _opener_at(words, i - article)
+            lists = at >= 0 and words[at] in _LISTING
+            if lists and found.plural and _one_amount(words, i, place):
+                lists = words[at] != "across" and not _gave(words, at)
         if lists and (lone or _is_beside(words, i, place)):
             return True
     return False
+
+
+def _one_amount(words: list[str], i: int, place: MeasurePlace | None) -> bool:
+    """Whether "total" or "how much" stands in the measure at `place` or before it in the part's
+    own words, or before token `i` where the query does not write the measure. "Total" in "aid
+    given by donors as a share of total GNI" is said of the GNI."""
+    own = words[place.own : place.end] if place is not None else words[:i]
+    return "total" in own or any(_stands(own, ["how", "much"], at) for at in range(len(own)))
+
+
+def _gave(words: list[str], by: int) -> bool:
+    """Whether a verb of giving stands before the "by" at token `by`, or before its adverb
+    ("given annually by donors")."""
+    at = by - 2 if by > 1 and words[by - 1].endswith("ly") else by - 1
+    return at >= 0 and words[at] in _GAVE
 
 
 def _is_beside(words: list[str], i: int, place: MeasurePlace | None) -> bool:
@@ -245,12 +273,18 @@ def _role_of(word: str) -> GivingRole | None:
 
 
 def _list_opener(words: list[str], i: int) -> str | None:
-    """The word before the list token `i` can stand in, each item before it one word: "by" for
-    "donor" in "by year and donor"."""
+    """The word before the list token `i` can stand in (`_opener_at`)."""
+    at = _opener_at(words, i)
+    return words[at] if at >= 0 else None
+
+
+def _opener_at(words: list[str], i: int) -> int:
+    """The token before the list token `i` can stand in, each item before it one word: "by" for
+    "donor" in "by year and donor". -1 where the list opens `words`."""
     at = i - 1
     while at > 1 and words[at] in _AND:
         at -= 2
-    return words[at] if at >= 0 else None
+    return at
 
 
 def _words(text: str) -> list[str]:
