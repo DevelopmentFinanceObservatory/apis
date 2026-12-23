@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
+from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart, ResolveRequest
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.reading.words.role_text import parsed_role_query, role_contradicted
 from dfo_apis.search.render.parts.departures import departure_text
@@ -597,8 +597,7 @@ def test_a_side_the_parser_left_closed_opens_where_the_query_lists_its_members(
         ("climate_finance_every_donor", [True, True]),
         # "From all donors" asks for the total.
         ("climate_finance_all_donors", [False, False]),
-        # No posted phrase says "per donor" and refuses nothing, so the repost asks for the total.
-        ("climate_finance_per_donor", [True, False]),
+        ("climate_finance_per_donor", [True, True]),
     ],
 )
 def test_the_world_total_departs_only_where_it_was_asked_by_donor(
@@ -753,6 +752,100 @@ def test_a_word_for_donors_alone_is_applied_where_the_answer_lists_them() -> Non
     total = _answered(read, unlisted, role="financingProvider")
     asked = [[f.asked for f in region.departure_facts.values()] for region in (listed, total)]
     assert ["donor" in words for words in asked] == [False, True]
+
+
+# How the bind reads the one word `/v2` has for the giving side.
+_ANY_GIVER = "provider, donor or creditor"
+
+
+@pytest.mark.usefixtures("subjects_declared")
+@pytest.mark.parametrize("one_total", [False, True], ids=["places", "one-total"])
+@pytest.mark.parametrize("role", ["observationAbout", "financingProvider"])
+@pytest.mark.parametrize(
+    ("reply", "bound_by", "bound_on_v2_by"),
+    [
+        (
+            "health_spending_by_donor",
+            ["health spending by donor"],
+            [f"health spending by {_ANY_GIVER}"],
+        ),
+        (
+            "government_debt_by_creditor",
+            ["government debt by creditor"],
+            [f"government debt by {_ANY_GIVER}"],
+        ),
+        (
+            "climate_finance_per_donor",
+            ["climate finance by donor"],
+            [f"climate finance by {_ANY_GIVER}"],
+        ),
+        (
+            "climate_finance_all_donors",
+            ["climate finance by donor"],
+            [f"climate finance by {_ANY_GIVER}"],
+        ),
+        (
+            "climate_finance_by_recipient",
+            ["climate finance by recipient"],
+            ["climate finance by recipient"],
+        ),
+        (
+            "gdp_and_aid_donor",
+            ["GDP by donor", "aid by donor"],
+            [f"GDP by {_ANY_GIVER}", f"aid by {_ANY_GIVER}"],
+        ),
+        # The parser gives the donors to neither part, or opens a side the question words for
+        # the other part. `/v2` has no word for a side opened so.
+        ("gdp_and_population_by_donor", ["GDP", "population"], None),
+        (
+            "climate_finance_by_donor_and_by_recipient",
+            ["climate finance by donor", "climate finance by recipient"],
+            None,
+        ),
+    ],
+)
+def test_a_restatement_posted_back_gives_the_outcome_of_its_question(
+    monkeypatch, reply, bound_by, bound_on_v2_by, role, one_total
+) -> None:
+    """Over the parser service's recorded replies, each answered by data that marks the givers
+    and by data that marks no side, with a figure for each place or the World alone. The repost
+    has the status, open sides and departures of its question, and its bind reads the words for
+    the sides, as each part of several does. So does the repost through `/v2`, whose one word
+    for the givers is "provider". A post cannot name every place, so how many places
+    a note covers is left out."""
+
+    def outcome(region: RegionResult) -> tuple:
+        facts = region.departure_facts.values()
+        return region.status, region.unmarked_givers, [(f.code, f.over) for f in facts]
+
+    if one_total:
+        monkeypatch.setattr(result, "places_give", lambda _spec, _role: "all")
+        monkeypatch.setattr(result, "_one_total", lambda _spec: True)
+    recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
+    query = recorded["parsed"]["raw_query"]
+    request = to_parsed(Target.model_validate(recorded["target"]), query=query)
+    parts = read_parser_query(request.parts, query=query).parts
+    read = interpret_parts(
+        parts,
+        pointer_prefixes=[f"/input/parts/{i}" for i in range(len(parts))],
+        query=query,
+        reader=reader_of(query),
+    )
+    assert [part.bind_query for part in read.parts] == bound_by
+    for i, part in enumerate(read.parts):
+        first = _answered(read, part, role=role)
+        assert first.restatement is not None
+        reposts = [(first.restatement, bound_by[i])]
+        if bound_on_v2_by is not None:
+            mapped = to_resolve_request(ask_body(ParsedInput(parts=[first.restatement])))
+            assert isinstance(mapped, ResolveRequest)
+            assert isinstance(mapped.input, ParsedInput)
+            reposts.append((mapped.input.parts[0], bound_on_v2_by[i]))
+        for restated, words in reposts:
+            repost = interpret_parts([restated], pointer_prefixes=["/input/parts/0"])
+            (posted,) = repost.parts
+            assert outcome(_answered(repost, posted, role=role)) == outcome(first)
+            assert (posted.open_axes, posted.bind_query) == (part.open_axes, words)
 
 
 def _asked_of_the_binder(part: InterpretedPart) -> tuple:

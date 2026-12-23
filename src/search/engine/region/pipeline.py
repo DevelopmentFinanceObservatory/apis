@@ -263,6 +263,7 @@ async def resolve_variable(
     operations: Sequence[Operation] = (),
     measure_words: Callable[[str], str] = str,
     open_axes: frozenset[RoleAxis] = frozenset(),
+    bind_query: str | None = None,
     query_text: str | None = None,
     unclaimed: tuple[str, ...] = (),
     qualifiers: tuple[CodedQualifier, ...] | None = None,
@@ -310,7 +311,9 @@ async def resolve_variable(
     asks every member of (`ResolveState.open_axes`). `exclusions` are the stretches of the
     request that leave something out and qualify this part, with the requirements judging
     its answers on them (`state.exclusion_requirements`). The result names those every
-    answer meets (`RegionResult.met_exclusions`). `query_text` adds the query, each such stretch blanked,
+    answer meets (`RegionResult.met_exclusions`). `bind_query` is what the
+    bind reads where there is no `query_text`: the `role_query` with the words for the sides the
+    part opens. `query_text` adds the query, each such stretch blanked,
     as a match source for a single-variable request, and `unclaimed` the stretches of it no
     field of the reading claims, whose measure values the part names
     (`ResolveState.unclaimed`). `qualifiers` adds a typed source. Its phrase-relative spans stay separate from variable spans. The raw-text door
@@ -445,6 +448,7 @@ async def resolve_variable(
             operations=tuple(operations),
             measure_words=measure_words,
             open_axes=open_axes,
+            bind_query=bind_query,
             query_text=query_text,
             unclaimed=unclaimed,
             qualifiers=qualifiers,

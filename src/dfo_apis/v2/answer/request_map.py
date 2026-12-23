@@ -61,9 +61,9 @@ PART_FIELDS: Mapping[str, str] = {
     "source_code": "code: a pinned code answers as pinned and reads no quantity",
     "operations": "steps: verb, phrase, over as given, target_year to period",
     "open_roles": (
-        "open_roles: provider to origin, recipient to destination (_AXIS_OF_ROLE), so "
-        "a word such as donor is asked again by its axis, and a restatement that has to keep "
-        "the word states it among its qualifiers"
+        "open_roles: provider and recipient as given, which ask for the side by a word. A word "
+        "such as donor is asked again as provider, and a restatement that has to keep it states "
+        "it among its qualifiers"
     ),
     "separate": "separate",
     "dates": "time, in words (_time_words), from the engine only",
@@ -118,7 +118,6 @@ _ROLE_TEXT: Mapping[str, str | None] = {
     "place": None,
 }
 _ROLE_OF_AXIS: Mapping[RoleAxis, str] = {"origin": "provider", "destination": "recipient"}
-_AXIS_OF_ROLE: Mapping[str, RoleAxis] = {role: axis for axis, role in _ROLE_OF_AXIS.items()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +267,7 @@ def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:
     if part.get("separate"):
         data["separate"] = True
     if (open_roles := part.get("open_roles")) is not None:
-        data["open_roles"] = [_AXIS_OF_ROLE[role] for role in open_roles]
+        data["open_roles"] = list(open_roles)
     if (entities := part.get("entities")) is not None:
         data["entities"] = [_parsed_entity(row) for row in entities]
     if (time := part.get("time")) is not None:

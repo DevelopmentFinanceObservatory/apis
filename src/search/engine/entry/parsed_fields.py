@@ -43,9 +43,10 @@ from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import NEGATION_CUE
-from dfo_apis.search.reading.words.role_sets import asks_for_givers
+from dfo_apis.search.reading.words.role_sets import asks_for_givers, giver_word
 from dfo_apis.search.reading.words.role_text import (
     breakdown_axis,
+    parsed_role_query,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_text import (
@@ -64,6 +65,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
 from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
+from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.entry.exclusions import (
     OrganisationExclusion,
     judged_exclusions,
@@ -142,6 +144,27 @@ def negated_words(phrase: str) -> str | None:
     phrase = phrase.strip()
     cue = NEGATION_CUE.match(phrase)
     return None if cue is None else phrase[cue.end() :].strip(" ,;:")
+
+
+# "Provider", the one word `/v2` has for the giving side, names a provider of care in health.
+_PROVIDER_WORDS = "provider, donor or creditor"
+
+
+def parsed_bind_query(part: ParsedPart) -> str:
+    """What the bind reads in place of a query for a part posted without one, or one of several:
+    its role query (`role_text.parsed_role_query`) and "by" with the word for each side it opens,
+    so "health spending" by "donor" elects a table with donors as the question does. "Provider"
+    reads with the other words for that side (`_PROVIDER_WORDS`). "Origin"
+    and "destination" are no words of a question. A phrase for the givers ("from all donors")
+    adds nothing, since a restatement can hold one its question's part was bound without
+    (`interpreted._restated_givers`)."""
+    sides = [
+        f"by {_PROVIDER_WORDS if role == 'provider' else role}"
+        for role in part.open_roles or ()
+        if giver_word(role) is not None
+        or (role != "destination" and class_noun_axis(role) == "destination")
+    ]
+    return " ".join([parsed_role_query(part), *sides])
 
 
 def _labelled_measure(

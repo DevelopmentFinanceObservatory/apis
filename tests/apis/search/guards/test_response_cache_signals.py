@@ -12,7 +12,7 @@ _READER_DIRS = (
     _SRC / "search" / "engine" / "region",
     _SRC / "dfo_apis" / "search" / "binding" / "binders",
 )
-_RAW_TEXT_ATTRIBUTES = ("query_text", "role_query")
+_RAW_TEXT_ATTRIBUTES = ("query_text", "role_query", "bind_query")
 
 # How the response cache covers each read of the request's own text in the region and
 # binder packages, by (module, function, expression): the read count and the reason.
@@ -22,6 +22,8 @@ _RAW_TEXT_ATTRIBUTES = ("query_text", "role_query")
 #   `raw_query` it is built from.
 # - "jev": a request field only Jev reads, and a binder that reads the query's text looks
 #   up nothing on layer 2 (`Binder.reads_query_text`).
+# - "bind query": the role query with the words for the sides a part opens, built from the same
+#   posted parts, whose text the key tracks beside it (`CacheScope._keyed_texts`).
 # - "words read": the house move's and the currency questions, which note the text they read
 #   (`degraded_reads.note_words_read`), so layer 2 stores none of the answer where its key
 #   lacks that text (`CacheScope._unkeyed_words`).
@@ -38,6 +40,7 @@ _COVERED = {
     ("phase_rank_bind.py", "_completed_frame", "state.query_text"): (1, "whole text"),
     ("phase_rank_bind.py", "_house_dataset_step", "request.query_text"): (1, "words read"),
     ("phase_rank_bind.py", "_phase_bind", "state.query_text"): (2, "whole text"),
+    ("phase_rank_bind.py", "_phase_bind", "state.bind_query"): (1, "bind query"),
     ("phase_rank_bind.py", "_phase_bind", "state.role_query"): (1, "request"),
     ("phase_rank_bind.py", "_phase_prune_and_rank", "state.query_text"): (1, "whole text"),
     ("phase_rank_bind.py", "_query_records", "state.query_text"): (1, "whole text"),

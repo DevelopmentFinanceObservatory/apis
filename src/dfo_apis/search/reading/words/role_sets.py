@@ -167,9 +167,12 @@ def giver_word(query: str, *, after: MeasurePlace | None = None) -> GivingRole |
 
 
 def asks_for_givers(phrase: str) -> bool:
-    """Whether `phrase` holds a word for givers in a closed form or as `all <role>s`, so it is a
-    phrase of theirs ("of every donor") and no word of the measure ("bilateral donors")."""
+    """Whether `phrase` holds a word for givers in a closed form or as `all <role>s`, or is "per
+    <role>", so it is a phrase of theirs ("of every donor") and no word of the measure ("bilateral
+    donors")."""
     words = _words(phrase)
+    if words and words[0] in _PER and names_givers(" ".join(words[1:])):
+        return True
     return any(_asks(words, i, found) for i, found in _phrases(words))
 
 

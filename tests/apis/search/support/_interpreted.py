@@ -29,6 +29,7 @@ def interpreted_part(variable_text: str, **fields: Any) -> InterpretedPart:
         "member_entities": frozenset(),
         "whole_entities": frozenset(),
         "role_query": "",
+        "bind_query": "",
         "open_axes": frozenset(),
         "giving_role": None,
         "pins": {},

@@ -1214,6 +1214,10 @@ _PARSED_ODA_SCOPED = ParsedInput(
     parts=[ParsedPart(variable_text="ODA to Kenya including imputed multilateral")]
 )
 
+_PARSED_ODA_BY_DONOR = ParsedInput(
+    parts=[ParsedPart(variable_text="ODA to Kenya", open_roles=["donor"])]
+)
+
 
 async def _parsed_lookup(
     scope: CacheScope, parsed: ParsedInput = _PARSED_GDP
@@ -1232,6 +1236,7 @@ async def _parsed_lookup(
     ("door", "read", "kept"),
     [
         pytest.param("parsed", "gdp  of india", True, id="a-parsed-part-s-role-query"),
+        pytest.param("parsed-sides", "ODA to Kenya by donor", True, id="a-part-s-bind-query"),
         pytest.param("parsed", "gdp of india in 2020", False, id="a-text-no-parsed-part-holds"),
         pytest.param(
             "parsed-message",
@@ -1247,15 +1252,17 @@ def test_layer_2_keeps_an_answer_that_read_only_words_its_key_holds(
     door: str, read: str, kept: bool
 ) -> None:
     """Each layer-2 key records the request texts it holds as it is built, each part's role
-    query as posted and less the provider phrases its stated scope reads
+    and bind queries as posted and less the provider phrases its stated scope reads
     (`CacheScope._unkeyed_words`). A parsed request's key leaves out the user's message,
     which states only the scope it keys. An answer whose model calls read only words its
     key holds is stored, so an exact repeat hits layer 2; one that read a text its key
     lacks is not."""
     base = _base_response()
-    parsed = {"parsed-message": _PARSED_ODA, "parsed-scoped": _PARSED_ODA_SCOPED}.get(
-        door, _PARSED_GDP
-    )
+    parsed = {
+        "parsed-message": _PARSED_ODA,
+        "parsed-scoped": _PARSED_ODA_SCOPED,
+        "parsed-sides": _PARSED_ODA_BY_DONOR,
+    }.get(door, _PARSED_GDP)
     request = ResolveRequest(input=parsed)
 
     async def lookup(scope: CacheScope) -> ResolveResponse | None:

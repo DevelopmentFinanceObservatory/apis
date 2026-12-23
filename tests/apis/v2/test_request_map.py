@@ -154,7 +154,7 @@ def test_a_reask_states_its_open_roles_in_v2_words(words: list[str], v2: list[st
 
 @pytest.mark.parametrize(
     ("v2", "axes"),
-    [(["provider"], ["origin"]), (["recipient", "provider"], ["destination", "origin"])],
+    [(["provider"], ["provider"]), (["recipient", "provider"], ["recipient", "provider"])],
 )
 def test_a_parts_body_asks_its_open_roles_as_the_engines_axes(
     v2: list[str], axes: list[str]
@@ -389,10 +389,10 @@ def test_a_recorded_readings_reask_reads_as_the_reading_does() -> None:
     banks of `test_reader_closure` in about 5 seconds. The two requests differ only in where
     the dates and the unit sit: a point's end and the unit's leniency are the structured
     fields' own, and the measure gains the words of a unit posted in members. The phrases
-    and the form the part posts apart reach the engine as the same members. A v2 part opens
-    a side by its axis alone, so it does not keep the word "donor" or "creditor", which asks for a
-    figure of each."""
-    moved = {"restatement", "role_query", "dates", "unit_best_effort"}
+    and the form the part posts apart reach the engine as the same members. A v2 part has
+    one word for each side it opens, so it does not keep "donor" or "creditor", which asks for a
+    figure of each, or "destination", which asks for no list."""
+    moved = {"restatement", "role_query", "bind_query", "dates", "unit_best_effort"}
     worded = 0
     for reader, query, target in _readings():
         request = _read(reader, query, target)
@@ -419,7 +419,8 @@ def test_a_recorded_readings_reask_reads_as_the_reading_does() -> None:
                 if posted.giving_role is not None
                 else set()
             )
-            assert _misses(posted, again) <= moved | unit_words | role_word, query
+            side_words = {"by_receiver"} if part.restatement.open_roles else set()
+            assert _misses(posted, again) <= moved | unit_words | role_word | side_words, query
             assert posted.date_request == again.date_request, query
             restated = part.restatement
             worded += bool(
@@ -503,7 +504,7 @@ def test_every_v2_part_member_reaches_the_parsed_part() -> None:
     assert isinstance(request.input, ParsedInput)
     part = request.input.parts[0]
     assert part.separate is True
-    assert part.open_roles == ["origin"]
+    assert part.open_roles == ["provider"]
     assert part.entities is not None
     assert part.entities[0].name == "European Union"
     assert part.entities[0].members is True
