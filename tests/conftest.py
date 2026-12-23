@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
-import fastapi.dependencies.models as fastapi_models
 import httpx
 import pytest
 import uvloop
@@ -385,6 +384,10 @@ def _release_route_functions() -> Iterator[None]:
     whose closure holds the app's dependencies, so each app a test starts would stay in memory
     with its graph double, about 100 MB, until the worker ends."""
     yield
+    if importlib.util.find_spec("fastapi") is None:
+        return
+    import fastapi.dependencies.models as fastapi_models
+
     for cached in (
         fastapi_models._is_gen_callable_cached,
         fastapi_models._is_async_gen_callable_cached,

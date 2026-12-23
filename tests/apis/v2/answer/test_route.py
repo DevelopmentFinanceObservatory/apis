@@ -1722,7 +1722,7 @@ def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut
 
 
 def deadlines_on_demand(monkeypatch) -> Callable[[], None]:
-    """A call that expires every `asyncio.timeout` open when it runs, on the loop that runs
+    """A call that expires every `asyncio.timeout` and `asyncio.wait_for` open when it runs, on the loop that runs
     it. A test reaches a deadline at the step it means to cut, however slow the steps before
     it, and on any loop: uvloop times a set timer on its own clock, whatever `loop.time` says."""
     opened: list[asyncio.Timeout] = []
@@ -1741,6 +1741,8 @@ def deadlines_on_demand(monkeypatch) -> Callable[[], None]:
                     one.reschedule(now)
 
     monkeypatch.setattr(asyncio, "timeout", timeout)
+    # The name `asyncio.wait_for` calls.
+    monkeypatch.setattr(asyncio.timeouts, "timeout", timeout)
     return expire
 
 

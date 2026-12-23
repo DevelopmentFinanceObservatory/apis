@@ -159,6 +159,30 @@ class TestStartupFailureReleasesTheLoop:
         _assert_shut_down(pool)
 
 
+class TestASurfaceThatRemovesTheShadow:
+    def test_the_ownership_error_survives_and_the_pool_is_shut_down(self, pools):
+        @asynccontextmanager
+        async def bad_lifespan(_app: FastAPI) -> AsyncIterator[None]:
+            loop = asyncio.get_running_loop()
+            del loop.set_default_executor
+            loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+            yield
+
+        surface = Surface(
+            name="bad",
+            prefix="/api/bad",
+            router=APIRouter(),
+            capability_version="v1",
+            codes={},
+            lifespan=bad_lifespan,
+        )
+        with pytest.raises(SurfaceConfigurationError), TestClient(create_app([surface])):
+            pass
+
+        [pool] = pools
+        _assert_shut_down(pool)
+
+
 class TestEnforcementHoldsForWholeLifetime:
     def test_mid_request_hijack_raises_through_the_catchall(self):
         router = APIRouter()

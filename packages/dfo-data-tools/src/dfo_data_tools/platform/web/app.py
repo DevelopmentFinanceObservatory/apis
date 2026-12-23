@@ -17,6 +17,7 @@ from contextlib import (
     AbstractContextManager,
     AsyncExitStack,
     asynccontextmanager,
+    suppress,
 )
 from dataclasses import dataclass, field
 from typing import Annotated, Any
@@ -866,9 +867,11 @@ async def _lifespan(
             # Probe after surface teardown so the check cannot delay resource cleanup.
             await _log_default_executor_ownership_at_shutdown(loop, platform_executor=executor)
     finally:
-        if shadow_installed:
-            del loop.set_default_executor
         executor.shutdown(wait=False, cancel_futures=True)
+        if shadow_installed:
+            # A surface that deleted the shadow leaves the first error, the probe's, on top.
+            with suppress(AttributeError):
+                del loop.set_default_executor
 
 
 @dataclass(frozen=True)
