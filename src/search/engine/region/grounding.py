@@ -868,7 +868,7 @@ def _build_grounded_slots(
                                 SlotOption(value=SlotValue(ref=ref, value_kind=value_kind))
                                 for ref in option_refs
                             ],
-                            truncated=True,
+                            truncated=taxonomy_key not in shape_draft.whole_taxonomy_keys,
                             source="observed",
                         )
                     )

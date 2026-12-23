@@ -295,8 +295,9 @@ def test_the_family_sample_leaves_an_index_carried_spec_unchanged(
     sample = promote_shape._family_axis_sample
 
     def recorded_sample(state, axes):
-        additions.append(sample(state, axes))
-        return additions[-1]
+        found = sample(state, axes)
+        additions.append(found.by_axis)
+        return found
 
     monkeypatch.setattr(promote_shape, "_reads_slot_taxonomy", lambda shape: True)
     monkeypatch.setattr(promote_shape, "_family_axis_sample", recorded_sample)
@@ -325,12 +326,18 @@ class _DeadlineRecordingReader(AxisConfirmingGraphReader):
         )
 
 
+@pytest.mark.parametrize("whole", [False, True], ids=["sampled", "whole-family"])
 def test_a_shape_the_index_does_not_carry_still_samples_its_family(
-    caplog: pytest.LogCaptureFixture,
+    whole: bool, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ):
     """An unbound gender slot on Person/count, which the index does not carry, is confirmed
     by the family sample under the request deadline, and its options are the family's. The log
-    line leaves out `count`, a property the index does not know."""
+    line leaves out `count`, a property the index does not know. The menu says more values may
+    exist after a sample, and that it is complete after a read of the whole family."""
+    if whole:
+        monkeypatch.setattr(
+            promote_shape, "_listed_axis_values", lambda state, axes: {"gender": ["Female", "Male"]}
+        )
     caplog.set_level(logging.INFO, logger=promote_shape.__name__)
     gender = unbound_slot("how", "gender", "gender")
     inp = ResubmitIdentityPayload(
@@ -355,7 +362,7 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
     )
 
     assert region.status == "definite"
-    assert reader.sample_reads == [("count", deadline)]
+    assert reader.sample_reads == ([] if whole else [("count", deadline)])
     assert _sample_log(caplog) == [{"family_lead": "unindexed", "unconfirmed_axes": 1}]
     (gender_options,) = (
         so
@@ -363,6 +370,7 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
         if so.key.property is not None and so.key.property.ref == "gender"
     )
     assert {option.value.ref.ref for option in gender_options.options} == {"Male", "Female"}
+    assert gender_options.truncated is not whole
 
 
 _AMOUNT = FiveTuple(
@@ -455,8 +463,9 @@ def _sample_family(
         family_measurement_qualifiers=frozenset({qualifier}),
     )
     sample = promote_shape._family_axis_sample(cast(Any, state), ("flowKind", "undeclared"))
-    assert sample.keys() <= {"flowKind"}
-    return sample.get("flowKind", []), reader.subject_reads
+    assert sample.by_axis.keys() <= {"flowKind"}
+    assert sample.whole is not bool(reader.subject_reads)
+    return sample.by_axis.get("flowKind", []), reader.subject_reads
 
 
 @pytest.mark.parametrize(

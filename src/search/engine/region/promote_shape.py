@@ -6,6 +6,7 @@ import dataclasses
 import json
 import logging
 from collections.abc import Mapping, Sequence
+from typing import NamedTuple
 
 from dfo_apis.search.families.series.facts import (
     FiveTuple,
@@ -133,7 +134,14 @@ def _listed_axis_values(state: _PromoteState, axes: Sequence[str]) -> dict[str, 
     return {axis: list(found) for axis, found in values.items() if found}
 
 
-def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, list[str]]:
+class _FamilyAxisValues(NamedTuple):
+    """Values by axis, and whether they are those of the whole five-tuple family."""
+
+    by_axis: dict[str, list[str]]
+    whole: bool
+
+
+def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> _FamilyAxisValues:
     """The non-empty values of `axes` across the shape's five-tuple family: those of the whole
     family when the code index lists it (`_listed_axis_values`), else those its first
     `resubmit_axis_sample` variables confirm (`_confirm_axes_against_family`), read with one
@@ -159,7 +167,7 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, 
     )
     listed = _listed_axis_values(state, axes)
     if listed is not None:
-        return listed
+        return _FamilyAxisValues(listed, whole=True)
     page = state.materialise_graph.node_subjects(
         (state.ft.measured_property or ""),
         property="measuredProperty",
@@ -189,7 +197,9 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, 
         ft=state.ft,
         measurement_qualifiers=state.family_measurement_qualifiers,
     )
-    return {prop: values for prop, values in confirmed.items() if values}
+    return _FamilyAxisValues(
+        {prop: values for prop, values in confirmed.items() if values}, whole=False
+    )
 
 
 def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
@@ -349,13 +359,13 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
 
         # Grounding reads slot taxonomy only for a shape the code index does not include, so
         # only such a shape pays for the family sample of its unconfirmed axes.
-        axis_taxonomy_additions: dict[str, list[str]] = {}
+        family_axes = _FamilyAxisValues({}, whole=False)
         if (
             unconfirmed_axes
             and state.ft.measured_property
             and _reads_slot_taxonomy(state.shape_draft)
         ):
-            axis_taxonomy_additions = _family_axis_sample(state, unconfirmed_axes)
+            family_axes = _family_axis_sample(state, unconfirmed_axes)
 
         # The mint serves the antichain-minimal members of the family its walk resolves, so
         # the shape has that family.
@@ -387,14 +397,16 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
         state.resolved_arcs = {**(served.value.sv_arc_facts or {}), **state.resolved_arcs}
 
         # Merge family samples for axes absent from the resolved members into slot taxonomy.
-        if axis_taxonomy_additions:
-            merged_taxonomy = dict(state.shape_draft.slot_taxonomy or {})
-            for slot_key in state.shape_draft.slot_keys:
-                values = axis_taxonomy_additions.get(slot_key.property_dcid or "")
-                if values:
-                    merged_taxonomy[f"{slot_key.axis}:{slot_key.property_dcid}"] = values
+        if family_axes.by_axis:
+            additions = {
+                f"{slot_key.axis}:{slot_key.property_dcid}": values
+                for slot_key in state.shape_draft.slot_keys
+                if (values := family_axes.by_axis.get(slot_key.property_dcid or ""))
+            }
             state.shape_draft = dataclasses.replace(
-                state.shape_draft, slot_taxonomy=merged_taxonomy
+                state.shape_draft,
+                slot_taxonomy={**(state.shape_draft.slot_taxonomy or {}), **additions},
+                whole_taxonomy_keys=frozenset(additions) if family_axes.whole else frozenset(),
             )
 
         # The resolved members include only the value a slot is bound to. Its other values
