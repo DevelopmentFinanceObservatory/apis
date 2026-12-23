@@ -1,71 +1,159 @@
-"""What a caller knows of the groups in a frame, and the refusal of a sum over places that share
-an amount.
+"""What a caller knows of the groups in a frame, and what a sum over them can count twice.
 
 A frame can list a place beside a place that includes it, such as World beside Kenya, or two
 regions that share a country. A sum or a mean over both counts the shared amounts twice, and no
-column of the frame says so. `require_places_apart` asks the caller's `Memberships.places` about
-the places of each result cell and refuses the first two that share one.
-
-A step that sums a place or a party away leaves no column to ask about. `Amounts` keeps what each
-value adds up, so that a later sum can tell whether two values share any
-(`dfo_analysis_engine.run.amounts`).
+column of the frame says so. A step that sums a place or a party away leaves no column to ask about
+at all. `Amounts` keeps what each value adds up, so that a later sum can tell whether two values
+share any (`dfo_analysis_engine.run.amounts`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame
 
-from dfo_analysis_engine.kernel.columnar import count_distinct, distinct
-from dfo_analysis_engine.kernel.common import partitions_holding_several
 from dfo_analysis_engine.kernel.party_totals import PartyCells, PartyMembers
-from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 
 @dataclass(frozen=True, slots=True)
 class PlaceOverlap:
-    """Two `places` that may not be added up. `shared` is a place inside both, which is one of
-    the two where the other includes it, and `None` where the members of the first are not all
-    known. `in_some_years` is the one of `places` that `shared` has left, `None` where it is in
-    both. With `unsure`, no member is known, and every place of its first set may overlap every
-    other place of its second, `places` being two of them: one finding stands for them all."""
+    """Two `places`, or two parties, that may include the same amounts. `shared` is one inside both,
+    which is one of the two where the other includes it, and `None` where the members of either are
+    not all known. `in_some_years` is the one of the two that `shared` was in for some years, having
+    left it or joined it later, so that the two overlap in those years alone, and `None` where
+    `shared` is in both."""
 
     places: tuple[str, str]
     shared: str | None
     in_some_years: str | None = None
-    unsure: tuple[frozenset[str], frozenset[str]] | None = None
+
+    @property
+    def doubt(self) -> int:
+        """How far the overlap is from known (`overlap_doubt`)."""
+        return overlap_doubt(self.shared, self.in_some_years)
 
 
-type PlacesOverlapping = Callable[[Collection[str]], Iterable[PlaceOverlap]]
-"""Every two of the places given that share a member, or of which one has no known members. The
-pairs known to share one come first. Pairs of places nothing is known of can come as sets
-(`PlaceOverlap.unsure`)."""
+def overlap_doubt(shared: str | None, in_some_years: str | None) -> int:
+    """How far two groups that `shared` is inside are from being known to overlap: 0 where they
+    do, 1 where `shared` was in one of them, `in_some_years`, for some years only, and 2 where no
+    shared member is known."""
+    if shared is None:
+        return 2
+    return 0 if in_some_years is None else 1
 
 
 @dataclass(frozen=True, slots=True)
-class Amounts:
-    """What the values of a frame add up. `cells` has a row for each amount a value counts: the
-    value's row number in the frame and the cells that identify the amount
-    (`dfo_analysis_engine.run.amounts`), with the signed count the value has of it. A value with
-    no row counts none.
-    `cells` is `None` where what the values add up is not known. `own` says that each row of the
-    frame still names what it counts, so a sum within the frame is checked by its columns and
-    `cells` tells its values from another frame's."""
+class PlacesNotTold:
+    """Two groups of places where any of `ones` may include the same amounts as any of `others`,
+    since nothing tells them apart. With `named` false nothing could be asked, as when a read
+    fails, and a finding names no two of them."""
 
-    cells: pa.Table | None
-    own: bool = False
+    ones: frozenset[str]
+    others: frozenset[str]
+    named: bool = True
 
 
-type StoredAmounts = Callable[[str, Frame], Amounts | None]
-"""What the values of a root frame add up, given its content version, `None` where each row is an
-amount of its own."""
+type PlacesOverlapping = Callable[[Collection[str]], Iterable[PlaceOverlap | PlacesNotTold]]
+"""The places given that share a member, or that may: every two known to share one first, then the
+groups not told apart. A caller may stop reading them at any one."""
+
+type SharedIn = Callable[[str, str, str, str, str], PlaceOverlap | None]
+"""How two places or parties, in the role column named first, overlap in the period named last, given
+one that is inside both today: by a member both have in all of the period, else by one that joined
+either later (`PlaceOverlap.in_some_years`). `None` where the days that would tell are not known."""
+
+type LeftOver = Callable[[str, str, str, Collection[str], str | None], str | None]
+"""A country or a party, in the role column named first, that the next two places or parties both
+include, or are, in all of the period named last, and that none of the group taken away includes, in
+any year, or may include. `None` where there is none or it is not known. With no period named, one
+that both include today."""
+
+type MayMeet = Callable[[str, str, str], bool]
+"""Whether two parties of the role column named first may ever have included the same amounts, by
+their past members too."""
 
 type PartyDescribed = Callable[[str, str, str, str | None], PartyCells]
 """What is known of a party, given its role column, its id, and the period and provenance of a row
 that names it."""
+
+type VariablesRead = Callable[[str], frozenset[str]]
+"""The statistical variables a `stat_var` cell of a root adds up: the cell itself, or those a read
+summed under the cell's name."""
+
+
+@dataclass(frozen=True, slots=True)
+class CountedRows:
+    """Rows of `source` that values of a frame count: `rows` are row numbers in `source`, whose
+    columns identify an amount (`run.amounts.amount_columns`), and `values`, beside each, the row number
+    in the frame of the value that counts it. `in_part` says that a value is no
+    plain sum of them, as a mean or a share is not, and `taken` that they are taken away, as those
+    of the side a difference subtracts are. `chosen` says that their values chose them among others,
+    as a largest value does its row, and `in_doubt` that a value counts one of the rows it has here
+    and not which, as a largest value that several rows share does. `again` says that a sum added
+    the value's other side to itself. Two rows with one number of `sides` were read together and are
+    of one place, or are told apart by the step that read them, so they are no two amounts to
+    compare."""
+
+    source: pa.Table
+    rows: pa.Array
+    values: pa.Array
+    sides: pa.Array
+    in_part: bool = False
+    taken: bool = False
+    chosen: bool = False
+    in_doubt: bool = False
+    again: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Divisors:
+    """The sums that values of a frame are divided by. The `values` of `parts` number the sums, and
+    `sums`, beside each of `values`, is the one a value of the frame is divided by."""
+
+    parts: tuple[CountedRows, ...]
+    sums: pa.Array
+    values: pa.Array
+
+
+@dataclass(frozen=True, slots=True)
+class Amounts:
+    """What the values of a frame add up: the `parts`, or `None` where it is not known. A value
+    with no row in any part counts none. The parts hold row numbers alone, three a counted row, and
+    share the columns of the frames they number. `divisors` are the sums the values were divided by,
+    in any step. `failed` says that an error, and no limit, left them not known."""
+
+    parts: tuple[CountedRows, ...] | None
+    divisors: tuple[Divisors, ...] = ()
+    failed: bool = False
+
+    @property
+    def counted_rows(self) -> int:
+        """How many rows the values count, and their divisors with them."""
+        return sum(len(part.rows) for part in self._all_parts())
+
+    @property
+    def nbytes(self) -> int:
+        """The bytes of the row numbers and of the columns they number, each table once."""
+        numbers = [
+            array for part in self._all_parts() for array in (part.rows, part.values, part.sides)
+        ]
+        numbers += [array for each in self.divisors for array in (each.sums, each.values)]
+        sources = {id(part.source): part.source for part in self._all_parts()}
+        return sum(held.nbytes for held in (*numbers, *sources.values()))
+
+    def _all_parts(self) -> Iterator[CountedRows]:
+        yield from self.parts or ()
+        for each in self.divisors:
+            yield from each.parts
+
+
+type StoredAmounts = Callable[[str, Frame], Amounts | None]
+"""What the values of a root frame add up, given its content version, `None` where each row is an
+amount of its own. A root whose values cannot be told gives `Amounts(parts=None)`, so that a result
+that adds them says that it could not be checked."""
 
 
 def _own_amounts(content_version: str, frame: Frame) -> Amounts | None:
@@ -73,61 +161,55 @@ def _own_amounts(content_version: str, frame: Frame) -> Amounts | None:
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class CountedTwice:
+    """Two groups a value adds up although both include the same amounts.
+
+    `refs` are the two places or parties, one ref twice where the value adds one place's amounts
+    twice, and empty where the check could not be made. `member` is a place or party inside both,
+    which is one of the two where the other includes it, and `None` where the members of the two
+    are not all known, so that they may or may not share any. `in_some_years` is the one of the two
+    that `member` was in for some years only. `period` is the period of an amount both
+    have, or empty. `names` maps each ref to the name the caller gives it, empty until it does."""
+
+    refs: tuple[str, str] | tuple[()] = ()
+    member: str | None = None
+    in_some_years: str | None = None
+    period: str = ""
+    names: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def doubt(self) -> int:
+        """How far the two are from being known to share an amount (`overlap_doubt`)."""
+        return overlap_doubt(self.member, self.in_some_years)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Memberships:
     """What lies inside the groups of a frame: the `parties` of each group total
     (`dfo_analysis_engine.kernel.party_totals`), which `places` overlap, what is known of one
-    `party`, and what the values of a `stored` frame add up. `with_result` asks an evaluation to
-    state what its result adds up (`dfo_analysis_engine.run.evaluate.Evaluation.amounts`).
-    `most_amounts` is the most rows an `Amounts` may have, which a caller that holds memory for
-    them sets."""
+    `party`, what two of them share in a period (`shared_in`) and what others leave of it
+    (`left_over`), which parties `may_meet`, and the `variables` a root's `stat_var` cell adds up.
+    `failed` is called where a check cannot be made. `spent` says that the time of the check, which
+    starts when it is first asked, is over. `stored` gives what the values of a root add up.
+    `with_result` asks an evaluation to state what its result adds up
+    (`dfo_analysis_engine.run.evaluate.Evaluation.amounts`) in place of the check, for a caller that
+    reads the result as a root of another tree."""
 
     parties: PartyMembers
     places: PlacesOverlapping
-    party: PartyDescribed = lambda role, ref, period, provenance: PartyCells()
+    party: PartyDescribed
+    shared_in: SharedIn = lambda role, one, other, shared, period: PlaceOverlap(
+        places=(one, other), shared=shared
+    )
+    left_over: LeftOver = lambda role, one, other, taken, period: None
+    may_meet: MayMeet = lambda role, one, other: False
+    variables: VariablesRead = lambda stat_var: frozenset({stat_var})
+    failed: Callable[[], None] = lambda: None
+    spent: Callable[[], bool] = lambda: False
     stored: StoredAmounts = _own_amounts
     with_result: bool = False
-    most_amounts: int | None = None
 
 
 def parties_of(memberships: Memberships | None) -> PartyMembers | None:
     return None if memberships is None else memberships.parties
-
-
-class PlacesOverlapError(Exception):
-    """A verb would add up the two places of `overlap`. Maps to the `place_levels_mixed`
-    refusal."""
-
-    def __init__(self, overlap: PlaceOverlap) -> None:
-        self.overlap = overlap
-        first, second = overlap.places
-        super().__init__(f"{first!r} is summed beside {second!r}, and they may share amounts")
-
-
-def require_places_apart(
-    table: pa.Table, *, keys: Sequence[str], overlapping: PlacesOverlapping
-) -> None:
-    """Refuse when the rows of `table` that share their `keys`, which one result cell adds up,
-    have two places that overlap.
-
-    Raises:
-        PlacesOverlapError: Naming the two places.
-    """
-    if PLACE_ROLE in keys or PLACE_ROLE not in table.column_names:
-        return
-    # Every cell's places are among the table's, so one reading settles most tables.
-    if count_distinct(table, PLACE_ROLE) < 2 or not any(True for _ in overlapping(_places(table))):
-        return
-    cells = partitions_holding_several(table, keys, [PLACE_ROLE]) if keys else [None]
-    read: set[frozenset[str]] = set()
-    for rows in cells:
-        places = _places(table if rows is None else table.take(rows))
-        if places in read:
-            continue
-        read.add(places)
-        if (found := next(iter(overlapping(places)), None)) is not None:
-            raise PlacesOverlapError(found)
-
-
-def _places(table: pa.Table) -> frozenset[str]:
-    return frozenset(distinct(table, PLACE_ROLE))

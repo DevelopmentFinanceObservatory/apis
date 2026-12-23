@@ -37,6 +37,7 @@ Every refusal is raised as `refusal.AnalysisRefused`.
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -49,8 +50,9 @@ from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
 from dfo_analysis_engine.kernel.common import Exclusions
-from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
+from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_analysis_engine.run.amounts import FAILED, counted_twice
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.run.artifact import Exclusion
 from dfo_analysis_engine.run.calls import (
@@ -67,9 +69,7 @@ from dfo_analysis_engine.run.calls import (
     carry,
     refused_parameter,
 )
-from dfo_analysis_engine.run.checked_calls import (
-    call_verb,
-)
+from dfo_analysis_engine.run.checked_calls import ADDING, call_verb
 from dfo_analysis_engine.run.engine_refusals import CompositeComponent
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -134,9 +134,12 @@ class Policy:
     whose rows a call reads (`_data_roots`), gives the members of each party total those
     roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
     the totals it leaves out that it does not rank, and the totals with no declared group
-    (`steps.unranked_counts`). `None` counts none. `memberships` gives the parties inside each
-    total, by which every sum over a flow role treats its totals, and the places no sum adds up
-    (`checked_calls.call_verb`)."""
+    (`steps.unranked_counts`). `None` counts none. `memberships` says which places and parties
+    overlap, by which the values of the last step state what they count twice
+    (`Evaluation.counted_twice`). `None` checks nothing. With `sums_by_members`, every sum over a
+    flow role leaves out the totals its members add up to, by the `memberships`, and adds places of
+    any level (`checked_calls.call_verb`). Without it, the party and place-type columns of a frame
+    say what a sum leaves out or refuses."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -144,33 +147,57 @@ class Policy:
     overlapping_reporters: frozenset[str] = frozenset()
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
     memberships: Memberships | None = None
+    sums_by_members: bool = False
 
 
-# The verbs that add values of their inputs, which refuse two that share an amount
-# (`run.amounts`).
+logger = logging.getLogger(__name__)
+
+# The verbs that add values of their inputs, and those that take one from another.
 _ADDING_VERBS = frozenset({Verb.AGGREGATE, Verb.SUM_OF, Verb.SHARE_OF, Verb.QUOTIENT_OF})
+_TAKING_VERBS = frozenset({Verb.COMPARE, Verb.GROWTH})
 
 
 def verb_of(node: Mapping[str, Any]) -> Verb:
     return Verb(node["step"].verb if "step" in node else node["op_spec"]["verb"])
 
 
-def reads_amounts(node: Mapping[str, Any], *, stated: Callable[[int], bool]) -> bool:
-    """Whether the verb of `node` checks what its inputs' values add up (`run.amounts`): one that
-    adds them, or a `compare` that takes away a difference or a growth, or takes from one, so that
-    an amount can be taken away twice or added back. `stated` tells of each root whether its values
-    are sums of amounts, or not known, which may be such a difference."""
+type StepCall = tuple[str, Mapping[str, Any]]
+"""The verb of a step, and its parameters."""
 
-    def differs(child: Mapping[str, Any]) -> bool:
-        if "root" in child:
-            return stated(child["root"])
-        return verb_of(child) in (Verb.COMPARE, Verb.GROWTH) or any(
-            map(differs, child["inputs"].values())
+
+def _recorded_call(node: Mapping[str, Any]) -> StepCall | None:
+    op_spec = node.get("op_spec")
+    return None if op_spec is None else (op_spec["verb"], op_spec["parameters"])
+
+
+def _names_its_amount(root: int, taken: bool) -> bool:
+    """Each row of a root is an amount of its own."""
+    return False
+
+
+def may_add(
+    node: Mapping[str, Any],
+    *,
+    call_of: Callable[[Mapping[str, Any]], StepCall | None] = _recorded_call,
+    root_adds: Callable[[int, bool], bool] = _names_its_amount,
+    taken: bool = False,
+) -> bool:
+    """Whether a value of the tree `node` may add two amounts: a step sums or averages values, or
+    takes a difference from another, which adds what the second takes away. `call_of` reads the call
+    of a node, `None` for a root, and `taken` says that a step above takes a difference. `root_adds`
+    says it of each root, given `taken`."""
+    if (call := call_of(node)) is None:
+        return root_adds(node["root"], taken)
+    verb, parameters = call
+    takes = verb in _TAKING_VERBS
+    return (
+        verb in _ADDING_VERBS
+        or (verb == Verb.RANK and parameters.get("aggregation") in ADDING)
+        or (takes and taken)
+        or any(
+            may_add(each, call_of=call_of, root_adds=root_adds, taken=takes or taken)
+            for each in node["inputs"].values()
         )
-
-    verb = verb_of(node)
-    return verb in _ADDING_VERBS or (
-        verb is Verb.COMPARE and any(map(differs, node["inputs"].values()))
     )
 
 
@@ -220,9 +247,11 @@ class Evaluation:
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
     `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in `calls.call_verb`'s
-    order, `frame_ref` first, and each root node as `{"root": i}`. `amounts` is what each row of
-    `frame` adds up, where the policy's `Memberships.with_result` asks and a row does not name it
-    itself."""
+    order, `frame_ref` first, and each root node as `{"root": i}`. `counted_twice` is two places or
+    parties that a value of the frame adds up although both include the same amounts, or may
+    (`run.amounts.counted_twice`), and names none where that could not be checked. `amounts` is
+    what each row of `frame` adds up, where the policy's `Memberships.with_result` asks and a row
+    does not name it itself, and `counted_twice` is then `None`."""
 
     ref: FrameRef
     frame: Frame
@@ -234,6 +263,7 @@ class Evaluation:
     tree: dict[str, Any] = field(repr=False)
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
     carry: dict[str, Any] = field(default_factory=dict, repr=False)
+    counted_twice: CountedTwice | None = None
     amounts: Amounts | None = field(default=None, repr=False)
 
 
@@ -263,16 +293,14 @@ def evaluate(
                 root,
                 input=replace(
                     root.input,
-                    amounts=memberships.stored(root.ref.content_version, root.input.frame),
+                    amounts=_stated_amounts(root, memberships=memberships),
                 ),
             )
             for index, root in roots.items()
         }
     periods = _latest_period(recipe, roots)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
-    call, tree, carried = walk.derived(
-        recipe, with_amounts=memberships is not None and memberships.with_result
-    )
+    call, tree, carried = walk.derived(recipe)
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -284,8 +312,36 @@ def evaluate(
         tree=tree,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
-        amounts=call.amounts,
+        counted_twice=None
+        if memberships is None
+        or memberships.with_result
+        or not may_add(recipe, root_adds=walk.root_adds)
+        else _counted_twice(call.amounts, memberships=memberships),
+        amounts=call.amounts if memberships is not None and memberships.with_result else None,
     )
+
+
+def _stated_amounts(root: _Root, *, memberships: Memberships) -> Amounts | None:
+    """`Memberships.stored` for `root`, not known, logged, where it cannot be read."""
+    try:
+        return memberships.stored(root.ref.content_version, root.input.frame)
+    except Exception:
+        logger.warning("What an input adds up could not be read", exc_info=True)
+        return FAILED
+
+
+def _counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> CountedTwice | None:
+    """`run.amounts.counted_twice`, or a finding that names nothing, logged, where it could not be
+    read: it warns of a result and never refuses one, so no error of it leaves here."""
+    if amounts is not None and amounts.failed:
+        memberships.failed()
+        return CountedTwice()
+    try:
+        return counted_twice(amounts, memberships=memberships)
+    except Exception:
+        logger.warning("What a result counts twice could not be checked", exc_info=True)
+        memberships.failed()
+        return CountedTwice()
 
 
 def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) -> CarriedFacts:
@@ -592,25 +648,22 @@ class _Walk:
     steps: list[EvaluatedStep] = field(default_factory=list)
     reached: int = 0
 
-    def _stated(self, root: int) -> bool:
-        """Whether the values of `root` may count amounts its rows do not name."""
+    def root_adds(self, root: int, taken: bool) -> bool:
+        """Whether a value of `root` may add two amounts: the root states several for a value, or
+        they are not known and a step above takes a difference, so it may be one itself."""
         amounts = self.roots[root].input.amounts
-        return amounts is not None and (amounts.cells is not None or not amounts.own)
+        return amounts is not None and (taken or amounts.parts is not None)
 
-    def derived(
-        self, node: Mapping[str, Any], *, with_amounts: bool
-    ) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
+    def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
         """`node` computed, its computed tree, and how its facts were copied from its roots'
         (`Evaluation.carry`). Nodes are numbered as they are reached, before their inputs,
-        which is `recipe.derived_nodes` order. `with_amounts` says that a step above reads what
-        the node's values add up, so its call states it."""
+        which is `recipe.derived_nodes` order."""
         index = self.reached
         self.reached += 1
         inputs: dict[str, Input] = {}
         pairs: dict[str, dict[str, str]] = {}
         trees: dict[str, dict[str, Any]] = {}
         carries: dict[str, dict[str, Any]] = {}
-        reads = self.policy.memberships is not None and reads_amounts(node, stated=self._stated)
         for slot, child in node["inputs"].items():
             if "root" in child:
                 root = self.roots[child["root"]]
@@ -620,9 +673,7 @@ class _Walk:
                 carries[slot] = {"root": child["root"]}
             else:
                 try:
-                    call, trees[slot], carries[slot] = self.derived(
-                        child, with_amounts=with_amounts or reads
-                    )
+                    call, trees[slot], carries[slot] = self.derived(child)
                 except AnalysisRefused as refused:
                     if refused.path is not None:
                         refused.path = (slot, *refused.path)
@@ -651,8 +702,8 @@ class _Walk:
                 total_members=None
                 if self.policy.total_members is None
                 else self.policy.total_members(_data_roots(node)),
-                memberships=self.policy.memberships,
-                with_amounts=with_amounts,
+                memberships=self.policy.memberships if self.policy.sums_by_members else None,
+                with_amounts=self.policy.memberships is not None,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:

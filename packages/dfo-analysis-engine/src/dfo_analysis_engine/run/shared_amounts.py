@@ -1,0 +1,1035 @@
+"""Which amounts a value of a result counts twice.
+
+Two amounts added overlap when they have a variable in common, periods that meet, roles whose places
+or parties overlap (`Memberships`), and equal cells on every other dimension, where a reporter one
+of them does not name may be the other's. What is found changes no figure and refuses none.
+
+An amount added and the same taken away leave nothing: World less Kenya, plus Kenya, is World. Of
+what else is taken away, only what overlaps both of two amounts can leave the two counted once.
+Where something does, the two are a finding only with a witness: a country or a party that is in
+both, or is one of them, and in nothing taken away (`Memberships.left_over`). So World less Kenya,
+plus Nigeria, counts Nigeria twice, and World less Africa, plus Kenya, is no finding. Nor is a sum
+that takes away a part of what it counts twice, where no one country tells. A figure added to itself
+is meant to be twice the figure (`CountedRows.again`).
+
+A member that joined one of two groups after the period of the amounts, or in it, is in both in some
+years only, and so is the overlap (`Memberships.shared_in`). Where something is taken away from the
+two, such a member is no witness. Two periods that meet share the days from the later start on.
+
+The amounts are compared as whole numbers (`kernel.row_codes`), and most sums end
+there: two amounts that differ on a dimension other than their variable, period, places, parties and
+reporter share nothing, so where all do nothing is asked of the memberships. What remains is read an
+amount at a time, up to `_MOST_STEPS` of them, over the first `_MOST_PAIRS` overlaps of each column,
+until the time of the check is over (`Memberships.spent`). Two amounts that no period can show to be
+counted twice, beside the same taken away, are compared in one period alone (`_Away.silent`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from itertools import product
+from math import prod
+from typing import cast
+
+import pyarrow as pa
+from dfo_frame_grammar import array_kernel, scalar_kernel
+from dfo_frame_grammar.grammar import (
+    REPORTING_ORGANISATION_COLUMN,
+    STAT_VAR_COLUMN,
+    TIME_PERIOD_COLUMN,
+    parse_time_period,
+)
+
+from dfo_analysis_engine.kernel.memberships import (
+    CountedRows,
+    CountedTwice,
+    Memberships,
+    PlacesNotTold,
+    VariablesRead,
+    overlap_doubt,
+)
+from dfo_analysis_engine.kernel.party_totals import PartyCells, party_overlaps
+from dfo_analysis_engine.kernel.row_codes import combined, dense, row_numbers, text_codes
+from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, PLACE_ROLE, TOTAL_KIND
+
+PROVENANCE = "provenance"
+
+_MOST_STEPS = 1_000_000
+"""The most amounts one search compares one at a time, about a second's work. A search that needs
+more has not shown that nothing is counted twice, and says that it could not be checked."""
+
+_MOST_PAIRS = 100_000
+"""The most overlaps a search takes of one column, a group of places not told apart counting its
+size. A search that meets more finds what it can of those it has, and else says that it could not
+be checked."""
+
+_ROWS_AHEAD = 20_000
+
+_CELL, _SIDE, _TAKEN, _PART, _ALIKE = "cell", "side", "taken", "part", "alike"
+_CHOSEN, _DOUBT, _AGAIN, _KIND = "chosen", "doubt", "again", "kind"
+_MARKS = (_TAKEN, _PART, _CHOSEN, _DOUBT, _AGAIN)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Added:
+    """Amounts a sum adds: for each of `counted`, the value of the result it is added to
+    (`cells`), and a number that two amounts to compare do not share (`sides`)."""
+
+    counted: CountedRows
+    cells: pa.Array
+    sides: pa.Array
+
+
+@dataclass(frozen=True, slots=True)
+class _Beside:
+    """A value that overlaps another of its column: the `member` both include, `None` where none
+    is known, and the one of the two that `member` was in for some years only. `doubt` is that of
+    a place or a party (`overlap_doubt`), and 0 for the rest. With `named` false a finding names
+    neither."""
+
+    member: str | None = None
+    in_some_years: str | None = None
+    doubt: int = 0
+    named: bool = True
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Partners:
+    """The codes that overlap each code of a column: the `pairs` that do, and in `not_told` the
+    groups of codes that a code may overlap. A group is held once, however many codes it has."""
+
+    pairs: Mapping[int, Mapping[int, _Beside]]
+    not_told: Mapping[int, Sequence[tuple[frozenset[int], _Beside]]]
+
+    def beside(self, code: int, other: int) -> _Beside | None:
+        found = self.pairs.get(code, {}).get(other)
+        if found is not None:
+            return found
+        return next((why for held, why in self.not_told.get(code, ()) if other in held), None)
+
+    def count(self, code: int) -> int:
+        return len(self.pairs.get(code, ())) + sum(
+            len(held) for held, _ in self.not_told.get(code, ())
+        )
+
+    def of(self, code: int) -> Iterator[int]:
+        yield from self.pairs.get(code, ())
+        for held, _ in self.not_told.get(code, ()):
+            yield from held
+
+    def doubts(self) -> set[int]:
+        found = {beside.doubt for held in self.pairs.values() for beside in held.values()}
+        return found | {why.doubt for held in self.not_told.values() for _, why in held}
+
+    def as_sure(self, doubt: int) -> _Partners:
+        """The overlaps of no more than `doubt`."""
+        return _Partners(
+            pairs={
+                code: {other: beside for other, beside in held.items() if beside.doubt <= doubt}
+                for code, held in self.pairs.items()
+            },
+            not_told={
+                code: [(others, why) for others, why in held if why.doubt <= doubt]
+                for code, held in self.not_told.items()
+            },
+        )
+
+    def components(self, size: int) -> pa.Array:
+        """A number for each code below `size`, one number for those that overlap, directly or
+        through others."""
+        joined = _Joined()
+        for code, held in self.pairs.items():
+            for other in held:
+                joined.join(code, other)
+        met: set[frozenset[int]] = set()
+        for code, groups in self.not_told.items():
+            for held, _ in groups:
+                joined.join(code, next(iter(held)))
+                if held not in met:
+                    met.add(held)
+                    for other in held:
+                        joined.join(code, other)
+        return joined.numbers(size)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Search:
+    """Some amounts and what their codes stand for. `codes` has a row for each amount: its cell,
+    side, its `_MARKS`, and a code for each of `names`, the columns compared. `texts` has the text
+    of each code, from 1, and 0 is a cell with none. `partly` are the columns that a cell of the
+    code 0 may still state, each with the column of what it states (`_of_families`)."""
+
+    codes: pa.Table
+    names: tuple[str, ...]
+    texts: Mapping[str, pa.Array]
+    partly: Mapping[str, str] = field(default_factory=dict)
+    _said: dict[tuple[str, int], str | None] = field(default_factory=dict)
+
+    def of(self, mask: pa.Array) -> _Search:
+        return replace(self, codes=self.codes.filter(mask))
+
+    def with_column(self, name: str, column: pa.Array) -> _Search:
+        at = self.codes.column_names.index(name)
+        return replace(self, codes=self.codes.set_column(at, name, column))
+
+    def column(self, name: str) -> pa.Array:
+        return self.codes.column(name).combine_chunks()
+
+    def key(self, *names: str, instead: Mapping[str, pa.Array] | None = None) -> pa.Array:
+        """One code for the cells of `names`, with the columns of `instead` in place of theirs."""
+        parts = []
+        for name in names:
+            held = (instead or {}).get(name)
+            column = self.column(name) if held is None else held
+            parts.append(([column], (scalar_kernel("max", column).as_py() or 0) + 1))
+        return combined(parts, counts=(self.codes.num_rows,))[0]
+
+    def text(self, name: str, code: int) -> str | None:
+        if (name, code) not in self._said:
+            self._said[name, code] = self.texts[name][code - 1].as_py() if code else None
+        return self._said[name, code]
+
+    def held(self, name: str) -> dict[str, int]:
+        """The code of each text of the column `name`, in the order of the texts."""
+        found = cast("list[int]", self.column(name).unique().to_pylist())
+        return dict(sorted((cast("str", self.text(name, code)), code) for code in found if code))
+
+
+def shared_amount(added: Sequence[Added], *, memberships: Memberships) -> CountedTwice | None:
+    """What a cell of `added` counts twice, the surest found, or `None` where nothing is known to
+    be."""
+    search = _coded(added)
+    several = _on_several(search.column(_CELL), search.column(_SIDE))
+    search = search.of(several)
+    if not search.codes.num_rows:
+        return None
+    families = _families(search, variables=memberships.variables)
+    search = _of_families(_settled(search), families)
+    if not search.codes.num_rows:
+        return None
+    return _surest(search, memberships=memberships)
+
+
+def same_amounts(ones: Sequence[CountedRows], others: Sequence[CountedRows]) -> pa.Array:
+    """The values that count exactly the same amounts in `ones` and in `others`."""
+    search = _coded(
+        [
+            Added(counted=part, cells=part.values, sides=_flag(bool(side), len(part.values)))
+            for side, parts in enumerate((ones, others))
+            for part in parts
+        ]
+    )
+    cells = search.column(_CELL)
+    apart = _on_several(cells, _kinds(search))
+    return cells.filter(array_kernel("invert", apart)).unique()
+
+
+def _coded(added: Sequence[Added]) -> _Search:
+    names = list(dict.fromkeys(name for each in added for name in each.counted.source.column_names))
+    parts: list[dict[str, pa.Array]] = [
+        {
+            _CELL: each.cells,
+            _SIDE: each.sides,
+            _TAKEN: _flag(each.counted.taken, len(each.cells)),
+            _PART: _flag(each.counted.in_part, len(each.cells)),
+            _CHOSEN: _flag(each.counted.chosen, len(each.cells)),
+            _DOUBT: _flag(each.counted.in_doubt, len(each.cells)),
+            _AGAIN: _flag(each.counted.again, len(each.cells)),
+        }
+        for each in added
+    ]
+    texts: dict[str, pa.Array] = {}
+    for name in names:
+        having = [each for each in added if name in each.counted.source.column_names]
+        codes, texts[name] = text_codes([each.counted.source.column(name) for each in having])
+        held = {id(each): code for each, code in zip(having, codes, strict=True)}
+        for each, part in zip(added, parts, strict=True):
+            code = held.get(id(each))
+            part[name] = (
+                _flag(False, len(each.cells)) if code is None else code.take(each.counted.rows)
+            )
+    schema = pa.schema([(name, pa.int32()) for name in (_CELL, _SIDE, *_MARKS, *names)])
+    return _Search(
+        codes=pa.concat_tables([pa.table(part).cast(schema) for part in parts])
+        if parts
+        else schema.empty_table(),
+        names=tuple(name for name in names if name != PROVENANCE),
+        texts=texts,
+    )
+
+
+def _flag(on: bool, count: int) -> pa.Array:
+    return pa.repeat(pa.scalar(int(on), pa.int32()), count)
+
+
+def _on_several(codes: pa.Array, sides: pa.Array) -> pa.Array:
+    """Whether each of `codes` is one that two or more of the `sides` beside it have."""
+    held = pa.table({"code": codes, "side": sides}).group_by("code")
+    ends = held.aggregate([("side", "min"), ("side", "max")])
+    several = array_kernel(
+        "not_equal",
+        ends.column("side_min").combine_chunks(),
+        ends.column("side_max").combine_chunks(),
+    )
+    return array_kernel(
+        "is_in", codes, value_set=ends.column("code").combine_chunks().filter(several)
+    )
+
+
+def _families(search: _Search, *, variables: VariablesRead) -> pa.Array:
+    """The family of each code of `stat_var`: a number that two cells have when they add up a
+    variable in common, directly or through another cell."""
+    held = search.held(STAT_VAR_COLUMN)
+    joined = _Joined()
+    holders: dict[str, int] = {}
+    for value, code in held.items():
+        for variable in variables(value):
+            joined.join(holders.setdefault(variable, code), code)
+    return joined.numbers(len(search.texts[STAT_VAR_COLUMN]) + 1)
+
+
+def _settled(search: _Search) -> _Search:
+    """`search` without each amount counted that one the same taken away in its cell leaves nothing
+    of, and without the one taken away. The two are both counted in full or both in part, and
+    neither is in doubt."""
+    if not scalar_kernel("any", array_kernel("equal", search.column(_TAKEN), 1)).as_py():
+        return search
+    sure = array_kernel("equal", search.column(_DOUBT), 0)
+    taken = array_kernel("equal", search.column(_TAKEN), 1)
+    counted = array_kernel("and_", sure, array_kernel("invert", taken))
+    taken = array_kernel("and_", sure, taken)
+    same = search.key(_CELL, _PART, *search.names)
+    # The first of several counted meets the first of several taken away, and so on.
+    ordinal = _ordinals(search.key(_TAKEN, _PART, _DOUBT, _CELL, *search.names))
+    each = combined(
+        [([dense(same)[0]], len(same) + 1), ([ordinal], len(same) + 1)], counts=(len(same),)
+    )[0]
+    gone = array_kernel(
+        "or_",
+        array_kernel("and_", counted, array_kernel("is_in", each, value_set=each.filter(taken))),
+        array_kernel("and_", taken, array_kernel("is_in", each, value_set=each.filter(counted))),
+    )
+    return search.of(array_kernel("invert", gone))
+
+
+def _ordinals(codes: pa.Array) -> pa.Array:
+    """How many of `codes` before each are its equal."""
+    order = array_kernel("sort_indices", codes)
+    held = codes.take(order)
+    numbers = row_numbers(len(codes))
+    # In order, the first of each code is where the sorted codes first have it.
+    within = array_kernel("subtract", numbers, array_kernel("index_in", held, value_set=held))
+    return within.take(array_kernel("sort_indices", order)).cast(pa.int32())
+
+
+def _of_families(search: _Search, families: pa.Array) -> _Search:
+    """`search` by cell and family of variables in place of the cell alone, less the amounts of
+    one side alone. A role or dimension that only some of the amounts there state is left out of
+    them, but for the reporter, and what they state is kept aside (`_Search.partly`)."""
+    if not search.codes.num_rows:
+        return search
+    family = families.take(search.column(STAT_VAR_COLUMN))
+    groups = dense(search.key(_CELL, STAT_VAR_COLUMN, instead={STAT_VAR_COLUMN: family}))[0]
+    several = _on_several(groups, search.column(_SIDE))
+    search = search.with_column(_CELL, groups).of(several)
+    groups = search.column(_CELL)
+    nothing = pa.scalar(0, pa.int32())
+    for name in search.names:
+        held = search.column(name)
+        stated = array_kernel("not_equal", held, 0)
+        lacking = groups.filter(array_kernel("invert", stated)).unique()
+        if (
+            name != REPORTING_ORGANISATION_COLUMN
+            and len(lacking)
+            and scalar_kernel("any", stated).as_py()
+        ):
+            partly = array_kernel("is_in", groups, value_set=lacking)
+            aside = f"{name} aside"
+            search = search.with_column(name, array_kernel("if_else", partly, nothing, held))
+            search = replace(
+                search,
+                codes=search.codes.append_column(
+                    aside, array_kernel("if_else", partly, held, nothing)
+                ),
+                partly={**search.partly, name: aside},
+            )
+    return search
+
+
+def _surest(search: _Search, *, memberships: Memberships) -> CountedTwice | None:
+    """The surest amount that two sides of a cell add: first by the overlaps known, then by those
+    of some years only, then by those not known."""
+    names = [name for name in search.names if _can_overlap(name)]
+    # Amounts that can overlap or take one another away agree on every other dimension.
+    kinds = dense(search.key(_CELL, *(name for name in search.names if name not in names)))[0]
+    search = replace(search, codes=search.codes.append_column(_KIND, kinds))
+    adds = array_kernel("equal", search.column(_TAKEN), 0)
+    several = _on_several(kinds.filter(adds), search.column(_SIDE).filter(adds))
+    near = search.of(array_kernel("is_in", kinds, value_set=kinds.filter(adds).filter(several)))
+    if not near.codes.num_rows:
+        return None
+    read = {name: _partners(near, name, memberships=memberships) for name in names}
+    adds = array_kernel("equal", near.column(_TAKEN), 0)
+    taken = _TakenAway.of(
+        near.of(array_kernel("invert", adds)), names, partners=read, memberships=memberships
+    )
+    added = near.of(adds)
+    known = True
+    for doubt in sorted({0, *(doubt for held, _ in read.values() for doubt in held.doubts())}):
+        sure = {name: held.as_sure(doubt) for name, (held, _) in read.items()}
+        groups = {name: sure[name].components(len(search.texts[name]) + 1) for name in names}
+        found = _alike(added, names, groups=groups)
+        if not found.codes.num_rows:
+            continue
+        shared, all_known = _first_shared(
+            found, names, sure, doubt=doubt, taken=taken, memberships=memberships
+        )
+        if shared is not None:
+            return shared
+        known = known and all_known
+    if known and not all(read_all for _, read_all in read.values()):
+        # Any two values of a column whose overlaps were not all read may overlap.
+        groups = {
+            name: held.components(size) if read_all else pa.repeat(pa.scalar(0, pa.int32()), size)
+            for name, (held, read_all) in read.items()
+            for size in (len(search.texts[name]) + 1,)
+        }
+        known = not _alike(added, names, groups=groups).codes.num_rows
+    return None if known else CountedTwice()
+
+
+def _can_overlap(name: str) -> bool:
+    return (
+        name in (PLACE_ROLE, TIME_PERIOD_COLUMN, STAT_VAR_COLUMN, REPORTING_ORGANISATION_COLUMN)
+        or name in PARTY_ROLES
+    )
+
+
+def _alike(search: _Search, names: Sequence[str], *, groups: Mapping[str, pa.Array]) -> _Search:
+    """The amounts of `search` that one of another side is equal to on each of `names`, by the
+    number `groups` has for each code. Those equal have one `_ALIKE` code."""
+    instead = {name: held.take(search.column(name)) for name, held in groups.items()}
+    alike = search.key(_KIND, *names, instead=instead)
+    codes = search.codes.append_column(_ALIKE, alike)
+    return replace(search, codes=codes.filter(_on_several(alike, search.column(_SIDE))))
+
+
+def _kinds(search: _Search) -> pa.Array:
+    """A number for the side of each amount, one number for the sides of a cell that have exactly
+    the same amounts."""
+    sides = dense(search.key(_CELL, _SIDE))[0]
+    amounts = dense(search.key(_TAKEN, _CHOSEN, *search.names))[0]
+    each = pa.table({"side": sides, "amount": amounts}).group_by(["side", "amount"]).aggregate([])
+    # A set is told by its size and two sums of its members' scrambled numbers.
+    number = each.column("amount").combine_chunks().cast(pa.uint64())
+    each = each.append_column("one", _scrambled(number, 0x9E3779B97F4A7C15))
+    each = each.append_column("two", _scrambled(number, 0xC2B2AE3D27D4EB4F))
+    sets = each.group_by("side").aggregate([("amount", "count"), ("one", "sum"), ("two", "sum")])
+    told = [
+        dense(sets.column(name).combine_chunks()) for name in ("amount_count", "one_sum", "two_sum")
+    ]
+    kind = dense(combined([([codes], above) for codes, above in told], counts=(len(sets),))[0])[0]
+    return kind.take(
+        array_kernel("index_in", sides, value_set=sets.column("side").combine_chunks())
+    )
+
+
+def _scrambled(numbers: pa.Array, factor: int) -> pa.Array:
+    """`numbers` spread over the 64-bit range, as SplitMix64 does."""
+    mixed = array_kernel(
+        "multiply",
+        array_kernel("add", numbers, pa.scalar(1, pa.uint64())),
+        pa.scalar(factor, pa.uint64()),
+    )
+    for shift, by in ((30, 0xBF58476D1CE4E5B9), (27, 0x94D049BB133111EB)):
+        mixed = array_kernel(
+            "bit_wise_xor", mixed, array_kernel("shift_right", mixed, pa.scalar(shift, pa.uint64()))
+        )
+        mixed = array_kernel("multiply", mixed, pa.scalar(by, pa.uint64()))
+    return array_kernel(
+        "bit_wise_xor", mixed, array_kernel("shift_right", mixed, pa.scalar(31, pa.uint64()))
+    )
+
+
+type _Key = tuple[int, ...]
+"""The codes of an amount in the columns that can overlap, but for its period."""
+
+
+type _Aside = tuple[int, ...]
+"""The codes an amount states of the columns left out of the comparison (`_Search.partly`)."""
+
+
+@dataclass(slots=True)
+class _Sides:
+    """The sides that add one amount: those that surely do, those of them that do not repeat
+    another, and those in doubt."""
+
+    sure: set[int] = field(default_factory=set)
+    first: set[int] = field(default_factory=set)
+    in_doubt: set[int] = field(default_factory=set)
+
+    def beside(self, other: _Sides) -> int | None:
+        """0 where two sides add the one amount and the other, 2 where they may, and else `None`."""
+        ones, others = (self.first, other.first) if self is other else (self.sure, other.sure)
+        if ones and others and len(ones | others) > 1:
+            return 0
+        if any(
+            sure and unsure and len(sure | unsure) > 1
+            for sure, unsure in ((ones, other.in_doubt), (others, self.in_doubt))
+        ):
+            return 2
+        return None
+
+
+type _Held = Mapping[int, Mapping[_Key, Mapping[_Aside, _Sides]]]
+"""Amounts by the code of their period, each with the sides that add it."""
+
+
+def _first_shared(
+    search: _Search,
+    names: Sequence[str],
+    partners: Mapping[str, _Partners],
+    *,
+    doubt: int,
+    taken: _TakenAway,
+    memberships: Memberships,
+) -> tuple[CountedTwice | None, bool]:
+    """The first two amounts of `search` that overlap by `partners`, no less surely than `doubt`,
+    and that `taken` leaves counted twice, or else the first two that do in some years only. And
+    whether the rest is known: every amount it had to compare was compared (`_MOST_STEPS`,
+    `Memberships.spent`), and none may be counted twice."""
+    rest = _but_the_period(names)
+    pairs = _Pairs(
+        search=search,
+        names=rest,
+        columns=[partners[name] for name in rest],
+        taken=taken,
+        memberships=memberships,
+    )
+    near = _Near(columns=pairs.columns)
+    in_some_years: CountedTwice | None = None
+    steps = 0
+    known = True
+    for kind, held in _groups(search, rest, spent=memberships.spent):
+        for periods in _met(held, partners[TIME_PERIOD_COLUMN]):
+            ones, twos = (held[period] for period in periods)
+            away = taken.beside(kind, *periods)
+            steps += len(ones)
+            for key, sides in ones.items():
+                others = near.of(key, twos)
+                if away is not None and key in away.silent:
+                    others = others - away.silent[key]
+                steps += len(others)
+                for other in sorted(others):
+                    if steps + near.steps + taken.steps > _MOST_STEPS or memberships.spent():
+                        return in_some_years, False
+                    if other < key and periods[0] == periods[1]:
+                        continue
+                    for (aside, one), (beside, two) in product(sides.items(), twos[other].items()):
+                        steps += 1
+                        unsure = None if _differ(aside, beside) else one.beside(two)
+                        if unsure is None:
+                            continue
+                        found, told = pairs.left_twice(
+                            (key, aside), (other, beside), periods, away, unsure=bool(unsure)
+                        )
+                        known = known and told
+                        if found is None:
+                            continue
+                        if found.doubt <= doubt:
+                            return found, True
+                        in_some_years = in_some_years or found
+    return in_some_years, known and not memberships.spent()
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Pairs:
+    """What tells whether two amounts that overlap by `columns`, one for each of `names`, are counted
+    twice."""
+
+    search: _Search
+    names: Sequence[str]
+    columns: Sequence[_Partners]
+    taken: _TakenAway
+    memberships: Memberships
+
+    def left_twice(
+        self,
+        one: _Amount,
+        other: _Amount,
+        periods: tuple[int, int],
+        away: _Away | None,
+        *,
+        unsure: bool,
+    ) -> tuple[CountedTwice | None, bool]:
+        """What two amounts of `periods` count twice beside what is taken `away`, and whether the
+        rest is known. They share the days from the start of the later of the two. `unsure` says
+        that a value may add but one of the two."""
+        when, then = (self.search.text(TIME_PERIOD_COLUMN, code) or "" for code in periods)
+        start = max(
+            when, then, key=lambda period: parse_time_period(period).start if period else ""
+        )
+        key, against = one[0], other[0]
+        found = _described(self.search, self.names, key, against, self.columns, period=when)
+        if found is None:
+            return None, True
+        if away is not None and not self.taken.whole:
+            return None, False
+        from_both = [] if away is None else self.taken.from_both(away, one, other)
+        if away is None or not from_both:
+            found = self._in_the_period(found, key, against, start)
+            return (None, False) if found is not None and unsure else (found, True)
+        told = bool(found.refs)
+        # What states nothing aside is taken from the two whatever they state.
+        whatever = [each for each, aside in from_both if not any(aside)]
+        if whatever and (found.doubt or self.taken.left_over(key, against, whatever, None) is None):
+            away.silent.setdefault(key, set()).add(against)
+            away.silent.setdefault(against, set()).add(key)
+        if unsure or found.doubt:
+            return None, told
+        keys = [each for each, _ in from_both]
+        if self.taken.left_over(key, against, keys, None) is None:
+            return None, told and not self.taken.unread(keys, key, against)
+        found = self._in_the_period(found, key, against, start)
+        if found is None:
+            return None, told
+        if (left := self.taken.left_over(key, against, keys, start)) is None:
+            return None, told
+        between, member = left
+        if between == set(found.refs) and found.member not in between:
+            found = replace(found, member=member)
+        return found, True
+
+    def _in_the_period(
+        self, found: CountedTwice, one: _Key, other: _Key, period: str
+    ) -> CountedTwice | None:
+        """`found`, how two amounts overlap by the members of today, by those of `period`
+        (`Memberships.shared_in`). The least sure role decides, and `None` is one that no day tells
+        of."""
+        for name, code, against, column in zip(self.names, one, other, self.columns, strict=True):
+            if code == against or (name != PLACE_ROLE and name not in PARTY_ROLES):
+                continue
+            beside = column.beside(code, against)
+            if beside is None or beside.member is None or beside.doubt:
+                continue
+            first, second = sorted(self.search.text(name, each) or "" for each in (code, against))
+            shared = self.memberships.shared_in(name, first, second, beside.member, period)
+            if shared is None:
+                return None
+            if shared.doubt > found.doubt or (first, second) == found.refs:
+                found = replace(
+                    found,
+                    refs=(first, second),
+                    member=shared.shared,
+                    in_some_years=shared.in_some_years,
+                )
+        return found
+
+
+def _but_the_period(names: Sequence[str]) -> list[str]:
+    return [name for name in names if name != TIME_PERIOD_COLUMN]
+
+
+def _met(held: _Held, periods: _Partners) -> Iterator[tuple[int, int]]:
+    """Every two periods of `held` that meet, each with itself too."""
+    for period in held:
+        yield period, period
+        yield from ((period, other) for other in periods.of(period) if period < other in held)
+
+
+@dataclass(kw_only=True)
+class _Near:
+    """The amounts that overlap each amount by `columns`, whatever their period, kept for the
+    periods to come. `steps` counts those compared."""
+
+    columns: Sequence[_Partners]
+    steps: int = 0
+    _all: dict[_Key, set[_Key]] = field(default_factory=dict, init=False)
+    _some: dict[_Key, tuple[set[_Key], set[_Key]]] = field(default_factory=dict, init=False)
+
+    def of(self, key: _Key, held: Mapping[_Key, object]) -> set[_Key]:
+        """Those of `held` that overlap `key`, with `key` itself where it is there."""
+        if (every := self._all.get(key)) is not None:
+            return held.keys() & every
+        met, apart = self._some.setdefault(key, (set(), set()))
+        new = held.keys() - met - apart
+        if new:
+            each = list(zip(key, self.columns, strict=True))
+            size = prod(1 + column.count(code) for code, column in each)
+            if size <= len(new):
+                self.steps += size
+                every = self._all[key] = set(
+                    product(*((code, *column.of(code)) for code, column in each))
+                )
+                return held.keys() & every
+            self.steps += len(new)
+            for other in new:
+                (met if _all_beside(key, other, self.columns) else apart).add(other)
+        return held.keys() & met
+
+
+def _differ(one: _Aside, other: _Aside) -> bool:
+    """Whether two amounts state different values of one column."""
+    return any(
+        first and second and first != second for first, second in zip(one, other, strict=True)
+    )
+
+
+def _all_beside(key: _Key, other: _Key, partners: Sequence[_Partners]) -> bool:
+    return all(
+        code == beside or held.beside(code, beside) is not None
+        for code, beside, held in zip(key, other, partners, strict=True)
+    )
+
+
+def _groups(
+    search: _Search, rest: Sequence[str], *, spent: Callable[[], bool]
+) -> Iterator[tuple[int, _Held]]:
+    """The amounts of `search` with one `_ALIKE` code, by their period and then by the columns
+    `rest`, each with the sides that add it, a code at a time, after their `_KIND`. Few rows are
+    read ahead of the group that is asked for, and none once the time of the check is `spent`."""
+    asides = list(search.partly.values())
+    names = [_ALIKE, _KIND, _SIDE, _DOUBT, _AGAIN, TIME_PERIOD_COLUMN, *rest, *asides]
+    group: dict[int, dict[_Key, dict[_Aside, _Sides]]] = {}
+    last: tuple[int, int] | None = None
+    ordered = search.codes.select(names).sort_by(_ALIKE)
+    for batch in ordered.to_batches(max_chunksize=_ROWS_AHEAD):
+        if spent():
+            return
+        for alike, kind, side, in_doubt, again, period, *codes in zip(
+            *(column.to_pylist() for column in batch.columns), strict=True
+        ):
+            if last is not None and alike != last[0]:
+                yield last[1], group
+                group = {}
+            last = alike, kind
+            key, aside = tuple(codes[: len(rest)]), tuple(codes[len(rest) :])
+            sides = group.setdefault(period, {}).setdefault(key, {}).setdefault(aside, _Sides())
+            if in_doubt:
+                sides.in_doubt.add(side)
+                continue
+            sides.sure.add(side)
+            if not again:
+                sides.first.add(side)
+    if last is not None:
+        yield last[1], group
+
+
+type _Amount = tuple[_Key, _Aside]
+
+
+@dataclass(kw_only=True)
+class _Away:
+    """`amounts` taken away in the periods two amounts share, one for all the cells and periods that
+    have the same. `silent` are the amounts that, beside each amount, these leave no witness in any
+    period, and `reach` those of them that overlap each amount."""
+
+    amounts: Sequence[_Amount]
+    silent: dict[_Key, set[_Key]] = field(default_factory=dict, init=False)
+    reach: dict[_Amount, frozenset[_Amount]] = field(default_factory=dict, init=False)
+
+
+@dataclass(kw_only=True)
+class _TakenAway:
+    """The amounts of a search that are taken away, by their `_KIND` and period, and with `whole`
+    false not all that overlap them were read. `steps` counts those compared."""
+
+    kinds: Mapping[int, Mapping[int, Sequence[_Amount]]]
+    search: _Search
+    names: Sequence[str]
+    partners: Mapping[str, _Partners]
+    memberships: Memberships
+    whole: bool
+    steps: int = 0
+    _meet: dict[tuple[int, int, int], bool] = field(default_factory=dict, init=False)
+    _beside: dict[tuple[int, int, int], _Away] = field(default_factory=dict, init=False)
+    _alike: dict[frozenset[_Amount], _Away] = field(default_factory=dict, init=False)
+
+    @classmethod
+    def of(
+        cls,
+        search: _Search,
+        names: Sequence[str],
+        *,
+        partners: Mapping[str, tuple[_Partners, bool]],
+        memberships: Memberships,
+    ) -> _TakenAway:
+        rest = _but_the_period(names)
+        columns = [_KIND, TIME_PERIOD_COLUMN, *rest, *search.partly.values()]
+        rows = search.codes.select(columns).group_by(columns).aggregate([])
+        kinds: dict[int, dict[int, list[_Amount]]] = {}
+        for kind, period, *codes in zip(
+            *(rows.column(name).to_pylist() for name in columns), strict=True
+        ):
+            amount = tuple(codes[: len(rest)]), tuple(codes[len(rest) :])
+            kinds.setdefault(kind, {}).setdefault(period, []).append(amount)
+        return cls(
+            kinds=kinds,
+            search=search,
+            names=rest,
+            partners={name: held for name, (held, _) in partners.items()},
+            memberships=memberships,
+            whole=all(read_all for _, read_all in partners.values()),
+        )
+
+    def beside(self, kind: int, one: int, other: int) -> _Away | None:
+        """What is taken away of a `_KIND` in periods that meet both of two, `None` where the kind
+        has nothing taken away."""
+        if kind not in self.kinds:
+            return None
+        at = kind, one, other
+        if at not in self._beside:
+            periods = self.partners[TIME_PERIOD_COLUMN]
+            near = {one, *periods.of(one)} & {other, *periods.of(other)}
+            amounts = frozenset(
+                amount for period in near for amount in self.kinds[kind].get(period, ())
+            )
+            if amounts not in self._alike:
+                self._alike[amounts] = _Away(amounts=sorted(amounts))
+            self._beside[at] = self._alike[amounts]
+        return self._beside[at]
+
+    def from_both(self, away: _Away, one: _Amount, other: _Amount) -> list[_Amount]:
+        """Those of `away` that may overlap both of two amounts."""
+        for amount in (one, other):
+            if amount not in away.reach:
+                self.steps += len(away.amounts)
+                away.reach[amount] = frozenset(
+                    each for each in away.amounts if self._meets(each, amount)
+                )
+        return sorted(away.reach[one] & away.reach[other])
+
+    def _meets(self, one: _Amount, other: _Amount) -> bool:
+        (key, aside), (against, beside) = one, other
+        return all(
+            self._meet_in(index, *codes)
+            for index, codes in enumerate(zip(key, against, strict=True))
+        ) and not any(
+            stated and held and stated != held and not _can_overlap(name)
+            for name, stated, held in zip(self.search.partly, aside, beside, strict=True)
+        )
+
+    def _meet_in(self, index: int, one: int, other: int) -> bool:
+        if one == other:
+            return True
+        at = (index, one, other)
+        if at not in self._meet:
+            name = self.names[index]
+            texts = [self.search.text(name, code) for code in (one, other)]
+            self._meet[at] = self.partners[name].beside(one, other) is not None or (
+                name in PARTY_ROLES
+                and (None in texts or self.memberships.may_meet(name, *cast("list[str]", texts)))
+            )
+        return self._meet[at]
+
+    def unread(self, away: Sequence[_Key], *amounts: _Key) -> bool:
+        """Whether one of `away` overlaps one of `amounts` only for a read that failed."""
+        return any(
+            (why := self.partners[name].beside(code, against)) is not None and not why.named
+            for key in away
+            for amount in amounts
+            for name, code, against in zip(self.names, key, amount, strict=True)
+        )
+
+    def left_over(
+        self, one: _Key, other: _Key, away: Sequence[_Key], period: str | None
+    ) -> tuple[set[str], str] | None:
+        """The places or parties of `one` and `other` in a role that alone tells them from all of
+        `away`, and a country or a party in both that none of `away` has, in `period` or today
+        (`Memberships.left_over`)."""
+        for index, name in enumerate(self.names):
+            if name != PLACE_ROLE and name not in PARTY_ROLES:
+                continue
+            first, second = (self.search.text(name, key[index]) for key in (one, other))
+            taken = {self.search.text(name, key[index]) for key in away}
+            if first is None or second is None or None in taken:
+                continue
+            refs = cast("set[str]", taken)
+            if (left := self.memberships.left_over(name, first, second, refs, period)) is not None:
+                return {first, second}, left
+        return None
+
+
+def _described(
+    search: _Search,
+    names: Sequence[str],
+    key: _Key,
+    other: _Key,
+    partners: Sequence[_Partners],
+    *,
+    period: str,
+) -> CountedTwice | None:
+    """The two amounts by a role they differ on, or by the first they have. `None` where they
+    differ on no role and are of two variables, which is no overlap of places or parties."""
+    roles = [
+        index
+        for index, name in enumerate(names)
+        if (name == PLACE_ROLE or name in PARTY_ROLES) and key[index]
+    ]
+    differing = [index for index in roles if key[index] != other[index]]
+    if not differing:
+        variable = names.index(STAT_VAR_COLUMN) if STAT_VAR_COLUMN in names else None
+        if not roles or (variable is not None and key[variable] != other[variable]):
+            return None
+        ref = search.text(names[roles[0]], key[roles[0]]) or ""
+        return CountedTwice(refs=(ref, ref), member=ref, period=period)
+    # The two share an amount only where they overlap on every role, so the least sure role decides.
+    found = [
+        (index, beside)
+        for index in differing
+        if (beside := partners[index].beside(key[index], other[index])) is not None
+    ]
+    index, beside = max(found, key=lambda each: each[1].doubt)
+    if not beside.named:
+        return CountedTwice()
+    one, two = sorted(search.text(names[index], code) or "" for code in (key[index], other[index]))
+    return CountedTwice(
+        refs=(one, two), member=beside.member, in_some_years=beside.in_some_years, period=period
+    )
+
+
+def _partners(search: _Search, name: str, *, memberships: Memberships) -> tuple[_Partners, bool]:
+    """The other values of the column `name` that overlap each of its values, and whether all were
+    read (`_MOST_PAIRS`, `Memberships.spent`)."""
+    held = search.held(name)
+    pairs: dict[int, dict[int, _Beside]] = {}
+    not_told: dict[int, list[tuple[frozenset[int], _Beside]]] = {}
+    partners = _Partners(pairs=pairs, not_told=not_told)
+    if name == REPORTING_ORGANISATION_COLUMN:
+        # An amount that names no reporter may be any reporter's.
+        if held and scalar_kernel("any", array_kernel("equal", search.column(name), 0)).as_py():
+            pairs[0] = dict.fromkeys(held.values(), _Beside())
+            pairs.update({code: {0: _Beside()} for code in held.values()})
+        return partners, True
+    if len(held) < 2:
+        return partners, True
+    taken = 0
+    for found in _overlaps(search, name, list(held), memberships=memberships):
+        if memberships.spent():
+            return partners, False
+        if isinstance(found, PlacesNotTold):
+            taken += len(found.ones) + len(found.others)
+            if taken > _MOST_PAIRS:
+                return partners, False
+            why = _Beside(doubt=overlap_doubt(None, None), named=found.named)
+            ones, others = (
+                frozenset(held[ref] for ref in refs) for refs in (found.ones, found.others)
+            )
+            for codes, beside in ((ones, others), (others, ones)):
+                for code in codes:
+                    not_told.setdefault(code, []).append((beside, why))
+            continue
+        taken += 1
+        if taken > _MOST_PAIRS:
+            return partners, False
+        one, other, beside = found
+        pairs.setdefault(held[one], {})[held[other]] = beside
+        pairs.setdefault(held[other], {})[held[one]] = beside
+    return partners, True
+
+
+def _overlaps(
+    search: _Search, name: str, values: Sequence[str], *, memberships: Memberships
+) -> Iterator[tuple[str, str, _Beside] | PlacesNotTold]:
+    """The overlaps among `values` of the column `name`, read one at a time."""
+    if name == PLACE_ROLE:
+        for found in memberships.places(values):
+            yield (
+                found
+                if isinstance(found, PlacesNotTold)
+                else (*found.places, _Beside(found.shared, found.in_some_years, found.doubt))
+            )
+    elif name in PARTY_ROLES:
+        parties = _parties(search, name, memberships=memberships)
+        for one, other, shared in party_overlaps(parties, members=memberships.parties):
+            yield one, other, _Beside(shared, None, overlap_doubt(shared, None))
+    elif name == TIME_PERIOD_COLUMN:
+        for one, other in _periods_that_meet(values):
+            yield one, other, _Beside()
+    else:
+        for one, other in _variables_that_meet(values, variables=memberships.variables):
+            yield one, other, _Beside()
+
+
+class _Joined:
+    """Codes joined into sets."""
+
+    def __init__(self) -> None:
+        self._parent: dict[int, int] = {}
+
+    def join(self, one: int, other: int) -> None:
+        first, second = sorted((self._first(one), self._first(other)))
+        if first != second:
+            self._parent[second] = first
+
+    def numbers(self, size: int) -> pa.Array:
+        """The least code of the set of each code below `size`."""
+        return pa.array([self._first(code) for code in range(size)], type=pa.int32())
+
+    def _first(self, code: int) -> int:
+        while (above := self._parent.get(code, code)) != code:
+            self._parent[code] = self._parent.get(above, above)
+            code = above
+        return code
+
+
+def _variables_that_meet(
+    values: Sequence[str], *, variables: VariablesRead
+) -> Iterator[tuple[str, str]]:
+    """Every two of the `stat_var` cells `values` that add up a variable in common, once for each
+    they have in common."""
+    holders: dict[str, list[str]] = {}
+    for value in values:
+        for variable in variables(value):
+            for holder in holders.setdefault(variable, []):
+                yield holder, value
+            holders[variable].append(value)
+
+
+def _periods_that_meet(periods: Sequence[str]) -> Iterator[tuple[str, str]]:
+    """Every two of `periods` with a day in common, none where all are points of one length. The
+    periods are read by their start, each beside those before it that have not ended."""
+    if len({len(period) for period in periods}) == 1 and not any("/" in each for each in periods):
+        return
+    parsed = sorted(
+        ((parse_time_period(period), period) for period in periods), key=lambda each: each[0].start
+    )
+    running: list[tuple[str, str]] = []
+    for time, period in parsed:
+        running = [(end, other) for end, other in running if end >= time.start]
+        for _, other in running:
+            yield other, period
+        running.append((f"{time.end}{_AFTER_ITS_MONTHS}", period))
+
+
+_AFTER_ITS_MONTHS = "~"
+"""Sorts a period's end after every month and day of it: 2020 ends after 2020-12-31 starts."""
+
+
+def _parties(search: _Search, role: str, *, memberships: Memberships) -> dict[str, PartyCells]:
+    """What is known of each party of `role`. One that is a total in any row is a total, and one
+    with several classes has none."""
+    columns = [role, TIME_PERIOD_COLUMN]
+    if PROVENANCE in search.codes.column_names:
+        columns.append(PROVENANCE)
+    rows = search.codes.select(columns).group_by(columns).aggregate([])
+    described: dict[str, set[PartyCells]] = {}
+    for codes in zip(*(rows.column(name).to_pylist() for name in columns), strict=True):
+        ref, period, *provenance = (
+            search.text(name, code) for name, code in zip(columns, codes, strict=True)
+        )
+        if ref is not None:
+            described.setdefault(ref, set()).add(
+                memberships.party(role, ref, period or "", provenance[0] if provenance else None)
+            )
+    found: dict[str, PartyCells] = {}
+    for ref, several in described.items():
+        kinds = {one.kind for one in several}
+        known = sorted(kind for kind in kinds if kind is not None)
+        classes = {one.party_class for one in several}
+        found[ref] = PartyCells(
+            kind=TOTAL_KIND if TOTAL_KIND in kinds else None if None in kinds else known[0],
+            party_class=classes.pop() if len(classes) == 1 else None,
+        )
+    return found
