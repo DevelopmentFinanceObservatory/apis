@@ -24,7 +24,9 @@ from dataclasses import replace
 import pytest
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from dfo_data_tools.materialise.facets.candidates import FacetBinding
+from dfo_data_tools.materialise.facets.candidates import FacetBinding, NationalCurrency
+from dfo_data_tools.materialise.facets.facets import subject_probe
+from dfo_data_tools.materialise.facets.national_currency import narrow_to_currencies
 from dfo_data_tools.materialise.output.reshape import (
     RollupNotSummableError,
     classify_columns,
@@ -266,3 +268,17 @@ def test_a_national_currency_hold_keys_on_its_currency_map():
     assert held.key == same.key
     assert held.key != redenominated.key
     assert held.key != other_stat_vars.key
+
+
+@pytest.mark.parametrize("settled", [True, False])
+def test_the_narrowed_probe_keeps_whether_its_place_scope_settled(settled):
+    probe = replace(subject_probe({FRANCE: recorded_facets()[FRANCE]}, [FRANCE]), settled=settled)
+
+    narrowed, gaps = narrow_to_currencies(
+        probe,
+        NationalCurrency(role="observationAbout"),
+        codes={FRANCE: frozenset({"EUR"})},
+    )
+
+    assert narrowed.by_place and not gaps
+    assert narrowed.settled is settled
