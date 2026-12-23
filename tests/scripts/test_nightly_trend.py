@@ -6,7 +6,7 @@ import pytest
 from dfo_evals.records import CaseResult, CheckResult, FaultClass, Run, RunManifest, Verdict
 from dfo_evals.summary import TrialOutcome
 
-from scripts.nightly_trend import History, known_failures, report, run_paths
+from scripts.nightly_trend import History, case_outcome, known_failures, report, run_paths
 from search.eval.cases import CHECK_NAMES, cases_in_tier, load_case_files
 from search.eval.corpus_dataset import corpus_dataset, corpus_digest
 
@@ -146,3 +146,41 @@ def test_a_tier_s_trend_reads_only_that_tier_s_runs(tmp_path):
     assert run_paths(paths, schedule="core") == [paths[1]]
     assert run_paths(paths, schedule="full") == [paths[2]]
     assert run_paths(paths, schedule="local") == paths
+
+
+@pytest.mark.parametrize(
+    ("answer", "stability", "detail", "outcome"),
+    [
+        ("fail", "fail", "answer passed 2 of 3 samples; unstable: entities, answer", PASS),
+        # Every sample failed `answer`; only another check varied.
+        ("fail", "fail", "answer passed 0 of 3 samples; unstable: warnings", FAIL),
+        ("fail", "pass", "answer passed 0 of 3 samples", FAIL),
+        # The first sample's `answer` was unverifiable, so nothing reads as unstable.
+        ("fail", "pass", "answer passed 2 of 3 samples", PASS),
+        ("fail", "fail", "answer passed 2 of 3 samples; unstable: measure", PASS),
+        ("fail", "n/a", None, FAIL),
+        ("pass", "fail", "answer passed 2 of 3 samples; unstable: answer", PASS),
+    ],
+)
+def test_an_answer_that_passed_on_a_later_sample_is_no_failure(answer, stability, detail, outcome):
+    result = CaseResult(
+        case_id="ken",
+        trial=1,
+        input_digest="sha256:x",
+        checks=(
+            CheckResult(name="answer", verdict=answer),
+            CheckResult(name="stability", verdict=stability, detail=detail),
+        ),
+        fault=None,
+        duration_s=1.0,
+        cost_usd=None,
+    )
+    assert case_outcome(result) is outcome
+
+
+def test_a_night_that_recovered_does_not_stop_a_later_streak():
+    history = baseline()
+    history.runs["nightly-12"]["0"] = PASS  # Failed first, passed on a later sample.
+    for day in (13, 14, 15):
+        history.runs[f"nightly-{day}"]["0"] = FAIL
+    assert "Three consecutive failures" in report(history)[0]
