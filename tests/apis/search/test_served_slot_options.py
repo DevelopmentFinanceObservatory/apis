@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import functools
 from dataclasses import replace
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -45,6 +47,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,
     RecipeTables,
@@ -52,20 +55,25 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
 )
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.materialise.facets.candidates import unit_currency_code
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.option_coverage import (
+    RoleServedFilter,
     _build_and_enrich_entity_options,
     _maybe_build_facet_options,
     _stream_slot_options_events,
     count_slot_options,
+    option_axis_facts,
 )
 from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import NO_LABELS
-from search.engine.same_shape import collapse_same_shape
+from search.engine.same_shape import _union_option_axis_facts, collapse_same_shape
 from search.engine.spec_build import RoleAxisFactInput
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import (
@@ -79,6 +87,7 @@ from tests.apis.search.support._builders import value_slot as _value_slot
 from tests.apis.search.support._conjoin_fixtures import region_result
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
+    build_coverage_index,
     empty_coverage_snapshot,
     patch_coverage,
 )
@@ -426,6 +435,27 @@ def test_an_unbound_role_bearing_menu_lists_only_the_options_the_answer_serves(m
     assert roots == spec.resolved.download.rows == 4
 
 
+def test_a_latest_menu_counts_each_pick_in_the_year_its_own_members_elect(monkeypatch):
+    """Under `latest` the answer serves one year for all its members, and a pick elects
+    again over its own. Technical assistance runs to 2021 and the project-type members to
+    2020. Every count is the rows the option's own resubmit downloads."""
+    latest = "latest"
+    [spec] = _crs_region(monkeypatch, bound={}, window=latest).specs
+
+    modality = _menu(spec, _MODALITY)
+    assert modality == {
+        "CRSCooperationModalityC": 2,
+        "CRSCooperationModalityC01": 2,
+        "CRSCooperationModalityD": 1,
+        "CRSCooperationModalityD02": 1,
+    }
+    for prop, menu in ((_MODALITY, modality), (_PURPOSE, _menu(spec, _PURPOSE))):
+        for value, rows in menu.items():
+            [pick] = _crs_region(monkeypatch, bound={prop: value}, window=latest).specs
+            assert pick.resolved.download is not None
+            assert (value, pick.resolved.download.rows) == (value, rows)
+
+
 def test_an_unbound_hierarchical_menu_counts_each_level_through_its_descendants(monkeypatch):
     """The two-level purpose menu lists roots and their children. Social infrastructure
     (100) holds all four rows, education (110) the three in policy and administration
@@ -642,6 +672,28 @@ def test_a_merged_menu_counts_a_series_two_members_serve_once():
     [merged], _residual = collapse_same_shape([kenya, ethiopia])
 
     assert _menu(merged.spec, _PURPOSE) == {"CRSPurposeCode110": 3, "CRSPurposeCode120": 1}
+
+
+def test_a_merged_menu_leaves_an_option_one_member_did_not_count_uncounted():
+    """One region counts bonds and the other leaves them undecided, so their union has no
+    count. Loans, which both count, keep theirs."""
+    series = _served(sv=2)
+    regions = [
+        SimpleNamespace(
+            option_axis_facts=(
+                OptionServedFact(property="instrument", served=served, undecided=undecided),
+            )
+        )
+        for served, undecided in (
+            ({"Loan": series, "Bond": series}, frozenset()),
+            ({"Loan": series}, frozenset({"Bond"})),
+        )
+    ]
+
+    [fact] = _union_option_axis_facts(cast(list[RegionResult], regions))
+
+    assert fact.served.keys() == {"Loan"}
+    assert fact.undecided == {"Bond"}
 
 
 # ---------------------------------------------------------------------------
@@ -863,10 +915,10 @@ def test_an_edit_the_index_decides_elects_the_index_family():
 def test_a_menu_counted_at_zero_for_every_option_is_left_uncounted(monkeypatch, caplog):
     """When the coverage index serves none of an answer's members, as when its facets lack
     metadata, counting finds no series for any option. The answer still serves data, so
-    the menus stay, uncounted, for the probe, and a warning names the drift."""
+    the menus with a served option stay, uncounted, under a warning."""
     monkeypatch.setattr(
-        "search.engine.region.option_coverage.RoleServedFilter.served",
-        lambda self, member_facts: {},
+        "search.engine.region.option_coverage.RoleServedFilter._served_in",
+        lambda self, member_facts, family_year: {},
     )
     with caplog.at_level("WARNING", logger="search.engine.region.option_coverage"):
         spec = _resubmit(monkeypatch)
@@ -878,7 +930,7 @@ def test_a_menu_counted_at_zero_for_every_option_is_left_uncounted(monkeypatch, 
 _DAC2A_GROSS = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType{}_Nominal"
 
 
-def test_a_bound_root_whose_other_roots_serve_nothing_is_counted_without_drift(monkeypatch, caplog):
+def test_a_bound_root_whose_other_roots_serve_nothing_loses_its_menu(monkeypatch, caplog):
     """Gross DAC2a disbursements of aid type 216 from Germany to Guatemala. The aid-type
     menu is the other roots, and members carry 206, 207 and 213, but only France reports
     them, so only 216 has a series from Germany. The other roots are disjoint from 216, so the zero counts are counted as they
@@ -911,57 +963,35 @@ def test_a_bound_root_whose_other_roots_serve_nothing_is_counted_without_drift(m
     assert "dac2aAidType" not in menus
 
 
-# `dac2aAidType` declares a parent the total of its children, so binding DAC2aAidType206
-# expands to it alone.
-_DAC2A_206_CHILDREN = ("DAC2aAidType201", "DAC2aAidType210", "DAC2aAidType218", "DAC2aAidType219")
-
-
 @pytest.mark.parametrize(
-    ("picks", "current", "drifted"),
+    ("picks", "served_members", "kept"),
     [
-        pytest.param({_OOF: ["sv_oof"]}, None, True, id="members-carry-an-option"),
-        pytest.param({_OOF: []}, None, False, id="no-member-carries-any-option"),
-        pytest.param({_OOF: ["sv_oof"]}, [_OOF], True, id="bound-flat-value-in-its-menu"),
+        pytest.param({_OOF: ["sv_oof"]}, {"sv_oof"}, True, id="an-option-is-served"),
+        pytest.param({_OOF: ["sv_oof"]}, {"sv_total"}, False, id="only-the-total-is-served"),
+        pytest.param({_OOF: []}, {"sv_oof"}, False, id="no-member-has-any-option"),
         pytest.param(
-            {"CRSPurposeCode121": ["sv_121"], "CRSPurposeCode100": ["sv_100"]},
-            ["CRSPurposeCode120", "CRSPurposeCode121"],
+            {"CRSPurposeCode121": ["sv_121"], "CRSPurposeCode100": ["sv_110", "sv_120"]},
+            {"sv_120"},
             True,
-            id="bound-node-beside-its-child-and-parent",
+            id="bound-node-beside-its-parent",
         ),
         pytest.param(
-            {"DAC2aAidType206": ["sv_206"], "DAC2aAidType216": ["sv_216"]},
-            ["DAC2aAidType106"],
+            {"DAC2aAidType206": ["sv_206"], "DAC2aAidType213": ["sv_213"]},
+            {"sv_216"},
             False,
             id="bound-root-beside-other-roots",
         ),
-        pytest.param(
-            {
-                **{child: [f"sv_{child}"] for child in _DAC2A_206_CHILDREN},
-                "DAC2aAidType106": ["sv_106"],
-                "DAC2aAidType216": ["sv_216"],
-            },
-            ["DAC2aAidType206"],
-            True,
-            id="bound-total-parent-root-beside-its-children",
-        ),
-        pytest.param(
-            {"DAC2aAidType206": ["sv_206"], "DAC2aAidType218": ["sv_218"]},
-            ["DAC2aAidType201"],
-            True,
-            id="bound-total-parent-node-beside-its-parent",
-        ),
     ],
 )
-def test_only_a_menu_whose_options_members_carry_counts_as_drift(picks, current, drifted):
-    """A menu counted at zero throughout is drift when the answer's members carry an option
-    that overlaps what the answer serves. When none carries any, as for a value another
-    family's vocabulary lists, the menu serves nothing and is dropped. A bound root's menu
-    of the other roots is disjoint from the bound value, so zero is a valid count."""
-    from search.engine.region.option_coverage import _drifted
+def test_only_a_zero_menu_with_a_served_option_stays_uncounted(picks, served_members, kept):
+    """A menu counted at zero throughout is wrong when a pick reads a variable the answer
+    serves, since that option has data. When the answer serves other variables alone, as
+    the family's total beside parts with no rows for its places, every pick has no data."""
+    from search.engine.region.option_coverage import _contradicts_answer
 
     fact = OptionServedFact(property=_FLOW, served={value: {} for value in picks})
 
-    assert _drifted(fact, picks, current=current, shape_id="aid") is drifted
+    assert _contradicts_answer(fact, picks, served_members, shape_id="aid") is kept
 
 
 # ---------------------------------------------------------------------------
@@ -989,22 +1019,18 @@ def _instrument_pick(value: str, *roles: str):
     return _IndexPick(dataset="ids", members={row.dcid: IndexMemberFacts(row=row, dataset="ids")})
 
 
-@pytest.mark.parametrize(
-    ("open_axes", "counted"),
-    [
-        pytest.param(frozenset({"origin"}), {"Loans": 1}, id="open-creditor"),
-        pytest.param(frozenset(), {"Bonds": 1, "Loans": 1}, id="no-open-axis"),
-    ],
-)
-def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, open_axes, counted):
-    """Debt owed by Kenya to every creditor, by instrument. The bonds pick elects a family
-    holding only the debtor-level total, whose resubmit refuses `open_role_unavailable`, so
-    it counts nothing. The loans pick elects a by-creditor twin and counts its series. With
-    no open axis both picks count."""
+def _instrument_facts(monkeypatch, *, open_axes, answer_members, series):
+    """The facts of the instrument menu of an answer on Kenya's debt that serves
+    `answer_members`, where each variable has the served series `series` gives it. The bonds
+    pick elects a family of the debtor-level total, the loans pick a by-creditor twin."""
     from typing import cast
 
     from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
-    from search.engine.region.option_coverage import RoleServedFilter, option_axis_facts
+    from search.engine.region.option_coverage import (
+        PickServed,
+        RoleServedFilter,
+        option_axis_facts,
+    )
 
     picks = {
         "Bonds": _instrument_pick("Bonds", "debtor"),
@@ -1015,8 +1041,11 @@ def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, op
         lambda query, prop, values: {value: picks[value] for value in values},
     )
     monkeypatch.setattr(
-        "search.engine.region.option_coverage.RoleServedFilter.served",
-        lambda self, member_facts: {sv: _served(**{sv: 1}) for sv in member_facts},
+        "search.engine.region.option_coverage.RoleServedFilter.served_picks",
+        lambda self, member_facts, picks: [
+            PickServed({key: rows for sv in svs for key, rows in series(sv).items()}, None)
+            for svs in picks
+        ],
     )
     shape = ShapeDraft(
         shape_id="debt",
@@ -1028,13 +1057,13 @@ def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, op
         meas_denom_dcid=None,
         slot_keys=(SlotKeyDraft(axis="what", property_dcid=_INSTRUMENT, label="instrument"),),
     )
-
-    [fact] = option_axis_facts(
+    return option_axis_facts(
         shape,
         [],
         menus={_INSTRUMENT: ["Bonds", "Loans"]},
         plan=cast(PairPlan, object()),
         member_facts={},
+        served_members=answer_members,
         served_filter=RoleServedFilter(
             probe_entities={"debtor": ["country/KEN"]},
             open_axes=open_axes,
@@ -1044,7 +1073,129 @@ def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, op
         facets_pinned=False,
     )
 
+
+@pytest.mark.parametrize(
+    ("open_axes", "counted"),
+    [
+        pytest.param(frozenset({"origin"}), {"Loans": 1}, id="open-creditor"),
+        pytest.param(frozenset(), {"Bonds": 1, "Loans": 1}, id="no-open-axis"),
+    ],
+)
+def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, open_axes, counted):
+    """Debt owed by Kenya to every creditor, by instrument. The bonds pick's resubmit
+    refuses `open_role_unavailable`, so it counts nothing. The loans pick counts its series.
+    With no open axis both picks count."""
+    [fact] = _instrument_facts(
+        monkeypatch,
+        open_axes=open_axes,
+        answer_members=(),
+        series=lambda sv: _served(**{sv: 1}),
+    )
+
     assert {value: len(series) for value, series in fact.served.items() if series} == counted
+
+
+@pytest.mark.parametrize(
+    ("answer_member", "counted"),
+    [("Debt_Total", True), ("Debt_Loans", False)],
+    ids=["total-served", "part-served"],
+)
+def test_a_menu_without_data_has_a_zero_fact_unless_the_answer_serves_an_option(
+    monkeypatch, answer_member, counted
+):
+    """No instrument has a series for Kenya. An answer that serves the total gets a fact of
+    zeros, which drops the menu. One that serves a loans variable proves the count wrong."""
+    facts = _instrument_facts(
+        monkeypatch, open_axes=frozenset(), answer_members=(answer_member,), series=lambda sv: {}
+    )
+
+    assert [fact.served for fact in facts] == ([{"Bonds": {}, "Loans": {}}] if counted else [])
+
+
+def test_an_open_slot_counts_a_value_that_only_another_role_class_takes(unlisted_index):
+    """Kenya's debt total states no provider, and IMF credit, its only loan series, does. An
+    answer over the total counts loans from the IMF series, which a pick of loans serves. The
+    two bond series declare role sets the election cannot choose between, so bonds stay
+    listed with no count. No series has a grant."""
+    total, provider, recipient = "Debt_Total", "financingProvider", "financingRecipient"
+    rows = tuple(
+        StatVarRow(
+            dcid=dcid,
+            population_type="FinancialFlow",
+            measured_property="amount",
+            stat_type="measuredValue",
+            measurement_qualifier="Nominal",
+            measurement_denominator=None,
+            observation_properties=roles,
+            constraint_properties=constraints,
+        )
+        for dcid, roles, constraints in (
+            (total, (recipient,), {}),
+            ("Debt_Imf", (provider, recipient), {"financingResource": "Loan"}),
+            ("Debt_Issued", (provider, recipient), {"financingResource": "Bond"}),
+            ("Debt_Guaranteed", ("guarantor", recipient), {"financingResource": "Bond"}),
+        )
+    )
+    unlisted_index.listed_statvars = rows
+    unlisted_index.listed_by_five_tuple = {
+        FiveTuple("FinancialFlow", "amount", "measuredValue", "Nominal"): rows
+    }
+    menu = ["Loan", "Bond", "Grant"]
+
+    facts = option_axis_facts(
+        ShapeDraft(
+            shape_id="debt",
+            label="debt",
+            pop_type_dcid="FinancialFlow",
+            meas_prop_dcid="amount",
+            stat_type_dcid="measuredValue",
+            meas_qual_dcid="Nominal",
+            meas_denom_dcid=None,
+            slot_keys=(
+                SlotKeyDraft(axis="how", property_dcid="financingResource", label="resource"),
+            ),
+            declared_roles=(recipient,),
+            sv_arc_facts={
+                total: {
+                    prop: {"nodes": [{"dcid": value}]}
+                    for prop, value in {
+                        "populationType": "FinancialFlow",
+                        "measuredProperty": "amount",
+                        "statType": "measuredValue",
+                        "measurementQualifier": "Nominal",
+                        "observationProperties": recipient,
+                    }.items()
+                }
+            },
+        ),
+        [],
+        menus={"financingResource": menu},
+        plan=cast(PairPlan, object()),
+        member_facts={},
+        served_members=(total,),
+        served_filter=RoleServedFilter(
+            probe_entities={recipient: ["country/KEN"]},
+            open_axes=frozenset(),
+            years=None,
+            coverage=build_coverage_index(
+                [
+                    (total, "f", ABSENT_ENTITY, "country/KEN", [2019, 2020, 2021]),
+                    ("Debt_Imf", "f", "InternationalMonetaryFund", "country/KEN", [2020, 2021]),
+                ],
+                role_names={
+                    total: RoleNames(donor=None, recipient=recipient),
+                    "Debt_Imf": RoleNames(donor=provider, recipient=recipient),
+                },
+            ),
+        ),
+        facets_pinned=False,
+    )
+
+    [counted] = count_slot_options([_options("financingResource", *menu)], facts, [])
+    assert {o.value.ref.ref: o.served_rows for o in counted.options if o.value.ref} == {
+        "Loan": 2,
+        "Bond": None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1289,12 +1440,17 @@ def test_a_bulk_read_options_rows_are_exact_only_in_one_facet(
     _assert_option_bounds_its_pick(rows_counted, rows_exact, pick)
 
 
-def test_a_merged_options_rows_are_its_parts_download_rows_under_latest(monkeypatch):
-    """Aid for education and aid for basic health care from Germany and France merge into
-    one answer, read at the latest year. Education's latest year is 2021, from France
-    alone, and health care's is 2020, so a pick of project-type interventions downloads
-    one row of each, the two the merged option states."""
-    rows = _TWO_DONORS_DIFFERENT_LAST_YEARS
+@pytest.mark.parametrize("health_year", [2020, 2021], ids=["years-differ", "years-agree"])
+def test_a_merged_option_is_counted_where_its_parts_elect_one_year(monkeypatch, health_year):
+    """Aid for education and aid for basic health care from Germany and France merge into one
+    answer, read at the latest year. Education's latest year is 2021, from France alone. A
+    pick on the merged answer reads one year for both, so its count is the sum of theirs when
+    health care elects 2021 too, and is not stated when it elects 2020."""
+    rows = [
+        (_PROJECT_EDUCATION, "crs", _DEU, _GTM, [2020]),
+        (_PROJECT_EDUCATION, "crs", _FRA, _GTM, [2021]),
+        (_PROJECT_HEALTH, "crs", _DEU, _GTM, [health_year]),
+    ]
     members = list(dict.fromkeys(row[0] for row in rows))
     coverage = patch_coverage(monkeypatch, rows, role_names=dict.fromkeys(members, _ROLE_NAMES))
     read = {"origins": (_DEU, _FRA), "rows": rows, "coverage": coverage, "window": "latest"}
@@ -1304,11 +1460,11 @@ def test_a_merged_options_rows_are_its_parts_download_rows_under_latest(monkeypa
     [merged], _residual = _collapse([education, replace(health, earliest_index=1)], coverage)
 
     option = _option(merged.spec, _MODALITY, "CRSCooperationModalityC01")
-    downloads = [part.specs[0].resolved.download for part in (education, health)]
-    assert all(d is not None and d.rows_exact for d in downloads)
+    pick = _crs_region(monkeypatch, bound={}, definition=merged.spec.definition, **read).specs[0]
+    assert pick.resolved.download is not None
+    assert pick.resolved.download.rows == (2 if health_year == 2021 else 1)
     assert (option.served_rows, option.served_rows_exact) == (
-        sum(d.rows for d in downloads if d is not None),
-        True,
+        (2, True) if health_year == 2021 else (None, None)
     )
 
 

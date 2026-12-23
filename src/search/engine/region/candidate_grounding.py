@@ -703,6 +703,7 @@ def _ground_one_candidate(
         bindings=cand_bindings,
         plan=_cand_filtered.plan,
         member_facts=cand_mat.member_facts or {},
+        served_members=cand_mat.sv_dcids,
         served_filter=cand_served_filter,
         facets_pinned=facets_pinned,
     ).options

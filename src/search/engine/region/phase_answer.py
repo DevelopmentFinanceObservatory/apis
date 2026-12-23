@@ -1660,6 +1660,7 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
             bindings=state.bindings,
             plan=state.elected_plan,
             member_facts=mat_result.member_facts or {},
+            served_members=mat_result.sv_dcids,
             served_filter=setup.served_filter,
             facets_pinned=setup.counts_pinned,
             conversion=counted_conversion(
