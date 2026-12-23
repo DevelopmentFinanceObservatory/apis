@@ -14,7 +14,7 @@ import json
 import logging
 import time
 import typing
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 from types import SimpleNamespace
 from typing import Any, cast
@@ -113,6 +113,7 @@ from tests.apis.search.support._harness import (
     offline_events,
     offline_resolve,
 )
+from tests.apis.search.support._held_loop import HeldLoop
 from tests.apis.search.support._reading import entity
 from tests.apis.search.test_iati_dataset import (
     CRS,
@@ -1498,13 +1499,13 @@ def test_a_streamed_rebuild_notes_its_offers_only_when_its_event_is_sent(
             raise KeyError("injected")
         return event.model_copy(update={"truncated": True})
 
-    async def past_the_deadline(awaitable: Any, **_: Any) -> Any:
-        await awaitable
+    async def past_the_deadline(read: Callable[[], Any], **_: Any) -> Any:
+        await asyncio.to_thread(read)
         raise TimeoutError
 
     monkeypatch.setattr(enrichment, "_with_part_sources", rebuild)
     if fate == "past_the_deadline":
-        monkeypatch.setattr(enrichment, "await_bounded", past_the_deadline)
+        monkeypatch.setattr(enrichment, "await_read", past_the_deadline)
 
     async def rebuilt() -> FacetOptionsEvent:
         return await enrichment._bounded_part_sources(
@@ -1516,6 +1517,39 @@ def test_a_streamed_rebuild_notes_its_offers_only_when_its_event_is_sent(
 
     assert listed == ({offer} if fate == "sent" else set())
     assert (sent is event) is (fate != "sent")
+
+
+@pytest.mark.parametrize("door", ["listing", "streamed_rebuild"])
+def test_sources_finished_while_the_loop_was_held_are_kept(
+    door: str, monkeypatch: pytest.MonkeyPatch, held_loop: HeldLoop
+):
+    """Other work holds the loop past the deadline's timer and the sources are built inside
+    the hold, so the answer or the streamed event keeps them."""
+    response = Resolution.model_validate(
+        base_response(parts=[_definite_payload("ODA", _spec("s-ODA"))])
+    )
+    event = FacetOptionsEvent(spec_id="s-gdp", axis="provenance", options=[], truncated=False)
+    listed = response.model_copy(
+        update={"query_echo": make_query_echo("listed", extract_skipped=False)}
+    )
+    rebuilt = event.model_copy(update={"truncated": True})
+    monkeypatch.setattr(wire_module, "response_with_sources", lambda *_a, **_k: listed)
+    monkeypatch.setattr(enrichment, "_with_part_sources", lambda *_a, **_k: rebuilt)
+
+    async def build() -> object:
+        deadline = time.monotonic() + 600.0
+        if door == "listing":
+            return await wire_module.listed_sources(
+                response, [], coverage=cast(Any, None), deadline=deadline
+            )
+        return await enrichment._bounded_part_sources(
+            event, response=None, answered=[], coverage=None, deadline=deadline
+        )
+
+    built = asyncio.run(build())
+
+    assert built is (listed if door == "listing" else rebuilt)
+    assert len(held_loop.loops) == 1
 
 
 @pytest.mark.parametrize("case", ["timed-out", "past-deadline", "runs-past", "in-time"])
@@ -1977,7 +2011,7 @@ def test_with_definition_rows_on_a_click_keeps_every_offer_that_has_a_row(
 
     monkeypatch.setattr(wire_module, "mint_sources", at_click)
     if failure == "timeout":
-        monkeypatch.setattr(wire_module, "await_bounded", past_the_deadline)
+        monkeypatch.setattr(wire_module, "await_read", past_the_deadline)
 
     (switched,) = _definite(_respond(switch, rows))
 
@@ -2038,11 +2072,11 @@ def test_a_discarded_listing_names_none_of_the_posted_offers_it_minted(
     assert entry.origin is not None
     if discarded == "finished_past_the_deadline":
 
-        async def past_the_deadline(awaitable: Any, **_: Any) -> Any:
-            await awaitable
+        async def past_the_deadline(read: Callable[[], Any], **_: Any) -> Any:
+            await asyncio.to_thread(read)
             raise TimeoutError
 
-        monkeypatch.setattr(wire_module, "await_bounded", past_the_deadline)
+        monkeypatch.setattr(wire_module, "await_read", past_the_deadline)
     else:
 
         def fails(*args: Any, **kwargs: Any) -> Any:
