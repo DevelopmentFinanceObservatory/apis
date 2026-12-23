@@ -321,7 +321,7 @@
       "refusal": {
        "code": "no_member_has_data_at_place",
        "action": "fix",
-       "detail": "DFO elected 1 reading. No data for female population. Try a different place, time period, or indicator.",
+       "detail": "DFO elected 1 reading. No matching data for female population in the indicators checked. Try a different place, time period, or indicator.",
        "params": {
         "elected_count": 1
        },
