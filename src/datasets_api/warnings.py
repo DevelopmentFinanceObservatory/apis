@@ -115,7 +115,8 @@ def places_or_donors_overlap_message(
     """The `PLACES_OR_DONORS_OVERLAP` message for the two places or donors `named`, `shared` a place
     or donor inside both, which is one of the two where the other includes it, and `None` where it
     is not known whether they share one. `in_some_years` is the one of the two that `shared` was in
-    for some years only. `named` is empty where the check could not be made."""
+    for some years only, or may have been where no source dates it. `named` is empty where the
+    check could not be made."""
     if not named:
         return (
             "It could not be checked whether the places or donors added up here include the same "
@@ -136,8 +137,8 @@ def places_or_donors_overlap_message(
     if in_some_years is not None:
         return (
             f"A figure here adds up or averages {one} and {other}{when}. The two may "
-            f"overlap: {in_some_years} may include {shared}, which was in it in some years only, "
-            "so the figure may count some amounts twice."
+            f"overlap: {in_some_years} may include {shared}, which may have been in it in some years "
+            "only, so the figure may count some amounts twice."
         )
     if shared in named:
         whole = other if shared == one else one

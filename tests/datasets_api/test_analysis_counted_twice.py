@@ -38,7 +38,6 @@ from dfo_analysis_engine.engine.memberships import (
     PlaceOverlap,
 )
 from dfo_analysis_engine.engine.party_overlaps import PartyCells
-from entity_resolution import place_members as place_members_module
 from entity_resolution.place_members import place_members
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import build_frame
@@ -97,8 +96,9 @@ def _flows(
     *rows: tuple[str, str, float],
     stat_var: str = "dcid:Amount_Aid",
     reporter: str | None = None,
+    period: str = "2021",
 ) -> Frame:
-    """The aid of donors to recipients in 2021, each row `(donor, recipient, value)`, as `reporter`
+    """The aid of donors to recipients in `period`, each row `(donor, recipient, value)`, as `reporter`
     states it where one is named."""
     return build_frame(
         role_keys=["financingProvider", "financingRecipient"],
@@ -107,7 +107,7 @@ def _flows(
                 "stat_var": stat_var,
                 "financingProvider": donor,
                 "financingRecipient": recipient,
-                "time_period": "2021",
+                "time_period": period,
                 "value": value,
                 "unit": "USDollar",
                 "provenance": "provenance/OECD_DAC2A",
@@ -1249,6 +1249,7 @@ def test_the_world_less_a_group_and_each_of_its_members_over_many_years_is_no_fi
 
 
 _NATO, _FINLAND, _EU, _CROATIA = "groups/NATO", "country/FIN", "EuropeanUnion", "country/HRV"
+_UN_EURO_AREA = "undata-geo/G00500270"
 
 
 @pytest.mark.parametrize(
@@ -1271,6 +1272,12 @@ _NATO, _FINLAND, _EU, _CROATIA = "groups/NATO", "country/FIN", "EuropeanUnion", 
         (_both(_only(_EU), _only("geoId/HRV")), "2005", "geoId/HRV", _EU),
         (_both(_only(_EU), _only("geoId/HRV")), "2020", "geoId/HRV", None),
         (_both(_less(_only(_EU), _only("country/GBR")), _only("europe")), "1950", None, None),
+        (_both(_only(_UN_EURO_AREA), _only(_CROATIA)), "2010", _CROATIA, _UN_EURO_AREA),
+        (_both(_only(_UN_EURO_AREA), _only(_CROATIA)), "2024", _CROATIA, None),
+        (_both(_only(_EU), _only("country/FXX")), "1950", "country/FXX", _EU),
+        (_both(_only(_EU), _only("country/FXX")), "2010", "country/FXX", None),
+        (_both(_only(_EU), _only("country/DDR")), "1980", None, None),
+        (_both(_only(_EU), _only("country/DDR")), "1991", "country/DDR", None),
     ],
     ids=[
         "joined-later",
@@ -1285,11 +1292,17 @@ _NATO, _FINLAND, _EU, _CROATIA = "groups/NATO", "country/FIN", "EuropeanUnion", 
         "part-of-a-country-that-joined-later",
         "part-of-a-country-that-had-joined",
         "no-witness-that-had-joined",
+        "a-group-under-the-id-of-another-source",
+        "a-group-under-the-id-of-another-source-joined",
+        "a-part-with-a-country-id-before-its-country-joined",
+        "a-part-with-a-country-id",
+        "a-former-state-before-it-merged",
+        "a-former-state-that-had-merged",
     ],
 )
 def test_a_country_is_in_a_group_from_the_year_it_joined(tree, year, member, in_some_years):
     places = (_W, _A, _K, _NATO, _FINLAND, _EU, _CROATIA, "EasternEurope", "groups/EEA")
-    places += ("geoId/HRV", "country/GBR", "europe")
+    places += ("geoId/HRV", "country/GBR", "europe", _UN_EURO_AREA, "country/FXX", "country/DDR")
     state = {"typeOf": ("AdministrativeArea1",), "containedInPlace": (_CROATIA,)}
     graph = FakeMintGraphReader(arcs={"geoId/HRV": state})
     data = _places(*((place, float(at + 1), year) for at, place in enumerate(places)))
@@ -1332,14 +1345,7 @@ def test_a_member_whose_day_is_not_known_is_no_overlap(days, expected):
 
 
 @pytest.mark.parametrize(("year", "sure"), [("1965", False), ("2021", True)])
-def test_a_party_is_in_a_total_from_the_year_it_joined(year, sure, monkeypatch):
-    """No total of the code index has a group with days, so the G7 is given Germany's."""
-    real = place_members_module.join_days
-    monkeypatch.setattr(
-        place_members_module,
-        "join_days",
-        lambda policy, ref: {_GERMANY: "1975-11-15"} if ref == _G7 else real(policy, ref),
-    )
+def test_a_party_is_in_a_total_from_the_year_it_joined(year, sure):
     parties = counted_twice._Parties(codes=get_index())
     found = parties.shared_in(_GERMANY, _G7, _GERMANY, year)
 
@@ -1347,3 +1353,61 @@ def test_a_party_is_in_a_total_from_the_year_it_joined(year, sure, monkeypatch):
     assert found.in_some_years == (None if sure else _G7)
     assert (parties.left_over(_GERMANY, _G7, (_KENYA,), year) == _GERMANY) is sure
     assert parties.left_over(_GERMANY, _G7, (_KENYA,), None) == _GERMANY
+
+
+_KOREA, _POLAND = "country/KOR", "country/POL"
+
+
+def _donor(ref: str) -> dict[str, Any]:
+    predicate = {"kind": "category_match", "column": "financingProvider", "values": [ref]}
+    return step("filter", _root(), predicates=[predicate])
+
+
+@pytest.mark.parametrize(
+    ("tree", "year", "member", "in_some_years"),
+    [
+        (_both(_donor(_DAC), _donor(_KOREA)), "1995", _KOREA, _DAC),
+        (_both(_donor(_DAC), _donor(_KOREA)), "2010", _KOREA, _DAC),
+        (_both(_donor(_DAC), _donor(_KOREA)), "2011", _KOREA, None),
+        (_both(_donor(_DAC), _donor(_POLAND)), "2021", _POLAND, _DAC),
+        (_both(_donor(_DAC), _donor("country/ROU")), "1995", "country/ROU", None),
+        (_both(_less(_donor(_DAC), _donor(_G7)), _donor(_POLAND)), "2021", _POLAND, _DAC),
+        (_both(_less(_donor(_DAC), _donor(_G7)), _donor(_GERMANY)), "2021", None, None),
+        (_both(_less(_donor(_DAC), _donor(_GERMANY)), _donor(_KOREA)), "1995", _KOREA, _DAC),
+    ],
+    ids=[
+        "joined-later",
+        "joined-in-the-year",
+        "joined",
+        "a-member-no-source-dates",
+        "one-the-total-counts-in-every-year",
+        "beside-others-taken",
+        "taken",
+        "joined-later-beside-another-taken",
+    ],
+)
+def test_a_donor_is_surely_in_the_dac_total_only_from_a_year_a_source_gives(
+    tree, year, member, in_some_years
+):
+    donors = (_DAC, _G7, _GERMANY, _KOREA, _POLAND, "country/ROU")
+    data = _flows(*((donor, _KENYA, 9.0) for donor in donors), period=year)
+    _, result = _run(tree, data)
+
+    found = result.evaluation.counted_twice
+    assert (found and (found.member, found.in_some_years)) == (member and (member, in_some_years))
+
+
+@pytest.mark.parametrize(
+    ("period", "in_some_years"), [("2020/2024", None), ("2024", None), ("2005/2024", _EU)]
+)
+@pytest.mark.parametrize("swapped", [False, True])
+def test_two_periods_share_the_days_from_the_later_start_on(period, in_some_years, swapped):
+    overlaps = place_overlaps.PlaceOverlaps(reads=_reads())
+    known = dataclasses.replace(
+        _KNOWN, places=overlaps, shared_in=lambda _role, *pair: overlaps.shared_in(*pair)
+    )
+    periods = (period, "2010/2024") if swapped else ("2010/2024", period)
+    frame = _places((_EU, 9.0, periods[0]), (_CROATIA, 1.0, periods[1]))
+    found = _added_up(frame, by=[], memberships=known)
+
+    assert (found.member, found.in_some_years) == (_CROATIA, in_some_years)

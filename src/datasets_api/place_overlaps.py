@@ -210,7 +210,9 @@ class PlaceOverlaps:
 
     def shared_in(self, one: str, other: str, shared: str, period: str) -> PlaceOverlap | None:
         """`dfo_analysis_engine.engine.memberships.SharedIn` for two places. The World has every
-        place in every year. A place inside a country is in a group while its country is."""
+        place in every year. A place inside a country, such as Metropolitan France, is in a group
+        while its country is, and a former state that merged into one, such as East Germany, from
+        the day it did."""
         if EARTH in (one, other):
             return PlaceOverlap(places=(one, other), shared=shared)
         days = _join_days(one), _join_days(other)
@@ -222,7 +224,10 @@ class PlaceOverlaps:
         if both := _listed(one) & _listed(other):
             return found(both, shared=shared)
         # The graph's arcs put the one in the other.
-        country = next(filter(_is_country, (shared, *_above(shared, self._arcs))), shared)
+        above = shared, *_above(shared, self._arcs)
+        if any(since > first_day(period) for since in _merged(above)):
+            return None
+        country = next((ref for ref in above if _is_country(ref) and not _is_part(ref)), shared)
         overlap = found({country}, shared=country)
         return overlap and replace(overlap, shared=shared)
 
@@ -455,6 +460,20 @@ def _listed(ref: str) -> frozenset[str]:
     """The countries a list has in `ref` today, a country in itself, none for another place."""
     lists = _declared((ref,))
     return lists.regions.get(ref) or lists.countries
+
+
+def _is_part(ref: str) -> bool:
+    from entity_resolution.place_members import place_members
+
+    return ref in place_members().parts
+
+
+def _merged(refs: Iterable[str]) -> list[str]:
+    """The day each of `refs` that was once apart from its country became part of it."""
+    from entity_resolution.place_members import place_members
+
+    since = place_members().part_since
+    return [since[ref] for ref in refs if ref in since]
 
 
 @functools.lru_cache(maxsize=_REFS_KEPT)

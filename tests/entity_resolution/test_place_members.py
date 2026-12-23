@@ -8,6 +8,7 @@ from itertools import combinations
 
 from entity_resolution.place_members import (
     declared_countries,
+    join_days,
     past_countries,
     place_members,
 )
@@ -25,6 +26,12 @@ def test_each_list_has_countries_and_a_dated_source():
     for ref, row in raw["past_members"].items():
         present = raw["regions"].get(ref, {}).get("members", ())
         assert not set(row["members"]) & set(present), ref
+    for ref, row in raw["join_years"].items():
+        assert row["sources"] and set(row["sources"]) <= set(raw["sources"]), ref
+        assert row["members"].keys() <= set(
+            declared_countries(shared_membership_policy(), ref) or ()
+        ), ref
+    assert all(row["sources"] for row in raw["parts"].values() if "since" in row)
     assert all(source["read"] for source in raw["sources"].values())
 
 
@@ -47,6 +54,14 @@ def test_each_part_leads_to_a_country():
             assert parts[met[-1]] not in met
             met.append(parts[met[-1]])
         assert met[-1].startswith("country/"), ref
+
+
+def test_a_region_with_the_days_of_a_group_has_one_for_each_member():
+    policy, known = shared_membership_policy(), place_members()
+    assert known.join_days_of.keys() <= known.regions.keys()
+    for ref, group in known.join_days_of.items():
+        assert known.regions[ref] <= (join_days(policy, ref) or {}).keys(), ref
+        assert join_days(policy, ref) == join_days(policy, group)
 
 
 def test_every_region_of_the_policy_is_declared_and_the_continents_share_no_country():

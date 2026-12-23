@@ -75,6 +75,9 @@ In DAC2A net ODA from DAC countries the East African Community (1966 to 1988) an
 Development Fund (1966 to 1993) are the whole of what the totals above exceed their members by."""
 
 
+_DAY_NOT_KNOWN = "9999-12-31"
+"""The day of joining of a member that no source dates, which is after every period."""
+
 type OverlapCheck = Literal["made", "failed"]
 """Whether a run checked what its sums count twice, or could not for a cause another run may not
 meet. An answer whose check failed stands for a short time only
@@ -264,7 +267,13 @@ class _Parties:
         left: Collection[str] = self._left[key]
         if left and period is not None:
             days = self._join_days(one), self._join_days(other)
-            left = in_all_from(first_day(period), left, *days)
+            # Of a party and a total that may lack it, `shared_in` says that they may overlap.
+            unsure = {
+                ref
+                for ref in (one, other)
+                if any(held is not None and held.get(ref) == _DAY_NOT_KNOWN for held in days)
+            }
+            left = in_all_from(first_day(period), left, *days) | (unsure & {*left})
         return min(left, key=lambda ref: (ref not in (one, other), ref), default=None)
 
     def _outside(self, one: str, other: str, taken: frozenset[str]) -> frozenset[str]:
@@ -278,18 +287,21 @@ class _Parties:
 
     def _join_days(self, ref: str) -> JoinDays:
         """The day each member of `ref` joined it. What a total counts beside its group's members
-        is in it in every year."""
+        is in it in every year. A member of a donor total whose day no source gives has
+        `_DAY_NOT_KNOWN`, since a total such as DAC countries may lack it in any year."""
         from entity_resolution.place_members import countries_of, join_days
         from entity_resolution.shared import shared_membership_policy
 
         if ref not in self._days:
             row, policy = self.codes.parties.get(ref), shared_membership_policy()
             group = None if row is None else row.totals
+            of_donors = row is not None and any(axis == "origin" for _, axis in row.published)
             days = None if group is None else join_days(policy, group)
-            if group is not None and days is not None:
+            if group is not None and (of_donors or days is not None):
                 of_group = countries_of(policy, group) or frozenset()
                 more = {*(total_members(self.codes, ref) or ()), ref} - of_group
-                days = {**days, **dict.fromkeys(more, "")}
+                unknown = dict.fromkeys(of_group if of_donors else (), _DAY_NOT_KNOWN)
+                days = {**unknown, **(days or {}), **dict.fromkeys(more, "")}
             self._days[ref] = days
         return self._days[ref]
 

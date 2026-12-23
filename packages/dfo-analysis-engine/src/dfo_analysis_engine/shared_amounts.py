@@ -14,7 +14,7 @@ is meant to be twice the figure (`CountedRows.again`).
 
 A member that joined one of two groups after the period of the amounts, or in it, is in both in some
 years only, and so is the overlap (`Memberships.shared_in`). Where something is taken away from the
-two, such a member is no witness.
+two, such a member is no witness. Two periods that meet share the days from the later start on.
 
 The amounts are compared as whole numbers (`dfo_analysis_engine.row_codes`), and most sums end
 there: two amounts that differ on a dimension other than their variable, period, places, parties and
@@ -564,8 +564,12 @@ class _Pairs:
         unsure: bool,
     ) -> tuple[CountedTwice | None, bool]:
         """What two amounts of `periods` count twice beside what is taken `away`, and whether the
-        rest is known. `unsure` says that a value may add but one of the two."""
+        rest is known. They share the days from the start of the later of the two. `unsure` says
+        that a value may add but one of the two."""
         when, then = (self.search.text(TIME_PERIOD_COLUMN, code) or "" for code in periods)
+        start = max(
+            when, then, key=lambda period: parse_time_period(period).start if period else ""
+        )
         key, against = one[0], other[0]
         found = _described(self.search, self.names, key, against, self.columns, period=when)
         if found is None:
@@ -574,7 +578,7 @@ class _Pairs:
             return None, False
         from_both = [] if away is None else self.taken.from_both(away, one, other)
         if away is None or not from_both:
-            found = self._in_the_period(found, key, against, min(when, then))
+            found = self._in_the_period(found, key, against, start)
             return (None, False) if found is not None and unsure else (found, True)
         told = bool(found.refs)
         # What states nothing aside is taken from the two whatever they state.
@@ -587,10 +591,10 @@ class _Pairs:
         keys = [each for each, _ in from_both]
         if self.taken.left_over(key, against, keys, None) is None:
             return None, told and not self.taken.unread(keys, key, against)
-        found = self._in_the_period(found, key, against, min(when, then))
-        if found is None or found.doubt:
+        found = self._in_the_period(found, key, against, start)
+        if found is None:
             return None, told
-        if (left := self.taken.left_over(key, against, keys, min(when, then))) is None:
+        if (left := self.taken.left_over(key, against, keys, start)) is None:
             return None, told
         between, member = left
         if between == set(found.refs) and found.member not in between:
