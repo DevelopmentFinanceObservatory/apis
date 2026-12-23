@@ -228,14 +228,15 @@
 
 - id: gap-basic-health-uganda-novice
   query: How much aid for clinics has Uganda received
-  why: Aid for clinics is the novice's way to ask for basic health care, CRS purpose 12220, gross disbursements to Uganda.
+  why: Clinics are basic health care (CRS purpose 12220) or the buildings that provide it (12230, basic health infrastructure), so gross disbursements to Uganda under either answer.
   intent: basic-health-uganda
+  intent_delta: The novice says clinics, which also reads as basic health infrastructure (12230).
   tags: {theme: health, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual, profile: novice, probe: sector_binding}
   # Known failure: search finds no vocabulary for "clinics" and refuses qualifier_not_bound.
   known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
-      measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode12220}}
+      measure: {family: [crs.basic_health_care, crs.basic_health_infrastructure]}
       entities: [{dcid: country/UGA, role: destination}]
 
 # uk-constant: UK ODA since 2020 in constant prices.

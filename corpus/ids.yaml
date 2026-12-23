@@ -231,13 +231,13 @@
 
 - id: dq-ids-028
   query: Zambia external debt arrears
-  why: IDS publishes principal (AXA) and interest (IXA) arrears by creditor class and has no total, so either arrears stock answers.
-  # Known failure: search binds principal and interest arrears together, which the gold does not yet accept.
-  known_failure: {issue: 791, checks: [measure]}
+  why: IDS publishes principal (AXA) and interest (IXA) arrears by creditor class and has no total, so either arrears stock answers, or both together.
+  # Known failure: search matches no indicator for "external debt arrears" on dev.
+  known_failure: {issue: 741, checks: [disposition]}
   tier: core
   reuse: panel/ids-032
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  expect: {definite: {measure: {family: [ids.principal_arrears, ids.interest_arrears]}, entities: [{dcid: country/ZMB, role: destination}]}}
+  expect: {definite: {measure: {family: [ids.principal_arrears, ids.interest_arrears, ids.arrears]}, entities: [{dcid: country/ZMB, role: destination}]}}
 
 - id: dq-ids-029
   query: Kenya principal repayments

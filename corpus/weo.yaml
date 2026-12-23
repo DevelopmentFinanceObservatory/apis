@@ -91,14 +91,12 @@
 
 - id: dq-weo-013
   query: GDP of Lagos State
-  why: Lagos State is a sub-national place with no GDP series; Nigeria's GDP answers a different question.
+  why: Lagos State is a sub-national place with no GDP series, so search refuses for want of data or asks which Lagos is meant; Nigeria's GDP answers a different question.
   reuse: panel/weo-024
   tags: {theme: macro, entity: region_group, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [missing_data]}
   expect:
     no_data:
-      entities: [{dcid: wikidataId/Q815913, role: observationAbout}]
-      reason: no_observations
-      category: absent
+      reason: [no_observations, entity_ambiguous]
 
 - id: dq-weo-014
   query: GDP of Japan in dollars

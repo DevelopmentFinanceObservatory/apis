@@ -217,10 +217,10 @@
 
 - id: dataset-imputed-rent-kenya
   query: imputed rent in Kenya
-  why: No served dataset publishes imputed rent; the nearest reading, imputed multilateral aid, cannot apply "rent", so the part refuses naming that word.
+  why: No served dataset publishes imputed rent, so search refuses, either because no indicator matches or because the nearest one, imputed multilateral aid, cannot apply "rent".
   tags: {theme: macro, entity: country, door: raw_text, dataset: none}
   expect:
-    no_data: {reason: qualifier_not_bound, category: absent}
+    no_data: {reason: [qualifier_not_bound, variable_not_resolved]}
 
 - id: dataset-education-and-imputed-health-aid-kenya
   query: education aid and imputed health aid to Kenya

@@ -747,17 +747,15 @@
 
 - id: dq-crs-065
   query: humanitarian aid to Gaza in 2024
-  why: Gaza is part of the CRS recipient West Bank and Gaza Strip, read as country/PSE, with humanitarian sector 700 in 2024.
+  why: Gaza is part of the recipient West Bank and Gaza Strip, read as country/PSE, and DAC2a's humanitarian aid line answers a plain recipient question, as for Yemen in dq-crs-026.
   tier: core
   tags: {theme: humanitarian, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
   # Known failure: search does not resolve "Gaza" as a place.
   known_failure: {issue: 709, checks: [disposition]}
   expect:
     definite:
-      measure:
-        family: crs.disbursement_gross
-        bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode700}
-      entities: [{dcid: country/PSE, role: destination}]
+      measure: {family: dac2a.humanitarian_aid}
+      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/PSE, role: destination}]
       window: {kind: range, start: 2024, end: 2024}
 
 - id: dq-crs-066
