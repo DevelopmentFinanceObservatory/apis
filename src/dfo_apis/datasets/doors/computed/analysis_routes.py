@@ -105,6 +105,7 @@ from dfo_apis.datasets.runtime.timings import PhaseTimings, door_call
 from dfo_apis.datasets.serving.operations.renewal import renew_on_hit
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.refresh import RefreshRebuildFailed
 from dfo_apis.stores.dataset_records.snapshot import SharedVersionReads, stamped_reader
@@ -212,6 +213,25 @@ def key_job(
             reads.close()
 
 
+# The refusals of a frame or a dataset that is no longer to be served.
+_TAKEN_DOWN = frozenset({"snapshot_revoked", "identity_quarantined"})
+
+
+def unless_taken_down(failed: Exception, *, key: str, running: RunningAnalyses) -> None:
+    """Let a stored answer due a new check stand in for the run of `key` that `failed`, logged, or
+    raise `failed` where a frame was taken down meanwhile, since the answer is then no longer to
+    be served. A run that computed and failed is noted in `running`, so the next requests answer as
+    stored without one. One that found no capacity or waits for another computes at the next
+    request."""
+    if isinstance(failed, Refusal) and failed.code in _TAKEN_DOWN:
+        raise failed
+    if not isinstance(failed, Backpressure | AnalysisPending):
+        running.note_failed_check(key)
+    logger.warning(
+        "datasets_analysis_overlap_unchecked request_key=%s error=%s", key, type(failed).__name__
+    )
+
+
 def analysis_job(
     *,
     deps: DefinitionDeps,
@@ -222,7 +242,8 @@ def analysis_job(
     carried: CarriedReads,
 ) -> dict[str, Any]:
     """Compute and store the keyed run, joining a run of its key this process is computing.
-    The answer stored under the key since it was keyed answers in its place. A run keying
+    The answer stored under the key since it was keyed answers in its place, and one due a new
+    check (`Answered.recheck`) where the run fails. A run keying
     could not prepare from records is prepared here, rendering what its roots need, its newest
     roots reading the versions keying read (`Keyed.versions`), so it reads no head, and
     marking its reads in the request's `carried`, so it marks no read keying marked. A run
@@ -245,21 +266,29 @@ def analysis_job(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id
         )
     with running.claim(prepared.key):
-        answer = stored_answered(
+        stored = stored_answered(
             prepared,
             stores=stores,
             summary=wants_summary(body),
             on_hit=renew_on_hit(current),
         )
-        if answer is None:
-            answer = answered_prepared(
-                prepared,
-                source=source,
-                stores=stores,
-                bounds=analysis_bounds(current),
-                permit=analysis_permit(current, deps),
-                trace_id=trace_id,
-            )
+        if stored is not None and (not stored.recheck or running.check_failed(prepared.key)):
+            answer = stored
+        else:
+            try:
+                answer = answered_prepared(
+                    prepared,
+                    source=source,
+                    stores=stores,
+                    bounds=analysis_bounds(current),
+                    permit=analysis_permit(current, deps),
+                    trace_id=trace_id,
+                )
+            except Exception as failed:
+                if stored is None:
+                    raise
+                unless_taken_down(failed, key=prepared.key, running=running)
+                answer = stored
     return ready(answer, body=body, prepared=prepared, current=current, code_index=deps.code_index)
 
 
@@ -294,6 +323,7 @@ class AnalysisRoutes:
     def __init__(self, cell: DepsCell, *, running: RunningAnalyses) -> None:
         self._cell = cell
         self._analysis_job = functools.partial(analysis_job, running=running)
+        self._analyses = running
         # The requests waiting for or with a thread of the analysis key executor, and of the
         # analysis executor for a run, an anchor or a verification. Read and written on the
         # event loop alone.
@@ -581,7 +611,8 @@ class AnalysisRoutes:
         newest heads keying names on the work executor in between, then compute any other run
         on the analysis executor. A run that finds a newest root's stored frame unreadable
         (`HeadFrameUnreadable`) settles that head again, the frame named, and runs once more;
-        meeting it again, it refuses `artifact_expired`. The caller has one of its keying
+        meeting it again, it refuses `artifact_expired`. A run made to check a stored answer again
+        (`Keyed.unchecked`) answers that one where it finds no thread or fails. The caller has one of its keying
         share across keying and settling, and one of its computing share while it waits for or
         has an analysis thread."""
 
@@ -607,16 +638,28 @@ class AnalysisRoutes:
                 )
                 if keyed.answer is not None:
                     return keyed.answer
-                return await self._on_analysis_thread(
-                    self._analysis_job,
-                    current=current,
-                    deps=deps,
-                    timings=timings,
-                    caller=caller,
-                    keyed=keyed,
-                    trace_id=trace_id,
-                    carried=carried,
-                )
+                if (
+                    keyed.unchecked is not None
+                    and keyed.prepared is not None
+                    and self._analyses.check_failed(keyed.prepared.key)
+                ):
+                    return keyed.unchecked
+                try:
+                    return await self._on_analysis_thread(
+                        self._analysis_job,
+                        current=current,
+                        deps=deps,
+                        timings=timings,
+                        caller=caller,
+                        keyed=keyed,
+                        trace_id=trace_id,
+                        carried=carried,
+                    )
+                except Exception as failed:
+                    if keyed.unchecked is None or keyed.prepared is None:
+                        raise
+                    unless_taken_down(failed, key=keyed.prepared.key, running=self._analyses)
+                    return keyed.unchecked
 
             return await once_more_if_unreadable(run)
 

@@ -48,6 +48,7 @@ from dfo_apis.datasets.analysis.roots.plans import CarriedReads
 from dfo_apis.datasets.analysis.runner import answers as runner_answers
 from dfo_apis.datasets.analysis.runner import computing, verification
 from dfo_apis.datasets.analysis.runner import recording as runner_recording
+from dfo_apis.datasets.analysis.runner.answers import OVERLAP_UNCHECKED, UNCHECKED_FOR
 from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
     LocatedRoot,
@@ -56,7 +57,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
 )
 from dfo_apis.datasets.doors.computed import analysis_routes
-from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.doors.computed.analysis import AnalysisBackpressure, RunningAnalyses
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.render.renditions import Frame1PastDecodeBound
@@ -66,6 +67,7 @@ from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames, Newe
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
@@ -672,6 +674,81 @@ def test_a_stored_answer_answers_while_every_analysis_thread_and_permit_is_held(
     assert stored_lines == computed_lines
     assert refused.status_code == 503, refused.text
     assert refused.json()["code"] == "service_unavailable"
+
+
+class _FailingReads(_ReadBlockingSource):
+    """Raises `error` on every frame read once it is set."""
+
+    error: Exception | None = None
+
+    def read(self, root: LocatedRoot) -> Frame:
+        if self.error is not None:
+            raise self.error
+        return super().read(root)
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (None, 200),
+        (AnalysisBackpressure(), 200),
+        (GraphReadError("the graph is down"), 200),
+        (SnapshotRevoked(id=AID, content_version=AID_V1, reason=None), 410),
+    ],
+    ids=["no-thread", "busy", "graph-down", "taken-down"],
+)
+def test_an_answer_due_a_new_check_answers_where_its_run_cannot(
+    monkeypatch: pytest.MonkeyPatch, error: Exception | None, status: int
+) -> None:
+    """One analysis thread. Without `error` another run holds it, and with it the run gets the
+    thread and fails. A run that failed for another reason than want of capacity is not made
+    again for `UNCHECKED_FOR`."""
+    clock = 0.0
+    shared = (DepsCell(), RunningAnalyses(timer=lambda: clock))
+    monkeypatch.setattr(analysis_routes, "RUN_WAIT_SECONDS", 0.2)
+    stores = Stores()
+    roots = _FailingReads(source(stores))
+    roots.release.set()
+    with _client(stores, roots, monkeypatch, shared=shared, analysis_max_concurrency=1) as client:
+        computed = client.post(_PATH, json={"tree": _TREE})
+        assert computed.status_code == 200, computed.text
+        with stores.store.transaction() as tx:
+            [row] = tx.fetch_all("SELECT request_key FROM datasets.analysis_answer")
+        stored = stores.recipe_store.read_answer(request_key=str(row["request_key"]))
+        assert stored is not None
+        marked = {**(stored.facts_basis or {}), OVERLAP_UNCHECKED: True}
+        stores.recipe_store.write_answer(replace(stored, facts_basis=marked))
+        stores.now += UNCHECKED_FOR
+
+        held = threading.Thread(target=lambda: client.post(_PATH, json={"tree": _OTHER_TREE}))
+        if error is None:
+            roots.release.clear()
+            roots.entered.clear()
+            held.start()
+            assert roots.entered.wait(5)
+        roots.error = error
+        reads = roots.reads
+        answered = client.post(_PATH, json={"tree": _TREE})
+        assert roots.reads == reads
+        roots.error = None
+        roots.release.set()
+        if error is None:
+            held.join(5)
+        if isinstance(error, GraphReadError):
+            reads = roots.reads
+            assert client.post(_PATH, json={"tree": _TREE}).content == computed.content
+            assert roots.reads == reads
+            clock = UNCHECKED_FOR.total_seconds()
+        again = client.post(_PATH, json={"tree": _TREE})
+
+    assert answered.status_code == status, answered.text
+    if status == 200:
+        assert answered.content == computed.content
+    # With a free thread the tree runs, and its answer has no mark.
+    assert again.status_code == 200, again.text
+    assert roots.reads > reads
+    fresh = stores.recipe_store.read_answer(request_key=stored.request_key)
+    assert fresh is not None and OVERLAP_UNCHECKED not in (fresh.facts_basis or {})
 
 
 class _CountingOnResolve(FakeRootSource):

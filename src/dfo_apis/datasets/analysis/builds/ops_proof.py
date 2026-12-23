@@ -62,7 +62,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
@@ -296,11 +296,14 @@ type Compute = Callable[[AnalysisRequest, RootSource], str]
 
 def _computed_digest(request: AnalysisRequest, source: RootSource) -> str:
     """The output digest of `request`'s frame less the enrichment columns, which no version
-    stores. Only a derived build's source gives the members of the party totals."""
+    stores. Only a derived build's source gives the members of the party totals, and no digest reads
+    what the values count twice, so nothing is checked."""
     computed = compute_analysis(
         request,
         source=source,
-        memberships=source.memberships if isinstance(source, StoredVersions) else None,
+        memberships=replace(source.memberships, with_result=True)
+        if isinstance(source, StoredVersions)
+        else None,
     )
     frame = computed.evaluation.frame
     described = [

@@ -1234,6 +1234,29 @@ def test_a_manifest_under_no_row_of_its_own_policy_reads_the_newest_qualifying_r
     ]
 
 
+def test_an_overlap_warning_is_served_where_its_row_s_reporter_warning_is_not() -> None:
+    """`places_or_donors_overlap` reads no reporter policy, and a run that raised it alone leaves
+    an earlier run's reporter warning standing."""
+    overlap = {"code": "places_or_donors_overlap", "severity": "warn", "message": "Both."}
+
+    def row(*warnings: dict[str, Any], policy: set[str], summed: set[str]) -> RunWarnings:
+        return RunWarnings(
+            policy_key=overlap_policy_key(policy),
+            overlapping_reporters=frozenset(policy),
+            summed_reporters=frozenset({frozenset(summed)} if summed else ()),
+            warnings=warnings,
+        )
+
+    both = row(_WARNED[0], overlap, policy={_A, _B}, summed={_A, _B})
+    alone = row(overlap, policy={_A, _B, _C}, summed=set())
+
+    assert frame_warnings([both], serving_policy=frozenset({_A})) == [overlap]
+    assert frame_warnings([both, alone], serving_policy=frozenset({_A, _B, _C})) == [
+        _WARNED[0],
+        overlap,
+    ]
+
+
 def test_two_instances_serving_different_overlap_policies_each_answer_their_own_warnings() -> None:
     """Two instances over one store, one serving a code index declaring the Ledger's overlap
     and one declaring none, run and hit the same sum in turn. Each stored or computed answer's

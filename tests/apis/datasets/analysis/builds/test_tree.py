@@ -11,8 +11,8 @@ from types import SimpleNamespace
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
-from dfo_analysis_engine.run.amounts import Feed, fed
+from dfo_analysis_engine.run.amounts import NOT_KNOWN
+from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.pricing import Price
@@ -429,9 +429,9 @@ def _summed(
     *steps: dict,
     compares: bool | None = True,
     checked: bool = True,
-) -> tuple[list[float], int]:
-    """The values of `steps` over `frames`, a dataset each with the sector as a slot, and the
-    price of the run."""
+) -> tuple[Evaluation, int]:
+    """What `steps` give over `frames`, a dataset each with the sector as a slot, and the price
+    of the run."""
     from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
 
     named = {"a": _A, "b": _B}
@@ -461,20 +461,27 @@ def _summed(
         memberships=source.memberships if checked else None,
         permit=permit,
     )
-    return [row["value"] for row in computed.evaluation.frame.table.to_pylist()], prices[0]
+    return computed.evaluation, prices[0]
+
+
+def _values(evaluation: Evaluation) -> list[float]:
+    return evaluation.frame.table.column("value").to_pylist()
 
 
 @pytest.mark.parametrize(
-    ("a", "b"),
-    [(("201", "202"), ("202", "203")), (("201", "202"), ("201", "202"))],
+    ("a", "b", "named"),
+    [
+        (("201", "202"), ("202", "203"), ("country/FRA", "country/FRA")),
+        (("201", "202"), ("201", "202"), None),
+    ],
     ids=["one-sector-in-both", "the-same-sectors"],
 )
-def test_two_datasets_with_the_same_data_are_not_added(a, b):
-    with pytest.raises(AnalysisRefused) as refused:
-        _summed({"a": _sectors(*a), "b": _sectors(*b)}, _total("a"), _total("b"), _ADDED)
+def test_a_sector_two_datasets_have_is_named_where_their_sums_differ(a, b, named):
+    """Two sums of the same amounts are one figure added to itself, as its definition asks."""
+    summed, _ = _summed({"a": _sectors(*a), "b": _sectors(*b)}, _total("a"), _total("b"), _ADDED)
 
-    assert refused.value.code is RefusalCode.PLACE_LEVELS_MIXED
-    assert refused.value.refusal.fix["amounts_of"] == ["country/FRA", "country/FRA"]
+    found = summed.counted_twice
+    assert (found and found.refs) == named
 
 
 _BY_PARENT = {**_total("a"), "by": [{"role": "crsPurpose", "level": 0}, "period"], "as": "total_a"}
@@ -492,20 +499,18 @@ def _sector(code: str) -> list[dict]:
     ]
 
 
-def test_a_sector_is_not_added_to_the_one_it_is_part_of_in_one_input():
-    frames = {"a": _sectors("201", "202", "209")}
+def test_a_sector_added_to_the_one_it_is_part_of_is_counted_twice():
+    summed, _ = _summed(
+        {"a": _sectors("201", "202", "209")},
+        _BY_PARENT,
+        {**_total("c"), "input": "total_a"},
+        *_sector("201"),
+        {**_ADDED, "input": "total_c"},
+        compares=None,
+    )
 
-    with pytest.raises(AnalysisRefused) as refused:
-        _summed(
-            frames,
-            _BY_PARENT,
-            {**_total("c"), "input": "total_a"},
-            *_sector("201"),
-            {**_ADDED, "input": "total_c"},
-            compares=None,
-        )
-
-    assert refused.value.refusal.fix["amounts_of"] == ["country/FRA", "country/FRA"]
+    assert summed.counted_twice is not None
+    assert summed.counted_twice.refs == ("country/FRA", "country/FRA")
 
 
 def test_a_sector_is_added_to_the_parent_of_others_in_one_input():
@@ -527,8 +532,9 @@ def test_a_sector_is_added_to_the_parent_of_others_in_one_input():
     _, plain = _summed(frames, *steps, compares=None, checked=False)
 
     figures = [row["value"] for row in frames["a"].table.to_pylist()]
-    assert sum(summed) == pytest.approx(sum(figures))
-    assert price - plain == 10_000 * pricing.AMOUNT_BYTES_PER_ROW
+    assert sum(_values(summed)) == pytest.approx(sum(figures))
+    # The input is read at two places, by its parent sector and as it is.
+    assert price - plain == 2 * frames["a"].num_rows * pricing.AMOUNT_BYTES_PER_ROW
 
 
 def test_two_sectors_of_one_input_are_added():
@@ -543,7 +549,7 @@ def test_two_sectors_of_one_input_are_added():
     summed, _ = _summed(frames, *steps, compares=None)
 
     figures = [row["value"] for row in frames["a"].table.to_pylist()]
-    assert sum(summed) == pytest.approx(sum(figures))
+    assert sum(_values(summed)) == pytest.approx(sum(figures))
 
 
 def test_two_datasets_of_unlike_sectors_are_added():
@@ -552,7 +558,7 @@ def test_two_datasets_of_unlike_sectors_are_added():
     summed, _ = _summed(frames, _total("a"), _total("b"), _ADDED)
 
     figures = [row["value"] for frame in frames.values() for row in frame.table.to_pylist()]
-    assert sum(summed) == pytest.approx(sum(figures))
+    assert sum(_values(summed)) == pytest.approx(sum(figures))
 
 
 def test_a_sum_whose_stored_rows_do_not_match_adds_up_what_is_not_known():
@@ -566,9 +572,9 @@ def test_a_sum_whose_stored_rows_do_not_match_adds_up_what_is_not_known():
     known = summed_amounts(summed, stored, groupby=groupby, code_index=index)
     unknown = summed_amounts(summed, _sectors("201"), groupby=groupby, code_index=index)
 
-    assert known.cells is not None
-    assert known.cells.num_rows == stored.num_rows == _FINANCES * summed.num_rows
-    assert unknown.cells is None
+    assert known.parts is not None
+    assert known.counted_rows == stored.num_rows == _FINANCES * summed.num_rows
+    assert unknown is NOT_KNOWN
 
 
 def test_a_price_counts_what_the_values_add_up_only_where_a_step_compares_them():
@@ -580,18 +586,9 @@ def test_a_price_counts_what_the_values_add_up_only_where_a_step_compares_them()
     _, one = _summed({"a": frames["a"]}, _total("a"), compares=False)
     _, one_plain = _summed({"a": frames["a"]}, _total("a"), compares=False, checked=False)
 
-    assert compared - plain == 10_000 * pricing.AMOUNT_BYTES_PER_ROW
+    rows = sum(frame.num_rows for frame in frames.values())
+    assert compared - plain == rows * pricing.AMOUNT_BYTES_PER_ROW
     assert one == one_plain
-
-
-def test_a_run_refuses_to_hold_more_amounts_than_its_price_counts():
-    table = _sectors("201").table
-    feed = Feed(frame=_sectors("201"), amounts=None, rows=table, on={"time_period": "time_period"})
-
-    assert fed(table, [feed], most=50).cells is not None
-    with pytest.raises(AnalysisRefused) as refused:
-        fed(table, [feed], most=49)
-    assert refused.value.code is RefusalCode.FRAME_TOO_LARGE
 
 
 def _summed_by_level_and_slot() -> tuple[dict, Frame, object]:

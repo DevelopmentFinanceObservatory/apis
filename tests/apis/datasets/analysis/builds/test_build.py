@@ -13,6 +13,7 @@ import pyarrow.compute as pc
 import pytest
 
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.build import (
     Recorded,
@@ -24,6 +25,7 @@ from dfo_apis.datasets.analysis.builds.build import (
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
@@ -360,9 +362,10 @@ def _lines(roles: tuple[str, ...]) -> dict[str, Lines]:
     return {"a": Lines(keys=frozenset(_WORDS[role] for role in roles), base=True)}
 
 
-def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dict, list[dict]]:
-    """The figure of each row `steps` gives over `flows` as a derived build computes it, by the
-    row's members and period, and the build's warnings."""
+def _evaluated(
+    roles: tuple[str, ...], flows: list[_Row], *steps: dict
+) -> tuple[Evaluation, dict[str, Any]]:
+    """`steps` over `flows` as a derived build computes them, and their definition."""
     definition = canonical_definition(
         {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": list(steps)}
     )
@@ -373,14 +376,27 @@ def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dic
     )
     source = flow_source(roles, flows).reading(definition)
     computed = compute_analysis(request, source=source, memberships=source.memberships)
-    frame = computed.evaluation.frame
+    return computed.evaluation, definition
+
+
+def _counted_twice(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> set[str] | None:
+    """The parties the values of `steps` count twice, `None` where they count none."""
+    evaluation, _ = _evaluated(roles, flows, *steps)
+    return None if (found := evaluation.counted_twice) is None else set(found.refs)
+
+
+def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dict, list[dict]]:
+    """The figure of each row `steps` gives over `flows`, by the row's members and period, and the
+    build's warnings."""
+    evaluation, definition = _evaluated(roles, flows, *steps)
+    frame = evaluation.frame
     keys = [name for name in (*_WORDS, "time_period") if name in frame.columns]
     figures = {
         tuple(row[key] for key in keys): pytest.approx(row["value"])
         for row in frame.table.to_pylist()
     }
     warnings = build.left_out_warnings(
-        build.parties_left_out(computed.evaluation.steps), definition=definition, fields={}
+        build.parties_left_out(evaluation.steps), definition=definition, fields={}
     )
     return figures, warnings
 
@@ -664,16 +680,26 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
 @pytest.mark.parametrize(
     ("roles", "flows", "steps", "named"),
     [
-        (_PROVIDER, _in_2020(DACOfficialDonors=30.0, country_DEU=3.0), [_sum()], "30"),
+        (
+            _PROVIDER,
+            _in_2020(DACOfficialDonors=30.0, country_DEU=3.0),
+            [_sum()],
+            {"DACOfficialDonors", "country/DEU"},
+        ),
         # The index declares no members of the EU total.
-        (_PROVIDER, _in_2020(DACEUMembers=30.0, country_DEU=3.0), [_sum()], "is 30, and"),
+        (
+            _PROVIDER,
+            _in_2020(DACEUMembers=30.0, country_DEU=3.0),
+            [_sum()],
+            {"DACEUMembers", "country/DEU"},
+        ),
         (
             _PROVIDER,
             _in_2020(DACCountriesTotal=100.0, country_DEU=3.0, country_FRA=1.0),
             [_sum(operation="mean")],
-            "DACCountriesTotal is a group total beside country/DEU",
+            {"DACCountriesTotal", "country/DEU"},
         ),
-        # A mean of 41, a max of 100 and a min over the same rows each read the total as a donor.
+        # Neither of the others is in the DAC total, and a max or a min takes one row alone.
         *(
             (
                 _FLOW,
@@ -683,11 +709,11 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
                     ("ArcusFoundation", "country/NGA", "2020", 3.0),
                 ],
                 [_sum("recipient", operation=operation)],
-                "DACCountriesTotal is a group total beside ArcusFoundation",
+                None,
             )
             for operation in ("mean", "max", "min")
         ),
-        # Nigeria has only the total, and the mean also takes in Germany's figure for Kenya.
+        # The total is of aid to Nigeria, and Germany's figure of aid to Kenya.
         (
             _FLOW,
             [
@@ -695,15 +721,14 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
                 ("country/DEU", "country/KEN", "2020", 3.0),
             ],
             [_sum(operation="mean")],
-            "DACCountriesTotal is a group total beside country/DEU",
+            None,
         ),
         (
             _PROVIDER,
             _in_2020(DACCountriesTotal=10.0, country_ROU=4.0),
             [_sum()],
-            "country/ROU is 4",
+            {"DACCountriesTotal", "country/ROU"},
         ),
-        (_PROVIDER, _in_2020(country_ZZZ=30.0, country_DEU=3.0), [_sum()], "country/ZZZ"),
         (
             _FLOW,
             [
@@ -711,7 +736,7 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
                 ("country/DEU", "DACAfrica", "2020", 4.0),
             ],
             [_sum()],
-            "DACCountriesTotal",
+            {"DACCountriesTotal", "country/DEU"},
         ),
         *(
             (
@@ -721,9 +746,12 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
                     (extender, "country/DEU", "DACAfrica", "2020", 4.0),
                 ],
                 [_sum()],
-                "may include the same amounts as",
+                {"DACCountriesTotal", party},
             )
-            for extender in ("country/FRA", "DACCountriesTotal")
+            for extender, party in (
+                ("country/FRA", "country/DEU"),
+                ("DACCountriesTotal", "country/FRA"),
+            )
         ),
         (
             _FLOW,
@@ -733,7 +761,7 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
                 ("country/DEU", "country/NGA", "2020", 4.0),
             ],
             [_sum("recipient"), _top("t")],
-            "DACOfficialDonors",
+            {"DACOfficialDonors", "country/DEU"},
         ),
     ],
     ids=[
@@ -745,27 +773,26 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
         "a-min-of-a-total-and-other-donors",
         "a-mean-over-cells-of-which-one-has-only-the-total",
         "romania-beside-the-dac-total",
-        "a-party-of-no-known-kind",
         "totals-that-cross-on-two-roles",
         "totals-that-cross-on-two-of-three-roles",
         "totals-that-cross-on-three-roles",
         "a-sum-under-a-rank",
     ],
 )
-def test_a_step_refuses_a_total_its_members_may_be_counted_in(roles, flows, steps, named):
+def test_a_step_adds_a_total_beside_other_parties_and_names_one_it_includes(
+    roles, flows, steps, named
+):
+    assert _counted_twice(roles, flows, *steps) == named
+
+
+def test_a_step_refuses_a_party_of_no_known_kind():
+    steps = [_sum()]
     with pytest.raises(AnalysisRefused) as refused:
-        _built(roles, flows, *steps)
+        _built(_PROVIDER, _in_2020(country_ZZZ=30.0, country_DEU=3.0), *steps)
 
     assert refused.value.code is RefusalCode.PLACE_LEVELS_MIXED
-    assert refused.value.verb == "aggregate"
-    detail = step_refusal_detail(refused.value, {"steps": steps}, lines=_lines(roles))
-    assert named in detail
-    assert "filter step on provider" in detail
-    # An input that does not name provider has no such column to filter on.
-    unnamed = step_refusal_detail(
-        refused.value, {"steps": steps}, lines={"a": Lines(keys=frozenset())}
-    )
-    assert "provider to open_roles in the definition of the input a" in unnamed
+    detail = step_refusal_detail(refused.value, {"steps": steps}, lines=_lines(_PROVIDER))
+    assert "country/ZZZ" in detail and "filter step on provider" in detail
 
 
 def test_parties_apart_on_one_of_three_roles_are_added():
@@ -808,20 +835,6 @@ def test_a_total_left_out_of_an_of_input_is_named_with_the_filter_that_keeps_it(
     assert built == {("DACCountriesTotal", "2020"): pytest.approx(whole * 10 / 13)}
 
 
-def test_a_refusal_gives_a_name_with_its_id_once():
-    with pytest.raises(AnalysisRefused) as refused:
-        _built(_PROVIDER, _in_2020(DACOfficialDonors=30.0, country_DEU=3.0), _sum())
-    names = {"DACOfficialDonors": "Official donors", "country/DEU": "Germany"}
-
-    detail = step_refusal_detail(
-        refused.value, {"steps": [_sum()]}, lines=_lines(_PROVIDER), labels=lambda _refs: names
-    )
-
-    assert detail.count("DACOfficialDonors") == detail.count("country/DEU") == 1
-    assert detail.count("Official donors") > 1
-    assert "Germany (country/DEU)" in detail
-
-
 @pytest.mark.parametrize(
     ("total", "body"),
     [
@@ -829,14 +842,10 @@ def test_a_refusal_gives_a_name_with_its_id_once():
         ("DACSouthAndCentralAsia", "IndusBasinDevelopmentFund"),
     ],
 )
-def test_a_regional_body_beside_the_total_that_counts_it_is_refused(total, body):
-    with pytest.raises(AnalysisRefused) as refused:
-        _built(_RECIPIENT, [(total, "1990", 10.0), (body, "1990", 4.0)], _sum())
+def test_a_regional_body_beside_the_total_that_counts_it_is_named(total, body):
+    flows = [(total, "1990", 10.0), (body, "1990", 4.0)]
 
-    assert (refused.value.refusal.fix["total"], refused.value.refusal.fix["members_known"]) == (
-        total,
-        True,
-    )
+    assert _counted_twice(_RECIPIENT, flows, _sum()) == {total, body}
 
 
 def test_every_country_a_dac_table_publishes_is_in_a_total_that_can_count_it():
@@ -852,11 +861,11 @@ def test_every_country_a_dac_table_publishes_is_in_a_total_that_can_count_it():
             and any((table, axis) in row.published for table in tables)
         }
         assert countries
-        counted = frozenset().union(*(build.total_members(index, total) or () for total in totals))
+        counted = frozenset().union(*(total_members(index, total) or () for total in totals))
         assert countries <= counted
 
 
-def test_two_sums_that_share_a_party_are_not_added():
+def test_two_sums_that_share_a_party_name_it():
     flows: list[_Row] = [("DACCountriesTotal", "2020", 10.0), ("country/DEU", "2020", 3.0)]
     flows.append(("country/GBR", "2020", 2.0))
 
@@ -875,15 +884,17 @@ def test_two_sums_that_share_a_party_are_not_added():
 
     both = {"as": "t", "op": "compare", "operation": "sum", "input": "one", "of": "other"}
     german, british = kept("one", "country/DEU"), kept("other", "country/GBR")
-    figures, _ = _built(("financingProvider",), flows, *german, *british, both)
-    assert list(figures.values()) == [5.0]
-    with pytest.raises(AnalysisRefused) as refused:
-        _built(("financingProvider",), flows, *german, *kept("other", "DACCountriesTotal"), both)
-    assert refused.value.refusal.fix["amounts_of"] == ["DACCountriesTotal", "country/DEU"]
-    assert refused.value.refusal.fix["shared_member"] == "country/DEU"
+    apart, _ = _evaluated(_PROVIDER, flows, *german, *british, both)
+    assert (apart.frame.table.column("value").to_pylist(), apart.counted_twice) == ([5.0], None)
+    total = kept("other", "DACCountriesTotal")
+    shared, _ = _evaluated(_PROVIDER, flows, *german, *total, both)
+    assert shared.frame.table.column("value").to_pylist() == [13.0]
+    assert shared.counted_twice is not None
+    assert set(shared.counted_twice.refs) == {"DACCountriesTotal", "country/DEU"}
+    assert shared.counted_twice.member == "country/DEU"
 
 
-def test_a_total_is_not_added_to_the_sum_of_members_that_equals_it():
+def test_a_total_beside_the_sum_of_members_that_equals_it_is_named():
     flows = _in_2020(DACCountriesTotal=5.0, country_DEU=3.0, country_FRA=2.0)
     steps = [
         _sum(name="all"),
@@ -897,10 +908,9 @@ def test_a_total_is_not_added_to_the_sum_of_members_that_equals_it():
         {"as": "t", "op": "compare", "operation": "sum", "input": "all", "of": "total"},
     ]
 
-    with pytest.raises(AnalysisRefused) as refused:
-        _built(_PROVIDER, flows, *steps)
+    named = _counted_twice(_PROVIDER, flows, *steps)
 
-    assert refused.value.code is RefusalCode.PLACE_LEVELS_MIXED
+    assert named is not None and "DACCountriesTotal" in named
 
 
 def test_a_step_over_a_filter_that_keeps_nothing_is_told_so():

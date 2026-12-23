@@ -308,8 +308,9 @@ class DerivedManifestFacts:
 def frame_warnings(
     rows: Iterable[RunWarnings], *, serving_policy: frozenset[str]
 ) -> list[dict[str, Any]]:
-    """One warning per code from the stored run warning rows that warn under `serving_policy`
-    (`_warns_under`): the warning of the row stored under `serving_policy` itself
+    """One warning per code from the stored run warning rows. `places_or_donors_overlap` reads no
+    policy, so every row serves it. A reporter warning is served from the rows that warn under
+    `serving_policy` (`_warns_under`): the warning of the row stored under `serving_policy` itself
     when it has that code, else that of the newest qualifying row with it. `rows` come
     oldest first, as `RecipeReader.read_recipe_with_warnings` reads them, and the codes keep
     the order they first appear in. Empty when no row qualifies.
@@ -346,13 +347,15 @@ def frame_warnings(
     newest: dict[str, dict[str, Any]] = {}
     owned = False
     for row in rows:
-        if not _warns_under(row, serving_policy):
-            continue
+        warns = _warns_under(row, serving_policy)
         mine = row.policy_key == serving_key
-        owned = owned or mine
         held = own if mine else newest
         for warning in row.warnings:
             code = str(warning["code"])
+            if code in REPORTER_CODES:
+                if not warns:
+                    continue
+                owned = owned or mine
             served_warning = (
                 _combined_under(warning, row, serving_policy)
                 if code == REPORTERS_COMBINED

@@ -374,17 +374,24 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     ] == lines
 
 
-def test_a_sum_of_the_same_data_under_two_ids_is_refused(rig):
+def test_a_sum_of_the_same_data_under_two_ids_is_built(rig):
     base, peer = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
     step = {"as": "both", "op": "compare", "input": "aid", "of": "peer", "operation": "sum"}
     derived = _derived(rig, {"inputs": {"aid": base, "peer": peer}, "steps": [step]})
 
-    refused = _build(rig, derived)
+    created = _build(rig, derived)
 
-    assert refused.status_code == 422, refused.text
-    problem = refused.json()
-    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "place_levels_mixed")
-    assert "the step both" in problem["detail"].lower()
+    assert created.status_code == 201, created.text
+    assert _values_of(rig, created.json()["id"]) == [2000, 6000]
+
+
+def _values_of(rig, version_id: str) -> list[float]:
+    """The values the version `version_id` stored, smallest first."""
+    with rig.store.transaction() as tx:
+        record = v2_versions.get_version(tx, version_id)
+    assert record is not None
+    frame = read_version_frame(record, reads=rig.runtime.build_services.reads)
+    return sorted(frame.table.column("value").to_pylist())
 
 
 _SUM = {"as": "total", "op": "aggregate", "input": "aid", "by": "period", "operation": "sum"}
@@ -436,13 +443,8 @@ def test_a_step_that_adds_recipients_up_leaves_out_the_total_they_add_up_to(rig,
 
 
 @pytest.mark.parametrize("ranked", [False, True], ids=["sum", "rank-of-a-sum"])
-@pytest.mark.parametrize(
-    "extra, named",
-    [("country/ZZZ", "country/ZZZ"), ("DACAfrica", "is 9,000, and")],
-    ids=["no-known-kind", "a-total-its-members-miss"],
-)
-def test_a_sum_that_could_count_twice_fails_with_the_steps_refusal(rig, extra, named, ranked):
-    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, extra: 9000})
+def test_a_sum_over_a_party_of_no_known_kind_fails_with_the_steps_refusal(rig, ranked):
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "country/ZZZ": 9000})
     steps = [{**_SUM, "by": ["provider", "period"]}, _rank("total")] if ranked else [_SUM]
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
 
@@ -451,11 +453,23 @@ def test_a_sum_that_could_count_twice_fails_with_the_steps_refusal(rig, extra, n
     assert refused.status_code == 422, refused.text
     problem = refused.json()
     assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "place_levels_mixed")
-    assert named in problem["detail"]
+    assert "country/ZZZ" in problem["detail"]
     assert "filter step on recipient" in problem["detail"]
     assert _sql(
         "SELECT state FROM datasets.operation WHERE kind = 'build' AND dataset = %s", derived
     ) == [("failed",)]
+
+
+@pytest.mark.parametrize("ranked", [False, True], ids=["sum", "rank-of-a-sum"])
+def test_a_sum_adds_a_total_its_members_do_not_add_up_to(rig, ranked):
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "DACAfrica": 9000})
+    steps = [{**_SUM, "by": ["provider", "period"]}, _rank("total")] if ranked else [_SUM]
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    assert _values_of(rig, created.json()["id"]) == [13000]
 
 
 def test_a_step_call_the_engine_finds_invalid_is_a_server_fault(rig, monkeypatch, caplog):
