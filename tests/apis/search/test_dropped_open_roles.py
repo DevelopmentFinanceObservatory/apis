@@ -280,7 +280,80 @@ def test_one_figure_for_the_world_departs_where_it_was_asked_by_giver(members, b
     assert [
         (fact.code, fact.over, fact.places, fact.binding_ref)
         for fact in answer.departure_facts.values()
-    ] == ([("breakdown_not_applied", "origin", None, "where:")] if departs else [])
+    ] == ([("breakdown_not_applied", "origin", None, None)] if departs else [])
+
+
+_PROVIDED, _RECEIVED = "DC_FIN_CLIMT", "DC_OSSD_MPF"
+
+
+@pytest.mark.parametrize(
+    ("series", "places", "asked", "opened", "clears"),
+    [
+        (_PROVIDED, "World", "recipient", set(), [None]),
+        (_RECEIVED, "World", "recipient", set(), [None]),
+        # "Country" names the recipients where the part opens their side or the places receive.
+        (_PROVIDED, "World", "country", {"destination"}, [None]),
+        (_RECEIVED, "World", "country", set(), [None]),
+        (_PROVIDED, "World", "country", set(), []),
+        # The total of a group of recipients has them to name, and one of providers has not.
+        (_RECEIVED, "total", "recipient", set(), ["where:"]),
+        (_PROVIDED, "total", "recipient", set(), [None]),
+        # The places are the recipients asked for, or a total was.
+        (_RECEIVED, "members", "recipient", {"destination"}, []),
+        (_PROVIDED, "World", None, {"destination"}, []),
+    ],
+)
+def test_one_total_departs_where_it_was_asked_receiver_by_receiver(
+    series, places, asked, opened, clears
+):
+    """ "Climate finance by recipient" is answered with the World alone. The departure offers a
+    named recipient only where the series has one."""
+    region = _country_region({} if places == "World" else {"observationAbout": _DAC_MEMBERS})
+    (spec,) = region.specs
+    identity = spec.definition.identity
+    shape = identity.shape.model_copy(update={"population_type": f"undata/sdg/SERIES-{series}"})
+    world = ResolvedEntity(ref="Earth", role="observationAbout")
+    group = EntityGroup(ref="africa", label="Africa", total="africa")
+    resolved = {
+        "World": {"scope": ResolvedScope(axis="observationAbout", members=[world])},
+        "total": {"entity_groups": {"observationAbout": group}},
+        "members": {},
+    }[places]
+    spec = spec.model_copy(
+        update={
+            "definition": spec.definition.model_copy(
+                update={"identity": identity.model_copy(update={"shape": shape})}
+            ),
+            "resolved": spec.resolved.model_copy(update=resolved),
+        }
+    )
+    region = dataclasses.replace(region, specs=(spec,))
+    answer = with_dropped_open_roles(region, opened, by_receiver=asked)
+    assert answer.status == "definite"
+    assert [(f.over, f.binding_ref) for f in answer.departure_facts.values()] == [
+        ("destination", ref) for ref in clears
+    ]
+    assert ["needs a named" in w.message for w in answer.warnings] == [
+        ref is not None for ref in clears
+    ]
+
+
+@pytest.mark.parametrize("role", ["donor", "provider", "origin"])
+@pytest.mark.parametrize(("series", "marked"), [(_PROVIDED, True), (_RECEIVED, False)])
+def test_each_word_for_the_giving_side_reads_the_places_of_a_series_alike(series, marked, role):
+    """`/v2` posts a side opened for providers as "origin"."""
+    region = _country_region({})
+    (spec,) = region.specs
+    identity = spec.definition.identity
+    shape = identity.shape.model_copy(update={"population_type": f"undata/sdg/SERIES-{series}"})
+    definition = spec.definition.model_copy(
+        update={"identity": identity.model_copy(update={"shape": shape})}
+    )
+    region = dataclasses.replace(
+        region, specs=(spec.model_copy(update={"definition": definition}),)
+    )
+    answer = with_dropped_open_roles(region, {"origin"}, giving_role=role)
+    assert any("mark which places" in w.message for w in answer.warnings) is not marked
 
 
 @pytest.mark.parametrize(

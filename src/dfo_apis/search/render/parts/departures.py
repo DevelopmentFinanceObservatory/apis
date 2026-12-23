@@ -238,7 +238,9 @@ def _breakdown_not_applied(fact: DepartureFact, family: FlowFamily | None, shows
         return _givers_not_marked(fact, shows_data)
     noun = role_wording(family).noun(fact.over).singular
     total = "This is the total" if shows_data else "This checked the total"
-    return f"You asked for a breakdown by {noun}. {total}; name a {noun} to see one."
+    # A fact that names no slot has no edit that gives the breakdown.
+    offer = f"; name a {noun} to see one" if fact.binding_ref is not None else ""
+    return f"You asked for a breakdown by {noun}. {total}{offer}."
 
 
 def givers_not_marked_text(fact: DepartureFact) -> str:

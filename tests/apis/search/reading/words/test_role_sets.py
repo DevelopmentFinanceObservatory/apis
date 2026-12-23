@@ -9,8 +9,11 @@ from dfo_apis.search.reading.words.role_sets import (
     asks_for_each,
     asks_for_givers,
     giver_word,
+    listed_receiver,
     lists_givers,
+    measure_places,
     names_every_place,
+    names_givers,
 )
 
 
@@ -72,7 +75,8 @@ def test_a_word_for_givers_is_read_outside_the_closed_forms(query, role):
     ],
 )
 def test_a_measure_is_asked_for_by_the_giver_word_beside_it(query, measure, role):
-    assert giver_word(query, after=measure) == role
+    (place,) = measure_places(query, [measure])
+    assert giver_word(query, after=place) == role
 
 
 @pytest.mark.parametrize(
@@ -118,22 +122,68 @@ def test_only_a_figure_of_each_giver_is_asked_for_alone(query, phrase, each):
 
 
 @pytest.mark.parametrize(
-    ("query", "measure", "lists"),
+    ("query", "lists"),
     [
-        ("aid by donors", None, True),
-        ("aid by year and provider", None, True),
-        ("aid from all donors", None, False),
-        ("number of donors", None, False),
-        ("aid by donor type", None, False),
-        ("population and total aid by donor", "aid", True),
-        ("population and total aid by donor", "population", False),
-        ("aid per donor and GDP", "aid per donor", True),
-        ("aid from each of the donors", "aid", False),
-        ("aid from every donor and GDP", "aid", True),
+        ("aid by donors", True),
+        ("aid by year and provider", True),
+        ("aid across donors", True),
+        ("aid by donor annually", True),
+        ("aid by donor type", True),
+        ("aid provided by donors", True),
+        ("aid from all donors", False),
+        ("number of donors", False),
+        ("aid across the donors", True),
+        ("aid given by the donor", False),
+        # One amount: the plural names who gave it only after a verb of giving.
+        ("total aid to Kenya by donors", True),
+        ("total aid in 2022 by year and donors", True),
+        ("total assistance to Kenya by donors", True),
+        ("total assistance given by donors", False),
+        ("total aid given annually by donors", False),
+        ("total aid given by the donors", False),
+        ("total aid given by donor type", True),
+        ("aid given by donors as a share of total GNI", True),
+        ("assistance given by donors as a share of total GNI", True),
+        ("how much aid was given by donors in 2022", False),
+        ("total aid given by donors to Kenya", False),
+        ("total aid across donors", False),
+        ("total aid by donors", True),
+        ("total aid given by each donor", True),
+        ("how much aid is given by donor", True),
     ],
 )
-def test_an_answer_giver_by_giver_is_asked_for_beside_its_measure(query, measure, lists):
-    assert lists_givers(query, measure=measure) is lists
+def test_a_lone_measure_is_asked_for_giver_by_giver(query, lists):
+    (place,) = measure_places(query, ["aid"]) if "aid" in query.split() else (None,)
+    assert lists_givers(query, place=place, lone=True) is lists
+
+
+@pytest.mark.parametrize(
+    ("query", "measures", "lists"),
+    [
+        ("population and total aid by donor", ["population", "aid"], [False, True]),
+        ("aid per donor and GDP", ["aid per donor", "GDP"], [True, False]),
+        ("aid from every donor and GDP", ["aid", "GDP"], [True, False]),
+        ("aid from each of the donors and GDP", ["aid", "GDP"], [False, False]),
+        # Each part has its own words, the longest measure first.
+        ("food aid by donor and total aid", ["food aid", "aid"], [True, False]),
+        ("food aid by donor and total aid", ["aid", "food aid"], [False, True]),
+        ("aid by donor and aid by recipient", ["aid", "aid"], [True, False]),
+        ("aid by donor", ["aid", "assistance"], [True, False]),
+        # "Total" is said of the part it stands before.
+        ("total GDP and aid given by donors", ["GDP", "aid given"], [False, True]),
+    ],
+)
+def test_each_of_several_measures_is_read_by_the_words_beside_it(query, measures, lists):
+    places = measure_places(query, measures)
+    assert [lists_givers(query, place=place, lone=False) for place in places] == lists
+
+
+@pytest.mark.parametrize(
+    ("phrase", "names"),
+    [("donor", True), ("the donor countries", True), ("donor chart", False), ("DAC donors", False)],
+)
+def test_a_phrase_that_is_a_word_for_givers_names_them(phrase, names):
+    assert names_givers(phrase) is names
 
 
 @pytest.mark.parametrize(
@@ -166,3 +216,39 @@ def test_an_answer_giver_by_giver_is_asked_for_beside_its_measure(query, measure
 )
 def test_every_place_is_named_apart_from_the_givers(query, named):
     assert names_every_place(query) is named
+
+
+@pytest.mark.parametrize(
+    ("query", "asked"),
+    [
+        ("aid by recipient", "recipient"),
+        ("aid per recipient country", "recipient"),
+        ("aid by donor and recipient", "recipient"),
+        ("aid by recipient countries", "recipient"),
+        ("aid in 2022 by recipient countries", "recipient"),
+        ("aid by country and borrower", "recipient"),
+        ("aid to every country", "country"),
+        ("aid by country", "country"),
+        ("aid received by country", "country"),
+        # These ask for a total, or say who received it.
+        ("aid to all recipients", None),
+        ("aid to all countries", None),
+        ("aid received by recipient countries", None),
+        ("aid received by countries", None),
+        ("aid provided annually by countries", None),
+        ("aid across recipients", None),
+        # The noun for places is the givers'.
+        ("aid by donor country", None),
+        ("aid by country of origin", None),
+    ],
+)
+def test_a_lone_measure_is_asked_for_receiver_by_receiver(query, asked):
+    (place,) = measure_places(query, ["aid"])
+    assert listed_receiver(query, place=place, lone=True) == asked
+
+
+def test_only_the_measure_beside_the_words_is_asked_for_receiver_by_receiver():
+    query = "aid by donor and food aid by recipient"
+    places = measure_places(query, ["aid", "food aid"])
+    asked = [listed_receiver(query, place=place, lone=False) for place in places]
+    assert asked == [None, "recipient"]

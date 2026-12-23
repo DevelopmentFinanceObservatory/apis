@@ -1,0 +1,54 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "climate finance to all countries",
+  "user_message": "climate finance to all countries",
+  "parts": [
+   {
+    "variable_text": "climate finance",
+    "entities": [
+     {
+      "text": "all countries",
+      "role_text": "to",
+      "members": true
+     }
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "climate finance",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "destination"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [
+   {
+    "text": "all countries",
+    "role": "destination",
+    "excluded": false
+   }
+  ],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 33.4601249996922,
+  "generate": 33.12162499787519
+ }
+}

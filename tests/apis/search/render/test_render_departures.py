@@ -206,6 +206,14 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You asked for a breakdown by recipient. This is the total; name a recipient to see one.",
     ),
+    # The series has no recipient to name.
+    (
+        DepartureFact(
+            code="breakdown_not_applied", binding_ref=None, asked=None, over="destination"
+        ),
+        None,
+        "You asked for a breakdown by recipient. This is the total.",
+    ),
     # crs-043: a named year past the data.
     (
         DepartureFact(
