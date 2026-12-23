@@ -177,6 +177,8 @@ test = [
     # A bare `just test` selects the tests affected by a change; CI never
     # passes --testmon, so it stays inactive there.
     "pytest-testmon>=2.4.1",
+    # tests/conftest.py runs the suite on the service's event loop, in every install.
+    "uvloop>=0.22.1",
     # tests/apis/contract/test_client_contract.py reads the recorded client scenarios.
     "dfo-spec-kit-client-contract",
     # packages/dfo-analysis-engine/tests import the package.

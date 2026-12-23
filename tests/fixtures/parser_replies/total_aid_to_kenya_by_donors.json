@@ -1,0 +1,56 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "total aid to Kenya by donors",
+  "user_message": "total aid to Kenya by donors",
+  "parts": [
+   {
+    "variable_text": "aid",
+    "entities": [
+     {
+      "text": "Kenya",
+      "role_text": "to"
+     }
+    ],
+    "qualifiers": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "total"
+    ],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [
+   {
+    "text": "Kenya",
+    "role": "destination",
+    "excluded": false
+   }
+  ],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 31.722375002573244,
+  "generate": 31.293416999687906
+ }
+}

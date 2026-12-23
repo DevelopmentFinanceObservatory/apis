@@ -8,6 +8,7 @@ arrives before the slot is set.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Generic, TypeVar, cast
 
@@ -52,3 +53,8 @@ class StateSlot(Generic[T]):  # noqa: UP046 (see the T TypeVar comment above)
             raise StateNotSet(self.name)
         # `set` is the only writer for this key and stores `T`. The cast narrows `getattr`'s result.
         return cast(T, value)
+
+
+STARTUP_BUILD_SLOT: StateSlot[asyncio.Task[None]] = StateSlot("startup_build")
+"""The task that builds the Graph schema, UN terms and variables while the app serves, set for
+the app's lifespan. It ends once each build has finished, failed or passed its deadline."""

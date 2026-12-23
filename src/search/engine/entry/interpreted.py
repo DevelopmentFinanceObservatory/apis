@@ -30,10 +30,12 @@ from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.role_sets import (
     GivingRole,
+    Receiver,
     asks_for_all,
     asks_for_each,
     asks_for_givers,
     giver_word,
+    names_givers,
 )
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.parts.assumptions import NameCorrection
@@ -111,7 +113,8 @@ class InterpretedPart:
     every place beside them, by its words ("of all countries", `role_sets.names_every_place`) or
     as an entity its reading left out (`ReaderContext.every_place`). `each_giver` is whether it
     asks for a figure of each of them (`role_sets.asks_for_each`), and `by_giver` whether it asks
-    for its answer giver by giver, "per donor" included (`role_sets.lists_givers`).
+    for its answer giver by giver, "per donor" included (`role_sets.lists_givers`). `by_receiver`
+    is what it asks for its answer receiver by receiver in (`role_sets.listed_receiver`).
     `pins` are its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
@@ -172,6 +175,7 @@ class InterpretedPart:
     every_place: bool = False
     each_giver: bool = False
     by_giver: bool = False
+    by_receiver: Receiver | None = None
 
     @property
     def givers_alone(self) -> GivingRole | None:
@@ -350,7 +354,8 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
     on an answer whose data has sides and lists none of them, and one for all of them
     (`role_sets.asks_for_all`) on an answer that binds some alone, since the total over them
     meets it. An answer whose data has no side notes the word
-    (`result.with_dropped_open_roles`)."""
+    (`result.with_dropped_open_roles`), so a word for givers alone ("donor",
+    `role_sets.names_givers`) is applied wherever the part lists that side."""
     lists_givers = "origin" in part.open_axes | region.listed_axes
     some_givers = any(_binds_some_givers(spec) for spec in region.specs)
     judged = [
@@ -370,6 +375,7 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
         phrase
         for phrase in judged
         if normalize(phrase) not in region.admitted_qualifier_phrases
+        and not (lists_givers and names_givers(phrase))
         and not (
             region.specs
             and phrase.casefold() in NARROWING_WORDS

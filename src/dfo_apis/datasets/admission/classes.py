@@ -7,7 +7,7 @@ import os
 import threading
 from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Generator, Mapping
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from enum import StrEnum
@@ -26,6 +26,7 @@ from dfo_apis.datasets.admission.ledger import (
     class_seating,
 )
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
+from dfo_data_tools.platform.runtime.executor import run_in_executor_with_context
 
 ANSWER_LIMIT = 50
 STREAM_LIMIT = 50
@@ -141,12 +142,18 @@ class ClassAdmission:
                 seat.release()
 
     async def close(self) -> None:
-        """Cancel queued work and drain every class within a shared shutdown budget."""
+        """Cancel queued work and drain every class within a shared shutdown budget. The drains
+        wait on a thread of their own, since the loop's default executor is shut down by the
+        time a failed startup closes the classes."""
         budget = ShutdownBudget()
         for executor in self.executors.values():
             executor.executor.shutdown(wait=False, cancel_futures=True)
-        for executor in self.executors.values():
-            await asyncio.to_thread(executor.drain, budget)
+        waiter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="class-drain")
+        try:
+            for executor in self.executors.values():
+                await run_in_executor_with_context(waiter, executor.drain, budget)
+        finally:
+            waiter.shutdown(wait=False)
 
 
 _current: ContextVar[ClassAdmission | None] = ContextVar("class_admission", default=None)

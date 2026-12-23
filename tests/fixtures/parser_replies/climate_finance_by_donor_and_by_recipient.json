@@ -1,0 +1,68 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "climate finance by donor and climate finance by recipient",
+  "user_message": "climate finance by donor and climate finance by recipient",
+  "analysis": "offer",
+  "parts": [
+   {
+    "variable_text": "climate finance",
+    "open_roles": [
+     "origin",
+     "destination"
+    ]
+   },
+   {
+    "variable_text": "climate finance",
+    "open_roles": [
+     "destination"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "climate finance",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "origin",
+     "destination"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   },
+   {
+    "measure": "climate finance",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "destination"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "helpful"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 58.16900000354508,
+  "generate": 57.79591700411402
+ }
+}
