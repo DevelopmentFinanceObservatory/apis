@@ -1,0 +1,39 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "GDP of donors",
+  "user_message": "GDP of donors",
+  "parts": [
+   {
+    "variable_text": "GDP"
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "x",
+ "ms": {
+  "total": 12.442291001207195,
+  "generate": 12.135042001318652
+ }
+}

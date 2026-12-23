@@ -135,6 +135,56 @@
   ]
  },
  {
+  "id": "mint-queued",
+  "expect": [
+   202,
+   200,
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/datasets",
+  "body": {
+   "input": {
+    "kind": "statvar_set",
+    "statvars": [
+     "dcid:Count_Person"
+    ],
+    "scope": {
+     "entities": {
+      "observationAbout": [
+       "country/KEN",
+       "country/ETH"
+      ]
+     },
+     "window": {
+      "kind": "latest"
+     }
+    }
+   }
+  },
+  "then": [
+   {
+    "method": "GET",
+    "path": "/api/datasets/operations/{/body/operation/operation_id}"
+   },
+   {
+    "seed": "run_operation",
+    "fields": {
+     "operation_id": "{/body/operation/operation_id}"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/datasets/operations/{/body/operation/operation_id}"
+   },
+   {
+    "method": "GET",
+    "path": "/api/datasets/spec_3ce87b2252ff2d6ab8acffb952954387/cv_cd32609dc75b89ac798f476411b03f47"
+   }
+  ]
+ },
+ {
   "id": "mint-population-two-places",
   "expect": [
    200,
@@ -235,5 +285,663 @@
     ]
    }
   }
+ },
+ {
+  "id": "register",
+  "expect": [
+   200
+  ],
+  "method": "POST",
+  "path": "/api/datasets/register",
+  "body": {
+   "schema_version": 1,
+   "definition": {
+    "schema_version": 1,
+    "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+    "identity": {
+     "entities": {
+      "observationAbout": [
+       "country/KEN"
+      ]
+     },
+     "identity_version": "spec1",
+     "requested_window": {
+      "kind": "latest"
+     },
+     "shape": {
+      "id": "Count_Person",
+      "kind": "stat_var"
+     },
+     "slots": []
+    }
+   }
+  }
+ },
+ {
+  "id": "register-mismatch",
+  "expect": [
+   422
+  ],
+  "method": "POST",
+  "path": "/api/datasets/register",
+  "body": {
+   "schema_version": 1,
+   "definition": {
+    "schema_version": 1,
+    "spec_id": "spec_00000000000000000000000000000000",
+    "identity": {
+     "entities": {
+      "observationAbout": [
+       "country/KEN"
+      ]
+     },
+     "identity_version": "spec1",
+     "requested_window": {
+      "kind": "latest"
+     },
+     "shape": {
+      "id": "Count_Person",
+      "kind": "stat_var"
+     },
+     "slots": []
+    }
+   }
+  }
+ },
+ {
+  "id": "definition-options",
+  "expect": [
+   200
+  ],
+  "method": "POST",
+  "path": "/api/datasets/spec_2480314492b794ed0829e2ea9aa94e4c/options",
+  "body": {
+   "schema_version": 1,
+   "definition": {
+    "schema_version": 1,
+    "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+    "identity": {
+     "entities": {
+      "observationAbout": [
+       "country/KEN"
+      ]
+     },
+     "identity_version": "spec1",
+     "requested_window": {
+      "kind": "latest"
+     },
+     "shape": {
+      "id": "Count_Person",
+      "kind": "stat_var"
+     },
+     "slots": []
+    }
+   }
+  }
+ },
+ {
+  "id": "definition-options-mismatch",
+  "expect": [
+   422
+  ],
+  "method": "POST",
+  "path": "/api/datasets/spec_00000000000000000000000000000000/options",
+  "body": {
+   "schema_version": 1,
+   "definition": {
+    "schema_version": 1,
+    "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+    "identity": {
+     "entities": {
+      "observationAbout": [
+       "country/KEN"
+      ]
+     },
+     "identity_version": "spec1",
+     "requested_window": {
+      "kind": "latest"
+     },
+     "shape": {
+      "id": "Count_Person",
+      "kind": "stat_var"
+     },
+     "slots": []
+    }
+   }
+  }
+ },
+ {
+  "id": "frame-refresh",
+  "expect": [
+   200
+  ],
+  "method": "POST",
+  "path": "/api/datasets/frames/refresh",
+  "headers": {
+   "x-dfo-principal": "v1-wire-gate-refresh-placeholder"
+  },
+  "body": {
+   "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+   "content_version": "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+  }
+ },
+ {
+  "id": "frame-refresh-miss",
+  "expect": [
+   404
+  ],
+  "method": "POST",
+  "path": "/api/datasets/frames/refresh",
+  "headers": {
+   "x-dfo-principal": "v1-wire-gate-refresh-placeholder"
+  },
+  "body": {
+   "spec_id": "spec_00000000000000000000000000000000",
+   "content_version": "cv_00000000000000000000000000000000"
+  }
+ },
+ {
+  "id": "frame-refresh-refused",
+  "expect": [
+   403
+  ],
+  "method": "POST",
+  "path": "/api/datasets/frames/refresh",
+  "body": {
+   "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+   "content_version": "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+  }
+ },
+ {
+  "id": "export-csv",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/datasets/exports",
+  "headers": {
+   "x-forwarded-for": "203.0.113.7"
+  },
+  "body": {
+   "frame": {
+    "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+    "content_version": "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+   },
+   "format": "csv",
+   "bundle": true
+  },
+  "then": [
+   {
+    "fetch": "/api/datasets/exports/{/body/export_id}"
+   }
+  ]
+ },
+ {
+  "id": "export-newest-xlsx",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/datasets/exports",
+  "headers": {
+   "x-forwarded-for": "203.0.113.7"
+  },
+  "body": {
+   "frame": {
+    "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c"
+   },
+   "format": "xlsx"
+  },
+  "then": [
+   {
+    "fetch": "/api/datasets/exports/{/body/export_id}"
+   }
+  ]
+ },
+ {
+  "id": "export-frame-miss",
+  "expect": [
+   404
+  ],
+  "method": "POST",
+  "path": "/api/datasets/exports",
+  "headers": {
+   "x-forwarded-for": "203.0.113.7"
+  },
+  "body": {
+   "frame": {
+    "spec_id": "spec_00000000000000000000000000000000",
+    "content_version": "cv_00000000000000000000000000000000"
+   }
+  }
+ },
+ {
+  "id": "export-miss",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/datasets/exports/exp_00000000000000000000000000000000"
+ },
+ {
+  "id": "analysis-sum",
+  "expect": [
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/datasets/analysis",
+  "body": {
+   "tree": {
+    "verb": "aggregate",
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "stat_var"
+     ]
+    },
+    "inputs": {
+     "data": {
+      "spec_id": "spec_3ce87b2252ff2d6ab8acffb952954387",
+      "content_version": "cv_cd32609dc75b89ac798f476411b03f47"
+     }
+    }
+   },
+   "include": [
+    "manifest",
+    "summary"
+   ]
+  },
+  "then": [
+   {
+    "method": "GET",
+    "path": "/api/datasets/derived/{/body/manifest/spec_id}/{/body/manifest/content_version}"
+   },
+   {
+    "seed": "date_version",
+    "fields": {
+     "subject_id": "{/body/manifest/spec_id}",
+     "content_version": "{/body/manifest/content_version}"
+    }
+   },
+   {
+    "fetch": "/api/datasets/derived/{/body/manifest/spec_id}/{/body/manifest/content_version}/file"
+   },
+   {
+    "fetch": "/api/datasets/derived/{/body/manifest/spec_id}/{/body/manifest/content_version}/file?format=csv"
+   },
+   {
+    "fetch": "/api/datasets/derived/{/body/manifest/spec_id}/{/body/manifest/content_version}/files/{/body/ref/members/0/artifact/digest}"
+   },
+   {
+    "method": "GET",
+    "path": "/api/datasets/frames/{/body/manifest/spec_id}/{/body/manifest/content_version}/recipe",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-publish-placeholder"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/datasets/recipes/replays/{/body/manifest/recipe/replay_key}",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-publish-placeholder"
+    }
+   }
+  ]
+ },
+ {
+  "id": "analysis-root-miss",
+  "expect": [
+   404
+  ],
+  "method": "POST",
+  "path": "/api/datasets/analysis",
+  "body": {
+   "tree": {
+    "verb": "aggregate",
+    "arguments": {
+     "aggregation": "sum",
+     "group_by": [
+      "stat_var"
+     ]
+    },
+    "inputs": {
+     "data": {
+      "spec_id": "spec_00000000000000000000000000000000",
+      "content_version": "cv_00000000000000000000000000000000"
+     }
+    }
+   }
+  }
+ },
+ {
+  "id": "analysis-anchor",
+  "expect": [
+   200
+  ],
+  "method": "POST",
+  "path": "/api/datasets/analysis/anchor",
+  "body": {
+   "roots": [
+    {
+     "spec_id": "spec_3ce87b2252ff2d6ab8acffb952954387",
+     "content_version": "cv_cd32609dc75b89ac798f476411b03f47"
+    }
+   ],
+   "populations": [
+    {
+     "spec_id": "spec_3ce87b2252ff2d6ab8acffb952954387",
+     "bindings": {}
+    }
+   ]
+  }
+ },
+ {
+  "id": "analysis-anchor-root-miss",
+  "expect": [
+   404
+  ],
+  "method": "POST",
+  "path": "/api/datasets/analysis/anchor",
+  "body": {
+   "roots": [
+    {
+     "spec_id": "spec_00000000000000000000000000000000",
+     "content_version": "cv_00000000000000000000000000000000"
+    }
+   ],
+   "populations": [
+    {
+     "spec_id": "spec_00000000000000000000000000000000",
+     "bindings": {}
+    }
+   ]
+  }
+ },
+ {
+  "id": "derived-miss",
+  "expect": [
+   404,
+   404,
+   404
+  ],
+  "method": "GET",
+  "path": "/api/datasets/derived/ops_00000000000000000000000000000000/ocv_00000000000000000000000000000000",
+  "then": [
+   {
+    "method": "GET",
+    "path": "/api/datasets/derived/ops_00000000000000000000000000000000/ocv_00000000000000000000000000000000/file"
+   },
+   {
+    "method": "GET",
+    "path": "/api/datasets/derived/ops_00000000000000000000000000000000/ocv_00000000000000000000000000000000/files/sha256:0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  ]
+ },
+ {
+  "id": "frame-publish",
+  "expect": [
+   200,
+   200,
+   200,
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/datasets/frames/publish",
+  "headers": {
+   "x-dfo-principal": "v1-wire-gate-publish-placeholder"
+  },
+  "body": {
+   "schema_version": 1,
+   "spec_id": "ops_11111111111111111111111111111111",
+   "content_version": "ocv_11111111111111111111111111111111",
+   "role_keys": [
+    "recipient"
+   ],
+   "rows": [
+    {
+     "stat_var": "dcid:Count_Person",
+     "time_period": "2020",
+     "value": 1.0,
+     "recipient": "country/KEN"
+    }
+   ],
+   "input_content_versions": [
+    "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+   ]
+  },
+  "then": [
+   {
+    "method": "PUT",
+    "path": "/api/datasets/frames/ops_11111111111111111111111111111111/ocv_11111111111111111111111111111111/recipe",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-publish-placeholder"
+    },
+    "body": {
+     "schema_version": 2,
+     "execution_identity": "0.9.2|1.3.0|0.3.0",
+     "tree": {
+      "op_spec": {
+       "identity_version": 1,
+       "verb": "aggregate",
+       "frame_ref": {
+        "spec_id": "spec_e3f476869a3320fc0d376c259f6fe230",
+        "content_version": "cv_4b548e99a2999c4d9846f0c69e0cb680"
+       },
+       "parameters": {
+        "aggregation": "sum"
+       }
+      },
+      "inputs": {
+       "frame_ref": {
+        "root": 0
+       }
+      }
+     },
+     "roots": [
+      {
+       "schema_version": 1,
+       "frame": {
+        "spec_id": "spec_e3f476869a3320fc0d376c259f6fe230",
+        "content_version": "cv_4b548e99a2999c4d9846f0c69e0cb680"
+       },
+       "dataset": {
+        "spec_id": "spec_e3f476869a3320fc0d376c259f6fe230",
+        "content_version": "cv_4b548e99a2999c4d9846f0c69e0cb680"
+       },
+       "options": {
+        "format": "parquet",
+        "bundle": false,
+        "layout": "frame"
+       },
+       "scope": {}
+      }
+     ],
+     "normal_form_hash": "rnf_5e26c7cf062fdba97c31d8c5639e4071",
+     "replay_key": "rpk_6f081dd19903d9540c2326786577e251"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/datasets/frames/ops_11111111111111111111111111111111/ocv_11111111111111111111111111111111/recipe",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-publish-placeholder"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/datasets/recipes/replays/rpk_6f081dd19903d9540c2326786577e251",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-publish-placeholder"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/datasets/derived/ops_11111111111111111111111111111111/ocv_11111111111111111111111111111111"
+   }
+  ]
+ },
+ {
+  "id": "frame-publish-refused",
+  "expect": [
+   403
+  ],
+  "method": "POST",
+  "path": "/api/datasets/frames/publish",
+  "body": {
+   "schema_version": 1,
+   "spec_id": "ops_11111111111111111111111111111111",
+   "content_version": "ocv_11111111111111111111111111111111",
+   "role_keys": [
+    "recipient"
+   ],
+   "rows": [
+    {
+     "stat_var": "dcid:Count_Person",
+     "time_period": "2020",
+     "value": 1.0,
+     "recipient": "country/KEN"
+    }
+   ],
+   "input_content_versions": [
+    "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+   ]
+  }
+ },
+ {
+  "id": "recipe-write-miss",
+  "expect": [
+   404,
+   404,
+   404
+  ],
+  "method": "PUT",
+  "path": "/api/datasets/frames/ops_00000000000000000000000000000000/ocv_00000000000000000000000000000000/recipe",
+  "headers": {
+   "x-dfo-principal": "v1-wire-gate-publish-placeholder"
+  },
+  "body": {
+   "schema_version": 2,
+   "execution_identity": "0.9.2|1.3.0|0.3.0",
+   "tree": {
+    "op_spec": {
+     "identity_version": 1,
+     "verb": "aggregate",
+     "frame_ref": {
+      "spec_id": "spec_e3f476869a3320fc0d376c259f6fe230",
+      "content_version": "cv_4b548e99a2999c4d9846f0c69e0cb680"
+     },
+     "parameters": {
+      "aggregation": "sum"
+     }
+    },
+    "inputs": {
+     "frame_ref": {
+      "root": 0
+     }
+    }
+   },
+   "roots": [
+    {
+     "schema_version": 1,
+     "frame": {
+      "spec_id": "spec_e3f476869a3320fc0d376c259f6fe230",
+      "content_version": "cv_4b548e99a2999c4d9846f0c69e0cb680"
+     },
+     "dataset": {
+      "spec_id": "spec_e3f476869a3320fc0d376c259f6fe230",
+      "content_version": "cv_4b548e99a2999c4d9846f0c69e0cb680"
+     },
+     "options": {
+      "format": "parquet",
+      "bundle": false,
+      "layout": "frame"
+     },
+     "scope": {}
+    }
+   ],
+   "normal_form_hash": "rnf_5e26c7cf062fdba97c31d8c5639e4071",
+   "replay_key": "rpk_6f081dd19903d9540c2326786577e251"
+  },
+  "then": [
+   {
+    "method": "GET",
+    "path": "/api/datasets/frames/ops_00000000000000000000000000000000/ocv_00000000000000000000000000000000/recipe",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-publish-placeholder"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/datasets/recipes/replays/rpk_00000000000000000000000000000000",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-publish-placeholder"
+    }
+   }
+  ]
+ },
+ {
+  "id": "malformed-id",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/datasets/Spec-1"
+ },
+ {
+  "id": "malformed-options",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/datasets/Spec-1/options"
+ },
+ {
+  "id": "malformed-version",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/datasets/Spec-1/cv_00000000000000000000000000000000"
+ },
+ {
+  "id": "malformed-pin",
+  "expect": [
+   404
+  ],
+  "method": "POST",
+  "path": "/api/datasets/Spec-1/cv_00000000000000000000000000000000/pin"
+ },
+ {
+  "id": "malformed-observations",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/datasets/Spec-1/cv_00000000000000000000000000000000/observations"
+ },
+ {
+  "id": "malformed-file",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/datasets/Spec-1/cv_00000000000000000000000000000000/file"
+ },
+ {
+  "id": "malformed-definition",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/datasets/Spec-1/cv_00000000000000000000000000000000/definition"
  }
 ]

@@ -53,6 +53,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest
+from dfo_apis.search.reading.words.role_sets import GivingRole
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.phrases.labels import join_labels
@@ -289,6 +290,7 @@ async def resolve_variable(
     scope_intake: ScopeIntake | None = None,
     sources_alone: str | None = None,
     posted_quantity: ParsedQuantity | None = None,
+    givers_alone: GivingRole | None = None,
 ) -> RegionResult:
     """Run recall, binding, materialisation, and answer assembly for one variable.
 
@@ -352,6 +354,8 @@ async def resolve_variable(
     pass's result records whether those words name a measure it rests on
     (`RegionResult.elected_measure_unnamed`). `posted_quantity` is the quantity the part
     posts (`ResolveState.posted_quantity`), and None reads as a plain amount or count.
+    `givers_alone` is the word of a part that asks for each of its givers and names no class of
+    places (`ResolveState.givers_alone`).
 
     `graph` and `sdmx` are shared, thread-safe clients. Dev-finance role-keyed observation and
     availability reads use `sdmx`. `llm` is stateless per call. `binder` reads the quantity
@@ -426,6 +430,7 @@ async def resolve_variable(
         return ResolveState(
             sources_alone=sources_alone,
             posted_quantity=posted_quantity,
+            givers_alone=givers_alone,
             party_words_off=party_words_off,
             variable=variable,
             entities=entities,

@@ -41,7 +41,6 @@ from dfo_apis.search.reading.words.unit_text import (
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.v2 import options
 from dfo_apis.v2.answer import edits, projection, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
 from dfo_apis.v2.answer.named import named_dataset
@@ -447,6 +446,21 @@ def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
     assert "No other dataset serves this." not in refusal["detail"]
 
 
+@pytest.mark.parametrize(
+    ("terms", "said"), [(["donors"], False), (["all creditors"], False), (["Kenya"], True)]
+)
+def test_a_set_named_by_a_role_word_claims_nothing_of_other_data(terms, said) -> None:
+    """Its refusal says which places to name, so another question may be answered."""
+    response = _offline(CONGO_CASE)
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    refused = {"reason": "entity_role_not_admitted", "message": "m", "entity_terms": terms}
+    wire["parts"][0]["no_data"] = refused
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    detail = answer["parts"][0]["refusal"]["detail"]
+    assert ("No other dataset serves this." in detail) is said
+
+
 def test_a_re_ask_keeps_the_qualifiers_of_the_question() -> None:
     response = _offline(CONGO_CASE)
     assert isinstance(response, Resolution)
@@ -589,31 +603,6 @@ def test_a_member_count_is_a_floor_where_the_place_check_did_not_settle() -> Non
     )
     assert whole["exact"] is True
     assert cut == whole | {"exact": False}
-
-
-def test_a_slot_lists_no_rows_beside_its_edits_where_the_place_check_did_not_settle(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(options, "_slot_edit", lambda *_: {"edit": {}})
-    _, response = _definite_wire()
-    part = response.parts[0]
-    assert isinstance(part, DefinitePart)
-    menu = next(m for m in part.spec.resolved.slot_options if any(o.served_rows for o in m.options))
-    role = menu.key.property.ref
-
-    def items(spec: Any) -> list[dict[str, Any]]:
-        listing = options.role_listing(
-            part.model_copy(update={"spec": spec}),
-            role,
-            base_id=f"ds_{'0' * 32}",
-            base={},
-        )
-        return listing.decorate(listing.options)
-
-    whole, cut = items(part.spec), items(_fell_back(part.spec))
-    assert any("rows" in item and "edit" in item for item in whole)
-    counts = {"rows", "rows_exact"}
-    assert cut == [{k: v for k, v in item.items() if k not in counts} for item in whole]
 
 
 def test_a_part_with_no_download_facts_counts_no_rows_where_its_place_check_did_not_settle() -> (

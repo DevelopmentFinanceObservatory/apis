@@ -1,0 +1,77 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "GDP and population of all countries by donor",
+  "user_message": "GDP and population of all countries by donor",
+  "parts": [
+   {
+    "variable_text": "GDP",
+    "entities": [
+     {
+      "text": "all countries",
+      "members": true
+     }
+    ]
+   },
+   {
+    "variable_text": "population",
+    "entities": [
+     {
+      "text": "all countries",
+      "members": true
+     }
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "place"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   },
+   {
+    "measure": "population",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "place"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [
+   {
+    "text": "all countries",
+    "role": null,
+    "excluded": false
+   }
+  ],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 55.76941700201132,
+  "generate": 55.34895799792139
+ }
+}

@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Mapping
+from typing import Final
 
 from dfo_spec_kit import identity
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -18,6 +19,7 @@ from dfo_apis.stores.specs.v2 import (
     project_v1,
     select_family,
 )
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 
@@ -89,11 +91,27 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
     return doc
 
 
+_RULES: Final[LruMemo[tuple[int, int, frozenset[tuple[str, str]]], IdentityRules]] = LruMemo(1)
+"""The rules of the last import, by the identity of its two taxonomies and the content of its
+aliases. The rules hold both taxonomies, so an id in the key names a live object. A process
+imports under one loaded snapshot, and the next import under another replaces the entry."""
+
+
+def _import_rules(frozen: Taxonomy, working: Taxonomy, aliases: Mapping[str, str]) -> IdentityRules:
+    """The rules an import runs under, built and checked once for a taxonomy pair and alias
+    table (`_RULES`)."""
+    key = (id(frozen), id(working), frozenset(aliases.items()))
+    if (rules := _RULES.get(key)) is None:
+        rules = IdentityRules(baseline=frozen, working=working, aliases=aliases)
+        _RULES.put(key, rules)
+    return rules
+
+
 def import_base(
     ref: Reference, frozen: Taxonomy, working: Taxonomy, aliases: dict[str, str]
 ) -> bytes:
     """Return canonical bytes, including for diagnostic vectors outside registry coverage."""
-    rules = IdentityRules(baseline=frozen, working=working, aliases=aliases)
+    rules = _import_rules(frozen, working, aliases)
     draft = import_v1(ref, frozen, rules)
     projection = canonical_projection(draft, rules=rules)
     doc = public_definition(projection)

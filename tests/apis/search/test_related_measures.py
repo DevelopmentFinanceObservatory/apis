@@ -56,6 +56,7 @@ from dfo_apis.search.retrieval.graph_reads.related import (
     related_measures,
 )
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -966,6 +967,21 @@ def test_a_pass_waits_for_every_related_read_it_started(
 
     assert set(read_s) <= set(started_by_return)
     assert finished_by_return == started_by_return
+
+
+@pytest.mark.related_read_threads
+def test_a_read_that_finished_while_the_loop_was_held_is_stated(held_loop, search_settings):
+    """The loop is held past the read's timer, as other questions on a busy server hold it,
+    and the read finishes inside the hold. The answer states it, and no read is lost, so the
+    answer can be stored."""
+    search_settings(related_measures_timeout_s=600.0)
+
+    with recording_degraded_reads() as lost:
+        [part] = offline_resolve(make_request("population of Kenya"), graph=FakeGraph()).parts
+
+    assert len(held_loop.loops) == 1
+    assert part.spec.resolved.related_group is not None
+    assert (lost.reads, lost.cut) == ([], [])
 
 
 @pytest.mark.related_read_threads

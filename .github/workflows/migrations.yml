@@ -308,6 +308,7 @@ jobs:
           : "${DFO_PRESENTATION_STORE_LIVE_DSN:?this step needs DFO_PRESENTATION_STORE_LIVE_DSN}"
           uv run pytest -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
             tests/apis/stores/database/test_answer_memo_live.py \
+            tests/apis/stores/database/test_capped_place_lists_live.py \
             tests/apis/stores/database/test_definition_rows_live.py \
             tests/apis/search/test_durable_memo_live.py \
             tests/apis/stores/database/test_live.py \

@@ -13,7 +13,7 @@ class InlineReads:
     """Runs each related read on the thread that starts it, under a copy of its context, and
     returns it settled."""
 
-    def start(self, read: Callable[[], Any]) -> asyncio.Future[Any]:
+    def start(self, read: Callable[[], Any], *, deadline: float) -> asyncio.Future[Any]:
         return settled(asyncio.get_running_loop().create_future(), read)
 
     def submit(self, read: Callable[[], Any]) -> Future[Any]:

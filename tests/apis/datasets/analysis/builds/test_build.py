@@ -251,6 +251,8 @@ def test_half_start_is_none_when_no_period_has_half_the_lines():
 class _StoredFrame:
     """`StoredVersions` over one stored frame, read as it is."""
 
+    held_bytes = 0
+
     def __init__(self, frame):
         self.frame = frame
 
@@ -309,7 +311,11 @@ def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role
     assert start == "2000"
 
 
-_WORDS = {"financingProvider": "provider", "financingRecipient": "recipient"}
+_WORDS = {
+    "financingExtender": "financingExtender",
+    "financingProvider": "provider",
+    "financingRecipient": "recipient",
+}
 type _Row = tuple[str | float, ...]
 
 
@@ -322,7 +328,7 @@ class _Flows(StoredVersions):
     dataset_id: str
 
     def version(self, version_id: str) -> Any:
-        return SimpleNamespace(dataset_id=self.dataset_id, version_id=version_id)
+        return SimpleNamespace(dataset_id=self.dataset_id, version_id=version_id, inputs={})
 
     def rows(self, version: Any) -> int:
         return len(self.flows)
@@ -366,7 +372,7 @@ def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dic
         lines=_lines(roles),
     )
     source = flow_source(roles, flows).reading(definition)
-    computed = compute_analysis(request, source=source, party_members=source.party_members)
+    computed = compute_analysis(request, source=source, memberships=source.memberships)
     frame = computed.evaluation.frame
     keys = [name for name in (*_WORDS, "time_period") if name in frame.columns]
     figures = {
@@ -707,6 +713,18 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
             [_sum()],
             "DACCountriesTotal",
         ),
+        *(
+            (
+                ("financingExtender", *_FLOW),
+                [
+                    ("country/FRA", "DACCountriesTotal", "country/KEN", "2020", 10.0),
+                    (extender, "country/DEU", "DACAfrica", "2020", 4.0),
+                ],
+                [_sum()],
+                "may include the same amounts as",
+            )
+            for extender in ("country/FRA", "DACCountriesTotal")
+        ),
         (
             _FLOW,
             [
@@ -729,6 +747,8 @@ def test_a_step_leaves_out_a_total_only_where_its_members_stand_for_it(
         "romania-beside-the-dac-total",
         "a-party-of-no-known-kind",
         "totals-that-cross-on-two-roles",
+        "totals-that-cross-on-two-of-three-roles",
+        "totals-that-cross-on-three-roles",
         "a-sum-under-a-rank",
     ],
 )
@@ -746,6 +766,60 @@ def test_a_step_refuses_a_total_its_members_may_be_counted_in(roles, flows, step
         refused.value, {"steps": steps}, lines={"a": Lines(keys=frozenset())}
     )
     assert "provider to open_roles in the definition of the input a" in unnamed
+
+
+def test_parties_apart_on_one_of_three_roles_are_added():
+    roles = ("financingExtender", *_FLOW)
+    flows: list[_Row] = [
+        ("country/FRA", "DACCountriesTotal", "country/KEN", "2020", 10.0),
+        ("country/USA", "country/DEU", "DACAfrica", "2020", 4.0),
+    ]
+
+    assert _built(roles, flows, _sum())[0] == {("2020",): 14}
+
+
+@pytest.mark.parametrize(("operation", "whole"), [("share", 100), ("quotient", 1)])
+def test_a_total_left_out_of_an_of_input_is_named_with_the_filter_that_keeps_it(operation, whole):
+    flows: list[_Row] = [
+        ("DACCountriesTotal", "country/NGA", "2020", 10.0),
+        ("DACCountriesTotal", "country/KEN", "2020", 3.0),
+        ("country/DEU", "country/NGA", "2020", 2.0),
+        ("country/DEU", "country/KEN", "2020", 1.0),
+    ]
+    dac = {"column": "provider", "in": ["DACCountriesTotal"]}
+    kept = {"as": "dac", "op": "filter", "input": "a", "where": dac}
+    nigeria = {**_nigeria(), "input": "dac"}
+    share = {**_share_by_provider("nigeria", "keyed"), "operation": operation}
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_FLOW, flows, kept, nigeria, share)
+
+    names = {"DACCountriesTotal": "DAC countries, total"}
+    detail = step_refusal_detail(
+        refused.value,
+        {"steps": [kept, nigeria, share]},
+        lines=_lines(_FLOW),
+        labels=lambda _refs: names,
+    )
+    assert "DAC countries, total (DACCountriesTotal)" in detail
+    assert "left out of its of input" in detail
+    # The filter the refusal advises gives the share.
+    built, _ = _built(_FLOW, flows, kept, nigeria, {**share, "of": "dac"})
+    assert built == {("DACCountriesTotal", "2020"): pytest.approx(whole * 10 / 13)}
+
+
+def test_a_refusal_gives_a_name_with_its_id_once():
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_PROVIDER, _in_2020(DACOfficialDonors=30.0, country_DEU=3.0), _sum())
+    names = {"DACOfficialDonors": "Official donors", "country/DEU": "Germany"}
+
+    detail = step_refusal_detail(
+        refused.value, {"steps": [_sum()]}, lines=_lines(_PROVIDER), labels=lambda _refs: names
+    )
+
+    assert detail.count("DACOfficialDonors") == detail.count("country/DEU") == 1
+    assert detail.count("Official donors") > 1
+    assert "Germany (country/DEU)" in detail
 
 
 @pytest.mark.parametrize(
@@ -780,6 +854,53 @@ def test_every_country_a_dac_table_publishes_is_in_a_total_that_can_count_it():
         assert countries
         counted = frozenset().union(*(build.total_members(index, total) or () for total in totals))
         assert countries <= counted
+
+
+def test_two_sums_that_share_a_party_are_not_added():
+    flows: list[_Row] = [("DACCountriesTotal", "2020", 10.0), ("country/DEU", "2020", 3.0)]
+    flows.append(("country/GBR", "2020", 2.0))
+
+    def kept(name: str, *parties: str) -> list[dict]:
+        where = {"column": "provider", "in": list(parties)}
+        return [
+            {"as": f"{name}_rows", "op": "filter", "input": "a", "where": where},
+            {
+                "as": name,
+                "op": "aggregate",
+                "input": f"{name}_rows",
+                "by": ["period"],
+                "operation": "sum",
+            },
+        ]
+
+    both = {"as": "t", "op": "compare", "operation": "sum", "input": "one", "of": "other"}
+    german, british = kept("one", "country/DEU"), kept("other", "country/GBR")
+    figures, _ = _built(("financingProvider",), flows, *german, *british, both)
+    assert list(figures.values()) == [5.0]
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(("financingProvider",), flows, *german, *kept("other", "DACCountriesTotal"), both)
+    assert refused.value.refusal.fix["amounts_of"] == ["DACCountriesTotal", "country/DEU"]
+    assert refused.value.refusal.fix["shared_member"] == "country/DEU"
+
+
+def test_a_total_is_not_added_to_the_sum_of_members_that_equals_it():
+    flows = _in_2020(DACCountriesTotal=5.0, country_DEU=3.0, country_FRA=2.0)
+    steps = [
+        _sum(name="all"),
+        {
+            "as": "kept",
+            "op": "filter",
+            "input": "a",
+            "where": {"column": "provider", "in": ["DACCountriesTotal"]},
+        },
+        _sum(source="kept", name="total"),
+        {"as": "t", "op": "compare", "operation": "sum", "input": "all", "of": "total"},
+    ]
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _built(_PROVIDER, flows, *steps)
+
+    assert refused.value.code is RefusalCode.PLACE_LEVELS_MIXED
 
 
 def test_a_step_over_a_filter_that_keeps_nothing_is_told_so():

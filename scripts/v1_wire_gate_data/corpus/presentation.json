@@ -115,6 +115,397 @@
   "path": "/api/presentation/frames/spec_00000000000000000000000000000000"
  },
  {
+  "id": "mint-population-kenya",
+  "expect": [
+   200
+  ],
+  "method": "POST",
+  "path": "/api/datasets",
+  "body": {
+   "input": {
+    "kind": "statvar_set",
+    "statvars": [
+     "dcid:Count_Person"
+    ],
+    "scope": {
+     "entities": {
+      "observationAbout": [
+       "country/KEN"
+      ]
+     },
+     "window": {
+      "kind": "latest"
+     }
+    }
+   }
+  }
+ },
+ {
+  "id": "component",
+  "expect": [
+   201,
+   200,
+   200,
+   200,
+   200,
+   403,
+   403,
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/presentation/components",
+  "headers": {
+   "X-Forwarded-For": "203.0.113.7"
+  },
+  "body": {
+   "intent": {
+    "type": "line_chart",
+    "frame_ref": {
+     "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+     "content_version": "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+    },
+    "select": {
+     "stat_var": "dcid:Count_Person",
+     "observationAbout": "country/KEN"
+    },
+    "title": "Population of Kenya"
+   }
+  },
+  "then": [
+   {
+    "method": "GET",
+    "path": "/api/presentation/components/{/body/component_id}"
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/components/{/body/component_id}/revisions/1/data?format=csv&bundle=false"
+   },
+   {
+    "method": "POST",
+    "path": "/api/presentation/components/{/body/component_id}/revisions/1/render",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-refresh-placeholder"
+    },
+    "body": {
+     "frame": {
+      "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+      "content_version": "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+     }
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/components/{/body/component_id}/revisions/1/render/data?spec_id=spec_2480314492b794ed0829e2ea9aa94e4c&content_version=cv_7ba086ccd4f8c7d5b2db084435dcf2ca&format=csv&bundle=false",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-refresh-placeholder"
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/api/presentation/components/{/body/component_id}/revisions/1/render",
+    "body": {
+     "frame": {
+      "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+      "content_version": "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+     }
+    }
+   },
+   {
+    "method": "PATCH",
+    "path": "/api/presentation/components/{/body/component_id}",
+    "headers": {
+     "X-Forwarded-For": "203.0.113.7"
+    },
+    "body": {
+     "intent": {
+      "title": "Kenya's population"
+     }
+    }
+   },
+   {
+    "method": "PATCH",
+    "path": "/api/presentation/components/{/body/component_id}",
+    "headers": {
+     "X-Forwarded-For": "203.0.113.7",
+     "X-DFO-Write-Token": "{/body/write_token}"
+    },
+    "body": {
+     "intent": {
+      "title": "Kenya's population"
+     }
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/components/{/body/component_id}"
+   }
+  ]
+ },
+ {
+  "id": "component-intent-invalid",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/presentation/components",
+  "headers": {
+   "X-Forwarded-For": "203.0.113.7"
+  },
+  "body": {
+   "intent": {
+    "type": "no_such_card"
+   }
+  }
+ },
+ {
+  "id": "component-data-miss",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/presentation/components/cmp_00000000000000000000000000/revisions/1/data"
+ },
+ {
+  "id": "component-render-miss",
+  "expect": [
+   404
+  ],
+  "method": "POST",
+  "path": "/api/presentation/components/cmp_00000000000000000000000000/revisions/1/render",
+  "headers": {
+   "x-dfo-principal": "v1-wire-gate-refresh-placeholder"
+  },
+  "body": {
+   "frame": {
+    "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+    "content_version": "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+   }
+  }
+ },
+ {
+  "id": "share-of-a-card",
+  "expect": [
+   201,
+   201,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   404,
+   404,
+   403,
+   200,
+   200,
+   403,
+   204,
+   204,
+   404
+  ],
+  "method": "POST",
+  "path": "/api/presentation/components",
+  "headers": {
+   "X-Forwarded-For": "203.0.113.7"
+  },
+  "body": {
+   "intent": {
+    "type": "line_chart",
+    "frame_ref": {
+     "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+     "content_version": "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+    },
+    "select": {
+     "stat_var": "dcid:Count_Person",
+     "observationAbout": "country/KEN"
+    },
+    "title": "Population of Kenya"
+   }
+  },
+  "then": [
+   {
+    "method": "PUT",
+    "path": "/api/presentation/shares/v1gate01/import",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-import-placeholder"
+    },
+    "body": {
+     "kind": "card",
+     "mode": "live",
+     "owner": "v1-wire-gate",
+     "created_at": "2026-01-02T00:00:00Z",
+     "title": "v1 wire gate",
+     "slots": [
+      {
+       "component_id": "{/body/component_id}",
+       "revision": 1,
+       "frame": {
+        "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+        "content_version": "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+       }
+      }
+     ],
+     "payload": {},
+     "write_token_sha256": "f81bbf16f76b49e8494e5ffe488cb1eb492673fd4e96025f147fe26d43867ed7"
+    }
+   },
+   {
+    "method": "PUT",
+    "path": "/api/presentation/shares/v1gate01/import",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-import-placeholder"
+    },
+    "body": {
+     "kind": "card",
+     "mode": "live",
+     "owner": "v1-wire-gate",
+     "created_at": "2026-01-02T00:00:00Z",
+     "title": "v1 wire gate",
+     "slots": [
+      {
+       "component_id": "{/body/component_id}",
+       "revision": 1,
+       "frame": {
+        "spec_id": "spec_2480314492b794ed0829e2ea9aa94e4c",
+        "content_version": "cv_7ba086ccd4f8c7d5b2db084435dcf2ca"
+       }
+      }
+     ],
+     "payload": {},
+     "write_token_sha256": "f81bbf16f76b49e8494e5ffe488cb1eb492673fd4e96025f147fe26d43867ed7"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/shares/v1gate01"
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/share-sample?limit=1&created_before=2026-02-01T00:00:00Z",
+    "headers": {
+     "x-dfo-principal": "v1-wire-gate-verify-placeholder"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/shares/v1gate01/slots/1"
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/shares/v1gate01/slots/1/data"
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/shares/v1gate01/slots/1/data?format=csv"
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/shares/v1gate01/slots/9"
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/shares/v1gate01/slots/9/data"
+   },
+   {
+    "method": "PUT",
+    "path": "/api/presentation/shares/v1gate01",
+    "headers": {
+     "X-Forwarded-For": "203.0.113.7"
+    },
+    "body": {
+     "cards": [
+      {
+       "component_id": "{/body/component_id}",
+       "revision": 1
+      },
+      {
+       "component_id": "{/body/component_id}",
+       "revision": 1
+      }
+     ]
+    }
+   },
+   {
+    "method": "PUT",
+    "path": "/api/presentation/shares/v1gate01",
+    "headers": {
+     "X-Forwarded-For": "203.0.113.7",
+     "X-DFO-Write-Token": "shw_v1-wire-gate-placehold"
+    },
+    "body": {
+     "cards": [
+      {
+       "component_id": "{/body/component_id}",
+       "revision": 1
+      },
+      {
+       "component_id": "{/body/component_id}",
+       "revision": 1
+      }
+     ]
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/shares/v1gate01/history"
+   },
+   {
+    "method": "DELETE",
+    "path": "/api/presentation/shares/v1gate01",
+    "headers": {
+     "X-Forwarded-For": "203.0.113.7"
+    }
+   },
+   {
+    "method": "DELETE",
+    "path": "/api/presentation/shares/v1gate01",
+    "headers": {
+     "X-Forwarded-For": "203.0.113.7",
+     "X-DFO-Write-Token": "shw_v1-wire-gate-placehold"
+    }
+   },
+   {
+    "method": "DELETE",
+    "path": "/api/presentation/shares/v1gate01",
+    "headers": {
+     "X-Forwarded-For": "203.0.113.7",
+     "X-DFO-Write-Token": "shw_v1-wire-gate-placehold"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/shares/v1gate01"
+   }
+  ]
+ },
+ {
+  "id": "share-import-refused",
+  "expect": [
+   403
+  ],
+  "method": "PUT",
+  "path": "/api/presentation/shares/v1gate02/import",
+  "body": {
+   "kind": "search",
+   "mode": "live",
+   "owner": null,
+   "created_at": "2026-01-02T00:00:00Z",
+   "title": "v1 wire gate",
+   "slots": [],
+   "payload": {},
+   "write_token_sha256": null
+  }
+ },
+ {
+  "id": "share-sample-refused",
+  "expect": [
+   403
+  ],
+  "method": "GET",
+  "path": "/api/presentation/share-sample"
+ },
+ {
   "id": "frame-taken-down",
   "expect": [
    200,

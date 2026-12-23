@@ -11,7 +11,7 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_analysis_engine.kernel.columnar import distinct
-from dfo_analysis_engine.kernel.party_totals import PartyMembers
+from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RefusalCode as EngineRefusalCode
@@ -23,6 +23,8 @@ from dfo_analysis_engine.run.evaluate import (
     carried_through,
     evaluate,
     latest_period_of,
+    reads_amounts,
+    verb_of,
 )
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
@@ -358,15 +360,55 @@ def root_reads(located: Sequence[LocatedRoot]) -> list[pricing.RootRead]:
     return reads
 
 
+# The fewest rows of what its values add up a run that states them may hold, so a small tree is
+# not refused for a step that repeats a few rows.
+_FEWEST_AMOUNT_ROWS = 10_000
+
+
+def amount_rows(
+    working: Mapping[str, Any], located: Sequence[LocatedRoot], *, memberships: Memberships | None
+) -> int:
+    """The most rows a run of `working` holds to state what its values add up
+    (`dfo_analysis_engine.run.amounts`), 0 for a tree that states none: every step sums rows
+    that name their own amounts, and none combines two frames that do not. Each root counts once
+    for each place the tree reads it at, and twice under a join, which gives a value the amounts of two rows."""
+    if memberships is None:
+        return 0
+    states = False
+
+    def under(node: Mapping[str, Any], *, wanted: bool) -> tuple[int, bool]:
+        """The rows the values of `node` add up, and whether its rows name them."""
+        nonlocal states
+        if "root" in node:
+            root = located[node["root"]]
+            held = root.rows or 0
+            return max(held, root.amount_rows or 0), root.amount_rows is None
+        verb = verb_of(node)
+        adds = reads_amounts(node, stated=lambda root: located[root].amount_rows is not None)
+        inputs = [under(child, wanted=wanted or adds) for child in node["inputs"].values()]
+        named = all(names for _, names in inputs)
+        states = states or verb is Verb.SUM_OF or (adds and not named)
+        # A filter keeps every column, and any other step may drop one.
+        named = named and verb is Verb.FILTER
+        states = states or (wanted and not named)
+        return sum(rows for rows, _ in inputs) * (2 if verb is Verb.JOIN else 1), named
+
+    rows, _ = under(working, wanted=memberships.with_result)
+    return max(rows, _FEWEST_AMOUNT_ROWS) if states else 0
+
+
 def run_price(
     working: Mapping[str, Any],
     located: Sequence[LocatedRoot],
     *,
     bounds: AnalysisBounds,
     ledger: ByteLedger | None,
+    amount_rows: int = 0,
+    beside: int = 0,
 ) -> Price:
     """The price of a run of the working tree `working` over `located` (`pricing.analysis`),
-    computed from records before any root is read.
+    computed from records before any root is read, with the `amount_rows` the run holds
+    (`amount_rows`) and the bytes its caller holds `beside` it.
 
     Raises:
         CapacityOverCeiling: `bytes`, past the cap of the caller's class
@@ -377,6 +419,8 @@ def run_price(
         steps=tree_steps(working, [root.rows for root in located]),
         max_join_rows=bounds.max_join_rows,
         cap=pricing.class_cap(ledger),
+        amount_rows=amount_rows,
+        beside=beside,
     )
 
 
@@ -458,7 +502,7 @@ def evaluated(
     source: RootSource,
     bounds: AnalysisBounds,
     latest: bool,
-    party_members: PartyMembers | None = None,
+    memberships: Memberships | None = None,
 ) -> Computed:
     """Read the resolved roots and evaluate the working tree over them. The caller has the
     run's ledger reservation.
@@ -475,7 +519,7 @@ def evaluated(
         bounds=bounds,
         latest=latest,
         codes=source.code_index,
-        party_members=party_members,
+        memberships=memberships,
     )
     if source.code_index is None:
         return computed
@@ -516,7 +560,7 @@ def evaluated_frames(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
-    party_members: PartyMembers | None = None,
+    memberships: Memberships | None = None,
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
@@ -534,7 +578,7 @@ def evaluated_frames(
             bounds=bounds,
             latest=latest,
             codes=codes,
-            party_members=party_members,
+            memberships=memberships,
         )
 
 
@@ -546,7 +590,7 @@ def _evaluated_tree(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
-    party_members: PartyMembers | None,
+    memberships: Memberships | None,
 ) -> Computed:
     """`evaluated_frames` outside its phase."""
     engine = Engine(frames=frames, resolved=resolved, codes=codes)
@@ -591,7 +635,7 @@ def _evaluated_tree(
                 max_frame_rows=bounds.max_join_rows,
                 overlapping_reporters=overlapping,
                 total_members=party_total_members(codes, ordered),
-                party_members=party_members,
+                memberships=memberships,
             ),
         )
     except AnalysisRefused as refused:
@@ -602,7 +646,9 @@ def _evaluated_tree(
         )
         if (named := _with_summed_read(refused.refusal, reads)) is None:
             raise
-        raise AnalysisRefused(named, roots=refused.roots, verb=refused.verb) from refused
+        raise AnalysisRefused(
+            named, roots=refused.roots, verb=refused.verb, path=refused.path
+        ) from refused
     rows = evaluation.frame.num_rows
     if rows > PUBLISH_MAX_ROWS:
         raise AnalysisTooLarge(
@@ -778,7 +824,8 @@ def compute_analysis(
     permit: Permit = ...,
     ledger: ByteLedger | None = ...,
     trace_id: str | None = ...,
-    party_members: PartyMembers | None = ...,
+    memberships: Memberships | None = ...,
+    beside: int = ...,
 ) -> Computed: ...
 
 
@@ -791,7 +838,8 @@ def compute_analysis[T](
     permit: Permit = ...,
     ledger: ByteLedger | None = ...,
     trace_id: str | None = ...,
-    party_members: PartyMembers | None = ...,
+    memberships: Memberships | None = ...,
+    beside: int = ...,
     then: Callable[[Computed], T],
 ) -> T: ...
 
@@ -804,7 +852,8 @@ def compute_analysis(
     permit: Permit = nullcontext,
     ledger: ByteLedger | None = None,
     trace_id: str | None = None,
-    party_members: PartyMembers | None = None,
+    memberships: Memberships | None = None,
+    beside: int = 0,
     then: Callable[[Computed], object] | None = None,
 ) -> object:
     """Compute `request`'s tree as `run_analysis` does, storing nothing, under `permit` of its
@@ -813,8 +862,10 @@ def compute_analysis(
     this computes with a stored frame, so an expanded recipe's roots each pin the file their
     record names (`plan_roots`, `pinned_records`).
 
-    `party_members` gives the parties inside each group total, by which a sum over a flow role
-    treats its totals (`dfo_analysis_engine.kernel.party_totals`). `None` sums as version 1 does.
+    `memberships` gives the parties inside each group total, by which a sum over a flow role
+    treats its totals (`dfo_analysis_engine.kernel.party_totals`). `None` sums as version 1 does. The price counts
+    what the run holds to state what its values add up (`amount_rows`), and the `beside` bytes
+    its caller holds.
 
     `then`, when given, runs on the `Computed` inside `permit` and its value is returned, so a
     caller that keeps only facts of the frame does not return any frame past its reservation. Without
@@ -827,14 +878,20 @@ def compute_analysis(
     resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
     working, resolved = merged_roots(working, resolved)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
-    with permit(run_price(working, located, bounds=bounds, ledger=ledger)):
+    held = amount_rows(working, located, memberships=memberships)
+    if memberships is not None:
+        memberships = replace(memberships, most_amounts=max(held, _FEWEST_AMOUNT_ROWS))
+    price = run_price(
+        working, located, bounds=bounds, ledger=ledger, amount_rows=held, beside=beside
+    )
+    with permit(price):
         computed = evaluated(
             working,
             located,
             source=source,
             bounds=bounds,
             latest=request.latest is True,
-            party_members=party_members,
+            memberships=memberships,
         )
         if then is None:
             return computed

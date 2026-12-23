@@ -1,0 +1,64 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "government debt owed to all creditors and GDP by creditor",
+  "user_message": "government debt owed to all creditors and GDP by creditor",
+  "parts": [
+   {
+    "variable_text": "government debt",
+    "entities": [
+     {
+      "text": "creditors",
+      "role_text": "from",
+      "members": true
+     },
+     {
+      "text": "GDP",
+      "role_text": "from",
+      "members": true
+     }
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "government debt",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "origin"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [
+   {
+    "text": "creditors",
+    "role": "origin",
+    "excluded": false
+   },
+   {
+    "text": "GDP",
+    "role": "origin",
+    "excluded": false
+   }
+  ],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 105.22758300066926,
+  "generate": 73.78050000261283
+ }
+}

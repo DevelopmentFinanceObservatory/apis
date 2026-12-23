@@ -11,6 +11,7 @@ from dfo_spec_kit.identity import IdentityError, mint_spec_id
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
+from dfo_apis.datasets.identities import import_v1
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.v2 import (
@@ -146,6 +147,35 @@ def test_new_provenance_members_preserve_invariant_free_family_bytes():
     assert import_base(ref, frozen, expanded, {}) == import_base(ref, frozen, frozen, {})
     with pytest.raises(ValueError, match="rewrites family"):
         frozen.check_extension(expanded)
+
+
+def test_imports_build_the_rules_once_for_one_taxonomy_and_alias_table(monkeypatch):
+    built = []
+
+    def counted(**fields):
+        built.append(fields)
+        return IdentityRules(**fields)
+
+    monkeypatch.setattr(import_v1, "IdentityRules", counted)
+    refs = []
+    for kind in ("all", "latest"):
+        legacy = {**DEFINITION, "identity_version": "spec1", "requested_window": {"kind": kind}}
+        spec_id = identity.spec_id_from_value(legacy)
+        refs.append(Reference(key=kind, definition=legacy, spec_id=spec_id))
+    taxonomy = TAXONOMY.model_copy()
+
+    # Each import takes its own copy of the alias table, as the callers pass one.
+    for ref in refs:
+        import_base(ref, taxonomy, taxonomy, {"later": "first"})
+    assert len(built) == 1
+
+    # A reload parses a new taxonomy, and a changed alias table is another import too.
+    reloaded = TAXONOMY.model_copy()
+    import_base(refs[0], reloaded, reloaded, {"later": "first"})
+    import_base(refs[0], reloaded, reloaded, {"later": "second"})
+    assert len(built) == 3
+    assert built[1]["baseline"] is reloaded
+    assert built[2]["aliases"] == {"later": "second"}
 
 
 @pytest.mark.parametrize(

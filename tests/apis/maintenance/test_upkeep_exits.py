@@ -51,6 +51,7 @@ def _age_operations_steps(monkeypatch) -> list[str]:
         "delete_aged_daily_counts",
         "age_component_writes",
         "run_v2_retention",
+        "run_recheck_place_lists",
     ):
         monkeypatch.setattr(upkeep, name, step(name))
     return ran
@@ -62,6 +63,7 @@ def _age_operations_steps(monkeypatch) -> list[str]:
         (None, None),
         ("run_v2_retention", None),
         ("run_age_operations", "datasets_maintenance_failed"),
+        ("run_recheck_place_lists", "datasets_maintenance_failed"),
         ("fail_abandoned_operations", "datasets_maintenance_failed"),
         ("delete_expired_memos", "datasets_memo_cleanup_failed"),
         ("delete_aged_daily_counts", "datasets_daily_count_cleanup_failed"),
@@ -71,6 +73,7 @@ def _age_operations_steps(monkeypatch) -> list[str]:
         "clean",
         "v2-retention",
         "operation-ageing",
+        "place-list-recheck",
         "first-operation-step",
         "memo-cleanup",
         "daily-count-cleanup",

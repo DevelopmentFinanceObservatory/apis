@@ -446,10 +446,14 @@ rows of the memo, and deletes the object name registrations (`datasets.version_w
 bucket's 30-day lifecycle age (`expiry.WORKING_LIFECYCLE_AGE`) and a run's deadline ago, once the
 attempt that registered each name lacks its job's claim. It writes one `datasets_v2_retention` line with the
 marked versions, deleted definitions, deleted versions, deleted definition rows and deleted
-registrations. Each step runs whatever the others did: a step that raises writes a
-`datasets_maintenance_failed` line naming it, the rest still run, and the task exits 1. It reads
-the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the
-API's settings.
+registrations. Last, it reads again up to 100 of the lists of places that passed the cap 30 to
+60 days ago (`capped_place_lists.recheck_place_lists`), which can take ten minutes, and writes one
+`datasets_place_lists_rechecked` line with the rows it renewed and deleted, the reads that failed
+and what stopped the pass early, a `WARNING` that leaves the exit code alone. Each step runs
+whatever the others did: a step that raises writes a `datasets_maintenance_failed` line naming it,
+the rest still run, and the task exits 1. It reads
+the runtime database settings, `DATASETS_SDMX_BASE_URL`, `UN_GRAPH_BASE_URL` and
+`DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the API's settings.
 
 `backfill-frame1 [--dry-run | --verify]` runs once per environment, before the serving frame1
 decode cap (`DATASETS_FRAME1_DECODE_MAX_BYTES`) takes effect there. It selects every version with
