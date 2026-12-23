@@ -962,6 +962,8 @@ class _TakenAway:
                 and (text := self.search.text(name, key[index])) is not None
             }
             tried: set[str] = set()
+            if refs and not self.memberships.spent():
+                self.memberships.ahead(name, first, second, refs)
             while len(tried) < _MOST_WITNESSES and not self.memberships.spent():
                 left = self.memberships.left_over(name, first, second, tried, period)
                 if left is None or left in tried:

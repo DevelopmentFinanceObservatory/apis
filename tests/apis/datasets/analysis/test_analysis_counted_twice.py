@@ -1171,6 +1171,33 @@ def test_an_answer_whose_amounts_could_not_be_read_says_so_once(monkeypatch):
     assert _warnings(_run(adds_nothing, _places((_W, 9.0)), _places((_K, 1.0)))[1]) == []
 
 
+class _CountingGraph(FakeMintGraphReader):
+    """A graph that keeps the places each read of containers asks for."""
+
+    def __init__(self) -> None:
+        super().__init__(arcs={})
+        self.asked: list[list[str]] = []
+
+    def node_arcs_many(self, refs: Any, *args: Any, **kwargs: Any) -> Any:
+        self.asked.append(sorted(refs))
+        return super().node_arcs_many(refs, *args, **kwargs)
+
+
+def test_the_members_two_groups_share_are_read_in_one_batch():
+    """Sub-Saharan Africa, the low and middle income countries, Niger, and Sudan, less Africa and
+    the low income countries. The first two share some forty countries, each counted at most once."""
+    graph = _CountingGraph()
+    added = ("SubSaharanAfrica", "WorldBankLowAndMiddleIncome", "country/NER", "country/SDN")
+    data = _places(*((ref, 1.0) for ref in (*added, _A, _LOW_INCOME)))
+    tree = _less(_less(_only(*added), _only(_A)), _only(_LOW_INCOME))
+    _, result = _run(tree, data, enrichment=_reads(graph))
+
+    assert _warnings(result) == []
+    # The types of the places, the countries in no group taken away, and those in one of the two.
+    assert len(graph.asked) == 3
+    assert len(graph.asked[-1]) > 1
+
+
 def test_the_world_less_a_group_and_each_of_its_members_over_many_years_is_no_finding():
     members = sorted(place_members().regions["africa"] & place_members().countries)
     years = [str(1960 + at) for at in range(60)]

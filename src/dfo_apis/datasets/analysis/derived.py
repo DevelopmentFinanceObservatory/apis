@@ -89,6 +89,7 @@ from dfo_apis.datasets.render.renditions import (
     stored_frame_location,
 )
 from dfo_apis.datasets.render.retention import version_retention
+from dfo_apis.datasets.versions.manifests.description_facts import reader_warnings
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired
 from dfo_apis.datasets.wire.models.manifest import (
     CitationModel,
@@ -124,6 +125,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.materialise.download.bundle import (
     ArtifactEntry,
     BundleContext,
@@ -600,21 +602,23 @@ class _StoredFrame:
 @dataclass(frozen=True, kw_only=True)
 class DerivedFrameSource:
     """Where the derived version's stored frame is read from (`locate_derived_frame`): its
-    location, the version's servable locations, and the citation of its stored recipe's roots
-    (`recipe_citation`), each read from records before the frame is."""
+    location, the version's servable locations, the citation of its stored recipe's roots
+    (`recipe_citation`) and its run warning rows, each read from records before the frame is."""
 
     spec_id: str
     content_version: str
     location: StoredArtifactLocation
     servable: Sequence[StoredArtifactLocation]
     citation: CitationModel
+    run_warnings: Sequence[RunWarnings]
 
 
 def locate_derived_frame(
     *, spec_id: str, content_version: str, reads: DerivedReads
 ) -> DerivedFrameSource:
     """The stored frame of the derived version, located from its record before any byte is
-    read, with the citation of its stored recipe's roots (`recipe_citation`), so a caller makes
+    read, with the citation of its stored recipe's roots (`recipe_citation`) and the warnings of
+    its runs, so a caller makes
     these refusals and these record reads before it takes a ledger reservation (`pricing`,
     rules 2 and 3).
 
@@ -636,13 +640,17 @@ def locate_derived_frame(
     if location is None:
         raise ArtifactExpired(id=spec_id, content_version=content_version)
     refuse_frame1_past_decode_bound(location, max_bytes=reads.frame1_max_bytes)
-    record = reads.recipe_reader.read_recipe(spec_id=spec_id, content_version=content_version)
+    stored_recipe = reads.recipe_reader.read_recipe_with_warnings(
+        spec_id=spec_id, content_version=content_version
+    )
+    record, rows = (None, []) if stored_recipe is None else stored_recipe
     return DerivedFrameSource(
         spec_id=spec_id,
         content_version=content_version,
         location=location,
         servable=stored.servable,
         citation=recipe_citation(reads.snapshot_reader, record),
+        run_warnings=rows,
     )
 
 
@@ -772,7 +780,9 @@ def render_derived_file(
     """The derived frame's file in `options`' format, alone or in a bundle, from the frame
     `source` locates (`locate_derived_frame`), citing the sources `source` includes, so the
     render reads no record. A bundle's composite notes read the serving code index,
-    `dfo_data_tools.indexes.code_index`. A bare Parquet file whose stored copy is gone is stored again
+    `dfo_data_tools.indexes.code_index`, and its README states the warnings the derived manifest
+    serves under that index (`frame_warnings`), those about how DFO prepared the frame left out
+    (`description_facts.reader_warnings`). A bare Parquet file whose stored copy is gone is stored again
     through `reads.artifact_store`, the caller's deferred view, and named in
     `DerivedFile.stored_again` for the caller to link (`link_frame_file`). See the module
     docstring.
@@ -838,6 +848,9 @@ def render_derived_file(
             columns=column_docs(scan, code_system_names={}),
             composites=composite_notes(provenance_refs, index=code_index),
         )
+        warnings = frame_warnings(
+            source.run_warnings, serving_policy=overlapping_reporters(code_index)
+        )
         origin = site.public_site_url
         documents = assemble_bundle(
             spec={"spec_id": spec_id},
@@ -852,6 +865,9 @@ def render_derived_file(
                 site_url=origin,
                 links=BundleLinks(
                     version=f"{origin}/api/datasets/derived/{spec_id}/{content_version}"
+                ),
+                warnings=tuple(
+                    str(warning["message"]) for warning in reader_warnings({"warnings": warnings})
                 ),
                 emit_v2_paths=site.emit_v2_paths,
             ),

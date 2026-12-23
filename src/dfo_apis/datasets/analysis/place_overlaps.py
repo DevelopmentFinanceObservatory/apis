@@ -247,26 +247,45 @@ class PlaceOverlaps:
             left = in_all_from(first_day(period), left, _join_days(one), _join_days(other))
         return min(left, key=lambda ref: (ref not in (one, other), ref), default=None)
 
+    def read_ahead(self, one: str, other: str, taken: Collection[str]) -> None:
+        """Read in one batch the containers `left_over` would read for each country in both of two
+        places on its own, beside each of `taken`. One in all of `taken` needs none."""
+        reached = [
+            held
+            for ref in sorted(set(taken))
+            if (held := self._reached_by(ref)) is not None and held != {ref}
+        ]
+        if reached:
+            inside = _countries_in(one) & _countries_in(other)
+            self._containers_of(inside - frozenset.intersection(*reached))
+
     def _outside(self, one: str, other: str, taken: frozenset[str]) -> frozenset[str]:
         """The countries in both of two places today that no year of `taken` reaches."""
         reached = set[str]()
         for ref in sorted(taken):
-            if ref not in self._reached:
-                self._reached[ref] = self._reach(ref)
-            if (held := self._reached[ref]) is None:
+            if (held := self._reached_by(ref)) is None:
                 return frozenset()
             reached |= held
         inside = (_countries_in(one) & _countries_in(other)) - reached
         if inside and any(self._reached[ref] != {ref} for ref in taken):
-            try:
-                above = self._containers(sorted(inside), {})
-            except Exception:
-                logger.warning(
-                    "Which groups some countries are in could not be read", exc_info=True
-                )
+            if (above := self._containers_of(inside)) is None:
                 return frozenset()
             inside = {ref for ref in inside if above[ref].isdisjoint(taken)}
         return frozenset(inside)
+
+    def _containers_of(self, countries: Collection[str]) -> dict[str, frozenset[str]] | None:
+        """Every place each of `countries` is inside, `None` where the graph cannot be read."""
+        try:
+            return self._containers(sorted(countries), {})
+        except Exception:
+            logger.warning("Which groups some countries are in could not be read", exc_info=True)
+            return None
+
+    def _reached_by(self, ref: str) -> frozenset[str] | None:
+        """`_reach` of `ref`, read once."""
+        if ref not in self._reached:
+            self._reached[ref] = self._reach(ref)
+        return self._reached[ref]
 
     def _reach(self, ref: str) -> frozenset[str] | None:
         """The countries `ref` includes any of in any year, `None` where it may include others."""

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import json
+import zipfile
 from dataclasses import replace
 from itertools import pairwise
 from typing import Any
@@ -798,6 +799,11 @@ def test_a_served_sum_of_one_stat_var_two_members_file_warns_on_the_body_and_the
     warned = _COUNTED if overlapping else []
     assert response.json()["warnings"] == warned
     assert client.get(path).json()["warnings"] == warned
+    bundle = client.get(f"{path}/file")
+    assert bundle.status_code == 200, bundle.text
+    readme = zipfile.ZipFile(io.BytesIO(bundle.content)).read("README.md").decode()
+    assert ("## Before you use the figures" in readme) is overlapping
+    assert all(warning["message"] in readme for warning in warned)
 
 
 def test_a_release_declaring_the_overlap_reruns_a_stored_answer_and_warns() -> None:

@@ -197,6 +197,7 @@ def run_memberships(
         places=functools.partial(_places_overlapping, reads, overlaps),
         shared_in=lambda role, *pair: known(role).shared_in(*pair),
         left_over=lambda role, *pair: known(role).left_over(*pair),
+        ahead=lambda role, *pair: overlaps.read_ahead(*pair) if role == PLACE_ROLE else None,
         may_meet=lambda _role, one, other: parties.may_meet(one, other),
         party=functools.partial(_party, codes),
         variables=lambda stat_var: summed.get(stat_var) or frozenset({stat_var}),

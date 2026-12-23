@@ -384,8 +384,12 @@ all the check is not made, and the answer says so."""
 
 
 def most_amount_rows(frames: Sequence[Frame], *, priced: int = 0) -> int:
-    """The most amounts a run over `frames` may hold (`Memberships.most_rows`), with the `priced`
-    rows its price counts for them."""
+    """The most amounts one sum of a run over `frames` may hold (`Memberships.most_rows`), with the
+    `priced` rows its price counts for them. The check compares one sum at a time, and what a share
+    or a quotient divides by is a sum of its own, so each side has the root rows once. Beside the
+    sum it compares, a run holds twelve bytes for each row of the others, one for each share or
+    quotient under the result. The largest sum on `/api`, over the 2,000,000 root rows a run may
+    read, has 2,078,033 rows, so a share holds 25 MB of row numbers for each of its two."""
     return UNPRICED_AMOUNT_ROWS + priced + sum(frame.num_rows for frame in frames)
 
 

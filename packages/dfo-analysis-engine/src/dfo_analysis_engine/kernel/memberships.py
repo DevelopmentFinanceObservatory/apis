@@ -75,6 +75,10 @@ type MayMeet = Callable[[str, str, str], bool]
 """Whether two parties of the role column named first may ever have included the same amounts, by
 their past members too."""
 
+type ReadAhead = Callable[[str, str, str, Collection[str]], None]
+"""Reads at once what `LeftOver` would read for each member of two places or parties on its own,
+beside each of the group taken away. It takes the role column, the two and the group."""
+
 type PartyDescribed = Callable[[str, str, str, str | None], PartyCells]
 """What is known of a party, given its role column, its id, and the period and provenance of a row
 that names it."""
@@ -135,6 +139,13 @@ class Amounts:
         return sum(len(part.rows) for part in self._all_parts())
 
     @property
+    def sum_rows(self) -> tuple[int, ...]:
+        """The rows of each sum the check compares, one at a time: what the values count, then the
+        sums they are divided by in each step."""
+        sums = (self.parts or (), *(each.parts for each in self.divisors))
+        return tuple(sum(len(part.rows) for part in parts) for parts in sums)
+
+    @property
     def nbytes(self) -> int:
         """The bytes of the row numbers and of the columns they number, each table once."""
         numbers = [
@@ -191,14 +202,16 @@ class Memberships:
     """What lies inside the groups of a frame: the `parties` of each group total
     (`dfo_analysis_engine.kernel.party_totals`), which `places` overlap, what is known of one
     `party`, what two of them share in a period (`shared_in`) and what others leave of it
-    (`left_over`), which parties `may_meet`, and the `variables` a root's `stat_var` cell adds up.
+    (`left_over`, whose reads for many members `ahead` makes as one), which parties `may_meet`, and
+    the `variables` a root's `stat_var` cell adds up.
     `failed` is called where a check cannot be made. `spent` says that the time of the check, which
     starts when it is first asked, is over. `stored` gives what the values of a root add up.
     `with_result` asks an evaluation to state what its result adds up
     (`dfo_analysis_engine.run.evaluate.Evaluation.amounts`) in place of the check, for a caller that
     reads the result as a root of another tree. With `check` false an evaluation does neither, for
-    a caller that reads the figures alone. `most_rows` is the most amounts the check may hold, and a
-    result that counts more could not be checked, `None` for a caller that bounds none."""
+    a caller that reads the figures alone. `most_rows` is the most amounts of one sum the check may
+    hold (`Amounts.sum_rows`), and a result with a larger one could not be checked, `None` for a
+    caller that bounds none."""
 
     parties: PartyMembers
     places: PlacesOverlapping
@@ -207,6 +220,7 @@ class Memberships:
         places=(one, other), shared=shared
     )
     left_over: LeftOver = lambda role, one, other, taken, period: None
+    ahead: ReadAhead = lambda role, one, other, taken: None
     may_meet: MayMeet = lambda role, one, other: False
     variables: VariablesRead = lambda stat_var: frozenset({stat_var})
     failed: Callable[[], None] = lambda: None

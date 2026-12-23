@@ -130,16 +130,17 @@ def fed(
     most_rows: int | None = None,
 ) -> Amounts:
     """The amounts each row of `result` counts, from the rows of `feeds` it matches, and those of
-    the sum of `divisor` rows it is divided by. Not known where they are more than `most_rows`,
-    which is told before any row is matched."""
-    if most_rows is not None and _rows_read((*feeds, divisor)) > most_rows:
+    the sum of `divisor` rows it is divided by. Not known where the values count more than
+    `most_rows`, or their divisors do. The inputs tell most such cases before any row is matched,
+    and the rows a feed matches are counted before they are read."""
+    if most_rows is not None and _rows_read(feeds) > most_rows:
         return NOT_KNOWN
     parts: list[CountedRows] = []
     divisors: list[Divisors] = []
     if divisor is not None:
         by = {name: divisor.rows.column(held) for name, held in divisor.on.items()}
         sums = pa.table(by).group_by(list(by)).aggregate([])
-        summed = fed(sums, [divisor])
+        summed = fed(sums, [divisor], most_rows=most_rows)
         if summed.parts is None:
             return summed
         rows, cells = row_codes(
@@ -150,7 +151,7 @@ def fed(
         values = row_numbers(result.num_rows)
         divisors.append(Divisors(parts=summed.parts, sums=at, values=values))
         for each in summed.divisors:
-            joined = _paired(at, each.values, most=_MOST_ANYWHERE)
+            joined = _paired(at, each.values, most=max(_MOST_ANYWHERE, len(at)))
             if joined is None:
                 return NOT_KNOWN
             divisors.append(replace(each, sums=each.sums.take(joined[1]), values=joined[0]))
@@ -161,12 +162,15 @@ def fed(
         read += feed.rows.num_rows
         read += sum(len(part.rows) for part in _parts(feed.amounts))
     room = max(_MOST_ANYWHERE, _MOST_A_ROW * read)
+    # The rows the values may still count within `most_rows`, which the divisors take none of.
+    left = room if most_rows is None else most_rows
     for feed in feeds:
         mine, theirs = row_codes(
             [(result.column(name), feed.rows.column(held)) for name, held in feed.on.items()],
             counts=(result.num_rows, feed.rows.num_rows),
         )
-        matched = _paired(theirs, mine, most=room)
+        most = room if feed.amounts is not None else min(room, left)
+        matched = _paired(theirs, mine, most=most)
         if matched is None:
             return NOT_KNOWN
         rows, values = matched
@@ -185,12 +189,13 @@ def fed(
                 )
             )
             room -= len(rows)
+            left -= len(rows)
             if feed.adds:
                 parts[mine_before:] = _again(parts[:mine_before], parts[mine_before:])
             continue
         sources = _source_rows(feed.rows, feed.frame).take(rows)
         for part in _parts(feed.amounts):
-            joined = _paired(part.values, sources, most=room)
+            joined = _paired(part.values, sources, most=min(room, left))
             if joined is None:
                 return NOT_KNOWN
             counted, at = joined
@@ -207,6 +212,7 @@ def fed(
                 )
             )
             room -= len(counted)
+            left -= len(counted)
         if feed.adds:
             parts[mine_before:] = _again(parts[:mine_before], parts[mine_before:])
         # A value taken from one of some equal rows was divided by a sum of one, not known which.
@@ -220,13 +226,20 @@ def fed(
     return Amounts(parts=tuple(parts), divisors=tuple(divisors))
 
 
-def _rows_read(feeds: Iterable[Feed | None]) -> int:
-    """The rows of `feeds`, or the amounts they add up where those are more."""
-    return sum(
-        max(feed.rows.num_rows, 0 if feed.amounts is None else feed.amounts.counted_rows)
-        for feed in feeds
-        if feed is not None
-    )
+def _rows_read(feeds: Iterable[Feed]) -> int:
+    """The rows of the largest sum a result of `feeds` has: the rows they read of inputs that name
+    their amounts, with the amounts of each other input once, however many feeds read it, since a
+    growth and a largest value read rows of one input that differ. A sum an input was divided by is
+    one of its own."""
+    feeds = list(feeds)
+    stated = {id(feed.amounts): feed.amounts for feed in feeds if feed.amounts is not None}
+    counted = sum(feed.rows.num_rows for feed in feeds if feed.amounts is None)
+    divided = [0]
+    for amounts in stated.values():
+        added, *divisors = amounts.sum_rows
+        counted += added
+        divided += divisors
+    return max(counted, *divided)
 
 
 def onto(
@@ -326,13 +339,14 @@ def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Count
     in its own sum, or in one it was divided by. A row that names its one amount counts none
     twice. What a value takes away twice is found as well, such as Kenya in World less Kenya, less
     Kenya. Every sum is checked in the one time `Memberships.spent` allows, and what is left when it
-    is over could not be checked, nor can a sum of more amounts than `Memberships.most_rows`."""
+    is over could not be checked, nor can a result with a sum of more amounts than
+    `Memberships.most_rows`."""
     if amounts is None:
         return None
     if amounts.parts is None:
         return CountedTwice()
     most = memberships.most_rows
-    if memberships.spent() or (most is not None and amounts.counted_rows > most):
+    if memberships.spent() or (most is not None and max(amounts.sum_rows) > most):
         return CountedTwice()
     found = _both_ways(amounts.parts, memberships=memberships)
     for divisors in amounts.divisors:
@@ -455,6 +469,8 @@ def _paired(ones: pa.Array, others: pa.Array, *, most: int) -> tuple[pa.Array, p
     where they are more than `most`."""
     if scalar_kernel("count_distinct", others).as_py() == len(others):
         found = array_kernel("index_in", ones, value_set=others)
+        if len(found) - found.null_count > most:
+            return None
         if not found.null_count:
             return row_numbers(len(ones)), found
         kept = array_kernel("is_valid", found)

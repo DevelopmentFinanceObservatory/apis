@@ -400,6 +400,39 @@ def test_a_search_that_would_take_too_long_could_not_be_checked(monkeypatch):
     assert _run(_both(_only(_W, _K), _only(_A)), data).counted_twice == CountedTwice()
 
 
+_FOUR = _places(*((ref, 1.0, year) for ref in (_K, _N) for year in ("2020", "2021")))
+
+
+@pytest.mark.parametrize(
+    ("tree", "rows"),
+    [
+        (
+            _step(
+                "growth",
+                _total(_ROOT),
+                window_start="2020",
+                window_end="2021",
+                entity_by=[],
+                change="absolute",
+            ),
+            4,
+        ),
+        (_total(_total(_ROOT), "max", by="stat_var"), 4),
+        (_step("share_of", _ROOT, _ROOT, numerator_by=["observationAbout"]), 4),
+        (_kept(_SHARE, "time_period", "2020", "2021"), 4),
+        (_less(_only(_K), _only(_N)), 4),
+        (_both(_total(_ROOT), _total(_ROOT)), 8),
+    ],
+    ids=["growth", "largest", "share", "share-kept", "difference", "added-to-itself"],
+)
+def test_a_result_is_checked_up_to_the_rows_of_its_largest_sum(tree, rows):
+    """An input that two steps' feeds read counts once, as do the two sides of a share, each a sum
+    of its own."""
+    held = [_run(tree, _FOUR, most_rows=most).counted_twice for most in (rows, rows - 1)]
+
+    assert held == [None, CountedTwice()]
+
+
 @pytest.mark.parametrize("broken", ["amounts", "check", "stored"])
 def test_a_check_that_fails_leaves_the_figure_and_tells_the_caller(broken, monkeypatch):
     def fails(*args: Any, **kwargs: Any) -> Any:
