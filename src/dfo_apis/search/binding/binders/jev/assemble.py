@@ -13,8 +13,9 @@ reads the first round's answers and returns the ``span|`` questions they call fo
 `assemble` reads the merged answers of both. Where two values of one shape name
 overlapping words, the shape keeps one of them (`_span_owned`), so "public and publicly
 guaranteed" binds the guarantee status alone and no public-sector debtor beside it. A value
-whose own label the phrase writes out holds those words against every value named by part of
-them (`_label_owned`), whatever probabilities Jev gave the two. A value
+whose label joins alternatives, as "public or publicly guaranteed" does, holds the words that
+write the label out against every value named by part of them (`_label_owned`), whatever
+probabilities Jev gave the two. A value
 whose words lie inside the measure's, or partly across them, yields to the values the
 phrase names and stays only where a member contains it beside them. One whose words equal or
 contain the measure's is the user's choice and contends as any named value does.
@@ -64,6 +65,7 @@ from dfo_apis.search.binding.binders.jev.menu import (
 from dfo_apis.search.binding.binders.jev.request import (
     NONE,
     SPAN_MEASURE,
+    joins_alternatives,
     label_occurrences,
     span_id,
     span_occurrences,
@@ -926,41 +928,42 @@ def _label_owned(
     named: Sequence[int],
     reserved: frozenset[int],
 ) -> tuple[set[tuple[int, str]], dict[tuple[int, str], tuple[frozenset[int], ...]]]:
-    """The drafted values of `named` whose words lie strictly inside a run of the phrase that
-    writes out another drafted value's label (`jev_request.label_occurrences`), and the runs of
-    each value they yield to, both keyed by slot index and value.
+    """The drafted values of `named` that yield their words to a union the phrase writes
+    out, and the runs each such union holds, both keyed by slot index and value.
 
-    Jev divides its span answer between a long run and the shorter ones inside it, so the
-    value named by the whole of "public and publicly guaranteed" is given a lower probability
-    than the values named by "public" and by "publicly guaranteed". The label settles the
-    question from the text. A value's words are the runs of its own label, else the ones its
-    ``span|`` answer names, and it yields only when every occurrence of them lies inside such
-    a run. Anchored slots do not take part, and a run touching `reserved` holds nothing."""
+    A value whose label joins alternatives (`jev_request.joins_alternatives`) holds each run
+    of the phrase that writes the label out (`jev_request.label_occurrences`): "public and
+    publicly guaranteed" means the union "public or publicly guaranteed" and none of its
+    parts. Jev divides its span answer between such a run and the shorter ones inside it, so
+    it gives the union a lower probability than the values named by "public" and by "publicly
+    guaranteed", and the label settles the question from the text. A label that joins nothing
+    holds no words: "not publicly guaranteed" inside "publicly guaranteed and not publicly
+    guaranteed" leaves the other status named.
+
+    A value's words are the runs of its own label, else the ones its ``span|`` answer names,
+    and it yields only when every occurrence of them lies strictly inside a held run.
+    Anchored slots do not take part, and a run touching `reserved` holds nothing."""
     variable = menu.request.variable
-    runs: dict[tuple[int, str], tuple[frozenset[int], ...]] = {}
+    owners: dict[tuple[int, str], tuple[frozenset[int], ...]] = {}
     words: dict[tuple[int, str], tuple[frozenset[int], ...]] = {}
     for i in named:
         if slots[i].anchors:
             continue
         d = slots[i].draft
         for value in d.value_dcids:
-            written = label_occurrences(variable, menu.labels.get(value, value))
+            label = menu.labels.get(value, value)
+            written = label_occurrences(variable, label)
             qid = span_id((d.axis, d.property_dcid or ""), value)
-            runs[i, value] = tuple(run for run in written if not run & reserved)
             words[i, value] = written or _read_occurrences(answers, qid, variable)[0] or ()
-    yielding: set[tuple[int, str]] = set()
-    owners: dict[tuple[int, str], tuple[frozenset[int], ...]] = {}
-    for key, occurrences in words.items():
-        holders = {
-            owner: held
-            for owner, held in runs.items()
-            if owner != key and any(o < run for o in occurrences for run in held)
-        }
-        if occurrences and all(
-            any(o < run for held in holders.values() for run in held) for o in occurrences
-        ):
-            yielding.add(key)
-            owners |= holders
+            held = tuple(run for run in written if not run & reserved)
+            if held and joins_alternatives(label):
+                owners[i, value] = held
+    held_runs = [run for held in owners.values() for run in held]
+    yielding = {
+        key
+        for key, occurrences in words.items()
+        if occurrences and all(any(o < run for run in held_runs) for o in occurrences)
+    }
     return yielding, {key: held for key, held in owners.items() if key not in yielding}
 
 
@@ -973,9 +976,9 @@ def _span_owned(
 ) -> list[SlotBindingDraft]:
     """The drafts of `slots` with each stretch of the phrase paying for one value.
 
-    A value whose words lie strictly inside a run that writes out another drafted value's
-    label drops first (`_label_owned`), and the value it yields to is read as named by that
-    run with certainty.
+    A drafted union whose label the phrase writes out holds those words (`_label_owned`).
+    A value named only by part of them drops first, and the union is read as named by them
+    with certainty.
 
     The values the phrase names (`election.mentioned_drafts`) on two or more properties
     then contend. With fewer the drafts left stand as drafted. ``sole_option`` drafts do not take any part:
@@ -990,7 +993,9 @@ def _span_owned(
     occurrence of its words overlaps an occurrence of the measure's words
     (``span|measure``) without containing it, so the measure noun implies it, as
     "Outstanding external debt" implies a loan through "debt". Else worded. A value whose
-    words equal or contain the measure's is worded: the user chose those words.
+    words equal or contain the measure's is worded: the user chose those words. So is a
+    union that holds its words, even where Jev reads the whole phrase as the measure, so the
+    engine refuses on it where no member has it beside the other typed values.
 
     A set of claims is word-consistent when one occurrence of each claim's words can be
     chosen, clear of every anchor's words and of the other claims' chosen words. Two values
@@ -1068,8 +1073,10 @@ def _span_owned(
             claim = Claim(i, prop[1], value, weight, occurrences)
             if occurrences is None:
                 wordless.append(claim)
-            elif occurrences and all(
-                any(o & m and not o >= m for m in measure) for o in occurrences
+            elif (
+                occurrences
+                and (i, value) not in owners
+                and all(any(o & m and not o >= m for m in measure) for o in occurrences)
             ):
                 measured.append(claim)
             else:

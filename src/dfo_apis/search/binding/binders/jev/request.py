@@ -431,22 +431,26 @@ def span_occurrences(variable: str, span: str) -> tuple[frozenset[int], ...]:
 
 
 def label_occurrences(variable: str, label: str) -> tuple[frozenset[int], ...]:
-    """Each run of `variable` made of exactly the words of `label`, as the positions of the
-    words it covers, words split as `spans` splits them, in phrase order. Case, the order of
-    the words and the words that join alternatives (`UNION_CONNECTIVES`) are set aside, so
+    """Each run of `variable` made of the words of `label` in the label's order, as the
+    positions of the words it covers, words split as `spans` splits them, in phrase order.
+    Case and the words that join alternatives (`UNION_CONNECTIVES`) are set aside, so
     "public and publicly guaranteed debt" has one run of the label "public or publicly
-    guaranteed"."""
-    asked = sorted(w for w in _folded_words(label) if w not in UNION_CONNECTIVES)
+    guaranteed", and "publicly guaranteed and public debt" has none."""
+    asked = [word for word in _folded_words(label) if word not in UNION_CONNECTIVES]
     words = _folded_words(variable)
     content = [k for k, word in enumerate(words) if word not in UNION_CONNECTIVES]
     if not asked:
         return ()
     runs = [content[i : i + len(asked)] for i in range(len(content) - len(asked) + 1)]
     return tuple(
-        frozenset(range(run[0], run[-1] + 1))
-        for run in runs
-        if sorted(words[k] for k in run) == asked
+        frozenset(range(run[0], run[-1] + 1)) for run in runs if [words[k] for k in run] == asked
     )
+
+
+def joins_alternatives(label: str) -> bool:
+    """Whether `label` names a union, by a word that joins alternatives
+    (`UNION_CONNECTIVES`), as "public or publicly guaranteed" does."""
+    return not UNION_CONNECTIVES.isdisjoint(_folded_words(label))
 
 
 def _folded_words(text: str) -> list[str]:

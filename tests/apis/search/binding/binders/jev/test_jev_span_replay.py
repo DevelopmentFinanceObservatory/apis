@@ -146,7 +146,6 @@ _SPANNED = {
     # debtor and "publicly guaranteed" to the narrower status, each at a higher probability
     # than PPG's four words. Those four are PPG's label, so PPG holds them.
     "ppg_kenya_ghana": _PPG,
-    "ppg_kenya_ghana_polite": _PPG,
     # "private sector" names the debtor (w 1.8) and the private creditors (w -0.1).
     "dpng_zambia": {
         **_AO,

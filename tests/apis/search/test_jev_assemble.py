@@ -1064,6 +1064,7 @@ def test_one_concept_on_two_properties_keeps_both_values(population, bound):
 
 
 _G, _D, _C = "how:guaranteeStatus", "how:idsDebtorType", "how:idsCreditorType"
+_E = "how:energySource"
 _LABELLED = replace(
     _shape(
         0,
@@ -1073,6 +1074,7 @@ _LABELLED = replace(
             _GUARANTEE,
             _DEBTOR,
             ("how", "idsCreditorType", ["IDSCreditorTypeBLAT", "IDSCreditorTypeMLAT"]),
+            ("how", "energySource", ["Renewable", "NonRenewable"]),
         ],
     ),
     value_labels={
@@ -1082,19 +1084,22 @@ _LABELLED = replace(
         "IDSDebtorTypePS": "public sector (IDS debtor type)",
         "IDSCreditorTypeBLAT": "bilateral (IDS creditor type)",
         "IDSCreditorTypeMLAT": "multilateral (IDS creditor type)",
+        "Renewable": "renewable energy generation",
+        "NonRenewable": "non-renewable energy generation",
     },
 )
 
 
 @pytest.mark.parametrize(
-    ("variable", "named", "spans", "bound"),
+    ("variable", "named", "spans", "members", "bound"),
     [
         pytest.param(
-            "publicly guaranteed and public debt",
+            "public and publicly guaranteed debt",
             {(_G, "PublicOrPubliclyGuaranteed"): 0.95, (_G, "PubliclyGuaranteedClaim"): 0.7},
             {},
+            None,
             {"guaranteeStatus": ["PublicOrPubliclyGuaranteed"]},
-            id="one-property-other-order",
+            id="part-on-the-same-property-yields",
         ),
         pytest.param(
             "public and publicly guaranteed debt",
@@ -1104,29 +1109,9 @@ _LABELLED = replace(
                 "IDSDebtorTypePS": "public",
                 "measure": "debt",
             },
+            None,
             {"guaranteeStatus": ["PublicOrPubliclyGuaranteed"]},
             id="label-outranks-the-span-answers",
-        ),
-        pytest.param(
-            "bilateral and multilateral debt",
-            {(_C, "IDSCreditorTypeBLAT"): 0.95, (_C, "IDSCreditorTypeMLAT"): 0.95},
-            {},
-            {"idsCreditorType": ["IDSCreditorTypeBLAT", "IDSCreditorTypeMLAT"]},
-            id="two-values-stay",
-        ),
-        pytest.param(
-            "public sector and publicly guaranteed debt",
-            {(_G, "PubliclyGuaranteedClaim"): 0.95, (_D, "IDSDebtorTypePS"): 0.95},
-            {
-                "PubliclyGuaranteedClaim": "publicly guaranteed",
-                "IDSDebtorTypePS": "public sector",
-                "measure": "debt",
-            },
-            {
-                "guaranteeStatus": ["PubliclyGuaranteedClaim"],
-                "idsDebtorType": ["IDSDebtorTypePS"],
-            },
-            id="words-of-their-own-stay",
         ),
         pytest.param(
             "public debt and public and publicly guaranteed debt",
@@ -1136,23 +1121,77 @@ _LABELLED = replace(
                 "IDSDebtorTypePS": "public",
                 "measure": "debt",
             },
+            None,
             {
                 "guaranteeStatus": ["PublicOrPubliclyGuaranteed"],
                 "idsDebtorType": ["IDSDebtorTypePS"],
             },
             id="word-written-again-outside-stays",
         ),
+        pytest.param(
+            "publicly guaranteed and not publicly guaranteed debt",
+            {(_G, "PubliclyGuaranteedClaim"): 0.95, (_G, "NotPubliclyGuaranteed"): 0.95},
+            {},
+            None,
+            {"guaranteeStatus": ["PubliclyGuaranteedClaim", "NotPubliclyGuaranteed"]},
+            id="both-statuses-stay",
+        ),
+        pytest.param(
+            "publicly guaranteed and public sector debt",
+            {
+                (_G, "PublicOrPubliclyGuaranteed"): 0.7,
+                (_G, "PubliclyGuaranteedClaim"): 0.9,
+                (_D, "IDSDebtorTypePS"): 0.95,
+            },
+            {
+                "PublicOrPubliclyGuaranteed": "publicly guaranteed and public",
+                "PubliclyGuaranteedClaim": "publicly guaranteed",
+                "IDSDebtorTypePS": "public sector",
+                "measure": "debt",
+            },
+            None,
+            {
+                "guaranteeStatus": ["PubliclyGuaranteedClaim"],
+                "idsDebtorType": ["IDSDebtorTypePS"],
+            },
+            id="label-words-in-another-order-hold-nothing",
+        ),
+        pytest.param(
+            "renewable and non-renewable energy generation",
+            {(_E, "Renewable"): 0.95, (_E, "NonRenewable"): 0.95},
+            {},
+            None,
+            {"energySource": ["Renewable", "NonRenewable"]},
+            id="label-joining-nothing-holds-nothing",
+        ),
+        pytest.param(
+            "bilateral public and publicly guaranteed debt",
+            {(_G, "PublicOrPubliclyGuaranteed"): 0.95, (_C, "IDSCreditorTypeBLAT"): 0.95},
+            {
+                "PublicOrPubliclyGuaranteed": "public and publicly guaranteed",
+                "IDSCreditorTypeBLAT": "bilateral",
+                "measure": "public and publicly guaranteed debt",
+            },
+            (_ids_member(idsCreditorType="IDSCreditorTypeBLAT"),),
+            {
+                "guaranteeStatus": ["PublicOrPubliclyGuaranteed"],
+                "idsCreditorType": ["IDSCreditorTypeBLAT"],
+            },
+            id="union-in-the-measure-s-words-stays-unheld",
+        ),
     ],
 )
-def test_a_value_whose_label_the_phrase_writes_out_holds_its_words(variable, named, spans, bound):
-    """A value named by part of a run that writes out another drafted value's label drops,
-    whatever Jev's probabilities, and one with words outside every such run stays."""
+def test_a_union_the_phrase_writes_out_holds_its_words(variable, named, spans, members, bound):
+    """A value named by part of a run that writes out a drafted union's label drops, whatever
+    Jev's probabilities, and the union stays even where no member has it. Any other value
+    keeps its own words."""
     request = _request([_LABELLED], variable=variable)
     several = {f"several|{pid}": 0.9 for pid, _value in named}
     parts = {f"part|{pid}": 0.9 for pid, _value in named}
     answers = _span_answers(request, named, spans, **several, **parts)
+    populations = {0: members} if members is not None else None
 
-    output, _conf = assemble(jev_menu(request), answers, stated_form=None)
+    output, _conf = assemble(jev_menu(request), answers, stated_form=None, populations=populations)
 
     assert _bound(output) == bound
 
