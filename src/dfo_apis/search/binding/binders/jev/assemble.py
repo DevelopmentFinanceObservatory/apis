@@ -48,6 +48,9 @@ from dfo_apis.search.binding.binders.house_policy import (
     PolicyName,
     PolicyPool,
 )
+from dfo_apis.search.binding.binders.house_policy import (
+    frame_stated_form as frame_stated_form,
+)
 from dfo_apis.search.binding.binders.jev.menu import (
     AXIS_FIELDS,
     JevMenu,
@@ -71,7 +74,6 @@ from dfo_apis.search.families.values.slot_drafts import (
     DraftBindingKind,
     SlotBindingDraft,
 )
-from dfo_apis.search.reading.frame import Frame
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -221,15 +223,6 @@ class Confidence:
     def policy_dropped(self) -> frozenset[int]:
         """The pool shapes the house policies set aside."""
         return self.choice.dropped if self.choice is not None else frozenset()
-
-
-def frame_stated_form(frame: Frame | None) -> str | None:
-    """The form the frame states the phrase asks for, None when it states only the
-    default."""
-    norm = frame.normalisation if frame is not None else None
-    if norm is None or norm.form.stated_by == "default" or not norm.form.value:
-        return None
-    return norm.form.value[0]
 
 
 @dataclass(frozen=True, slots=True)
@@ -517,6 +510,7 @@ def _elect(
     conf.pool = PolicyPool(
         measuring=(pick, *(i for i in pool if i != pick)),
         election=dict(conf.election),
+        measures=dict(conf.measures),
     )
     on_pick = _shape_drafts(menu, answers, pick, Confidence(), t, populations.get(pick))
     holds = _holds(menu, answers, pick, on_pick, conf.pool.measuring, t, populations)

@@ -132,6 +132,9 @@ class ShapeDraft:
     # comes from recall-sampled sv_arc_facts. Bind display and SlotOptions.truncated
     # depend on this distinction. Directly built drafts default to False.
     slot_taxonomy_index_sourced: bool = field(default=False, compare=False)
+    # The keys of slot_taxonomy whose values are those of the whole five-tuple family
+    # though the taxonomy is not index-sourced, so their menus are not truncated.
+    whole_taxonomy_keys: frozenset[str] = field(default=frozenset(), compare=False)
     # Highest cosine score among the group's recalled members, or None when all
     # arrived through topic expansion. None supplies no strength evidence for margins or
     # confidence. Measure-family collapse may raise it to the family's max score.

@@ -109,6 +109,7 @@ if TYPE_CHECKING:
     )
     from dfo_apis.search.models.spec.resolved_facts import (
         ResolvedFacet,
+        ResolvedScope,
     )
     from dfo_apis.search.models.spec.spec import (
         Spec,
@@ -118,6 +119,7 @@ if TYPE_CHECKING:
     )
     from dfo_apis.search.models.terms.entity import (
         Entity,
+        ResolvedEntity,
     )
     from dfo_apis.search.models.terms.grammar import (
         GraphRef,
@@ -127,6 +129,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.identity import (
         BaseIdentity,
     )
+    from dfo_apis.search.models.terms.vocab import EntityRoleKey
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -221,8 +224,8 @@ def _union_slot_options(
     `option_coverage.count_slot_options`).
 
     Member-specific options can include resolved recipients, so taking only the
-    first member would omit values in a merged BindingSet. A menu the unioned facts do not
-    cover loses its members' counts, which overlapping populations cannot sum. The union is
+    first member would omit values in a merged BindingSet. A menu or option the unioned facts
+    do not count loses its members' counts, which overlapping populations cannot sum. The union is
     capped at ``max_options``. ``truncated`` combines member flags and overflow. First-seen
     order and source are retained. Returns the menus and the facts they were counted from.
     """
@@ -250,11 +253,8 @@ def _union_slot_options(
                 }
             )
     facts = _union_option_axis_facts(group)
-    covered = {fact.property for fact in facts}
     unioned = [
-        so
-        if so.key.property is not None and so.key.property.ref in covered
-        else so.model_copy(
+        so.model_copy(
             update={
                 "options": [
                     o.model_copy(update={"served_rows": None, "served_rows_exact": None})
@@ -279,8 +279,10 @@ def _union_slot_options(
 def _union_option_axis_facts(group: list[RegionResult]) -> tuple[OptionServedFact, ...]:
     """Union each property's counting fact across regions, option by option, so an observation group
     several members serve counts once, its year masks ORed (`measure_election.union_served`).
-    A property some member has no fact for is left out: that member's menu was not
-    counted, so the union cannot be."""
+    A property some member has no fact for is left out, and an option some member leaves
+    undecided stays undecided: that member did not count it, so the union cannot be. An
+    option whose members elect different periods under `latest` is undecided too, since a
+    pick of it on the merged answer reads one period for all of them."""
     shared = [
         fact.property
         for fact in group[0].option_axis_facts
@@ -289,12 +291,27 @@ def _union_option_axis_facts(group: list[RegionResult]) -> tuple[OptionServedFac
     merged: list[OptionServedFact] = []
     for prop in shared:
         served: dict[str, ServedSeriesRows] = {}
+        undecided: set[str] = set()
+        elected: dict[str, str] = {}
         for r in group:
             for fact in r.option_axis_facts:
                 if fact.property == prop:
+                    undecided |= fact.undecided
+                    undecided |= {
+                        value
+                        for value, period in fact.elected.items()
+                        if elected.setdefault(value, period) != period
+                    }
                     for value, found in fact.served.items():
                         served[value] = union_served(served.get(value, {}), found)
-        merged.append(OptionServedFact(property=prop, served=served))
+        merged.append(
+            OptionServedFact(
+                property=prop,
+                served={v: found for v, found in served.items() if v not in undecided},
+                undecided=frozenset(undecided),
+                elected={v: period for v, period in elected.items() if v not in undecided},
+            )
+        )
     return tuple(merged)
 
 
@@ -814,6 +831,14 @@ def _binds_composite(spec: Spec) -> bool:
     return binds_composite(spec.definition.identity.model_dump(mode="json", include={"facets"}))
 
 
+def _stated_scope(spec: Spec) -> tuple[EntityRoleKey, list[ResolvedEntity]] | None:
+    """The axis and members of `spec`'s defaulted scope, without whether the place check
+    behind it settled (`ResolvedScope.unsettled`), which the merge states for the group
+    (`_merged_scope`). None when it defaulted none."""
+    scope = spec.resolved.scope
+    return None if scope is None else (scope.axis, scope.members)
+
+
 def _check_merge_gates(group: list[RegionResult], base_spec: Spec) -> None:
     """Reject differences in shared window, scope, identity facets and open roles, trace
     versions, or request-bound facet values, and a composite answer beside one that is not
@@ -829,7 +854,8 @@ def _check_merge_gates(group: list[RegionResult], base_spec: Spec) -> None:
         _without_opt_in(r.spec.resolved.trace.requested_window) != base_window for r in group[1:]
     ):
         raise _RefuseMerge
-    if any(r.spec.resolved.scope != base_spec.resolved.scope for r in group[1:]):
+    base_scope = _stated_scope(base_spec)
+    if any(_stated_scope(r.spec) != base_scope for r in group[1:]):
         raise _RefuseMerge
 
     base_facets = base_spec.definition.identity.facets
@@ -1798,6 +1824,12 @@ def _merged_unserved_members(group: list[RegionResult]) -> tuple[GraphRef, ...]:
     return tuple(named.values())
 
 
+def _merged_scope(group: list[RegionResult]) -> ResolvedScope | None:
+    """The scope the members share, `unsettled` when any member's is."""
+    scopes = [region.spec.resolved.scope for region in group]
+    return next((scope for scope in scopes if scope is not None and scope.unsettled), scopes[0])
+
+
 def _merged_data_years(group: list[RegionResult]) -> tuple[int, int] | None:
     """The merged Spec's `data_years`: the earliest first and latest last year over the
     members' spans (`ResolvedSpec.data_years`), or `None` if none states a span."""
@@ -1969,7 +2001,7 @@ def _merge_group(
         resolved_sources=resolved_sources,
         slot_options=merged_slot_options,
         entity_options=entity_options,
-        scope=base_spec.resolved.scope,
+        scope=_merged_scope(group),
         inapplicable_slots=inapplicable_slots,
         unresolved_slots=unresolved_slots,
         facet_bindings=facet_bindings,

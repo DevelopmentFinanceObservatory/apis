@@ -6110,7 +6110,11 @@ class _HousePolicyStep:
         measuring = (*kept, *variants, *joined)
         choice = apply_house_policies(
             self._facts_of(measuring),
-            PolicyPool(measuring=measuring, election=beside(pool.election)),
+            PolicyPool(
+                measuring=measuring,
+                election=beside(pool.election),
+                measures=beside(pool.measures),
+            ),
             self._context(measuring),
             chosen=pick,
             ratings=beside(ratings),

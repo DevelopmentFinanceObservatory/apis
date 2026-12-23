@@ -38,8 +38,8 @@ registered the same way, and each it reads from the UN deployment in one keyed b
 deployment's generation. With `warm_before_ready` a live surface loads the release's published
 schema, usage, UN terms and variables during startup and before each release swap.
 By default a live surface starts building the schema document as its lifespan
-completes and serves while it builds, the build waiting at most
-`SCHEMA_WARM_TIMEOUT_SECONDS` (20 s). A request that arrives during the build joins it. An
+completes and serves while it builds, waiting for the build at most
+`SCHEMA_FLIGHT_TIMEOUT_SECONDS` (60 s), the build's own deadline. A request that arrives during the build joins it. An
 unfinished build logs, and the first request after it joins it or builds again. A failed build logs, and the first request builds again, unless the build refused under a
 known generation with a truncated term listing or a document with no DFO node: the entry keeps
 that refusal, and every request answers it 500 with no build. Beside it, and under the same
@@ -77,7 +77,7 @@ from dfo_apis.graph.config import (
     GRAPH_NODE_POOL_SIZE,
     GRAPH_NODE_TIMEOUT_SECONDS,
     GRAPH_SDMX_TIMEOUT_SECONDS,
-    SCHEMA_WARM_TIMEOUT_SECONDS,
+    SCHEMA_FLIGHT_TIMEOUT_SECONDS,
     GraphSettings,
 )
 from dfo_apis.graph.doors.members import build_members_door
@@ -182,6 +182,7 @@ from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
+from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
 from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
 from dfo_data_tools.release.format import Manifest
 from dfo_data_tools.release.serving.service import Release, ReleaseService, get_release_service
@@ -763,18 +764,22 @@ def graph_surface(
                 # Run beside serving, so the Datasets surface answers without waiting for the
                 # schema. A schema request joins the running build's flight, or answers a
                 # retryable 503 `schema_building` past its deadline. Cloud Run throttles the
-                # CPU of an instance with no request in flight, so with no traffic the build
-                # can run past its deadline, and the first request then builds again.
+                # CPU of an instance with no request in flight. The first
+                # `GET /internal/refresh` stays open for this task, so the build has CPU. On a
+                # service with no probe and no traffic the build can run past its deadline,
+                # and the first request then builds again.
                 with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
                     warming = asyncio.create_task(
-                        _warm(deps, timeout_s=SCHEMA_WARM_TIMEOUT_SECONDS),
+                        _warm(deps, timeout_s=SCHEMA_FLIGHT_TIMEOUT_SECONDS),
                         name="graph-schema-warm",
                     )
+                STARTUP_BUILD_SLOT.set(_app, warming)
             yield
         finally:
             stop_preparing.close()
             NODE_MEMBERSHIP_SLOT.clear(_app)
             GRAPH_DEPS_SLOT.clear(_app)
+            STARTUP_BUILD_SLOT.clear(_app)
             if warming is not None:
                 warming.cancel()
                 with contextlib.suppress(asyncio.CancelledError):

@@ -11,22 +11,31 @@ sample.
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import json
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.families.series.facts import FiveTuple as SearchFiveTuple
+from dfo_apis.search.families.values import measure_election
 from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from search.engine.region import promote_shape
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
@@ -263,7 +272,8 @@ def test_the_family_sample_leaves_an_index_carried_spec_unchanged(
     key: str, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
 ):
     """Forcing the sample open, served by a family member declaring every posted axis,
-    yields the Spec the gated promote yields with every reverse read refused."""
+    yields the Spec the gated promote yields with every reverse read refused. That member is
+    outside the index, so the family is read from the graph."""
     identity = _RECORDED[key]
     gated = _promote(identity, graph, SampleReader(serve=False, arcs=walk_arcs(graph)))
 
@@ -271,11 +281,13 @@ def test_the_family_sample_leaves_an_index_carried_spec_unchanged(
     sample = promote_shape._family_axis_sample
 
     def recorded_sample(state, axes):
-        additions.append(sample(state, axes))
-        return additions[-1]
+        found = sample(state, axes)
+        additions.append(found.by_axis)
+        return found
 
     monkeypatch.setattr(promote_shape, "_reads_slot_taxonomy", lambda shape: True)
     monkeypatch.setattr(promote_shape, "_family_axis_sample", recorded_sample)
+    monkeypatch.setattr(promote_shape, "_listed_axis_values", lambda state, axes: None)
     arcs = {_SAMPLED_MEMBER: _sampled_member(identity), **walk_arcs(graph)}
     sampled = _promote(identity, graph, SampleReader(serve=True, arcs=arcs))
 
@@ -300,11 +312,18 @@ class _DeadlineRecordingReader(AxisConfirmingGraphReader):
         )
 
 
+@pytest.mark.parametrize("whole", [False, True], ids=["sampled", "whole-family"])
 def test_a_shape_the_index_does_not_carry_still_samples_its_family(
-    caplog: pytest.LogCaptureFixture,
+    whole: bool, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ):
     """An unbound gender slot on Person/count, which the index does not carry, is confirmed
-    by the family sample under the request deadline, and its options are the family's."""
+    by the family sample under the request deadline, and its options are the family's. The
+    menu says more values may exist after a sample, and that it is complete after a read of
+    the whole family."""
+    if whole:
+        monkeypatch.setattr(
+            promote_shape, "_listed_axis_values", lambda state, axes: {"gender": ["Female", "Male"]}
+        )
     caplog.set_level(logging.INFO, logger=promote_shape.__name__)
     gender = unbound_slot("how", "gender", "gender")
     inp = ResubmitIdentityPayload(
@@ -329,7 +348,7 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
     )
 
     assert region.status == "definite"
-    assert reader.sample_reads == [("count", deadline)]
+    assert reader.sample_reads == ([] if whole else [("count", deadline)])
     assert _sample_log(caplog) == [{"family_lead": "count", "unconfirmed_axes": ["gender"]}]
     (gender_options,) = (
         so
@@ -337,3 +356,140 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
         if so.key.property is not None and so.key.property.ref == "gender"
     )
     assert {option.value.ref.ref for option in gender_options.options} == {"Male", "Female"}
+    assert gender_options.truncated is not whole
+
+
+_AMOUNT = FiveTuple(
+    population_type="FinancialFlow",
+    measured_property="amount",
+    stat_type="measuredValue",
+    measurement_qualifier="Nominal",
+)
+_RATIO = dataclasses.replace(_AMOUNT, measurement_denominator="Count_Person")
+_UNQUALIFIED = dataclasses.replace(_AMOUNT, measurement_qualifier=None)
+_FAMILIES = (
+    _AMOUNT,
+    _RATIO,
+    _UNQUALIFIED,
+    dataclasses.replace(_AMOUNT, measurement_qualifier="RealValue"),
+    dataclasses.replace(_AMOUNT, measured_property="grantEquivalent"),
+    dataclasses.replace(_AMOUNT, population_type="FinancialPosition"),
+    dataclasses.replace(_AMOUNT, stat_type="meanValue"),
+)
+
+
+def _family_row(name: str, five_tuple: FiveTuple) -> StatVarRow:
+    return StatVarRow(
+        dcid=f"Family_{name}",
+        population_type=cast(str, five_tuple.population_type),
+        measured_property=cast(str, five_tuple.measured_property),
+        stat_type=five_tuple.stat_type,
+        measurement_qualifier=five_tuple.measurement_qualifier,
+        measurement_denominator=five_tuple.measurement_denominator,
+        observation_properties=(),
+        constraint_properties={"flowKind": f"Kind_{name}"},
+    )
+
+
+# Every five-tuple in turn down the dcids, held in reverse dcid order, so table order is not
+# the graph's. Two names of `_AMOUNT` differ in case alone, held against code point order.
+_FAMILY_ROWS = (
+    *(
+        _family_row(f"{number:04}", _FAMILIES[number % len(_FAMILIES)])
+        for number in reversed(range(700))
+    ),
+    _family_row("0000_total", _AMOUNT),
+    _family_row("0000_Total", _AMOUNT),
+)
+
+
+def _family_index(*, listed: frozenset[FiveTuple]):
+    """An index of `_FAMILY_ROWS` alone, about half the rows of each five-tuple in `listed`
+    listed ones and every other row an index row."""
+    index = copy.copy(get_index())
+    held = [
+        row
+        for place, row in enumerate(_FAMILY_ROWS)
+        if place // len(_FAMILIES) % 2 and row_five_tuple(row) in listed
+    ]
+    index.statvars = tuple(row for row in _FAMILY_ROWS if row not in held)
+    index.listed_statvars = tuple(held)
+    index.listed_by_five_tuple = {
+        five_tuple: tuple(row for row in held if row_five_tuple(row) == five_tuple)
+        for five_tuple in listed
+    }
+    return index
+
+
+def _sample_family(
+    ft: FiveTuple,
+    listed: frozenset[FiveTuple],
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    qualifier: str | None,
+) -> tuple[list[str], list[str]]:
+    """The sampled values of `flowKind`, and the leads of the reverse reads made for them."""
+    index = _family_index(listed=listed)
+    monkeypatch.setattr(measure_election, "get_index", lambda: index)
+    reader = SampleReader(
+        serve=True,
+        arcs={
+            row.dcid: {
+                prop: tuple(node["dcid"] for node in arc["nodes"] if node.get("dcid"))
+                for prop, arc in member_node(row)["arcs"].items()
+            }
+            | {"measurementDenominator": tuple(filter(None, [row.measurement_denominator]))}
+            for row in _FAMILY_ROWS
+        },
+    )
+    state = SimpleNamespace(
+        ft=SearchFiveTuple(
+            pop_type_dcid=cast(str, ft.population_type),
+            meas_prop_dcid=cast(str, ft.measured_property),
+            stat_type_dcid=cast(str, ft.stat_type),
+            meas_qual_dcid=ft.measurement_qualifier,
+            meas_denom_dcid=ft.measurement_denominator,
+        ),
+        materialise_graph=reader,
+        deadline=None,
+        family_measurement_qualifiers=frozenset({qualifier}),
+    )
+    sample = promote_shape._family_axis_sample(cast(Any, state), ("flowKind", "undeclared"))
+    assert sample.by_axis.keys() <= {"flowKind"}
+    assert sample.whole is not bool(reader.subject_reads)
+    return sample.by_axis.get("flowKind", []), reader.subject_reads
+
+
+@pytest.mark.parametrize(
+    "ft", [_AMOUNT, _RATIO, _UNQUALIFIED], ids=["amount", "denominator", "no-qualifier"]
+)
+def test_a_listed_family_gives_every_value_its_variables_declare(
+    ft: FiveTuple, monkeypatch: pytest.MonkeyPatch
+):
+    """An index that lists the five-tuple gives the values of its whole family and of no
+    other, with no reverse read. They start with those the graph sample gives, in its order."""
+    qualifier = ft.measurement_qualifier
+    whole, reads = _sample_family(ft, frozenset({ft}), monkeypatch, qualifier=qualifier)
+    assert reads == []
+    assert whole == [
+        f"Kind_{dcid.removeprefix('Family_')}"
+        for dcid in sorted(row.dcid for row in _FAMILY_ROWS if row_five_tuple(row) == ft)
+    ]
+
+    sampled, reads = _sample_family(ft, frozenset(), monkeypatch, qualifier=qualifier)
+    assert reads == ["amount"]
+    assert 0 < len(sampled) < len(whole)
+    assert whole[: len(sampled)] == sampled
+
+
+@pytest.mark.parametrize(
+    ("ft", "listed", "qualifier"),
+    [(_AMOUNT, _RATIO, "Nominal"), (_UNQUALIFIED, _UNQUALIFIED, UNRESOLVED_NODE)],
+    ids=["another-denominator-listed", "unresolved-qualifier"],
+)
+def test_a_family_the_index_may_lack_members_of_is_read_from_the_graph(
+    ft: FiveTuple, listed: FiveTuple, qualifier: str, monkeypatch: pytest.MonkeyPatch
+):
+    _values, reads = _sample_family(ft, frozenset({listed}), monkeypatch, qualifier=qualifier)
+
+    assert reads == ["amount"]

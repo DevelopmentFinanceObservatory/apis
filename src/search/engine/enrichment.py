@@ -37,6 +37,7 @@ from search.engine.events import (
     ObservationsEvent,
     PartSources,
     PlaceOptionsEvent,
+    SlotOptionsEvent,
 )
 from search.engine.region.probe_results import (
     _ObsProbeResult,
@@ -45,6 +46,7 @@ from search.engine.region.probe_results import (
 from search.engine.region.result import (
     RegionResult,
 )
+from search.engine.region.scope import stated_menus
 from search.engine.region.un_system import refused_places, refused_places_fact
 from search.engine.sources.wire import SOURCES_STEP, part_readings, sources_of
 
@@ -168,6 +170,12 @@ async def _stream_slot_options(
     # Map observation tasks to Spec ids for timeout events. Synthetic test regions
     # may lack specs. Omit their event but retain the aggregate timeout warning.
     obs_task_spec_id: dict[asyncio.Task, str] = {}
+    unsettled = {
+        spec.spec_id
+        for r in regions
+        for spec in r.specs
+        if (scope := spec.resolved.scope) is not None and scope.unsettled
+    }
     sources = part_sources(response, answered=answered, streaming=regions)
     obs_task_parts: dict[asyncio.Task, list[PartSource]] = {}
     for r in regions:
@@ -269,6 +277,8 @@ async def _stream_slot_options(
                     if (late := late_departures(source, events=events, warnings=warns)) is not None
                 )
                 for ev in events:
+                    if isinstance(ev, SlotOptionsEvent):
+                        (ev,) = stated_menus((ev,), unsettled=ev.spec_id in unsettled)
                     if isinstance(ev, FacetOptionsEvent) and ev.axis == "provenance":
                         ev = await _bounded_part_sources(
                             ev,

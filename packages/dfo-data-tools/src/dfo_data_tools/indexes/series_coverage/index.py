@@ -1062,6 +1062,51 @@ class CoverageIndex:
             return None
         return FamilyLatest(year=year, series=series_holding(masks, year, self._horizon))
 
+    def elected_years(
+        self,
+        *,
+        selections: Iterable[SeriesSelection],
+        reads: Sequence[Collection[str]],
+        admits: Callable[[str, str], bool] | None = None,
+    ) -> list[int | None]:
+        """The year a `latest` read of each of `reads`, a set of variables, elects over its own
+        observation groups among those of `selections`: for each, what `elected_family_year`
+        gives for its variables alone. The coverage rows are read once for all of them."""
+        codes: list[np.ndarray] = []
+        masks: list[np.ndarray] = []
+        for selection in selections:
+            read = self._series_read(
+                variables=selection.variables,
+                bound=selection.bound,
+                served=selection.served,
+                excluded=selection.excluded,
+                admits=admits,
+                first_year=None,
+                last_year=None,
+                include=frozenset(),
+            )
+            if read is not None:
+                codes.append(dictionary_codes(read.rows[VARIABLE_COLUMN])[read.firsts])
+                masks.append(read.masks)
+        if not masks:
+            return [None] * len(reads)
+        by_code = np.concatenate(codes)
+        order = np.argsort(by_code, kind="stable")
+        by_code, held = by_code[order], np.concatenate(masks)[order]
+        years: list[int | None] = []
+        for variables in reads:
+            wanted = [self._rows.variable_codes.get(variable, -1) for variable in variables]
+            starts = np.searchsorted(by_code, wanted, side="left")
+            ends = np.searchsorted(by_code, wanted, side="right")
+            found = [held[start:end] for start, end in zip(starts, ends, strict=True)]
+            pooled = np.concatenate(found) if found else held[:0]
+            years.append(
+                elected_over(pooled, horizon=self._horizon, build_year=self._build_year)
+                if len(pooled)
+                else None
+            )
+        return years
+
     def series_by_year(
         self,
         *,
