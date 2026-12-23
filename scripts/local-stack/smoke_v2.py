@@ -8,8 +8,8 @@ The journeys run over the seeded readings in `$LOCAL_STACK_SEEDED`:
 - route 6, `GET /v2/datasets/{id}`, answers a base dataset with no `members`;
 - route 8, `POST .../versions` with `Prefer: wait`, answers 201 and then 200 with the same
   `cv_`, and two concurrent first requests on another dataset share one build job;
-- routes 10 and 11 serve the version and its files: parquet and csv redirect at once and hash to
-  the version's facts, xlsx and bundle answer 503 `file_pending` until the in-process file jobs
+- routes 10 and 11 serve the version and its files: parquet, frame and csv redirect at once and
+  hash to the version's facts, xlsx and bundle answer 503 `file_pending` until the in-process file jobs
   finish and then redirect, and the bundle holds `README.md` and `data/codes.csv`;
 - a snapshot share of a card on the version keeps it: a component hold, `retention` `kept`
   and no `expires_at`;
@@ -61,7 +61,7 @@ OPERATIONS = [
 ]
 WAIT = {"Prefer": "wait=30", "content-type": "application/json"}
 FORWARDED = {"X-Forwarded-For": "127.0.0.1"}
-FORMATS = ("parquet", "csv", "xlsx", "bundle", "json")
+FORMATS = ("parquet", "frame", "csv", "xlsx", "bundle", "json")
 FILE_WAIT_SECONDS = 90
 BUCKETS = ("dfo-local-working", "dfo-local-pinned")
 ODA_READING = "oda_germany_to_kenya_ghana_nigeria"
@@ -244,7 +244,7 @@ def check_join(client: httpx.Client, spec: str) -> str:
 
 
 def check_files(client: httpx.Client, spec: str, version: str, *, fresh: bool) -> list[str]:
-    """Route 10 and the five formats of route 11. Parquet and csv hash to the version's facts;
+    """Route 10 and the six formats of route 11. Parquet, frame and csv hash to the version's facts;
     xlsx and bundle are 503 `file_pending` on a fresh build, then redirect once the job ran."""
     lines = []
     # Read first: the file jobs start two seconds after the build enqueues them.
@@ -254,7 +254,7 @@ def check_files(client: httpx.Client, spec: str, version: str, *, fresh: bool) -
             raise SmokeFailure(f"{fmt} of {version} answered {pending}")
         lines.append(f"2c route 11 {fmt}: 503 file_pending, retry in {pending['retry_after']} s")
     facts = read_version(client, spec, version)["files"]
-    for fmt in ("parquet", "csv"):
+    for fmt in ("parquet", "frame", "csv"):
         response, _ = read_data(client, spec, version, fmt, expect=302)
         digest = hashlib.sha256(download(client, response)).hexdigest()
         if digest != facts[fmt]["sha256"]:

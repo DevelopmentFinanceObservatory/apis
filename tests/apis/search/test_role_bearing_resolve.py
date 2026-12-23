@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
@@ -1139,8 +1141,9 @@ _NEAREST_REAL_BINDINGS = [
 ]
 
 
-def test_the_nearest_real_relaxation_probe_carries_the_caller_own_deadline(monkeypatch) -> None:
-    """Nearest-real refresh uses the caller's deadline of 777.5."""
+def _relax_the_role_bearing_shape(monkeypatch, *, dropped: tuple[tuple[str, str], ...] = ()):
+    """What the probe suggests for a shape with a creditor and a debtor at an answer's Kenya,
+    whose subject reading dropped the directions `dropped`, its warnings, and its graph."""
     monkeypatch.setattr(bound_values_module, "get_index", _index_carrying_the_nearest_real_shape)
     monkeypatch.setattr(measure_election, "get_index", _index_carrying_the_nearest_real_shape)
     monkeypatch.setattr(measure_families, "get_index", _index_carrying_the_nearest_real_shape)
@@ -1162,6 +1165,13 @@ def test_the_nearest_real_relaxation_probe_carries_the_caller_own_deadline(monke
     }
     graph = _DeadlineRecordingGraph(nodes=nodes)
 
+    place = bound_place(
+        roles={"country/KEN": "observationAbout"},
+        entities={"debtor": ["country/KEN"]},
+        destination_dcid="country/KEN",
+        origin_dcids=["country/FRA"],
+    )
+    roles = dataclasses.replace(place.roles, discarded_directions=dropped)
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
@@ -1171,18 +1181,34 @@ def test_the_nearest_real_relaxation_probe_carries_the_caller_own_deadline(monke
         sdmx=sdmx,
         shape_draft=shape,
         bindings=_NEAREST_REAL_BINDINGS,
-        place=bound_place(
-            roles={"country/KEN": "observationAbout"},
-            entities={"debtor": ["country/KEN"]},
-            destination_dcid="country/KEN",
-            origin_dcids=["country/FRA"],
-        ),
+        place=dataclasses.replace(place, roles=roles),
         presence=None,
         date_request=None,
         deadline=777.5,
         coverage=coverage,
     )
 
+    return suggestions, warnings, graph
+
+
+def test_the_nearest_real_relaxation_probe_carries_the_caller_own_deadline(monkeypatch) -> None:
+    """Nearest-real refresh uses the caller's deadline of 777.5."""
+    suggestions, warnings, graph = _relax_the_role_bearing_shape(monkeypatch)
     assert warnings == []
     assert len(suggestions) == 1
     assert graph.observed_deadlines == [777.5]
+
+
+@pytest.mark.parametrize(
+    ("axis", "offered"), [("destination", [("destination", "country/KEN")]), ("origin", [])]
+)
+def test_a_relaxation_reads_no_stated_origin_as_its_destination(
+    monkeypatch, axis: str, offered: list[tuple[str, str]]
+) -> None:
+    """The answer's shape read Kenya as its subject, and the relaxed query's walk returned a
+    shape with flow roles, whose read takes the subject as the destination and names it there."""
+    suggestions, _warnings, _graph = _relax_the_role_bearing_shape(
+        monkeypatch, dropped=(("Kenya", axis),)
+    )
+    entities = [(e.role, e.ref) for spec in suggestions for e in spec.resolved.entities]
+    assert entities == offered

@@ -7,6 +7,7 @@ what a mint stores; buckets are directories."""
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import replace
@@ -17,7 +18,6 @@ import pytest
 from dfo_frame_grammar import mint_content_version
 from google.api_core.exceptions import ServiceUnavailable
 
-from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.serving.builds import expiry, frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
@@ -65,7 +65,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import schema_errors
-from tests.apis.v2.test_versions_live import _built, _Rig, _rig, _run_file_jobs, _sql
+from tests.apis.v2.test_versions_live import _built, _Rig, _rig, _sql
 
 pytestmark = [
     pytest.mark.live,
@@ -272,10 +272,13 @@ def test_a_pin_becomes_a_kept_version_with_its_holds_and_a_map_row(store, tmp_pa
     for recorded in version.files.values():
         data = (rig.files.pinned.root / recorded.object_name).read_bytes()
         assert hashlib.sha256(data).hexdigest() == recorded.sha256
-    assert _sql(
-        "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1",
-        kept + ":%",
-    ) == [("xlsx", "pending")]
+    assert (
+        _sql(
+            "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1",
+            kept + ":%",
+        )
+        == []
+    )
     # The v1 pinned object and its location row stay with v1.
     digest = _sql(
         "SELECT artifact_digest FROM datasets.artifact_reference WHERE content_version = %s",
@@ -310,8 +313,9 @@ def test_the_old_id_answers_308_on_route_10_to_the_kept_version(store, tmp_path:
         "StoredVersionFacts", stored
     )
     assert "release" not in facts
-    # No codebook, so no bundle until a build completes the row.
-    assert set(facts["files"]) == {"parquet", "csv", "xlsx"}
+    # No codebook, so no bundle until `admin write-names` writes one.
+    assert set(facts["files"]) == {"parquet", "frame", "csv", "xlsx"}
+    assert facts["files"]["parquet"]["state"] == "pending"
     assert facts["series_total"] == len(facts["series"]) > 0
 
 
@@ -391,28 +395,26 @@ def _with_copies(rig: _Rig) -> None:
     object.__setattr__(rig.runtime, "build_services", services)
 
 
-def test_a_migrated_version_serves_every_format_but_the_bundle_once_its_file_jobs_ran(
-    store, tmp_path: Path
-):
+def test_a_migrated_version_serves_its_frame_and_csv_and_no_named_file(store, tmp_path: Path):
     rig = _rig(store, tmp_path)
     _with_copies(rig)
     target = _other_dataset(rig)
     _, kept = _pin(store, rig, target=target)
     _migrate(store, rig)
     path = f"/v2/datasets/{target}/versions/{kept}/data"
-    for query in ("", "?format=csv", "?format=parquet"):
+    for query in ("", "?format=csv", "?format=frame"):
         assert rig.client.get(path + query).status_code == 302
+    # The migration reads no graph, so no file with the names is written yet.
+    for query in ("?format=parquet", "?format=json", "?format=xlsx"):
+        waiting = rig.client.get(path + query)
+        assert (waiting.status_code, waiting.json()["cause"]) == (503, "file_pending"), query
 
-    _run_file_jobs(rig, kept)
-
-    served = rig.client.get(path + "?format=xlsx")
-    assert served.status_code == 302, served.text
-    # The row records no codebook, so it makes no bundle until a build completes it.
+    # The row records no codebook, so it makes no bundle.
     refused = rig.client.get(path + "?format=bundle")
     assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
     with store.transaction() as tx:
         version = v2.get_version(tx, kept)
-    assert version is not None and set(version.files) == {"parquet", "csv", "xlsx"}
+    assert version is not None and set(version.files) == {"parquet", "csv"}
     for recorded in version.files.values():
         assert recorded.object_name.startswith(f"{kept}/")
         assert (rig.files.pinned.root / recorded.object_name).is_file()
@@ -434,7 +436,9 @@ def _migrated_before_any_build(store: LiveDatasetStore, rig: _Rig) -> v2.Version
     return migrated
 
 
-def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path: Path):
+def test_a_build_of_the_same_rows_completes_the_migrated_version_and_leaves_its_files(
+    store, tmp_path: Path
+):
     rig = _rig(store, tmp_path)
     _with_copies(rig)
     migrated = _migrated_before_any_build(store, rig)
@@ -452,14 +456,16 @@ def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path
     assert version is not None
     assert version.release == built["release"]
     assert version.kept_at == migrated.kept_at and version.expires_at is None
-    assert set(version.files) == {"parquet", "csv", "codes"}
-    assert version.files != migrated.files
-    # The build wrote the codebook and the source rows, so the bundle has its job now.
-    assert ("bundle", "pending") in _sql(
-        "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s", kept + ":%"
-    )
-    for recorded in version.files.values():
-        assert (rig.files.pinned.root / recorded.object_name).is_file()
+    # The row has the build's facts beside the files the migration wrote, which its facts still
+    # state, and no file job.
+    assert version.files == migrated.files
+    assert version.facts["files"] == migrated.facts["files"]
+    assert version.facts["series"] != migrated.facts["series"]
+    assert _sql("SELECT kind FROM datasets.operation WHERE fingerprint LIKE %s", kept + ":%") == []
+    pinned = [path for path in (rig.files.pinned.root / kept).rglob("*") if path.is_file()]
+    assert {str(path.relative_to(rig.files.pinned.root)) for path in pinned} == {
+        recorded.object_name for recorded in migrated.files.values()
+    }
     assert {(h.holder_kind, h.holder_id) for h in holds} == {
         ("component", _COMPONENT),
         ("pin", _PRINCIPAL),
@@ -471,33 +477,30 @@ def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path
     assert served.json()["release"] == built["release"]
 
 
-def test_a_migrated_file_job_that_finishes_after_the_build_completed_the_row_records_nothing(
-    store, tmp_path: Path
+@pytest.mark.parametrize("released", [False, True], ids=["migrated", "completed"])
+@pytest.mark.parametrize("latest", [False, True], ids=["rebuild", "latest"])
+def test_a_build_replaces_the_files_of_a_migrated_version_that_lost_one(
+    store, tmp_path: Path, latest, released
 ):
+    """A build of either kind replaces them, whether or not a build completed the row before."""
     rig = _rig(store, tmp_path)
     _with_copies(rig)
-    kept = _migrated_before_any_build(store, rig).version_id
-    ((job_id,),) = _sql("SELECT id FROM datasets.operation WHERE fingerprint = %s", kept + ":xlsx")
-    running = rig.runtime.job_store.claim(job_id, submission_count=0)
-    assert running is not None
+    migrated = _migrated_before_any_build(store, rig)
+    if released:
+        assert rig.post().json()["id"] == migrated.version_id
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+    (rig.files.pinned.root / migrated.files["parquet"].object_name).unlink()
 
-    _built(rig)
-    v2_jobs.run_file_job(
-        job=running,
-        job_store=rig.runtime.job_store,
-        deps=rig.deps,
-        services=rig.runtime.build_services,
-    )
+    rebuilt = rig.post(body=json.dumps({} if latest else {"rebuild": migrated.version_id}))
 
+    assert rebuilt.status_code in (200, 201), rebuilt.text
+    assert rebuilt.json()["id"] == migrated.version_id
     with store.transaction() as tx:
-        version = v2.get_version(tx, kept)
-    assert version is not None and "xlsx" not in version.files
-    assert _sql(
-        "SELECT id = %s, state, problem->>'code' FROM datasets.operation "
-        "WHERE fingerprint = %s ORDER BY created_at",
-        job_id,
-        kept + ":xlsx",
-    ) == [(True, "failed", "version_expired"), (False, "pending", None)]
+        version = v2.get_version(tx, migrated.version_id)
+    assert version is not None and version.release
+    assert set(version.files) == {"parquet", "data", "csv", "codes"}
+    for recorded in version.files.values():
+        assert (rig.files.pinned.root / recorded.object_name).is_file()
 
 
 def test_the_expiry_passes_leave_a_migrated_version_while_v1_references_its_frame(
@@ -1114,11 +1117,14 @@ def test_a_built_version_past_its_expiry_or_missing_its_objects_takes_the_proven
         ("pin", _PRINCIPAL),
     }
     assert mapping == pinned_map.PinnedMapping(_OLD, old, rig.dataset, kept, "rows_equal")
-    assert _sql(
-        "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s "
-        "AND state IN ('pending', 'running') ORDER BY 1",
-        kept + ":%",
-    ) == [("xlsx", "pending")]
+    assert (
+        _sql(
+            "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s "
+            "AND state IN ('pending', 'running') ORDER BY 1",
+            kept + ":%",
+        )
+        == []
+    )
     assert _counts(_migrate(store, rig)) == {"already_migrated": 1}
 
 

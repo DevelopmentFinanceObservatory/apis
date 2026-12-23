@@ -18,7 +18,12 @@ from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
 from dfo_apis.datasets.render.reshape import RenderReads, reshape_select_pivot_enrich
 from dfo_apis.datasets.serving.builds import files as files_module
-from dfo_apis.datasets.serving.builds.facts import change_facts, frame_refs, series_entries
+from dfo_apis.datasets.serving.builds.facts import (
+    change_facts,
+    frame_refs,
+    read_build_fields,
+    series_entries,
+)
 from dfo_apis.datasets.serving.builds.files import (
     ENRICHMENT_SLICE_ROWS,
     NO_ENRICHMENT,
@@ -32,13 +37,17 @@ from dfo_apis.datasets.serving.builds.files import (
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_apis.stores.database.version_id import base_version_id
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow, WholeMarker
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
 )
+from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
@@ -171,7 +180,7 @@ class TestSeries:
 
 # The CSV of `test_a_large_frame_writes_the_pinned_csv_bytes_one_slice_at_a_time`, as each chunk enriched whole
 # wrote it.
-_LARGE_CSV_SHA256 = "ad5d4b15be574d21366554f156ca725b6c3aae4864e3873f7f593e897b49b680"
+_LARGE_CSV_SHA256 = "6efa4bab1514930b16acc82720ceb0521529202d0d8cee89fbfe0633f9ad4224"
 _METHOD_COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
 _ESTIMATED = ContinuedSeries(method="Estimated", continues="Reported", provenance=None)
 
@@ -223,6 +232,51 @@ class TestUnitLabels:
 
         assert "TonnesOfCarbonDioxide" in refs
         assert entry["unit"] == "Tonnes of CO2"
+
+
+class _NamesGraph:
+    """A graph whose read of several properties answers `first` and whose read of `name` alone
+    answers `second`, or raises it. `asked` records each read's refs and properties."""
+
+    def __init__(self, first: dict, second: dict | Exception) -> None:
+        self.first = first
+        self.second = second
+        self.asked: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
+
+    def generation_stamp(self) -> GenerationStamp:
+        return GenerationStamp(token="t")
+
+    def node_arcs_many(self, refs, *, properties, **_):
+        self.asked.append((tuple(refs), tuple(properties)))
+        answer = self.second if tuple(properties) == ("name",) else self.first
+        if isinstance(answer, Exception):
+            raise answer
+        return {ref: {"name": answer[ref]} if ref in answer else {} for ref in refs}
+
+
+class TestBuildFields:
+    def test_a_node_the_first_read_leaves_unnamed_is_asked_for_again_by_name_alone(self):
+        graph = _NamesGraph({"country/KEN": ("Kenya",)}, {"country/NGA": ("Nigeria",)})
+        refs = ["country/KEN", "country/NGA", "Org_Unnamed"]
+
+        fields = read_build_fields(EnrichmentLookup(graph), refs, deadline=None)  # ty: ignore[invalid-argument-type]
+
+        assert {ref: read.get("label") for ref, read in fields.items()} == {
+            "country/KEN": "Kenya",
+            "country/NGA": "Nigeria",
+            # Neither read names it, so it has no label and the build goes on.
+            "Org_Unnamed": None,
+        }
+        assert [asked for asked in graph.asked if asked[1] == ("name",)] == [
+            (("country/NGA", "Org_Unnamed"), ("name",))
+        ]
+
+    def test_a_graph_that_names_every_node_is_read_once(self):
+        graph = _NamesGraph({"country/KEN": ("Kenya",)}, GraphReadError("unread"))
+
+        read_build_fields(EnrichmentLookup(graph), ["country/KEN"], deadline=None)  # ty: ignore[invalid-argument-type]
+
+        assert len(graph.asked) == 1
 
 
 class TestMethodLabels:
@@ -282,6 +336,9 @@ class TestCsvEnrichment:
             "recipient_type",
             "recipient_party_class",
             "recipient_party_whole",
+            "unit_label",
+            "measurementMethod_label",
+            "provenance_label",
         ]
         frame_columns = pq.read_table(io.BytesIO(parquet)).column_names
         assert set(_COLUMNS) <= set(frame_columns)
@@ -376,7 +433,8 @@ class TestCsvEnrichment:
         )
 
         assert files["csv"].sha256 == _LARGE_CSV_SHA256
-        assert sum(enriched) == len(rows)
+        # The named Parquet and the CSV each read the frame once.
+        assert sum(enriched) == 2 * len(rows)
         assert max(enriched) == ENRICHMENT_SLICE_ROWS
 
 
@@ -501,17 +559,22 @@ def test_the_csv_has_each_place_roles_v1_type_kind_class_and_whole_cells(provide
         "AdministrativeArea1,Country,EurostatNUTS1",
     ]
     assert cells[f"{provider}_party_whole"] == ["false", "false", "true"]
-    assert header[-7:] == [
-        f"{recipient}_{field}"
-        for field in (
-            "label",
-            "code",
-            "code_system",
-            "party_kind",
-            "type",
-            "party_class",
-            "party_whole",
-        )
+    assert header[-10:] == [
+        *(
+            f"{recipient}_{field}"
+            for field in (
+                "label",
+                "code",
+                "code_system",
+                "party_kind",
+                "type",
+                "party_class",
+                "party_whole",
+            )
+        ),
+        "unit_label",
+        "measurementMethod_label",
+        "provenance_label",
     ]
 
 
@@ -569,6 +632,7 @@ def test_the_trial_csv_of_a_dac2a_version_is_the_writers():
         },
         "country/DEU": {"label": "Germany", "iso3": "DEU", "type": "Country"},
         "country/KEN": {"label": "Kenya", "iso3": "KEN", "type": "Country"},
+        "provenance/OECDDAC2A": {"label": "OECD DAC2a"},
     }
     client = FakeGCSClient()
     objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
@@ -580,7 +644,11 @@ def test_the_trial_csv_of_a_dac2a_version_is_the_writers():
         attempt=1,
         objects=objects,
         grant=grant_for(objects, *attempt_names(version_id=version_id, job_id="job_1", attempt=1)),
-        enrichment=CsvEnrichment(fields=fields, code_index=index),  # ty: ignore[invalid-argument-type]
+        enrichment=CsvEnrichment(  # ty: ignore[invalid-argument-type]
+            fields=fields,
+            code_index=index,
+            price_basis=_CURRENT,
+        ),
     )
     written = client.bucket("working").objects[files["csv"].object_name].decode()
     assert written.splitlines() == trial.splitlines()
@@ -605,7 +673,9 @@ def test_served_files_state_bare_dcids_and_leave_the_hashed_rows_and_their_id_as
     chunks = frame_chunks_of(columns, [rows])
 
     rows_sha256 = stream_frame_sha256(chunks())
-    stored = encode_version_files(chunks, enrichment=NO_ENRICHMENT)
+    stored = encode_version_files(
+        chunks, enrichment=NO_ENRICHMENT, formats=("parquet", "data", "csv")
+    )
 
     assert rows_sha256 == vector["expected_frame_sha256"]
     assert base_version_id(dataset_id=_DATASET, rows_sha256=rows_sha256) == _PINNED_VERSION_ID
@@ -613,3 +683,8 @@ def test_served_files_state_bare_dcids_and_leave_the_hashed_rows_and_their_id_as
     assert dict(zip(header, line, strict=True))["stat_var"] == "MalariaGrantDisbursements"
     parquet = pq.read_table(io.BytesIO(stored["parquet"]))
     assert parquet.column("stat_var").to_pylist() == ["dcid:MalariaGrantDisbursements"]
+    named = pq.read_table(io.BytesIO(stored["data"]))
+    assert named.column("stat_var").to_pylist() == ["MalariaGrantDisbursements"]
+    # The canonical file, which `format=frame` serves, reproduces the id; the named one cannot.
+    canonical = read_canonical_frame(stored["parquet"])
+    assert stream_frame_sha256(iter((canonical,))) == rows_sha256

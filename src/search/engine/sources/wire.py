@@ -15,7 +15,6 @@ answer is still one of its origin's offers with no mint (`keeps_origin`).
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 from collections.abc import Callable, Sequence
@@ -67,7 +66,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
-from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.runtime.budgets.deadline import await_read
 from dfo_apis.search.scope.composite import composite_exclusions
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -152,10 +151,8 @@ async def listed_sources(
     if timed_out or time.monotonic() >= deadline:
         return response
     try:
-        listed, offered = await await_bounded(
-            asyncio.to_thread(
-                held_offers, response_with_sources, response, regions, coverage=coverage
-            ),
+        listed, offered = await await_read(
+            lambda: held_offers(response_with_sources, response, regions, coverage=coverage),
             deadline=deadline,
         )
     except TimeoutError:

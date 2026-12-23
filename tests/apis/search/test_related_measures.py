@@ -979,7 +979,8 @@ def test_a_read_that_finished_while_the_loop_was_held_is_stated(held_loop, searc
     with recording_degraded_reads() as lost:
         [part] = offline_resolve(make_request("population of Kenya"), graph=FakeGraph()).parts
 
-    assert len(held_loop.loops) == 1
+    # The related read and the source listing, each held.
+    assert len(held_loop.loops) == 2
     assert part.spec.resolved.related_group is not None
     assert (lost.reads, lost.cut) == ([], [])
 

@@ -53,6 +53,10 @@ _NAME_A_SOURCE = "Try a publisher or dataset name, or leave the source out."
 # The next step a source_code_not_held or source_code_shares_variable refusal gives.
 _ASK_IN_WORDS = "Ask for the indicator in words."
 
+# A no_observations verdict covers the indicators the search read, and says no more. A phrase
+# naming only the indicator says "matching", since those may have data for other years or places.
+_IN_THE_INDICATORS_CHECKED = "in the indicators checked"
+
 # The source-code refusals, which `_source_code_phrase` words.
 _SOURCE_CODE_REASONS = frozenset(
     {"source_code_not_held", "source_code_ambiguous", "source_code_shares_variable"}
@@ -103,7 +107,7 @@ class UnfilteredRatio:
 # Term-free wording by NoDataReason. Unknown codes use GENERIC_NO_DATA.
 # no_data_phrase adds query terms for supported reasons.
 NO_DATA_PHRASES: dict[str, str] = {
-    "no_observations": "No data found for this query.",
+    "no_observations": f"No matching data for this query {_IN_THE_INDICATORS_CHECKED}.",
     "source_not_resolved": (
         f"Could not match the data source named in this query. {_NAME_A_SOURCE}"
     ),
@@ -396,11 +400,11 @@ def no_data_phrase(
         concept = _no_observations_concept(elected_stat_vars, variable_term=variable_term)
         axis = axis_noun(role_axis) if role_axis is not None else None
         if axis and concept:
-            return f"No {axis} has data for {concept}."
+            return f"No {axis} has matching data for {concept} {_IN_THE_INDICATORS_CHECKED}."
         if axis:
-            return f"No {axis} has data for this query."
+            return f"No {axis} has matching data for this query {_IN_THE_INDICATORS_CHECKED}."
         if concept:
-            return f"No data for {concept}."
+            return f"No matching data for {concept} {_IN_THE_INDICATORS_CHECKED}."
         return NO_DATA_PHRASES["no_observations"]
     if reason == "qualifier_not_bound" and qualifier_terms:
         unbound = [q for q in qualifier_terms if q.disposition == "unbound"]
@@ -748,15 +752,24 @@ def _text(text: str) -> SentenceToken:
 _NO_OBSERVATIONS_BARE_GUIDANCE = "Try a different place, time period, or indicator."
 
 
-def _bare_no_data_text(phrase: str, reason: NoDataReason) -> str:
-    """Return the bare no-data phrase, adding guidance only for no_observations."""
-    if reason == "no_observations":
-        return f"{phrase} {_NO_OBSERVATIONS_BARE_GUIDANCE}"
-    return phrase
+def _bare_no_data_text(phrase: str, reason: NoDataReason, scope: ScopeSources | None) -> str:
+    """Return the bare no-data phrase, adding guidance only for no_observations. A part
+    read under included sources is first advised to leave them out."""
+    if reason != "no_observations":
+        return phrase
+    if scope is not None and scope.polarity == "include":
+        sources = "sources" if len(scope.labels) > 1 else "source"
+        return (
+            f"{phrase} Try leaving out the {sources}, or try a different place, time period, "
+            "or indicator."
+        )
+    return f"{phrase} {_NO_OBSERVATIONS_BARE_GUIDANCE}"
 
 
-def _bare_no_data_plan(phrase: str, reason: NoDataReason) -> list[SentenceToken]:
-    return [_text(_bare_no_data_text(phrase, reason))]
+def _bare_no_data_plan(
+    phrase: str, reason: NoDataReason, scope: ScopeSources | None
+) -> list[SentenceToken]:
+    return [_text(_bare_no_data_text(phrase, reason, scope))]
 
 
 def no_data_message(
@@ -805,7 +818,7 @@ def no_data_message(
         members_in_words=members_in_words,
         source_unanswered=source_unanswered,
     )
-    text = _bare_no_data_text(phrase, reason)
+    text = _bare_no_data_text(phrase, reason, scope)
     if denominator is not None:
         text += denominator_sentence(denominator)
     if held:
@@ -1028,7 +1041,7 @@ def _ambiguous_entity_plan(
 
 
 def _compose_nearest_series(
-    phrase: str, reason: NoDataReason, lead: list[SentenceToken]
+    phrase: str, reason: NoDataReason, lead: list[SentenceToken], scope: ScopeSources | None
 ) -> list[SentenceToken]:
     """Name a reading with data after the phrase ("Data exists for Kenya's GDP,
     1960 to 2024."), or return the bare phrase when ``lead`` is empty.
@@ -1037,7 +1050,7 @@ def _compose_nearest_series(
     unless the phrase already gives the reader a "Try ..." instruction.
     """
     if not lead:
-        return _bare_no_data_plan(phrase, reason)
+        return _bare_no_data_plan(phrase, reason, scope)
     caution = (
         ""
         if reason in _REASONS_WITH_TRAILING_IMPERATIVE
@@ -1050,11 +1063,11 @@ def _compose_nearest_series(
 
 
 def _compose_matching_series(
-    phrase: str, reason: NoDataReason, lead: list[SentenceToken]
+    phrase: str, reason: NoDataReason, lead: list[SentenceToken], scope: ScopeSources | None
 ) -> list[SentenceToken]:
     """Describe a flagged match for the elected variable with `The matching series is`."""
     if not lead:
-        return _bare_no_data_plan(phrase, reason)
+        return _bare_no_data_plan(phrase, reason, scope)
     caution = (
         ""
         if reason in _REASONS_WITH_TRAILING_IMPERATIVE
@@ -1073,6 +1086,7 @@ def _checked_match_plan(
     elected_stat_vars: list[GraphRef] | None,
     *,
     checked: bool,
+    scope: ScopeSources | None,
 ) -> list[SentenceToken]:
     """The plan for a flagged match. A ``checked`` match, the reading the gate tested, is
     stated in claim form (`_claim_plan`) unless the reason quotes the variable
@@ -1087,8 +1101,8 @@ def _checked_match_plan(
             return claim
     lead = _near_match_lead_plan(heading)
     if _is_elected_variable(flagged_match, elected_stat_vars):
-        return _compose_matching_series(phrase, reason, lead)
-    return _compose_nearest_series(phrase, reason, lead)
+        return _compose_matching_series(phrase, reason, lead, scope)
+    return _compose_nearest_series(phrase, reason, lead, scope)
 
 
 def _near_match_heading(
@@ -1099,13 +1113,21 @@ def _near_match_heading(
 
 
 def _claim_plan(heading: Heading) -> list[SentenceToken]:
-    """The checked reading's heading in claim form, "No data for {heading}.", as text
-    tokens, or [] when the heading states nothing. The heading names the entity,
-    measure, counterpart, and span that were checked. Its byline is left out."""
+    """The checked reading's heading in claim form, "No data for {heading} in the
+    indicators checked.", as text tokens, or [] when the heading states nothing. The heading names the
+    entity, measure, counterpart, and span that were checked, the span after "in the
+    indicators checked" ("... in the indicators checked, 2020 to 2024."). Its byline is left out."""
     claim = _text_tokens(heading_tokens(heading, claim=True))
     if not claim:
         return []
-    return [_text("No data for "), *claim, _text(".")]
+    subject = _text_tokens(heading_tokens(heading, claim=True, period=False))
+    return [
+        _text("No data for "),
+        *subject,
+        _text(f" {_IN_THE_INDICATORS_CHECKED}"),
+        *claim[len(subject) :],
+        _text("."),
+    ]
 
 
 def _is_elected_variable(flagged_match: Spec, elected_stat_vars: list[GraphRef] | None) -> bool:
@@ -1115,25 +1137,6 @@ def _is_elected_variable(flagged_match: Spec, elected_stat_vars: list[GraphRef] 
     flagged_stat_vars = {stat_var.ref.ref for stat_var in flagged_match.resolved.members}
     elected = {stat_var.ref for stat_var in elected_stat_vars}
     return bool(flagged_stat_vars) and flagged_stat_vars == elected
-
-
-def alternate_preserves_bound_role(
-    alternate: Spec, bound_role_dcids: Mapping[EntityRoleKey, Sequence[str]] | None
-) -> bool:
-    """Return whether an alternate's directional entities match the query's bound roles.
-
-    Subject-only alternates are safe. Every origin or destination entity in
-    a directional alternate must match a dcid bound on the same axis. Otherwise the
-    alternate could reverse provider and recipient roles.
-    """
-    directional = [
-        (e.role, e.ref) for e in alternate.resolved.entities if e.role != "observationAbout"
-    ]
-    if not directional:
-        return True
-    if not bound_role_dcids:
-        return False
-    return all(dcid in bound_role_dcids.get(role, ()) for role, dcid in directional)
 
 
 def no_data_sentence_plan(
@@ -1149,7 +1152,6 @@ def no_data_sentence_plan(
     unlisted: Mapping[str, UnlistedPopulation] | None = None,
     entity_groups: Sequence[Sequence[str]] | None = None,
     role_axis: EntityRoleKey | None = None,
-    bound_role_dcids: Mapping[EntityRoleKey, Sequence[str]] | None = None,
     ambiguous_candidates: list[str] | None = None,
     ambiguous_roles: Sequence[RoleAxis | None] | None = None,
     qualifier_terms: list[ResolvedQualifier] | None = None,
@@ -1172,11 +1174,10 @@ def no_data_sentence_plan(
     Apply these branches in order:
     - A place-availability gate with ``flagged_match`` states, in claim form, the
       heading of the reading that was checked: "No data for Gates Foundation's gross ODA
-      disbursements to Nigeria." (`_claim_plan`), naming the entity, measure, and
-      counterpart.
-    - ``only_alternate_has_data`` shows ``alternate_match`` only when its
-      directional roles match the query (`alternate_preserves_bound_role`). Otherwise
-      return the bare phrase.
+      disbursements to Nigeria in the indicators checked." (`_claim_plan`), naming the entity,
+      measure, and counterpart.
+    - ``only_alternate_has_data`` says that data exists for ``alternate_match``, after a
+      verdict that names the elected reading.
     - ``role_incompatible`` or ``qualifier_not_bound`` with a flagged match
       returns the bare refusal to avoid contradicting it with the match.
     - ``denominator_not_available`` with a flagged match names the denominator asked and
@@ -1202,7 +1203,7 @@ def no_data_sentence_plan(
     composer replace a term-quoting phrase without parsing rendered prose.
 
     ``entity_terms`` are omitted for the place-availability gate to avoid
-    naming the place twice. ``bound_role_dcids`` checks alternate roles.
+    naming the place twice.
     ``ambiguous_candidates`` and ``ambiguous_roles`` apply only to the bare
     entity-ambiguity form; ``ambiguous_roles`` has each wording's flow axis, parallel to
     ``entity_terms``.
@@ -1240,7 +1241,6 @@ def no_data_sentence_plan(
             unlisted=unlisted,
             entity_groups=entity_groups,
             role_axis=role_axis,
-            bound_role_dcids=bound_role_dcids,
             ambiguous_candidates=ambiguous_candidates,
             ambiguous_roles=ambiguous_roles,
             qualifier_terms=qualifier_terms,
@@ -1276,7 +1276,6 @@ def _no_data_verdict_plan(
     unlisted: Mapping[str, UnlistedPopulation] | None,
     entity_groups: Sequence[Sequence[str]] | None,
     role_axis: EntityRoleKey | None,
-    bound_role_dcids: Mapping[EntityRoleKey, Sequence[str]] | None,
     ambiguous_candidates: list[str] | None,
     ambiguous_roles: Sequence[RoleAxis | None] | None,
     qualifier_terms: list[ResolvedQualifier] | None,
@@ -1296,6 +1295,7 @@ def _no_data_verdict_plan(
             flagged_match,
             elected_stat_vars,
             checked=True,
+            scope=scope,
         )
     elif gate == "only_alternate_has_data" and alternate_match is not None:
         # Name the elected concept in the verdict before the different-variable alternate.
@@ -1307,12 +1307,8 @@ def _no_data_verdict_plan(
             role_axis=role_axis,
             elected_stat_vars=elected_stat_vars,
         )
-        if alternate_preserves_bound_role(alternate_match, bound_role_dcids):
-            lead = _near_match_lead_plan(_near_match_heading(alternate_match))
-            plan = _compose_nearest_series(phrase, reason, lead)
-        else:
-            # Withhold unsafe directional matches.
-            plan = _bare_no_data_plan(phrase, reason)
+        lead = _near_match_lead_plan(_near_match_heading(alternate_match))
+        plan = _compose_nearest_series(phrase, reason, lead, scope)
     elif reason in ("role_incompatible", "qualifier_not_bound") and flagged_match is not None:
         plan = [
             _text(
@@ -1349,6 +1345,7 @@ def _no_data_verdict_plan(
             flagged_match,
             elected_stat_vars,
             checked=_is_elected_variable(flagged_match, elected_stat_vars),
+            scope=scope,
         )
     elif nearest_real:
         phrase = no_data_phrase(
@@ -1364,7 +1361,7 @@ def _no_data_verdict_plan(
                 nearest_real[0], keep_how_properties=sibling_how_properties(nearest_real)
             )
         )
-        plan = _compose_nearest_series(phrase, reason, lead)
+        plan = _compose_nearest_series(phrase, reason, lead, scope)
     elif reason == "entity_ambiguous" and (
         ambiguous_plan := _ambiguous_entity_plan(
             entity_terms,
@@ -1394,6 +1391,7 @@ def _no_data_verdict_plan(
                 source_unanswered=source_unanswered,
             ),
             reason,
+            scope,
         )
     return plan
 

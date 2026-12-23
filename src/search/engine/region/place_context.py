@@ -19,7 +19,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
 from dfo_apis.search.families.places.place import ConsultedPresence
-from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
+from dfo_apis.search.families.shape import (
+    ShapeDraft,
+    entities_by_role,
+    is_role_bearing,
+    role_names_by_axis,
+)
 from dfo_apis.search.families.values.bound_values import shape_member_facts
 from dfo_apis.search.families.values.measure_election import shape_query
 from dfo_apis.search.models.parts.envelope import Warning
@@ -349,6 +354,32 @@ def place_context(
         )
     probe_dcids = None if len(where) <= 1 else tuple(where)
     return PlaceContext(roles=roles, probe_dcids=probe_dcids, mode="bound", scope_warning=None)
+
+
+def subject_as_destination(shape: ShapeDraft, place: PlaceContext) -> PlaceContext:
+    """`place`, the context of a shape with no flow role, as `shape` reads it. A shape with
+    flow roles takes the subject as its destination, so the context names each place there and
+    an identity built from it names the side its rows are read on. `place` stands where `shape`
+    has no destination role, where it has no subject, and where the question names one of its
+    places as an origin."""
+    subject = [dcid for dcid, role in place.roles.roles if role == "observationAbout"]
+    if (
+        not subject
+        or "destination" not in role_names_by_axis(shape)
+        or any(axis == "origin" for _name, axis in place.roles.discarded_directions)
+    ):
+        return place
+    roles = dataclasses.replace(
+        place.roles,
+        destination_dcids=subject,
+        resolved_entities=entities_by_role(shape=shape, by_axis={"destination": subject}),
+        roles=[(dcid, "destination") for dcid in subject],
+        named_alone=frozenset(("destination", dcid) for _key, dcid in place.roles.named_alone),
+        discarded_directions=(),
+        inferred_directions=frozenset(),
+        direction_words={},
+    )
+    return dataclasses.replace(place, roles=roles)
 
 
 @dataclass(frozen=True)

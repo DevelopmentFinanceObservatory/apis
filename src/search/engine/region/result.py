@@ -321,11 +321,6 @@ class RegionResult:
     # (`phase_intake._misdirected_side`). The renderer names this axis. Subject-only shapes
     # and other outcomes use `None`.
     no_data_role_axis: EntityRoleKey | None = None
-    # Bound role -> entity DCIDs, used to ensure an alternate preserves the
-    # query's directional binding when `only_alternate_has_data` fires.
-    # Computed from resolved entities after shape construction. `{}` for
-    # subject-only shapes or earlier no-data outcomes. This read does not make any graph call.
-    no_data_bound_role_dcids: Mapping[EntityRoleKey, tuple[str, ...]] = field(default_factory=dict)
     # The answer a refusal raised on behalf of a candidate is about, as its shape, its
     # bindings and the records of the words it leaves unread (`_Candidate.uncovered`): the
     # candidates door answers with that candidate's refusal. `None` for a refusal about the

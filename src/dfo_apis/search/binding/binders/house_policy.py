@@ -12,7 +12,7 @@ explicit or included entry asks for: `Context.basis`. That basis decides the thr
 it bears on, whatever words name the measure. A part the conventions do not read
 falls back to the window and to gross.
 
-The seven policies run in order, each over the survivors of the one before:
+The eight policies run in order, each over the survivors of the one before:
 
 1. `nominal_vs_va`: among output (EconomicActivity `amount`) and value-added shapes,
    nominal output (Nominal where only some output shapes are) over value added, when a
@@ -43,6 +43,17 @@ The seven policies run in order, each over the survivors of the one before:
    after the election, by the step that keeps this policy's shapes
    (`phase_rank_bind._house_dataset_step`).
 7. `data_at_places`: a shape with data at the named places.
+8. `money_over_un_series`: sets aside each UN System series (population type `undata/`)
+   that a FinancialFlow or FinancialObligation shape of a declared dataset measures the
+   phrase as well as: a measure score (`PolicyPool.measures`) at least the series' less
+   `MEASURE_MARGIN`. It then also sets aside every shape, of any kind, scoring below a
+   set-aside series' measure less the margin, so only shapes that match as well remain. A UN series often
+   repeats the phrase ("climate-specific financial support") without the provider and
+   recipient breakdown the money dataset has, while a series that measures the phrase
+   better (a share of GDP beside dollars) stays. A money shape with no data at the named
+   places does not set a series aside. The policy does nothing when the part states a form, which
+   the scores do not read, or without scores. So
+   `chooses_on`, whose facts have none, does not count it as choosing on a measure axis.
 
 The five convention policies (`CONVENTION_POLICIES`) run first, so a dataset default
 never sets aside a shape a convention would keep: a provider's loans go to the disbursements
@@ -99,6 +110,7 @@ type PolicyName = Literal[
     "declared_basis",
     "default_dataset",
     "data_at_places",
+    "money_over_un_series",
 ]
 
 POLICY_ORDER: tuple[PolicyName, ...] = (
@@ -109,11 +121,13 @@ POLICY_ORDER: tuple[PolicyName, ...] = (
     "declared_basis",
     "default_dataset",
     "data_at_places",
+    "money_over_un_series",
 )
 
-# The policies that choose between measure values by a house convention. `default_dataset`
-# and `data_at_places` choose by the part's situation, its house default and the data at
-# its places, so they do not set any reading of the words.
+# The policies that choose between measure values by a house convention. `default_dataset`,
+# `data_at_places` and `money_over_un_series` choose by the part's situation, its house
+# default, the data at its places and the publisher, so they do not set any reading of the
+# words.
 CONVENTION_POLICIES: tuple[PolicyName, ...] = (
     "nominal_vs_va",
     "amount_vs_ge",
@@ -121,6 +135,12 @@ CONVENTION_POLICIES: tuple[PolicyName, ...] = (
     "commit_vs_disb",
     "declared_basis",
 )
+
+# How far below a UN series' measure score a money shape's may fall and still set the series
+# aside. On seven days of dev decisions, the best money shape's score minus the series'
+# ran from -0.010 to +0.040 where both measure the phrase (climate support) and from -0.140
+# to -0.110 where the series is the better match (fossil fuel subsidies as a share of GDP).
+MEASURE_MARGIN = 0.05
 
 # The first year providers report official development assistance as grant equivalent.
 GE_STARTS = GRANT_EQUIVALENT_HEADLINE_FROM
@@ -133,6 +153,15 @@ _AXIS_FACTS: Mapping[str, str] = {
 }
 
 
+def frame_stated_form(frame: Frame | None) -> str | None:
+    """The form the frame states the phrase asks for, None when it states only the
+    default."""
+    norm = frame.normalisation if frame is not None else None
+    if norm is None or norm.form.stated_by == "default" or not norm.form.value:
+        return None
+    return norm.form.value[0]
+
+
 @dataclass(frozen=True, slots=True)
 class ShapeFacts:
     """What the policies read of one menu shape.
@@ -142,7 +171,9 @@ class ShapeFacts:
     may answer the shape from (`measure_election.shape_part_datasets`), in serving order, and
     empty for a shape no declared dataset publishes. A shape fits a wanted dataset when the
     wanted provenance is among them. `available` says whether the shape
-    has data at the named places, `None` when unknown or no place is named.
+    has data at the named places, `None` when unknown or no place is named. `measure` is the
+    binder's score of how well the shape measures the phrase (`PolicyPool.measures`), `None`
+    from a binder that computes none.
     """
 
     index: int
@@ -154,6 +185,7 @@ class ShapeFacts:
     flow_types: tuple[str, ...] | None
     datasets: tuple[str, ...]
     available: bool | None
+    measure: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,6 +206,7 @@ class Context:
     are the canonical measure values the part's words name
     (`qualifier_match.measure_values_named`): its variable's, and on a single-variable
     raw-text request those of the query's stretches no reader of the extraction claims.
+    `states_form` says the part states a form (`frame_stated_form`), such as a share.
     """
 
     pre_ge: bool
@@ -182,6 +215,7 @@ class Context:
     basis: BasisElection | None = None
     undirected: bool = False
     named_values: frozenset[str] = frozenset()
+    states_form: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,11 +223,13 @@ class PolicyPool:
     """The shapes a binder declares as measuring the phrase.
 
     `measuring` has their menu indices in the binder's order, its pick included.
-    `election` is a per-index probability when the binder computes one.
+    `election` is a per-index probability when the binder computes one, and `measures` a
+    per-index score of how well each shape measures the phrase.
     """
 
     measuring: tuple[int, ...]
     election: Mapping[int, float] | None = None
+    measures: Mapping[int, float] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,6 +374,7 @@ def context_of(
         basis=basis,
         undirected="undirected" in directions,
         named_values=frozenset(named_values),
+        states_form=frame_stated_form(frame) is not None,
     )
 
 
@@ -391,7 +428,11 @@ def differ_on_basis(a: ShapeFacts, b: ShapeFacts) -> str | None:
             and values <= declared
             and not values <= set(axis.prefer)
             and replace(
-                a, index=b.index, available=b.available, **{field_name: getattr(b, field_name)}
+                a,
+                index=b.index,
+                available=b.available,
+                measure=b.measure,
+                **{field_name: getattr(b, field_name)},
             )
             == b
         ):
@@ -441,6 +482,38 @@ def _with_data(shapes: Sequence[ShapeFacts], _ctx: Context) -> list[int]:
     return [s.index for s in shapes if s.available is True]
 
 
+def _money_not_un(shapes: Sequence[ShapeFacts], ctx: Context) -> list[int]:
+    everything = [s.index for s in shapes]
+    # The measure questions ignore a share or ratio form, so a score cannot tell a series
+    # that has the stated form from money that lacks it.
+    if ctx.states_form:
+        return everything
+    money = [
+        s.measure
+        for s in shapes
+        if _declared_money(s) and s.available is not False and s.measure is not None
+    ]
+    best = max(money, default=None)
+    if best is None:
+        return everything
+    # The tolerance keeps a gap of exactly the margin inside it despite float error.
+    slack = MEASURE_MARGIN + 1e-9
+    outmatched = [
+        s.measure
+        for s in shapes
+        if _un_series(s) and s.measure is not None and best >= s.measure - slack
+    ]
+    if not outmatched:
+        return everything
+    floor = max(outmatched) - slack
+    return [
+        s.index
+        for s in shapes
+        if not (_un_series(s) and s.measure in outmatched)
+        and (s.measure is None or s.measure >= floor)
+    ]
+
+
 def _output_or_value_added(s: ShapeFacts) -> bool:
     return (s.population_type, s.measured_property) == ("EconomicActivity", "amount") or (
         s.measured_property == "valueAdded"
@@ -464,6 +537,15 @@ def _flow_or_obligation(s: ShapeFacts) -> bool:
     )
 
 
+def _un_series(s: ShapeFacts) -> bool:
+    return (s.population_type or "").startswith("undata/")
+
+
+def _declared_money(s: ShapeFacts) -> bool:
+    money = s.population_type in ("FinancialFlow", "FinancialObligation")
+    return money and bool(s.datasets)
+
+
 def _any_shape(_s: ShapeFacts) -> bool:
     return True
 
@@ -480,6 +562,7 @@ _POLICIES: Mapping[
     "declared_basis": (_any_shape, _declared_basis),
     "default_dataset": (_any_shape, default_dataset),
     "data_at_places": (_any_shape, _with_data),
+    "money_over_un_series": (_any_shape, _money_not_un),
 }
 
 
@@ -529,6 +612,8 @@ def apply_house_policies(
     if missing:
         raise ValueError(f"no facts for pool shapes {missing}")
     pooled = tuple(by_index[i] for i in pool.measuring)
+    if pool.measures is not None:
+        pooled = tuple(replace(f, measure=pool.measures.get(f.index)) for f in pooled)
 
     candidates: Sequence[ShapeFacts] = [
         f for f in pooled if holds is None or f.index == chosen or holds.get(f.index, False)
@@ -547,7 +632,8 @@ def apply_house_policies(
         survivor=_tie_break(survivors, pool, chosen, ratings),
         fired=tuple(fired),
         dropped=frozenset(pool.measuring) - frozenset(survivors),
-        facts=tuple(f for f in pooled if reported is None or f.index in reported),
+        # Without the measure score, which is the binder's and is logged with its scores.
+        facts=tuple(by_index[i] for i in pool.measuring if reported is None or i in reported),
     )
 
 

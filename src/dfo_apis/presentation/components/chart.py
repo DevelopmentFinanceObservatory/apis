@@ -198,7 +198,7 @@ def draw_chart(
             load_original = functools.cache(
                 functools.partial(_original_frame, saved_on, drawn=frame, enrichment=enrichment)
             )
-        patch = _patch(frame, member=member, intent=intent)
+        patch = _patch(frame, member=member, intent=intent, mapped=saved_on is not None)
         candidate = build_candidate(
             patch=patch,
             current=None,
@@ -476,7 +476,13 @@ def chart_manifest(
     return manifest
 
 
-def _patch(frame: ResolvedFrame, *, member: str, intent: Mapping[str, object]) -> dict[str, object]:
+def _patch(
+    frame: ResolvedFrame, *, member: str, intent: Mapping[str, object], mapped: bool = False
+) -> dict[str, object]:
+    """`intent` with its type and frame. A selection that names no variable takes the frame's own:
+    each of them when it is empty, which the assembler refuses, and the only one otherwise. A
+    table draws a column for each name it selects, so a `mapped` card's table, which draws the
+    columns v1 drew, keeps its selection as saved."""
     patch = dict(intent)
     selection = patch.get("select", {})
     if isinstance(selection, Mapping) and STAT_VAR_COLUMN not in selection:
@@ -486,7 +492,8 @@ def _patch(frame: ResolvedFrame, *, member: str, intent: Mapping[str, object]) -
         variables = list(dict.fromkeys(row[column] for row in rows))
         if not variables:
             raise SelectionRejected("value_unmatched", "The source frame has no observations.")
-        if not selection or len(variables) == 1:
+        as_saved = mapped and member == "table"
+        if not selection or (len(variables) == 1 and not as_saved):
             patch["select"] = {
                 **selection,
                 STAT_VAR_COLUMN: variables[0] if len(variables) == 1 else variables,

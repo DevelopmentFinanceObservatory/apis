@@ -503,6 +503,9 @@ def stored_definition(ds: dict) -> dict:
 def file_bytes(world: World, vid: str, entry: dict, fmt: str) -> bytes:
     key = (vid, fmt)
     # A bundle carries the dataset's own restore document, even for shared row bytes.
+    if fmt == "frame":
+        # The world has one table of a version's rows, so its two Parquet files are one.
+        return file_bytes(world, vid, entry, "parquet")
     if fmt != "bundle" and key in world.file_cache:
         return world.file_cache[key]
     rows = frame_rows(entry)
@@ -594,23 +597,25 @@ STORE_DEFINITION = next_request("POST", "/v2/datasets", body_schema="DatasetCrea
 
 def wire_rows(world: World, entry: dict) -> list[dict]:
     """A version's rows as route 11's format=json and a component payload serve them
-    (FrameRow): stat_var bare with its name, null where the world names no such node, beside
-    the line's label."""
+    (FrameRow): stat_var bare, with its name, the unit's and the source's, each null where the
+    world names no such node, beside the line's label."""
     ds = world.dataset(entry["dataset"]) or {}
     definition = ds.get("definition") or {}
     stat_var = definition.get("variable") or (definition.get("shape") or {}).get(
         "measure", "Derived_Value"
     )
     stat_var = stat_var.removeprefix("dcid:")
-    stat_var_label = world.fixture.get("labels", {}).get(stat_var)
+    labels = world.fixture.get("labels", {})
     return [
         {
             "stat_var": stat_var,
-            "stat_var_label": stat_var_label,
+            "stat_var_label": labels.get(stat_var),
             "time_period": r["period"],
             "value": r["value"],
             "unit": entry["unit"],
             "provenance": entry["source"],
+            "unit_label": labels.get(entry["unit"]),
+            "provenance_label": labels.get(entry["source"]),
             "series": r["series"],
         }
         for r in frame_rows(entry)
@@ -622,8 +627,10 @@ def files_of(world: World, vid: str, entry: dict) -> dict:
     sid, rows = entry["dataset"], frame_rows(entry)
     declared = entry.get("rows", len(rows))
     files: dict = {}
-    for fmt in entry["files"]:
-        if fmt in ("csv", "parquet"):
+    # Every version with a Parquet file has the canonical frame it is written from.
+    formats = [*entry["files"], *(["frame"] if "parquet" in entry["files"] else [])]
+    for fmt in formats:
+        if fmt in ("csv", "parquet", "frame"):
             data = file_bytes(world, vid, entry, fmt)
             files[fmt] = {
                 "href": data_href(sid, vid, fmt),
@@ -1825,7 +1832,7 @@ def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:
     if bad:
         return bad
     fmt = ctx.query.get("format", "csv")
-    if fmt not in ("csv", "parquet", "xlsx", "bundle", "json"):
+    if fmt not in ("csv", "parquet", "frame", "xlsx", "bundle", "json"):
         return ctx.problem("request_invalid", f"format {fmt!r} is not offered.", parameter="format")
     if fmt == "json":
         rows = wire_rows(ctx.world, entry)
@@ -2777,6 +2784,7 @@ def storage(world: World, request: Request, name: str) -> Response:
     media = {
         "csv": "text/csv",
         "parquet": "application/vnd.apache.parquet",
+        "frame": "application/vnd.apache.parquet",
         "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "bundle": "application/zip",
     }

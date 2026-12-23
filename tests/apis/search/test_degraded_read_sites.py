@@ -762,7 +762,9 @@ class _NearestRealRecorder:
             probe_places=["country/KEN"],
             roles=SimpleNamespace(obs_destination_dcid=None, origin_dcids=[]),
         )
-        read = SimpleNamespace(place=place_ctx, plan=None, member_facts=None, composite=False)
+        read = SimpleNamespace(
+            place=place_ctx, plan=None, shape=None, member_facts=None, composite=False
+        )
         return [spec], [], {"near": read}, None
 
     def attach(self, spec, result, _warnings):

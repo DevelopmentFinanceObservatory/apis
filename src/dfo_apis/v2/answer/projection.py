@@ -1165,13 +1165,14 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     A part with none states no count of series, and counts the coverage's
     `observation_count` as its rows, exact when the coverage is. Where the place check did not
     settle (`_unsettled`) the dataset has more places and rows than the reading, so neither
-    is stated."""
+    is stated, and `from` and `to` come from a stated window alone, since the served members'
+    dates are the countries' only."""
     cov = res.get("coverage") or {}
     download = res.get("download")
     head = res.get("headline") or {}
     sv = res.get("stat_vars") or {}
     window = (download or {}).get("window") or cov.get("window") or {}
-    dates = sv.get("data_date_range") or {}
+    dates = {} if _unsettled(res) else sv.get("data_date_range") or {}
     roles = head.get("role_counts") or {}
     runs = cov.get("held_back") or []
     held = [

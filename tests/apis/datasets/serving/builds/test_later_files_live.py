@@ -23,7 +23,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import openpyxl
-import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pytest
 
@@ -573,7 +572,7 @@ def test_an_xlsx_over_the_ceiling_fails_with_too_many_rows_before_any_download(
         monkeypatch.setattr(later_files, "XLSX_MAX_ROWS", 1)
     else:
         version = _version(store, version_id)
-        stored = version.files["parquet"].bytes + version.files["csv"].bytes
+        stored = version.files["data"].bytes + version.files["csv"].bytes
         deps = replace(deps, materialise_ledger=ByteLedger.single(3 * stored - 1))
         deps = replace(
             deps, settings=deps.settings.model_copy(update={"materialise_build_charge_bytes": 1})
@@ -598,21 +597,9 @@ def test_an_xlsx_over_the_ceiling_fails_with_too_many_rows_before_any_download(
     assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
 
 
-def test_an_xlsx_keeps_a_label_with_a_line_break(store, jobs, objects, services, monkeypatch):
+def test_an_xlsx_keeps_a_label_with_a_line_break(store, jobs, objects, services):
     labels = {**LABELS, "country/KEN": "Ken\nya"}
     dataset, version_id = _published(store, jobs, services, labels=labels)
-    # A block that ends just after the label's line break, as a CSV past pyarrow's 1 MiB
-    # block can somewhere.
-    stored_csv = (objects.root / _version(store, version_id).files["csv"].object_name).read_bytes()
-    block_size = stored_csv.index(b"Ken\nya") + len(b"Ken\n")
-    read_csv = pacsv.read_csv
-    monkeypatch.setattr(
-        pacsv,
-        "read_csv",
-        lambda source, **options: read_csv(
-            source, read_options=pacsv.ReadOptions(block_size=block_size), **options
-        ),
-    )
 
     final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
 
@@ -1104,8 +1091,8 @@ def test_a_version_without_a_codebook_has_no_bundle_job_until_a_build_completes_
     store, jobs, objects, services
 ):
     dataset, version_id = _published(store, jobs, services)
-    # The row as `admin migrate-pins` keeps it: the Parquet and the CSV, no codebook and no
-    # source rows.
+    # The row a build left before it wrote its codebook: both Parquet files and the CSV, no
+    # codebook and no source rows.
     _sql("DELETE FROM datasets.operation WHERE dataset = %s AND kind <> 'build'", dataset)
     _sql(
         "UPDATE datasets.v2_version SET files = files - 'codes', "
@@ -1131,15 +1118,23 @@ def test_a_version_without_a_codebook_has_no_bundle_job_until_a_build_completes_
 
 
 class _FailingLookup:
-    """An `EnrichmentLookup` whose graph read fails, past its byte cap or upstream."""
+    """An `EnrichmentLookup` whose graph read fails, past its byte cap or upstream: its first
+    read, or, with `second`, its read by name alone of the nodes the first left unnamed."""
 
-    def __init__(self, error: Exception) -> None:
+    def __init__(self, error: Exception, *, second: bool) -> None:
         self.error = error
+        self.second = second
 
     def lookup(self, refs, *, deadline=None):
+        if self.second:
+            return {ref: {} for ref in refs}
+        raise self.error
+
+    def names(self, refs, *, deadline=None):
         raise self.error
 
 
+@pytest.mark.parametrize("second", [False, True], ids=["first-read", "second-read"])
 @pytest.mark.parametrize(
     "error",
     [
@@ -1151,7 +1146,7 @@ class _FailingLookup:
     ],
 )
 def test_a_build_whose_label_read_fails_fails_for_a_retry_and_publishes_nothing(
-    store, jobs, objects, services, error
+    store, jobs, objects, services, error, second
 ):
     dataset = register_definition(build_deps(store))
     job, _ = jobs.create_or_join(
@@ -1164,7 +1159,7 @@ def test_a_build_whose_label_read_fails_fails_for_a_retry_and_publishes_nothing(
     )
     claimed = jobs.claim(job.id, submission_count=job.submission_count)
     assert claimed is not None
-    deps = replace(build_deps(store), enrichment=_FailingLookup(error))
+    deps = replace(build_deps(store), enrichment=_FailingLookup(error, second=second))
 
     run_build_job(job=claimed, job_store=jobs, deps=deps, services=services)
 

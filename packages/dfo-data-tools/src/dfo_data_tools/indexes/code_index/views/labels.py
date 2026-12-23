@@ -314,7 +314,9 @@ def index_family_label(
     match = label_for_pairs(
         pairs,
         measure_index.partition_labels,
-        held_codes=rows_held_codes(index, [row.constraint_properties for row in family.rows]),
+        held_codes=held_codes(
+            index, {prop: family.values[prop] for prop in family.common_properties}
+        ),
     )
     measure = (
         f"{population_type_label} {_lead_lower(compose_measure_label(match, measure_index.values))}"
@@ -384,11 +386,10 @@ def _lead_lower(text: str) -> str:
 
 def _shared_constraints(family: IndexFamily) -> dict[str, str]:
     """The constraint properties every row of `family` declares at one value, sorted."""
-    first, *rest = family.rows
     return {
-        prop: value
-        for prop, value in sorted(first.constraint_properties.items())
-        if all(row.constraint_properties.get(prop) == value for row in rest)
+        prop: family.values[prop][0]
+        for prop in sorted(family.common_properties)
+        if len(family.values[prop]) == 1
     }
 
 

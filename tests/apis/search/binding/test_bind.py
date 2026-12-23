@@ -741,7 +741,7 @@ def test_a_drafted_set_narrows_only_on_the_taxonomy_of_the_whole_family(
     whole family. A drafted set narrows to the values the slot's taxonomy holds only where
     that taxonomy was read from the index's rows (`bind.narrows_at`); one read from a
     recall sample may lack a value a member holds, and the set stays as written."""
-    monkeypatch.setattr(bind_module, "identity_member_facts", lambda shape: ({}, True))
+    monkeypatch.setattr(bind_module, "identity_index_rows", lambda shape: (object(),))
     shape = dataclasses.replace(
         shape_draft("by_sex", slot_keys=(_GENDER_SLOT,), slot_taxonomy={"how:gender": ["Female"]}),
         slot_taxonomy_index_sourced=index_sourced_taxonomy,

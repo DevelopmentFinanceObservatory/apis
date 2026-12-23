@@ -5,8 +5,10 @@ lacks one of them, and a card that listed some draws the listed ones that are le
 (`dfo_data_tools.assembler.intents.rolling.StoredSelect`). Only the version the card was made on
 tells the two apart. A drawing on a version the card has yet to move to is refused when the original
 cannot be read. A read of the version the card already stands on draws the listed countries that
-are left, as v1 does. The rules apply while the editing state names the v1 card, which an edit of
-the selection or the source ends."""
+are left, as v1 does. The rules apply while the editing state names the v1 card. An edit of the
+selection or the source ends them, the rule for a table's columns included: the edited table draws
+as a native `/v2` one, with a column for the variable its selection leaves unnamed when the version
+holds one variable (`dfo_apis.presentation.components.chart._patch`)."""
 
 from __future__ import annotations
 

@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from search.engine import app as app_module
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._held_loop import HeldLoop
 from tests.apis.search.support._options_fixtures import (
     KENYA_DCID,
     options_client,
@@ -35,6 +39,33 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
 )
+
+
+def test_option_reads_finished_while_the_loop_was_held_are_kept(
+    monkeypatch: pytest.MonkeyPatch, held_loop: HeldLoop
+):
+    """Other work holds the loop past the deadline's timer and each of the door's two reads
+    finishes inside the hold, so the options are served instead of a timeout."""
+    computed = object()
+    monkeypatch.setattr(app_module, "resolve_options_target", lambda *_a, **_k: object())
+    monkeypatch.setattr(app_module, "compute_options", lambda *_a, **_k: computed)
+    monkeypatch.setattr(
+        app_module, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: None)
+    )
+    monkeypatch.setattr(app_module, "current_catalogue", lambda: None)
+    deps = SimpleNamespace(
+        graph=object(),
+        materialise_graph=object(),
+        materialise_sdmx=None,
+        population_memo=None,
+        options_response_cache=None,
+    )
+    body = options_request(entities={"observationAbout": [KENYA_DCID]})
+
+    served = asyncio.run(app_module.role_options(body, deps))  # type: ignore[arg-type]
+
+    assert served is computed
+    assert len(held_loop.loops) == 2
 
 
 # ---------------------------------------------------------------------------

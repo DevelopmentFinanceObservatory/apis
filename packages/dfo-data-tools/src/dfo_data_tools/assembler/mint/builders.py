@@ -796,10 +796,12 @@ def _axis_label(*, stat_var_labels: Sequence[str]) -> str:
 def _default_title(
     *, bound_series: Sequence[BoundSeries], y_label: str, stat_var_labels: Sequence[str]
 ) -> str:
-    """Fallback title: the measure plus the sole observation group label, or every stat-var the observation group
-    show."""
+    """Fallback title: the measure plus the sole observation group label, stated once where
+    the label is the measure, or every stat-var the observation groups show."""
     if len(bound_series) == 1:
-        return f"{y_label} — {bound_series[0].label}"
+        label = bound_series[0].label
+        # A series label is the measure's, cut to `LABEL_MAX`, where no entity names it.
+        return y_label if label == y_label[:LABEL_MAX] else f"{y_label} — {label}"
     return ", ".join(stat_var_labels) or y_label
 
 

@@ -158,14 +158,18 @@ def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
 
 
 def version_files(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, dict[str, Any]]:
-    """The body's `files`: every format the version can make (`v2_versions.can_make`) but the
-    internal ones. A recorded file is `stored`. One whose newest job is queued or running is
-    `pending` with its `ready_in`. Any other is `pending` with no `ready_in`."""
+    """The body's `files`: every public format (`v2_versions.STORED_KEYS`) the version can make
+    (`v2_versions.can_make`). The `parquet` and the xlsx of a version with no named Parquet are
+    `pending` with no `ready_in`, an xlsx it records included (`v2_versions.names_pending`). Any
+    other recorded file is `stored`, one whose newest job is queued or running `pending` with its
+    `ready_in`, and the rest `pending` with none."""
     files: dict[str, dict[str, Any]] = {}
-    prepared = [kind for kind in FILE_KINDS if v2_versions.can_make(version.files, kind)]
-    for file_format in sorted({*version.files, *prepared} - v2_versions.INTERNAL_FORMATS):
-        recorded = version.files.get(file_format)
-        job = later.get(file_format)
+    for file_format, stored_key in sorted(v2_versions.STORED_KEYS.items()):
+        if not v2_versions.can_make(version.files, stored_key):
+            continue
+        waiting = v2_versions.names_pending(version.files, file_format)
+        recorded = None if waiting else version.files.get(stored_key)
+        job = None if waiting else later.get(file_format)
         entry: dict[str, Any] = {
             "href": data_href(version.dataset_id, version.version_id, file_format)
         }

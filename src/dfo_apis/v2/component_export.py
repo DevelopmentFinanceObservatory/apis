@@ -8,7 +8,7 @@ import json
 import math
 import re
 import textwrap
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -31,6 +31,7 @@ from dfo_apis.datasets.serving.builds.files import enrichment_requests
 from dfo_apis.v2.component_render import encoded
 from dfo_data_tools.assembler.core.ports import Continuation
 from dfo_data_tools.assembler.intents.bind import role_columns
+from dfo_data_tools.description.text.steps_text import plural_label, singular_label
 from dfo_data_tools.materialise.output.formats import sanitize_csv_cell
 from dfo_data_tools.materialise.output.reshape import MEASUREMENT_METHOD_COLUMN
 from dfo_data_tools.materialise.output.unit_cells import (
@@ -40,14 +41,25 @@ from dfo_data_tools.materialise.output.unit_cells import (
 from dfo_data_tools.materialise.vocabulary.continued_series import continuation_leads
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
+_SERIES_ID_COLUMN = "series_id"
+"""The column of a resolved chart's rows (`_resolved_chart_rows`) that keeps its series apart. It
+groups points and is no label."""
+_SERIES_COLUMN = "series"
+"""The column of those rows that holds the series' label, which each drawing reads by name."""
+
+
+def _enrichment_columns(columns: Sequence[str]) -> frozenset[str]:
+    """Every column the rows can add beside `stat_var`, the roles and the facets in `columns`,
+    named as the rows' writer names them (`files.enrichment_requests`)."""
+    return frozenset(f"{column}_{field}" for column, field in enrichment_requests(columns))
+
 
 def _roles(*, columns: Sequence[str]) -> tuple[str, ...]:
-    """The entity-role columns of a component's served rows (`role_columns`), leaving out every
-    enrichment column route 11's JSON rows add beside `stat_var` and the roles, named as the
-    rows' writer names them (`files.enrichment_requests`)."""
-    roles = role_columns(columns=columns)
-    beside = {f"{column}_{field}" for column, field in enrichment_requests(roles)}
-    return tuple(role for role in roles if role not in beside)
+    """The entity-role columns of a component's served rows (`role_columns`), leaving out the
+    enrichment columns (`_enrichment_columns`) and the two columns of a resolved chart's
+    series."""
+    beside = _enrichment_columns(columns) | {_SERIES_ID_COLUMN, _SERIES_COLUMN}
+    return tuple(role for role in role_columns(columns=columns) if role not in beside)
 
 
 def component_csv(rows: Sequence[Mapping[str, Any]]) -> bytes:
@@ -80,6 +92,10 @@ _PLOT = (82, 102, 766, 314)
 _TABLE_ROWS = 8
 _TABLE_COLUMNS = 6
 _BAR_MAX = 16
+_CELL_TEXT = 14
+_TICK_TEXT = 22
+_LEGEND_TEXT = 28
+"""The most characters a table cell, an axis tick and a legend entry print."""
 _FONT_FILE = Path(__file__).with_name("fonts") / "DejaVuSans.ttf"
 
 type _Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
@@ -92,6 +108,15 @@ def _font(size: int) -> ImageFont.FreeTypeFont:
 def _clip(text: object, size: int) -> str:
     value = str(text)
     return value if len(value) <= size else value[: size - 1] + "…"
+
+
+def _told_apart(label: str, taken: Collection[str], *, number: int, size: int) -> str:
+    """`label` cut to `size` characters, with `number` after it when `taken` holds the cut label."""
+    cut = _clip(label, size)
+    if cut not in taken:
+        return cut
+    suffix = f" ({number})"
+    return _clip(label, size - len(suffix)) + suffix
 
 
 def _number(value: object) -> float | None:
@@ -147,17 +172,33 @@ def _unit_cell(unit: object) -> object:
     return unit
 
 
-def _unit_text(unit: object) -> str:
+def _unit_text(unit: object, *, one: bool = False) -> str:
+    """A unit in words, a countable noun in the plural ("Years", "Deaths per Person"), or in the
+    singular after the number 1 ("Year", "Death per Person")."""
     cell = _unit_cell(unit)
     if isinstance(cell, Mapping):
         if "numerator" in cell and "denominator" in cell:
-            return f"{_unit_text(cell['numerator'])} per {_unit_text(cell['denominator'])}"
+            numerator = _unit_text(cell["numerator"], one=one)
+            return f"{numerator} per {_unit_text(cell['denominator'], one=True)}"
         if isinstance(variable := cell.get("stat_var"), str):
             return str(cell.get("label") or variable.removeprefix("dcid:"))
         if "currency" in cell and "prices" in cell:
             return unit_key_text(cell)
         return ""
-    return str(cell) if cell is not None else ""
+    if cell is None:
+        return ""
+    return singular_label(str(cell)) if one else plural_label(str(cell))
+
+
+def _cell_text(row: Mapping[str, Any], column: str) -> str:
+    """The words of a row's cell: a unit's (`_unit_text`), else the label served beside the cell,
+    else the cell itself, and "" for an empty cell."""
+    value = row.get(column)
+    if value is None:
+        return ""
+    if column == UNIT_COLUMN:
+        return _unit_text(value)
+    return str(row.get(f"{column}_label") or value)
 
 
 def _display_number(value: float, *, significant_digits: int | None = None) -> str:
@@ -187,12 +228,12 @@ def _series(
             column
             for column in (
                 selected,
-                "series_id",
-                "series",
+                _SERIES_ID_COLUMN,
+                _SERIES_COLUMN,
                 *roles,
                 STAT_VAR_COLUMN,
                 UNIT_COLUMN,
-                *(FACET_IDENTITY_COLUMNS if "series" not in columns else ()),
+                *(FACET_IDENTITY_COLUMNS if _SERIES_COLUMN not in columns else ()),
             )
             if column in columns
         )
@@ -235,21 +276,23 @@ def _series(
                 representatives.pop(key)
 
     varying = _varying_columns(
-        list(representatives.values()), (c for c in coordinates if c != "series_id")
+        list(representatives.values()), (c for c in coordinates if c != _SERIES_ID_COLUMN)
     )
     results: dict[str, list[_Point]] = {}
     for key, points in grouped.items():
         row = representatives[key]
-        label = row.get("series") or " / ".join(
-            _unit_text(row[column]) if column == UNIT_COLUMN else str(row[column])
-            for column in varying
-            if row.get(column) is not None
+        label = row.get(_SERIES_COLUMN) or " / ".join(
+            text for column in varying if (text := _cell_text(row, column))
         )
         if not label:
-            label = " / ".join(str(row[role]) for role in roles if row.get(role) is not None)
-        label = label or str(row.get(selected or "series") or row.get(STAT_VAR_COLUMN) or "Values")
-        if label in results:
-            label = f"{label} ({len(results) + 1})"
+            label = " / ".join(text for role in roles if (text := _cell_text(row, role)))
+        label = (
+            label
+            or _cell_text(row, selected or _SERIES_COLUMN)
+            or _cell_text(row, STAT_VAR_COLUMN)
+            or "Values"
+        )
+        label = _told_apart(label, results, number=len(results) + 1, size=_LEGEND_TEXT)
         results[label] = sorted(points, key=lambda point: point.tick)
     return results
 
@@ -283,30 +326,44 @@ def _table(
     *,
     show_values: bool = False,
 ) -> str:
-    columns = list(dict.fromkeys(key for row in rows for key in row))
-    shown_columns = columns[:_TABLE_COLUMNS]
+    """Draw the first rows, each cell in words (`_cell_text`). The columns that describe another
+    one are left out, and the period, the value and the unit always have a place. With
+    `show_values`, a chart's rows, the other columns are the ones that tell its series apart."""
+    served = tuple(dict.fromkeys(key for row in rows for key in row))
+    beside = _enrichment_columns(served) | {_SERIES_ID_COLUMN}
+    columns = [column for column in served if column not in beside]
+    values = [
+        column for column in (TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN) if column in columns
+    ]
+    room = _TABLE_COLUMNS - len(values)
+    names: dict[object, str] = {}
     if show_values:
-        values = [
-            column
-            for column in (TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN)
-            if column in columns
-        ]
-        dimensions = _roles(columns=tuple(columns))
-        labels = _varying_columns(rows, ("series", *dimensions, STAT_VAR_COLUMN))
-        shown_columns = labels[: _TABLE_COLUMNS - len(values)] + values
+        labels = _varying_columns(rows, (*_roles(columns=served), STAT_VAR_COLUMN))
+        if _varying_columns(rows, (_SERIES_ID_COLUMN, _SERIES_COLUMN)):
+            labels.insert(0, _SERIES_COLUMN)
+            for row in rows:
+                if (series := row.get(_SERIES_ID_COLUMN)) is not None and series not in names:
+                    names[series] = _told_apart(
+                        _cell_text(row, _SERIES_COLUMN) or "Values",
+                        names.values(),
+                        number=len(names) + 1,
+                        size=_CELL_TEXT,
+                    )
+        shown_columns = labels[:room] + values
+    else:
+        shown = {*[column for column in columns if column not in values][:room], *values}
+        shown_columns = [column for column in columns if column in shown]
     if not shown_columns:
         return "No values to preview."
     width = 740 // len(shown_columns)
     for col, field in enumerate(shown_columns):
         x = 30 + col * width
-        draw.text((x, 85), _clip(field, 14), fill=_ACCENT, font=font)
+        draw.text((x, 85), _clip(field, _CELL_TEXT), fill=_ACCENT, font=font)
         for i, row in enumerate(rows[:_TABLE_ROWS]):
-            value = row.get(field)
-            if field == UNIT_COLUMN:
-                value = _unit_text(value)
+            text = names.get(row.get(_SERIES_ID_COLUMN)) if field == _SERIES_COLUMN else None
             draw.text(
                 (x, 117 + i * 27),
-                _clip(value if value is not None else "", 14),
+                _clip(text or _cell_text(row, field), _CELL_TEXT),
                 fill=_DARK,
                 font=font,
             )
@@ -351,7 +408,7 @@ def _ticks(draw: ImageDraw.ImageDraw, ticks: list[tuple[float, str]], font: _Fon
         draw.line((x, bottom, x, bottom + 5), fill=_DARK)
         anchor = "mt" if last == 0 else "lt" if index == 0 else "rt" if index == last else "mt"
         xy = (x, bottom + 7)
-        label = _clip(label, 22)
+        label = _clip(label, _TICK_TEXT)
         left, _, right, _ = draw.textbbox(xy, label, font=font, anchor=anchor)
         if any(left < end + 6 and start - 6 < right for start, end in ranges):
             continue
@@ -406,7 +463,7 @@ def _lines(
                 draw.ellipse((px - 2, py - 2, px + 2, py + 2), fill=colour)
         lx, ly = 32 + 255 * (index % 3), 348 + 20 * (index // 3)
         draw.line((lx, ly + 7, lx + 16, ly + 7), fill=colour, width=3)
-        draw.text((lx + 22, ly), _clip(label, 28), fill=_DARK, font=font)
+        draw.text((lx + 22, ly), _clip(label, _LEGEND_TEXT), fill=_DARK, font=font)
     return (
         f"Showing {len(visible)} of {len(grouped)} series." if len(visible) < len(grouped) else ""
     )
@@ -429,9 +486,10 @@ def _bars(
     y = _axes(draw, [value for _, value in shown], font)
     left, _, right, _ = _PLOT
     step = (right - left) / len(shown)
-    ticks = []
+    ticks: list[tuple[float, str]] = []
+    labels: set[str] = set()
     roles = _roles(columns=tuple(rows[0]))
-    dimensions = (selected,) if selected is not None else ("series", *roles, STAT_VAR_COLUMN)
+    dimensions = (selected,) if selected is not None else (_SERIES_COLUMN, *roles, STAT_VAR_COLUMN)
     varying = _varying_columns(rows, (*dimensions, TIME_PERIOD_COLUMN))
     for index, (row, value) in enumerate(shown):
         center = left + step * (index + 0.5)
@@ -440,9 +498,14 @@ def _bars(
             (center - step * 0.3, min(tip, baseline), center + step * 0.3, max(tip, baseline)),
             fill=_ACCENT,
         )
-        label = " · ".join(str(row[key]) for key in varying if row.get(key) is not None)
-        if not label:
-            label = str(row.get(selected or "series") or row.get(TIME_PERIOD_COLUMN) or index + 1)
+        label = (
+            " · ".join(text for key in varying if (text := _cell_text(row, key)))
+            or _cell_text(row, selected or _SERIES_COLUMN)
+            or _cell_text(row, TIME_PERIOD_COLUMN)
+            or str(index + 1)
+        )
+        label = _told_apart(label, labels, number=index + 1, size=_TICK_TEXT)
+        labels.add(label)
         ticks.append((center, label))
     _ticks(draw, ticks, font)
     return (
@@ -454,8 +517,8 @@ def _resolved_chart_rows(chart: Mapping[str, Any]) -> list[dict[str, Any]]:
     entity_bars = (chart.get("category_axis") or {}).get("mode") == "entity"
     return [
         {
-            "series_id": series["id"],
-            "series": series["label"],
+            _SERIES_ID_COLUMN: series["id"],
+            _SERIES_COLUMN: series["label"],
             TIME_PERIOD_COLUMN: point["period"] if not entity_bars else None,
             VALUE_COLUMN: point.get("value"),
             UNIT_COLUMN: series.get("unit"),
@@ -474,11 +537,8 @@ def _key_number(
     headline = _display_number(value) if value is not None else "No value"
     headline_font = _font(min(54, 1400 // max(len(headline), 1)))
     draw.text((30, 95), headline, fill=_ACCENT, font=headline_font)
-    detail = " · ".join(
-        part
-        for part in (str(row.get(TIME_PERIOD_COLUMN) or ""), _unit_text(row.get(UNIT_COLUMN)))
-        if part
-    )
+    unit = _unit_text(row.get(UNIT_COLUMN), one=value == 1)
+    detail = " · ".join(part for part in (str(row.get(TIME_PERIOD_COLUMN) or ""), unit) if part)
     draw.text((31, 170), detail, fill=_DARK, font=font)
     change = row.get("change")
     if change and (delta := _number(change.get("value"))) is not None:
@@ -532,9 +592,9 @@ def component_png(
             roles = _roles(columns=tuple(rows[0])) if rows and kind == "bar" and not chart else ()
             varying_roles = _varying_columns(rows, roles)
             constants = [
-                str(rows[0][role])
+                text
                 for role in roles
-                if role not in varying_roles and rows[0].get(role)
+                if role not in varying_roles and (text := _cell_text(rows[0], role))
             ]
             detail = " · ".join(part for part in (unit, *constants) if part)
             if detail:

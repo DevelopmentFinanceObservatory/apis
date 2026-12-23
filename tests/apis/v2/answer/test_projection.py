@@ -590,6 +590,27 @@ def test_a_part_whose_place_check_did_not_settle_counts_no_places_and_no_rows_of
     assert counts(fell_back) == (None, None, None)
 
 
+@pytest.mark.parametrize(
+    ("stated", "years"),
+    [
+        ({}, (None, None)),
+        ({"coverage": {"window": {"start_year": "2018", "end_year": "2019"}}}, (2018, 2019)),
+        ({"download": {"window": {"start_year": "2018", "end_year": "2019"}}}, (2018, 2019)),
+    ],
+)
+def test_a_part_whose_place_check_did_not_settle_states_no_years_of_its_members(
+    stated: dict[str, Any], years: tuple[int | None, int | None]
+) -> None:
+    """The members' dates are the countries' alone. A stated window is still given."""
+    res = {
+        "scope": {"axis": "observationAbout", "members": [], "unsettled": True},
+        "stat_vars": {"data_date_range": {"start": "2020", "end": "2021"}},
+        **stated,
+    }
+    coverage = projection._coverage(res) or {}
+    assert (coverage.get("from"), coverage.get("to")) == years
+
+
 def test_a_member_count_is_a_floor_where_the_place_check_did_not_settle() -> None:
     _, response = _definite_wire()
     part = response.parts[0]

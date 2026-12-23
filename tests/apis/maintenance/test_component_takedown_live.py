@@ -3892,16 +3892,18 @@ def _traced(variable):
 
 
 def _store_v2_frame(store, copies, dataset, version, data, *, variable=_POPULATION):
-    """Give `version` of `dataset` the canonical frame `data`, or no frame with `None`."""
-    name = f"{version}/job_2.1/parquet"
+    """Give `version` of `dataset` the canonical frame `data`, with a named copy of it that no
+    comparison may read, or no file with `None`."""
     files = {}
-    if data is not None:
+    stored = {} if data is None else {"parquet": data, "data": b"the named copy"}
+    for key, contents in stored.items():
+        name = f"{version}/job_2.1/{key}"
         with copies.source.create(
             name, grant=grant_for(copies.source, name), content_type=""
         ) as sink:
-            sink.write(data)
-        files["parquet"] = v2_versions.RecordedFile(
-            name, len(data), hashlib.sha256(data).hexdigest()
+            sink.write(contents)
+        files[key] = v2_versions.RecordedFile(
+            name, len(contents), hashlib.sha256(contents).hexdigest()
         )
     with store.transaction() as tx:
         seed = v2_versions.get_version(tx, _OTHER)

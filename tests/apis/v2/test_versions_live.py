@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pyarrow.parquet as pq
 import pytest
+from dfo_frame_grammar import frame_sha256
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
@@ -61,6 +62,7 @@ from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, discover_migrations, render
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
@@ -82,6 +84,8 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.output.formats import read_canonical_frame
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from tests.apis.datasets.serving.builds._support import (
@@ -1390,16 +1394,20 @@ def test_a_short_head_is_served_at_once_whatever_its_repair_meets(
     assert rig.tasks.queues == ["background"] * queued
 
 
+def _block(dataset_id: str) -> None:
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+        dataset_id,
+        "cv_" + "8" * 32,
+    )
+
+
 def test_a_blocked_short_head_is_served_with_no_repair_until_the_block_is_lifted(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     _shorten(rig.dataset)
-    _sql(
-        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
-        "VALUES (%s, %s, 'version_withdrawn', 'ops')",
-        rig.dataset,
-        "cv_" + "8" * 32,
-    )
+    _block(rig.dataset)
 
     blocked = rig.post()
     queued = len(rig.tasks.enqueued)
@@ -2001,9 +2009,9 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     assert len(page["items"]) == 1
     assert not schema_errors("RowPage", page), schema_errors("RowPage", page)
     second = rig.client.get(f"{base}?format=json&page_size=1&page_token={page['next_page_token']}")
-    parquet = rig.files.objects.root / _version(store, cv).files["parquet"].object_name
-    table_rows = pq.read_table(parquet).num_rows
-    assert table_rows == 2
+    named = pq.read_table(rig.files.objects.root / _version(store, cv).files["data"].object_name)
+    assert [*page["items"], *second.json()["items"]] == named.to_pylist()
+    assert named.num_rows == 2
     assert second.json()["items"] != page["items"]
     assert "next_page_token" not in second.json()
 
@@ -2024,7 +2032,10 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     assert (foreign.status_code, foreign.json()["code"]) == (400, "request_invalid")
 
 
-@pytest.mark.parametrize(("stored", "query"), [("parquet", "json"), ("csv", "csv")])
+@pytest.mark.parametrize(
+    ("stored", "query"),
+    [("data", "json"), ("data", "parquet"), ("parquet", "frame"), ("csv", "csv")],
+)
 def test_route_11_answers_a_recorded_object_that_is_gone_as_expired(store, tmp_path, stored, query):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
@@ -2042,6 +2053,98 @@ def test_route_11_answers_a_recorded_object_that_is_gone_as_expired(store, tmp_p
     }
 
 
+def test_a_version_s_rows_and_names_stay_as_built_when_the_graph_changes_or_fails(
+    store, tmp_path, monkeypatch
+):
+    """Every format states the names the build read, so a JSON page reads no graph."""
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    before = _data(rig, cv, "json")
+
+    def failing(self, refs, *, deadline=None):
+        raise GraphReadError("the graph is down")
+
+    monkeypatch.setattr(EnrichmentLookup, "lookup", failing)
+    after = _data(rig, cv, "json")
+
+    assert (before.status_code, after.status_code) == (200, 200)
+    assert after.json() == before.json()
+    assert {row["recipient_label"] for row in after.json()["items"]} == {"Kenya"}
+
+
+def test_the_frame_format_reproduces_the_version_s_id(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+
+    redirect = _data(rig, cv, "frame")
+
+    assert redirect.status_code == 302
+    location = urlsplit(redirect.headers["location"])
+    assert parse_qs(location.query)["filename"] == [f"{cv}.frame.parquet"]
+    served = rig.files.objects.root / location.path.removeprefix("/working/")
+    rows_sha256 = frame_sha256(read_canonical_frame(served.read_bytes()))
+    assert base_version_id(dataset_id=rig.dataset, rows_sha256=rows_sha256) == cv
+
+
+def test_a_version_with_no_named_parquet_answers_not_ready_until_one_is_written(store, tmp_path):
+    """Such a version, as one built before the named Parquet, has its frame and its CSV. Its
+    `parquet`, `json` and `xlsx` are not ready, an xlsx prepared before included, and no file
+    job starts for the xlsx."""
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    (job_id, _) = _newest_file_job(cv, "xlsx")
+    _sql("UPDATE datasets.v2_version SET files = files - 'data' WHERE id = %s", cv)
+
+    def not_ready(file_format: str) -> None:
+        waiting = _data(rig, cv, file_format)
+        assert (waiting.status_code, waiting.json()["cause"], waiting.json()["action"]) == (
+            503,
+            "file_pending",
+            "retry",
+        ), file_format
+        assert int(waiting.headers["retry-after"]) > 0
+
+    for file_format in ("parquet", "json", "xlsx"):
+        not_ready(file_format)
+    for file_format in ("csv", "frame"):
+        assert _data(rig, cv, file_format).status_code == 302
+    files = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()["files"]
+    assert files["parquet"] == {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=parquet",
+        "state": "pending",
+    }
+    assert files["frame"]["state"] == files["csv"]["state"] == "stored"
+
+    # The job the publication left fails for a retry, and no other is written.
+    claimed = rig.runtime.job_store.claim(job_id, submission_count=0)
+    assert claimed is not None
+    v2_jobs.run_file_job(
+        job=claimed,
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+    failed = rig.runtime.job_store.get(job_id)
+    assert failed is not None and failed.problem is not None
+    assert (failed.status, failed.problem["action"]) == ("failed", "retry")
+    assert _data(rig, cv, "xlsx").json()["cause"] == "file_pending"
+    _sql("DELETE FROM datasets.operation WHERE kind <> 'build'")
+    recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
+    assert (_file_job_count(cv, "xlsx"), _file_job_count(cv, "bundle")) == (0, 1)
+
+    _sql(
+        "UPDATE datasets.v2_version "
+        "SET files = files || jsonb_build_object('xlsx', files -> 'csv') WHERE id = %s",
+        cv,
+    )
+    not_ready("xlsx")
+    files = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()["files"]
+    assert files["xlsx"] == {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx",
+        "state": "pending",
+    }
+
+
 def _keep_by_hand(store: LiveDatasetStore, rig: _Rig, cv: str) -> None:
     """Move the version's files to the pinned bucket and mark it kept, as a finished keep
     leaves it."""
@@ -2055,7 +2158,7 @@ def _keep_by_hand(store: LiveDatasetStore, rig: _Rig, cv: str) -> None:
 
 
 @pytest.mark.parametrize("kept", [False, True], ids=["working", "kept"])
-@pytest.mark.parametrize("stored", ["parquet", "csv"])
+@pytest.mark.parametrize("stored", ["parquet", "data", "csv"])
 def test_following_route_11_s_rebuild_for_a_gone_object_serves_the_file_again(
     store, tmp_path, kept, stored
 ):
@@ -2066,7 +2169,8 @@ def test_following_route_11_s_rebuild_for_a_gone_object_serves_the_file_again(
     before = _version(store, cv)
     tier = rig.files.pinned if kept else rig.files.objects
     (tier.root / before.files[stored].object_name).unlink()
-    base = f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={stored}"
+    public = {key: name for name, key in v2.STORED_KEYS.items()}[stored]
+    base = f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={public}"
     gone = rig.client.get(base)
     assert gone.status_code == 410
     (follow,) = gone.json()["next"]
@@ -2087,6 +2191,39 @@ def test_following_route_11_s_rebuild_for_a_gone_object_serves_the_file_again(
         before.facts,
     )
     assert after.built_at > before.built_at
+
+
+@pytest.mark.parametrize("during_the_build", [False, True], ids=["before", "during"])
+def test_a_rebuild_replaces_no_lost_file_of_a_blocked_dataset(
+    store, tmp_path, monkeypatch, during_the_build
+):
+    """The block refuses the rebuild at once, or, set once the build has found the file lost, at
+    publication."""
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    before = _version(store, cv)
+    lost = before.files["data"].object_name
+    (rig.files.objects.root / lost).unlink()
+    real_exists = rig.files.objects.exists
+    found_lost: list[str] = []
+
+    def block_once_lost(object_name: str) -> bool:
+        there = real_exists(object_name)
+        if not there:
+            found_lost.append(object_name)
+            _block(rig.dataset)
+        return there
+
+    if during_the_build:
+        monkeypatch.setattr(rig.files.objects, "exists", block_once_lost)
+    else:
+        _block(rig.dataset)
+
+    refused = rig.post(body=_rebuild(cv))
+
+    assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+    assert found_lost == ([lost] if during_the_build else [])
+    assert _version(store, cv) == before
 
 
 def test_a_rebuild_whose_file_lookup_fails_fails_its_job_for_a_retry(store, tmp_path, monkeypatch):
@@ -2154,12 +2291,12 @@ def test_a_kept_version_serves_route_11_from_the_pinned_bucket(store, tmp_path):
     _sql("UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = %s", cv)
     base = f"/v2/datasets/{rig.dataset}/versions/{cv}/data"
 
-    for file_format in ("csv", "parquet"):
+    for file_format in ("csv", "parquet", "frame"):
         redirect = rig.client.get(f"{base}?format={file_format}")
         assert redirect.status_code == 302
         location = redirect.headers["location"]
         assert location.startswith(
-            f"https://storage.test/pinned/{version.files[file_format].object_name}?"
+            f"https://storage.test/pinned/{version.files[v2.STORED_KEYS[file_format]].object_name}?"
         )
 
     rows = rig.client.get(f"{base}?format=json&page_size=1")
@@ -2266,7 +2403,7 @@ def test_an_xlsx_over_the_ceiling_answers_too_many_rows_on_route_11(store, tmp_p
     }
     assert rig.post().json()["files"]["xlsx"] == unmade
     stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
-    assert set(stored["files"]) == {"csv", "parquet", "xlsx", "bundle"}
+    assert set(stored["files"]) == {"csv", "parquet", "frame", "xlsx", "bundle"}
     assert stored["files"]["xlsx"] == unmade
     assert _file_job_count(cv, "xlsx") == 1
 
@@ -2324,7 +2461,7 @@ def test_recover_starts_the_file_job_of_a_version_that_has_none(store, tmp_path,
     }
     assert rig.post().json()["files"][file_format] == unmade
     stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
-    assert set(stored["files"]) == {"csv", "parquet", "xlsx", "bundle"}
+    assert set(stored["files"]) == {"csv", "parquet", "frame", "xlsx", "bundle"}
     assert stored["files"][file_format] == unmade
     waiting = _data(rig, cv, file_format)
     assert (waiting.status_code, waiting.json()["cause"]) == (503, "file_pending")

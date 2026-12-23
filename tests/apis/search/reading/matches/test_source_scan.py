@@ -2420,10 +2420,6 @@ def test_a_no_data_part_warns_on_the_alternate_it_shows():
         specs=(),
         gate="only_alternate_has_data",
         alternate_match=alternate,
-        no_data_bound_role_dcids={
-            "destination": ("country/NGA",),
-            "origin": (_OFFICIAL_DONORS,),
-        },
     )
 
     assert exclusions.shown_specs(region, max_candidates=6) == (alternate,)

@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from functools import cached_property
 from types import MappingProxyType
 
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -171,7 +172,7 @@ def partly_stated_by_five_tuple(
     }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class IndexFamily:
     """The rows of one five-tuple that one property set describes, and the datasets
     publishing them.
@@ -197,6 +198,26 @@ class IndexFamily:
     """The family's rows, in index order."""
     key_sets: frozenset[frozenset[str]]
     """The distinct constraint-property sets of `rows`."""
+
+    @cached_property
+    def roles(self) -> frozenset[str]:
+        """The roles any row declares."""
+        return frozenset(role for row in self.rows for role in row.observation_properties)
+
+    @cached_property
+    def values(self) -> Mapping[str, tuple[str, ...]]:
+        """The values the rows state on each constraint property, properties and values in
+        the order the rows first state them."""
+        stated: dict[str, dict[str, None]] = {}
+        for row in self.rows:
+            for prop, value in row.constraint_properties.items():
+                stated.setdefault(prop, {})[value] = None
+        return {prop: tuple(values) for prop, values in stated.items()}
+
+    @property
+    def common_properties(self) -> frozenset[str]:
+        """The constraint properties every row states."""
+        return frozenset.intersection(*self.key_sets)
 
     def covers(self, keys: AbstractSet[str]) -> bool:
         """Whether `keys` has every constraint property of one of the family's rows."""

@@ -1133,12 +1133,14 @@ class _RelaxationProbeContext:
 
 @dataclasses.dataclass(slots=True, frozen=True)
 class SuggestionRead:
-    """What a nearest-real suggestion is read over: its read plan, its place context,
+    """What a nearest-real suggestion is read over: its read plan, its shape, its place context,
     the original answer's context settled on the suggestion's result
     (`PlaceContext.settled`), as a resubmit of the suggestion settles it, and its members'
     facts (`Materialised.member_facts`), which label its preview rows."""
 
     plan: ReadPlan | None
+    # The shape the suggestion answers with, whose roles its preview's entities take.
+    shape: ShapeDraft
     place: PlaceContext
     member_facts: Mapping[str, MemberFacts] | None
     # Whether the suggestion is minted as a composite (`reading.decide_read_scope`), whose
@@ -1155,11 +1157,24 @@ def _relaxation_place(
     answer's places before its sets settled, set to `shape`, so the relaxation settles them
     on its read. Where a walk turns the shape from role-bearing to subject-only, or the
     reverse, the assignment describes another kind of shape, and the places are the original
-    answer's context."""
+    answer's context, whose subject a shape with flow roles reads as its destination
+    (`place_context.subject_as_destination`)."""
+    from search.engine.region.place_context import subject_as_destination
+
     unsettled = ctx.unsettled
     if unsettled is None or is_role_bearing(shape) != is_role_bearing(unsettled.shape):
-        return ctx.place
+        return subject_as_destination(shape, ctx.place)
     return dataclasses.replace(unsettled, shape=shape)
+
+
+def _reads_an_origin_as_destination(ctx: _RelaxationProbeContext, shape: ShapeDraft) -> bool:
+    """Whether a relaxed query answered through `shape` would read as its destination a place
+    the question names as an origin. The answer's shape has no flow role and dropped that side,
+    and the walk returned a shape that has one, whose read takes the subject as its
+    destination."""
+    return is_role_bearing(shape) and any(
+        axis == "origin" for _name, axis in ctx.place.roles.discarded_directions
+    )
 
 
 def _relaxation_places(place: PlaceContext) -> list[str]:
@@ -1289,9 +1304,10 @@ def _relaxed_binding_suggestion(
     ground_warnings, probe_warning)`. `walked` is what the mint states of the members that
     query's walk settled.
 
-    No data, no statistical variables, places over the bound on the places a Spec binds
-    (`PlaceSetTooLargeError`), or any exception does not return any suggestion. Ground warnings are None
-    until grounding runs. Probe warnings report option-coverage failures, from a probe over
+    No data, no statistical variables, a place on the side opposite to the one the question
+    states (`_reads_an_origin_as_destination`), places over the bound on the places a Spec
+    binds (`PlaceSetTooLargeError`), or any exception does not return any suggestion.
+    Ground warnings are None until grounding runs. Probe warnings report option-coverage failures, from a probe over
     the suggestion's places. This optional no-data probe fails open and leaves the
     resolved response intact.
     """
@@ -1304,6 +1320,9 @@ def _relaxed_binding_suggestion(
         named_entity_data,
         roles_read,
     )
+
+    if _reads_an_origin_as_destination(ctx, shape):
+        return None, None, None, None
 
     ground_warnings: list[Warning] | None = None
     probe_warning: Warning | None = None
@@ -1609,6 +1628,7 @@ def _relaxed_binding_suggestion(
                 ),
                 SuggestionRead(
                     plan=mat.read_plan,
+                    shape=shape,
                     place=place,
                     member_facts=mat.member_facts,
                     composite=mint is not None,
@@ -1708,7 +1728,9 @@ def _suggest_nearest_real(
 
     With `level`, a shape and the relaxation that reaches it, the one relaxation probed is
     that shape under the same bindings: the level reading of a shape that divides by a
-    denominator (`phase_place_materialise._level_relaxation`).
+    denominator (`phase_place_materialise._level_relaxation`). `place`, `unsettled` and
+    `bindings` are then the level's own where it was assigned the question's places
+    (`phase_place_materialise._relaxed_from`).
     """
     from search.engine.region.reading import ElectionFacts
 

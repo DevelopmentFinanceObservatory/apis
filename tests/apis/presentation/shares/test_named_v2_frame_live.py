@@ -106,6 +106,15 @@ def _instants(retention: dict[str, object]) -> dict[str, object]:
 _HELD_UNTIL = datetime.now(UTC) + timedelta(days=20)
 
 
+def _instants(retention: dict[str, object]) -> dict[str, object]:
+    """`retention` with `held_until` as an instant, since the text has the UTC offset of the
+    database server's time zone."""
+    return {
+        name: datetime.fromisoformat(str(value)) if name == "held_until" else value
+        for name, value in retention.items()
+    }
+
+
 @pytest.mark.parametrize(
     ("kept", "expires_at", "retention"),
     [

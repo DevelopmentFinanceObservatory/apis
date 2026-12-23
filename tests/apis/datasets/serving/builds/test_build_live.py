@@ -39,6 +39,7 @@ from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, STORED_FILE_FOR
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,
     CSV_FILE,
+    NAMED_FILE,
     PARQUET_FILE,
     attempt_prefix,
 )
@@ -235,9 +236,11 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
     facts = dict(version.facts)
     files = cast("dict[str, dict[str, object]]", facts["files"])
     assert files == {
-        file_format: {"bytes": file.bytes, "sha256": file.sha256}
-        for file_format, file in version.files.items()
-        if file_format not in v2.INTERNAL_FORMATS
+        file_format: {
+            "bytes": version.files[file_format].bytes,
+            "sha256": version.files[file_format].sha256,
+        }
+        for file_format in ("csv", "parquet")
     }
     assert facts["facts_format"] == 1
     body = facts | {
@@ -298,6 +301,9 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
                 "party_whole",
             )
         ),
+        "unit_label",
+        "measurementMethod_label",
+        "provenance_label",
     ]
     assert columns == [*rows[0], *enrichment]
 
@@ -318,6 +324,7 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
     prefix = attempt_prefix(version_id=version_id, job_id=job.id, attempt=1)
     assert {fmt: file.object_name for fmt, file in version.files.items()} == {
         "parquet": prefix + PARQUET_FILE,
+        "data": prefix + NAMED_FILE,
         "csv": prefix + CSV_FILE,
         "codes": prefix + CODES_FILE,
     }
@@ -445,7 +452,7 @@ def test_a_build_of_the_same_rows_keeps_the_unexpired_version(store, jobs, objec
     assert after.checked_at == after.head_read_at
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(1,)]
     # The second attempt's files are orphans the bucket rule removes.
-    assert len(objects.names()) == 6
+    assert len(objects.names()) == 8
 
 
 def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, objects):
@@ -467,6 +474,7 @@ def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, object
     prefix = attempt_prefix(version_id=first.result_version, job_id=second_job.id, attempt=1)
     assert {f.object_name for f in rebuilt.files.values()} == {
         prefix + PARQUET_FILE,
+        prefix + NAMED_FILE,
         prefix + CSV_FILE,
         prefix + CODES_FILE,
     }
@@ -1250,16 +1258,16 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 # leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "a571ca78e5591306540e2f9bbdccc16ceb757e7082fc649e8d84e2cd8fe22fb7",
-        "9972cde764e98c8885ee92c1672c135227b2495b204931e6453a338666031640",
+        "45d52e4593788d329c4b9d925d0351f4e2c25f21d204c6afebb2ae4e5930128e",
+        "cecff6a63373ea251d5f8c39af6e75851baf3fef1ee27b2bff4a33389106cd5b",
     ),
     "kept": (
-        "59226be5d8b2674908308737f168e77f52807cc8301543e1957e4ed933b55709",
-        "fbdcb8640fd73b02f7253e6eb3bf80b83ecb19b01189c56775efafc13dc95bf9",
+        "7fb04dfcf410dd0ac64c02d6c8ff44d6344fb38aeb7b6daef13cb7202b6f9f81",
+        "b9a36c3713bb2a2024289bda2a2367c837bfc1f0ebf4f226c8cea344e63c0496",
     ),
     "left_out": (
-        "3d6544b42bcd00de921d987dfcecbf515b6a4b316c80a76f9594e210ae280c01",
-        "71d3cc2b3fb91c24551ce97168bf38e455d28af41ebf5323aa43b828722f59bb",
+        "6328a11e15b1817b6297b7754092f8a5505402c38eca34f12988e1eb1b619e2d",
+        "71b6b3ae833d4582fb63a27d0c7f5a99a6991bd46e851305e304ce3166d9d3bb",
     ),
 }
 

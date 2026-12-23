@@ -417,7 +417,8 @@ class ExpectedEntity(_CaseModel):
     A group the graph has no node for (G20, the African Union) is named by its membership
     registry id, ``group_id``, matching the ``group_id`` the answer's ``entity_groups``
     records, or by ``label``, matching the label recorded there. The id does not depend on
-    wording, so prefer it.
+    wording, so prefer it. ``or_total`` also accepts the group's published total in place
+    of its members, for a question that reads either way.
     """
 
     dcid: Pending | None = None
@@ -430,9 +431,15 @@ class ExpectedEntity(_CaseModel):
     )
     role: EntityRoleKey | Gl
     expands: bool = False
+    or_total: _NonEmpty | None = Field(
+        default=None,
+        description="an expanding group's published total, accepted in place of its members",
+    )
 
     @model_validator(mode="after")
     def _names_the_entity_once(self) -> Self:
+        if self.or_total is not None and not self.expands:
+            raise ValueError("or_total needs expands: true")
         names = [name for name in (self.dcid, self.group_id, self.label) if name is not None]
         if self.expands:
             if len(names) != 1:
@@ -447,11 +454,12 @@ class ExpectedEntity(_CaseModel):
 
     @model_serializer(mode="wrap")
     def _serialise(self, handler: SerializerFunctionWrapHandler) -> Any:
-        # An unasserted group_id stays out of the dump, so a case without one keeps the
-        # expectation hash it has without the field.
+        # An unasserted group_id or or_total stays out of the dump, so a case without one
+        # keeps the expectation hash it has without the field.
         dumped = handler(self)
-        if self.group_id is None:
-            dumped.pop("group_id", None)
+        for field in ("group_id", "or_total"):
+            if getattr(self, field) is None:
+                dumped.pop(field, None)
         return dumped
 
 

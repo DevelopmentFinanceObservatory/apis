@@ -29,10 +29,10 @@ holder no door releases: neither a conversation nor a slot the slot pass does no
 lifecycle that would end a hold, since a settle of such a slot ends every hold of its holder. A
 kept version needs every object its `files` record in the pinned bucket, the xlsx and the bundle
 included, and the gate fails it by naming each one gone. An unkept version needs the objects a
-read needs in the working bucket: the canonical Parquet, the CSV and the codebook
-(`READ_FORMATS`). A recorded xlsx or bundle of an unkept version whose object has gone is not
-one of them, since the keep drops it from `files` and writes its file job again
-(`keeping.keep`).
+read needs in the working bucket: those of the canonical Parquet, the named Parquet, the CSV and
+the codebook its `files` record (`READ_FORMATS`). A recorded xlsx or bundle of an unkept version
+whose object has gone is not one of them, since the keep drops it from `files` and writes its file
+job again (`keeping.keep`).
 
 A pair passes only as:
 

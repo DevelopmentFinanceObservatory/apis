@@ -29,8 +29,9 @@ give without a graph read: `rows_sha256`, `coverage`, `series` (each labelled by
 `series_total`, `citation`, `dimensions` and `warnings`. Its `manifest` is the v1 record's
 facts, its `built_at`, `read_at` and `release_read_at` the record's `prepared_at`, and its
 `release` `None`, since no graph release built it. The first build whose rows mint the same
-`cv_` completes the row with its release, files, facts and sources
-(`publication.publish_version`). A v2 version of the same `cv_` built already, or kept and
+`cv_` completes the row with its release, facts and sources and leaves its files
+(`publication.publish_version`); `admin write-names` writes the files with the names
+(`dfo_apis.maintenance.named_files`). A v2 version of the same `cv_` built already, or kept and
 unexpired, keeps its files through `keeping.keep`. The pair's map row precedes every `hold`
 and pinned object of a keep: `map_pair` writes it first for a built version, and
 `keeping.store_in_place` writes it with the version row, so it always names a version row. A
@@ -232,9 +233,9 @@ ID_MAP_EMPTY = "id_map_empty"
 `spec_v1` row, such as before `admin load-id-map` has run."""
 
 
-READ_FORMATS: frozenset[FileFormat] = frozenset({"parquet", "csv", "codes"})
-"""The recorded files a read of a cited frame needs: the canonical Parquet, the CSV and the
-codebook. The prepared xlsx and bundle are left out."""
+READ_FORMATS: frozenset[FileFormat] = frozenset({"parquet", "data", "csv", "codes"})
+"""The recorded files a read of a cited frame needs: the canonical Parquet, the named Parquet, the
+CSV and the codebook. The prepared xlsx and bundle are left out."""
 
 CITED_FRAMES_HOLDER = Holder(kind="pin", id="cited-frames")
 """The holder that keeps a pair a live reference or the conversation export cites and no pin
@@ -545,8 +546,12 @@ def _plan(
 
 def kept_files(frame: Frame) -> dict[FileFormat, bytes]:
     """The canonical Parquet and the CSV of `frame`'s rows, as a v2 build writes them
-    (`files.encode_version_files`), with no graph read or code index (`files.NO_ENRICHMENT`)."""
-    return encode_version_files(lambda: iter((frame,)), enrichment=NO_ENRICHMENT)
+    (`files.encode_version_files`), with no graph read or code index (`files.NO_ENRICHMENT`).
+    The named Parquet is left out, since it states the names a graph read gives, so the version
+    answers its `parquet` data as not ready (`v2_versions.can_make`)."""
+    return encode_version_files(
+        lambda: iter((frame,)), enrichment=NO_ENRICHMENT, formats=("parquet", "csv")
+    )
 
 
 def recorded_kept_files(

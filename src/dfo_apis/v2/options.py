@@ -490,11 +490,11 @@ async def entity_listing(
     except EngineInputError as exc:
         if exc.code in UNANCHORED_PEERS:
             logger.info(
-                "route 7 lists no %s options for %s: %s (bound %s)",
+                "route 7 lists no %s options for %s: %s (%d bound)",
                 role,
                 described.dataset_id,
-                exc,
-                described.identity.entities.get(ENGINE_ROLES[role], []),
+                exc.code,
+                len(described.identity.entities.get(ENGINE_ROLES[role], [])),
             )
             return RoleListing(options=[], cut=True, decorate=lambda _shown: [], clear=clear)
         raise _entity_refusal(exc, slots=await slots() if _lists_roles(exc) else set()) from exc

@@ -1285,7 +1285,10 @@ def test_each_candidate_counts_the_places_of_its_own_scope(monkeypatch, fell_bac
     by_stat_var = {spec.resolved.members[0].ref.ref: spec for spec in result.specs}
     assert {sv: _stated(spec) for sv, spec in by_stat_var.items()} == {
         _SV_A: _WHOLE,
-        _SV_B: (*_FELL_BACK[:2], ("breadth", "places")) if fell_back else _WHOLE,
+        # The scope lists the city and Earth, so the words of a cut check name no countries.
+        _SV_B: ("every place that could be checked", _FELL_BACK[1], ("breadth", "places"))
+        if fell_back
+        else _WHOLE,
     }
     if not fell_back:
         counts = {spec.resolved.coverage.observation_count for spec in result.specs}
@@ -1559,6 +1562,21 @@ def test_only_a_scope_that_did_not_settle_leaves_the_rows_unknown(
     )
 
 
+@pytest.mark.parametrize("settled", [False, True])
+def test_only_a_scope_that_settled_states_the_years_with_data(settled: bool) -> None:
+    """The city's year is earlier than the country's. An answer whose place check failed covers
+    the country alone, so it cannot say when the data begin or which years have none."""
+    graph = make_graph(
+        obs={f"{SV}|country/A1": _one_point("2020"), f"{SV}|{_CITY}": _one_point("2015")},
+        cls=_FailedPlaceCheckGraph,
+    )
+    graph.failing = not settled
+
+    years = run(graph=graph, sdmx=scope_sdmx(graph)).spec.resolved.years_with_data
+
+    assert (years and (years.start_year, years.end_year)) == ((2015, 2020) if settled else None)
+
+
 class _OneFailedAvailability(ScopeAvailability):
     """Times out each availability read of `_U_OVER65`."""
 
@@ -1615,7 +1633,12 @@ def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_ro
     # The served places are counted under the label of the served members' own scope.
     dimension = "countries" if other_place == "country/A2" else "places"
     assert _stated(result.spec) == (
-        (*_FELL_BACK[:2], ("breadth", dimension))
+        (
+            # The scope holds a city, so the words name no countries.
+            "every place that could be checked",
+            _FELL_BACK[1],
+            ("breadth", dimension),
+        )
         if fell_back
         else ("every place", (3, True, 3, True), _COUNTED)
     )

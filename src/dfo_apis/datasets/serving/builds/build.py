@@ -11,7 +11,7 @@ definition that leaves party totals out (`without_party_totals`), mints the `cv_
 dataset id and the canonical rows (`version_id.base_version_id`), registers the names its
 files take (`write_grants.register`), which stops at a withdrawn `cv_` before it uploads
 anything, reads the graph fields of every node the frame names once
-(`facts.read_entity_fields`), which the CSV's enrichment columns, the codebook and the facts all read, and
+(`facts.read_build_fields`), which the named files, the codebook and the facts all read, and
 whose failure fails the attempt retryable, writes the attempt's files
 (`files.write_version_files`), where a name a takedown's tombstone took stops the build as
 withdrawn (`publication.fenced_withdrawal`), takes the preview rows, describes
@@ -87,7 +87,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     describe_build,
     frame_refs,
     preview_rows,
-    read_entity_fields,
+    read_build_fields,
     version_facts,
 )
 from dfo_apis.datasets.serving.builds.files import (
@@ -95,6 +95,7 @@ from dfo_apis.datasets.serving.builds.files import (
     attempt_names,
     write_version_files,
 )
+from dfo_apis.datasets.serving.builds.keeping import lost_files
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -117,7 +118,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
+from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -276,15 +277,14 @@ def build_and_publish(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
-    lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> Publication:
-    """Build the version of `job.dataset` that `stored` and its resolved `requests` define,
-    under `job`'s claimed attempt, and publish it, repairing the row whose files are `lost`
-    (`publication.publish_version`). `stored` is the job's dataset's definition,
-    served at version 1 and registered at version 2, whose id the `cv_` hashes. The build core
-    reads its query (`engine_query.legacy_build_definition`), and the v1 manifest facts record
-    that query under `stored`'s id, the form v1 readers parse. A definition stating
-    `party_totals: left_out` builds the frame `leave_party_totals_out` cuts.
+    """Build the version of `job.dataset` that `stored` and its resolved `requests` define, under
+    `job`'s claimed attempt, and publish it (`publication.publish_version`), replacing the files of
+    a row that lost one (`keeping.lost_files`). `stored` is the job's dataset's definition, served
+    at version 1 and registered at version 2, whose id the `cv_` hashes. The build core reads its
+    query (`engine_query.legacy_build_definition`), and the v1 manifest facts record that query
+    under `stored`'s id, the form v1 readers parse. A definition stating `party_totals: left_out`
+    builds the frame `leave_party_totals_out` cuts.
 
     Raises `DefinitionNotBuildable` for a version 2 definition the build core cannot read, and
     what the build core raises for the definition: an estimate over the async limits
@@ -357,7 +357,7 @@ def build_and_publish(
         built=built,
         serving=ServingRelease.of(served),
         copies=services.copies,
-        lost=lost,
+        lost=lost_files(services.store, services.reads, built.version_id),
     )
 
 
@@ -457,8 +457,13 @@ def _build_version(
             uncut_version=None if uncut is None else uncut_version,
         )
     left_out_refs = _left_out_refs(left_out or ())
-    fields = read_entity_fields(
+    fields = read_build_fields(
         deps.enrichment, [*frame_refs(result.frame_chunks), *left_out_refs], deadline=deps.deadline
+    )
+    price_basis = native_price_basis(
+        deps.code_index,
+        resolved_stat_var_refs=refs_from_resolved_stat_vars(result.trace.resolved_stat_vars),
+        shape_qualifier=shape_measurement_qualifier(query.identity),
     )
     try:
         files = write_version_files(
@@ -468,7 +473,9 @@ def _build_version(
             attempt=job.attempt_count,
             objects=services.objects,
             grant=grant,
-            enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
+            enrichment=CsvEnrichment(
+                fields=fields, code_index=deps.code_index, price_basis=price_basis
+            ),
             progress=progress,
         )
     except ObjectNameTaken:
@@ -508,11 +515,7 @@ def _build_version(
         files=files,
         release=release.release_id,
         dependencies=dependencies,
-        price_basis=native_price_basis(
-            deps.code_index,
-            resolved_stat_var_refs=refs_from_resolved_stat_vars(result.trace.resolved_stat_vars),
-            shape_qualifier=shape_measurement_qualifier(query.identity),
-        ),
+        price_basis=price_basis,
         continuing=continued_series_of_trace(result.trace.to_dict()),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )
