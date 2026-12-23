@@ -100,7 +100,7 @@ class TestVersionId:
 
 
 class TestFiles:
-    def test_an_attempt_writes_the_canonical_parquet_csv_and_codebook_under_its_own_names(self):
+    def test_an_attempt_writes_its_files_under_its_own_names(self):
         client = FakeGCSClient()
         objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
 
@@ -123,6 +123,7 @@ class TestFiles:
         prefix = "cv_" + "a" * 32 + "/job_1.2/"
         assert {f: file.object_name for f, file in files.items()} == {
             "parquet": prefix + "canonical.parquet",
+            "data": prefix + "data.parquet",
             "csv": prefix + "data.csv",
             "codes": prefix + "codes.json",
         }
@@ -149,11 +150,16 @@ class TestFiles:
                     "party_whole",
                 )
             ),
+            "unit_label",
+            "measurementMethod_label",
+            "provenance_label",
         )
         assert header == ",".join((*columns, *enrichment))
+        named = pq.read_table(io.BytesIO(stored[prefix + "data.parquet"]))
+        assert named.column_names == header.split(",")
         assert len(lines) == len(_ROWS)
 
-    def test_the_canonical_parquet_holds_row_groups_of_at_most_10_000_rows(self):
+    def test_each_parquet_file_holds_row_groups_of_at_most_10_000_rows(self):
         """Route 11 decodes the row groups a JSON page reaches, so they stay small."""
         client = FakeGCSClient()
         objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
@@ -174,10 +180,12 @@ class TestFiles:
             enrichment=CsvEnrichment(fields={}, code_index=get_index()),
         )
 
-        data = client.bucket("working").objects[files["parquet"].object_name]
-        metadata = pq.ParquetFile(io.BytesIO(data)).metadata
-        groups = [metadata.row_group(index).num_rows for index in range(metadata.num_row_groups)]
-        assert groups == [10_000, 10_000, 5_001]
+        for stored_key in ("parquet", "data"):
+            data = client.bucket("working").objects[files[stored_key].object_name]
+            metadata = pq.ParquetFile(io.BytesIO(data)).metadata
+            assert [
+                metadata.row_group(index).num_rows for index in range(metadata.num_row_groups)
+            ] == [10_000, 10_000, 5_001]
 
     def test_a_taken_name_raises_and_keeps_the_first_bytes(self):
         client = FakeGCSClient()
@@ -414,7 +422,6 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
         deps=None,  # ty: ignore[invalid-argument-type]
         services=SimpleNamespace(store=store),  # ty: ignore[invalid-argument-type]
         progress=None,  # ty: ignore[invalid-argument-type]
-        lost=None,
         inline=False,
         stop=None,
     )

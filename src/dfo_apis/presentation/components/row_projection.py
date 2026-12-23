@@ -1,9 +1,11 @@
-"""The JSON rows of a version, the one row shape `/v2` serves, and the bound on them.
+"""The rows a component serves, and the bound on them.
 
-Route 11's `format=json` pages and every component's `payload.rows` state the canonical
-Parquet's rows as the CSV states them (`page_rows`): each id bare, a unit as its text, then the
-variable's label and each role's label, code, code system and party columns, read from the graph
-when the rows are served (`read_enrichment`). `served_rows` projects the rows a component
+Every component's `payload.rows` states the canonical Parquet's rows in the row shape of route 11's
+`format=json` pages (`page_rows`): each id bare, a unit as its text, then the variable's label,
+each role's label, code, code system and party columns, and the label of the unit, the measurement
+method and the provenance. A component's names are read from the graph when the rows are served
+(`read_enrichment`), while route 11 serves the names the version's files have, so the two can
+differ. `served_rows` projects the rows a component
 selected from the Parquet and bounds the projection (`selection.bounded_rows`), so the `/v2`
 component read and the component pass's check of a drawing measure the same rows.
 """
@@ -18,7 +20,9 @@ from dfo_frame_grammar import UNIT_COLUMN, Frame, unit_cell_array, unit_cell_fro
 
 from dfo_apis.datasets.serving.builds.facts import frame_refs, read_entity_fields
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, enriched_chunks
+from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 from dfo_apis.presentation.components.selection import bounded_rows, encoded
+from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
@@ -26,21 +30,15 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 def page_rows(table: pa.Table, enrichment: CsvEnrichment) -> list[dict[str, Any]]:
     """The JSON rows of `table`, rows of the canonical Parquet, with the CSV's columns and
-    cells, as the CSV's writer enriches them (`files.enriched_chunks`): each id bare, a unit as
-    its text, then `stat_var_label` and each role's label, code, code system and party columns.
-    A cell the CSV leaves empty is null, such as the label of a variable the graph has no name
-    for, and a text cell is the value before the CSV's spreadsheet escape
-    (`sanitize_csv_cell`), so a label the CSV writes as `'-` is `-` here. The ids, values and
-    units are the version's. The label, code and party columns come from `enrichment`, which
-    is read from the graph when the rows are served (`read_enrichment`), so they can differ
-    from the stored CSV's, read at the build. A version kept by `migrate-pins` has empty
-    enrichment columns in its stored CSV and labels in its JSON rows."""
+    cells, as the CSV's writer enriches them (`files.enriched_chunks`). A cell the CSV leaves
+    empty is null, such as the label of a variable the graph has no name for, and a text cell is
+    the value before the CSV's spreadsheet escape (`sanitize_csv_cell`), so a label the CSV
+    writes as `'-` is `-` here. The ids, values and units are the version's. The label, code and
+    party columns come from `enrichment`, which is read from the graph when the rows are served
+    (`read_enrichment`), so they can differ from those of the version's files."""
     frame = Frame(columns=tuple(table.column_names), table=table)
     return [
-        {
-            column: None if cell == "" else cell
-            for column, cell in zip(chunk.columns, row, strict=True)
-        }
+        dict(zip(chunk.columns, row, strict=True))
         for chunk in enriched_chunks(iter([frame]), enrichment)
         for row in chunk.rows
     ]
@@ -51,12 +49,15 @@ def read_enrichment(
     code_index: CodeIndex | None,
     table: pa.Table,
     *,
+    version: Version | None,
     deadline: float | None,
 ) -> CsvEnrichment:
     """The enrichment of the rows of `table`, read from the graph when they are served: the
     fields of the nodes the rows name (`facts.frame_refs`, `facts.read_entity_fields`), read
     through `lookup`, the process's cached `EnrichmentLookup`, so the read grows with the rows
-    and a node read once is cached across reads; and `code_index`. The read stops at
+    and a node read once is cached across reads; `code_index`; and the price basis the build of
+    `version`, the version the rows are of, gave its native units (`version_price_basis`), none
+    for a saved v1 card's rows of no v2 version. The read stops at
     `deadline`, an absolute `time.monotonic()` value, or at the graph transport's timeout when
     it is `None`.
 
@@ -65,7 +66,11 @@ def read_enrichment(
     """
     frame = Frame(columns=tuple(table.column_names), table=table)
     fields = read_entity_fields(lookup, frame_refs(lambda: iter([frame])), deadline=deadline)
-    return CsvEnrichment(fields=fields, code_index=code_index)
+    return CsvEnrichment(
+        fields=fields,
+        code_index=code_index,
+        price_basis=version_price_basis(version, code_index),
+    )
 
 
 def stored_rows(rows: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
@@ -101,19 +106,22 @@ def served_rows(
     code_index: CodeIndex | None,
     rows: Sequence[Mapping[str, object]],
     *,
+    version: Version | None,
     deadline: float | None,
 ) -> list[dict[str, Any]]:
     """`rows`, rows of a version's canonical Parquet as read (`selection.read_rows`,
     `stored_rows`), as route 11's JSON pages state them (`page_rows`), within the component
-    row bounds (`selection.bounded_rows`) measured on the projected rows, whose variable name
-    the byte bound leaves out (`selection.UNCOUNTED_COLUMN`): what the component
-    read sends.
+    row bounds (`selection.bounded_rows`) measured on the projected rows, whose variable, unit,
+    method and provenance names the byte bound leaves out (`selection.UNCOUNTED_COLUMNS`): what
+    the component read sends.
 
     Raises:
         GraphReadError: the label read failed (`read_enrichment`).
         SelectionRejected: `limit_exceeded` for projected rows past the row or byte bound.
     """
-    return bounded_rows(projected_rows(lookup, code_index, rows, deadline=deadline))
+    return bounded_rows(
+        projected_rows(lookup, code_index, rows, version=version, deadline=deadline)
+    )
 
 
 def projected_rows(
@@ -121,10 +129,11 @@ def projected_rows(
     code_index: CodeIndex | None,
     rows: Sequence[Mapping[str, object]],
     *,
+    version: Version | None,
     deadline: float | None,
 ) -> list[dict[str, Any]]:
-    """`rows` as route 11's JSON pages state them (`page_rows`), before the component bound
-    `served_rows` applies.
+    """`rows`, rows of `version`, as route 11's JSON pages state them (`page_rows`), before the
+    component bound `served_rows` applies.
 
     Raises:
         GraphReadError: the label read failed (`read_enrichment`).
@@ -132,7 +141,9 @@ def projected_rows(
     if not rows:
         return []
     table = pa.Table.from_pylist([dict(row) for row in rows])
-    return page_rows(table, read_enrichment(lookup, code_index, table, deadline=deadline))
+    return page_rows(
+        table, read_enrichment(lookup, code_index, table, version=version, deadline=deadline)
+    )
 
 
 __all__ = [

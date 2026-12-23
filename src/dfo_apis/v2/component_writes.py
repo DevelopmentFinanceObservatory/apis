@@ -319,7 +319,7 @@ def _check_selection(
         raise ProblemError(
             "binding_invalid", detail="The component selection draws no values.", pointer="/select"
         )
-    served_rows(runtime, rows)
+    served_rows(runtime, rows, version=version)
 
 
 def _visible_members(

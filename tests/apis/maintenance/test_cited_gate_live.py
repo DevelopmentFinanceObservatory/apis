@@ -267,15 +267,18 @@ def test_a_derived_frame_is_excluded_and_an_unkept_v2_version_fails(store, tmp_p
     ]
 
 
-def test_a_native_v2_version_whose_csv_has_gone_fails_the_gate(store, tmp_path: Path):
-    """A read of the lost CSV fails: the live reference to the version fails the gate, as a
+@pytest.mark.parametrize("stored_key", ["csv", "data"])
+def test_a_native_v2_version_whose_csv_or_named_parquet_has_gone_fails_the_gate(
+    store, tmp_path: Path, stored_key
+):
+    """A read of the lost file fails: the live reference to the version fails the gate, as a
     mapped pair's would."""
     rig = _rig(store, tmp_path)
     response = rig.post()
     assert response.status_code in (200, 201), response.text
     built = response.json()["id"]
     ((name,),) = _sql(
-        "SELECT files -> 'csv' ->> 'object' FROM datasets.v2_version WHERE id = %s", built
+        "SELECT files -> %s ->> 'object' FROM datasets.v2_version WHERE id = %s", stored_key, built
     )
     (rig.files.objects.root / name).unlink()
 

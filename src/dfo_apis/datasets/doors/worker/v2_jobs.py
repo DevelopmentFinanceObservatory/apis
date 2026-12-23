@@ -19,10 +19,11 @@ translated query (`builds.engine_query.legacy_build_definition`) and scopes to i
 reads under the window end and the `latest` years the named version recorded
 (`build.under_recorded_window`, `build.under_recorded_periods`), so unchanged upstream data
 return the same `cv_`, a newer year included; a job whose version row is gone fails with
-`404 dataset_unknown`. Before it builds, it checks that every object the row's `files` record
-is in the bucket it is read from (`keeping.file_location`). When one is missing, a build that
-returns the same `cv_` replaces the row's files whole (`publication.publish_version`'s
-`lost`), so route 11 serves the file again; a build that returns another `cv_` leaves the row. It builds and publishes (`builds.build.build_and_publish`), writing
+`404 dataset_unknown`. It builds and publishes (`builds.build.build_and_publish`). A build of any
+mode that returns the `cv_` of an unexpired row checks that every object the row's `files` record
+is in the bucket it is read from (`keeping.lost_files`), and replaces the row's files whole when
+one is missing (`publication.publish_version`'s `lost`), so route 11 serves the file again. A build
+that returns another `cv_` leaves the row. It writes
 progress every `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the
 synchronous call would answer (`job_problem` of `classify_definition_exception`, with its pointer and wait), a version 2
 definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, a
@@ -90,16 +91,17 @@ or, once expired, the larger of those rows and its dataset's `tree_estimate`, wi
 estimate's requests, since the build rebuilds it. A fixed input with no row, or whose unexpired
 facts record no row count, leaves the tree `uncounted`, which route 8 never runs inline.
 
-`run_file_job` prepares the xlsx or the bundle of a published version (`later_files`) from
-the version's recorded files alone, with the same progress writes, so the lease renews while it
-renders. A job whose version cannot make its file (`v2_versions.can_make`), such as a bundle of a
-version with no codebook, fails with `404 not_found`. A bundle of a version one of whose sources
-is on the licence deny-list (`export_files.restricted_sources`) fails with `403
+`run_file_job` prepares the xlsx or the bundle of a published version (`later_files`) from the
+version's recorded files alone, with the same progress writes, so the lease renews while it renders.
+A job whose version cannot make its file (`v2_versions.can_make`), such as a bundle of a version
+with no codebook, fails with `404 not_found`. An xlsx job whose version has no named Parquet yet
+fails with the retryable `503 service_unavailable`, cause `file_pending`. A bundle of a version one
+of whose sources is on the licence deny-list (`export_files.restricted_sources`) fails with `403
 licence_not_redistributable` before anything is read. An xlsx of more than
-`later_files.XLSX_MAX_ROWS` rows, counted from the version's facts, or from the Parquet footer
-when they record none, fails with `422 too_many_rows`, its `next` the Parquet file, before
+`later_files.XLSX_MAX_ROWS` rows, counted from the version's facts, or from the canonical Parquet's
+footer when they record none, fails with `422 too_many_rows`, its `next` the Parquet file, before
 anything is downloaded, and so does one whose charge (`pricing.xlsx_file`, by the recorded
-Parquet and CSV bytes) is past the ledger's class cap. Under one ledger reservation, the xlsx
+named Parquet and CSV bytes) is past the ledger's class cap. Under one ledger reservation, the xlsx
 charge or the build charge (`pricing.build`) for a bundle, it reads the version's files from the
 bucket `keeping.file_location` names and writes the file, then records it
 (`later_files.record_later_file`). An xlsx the writer refuses fails with its v1 code
@@ -518,21 +520,16 @@ def _run_build(
         job_store.fail(job.id, attempt=job.attempt_count, problem=blocked)
         return
     recorded: v2_versions.Version | None = None
-    repairable = False
     if job.mode.startswith(REBUILD_MODE_PREFIX):
         with services.store.transaction() as tx:
             recorded = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_MODE_PREFIX))
-            read_at = v2_versions.database_now(tx)
         if recorded is None or recorded.dataset_id != job.dataset:
             job_store.fail(job.id, attempt=job.attempt_count, problem=VERSION_GONE)
             return
-        # Publication repairs the files of an unexpired row only. An expired one is refreshed.
-        repairable = recorded.expires_at is None or recorded.expires_at > read_at
     progress = JobProgress(
         job=job, job_store=job_store, stopped=None if stop is None else stop.stopped
     )
     try:
-        lost = _lost_files(services, recorded) if recorded is not None and repairable else None
         with progress.writing():
             derived = _build_definition(job.dataset, deps=deps, store=services.store)
             if derived is not None:
@@ -544,7 +541,6 @@ def _run_build(
                     deps=deps,
                     services=services,
                     progress=progress,
-                    lost=lost,
                     inline=inline,
                     stop=stop,
                 )
@@ -557,7 +553,6 @@ def _run_build(
                     deps=deps,
                     services=services,
                     progress=progress,
-                    lost=lost,
                 )
     except MaterialisationCancelled:
         if stop is not None and stop.stopped():
@@ -671,27 +666,6 @@ def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
     return True
 
 
-def _lost_files(
-    services: BuildServices, recorded: v2_versions.Version
-) -> Mapping[FileFormat, v2_versions.RecordedFile] | None:
-    """`recorded.files` when an object they name is missing from the bucket it is read from
-    (`keeping.file_location`), else `None`. A tier the worker has no reads of checks
-    nothing. A failed lookup raises, and the build fails as for any other error."""
-    for file_format in recorded.files:
-        tier, object_name = file_location(recorded, file_format)
-        reads = services.reads.get(tier)
-        if reads is not None and not reads.exists(object_name):
-            logger.warning(
-                "Datasets version %s: its %s object %s is missing; a rebuild of the same "
-                "version replaces its files",
-                recorded.version_id,
-                file_format,
-                object_name,
-            )
-            return recorded.files
-    return None
-
-
 def _base_outcome(
     job: Job,
     *,
@@ -699,10 +673,9 @@ def _base_outcome(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress,
-    lost: Mapping[FileFormat, v2_versions.RecordedFile] | None,
 ) -> Publication:
     """Build and publish a base dataset's version, a rebuild under the window end and periods
-    `recorded` states, repairing the row whose files are `lost`."""
+    `recorded` states."""
     stored, requests = resolve_build_requests(dataset_id=job.dataset, deps=deps)
     if recorded is not None and recorded.window_end is not None:
         requests = under_recorded_window(requests, recorded.window_end)
@@ -715,7 +688,6 @@ def _base_outcome(
         deps=deps,
         services=services,
         progress=progress,
-        lost=lost,
     )
 
 
@@ -747,14 +719,13 @@ def _derived_outcome(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress,
-    lost: Mapping[FileFormat, v2_versions.RecordedFile] | None,
     inline: bool,
     stop: InlineStop | None,
 ) -> Publication | None:
     """Check the tree's cost and the job it waited on, take the input versions, record them
-    on the job and build the derived version, as the module docstring describes, repairing the
-    row whose files are `lost`. The input builds run under `stop`, and an attempt
-    that finds an input job live hands `job` off to wait on it (`_defer`), stopped or not.
+    on the job and build the derived version, as the module docstring describes. The input builds
+    run under `stop`, and an attempt that finds an input job live hands `job` off to wait on it
+    (`_defer`), stopped or not.
     `None` when the job failed or went back on the queue."""
     if job.waiting_on is not None and not _waited_job_settled(
         job,
@@ -811,7 +782,6 @@ def _derived_outcome(
             deps=deps,
             services=services,
             progress=progress,
-            lost=lost,
         )
     except AnalysisRefused as refused:
         if refused.code is RefusalCode.OP_SPEC_INVALID:
@@ -1460,6 +1430,9 @@ def _run_file(
     if not v2_versions.can_make(version.files, kind):
         job_store.fail(job.id, attempt=job.attempt_count, problem=_cannot_make(version, kind))
         return
+    if set(_KIND_INPUTS[kind]) - set(version.files):
+        job_store.fail(job.id, attempt=job.attempt_count, problem=_inputs_pending(version, kind))
+        return
     if kind == "bundle" and (
         listed := restricted_version_sources(services.store, version.version_id)
     ):
@@ -1475,7 +1448,7 @@ def _run_file(
             try:
                 charge = pricing.xlsx_file(
                     deps.settings.materialise_build_charge_bytes,
-                    parquet_bytes=version.files["parquet"].bytes,
+                    parquet_bytes=version.files["data"].bytes,
                     csv_bytes=version.files["csv"].bytes,
                     ledger=deps.materialise_ledger,
                 )
@@ -1539,7 +1512,8 @@ def _run_file(
 
 def _cannot_make(version: v2_versions.Version, kind: FileKind) -> Mapping[str, object]:
     """The problem of a file job whose version cannot make its `kind`, such as a bundle of a
-    version kept from a pinned frame, which records no codebook until a build completes it."""
+    version kept from a pinned frame, which records no codebook until `admin write-names`
+    writes one."""
     return {
         "status": 404,
         "code": "not_found",
@@ -1549,8 +1523,21 @@ def _cannot_make(version: v2_versions.Version, kind: FileKind) -> Mapping[str, o
     }
 
 
+def _inputs_pending(version: v2_versions.Version, kind: FileKind) -> Mapping[str, object]:
+    """The problem of a file job whose version can make its `kind` once a file it reads is
+    written, such as the xlsx of a version with no named Parquet yet."""
+    return {
+        "status": 503,
+        "code": "service_unavailable",
+        "action": "retry",
+        "cause": "file_pending",
+        "detail": f"The files the {kind} of version {version.version_id} is written from are not "
+        "written yet.",
+    }
+
+
 _KIND_INPUTS: Mapping[FileKind, tuple[FileFormat, ...]] = {
-    "xlsx": ("csv",),
+    "xlsx": ("data",),
     "bundle": ("csv", "codes"),
 }
 

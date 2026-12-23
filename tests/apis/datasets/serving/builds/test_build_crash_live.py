@@ -27,6 +27,7 @@ from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,
     CSV_FILE,
+    NAMED_FILE,
     PARQUET_FILE,
     attempt_prefix,
 )
@@ -172,6 +173,7 @@ def _assert_one_version_from(store, job: Job, *, attempt: int, objects: Director
     prefix = attempt_prefix(version_id=job.result_version, job_id=job.id, attempt=attempt)
     assert {f.object_name for f in version.files.values()} == {
         prefix + PARQUET_FILE,
+        prefix + NAMED_FILE,
         prefix + CSV_FILE,
         prefix + CODES_FILE,
     }
@@ -197,7 +199,7 @@ def test_a_worker_attempt_killed_mid_build_ends_as_one_version(store, jobs, cloc
     )
     _assert_one_version_from(store, final, attempt=2, objects=objects)
     # The killed attempt wrote its files before it died, and they are orphans now.
-    assert len(objects.names()) == 6
+    assert len(objects.names()) == 8
 
 
 def test_an_inline_job_whose_process_died_after_its_202_ends_as_one_version(
@@ -215,7 +217,7 @@ def test_an_inline_job_whose_process_died_after_its_202_ends_as_one_version(
         services=BuildServices(store=store, objects=objects),
     )
     _assert_one_version_from(store, final, attempt=2, objects=objects)
-    assert len(objects.names()) == 3
+    assert len(objects.names()) == 4
 
 
 class _PausingObjects:

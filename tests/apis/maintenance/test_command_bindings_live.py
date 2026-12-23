@@ -92,6 +92,9 @@ COMMANDS: dict[str, Run | str] = {
     "admin prove-ops": Run(_REHEARSED),
     "admin collect-identity-references": Run("--ai-bucket ai --out {tmp}/references.jsonl"),
     "admin repair-definition-rows": Run(),
+    "admin write-names": Run(
+        exits=1, because="the graph refuses the names of the kept version, which has none"
+    ),
     "admin map-components": Run("--drain", idle="no card or share is saved"),
     "admin purge": Run("--question aid", idle="no answer is remembered"),
     "admin delete-expired-pinned": Run(idle="no version has expired"),

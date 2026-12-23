@@ -18,9 +18,12 @@ type FallbackReason = Literal[
 
 ROW_LIMIT = 2_000
 ROW_ENVELOPE_BYTES = 2 * 1024 * 1024
-UNCOUNTED_COLUMN = "stat_var_label"
-"""The row member the byte bound leaves out: the variable's name, read from the graph when the
-rows are served, so whether a stored component's rows fit does not turn on that name."""
+UNCOUNTED_COLUMNS = frozenset(
+    {"stat_var_label", "unit_label", "measurementMethod_label", "provenance_label"}
+)
+"""The row members the byte bound leaves out: the names of the variable and the facets, read from
+the graph when the rows are served, so whether a stored component's rows fit does not turn on
+those names."""
 # Leave room for component attributes, the stored ID, and revision history.
 CHART_PAYLOAD_BYTES = ROW_ENVELOPE_BYTES - 64 * 1024
 CHART_SERIES_LIMIT = 24
@@ -50,10 +53,10 @@ _ENVELOPE_START = 2
 
 
 def counted_row(row: Mapping[str, object]) -> Mapping[str, object]:
-    """The members of `row` the byte bound counts: every one but `UNCOUNTED_COLUMN`."""
-    if UNCOUNTED_COLUMN not in row:
+    """The members of `row` the byte bound counts: every one but `UNCOUNTED_COLUMNS`."""
+    if UNCOUNTED_COLUMNS.isdisjoint(row):
         return row
-    return {column: cell for column, cell in row.items() if column != UNCOUNTED_COLUMN}
+    return {column: cell for column, cell in row.items() if column not in UNCOUNTED_COLUMNS}
 
 
 def _row_bytes(row: Mapping[str, object]) -> int:

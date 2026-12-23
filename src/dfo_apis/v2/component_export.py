@@ -49,10 +49,9 @@ _SERIES_COLUMN = "series"
 
 
 def _enrichment_columns(columns: Sequence[str]) -> frozenset[str]:
-    """Every column route 11's JSON rows can add beside `stat_var` and the roles of `columns`,
+    """Every column the rows can add beside `stat_var`, the roles and the facets in `columns`,
     named as the rows' writer names them (`files.enrichment_requests`)."""
-    roles = role_columns(columns=columns)
-    return frozenset(f"{column}_{field}" for column, field in enrichment_requests(roles))
+    return frozenset(f"{column}_{field}" for column, field in enrichment_requests(columns))
 
 
 def _roles(*, columns: Sequence[str]) -> tuple[str, ...]:

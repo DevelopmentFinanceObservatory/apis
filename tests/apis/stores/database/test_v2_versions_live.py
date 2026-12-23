@@ -619,24 +619,28 @@ def test_the_pinned_map_resolves_an_old_cv_only_with_its_dataset(store):
 
 
 @pytest.mark.parametrize(
-    ("recorded", "makes"),
+    ("recorded", "makes", "writable"),
     [
-        (("parquet",), ("parquet",)),
-        # A version kept from a pinned frame: no codebook, so no bundle.
-        (("parquet", "csv"), ("parquet", "csv", "xlsx")),
-        (("parquet", "csv", "codes"), ("parquet", "csv", "codes", "xlsx", "bundle")),
+        # A version kept from a pinned frame: no named Parquet, so its xlsx waits for one, and
+        # no codebook, so no bundle.
+        (("parquet", "csv"), ("parquet", "data", "csv", "xlsx"), ("parquet", "data", "csv")),
         (
-            ("parquet", "csv", "codes", "xlsx", "bundle"),
-            ("parquet", "csv", "codes", "xlsx", "bundle"),
+            ("parquet", "data", "csv", "codes"),
+            ("parquet", "data", "csv", "codes", "xlsx", "bundle"),
+            ("parquet", "data", "csv", "codes", "xlsx", "bundle"),
         ),
+        (("csv", "codes"), ("csv", "codes", "bundle"), ("csv", "codes", "bundle")),
     ],
-    ids=["parquet", "parquet-csv", "build", "every-file"],
+    ids=["kept", "build", "no-parquet"],
 )
-def test_can_make_sql_answers_as_can_make(
-    store, recorded: tuple[v2.FileFormat, ...], makes: tuple[v2.FileFormat, ...]
+def test_a_version_can_make_a_file_whose_sources_it_can_write_and_a_job_writes_from_recorded_ones(
+    store,
+    recorded: tuple[v2.FileFormat, ...],
+    makes: tuple[v2.FileFormat, ...],
+    writable: tuple[v2.FileFormat, ...],
 ):
     files = {kind: {"object": kind, "bytes": 1, "sha256": "0"} for kind in recorded}
-    formats: tuple[v2.FileFormat, ...] = ("parquet", "csv", "codes", "xlsx", "bundle")
+    formats: tuple[v2.FileFormat, ...] = ("parquet", "data", "csv", "codes", "xlsx", "bundle")
     with store.transaction() as tx:
         made = {
             kind: tx.fetch_one(
@@ -646,9 +650,7 @@ def test_can_make_sql_answers_as_can_make(
             )
             for kind in formats
         }
-    assert {kind: row and row["made"] for kind, row in made.items()} == {
-        kind: v2.can_make(files, kind) for kind in formats
-    }
+    assert tuple(kind for kind, row in made.items() if row and row["made"]) == writable
     assert tuple(kind for kind in formats if v2.can_make(files, kind)) == makes
 
 

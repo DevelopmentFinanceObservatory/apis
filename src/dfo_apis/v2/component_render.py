@@ -119,7 +119,8 @@ def version_payload(
         revision=revision,
     )
     component = revision.id if revision is not None else None
-    return {**payload, "rows": served_rows(runtime, payload["rows"], component=component)}
+    rows = served_rows(runtime, payload["rows"], version=version, component=component)
+    return {**payload, "rows": rows}
 
 
 def stored_payload(
@@ -397,7 +398,9 @@ def attach_drawing(
                 )
             with _frame_reader(runtime):
                 rows = legacy.rows(component, frame)
-            body["payload"] = {"rows": served_rows(runtime, rows, component=component.id)}
+            body["payload"] = {
+                "rows": served_rows(runtime, rows, version=version, component=component.id)
+            }
     elif isinstance(version_id, str) and isinstance(source.get("dataset"), str):
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = _drawn_version(

@@ -1,7 +1,8 @@
 """Route 11's JSON page reads only the Parquet row groups that hold its rows
-(`dfo_apis.v2.datasets.page_table`) and states them with the CSV's columns and cells
-(`row_projection.page_rows`), as a component's rows are (`frame_rows.served_rows`), within the instance's page reads (`PageReads`), and the page token and
-`Prefer: wait=` readers refuse malformed values as `request_invalid`."""
+(`dfo_apis.v2.datasets.page_table`), the named Parquet states the columns and names the CSV and
+the xlsx do, a component's rows have the same shape (`frame_rows.served_rows`), a page is within
+the instance's page reads (`PageReads`), and the page token and `Prefer: wait=` readers refuse
+malformed values as `request_invalid`."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import io
 import time
 from types import SimpleNamespace
 
+import openpyxl
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -18,11 +20,12 @@ from dfo_frame_grammar import Frame, unit_cell_array, unit_cell_from_json
 from starlette.requests import Request
 
 from dfo_apis.datasets.serving.builds import files
-from dfo_apis.datasets.serving.builds.files import NO_ENRICHMENT, CsvEnrichment
-from dfo_apis.presentation.components.row_projection import page_rows
+from dfo_apis.datasets.serving.builds.files import CsvEnrichment
+from dfo_apis.datasets.serving.builds.later_files import write_xlsx
+from dfo_apis.presentation.components.row_projection import page_rows, read_enrichment
 from dfo_apis.presentation.components.selection import read_rows
 from dfo_apis.v2.datasets import page_table
-from dfo_apis.v2.frame_rows import page_enrichment, served_rows
+from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.jobs import prefer_wait
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import PageReads
@@ -101,69 +104,95 @@ def test_page_reads_admit_up_to_their_limit_and_free_a_read_as_it_ends() -> None
         assert again
 
 
-def test_a_page_states_each_variable_as_its_bare_dcid() -> None:
-    sink = io.BytesIO()
-    pq.write_table(pa.table({"stat_var": ["dcid:SV_A", "dcid:SV_B"], "value": [1.0, 2.0]}), sink)
-    sink.seek(0)
-
-    table, _ = page_table(sink, offset=0, page_size=2)
-
-    assert [row["stat_var"] for row in page_rows(table, NO_ENRICHMENT)] == ["SV_A", "SV_B"]
-
-
-@pytest.mark.parametrize(
-    ("label", "csv_label"), [("Kenya", "Kenya"), ("-Kenya", "'-Kenya")], ids=["plain", "escaped"]
-)
-def test_a_page_row_has_the_csv_columns_and_cells_with_every_id_bare(
-    label: str, csv_label: str
-) -> None:
-    """A JSON cell is the CSV's cell before the CSV's spreadsheet escape."""
-    composed = unit_cell_from_json(
-        {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
+def _stored(table: pa.Table, enrichment: CsvEnrichment) -> dict:
+    frame = Frame(columns=tuple(table.column_names), table=table)
+    return files.encode_version_files(
+        lambda: iter((frame,)), enrichment=enrichment, formats=("data", "csv")
     )
+
+
+def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
+    """The named Parquet, the JSON page, the CSV and the xlsx of one version, over a native, a
+    converted and a composed unit, a variable no graph names and a label a spreadsheet would run
+    as a formula, which the CSV and the xlsx escape."""
+    units = [
+        "USDollar",
+        {"currency": "USD", "prices": "constant", "base_year": 2023},
+        {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},
+        "TonnesOfCO2",
+    ]
     table = pa.table(
         {
-            "stat_var": ["dcid:SV_A", "dcid:SV_B"],
-            "financingRecipient": ["country/KEN", "country/KEN"],
+            "stat_var": ["dcid:SV_A", "dcid:SV_B", "dcid:SV_A", "dcid:SV_A"],
+            "financingRecipient": ["country/KEN"] * 4,
+            "time_period": ["2020", "2021", "2022", "2023"],
+            "value": [1.5, 2.5, -3.0, 4.0],
             "unit": pa.concat_arrays(
-                [unit_cell_array(composed, 1), unit_cell_array("USDollar", 1)]
+                [unit_cell_array(unit_cell_from_json(unit), 1) for unit in units]
             ),
-            "value": [1.5, 2.5],
+            "status": pa.array([None] * 4, pa.string()),
+            "measurementMethod": ["Reported", None, "Method_Unnamed", None],
+            "provenance": ["p1"] * 4,
         }
     )
     enrichment = CsvEnrichment(
-        fields={"SV_A": {"label": "Aid"}, "country/KEN": {"label": label, "iso3": "KEN"}},
+        fields={
+            "SV_A": {"label": "Aid"},
+            "country/KEN": {"label": "-Kenya", "iso3": "KEN"},
+            "TonnesOfCO2": {"label": "Tonnes of CO2"},
+            "Reported": {"label": "Reported by the donor"},
+            "p1": {"label": "OECD DAC2a"},
+        },
         code_index=None,
+        price_basis=lambda stat_var: "current" if stat_var == "dcid:SV_A" else None,
     )
-    sink = io.BytesIO()
-    files._write_csv(
-        iter([Frame(columns=tuple(table.column_names), table=table)]), enrichment, sink
-    )
-    written = sink.getvalue().decode("utf-8")
-    header, *lines = csv.reader(io.StringIO(written))
+    stored = _stored(table, enrichment)
+    named = pq.read_table(io.BytesIO(stored["data"]))
+    page, total = page_table(io.BytesIO(stored["data"]), offset=0, page_size=10)
+    header, *lines = csv.reader(io.StringIO(stored["csv"].decode()))
+    workbook = io.BytesIO()
+    write_xlsx(stored["data"], sink=workbook)
+    sheet = openpyxl.load_workbook(io.BytesIO(workbook.getvalue()))["data"]
+    xlsx_header, *xlsx_rows = ([cell.value for cell in row] for row in sheet.iter_rows())
 
-    rows = page_rows(table, enrichment)
+    rows = named.to_pylist()
 
-    assert [list(row) for row in rows] == [header, header]
-    at = header.index("financingRecipient_label")
-    assert [line[at] for line in lines] == [csv_label, csv_label]
-    assert [["" if cell is None else str(cell) for cell in row.values()] for row in rows] == [
-        [*line[:at], label, *line[at + 1 :]] for line in lines
+    assert (page.to_pylist(), total) == (rows, 4)
+    assert named.column_names == header == xlsx_header
+    assert header[-4:] == [
+        "financingRecipient_party_whole",
+        "unit_label",
+        "measurementMethod_label",
+        "provenance_label",
     ]
-    assert rows[0]["unit"] == '{"denominator":{"stat_var":"Count_Person"},"numerator":"USDollar"}'
-    assert (
-        rows[0]["financingRecipient_label"],
-        rows[0]["financingRecipient_code"],
-        rows[0]["financingRecipient_code_system"],
-    ) == (label, "KEN", "iso3166-1-alpha3")
-    # A variable the graph names has its name, one it does not names none.
-    assert [row["stat_var_label"] for row in rows] == ["Aid", None]
-    assert "dcid:" not in written
+    escaped = [["'-Kenya" if cell == "-Kenya" else cell for cell in row.values()] for row in rows]
+    assert xlsx_rows == escaped
+    assert lines == [["" if cell is None else str(cell) for cell in row] for row in escaped]
+    assert [row["unit_label"] for row in rows] == [
+        "Current US dollars",
+        "Constant 2023 US dollars",
+        None,
+        "Tonnes of CO2",
+    ]
+    assert rows[2]["unit"] == '{"denominator":{"stat_var":"Count_Person"},"numerator":"USDollar"}'
+    assert [row["stat_var"] for row in rows] == ["SV_A", "SV_B", "SV_A", "SV_A"]
+    assert [row["stat_var_label"] for row in rows] == ["Aid", None, "Aid", "Aid"]
+    assert [row["measurementMethod_label"] for row in rows] == [
+        "Reported by the donor",
+        None,
+        None,
+        None,
+    ]
+    assert {row["provenance_label"] for row in rows} == {"OECD DAC2a"}
+    assert {(row["financingRecipient_label"], row["financingRecipient_code"]) for row in rows} == {
+        ("-Kenya", "KEN")
+    }
 
 
 def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
     """A component selects its rows from the Parquet as stored, with each unit a struct, and
-    serves them in the row shape route 11's JSON pages serve."""
+    serves them in the row shape route 11's JSON pages serve, each native unit with the price
+    basis the version's build gave it."""
     table = pa.table(
         {
             "stat_var": ["dcid:SV_A", "dcid:SV_B"],
@@ -192,10 +221,19 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
         settings=SimpleNamespace(definition_timeout_seconds=30),
     )
 
-    served = served_rows(runtime, selected)  # ty: ignore[invalid-argument-type]
+    version = SimpleNamespace(
+        inputs={},
+        manifest={"definition": {"identity": {"shape": {"measurement_qualifier": "Nominal"}}}},
+    )
+
+    served = served_rows(runtime, selected, version=version)  # ty: ignore[invalid-argument-type]
 
     assert isinstance(selected[0]["unit"], dict)
-    assert served == page_rows(table, CsvEnrichment(fields=fields, code_index=None))
+    assert served == page_rows(
+        table,
+        CsvEnrichment(fields=fields, code_index=None, price_basis=lambda _stat_var: "current"),
+    )
+    assert {row["unit_label"] for row in served} == {"Current US dollars"}
     assert (served[0]["unit"], served[0]["financingRecipient_label"]) == ("USDollar", "Kenya")
     assert [row["stat_var_label"] for row in served] == ["Aid", None]
 
@@ -223,21 +261,19 @@ def test_a_variable_named_only_by_its_own_id_has_no_label_in_any_row() -> None:
             "value": [1.0, 2.0],
         }
     )
-    enrichment = page_enrichment(runtime, table, deadline=time.monotonic() + 30)  # ty: ignore[invalid-argument-type]
-    sink = io.BytesIO()
-    frame = Frame(columns=tuple(table.column_names), table=table)
-    files._write_csv(iter([frame]), enrichment, sink)
+    enrichment = read_enrichment(deps.enrichment, None, table, version=None, deadline=None)
+    stored = _stored(table, enrichment)
 
-    page = page_rows(table, enrichment)
-    component = served_rows(runtime, table.to_pylist())  # ty: ignore[invalid-argument-type]
-    written = list(csv.DictReader(io.StringIO(sink.getvalue().decode())))
+    page = pq.read_table(io.BytesIO(stored["data"])).to_pylist()
+    component = served_rows(runtime, table.to_pylist(), version=None)  # ty: ignore[invalid-argument-type]
+    written = list(csv.DictReader(io.StringIO(stored["csv"].decode())))
 
     for rows, empty in ((page, None), (component, None), (written, "")):
         assert [row["stat_var_label"] for row in rows] == ["Aid", empty]
         assert {row["financingRecipient_label"] for row in rows} == {"country/KEN"}
 
 
-def test_a_page_label_read_past_its_deadline_answers_a_retryable_503() -> None:
+def test_a_component_label_read_past_its_deadline_answers_a_retryable_503() -> None:
     asked: list[float | None] = []
 
     class _Lookup:
@@ -248,12 +284,13 @@ def test_a_page_label_read_past_its_deadline_answers_a_retryable_503() -> None:
             return {}
 
     deps = SimpleNamespace(enrichment=_Lookup(), code_index=None, deadline=None)
-    runtime = SimpleNamespace(definition_deps=lambda: deps)
-    table = pa.table({"stat_var": ["dcid:SV_A"], "financingRecipient": ["country/KEN"]})
-    passed = time.monotonic() - 1
+    runtime = SimpleNamespace(
+        definition_deps=lambda: deps, settings=SimpleNamespace(definition_timeout_seconds=-1)
+    )
+    rows = [{"stat_var": "dcid:SV_A", "financingRecipient": "country/KEN"}]
 
     with pytest.raises(ProblemError) as raised:
-        page_enrichment(runtime, table, deadline=passed)  # ty: ignore[invalid-argument-type]
+        served_rows(runtime, rows, version=None)  # ty: ignore[invalid-argument-type]
 
-    assert asked == [passed]
+    assert len(asked) == 1 and asked[0] is not None
     assert (raised.value.code, raised.value.retry_after) == ("service_unavailable", 3)
