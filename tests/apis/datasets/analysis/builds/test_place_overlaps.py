@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.kernel.memberships import CountedTwice
+from dfo_analysis_engine.run import shared_amounts
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds.build import (
@@ -20,6 +21,7 @@ from dfo_apis.datasets.analysis.builds.build import (
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
@@ -677,6 +679,26 @@ def test_a_sum_with_a_stored_result_that_cannot_be_read_could_not_be_checked(sid
     values, found = _built(_THREE, steps=steps, lines=_BY_PLACE, derived={"c": ("a", None)})
 
     assert (values, found) == ([104], CountedTwice())
+
+
+@pytest.mark.parametrize(("spare", "named"), [(1, {"country/KEN"}), (0, set())])
+def test_a_build_compares_no_amounts_past_those_its_price_counts(spare, named, monkeypatch):
+    """The two inputs have a row each, and add up three. The price counts none of them."""
+    compared: list[int] = []
+    coded = shared_amounts._coded
+
+    def counting(added: Any, **kwargs: Any) -> Any:
+        compared.append(sum(len(each.cells) for each in added))
+        return coded(added, **kwargs)
+
+    monkeypatch.setattr(shared_amounts, "_coded", counting)
+    monkeypatch.setattr(computing, "UNPRICED_AMOUNT_ROWS", spare)
+    stored = {"c": ("a", _REST), "d": ("a", _KENYA_SUM)}
+
+    values, found = _built(_THREE, steps=[_less("t", "c", "d")], lines=_BY_PLACE, derived=stored)
+
+    assert (values, _refs(found)) == ([94], named)
+    assert (3 in compared) is bool(named)
 
 
 def test_a_difference_of_stored_sums_computes_no_input_again(monkeypatch):

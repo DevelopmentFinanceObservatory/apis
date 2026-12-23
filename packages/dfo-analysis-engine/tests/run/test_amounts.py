@@ -207,6 +207,10 @@ _TREE_PLACES = (_W, _A, _K, _N, _EAST, _F)
         (_both(_less(_only(_W), _only(_A)), _only(_W)), {_W}),
         (_less(_both(_only(_W), _only(_K)), _only(_K)), None),
         (_less(_both(_only(_W), _only(_K)), _only(_N)), {_W, _K}),
+        (_less(_both(_both(_only(_A), _only(_EAST)), _only(_K)), _only(_W)), {_A, _EAST}),
+        (_less(_both(_both(_only(_A), _only(_EAST)), _only(_K, _N)), _only(_W, _K)), None),
+        (_both(_only(_A), _both(_less(_only(_A), _only(_W)), _only(_A))), {_A}),
+        (_less(_both(_only(_A), _both(_only(_EAST), _only(_EAST))), _only(_W)), None),
         (_less(_only(_N), _less(_only(_K), _only(_W))), {_W, _N}),
         (_less(_only(_W), _only(_K)), None),
     ],
@@ -224,6 +228,10 @@ _TREE_PLACES = (_W, _A, _K, _N, _EAST, _F)
         "world-again",
         "member-taken-later",
         "another-taken-later",
+        "three-times-less-once",
+        "three-times-less-twice",
+        "one-region-three-times-less-once",
+        "a-region-and-a-figure-and-itself-less-both",
         "less-a-difference",
         "a-difference",
     ],
@@ -486,7 +494,7 @@ def test_a_stored_sum_counts_the_rows_it_was_summed_from(place, refs):
         _both(_ROOT, _total(_SECOND)),
         stored,
         _places((place, 1.0)),
-        stored=lambda version, frame: read.get(version),
+        stored=lambda version, frame, most: read.get(version),
     ).counted_twice
 
     assert (found and found.refs) == refs
@@ -496,7 +504,7 @@ def test_a_stored_sum_counts_twice_what_it_adds_with_no_step_that_adds():
     data = _places((_W, 9.0), (_K, 1.0))
     computed, amounts = _summed(data)
     found = _run(
-        _kept(_ROOT, "time_period", "2021"), computed, stored=lambda version, frame: amounts
+        _kept(_ROOT, "time_period", "2021"), computed, stored=lambda version, frame, most: amounts
     ).counted_twice
 
     assert found is not None and set(found.refs) == {_W, _K}
@@ -515,7 +523,9 @@ def test_a_stored_result_that_differs_from_its_definition_could_not_be_checked()
             tree,
             stored,
             other,
-            stored=lambda version, frame: NOT_KNOWN if version == _ONE.content_version else None,
+            stored=lambda version, frame, most: (
+                NOT_KNOWN if version == _ONE.content_version else None
+            ),
         ).counted_twice
 
     assert found(_both(_ROOT, _total(_SECOND))) == CountedTwice()

@@ -377,10 +377,16 @@ def step_call(node: Mapping[str, Any]) -> StepCall | None:
 
 
 UNPRICED_AMOUNT_ROWS = pricing.ANALYSIS_BASE_BYTES // pricing.AMOUNT_BYTES_PER_ROW
-"""The amounts a run whose price counts none may hold for the check of what its values count twice,
-beside its root rows once, which the engine term covers: 78,033 rows at 1,290 bytes in the 96 MiB
-the run reserves to store its output, which the check ends before. Above the two together the check
-is not made, and the answer says so."""
+"""The amounts a run may hold for the check of what its values count twice, beside those its price
+counts (`amount_rows`) and its root rows once, which the engine term covers: 78,033 rows at 1,290
+bytes in the 96 MiB the run reserves to store its output, which the check ends before. Above them
+all the check is not made, and the answer says so."""
+
+
+def most_amount_rows(frames: Sequence[Frame], *, priced: int = 0) -> int:
+    """The most amounts a run over `frames` may hold (`Memberships.most_rows`), with the `priced`
+    rows its price counts for them."""
+    return UNPRICED_AMOUNT_ROWS + priced + sum(frame.num_rows for frame in frames)
 
 
 def amount_rows(
@@ -527,20 +533,25 @@ def evaluated(
     bounds: AnalysisBounds,
     latest: bool,
     memberships: Memberships | None = None,
+    priced_amounts: int = 0,
     enrichment: EnrichmentLookup | None = None,
 ) -> Computed:
     """Read the resolved roots and evaluate the working tree over them. The caller has the
     run's ledger reservation. With `enrichment`, the result states the places or parties its
     values count twice (`counted_twice.run_memberships`), and its figures are as without.
     `memberships`, for a build of a derived version, decide as well which group totals a sum
-    leaves out (`dfo_analysis_engine.run.evaluate.Policy.sums_by_members`). A caller gives one of
-    the two or neither.
+    leaves out (`dfo_analysis_engine.run.evaluate.Policy.sums_by_members`). Its price counts
+    `priced_amounts` rows for the check (`amount_rows`). A caller gives one of the two or neither.
 
     Raises:
         AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes the rows
             the publish door stores (`PUBLISH_MAX_ROWS`), refused before it is digested.
     """
     frames = read_roots(resolved, source=source, cap=bounds.max_root_rows)
+    if memberships is not None:
+        memberships = replace(
+            memberships, most_rows=most_amount_rows(frames, priced=priced_amounts)
+        )
     computed = evaluated_frames(
         working,
         resolved,
@@ -667,7 +678,7 @@ def _evaluated_tree(
         overlap_reads = OverlapReads(enrichment=enrichment)
         memberships = replace(
             run_memberships(codes=codes, reads=overlap_reads, roots=ordered, frames=inputs),
-            most_rows=UNPRICED_AMOUNT_ROWS + sum(frame.num_rows for frame in frames),
+            most_rows=most_amount_rows(frames),
         )
     try:
         evaluation = evaluate(
@@ -938,6 +949,7 @@ def compute_analysis(
             bounds=bounds,
             latest=request.latest is True,
             memberships=memberships,
+            priced_amounts=held,
         )
         if then is None:
             return computed

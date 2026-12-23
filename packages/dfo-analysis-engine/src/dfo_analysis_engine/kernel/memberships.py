@@ -150,13 +150,13 @@ class Amounts:
             yield from each.parts
 
 
-type StoredAmounts = Callable[[str, Frame], Amounts | None]
+type StoredAmounts = Callable[[str, Frame, int | None], Amounts | None]
 """What the values of a root frame add up, given its content version, `None` where each row is an
 amount of its own. A root whose values cannot be told gives `Amounts(parts=None)`, so that a result
 that adds them says that it could not be checked."""
 
 
-def _own_amounts(content_version: str, frame: Frame) -> Amounts | None:
+def _own_amounts(content_version: str, frame: Frame, most_rows: int | None) -> Amounts | None:
     """Each row of a root is an amount of its own."""
     return None
 
@@ -198,7 +198,7 @@ class Memberships:
     (`dfo_analysis_engine.run.evaluate.Evaluation.amounts`) in place of the check, for a caller that
     reads the result as a root of another tree. With `check` false an evaluation does neither, for
     a caller that reads the figures alone. `most_rows` is the most amounts the check may hold, and a
-    result that counts more could not be checked, `None` for a caller whose price covers them."""
+    result that counts more could not be checked, `None` for a caller that bounds none."""
 
     parties: PartyMembers
     places: PlacesOverlapping

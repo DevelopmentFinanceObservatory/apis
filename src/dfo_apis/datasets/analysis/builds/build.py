@@ -460,9 +460,12 @@ class StoredVersions:
         )
         return replace(known, stored=self._stored_amounts)
 
-    def _stored_amounts(self, version_id: str, frame: Frame) -> Amounts | None:
+    def _stored_amounts(
+        self, version_id: str, frame: Frame, most_rows: int | None
+    ) -> Amounts | None:
         """What the rows of the root `version_id` add up, not known for a derived version
-        `read_inputs_again` did not compute. A summed root is named by a pair of its own, and
+        `read_inputs_again` did not compute, nor for one whose rows add up more than `most_rows`. A
+        summed root is named by a pair of its own, and
         only a base version is read summed (`summed`)."""
         if version_id in self.summed:
             return self.summed[version_id]
@@ -472,7 +475,9 @@ class StoredVersions:
         if version_id not in self.computed_again:
             return NOT_KNOWN
         again = self.computed_again[version_id]
-        return None if again is None else onto(frame, again.frame, again.amounts)
+        return (
+            None if again is None else onto(frame, again.frame, again.amounts, most_rows=most_rows)
+        )
 
     def read_inputs_again(
         self,

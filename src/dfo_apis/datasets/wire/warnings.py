@@ -236,9 +236,10 @@ DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
     ),
     PLACES_OR_DONORS_OVERLAP: (
         "Places Or Donors Overlap",
-        "The figure adds up or averages two places or donors that include the same amounts, such "
-        "as a country and a region it is in, so those amounts are counted twice, or it may do so: "
-        "one was in the other in some years only, or it could not be checked.",
+        "The figure adds up, averages or takes away two places or donors that include the same "
+        "amounts, such as a country and a region it is in, so those amounts are counted or taken "
+        "away twice, or it may do so: one was in the other in some years only, or it could not be "
+        "checked.",
         "warn",
     ),
     "official_donors_read": (

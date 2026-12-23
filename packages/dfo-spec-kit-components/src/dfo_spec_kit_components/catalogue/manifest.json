@@ -74,7 +74,7 @@
     "significant_digits": 3
   },
   "referenced_schemas": {
-    "https://developmentfinance.org/descriptions/schema/v1/description.schema.json": "sha256:bf1963e56970365bdad3f827e7d648b4446b60d9b4291eea4eeab47d4859d407",
+    "https://developmentfinance.org/descriptions/schema/v1/description.schema.json": "sha256:c2884631f3bf3913738160bc13db194a4422617b21d02f321f29882ed7987670",
     "https://developmentfinance.org/descriptions/schema/v1/steps.schema.json": "sha256:a15064c2f2a0186a8641537090dd8735d32019580c1bf45de8461320e0b13de1"
   },
   "retry_modes": {

@@ -325,7 +325,7 @@ def evaluate(
 def _stated_amounts(root: _Root, *, memberships: Memberships) -> Amounts | None:
     """`Memberships.stored` for `root`, not known, logged, where it cannot be read."""
     try:
-        return memberships.stored(root.ref.content_version, root.input.frame)
+        return memberships.stored(root.ref.content_version, root.input.frame, memberships.most_rows)
     except Exception:
         logger.warning("What an input adds up could not be read", exc_info=True)
         return FAILED

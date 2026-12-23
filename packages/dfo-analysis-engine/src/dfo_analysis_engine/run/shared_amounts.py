@@ -8,14 +8,17 @@ An amount added and the same taken away leave nothing: World less Kenya, plus Ke
 what else is taken away, only what overlaps both of two amounts can leave the two counted once.
 Where something does, the two are a finding only with a witness: a country or a party that is in
 both, or is one of them, and in nothing taken away (`Memberships.left_over`). So World less Kenya,
-plus Nigeria, counts Nigeria twice, and World less Africa, plus Kenya, is no finding. Nor is a sum
+plus Nigeria, counts Nigeria twice, and World less Africa, plus Kenya, is no finding. Where further
+amounts overlap the two, the witness may be in some of what is taken away, if the amounts added that
+have it are two more than those taken away that may (`_TakenAway.counted`): World less Africa, plus
+Eastern Africa, plus Kenya, counts Kenya twice. Nor is a sum
 that takes away a part of what it counts twice, where no one country tells. A figure added to itself
 is meant to be twice the figure (`CountedRows.again`).
 
 Two amounts taken away are compared by the same rule with the signs turned, but for one thing: a
-value adds an amount once so that something can be taken from it. So one amount added that includes
-both leaves them taken away twice, and only a second one makes up for it. World less Kenya, less
-Kenya, takes Kenya away twice, and World plus Africa, less Kenya, less Kenya, does not.
+value adds an amount once so that something can be taken from it. So the witness need be in only one
+more of those taken away than of those added. World less Kenya, less Kenya, takes Kenya away twice,
+and World plus Africa, less Kenya, less Kenya, does not.
 
 A member that joined one of two groups after the period of the amounts, or in it, is in both in some
 years only, and so is the overlap (`Memberships.shared_in`). Where something is taken away from the
@@ -32,8 +35,9 @@ counted twice, beside the same taken away, are compared in one period alone (`_A
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from itertools import product
 from math import prod
 from typing import cast
@@ -69,6 +73,10 @@ _MOST_PAIRS = 100_000
 """The most overlaps a search takes of one column, a group of places not told apart counting its
 size. A search that meets more finds what it can of those it has, and else says that it could not
 be checked."""
+
+_MOST_WITNESSES = 300
+"""The most countries or parties in both of two amounts that `_TakenAway.counted` counts, more than
+there are countries."""
 
 _ROWS_AHEAD = 20_000
 
@@ -267,6 +275,10 @@ def _coded(added: Sequence[Added], *, turned: bool = False) -> _Search:
         names=tuple(name for name in names if name != PROVENANCE),
         texts=texts,
     )
+
+
+def _any_marked(search: _Search, mark: str) -> bool:
+    return bool(scalar_kernel("any", array_kernel("not_equal", search.column(mark), 0)).as_py())
 
 
 def _flag(on: bool, count: int) -> pa.Array:
@@ -496,7 +508,11 @@ class _Sides:
         return None
 
 
-type _Held = Mapping[int, Mapping[_Key, Mapping[_Aside, _Sides]]]
+type _Period = Mapping[_Key, Mapping[_Aside, _Sides]]
+"""The amounts of one period, each with the sides that add it."""
+
+
+type _Held = Mapping[int, _Period]
 """Amounts by the code of their period, each with the sides that add it."""
 
 
@@ -520,8 +536,9 @@ def _first_shared(
         columns=[partners[name] for name in rest],
         taken=taken,
         memberships=memberships,
+        whole=not any(_any_marked(search, mark) for mark in (_PART, _CHOSEN)),
     )
-    near = _Near(columns=pairs.columns)
+    near = pairs.near
     in_some_years: CountedTwice | None = None
     steps = 0
     known = True
@@ -533,7 +550,12 @@ def _first_shared(
             for key, sides in ones.items():
                 others = near.of(key, twos)
                 if away is not None and key in away.silent:
-                    others = others - away.silent[key]
+                    silent = away.silent[key]
+                    others = {
+                        other
+                        for other in others
+                        if other not in silent or pairs.beside(key, other, periods, ones)
+                    }
                 steps += len(others)
                 for other in sorted(others):
                     if steps + near.steps + taken.steps > _MOST_STEPS or memberships.spent():
@@ -546,7 +568,12 @@ def _first_shared(
                         if unsure is None:
                             continue
                         found, told = pairs.left_twice(
-                            (key, aside), (other, beside), periods, away, unsure=bool(unsure)
+                            (key, aside),
+                            (other, beside),
+                            periods,
+                            away,
+                            held=ones,
+                            unsure=bool(unsure),
                         )
                         known = known and told
                         if found is None:
@@ -560,13 +587,31 @@ def _first_shared(
 @dataclass(frozen=True, kw_only=True)
 class _Pairs:
     """What tells whether two amounts that overlap by `columns`, one for each of `names`, are counted
-    twice."""
+    twice. `whole` says that the search counts every amount in full and once for each side."""
 
     search: _Search
     names: Sequence[str]
     columns: Sequence[_Partners]
     taken: _TakenAway
     memberships: Memberships
+    whole: bool
+
+    @cached_property
+    def near(self) -> _Near:
+        return _Near(columns=self.columns)
+
+    def beside(
+        self, key: _Key, other: _Key, periods: tuple[int, int], held: _Period
+    ) -> Mapping[_Key, set[int]]:
+        """The sides of `held`, the amounts of the period, that add an amount overlapping both of
+        two, by the amount. Empty where no side but the two does, or not all are counted in full."""
+        if not self.whole or periods[0] != periods[1]:
+            return {}
+        found = {
+            each: set[int]().union(*(sides.first for sides in held[each].values()))
+            for each in self.near.of(key, held) & self.near.of(other, held)
+        }
+        return found if len(set[int]().union(*found.values())) > 2 else {}
 
     def left_twice(
         self,
@@ -575,10 +620,12 @@ class _Pairs:
         periods: tuple[int, int],
         away: _Away | None,
         *,
+        held: _Period,
         unsure: bool,
     ) -> tuple[CountedTwice | None, bool]:
         """What two amounts of `periods` count twice beside what is taken `away`, and whether the
-        rest is known. They share the days from the start of the later of the two. `unsure` says
+        rest is known. They share the days from the start of the later of the two. `held` are the
+        amounts of the first period. `unsure` says
         that a value may add but one of the two."""
         when, then = (self.search.text(TIME_PERIOD_COLUMN, code) or "" for code in periods)
         start = max(
@@ -597,18 +644,23 @@ class _Pairs:
         told = bool(found.refs)
         # What states nothing aside is taken from the two whatever they state.
         whatever = [each for each, aside in from_both if not any(aside)]
-        if whatever and (found.doubt or self.taken.left_over(key, against, whatever, None) is None):
+        more = self.beside(key, against, periods, held)
+        if (
+            whatever
+            and not more
+            and (found.doubt or self.taken.left_over(key, against, whatever, None) is None)
+        ):
             away.silent.setdefault(key, set()).add(against)
             away.silent.setdefault(against, set()).add(key)
         if unsure or found.doubt:
             return None, told
         keys = [each for each, _ in from_both]
-        if self.taken.left_over(key, against, keys, None) is None:
+        if self.taken.left_over(key, against, keys, None, more) is None:
             return None, told and not self.taken.unread(keys, key, against)
         found = self._in_the_period(found, key, against, start)
         if found is None:
             return None, told
-        if (left := self.taken.left_over(key, against, keys, start)) is None:
+        if (left := self.taken.left_over(key, against, keys, start, more)) is None:
             return None, told
         between, member = left
         if between == set(found.refs) and found.member not in between:
@@ -736,12 +788,11 @@ type _Amount = tuple[_Key, _Aside]
 @dataclass(kw_only=True)
 class _Away:
     """`amounts` taken away in the periods two amounts share, one for all the cells and periods that
-    have the same, and those of them taken away more than once, `often`. `silent` are the amounts
-    that, beside each amount, these leave no witness in any period, and `reach` those of them that
-    overlap each amount."""
+    have the same, each with how often it is. `silent` are the amounts that, beside each amount and
+    no third, these leave no witness in any period, and `reach` those of them that overlap each
+    amount."""
 
-    amounts: Sequence[_Amount]
-    often: frozenset[_Amount]
+    amounts: Mapping[_Amount, int]
     silent: dict[_Key, set[_Key]] = field(default_factory=dict, init=False)
     reach: dict[_Amount, frozenset[_Amount]] = field(default_factory=dict, init=False)
 
@@ -749,8 +800,9 @@ class _Away:
 @dataclass(kw_only=True)
 class _TakenAway:
     """The amounts of a search that are taken away, by their `_KIND` and period, and with `whole`
-    false not all that overlap them were read. With `spare`, one of them alone takes nothing from
-    two amounts. `steps` counts those compared."""
+    false not all that overlap them were read. With `spare`, a
+    witness need be in only one more amount than in those taken away. `steps` counts those
+    compared."""
 
     kinds: Mapping[int, Mapping[int, Mapping[_Amount, int]]]
     search: _Search
@@ -760,9 +812,10 @@ class _TakenAway:
     whole: bool
     spare: bool
     steps: int = 0
+    _counted: dict[Hashable, tuple[set[str], str] | None] = field(default_factory=dict, init=False)
     _meet: dict[tuple[int, int, int], bool] = field(default_factory=dict, init=False)
     _beside: dict[tuple[int, int, int], _Away] = field(default_factory=dict, init=False)
-    _alike: dict[frozenset[tuple[_Amount, bool]], _Away] = field(default_factory=dict, init=False)
+    _alike: dict[frozenset[tuple[_Amount, int]], _Away] = field(default_factory=dict, init=False)
 
     @classmethod
     def of(
@@ -805,17 +858,14 @@ class _TakenAway:
             counts: Counter[_Amount] = Counter()
             for period in near:
                 counts.update(self.kinds[kind].get(period, {}))
-            amounts = frozenset((amount, count > 1) for amount, count in counts.items())
+            amounts = frozenset(counts.items())
             if amounts not in self._alike:
-                self._alike[amounts] = _Away(
-                    amounts=sorted(counts),
-                    often=frozenset(amount for amount, several in amounts if several),
-                )
+                self._alike[amounts] = _Away(amounts=counts)
             self._beside[at] = self._alike[amounts]
         return self._beside[at]
 
     def from_both(self, away: _Away, one: _Amount, other: _Amount) -> list[_Amount]:
-        """Those of `away` that may overlap both of two amounts, twice each one of `often`."""
+        """Those of `away` that may overlap both of two amounts, each as often as it is there."""
         for amount in (one, other):
             if amount not in away.reach:
                 self.steps += len(away.amounts)
@@ -823,7 +873,7 @@ class _TakenAway:
                     each for each in away.amounts if self._meets(each, amount)
                 )
         both = away.reach[one] & away.reach[other]
-        return sorted([*both, *(both & away.often)])
+        return [each for each in sorted(both) for _ in range(away.amounts[each])]
 
     def _meets(self, one: _Amount, other: _Amount) -> bool:
         (key, aside), (against, beside) = one, other
@@ -858,20 +908,91 @@ class _TakenAway:
         )
 
     def left_over(
-        self, one: _Key, other: _Key, away: Sequence[_Key], period: str | None
+        self,
+        one: _Key,
+        other: _Key,
+        away: Sequence[_Key],
+        period: str | None,
+        more: Mapping[_Key, set[int]] | None = None,
     ) -> tuple[set[str], str] | None:
         """The places or parties of `one` and `other` in a role that alone tells them from all of
         `away`, and a country or a party in both that none of `away` has, in `period` or today
-        (`Memberships.left_over`). With `spare`, one that no more than one of `away` has."""
-        if self.spare and away:
-            self.steps += len(away) ** 2
-            rests = [(*away[:at], *away[at + 1 :]) for at in range(len(away))]
-        else:
-            rests = [away]
-        for rest in rests:
-            if (left := self._left_over(one, other, rest, period)) is not None:
-                return left
+        (`Memberships.left_over`). Else, with `more` (`_Pairs.beside`) or `spare`, one that is
+        `counted` twice."""
+        if (left := self._left_over(one, other, away, period)) is not None:
+            return left
+        if not more and not self.spare:
+            return None
+        # The same amounts in another cell or year give the same count.
+        numbers = {side: at for at, side in enumerate(sorted(set().union(*(more or {}).values())))}
+        added = {
+            key: frozenset(numbers[side] for side in sides)
+            for key, sides in sorted((more or {}).items())
+        }
+        asked = one, other, tuple(away), period, tuple(added.items())
+        if asked not in self._counted:
+            self._counted[asked] = self.counted(one, other, away, period, added)
+        return self._counted[asked]
+
+    def counted(
+        self,
+        one: _Key,
+        other: _Key,
+        away: Sequence[_Key],
+        period: str | None,
+        more: Mapping[_Key, frozenset[int]],
+    ) -> tuple[set[str], str] | None:
+        """The places or parties of `one` and `other` in a role, and a country or a party in both
+        that is surely in two more of the amounts added than those of `away` it may be in, or one
+        more with `spare`. The amounts of `more` count that differ from the two in that role alone,
+        and at most `_MOST_WITNESSES` of what is in both are tried."""
+        for index, name in enumerate(self.names):
+            if name != PLACE_ROLE and name not in PARTY_ROLES:
+                continue
+            first, second = (self.search.text(name, key[index]) for key in (one, other))
+            taken = [self.search.text(name, key[index]) for key in away]
+            if first is None or second is None or None in taken:
+                continue
+            refs = Counter(cast("list[str]", taken))
+            added = {
+                text: sides
+                for key, sides in more.items()
+                if {(*each[:index], *each[index + 1 :]) for each in (one, other, key)}
+                == {(*key[:index], *key[index + 1 :])}
+                and (text := self.search.text(name, key[index])) is not None
+            }
+            tried: set[str] = set()
+            while len(tried) < _MOST_WITNESSES and not self.memberships.spent():
+                left = self.memberships.left_over(name, first, second, tried, period)
+                if left is None or left in tried:
+                    break
+                tried.add(left)
+                self.steps += len(refs) + len(added)
+                away_from = sum(
+                    count for ref, count in refs.items() if not self._apart(name, left, ref)
+                )
+                sides = set[int]().union(
+                    *(held for ref, held in added.items() if self._has(name, ref, left, period))
+                )
+                if max(2, len(sides)) - away_from >= (1 if self.spare else 2):
+                    return {first, second}, left
         return None
+
+    def _apart(self, name: str, member: str, ref: str) -> bool:
+        """Whether `ref` surely has nothing of `member`, in any year."""
+        return self.memberships.left_over(name, member, member, {ref}, None) is not None
+
+    def _has(self, name: str, ref: str, member: str, period: str | None) -> bool:
+        """Whether `ref` surely has all of `member`, in `period` or today."""
+        if ref == member:
+            return True
+        if self.memberships.left_over(name, member, ref, (), period) != member:
+            return False
+        if period is None:
+            return True
+        one, other = sorted((member, ref))
+        shared = self.memberships.shared_in(name, one, other, member, period)
+        return shared is not None and not shared.doubt
 
     def _left_over(
         self, one: _Key, other: _Key, away: Sequence[_Key], period: str | None

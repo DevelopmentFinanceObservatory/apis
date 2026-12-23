@@ -229,16 +229,22 @@ def _rows_read(feeds: Iterable[Feed | None]) -> int:
     )
 
 
-def onto(frame: Frame, computed: Frame, amounts: Amounts | None) -> Amounts | None:
+def onto(
+    frame: Frame, computed: Frame, amounts: Amounts | None, *, most_rows: int | None = None
+) -> Amounts | None:
     """What the rows of the stored `frame` add up, given `amounts`, what those of `computed` do, the
-    same result computed again. Not known where the two frames differ."""
+    same result computed again. Not known where the two frames differ, or they are more than
+    `most_rows`."""
     if amounts is None and set(amount_columns(computed)).issubset(frame.columns):
         return None
+    read = Feed(frame=computed, amounts=amounts, rows=computed.table, on={})
+    if most_rows is not None and _rows_read([read]) > most_rows:
+        return NOT_KNOWN
     shared = [column for column in amount_columns(frame) if column in computed.columns]
     if not _one_to_one(frame.table, computed.table, on=shared):
         return NOT_KNOWN
     on = {column: column for column in shared}
-    return fed(frame.table, [Feed(frame=computed, amounts=amounts, rows=computed.table, on=on)])
+    return fed(frame.table, [replace(read, on=on)])
 
 
 def summed_from(frame: Frame, source: Frame, *, coded: pa.Table) -> Amounts:

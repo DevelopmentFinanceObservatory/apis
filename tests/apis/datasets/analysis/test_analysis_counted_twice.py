@@ -752,7 +752,7 @@ def test_the_time_of_a_check_covers_its_comparisons_and_its_divisors(divided, mo
 
 
 def test_two_places_are_compared_once_for_all_the_years_of_a_sum(monkeypatch):
-    """The regions and their countries less the World, over 2 years and over 30."""
+    """Two regions and their countries less the World, over 2 years and over 30."""
     asked: list[Any] = []
     left_twice = shared_amounts._Pairs.left_twice
 
@@ -761,8 +761,10 @@ def test_two_places_are_compared_once_for_all_the_years_of_a_sum(monkeypatch):
         return left_twice(self, *args, **kwargs)
 
     monkeypatch.setattr(shared_amounts._Pairs, "left_twice", counting)
-    regions = ("africa", "asia", "europe", "EuropeanUnion", "groups/NATO")
-    countries = sorted(place_members().countries)[:60]
+    regions = ("africa", "WesternEurope")
+    lists = place_members()
+    inside = {country for region in regions for country in lists.regions[region]}
+    countries = sorted(inside & lists.countries)[:60]
     tree = _less(_only(*regions, *countries), _only(_WORLD))
 
     def compared(years: int) -> int:
@@ -997,9 +999,11 @@ _EAST, _WEST, _POOR = "EasternAfrica", "WesternAfrica", _LOW_INCOME
         (_both(_less(_only(_W), _only(_A)), _only(_EAST)), None),
         (_both(_both(_less(_only(_W), _only(_A)), _only(_K)), _only(_N)), None),
         (_both(_less(_only(_W), _only(_A)), _only(_K, spec_id=_OTHER)), None),
-        (_both(_both(_less(_only(_W), _only(_A)), _only(_K)), _only(_K)), None),
+        (_both(_both(_less(_only(_W), _only(_A)), _only(_K)), _only(_K)), (_W, _K)),
         (_both(_less(_only(_W), _only(_A)), _both(_only(_K), _only(_K))), None),
-        (_both(_both(_less(_only(_W), _only(_A)), _only(_EAST)), _only(_K)), None),
+        (_both(_both(_less(_only(_W), _only(_A)), _only(_EAST)), _only(_K)), (_W, _EAST)),
+        (_less(_both(_only(_K), _only(_W, _K)), _only(_A)), (_K,)),
+        (_both(_both(_less(_only(_W), _only(_A)), _only(_EAST)), _only(_N)), None),
         (_both(_less(_only(_W), _only(_K)), _only(_A)), (_W, _A)),
         (_both(_less(_only(_W), _only(_A)), _only("country/FRA")), (_W, "country/FRA")),
         (_both(_less(_only(_W), _only(_A)), _only(_W)), (_W,)),
@@ -1029,6 +1033,8 @@ _EAST, _WEST, _POOR = "EasternAfrica", "WesternAfrica", _LOW_INCOME
         "member-twice",
         "member-twice-on-one-side",
         "region-and-its-member",
+        "member-of-a-sum-again",
+        "region-and-a-country-outside-it",
         "whole-after-member",
         "not-in-what-was-taken",
         "world-again",
@@ -1063,10 +1069,10 @@ def test_a_place_is_counted_as_often_as_it_is_added_less_what_is_taken_away(tree
 
 @pytest.mark.parametrize(
     ("added", "warned"),
-    [((_GERMANY,), False), ((_GERMANY, _GERMANY), False), (("country/NLD",), True)],
+    [((_GERMANY,), False), ((_GERMANY, _GERMANY), True), (("country/NLD",), True)],
 )
 def test_a_total_taken_away_takes_its_donors_with_it(added, warned):
-    """DAC countries less the G7, plus Germany, counts Germany once."""
+    """DAC countries less the G7, plus Germany, counts Germany once, and plus Germany again twice."""
 
     def only(donor: str) -> dict[str, Any]:
         predicate = {"kind": "category_match", "column": "financingProvider", "values": [donor]}
