@@ -136,9 +136,9 @@ def places_or_donors_overlap_message(
         )
     if in_some_years is not None:
         return (
-            f"A figure here adds up or averages {one} and {other}{when}. The two may "
-            f"overlap: {in_some_years} may include {shared}, which may have been in it in some years "
-            "only, so the figure may count some amounts twice."
+            f"A figure here adds up or averages {one} and {other}{when}. "
+            f"{in_some_years} may include {shared} in some years only, so the figure may count some "
+            "amounts twice."
         )
     if shared in named:
         whole = other if shared == one else one

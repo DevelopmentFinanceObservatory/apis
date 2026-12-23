@@ -20,9 +20,24 @@
       "url": "https://unstats.un.org/unsd/methodology/m49/",
       "read": "2026-12-22"
     },
-    "oecd_dac_in_dates": {
-      "name": "OECD, DAC in Dates, 2006 edition, DAC members and dates of membership, with the year Portugal joined again, as the Internet Archive keeps it",
-      "url": "https://web.archive.org/web/20100215080158/http://www.oecd.org/dataoecd/3/38/1896808.pdf",
+    "mfa_latvia_dac": {
+      "name": "Ministry of Foreign Affairs of Latvia, Latvia joins the OECD Development Assistance Committee, on 19 March 2025",
+      "url": "https://www.mfa.gov.lv/en/article/latvias-importance-development-cooperation-increasing-latvia-joins-oecd-development-assistance-committee",
+      "read": "2026-12-23"
+    },
+    "oecd_dac_60": {
+      "name": "OECD, DAC 60 Highlights, 2021, DAC members by year of membership, with the year Portugal joined again, as the Ministry of Foreign Affairs of the Czech Republic publishes it",
+      "url": "https://mzv.gov.cz/file/4440613/DAC_60_Highlights.pdf",
+      "read": "2026-12-23"
+    },
+    "oecd_dac_estonia": {
+      "name": "OECD, Estonia joins the OECD Development Assistance Committee, July 2023, read through a search engine's extract",
+      "url": "https://www.oecd.org/en/about/news/press-releases/2023/07/estonia-joins-the-oecd-development-assistance-committee-dac.html",
+      "read": "2026-12-23"
+    },
+    "oecd_dac_lithuania": {
+      "name": "OECD, Lithuania joins the OECD Development Assistance Committee, November 2022, read through a search engine's extract",
+      "url": "https://www.oecd.org/en/about/news/press-releases/2022/11/lithuania-joins-the-oecd-development-assistance-committee-dac.html",
       "read": "2026-12-23"
     },
     "oecd_dac_recipients": {
@@ -64,11 +79,6 @@
       "name": "Commonwealth of Nations, its former members, as Wikipedia has it (a secondary source)",
       "url": "https://en.wikipedia.org/wiki/Member_states_of_the_Commonwealth_of_Nations",
       "read": "2026-12-22"
-    },
-    "wikipedia_dac": {
-      "name": "Development Assistance Committee, which the Republic of Korea joined in 2010, as Wikipedia has it (a secondary source)",
-      "url": "https://en.wikipedia.org/wiki/Development_Assistance_Committee",
-      "read": "2026-12-23"
     },
     "wikipedia_east_germany": {
       "name": "East Germany, the day it became part of the Federal Republic of Germany, as Wikipedia has it (a secondary source)",
@@ -1415,31 +1425,40 @@
   "join_years": {
     "groups/OECD.DAC": {
       "name": "Development Assistance Committee",
-      "sources": ["oecd_dac_in_dates", "wikipedia_dac"],
+      "sources": ["mfa_latvia_dac", "oecd_dac_60", "oecd_dac_estonia", "oecd_dac_lithuania"],
       "members": {
         "country/AUS": 1966,
         "country/AUT": 1965,
         "country/BEL": 1960,
         "country/CAN": 1960,
         "country/CHE": 1968,
+        "country/CZE": 2013,
         "country/DEU": 1960,
         "country/DNK": 1963,
         "country/ESP": 1991,
+        "country/EST": 2023,
         "country/FIN": 1975,
         "country/FRA": 1960,
-        "country/GBR": 1961,
+        "country/GBR": 1960,
         "country/GRC": 1999,
+        "country/HUN": 2016,
         "country/IRL": 1985,
+        "country/ISL": 2013,
         "country/ITA": 1960,
         "country/JPN": 1960,
         "country/KOR": 2010,
+        "country/LTU": 2022,
         "country/LUX": 1992,
+        "country/LVA": 2025,
         "country/NLD": 1960,
         "country/NOR": 1962,
         "country/NZL": 1973,
+        "country/POL": 2013,
         "country/PRT": 1991,
+        "country/SVK": 2013,
+        "country/SVN": 2013,
         "country/SWE": 1965,
-        "country/USA": 1961
+        "country/USA": 1960
       }
     }
   },

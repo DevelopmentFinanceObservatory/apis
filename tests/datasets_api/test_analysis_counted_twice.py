@@ -1355,7 +1355,8 @@ def test_a_party_is_in_a_total_from_the_year_it_joined(year, sure):
     assert parties.left_over(_GERMANY, _G7, (_KENYA,), None) == _GERMANY
 
 
-_KOREA, _POLAND = "country/KOR", "country/POL"
+_KOREA, _POLAND, _TURKEY = "country/KOR", "country/POL", "country/TUR"
+_NON_DAC = "DACNonDACCountries"
 
 
 def _donor(ref: str) -> dict[str, Any]:
@@ -1369,9 +1370,11 @@ def _donor(ref: str) -> dict[str, Any]:
         (_both(_donor(_DAC), _donor(_KOREA)), "1995", _KOREA, _DAC),
         (_both(_donor(_DAC), _donor(_KOREA)), "2010", _KOREA, _DAC),
         (_both(_donor(_DAC), _donor(_KOREA)), "2011", _KOREA, None),
-        (_both(_donor(_DAC), _donor(_POLAND)), "2021", _POLAND, _DAC),
+        (_both(_donor(_DAC), _donor(_POLAND)), "2010", _POLAND, _DAC),
+        (_both(_donor(_DAC), _donor(_POLAND)), "2021", _POLAND, None),
+        (_both(_donor(_NON_DAC), _donor(_TURKEY)), "2021", _TURKEY, _NON_DAC),
         (_both(_donor(_DAC), _donor("country/ROU")), "1995", "country/ROU", None),
-        (_both(_less(_donor(_DAC), _donor(_G7)), _donor(_POLAND)), "2021", _POLAND, _DAC),
+        (_both(_less(_donor(_DAC), _donor(_G7)), _donor(_POLAND)), "2010", _POLAND, _DAC),
         (_both(_less(_donor(_DAC), _donor(_G7)), _donor(_GERMANY)), "2021", None, None),
         (_both(_less(_donor(_DAC), _donor(_GERMANY)), _donor(_KOREA)), "1995", _KOREA, _DAC),
     ],
@@ -1379,6 +1382,8 @@ def _donor(ref: str) -> dict[str, Any]:
         "joined-later",
         "joined-in-the-year",
         "joined",
+        "joined-in-2013",
+        "joined-in-2013-and-since",
         "a-member-no-source-dates",
         "one-the-total-counts-in-every-year",
         "beside-others-taken",
@@ -1386,10 +1391,10 @@ def _donor(ref: str) -> dict[str, Any]:
         "joined-later-beside-another-taken",
     ],
 )
-def test_a_donor_is_surely_in_the_dac_total_only_from_a_year_a_source_gives(
+def test_a_donor_is_surely_in_a_total_of_donors_only_from_a_year_a_source_gives(
     tree, year, member, in_some_years
 ):
-    donors = (_DAC, _G7, _GERMANY, _KOREA, _POLAND, "country/ROU")
+    donors = (_DAC, _NON_DAC, _G7, _GERMANY, _KOREA, _POLAND, _TURKEY, "country/ROU")
     data = _flows(*((donor, _KENYA, 9.0) for donor in donors), period=year)
     _, result = _run(tree, data)
 

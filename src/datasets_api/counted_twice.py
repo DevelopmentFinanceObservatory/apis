@@ -288,7 +288,7 @@ class _Parties:
     def _join_days(self, ref: str) -> JoinDays:
         """The day each member of `ref` joined it. What a total counts beside its group's members
         is in it in every year. A member of a donor total whose day no source gives has
-        `_DAY_NOT_KNOWN`, since a total such as DAC countries may lack it in any year."""
+        `_DAY_NOT_KNOWN`, since a total such as non-DAC countries may lack it in any year."""
         from entity_resolution.place_members import countries_of, join_days
         from entity_resolution.shared import shared_membership_policy
 
