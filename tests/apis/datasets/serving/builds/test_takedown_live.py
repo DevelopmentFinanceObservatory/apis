@@ -29,6 +29,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance import overlaps, upkeep
+from dfo_apis.presentation.components.withdraw import TakedownImpact
 from dfo_apis.presentation.shares.withdrawn_cards import AffectedShares, Drawings, PublicVersions
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
@@ -266,6 +267,14 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
     monkeypatch.setattr(upkeep, "LiveArtifactInventory", lambda store: None)
     # These takedowns have no Presentation store, so nothing is drawn on their versions and no
     # share shows them.
+    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
+    monkeypatch.setattr(
+        upkeep, "withdraw_drawn_on", lambda *, versions, **_: TakedownImpact(tuple(versions))
+    )
+    monkeypatch.setattr(upkeep, "_refuses_live_slots", lambda *_, **__: False)
+    monkeypatch.setattr(upkeep, "configured_purge", lambda: None)
+    monkeypatch.setattr(upkeep, "_purge_edge", lambda versions, edge: 0)
     monkeypatch.setattr(upkeep, "drawn_components", lambda store, versions: 0)
     monkeypatch.setattr(upkeep, "_drawn_rows", lambda versions: [])
     monkeypatch.setattr(upkeep, "_require_presentation_user", lambda: None)
@@ -281,12 +290,14 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
         *,
         dry_run: bool = False,
         serving: str = _COMMIT,
+        components: bool = True,
         **options: int,
     ) -> tuple[int, list[dict[str, object]]]:
         current.clear()
         current.update(buckets)
         lines.clear()
-        # Set on each call, since the `recover` fixture sets both too.
+        # Set on each call, since the `recover` fixture sets them too.
+        monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", str(components))
         monkeypatch.setattr(
             upkeep,
             "LiveArtifactStore",
@@ -770,6 +781,7 @@ def recover(monkeypatch, store, jobs) -> Callable[..., tuple[int, list[dict[str,
 
     def run(buckets: Mapping[Tier, DirectoryObjects]) -> tuple[int, list[dict[str, object]]]:
         lines.clear()
+        monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "false")
         monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
         monkeypatch.setattr(
             upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})

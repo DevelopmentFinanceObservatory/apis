@@ -640,10 +640,13 @@ def test_each_rebuild_with_a_withdrawn_row_is_named_until_it_is_accepted(
     assert {*_printed(lines)} == {*given}
     assert not {ids[each.item.dataset] for each in others} & {*given}
     given += listed
+    # A card left makes the run print the next command.
+    monkeypatch.setattr(upkeep, "old_cards_on", lambda store, versions: ["cmp_1"])
     status, lines = command(buckets, down.name, accept_standing=given)
     [line] = [line for line in lines if "standing_versions" in line]
-    assert (status, "no share, chart or page" in line["other_versions_result"]) == (0, True)
+    assert (status, "no share, chart or page" in line["other_versions_result"]) == (4, True)
     assert {*_printed(lines)} == {*given}
+    monkeypatch.setattr(upkeep, "old_cards_on", lambda store, versions: [])
     assert cli.main(_command(lines)) == 0
 
 

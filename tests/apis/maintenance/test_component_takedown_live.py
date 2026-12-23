@@ -878,7 +878,8 @@ def test_no_takedown_withdraws_a_live_slot_that_shows_clean_data_now(
     stale = mapped == "before"
     [line] = [line for line in lines if line["event"] == "datasets_version_taken_down"]
     # A page saved with a slot on `_DERIVED` still draws on it, and no takedown withdraws a page.
-    left = {"before": (4, 2), "after": (0, 0), "edited": (4, 1)}
+    # With components off the copies at the edge are left too, so each run exits 4.
+    left = {"before": (4, 2), "after": (4, 0), "edited": (4, 1)}
     assert (status, line["drawn_components"]) == left[mapped]
     assert map_fixtures._map(presentation, store, copies).deferred == 0
     assert [each.components for each in upkeep.unfinished_takedowns(store)] == [1] * stale
@@ -1066,7 +1067,7 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
         status, lines = run(accept_unnamed=1)
         last = lines[-1]
         # The accepted share is still public, as the line says, and the old card is left.
-        assert status == 0
+        assert status == 4
         assert (
             _claimed(
                 last,
@@ -3438,14 +3439,15 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         assert set(planned["standing_versions"].values()) == {"not_searched:digest"}
         not_searched = list(planned["standing_versions"])
 
-        # Only the exact counts settle the shares no run can clear.
-        for accepted, exit_code in (
-            ({}, 4),
-            ({"accept_unnamed": 3}, 4),
-            ({"accept_unnamed": 4, "accept_standing": not_searched}, 0),
+        # Only the exact counts settle the shares no run can clear, and the old card is left then.
+        for accepted, not_done in (
+            ({}, 3),
+            ({"accept_unnamed": 3}, 3),
+            ({"accept_unnamed": 4, "accept_standing": not_searched}, 1),
         ):
             status, lines = run(**accepted)
-            assert status == exit_code
+            assert (status, len(lines[-1]["not_done"])) == (4, not_done)
+            assert _claimed(lines[-1], "not_done", _OLD_CARDS_LEFT) == 1
             assert _reported(lines, "datasets_version_taken_down") == expected
             loud = {
                 each["share_id"]: each["frames"]

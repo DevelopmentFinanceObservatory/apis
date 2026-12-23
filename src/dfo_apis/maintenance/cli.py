@@ -56,13 +56,13 @@ stays in soft delete until the operator removes it, and the run's `state`: `purg
 version it reached has a purge row, else `withdrawing`, naming those versions. A version is
 `purged` once a check after the tombstones finds every registered and listed name a tombstone in
 both buckets. It exits 1 when a listing or a write failed, which a second run retries, 3 while a
-version is `withdrawing`, 4 once all are `purged` while `DFO_TAKEDOWN_COMPONENTS` is off and
-live components or pages still draw on the versions it reached, or that count could not be read,
-or shares are left for a person to settle, or a version of either store that can hold the
-figures stands (`standing_versions`), which needs its own takedown or, when it can be sound,
-`--accept-standing` with its id or that of its dataset, or the v2 id of a v1 definition
-cannot be worked out (`uncovered_in_v2`) and `--accept-uncovered` does not name the id, and 0 once all are `purged`
-with nothing owed. A second run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
+version is `withdrawing`, 4 once all are `purged` while anything else is left, and 0 when nothing
+is. What is left can be a component, page or old card not withdrawn, copies at the edge not purged,
+as in every run while `DFO_TAKEDOWN_COMPONENTS` is off, shares for a person to settle, a search cut
+short, a version of either store that can hold the figures (`standing_versions`), which needs its
+own takedown or, when it can be sound, `--accept-standing` with its id or that of its dataset, or
+the v2 id of a v1 definition that cannot be worked out (`uncovered_in_v2`) and that
+`--accept-uncovered` does not name. A second run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
 landed under its versions' prefixes since the first. A run for a withdrawn `cv_` whose version
 row is gone tombstones the objects under its prefix and nothing else. It refuses before writing
 anything, with one `datasets_maintenance_failed` line and exit 1, a `cv_` with neither a version

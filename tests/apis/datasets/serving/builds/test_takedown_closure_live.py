@@ -315,6 +315,52 @@ def test_a_repeat_after_the_daily_delete_names_what_the_first_run_named(
     assert (first, status, taken["standing_versions"]) == (4, 4, {grouping: "equal_digest"})
 
 
+def _one_old_card(store, versions) -> list[str]:
+    return ["cmp_1"]
+
+
+@pytest.mark.parametrize("path", ["v2", "api"])
+@pytest.mark.parametrize(
+    ("left", "exit_status", "said"),
+    [
+        ("nothing", 0, None),
+        ("old-card", 4, "old cards (cmp_)"),
+        ("edge", 4, "copies cached at the edge"),
+        ("files-unread", 1, "files left in the buckets"),
+        ("write-failed", 1, "files could not be listed or overwritten"),
+    ],
+)
+def test_a_run_that_says_it_is_unfinished_never_exits_0(
+    store, buckets, command, publish, monkeypatch: pytest.MonkeyPatch, path, left, exit_status, said
+):
+    dataset = _posted(store, _OPEN)
+    down = (
+        _record(store, dataset, _ROWS)
+        if path == "api"
+        else publish(min(_ids(_PINNED).imported), _ROWS)
+    )
+    if left == "old-card":
+        monkeypatch.setattr(upkeep, "old_cards_on", _one_old_card)
+    elif left == "files-unread":
+        monkeypatch.setattr(upkeep, "_report_api_files", lambda *_: ({}, False))
+    elif left == "write-failed":
+        name = "take_down_api" if path == "api" else "take_down"
+        take_down = getattr(upkeep, name)
+
+        def failing(*args, **kwargs):
+            outcome = take_down(*args, **kwargs)
+            return replace(outcome, failed=["working:cv/data.csv"])
+
+        monkeypatch.setattr(upkeep, name, failing)
+
+    status, lines = command(buckets, down, components=left != "edge")
+
+    not_done = [each for line in lines for each in line.get("not_done", ())]
+    assert (status, len(not_done)) == (exit_status, 0 if said is None else 1)
+    assert (lines[-1]["event"] == "datasets_takedown_unfinished") is (said is not None)
+    assert said is None or said in not_done[0]
+
+
 @pytest.mark.parametrize("digest", [None, "f" * 64], ids=["missing", "wrong"])
 def test_a_version_is_known_by_its_id_when_its_digest_is_missing_or_wrong(
     store, buckets, command, publish, digest
@@ -690,9 +736,12 @@ def test_a_public_version_of_another_dataset_is_cleared_only_on_its_own_figures(
 
     # The command it prints runs as printed, whatever kind of version it names.
     assert _accepted(_line(lines, "datasets_takedown_unfinished")) == {sound}
+    assert command(buckets, down, accept_standing=[sound, *standing])[0] == 0
+    monkeypatch.setattr(upkeep, "old_cards_on", _one_old_card)
     status, lines = command(buckets, down, accept_standing=[sound, *standing])
     unfinished = _line(lines, "datasets_takedown_unfinished")
-    assert (status, _accepted(unfinished)) == (0, {sound, *standing})
+    assert (status, _accepted(unfinished)) == (4, {sound, *standing})
+    monkeypatch.setattr(upkeep, "old_cards_on", lambda store, versions: [])
     assert _run(shlex.split(unfinished["command"])) == 0
 
 
@@ -793,10 +842,13 @@ def test_an_operator_can_give_a_search_more_time(
     monkeypatch.setattr(same_data, "SEARCH_LIMIT", timedelta(milliseconds=100))
     monkeypatch.setattr(same_data, "_equal_rows", slow)
     assert command(buckets, down)[0] == 4
+    monkeypatch.setattr(upkeep, "old_cards_on", _one_old_card)
     status, lines = command(buckets, down, search_limit=60)
-    assert status == 0
+    unfinished = _line(lines, "datasets_takedown_unfinished")
+    assert (status, len(unfinished["not_done"])) == (4, 1)
     # The client waits longer than the server lets the search run.
     assert waits[-1] > 60
-    unfinished = shlex.split(_line(lines, "datasets_takedown_unfinished")["command"])
-    assert _run(unfinished) == 0
-    assert unfinished[unfinished.index("--search-limit") + 1] == "60"
+    printed = shlex.split(unfinished["command"])
+    monkeypatch.setattr(upkeep, "old_cards_on", lambda store, versions: [])
+    assert _run(printed) == 0
+    assert printed[printed.index("--search-limit") + 1] == "60"
