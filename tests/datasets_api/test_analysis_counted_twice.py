@@ -850,21 +850,25 @@ _KNOWN = Memberships(
 )
 
 
+# Arrow's threads can free a buffer after the call that made it returns, and freeing one whose
+# pool is gone crashes the process. The module keeps the pool.
+_MEASURED = pa.proxy_memory_pool(pa.default_memory_pool())
+
+
 def test_the_check_of_a_large_frame_takes_less_memory_than_a_reducer_reserves(monkeypatch):
     """The cheapest reservation covers the step's own work as well, so the check has half."""
     monkeypatch.setattr(amounts, "entity_roles", lambda _: ("observationAbout", "stat_var_purpose"))
     rows = 100_000
     frame = _summed_twice(rows)
-    pool = pa.proxy_memory_pool(pa.default_memory_pool())
     default = pa.default_memory_pool()
-    pa.set_memory_pool(pool)
+    pa.set_memory_pool(_MEASURED)
     try:
         found = _checked(frame, dataclasses.replace(_KNOWN, places=lambda _: ()))
     finally:
         pa.set_memory_pool(default)
 
     assert found is None
-    assert pool.max_memory() < rows * pricing.LOW_CARDINALITY_REDUCER_BYTES_PER_ROW / 2
+    assert _MEASURED.max_memory() < rows * pricing.LOW_CARDINALITY_REDUCER_BYTES_PER_ROW / 2
 
 
 def test_a_search_that_would_take_too_long_says_it_could_not_be_checked(monkeypatch):
