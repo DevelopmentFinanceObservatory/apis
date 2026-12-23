@@ -235,13 +235,21 @@ def _parts(amounts: Amounts | None) -> tuple[CountedRows, ...]:
 def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> CountedTwice | None:
     """What a value of a frame counts twice, the surest found, given what the frame's values add up:
     in its own sum, or in one it was divided by. A row that names its one amount counts none
-    twice."""
+    twice. Every sum is checked in the one time `Memberships.spent` allows, and what is left when it
+    is over could not be checked."""
     if amounts is None:
         return None
     if amounts.parts is None:
         return CountedTwice()
+    if memberships.spent():
+        return CountedTwice()
     found = [shared_amount(_added(amounts.parts), memberships=memberships)]
     for divisors in amounts.divisors:
+        if found[-1] is not None and not found[-1].doubt:
+            break
+        if memberships.spent():
+            found.append(CountedTwice())
+            break
         read = divisors.sums.unique()
         parts = [
             _of_rows(part, array_kernel("is_in", part.values, value_set=read))

@@ -15,7 +15,7 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from code_index.shared import get_index
-from datasets_api import analysis, counted_twice, pricing
+from datasets_api import analysis, counted_twice, place_overlaps, pricing
 from datasets_api.analysis import (
     AnalysisRequest,
     ResolvedRoot,
@@ -38,6 +38,7 @@ from dfo_analysis_engine.engine.memberships import (
     PlaceOverlap,
 )
 from dfo_analysis_engine.engine.party_overlaps import PartyCells
+from entity_resolution import place_members as place_members_module
 from entity_resolution.place_members import place_members
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import build_frame
@@ -55,7 +56,7 @@ _CODE = "places_or_donors_overlap"
 _ONE, _OTHER = "spec_" + "1" * 32, "spec_" + "2" * 32
 _V1 = "cv_" + "1" * 32
 _KENYA, _UGANDA, _WORLD = "country/KEN", "country/UGA", "Earth"
-_GERMANY, _DAC = "country/DEU", "DACCountriesTotal"
+_GERMANY, _DAC, _G7 = "country/DEU", "DACCountriesTotal", "GroupOfSeven"
 _LOW_INCOME, _NIGERIA = "WorldBankLowIncome", "country/NGA"
 _NAMES = {_KENYA: "Kenya", _UGANDA: "Uganda", _WORLD: "World", _NIGERIA: "Nigeria"}
 # A region no list declares.
@@ -736,25 +737,79 @@ def test_a_run_that_was_checked_leaves_the_other_warnings_of_its_frame():
     assert _stored(stores) == (1, ["reporters_summed"])
 
 
-def test_the_reads_of_one_run_share_one_time_budget(monkeypatch):
+def test_the_reads_of_one_run_share_the_time_of_its_check(monkeypatch):
     clock = [100.0]
     left: list[float] = []
 
     class _Slow:
         def lookup(self, refs: Any, *, deadline: float) -> dict[str, dict[str, str]]:
             left.append(deadline - clock[0])
-            clock[0] += 3.0
+            clock[0] += 2.0
             return {}
 
     monkeypatch.setattr(counted_twice, "monotonic", lambda: clock[0])
     reads = counted_twice.OverlapReads(enrichment=cast("Any", _Slow()))
     reads.lookup(["geoId/06"])
-    clock[0] += 60.0  # The time a step computes is not spent on reads.
+    clock[0] += 1.0  # Comparing takes of the same time.
     reads.lookup(["geoId/06"])
     with pytest.raises(GraphReadError):
         reads.lookup(["geoId/06"])
 
-    assert left == [counted_twice.GRAPH_BUDGET_S, counted_twice.GRAPH_BUDGET_S - 3.0]
+    reading = counted_twice.CHECK_BUDGET_S - counted_twice._COMPARING_S
+    assert left == [reading, reading - 3.0]
+
+
+@pytest.mark.parametrize("divided", [False, True])
+def test_the_time_of_a_check_covers_its_comparisons_and_its_divisors(divided, monkeypatch):
+    """Each look at the clock takes a tenth of a second. No year can show an amount counted twice,
+    since the World is taken away, so the search has every pair to compare."""
+    clock = [0.0]
+
+    def ticking() -> float:
+        clock[0] += 0.1
+        return clock[0]
+
+    monkeypatch.setattr(counted_twice, "monotonic", ticking)
+    regions = ("africa", "asia", "europe", "EasternAfrica", "WesternAfrica", "SouthernAsia")
+    countries = sorted(place_members().countries)[:40]
+    data = _places(*((place, 1.0) for place in (_WORLD, *regions, *countries)))
+    tree = _less(_only(*regions, *countries), _only(_WORLD))
+    if divided:
+        tree = step("share_of", _only(_KENYA, spec_id=_OTHER), tree)
+    stores, result = _run(tree, data, _places((_KENYA, 1.0)))
+
+    assert "could not be checked" in _warnings(result)[0]["message"]
+    assert clock[0] < counted_twice.CHECK_BUDGET_S + 1.0
+    # Another run may end in time, so this answer stands for a short while alone.
+    assert _stored(stores) == (1, [])
+    with stores.store.transaction() as tx:
+        [row] = tx.fetch_all("SELECT facts_basis FROM datasets.analysis_answer")
+    assert analysis.OVERLAP_UNCHECKED in row["facts_basis"]
+
+
+def test_two_places_are_compared_once_for_all_the_years_of_a_sum(monkeypatch):
+    """The regions and their countries less the World, over 2 years and over 30."""
+    asked: list[Any] = []
+    left_twice = shared_amounts._Pairs.left_twice
+
+    def counting(self: Any, *args: Any, **kwargs: Any) -> Any:
+        asked.append(args)
+        return left_twice(self, *args, **kwargs)
+
+    monkeypatch.setattr(shared_amounts._Pairs, "left_twice", counting)
+    regions = ("africa", "asia", "europe", "EuropeanUnion", "groups/NATO")
+    countries = sorted(place_members().countries)[:60]
+    tree = _less(_only(*regions, *countries), _only(_WORLD))
+
+    def compared(years: int) -> int:
+        asked.clear()
+        places = (_WORLD, *regions, *countries)
+        rows = [(place, 1.0, f"{1990 + at}") for place in places for at in range(years)]
+        _, result = _run(tree, _places(*rows))
+        assert _warnings(result) == []
+        return len(asked)
+
+    assert 0 < compared(2) == compared(30)
 
 
 def _frame_of(table: pa.Table) -> Any:
@@ -1191,3 +1246,104 @@ def test_the_world_less_a_group_and_each_of_its_members_over_many_years_is_no_fi
     _, result = _run(_both(_less(_only(_W), _only(_A)), _only(*members)), data)
 
     assert _warnings(result) == []
+
+
+_NATO, _FINLAND, _EU, _CROATIA = "groups/NATO", "country/FIN", "EuropeanUnion", "country/HRV"
+
+
+@pytest.mark.parametrize(
+    ("tree", "year", "member", "in_some_years"),
+    [
+        (_both(_only(_NATO), _only(_FINLAND)), "2010", _FINLAND, _NATO),
+        (_both(_only(_NATO), _only(_FINLAND)), "2024", _FINLAND, None),
+        (_only(_NATO, _FINLAND), "2010", _FINLAND, _NATO),
+        (_both(_only(_EU), _only(_CROATIA)), "2005", _CROATIA, _EU),
+        (_both(_only(_EU), _only("EasternEurope")), "1990", "country/BGR", _EU),
+        (_both(_only(_EU), _only("EasternEurope")), "2005", "country/CZE", None),
+        (
+            _both(_both(_less(_only(_W), _only(_A)), _only(_NATO)), _only(_FINLAND)),
+            "2010",
+            _NATO,
+            None,
+        ),
+        (_both(_less(_only(_NATO), _only(_K)), _only(_FINLAND)), "2010", _FINLAND, _NATO),
+        (_both(_less(_only(_NATO), _only("groups/EEA")), _only(_FINLAND)), "2024", None, None),
+        (_both(_only(_EU), _only("geoId/HRV")), "2005", "geoId/HRV", _EU),
+        (_both(_only(_EU), _only("geoId/HRV")), "2020", "geoId/HRV", None),
+        (_both(_less(_only(_EU), _only("country/GBR")), _only("europe")), "1950", None, None),
+    ],
+    ids=[
+        "joined-later",
+        "joined",
+        "in-one-sum",
+        "a-second-group",
+        "all-shared-joined-later",
+        "one-shared-had-joined",
+        "the-world-has-it-in-every-year",
+        "taken-from-neither",
+        "taken-with-it",
+        "part-of-a-country-that-joined-later",
+        "part-of-a-country-that-had-joined",
+        "no-witness-that-had-joined",
+    ],
+)
+def test_a_country_is_in_a_group_from_the_year_it_joined(tree, year, member, in_some_years):
+    places = (_W, _A, _K, _NATO, _FINLAND, _EU, _CROATIA, "EasternEurope", "groups/EEA")
+    places += ("geoId/HRV", "country/GBR", "europe")
+    state = {"typeOf": ("AdministrativeArea1",), "containedInPlace": (_CROATIA,)}
+    graph = FakeMintGraphReader(arcs={"geoId/HRV": state})
+    data = _places(*((place, float(at + 1), year) for at, place in enumerate(places)))
+    _, result = _run(tree, data, enrichment=_reads(graph))
+
+    found = result.evaluation.counted_twice
+    assert (found and (found.member, found.in_some_years)) == (member and (member, in_some_years))
+    assert len(_warnings(result)) == (member is not None)
+
+
+def test_the_year_of_a_true_double_is_named_before_one_in_which_none_is_sure():
+    data = _places(*((ref, 1.0, year) for ref in (_NATO, _FINLAND) for year in ("2010", "2024")))
+    tree = step("aggregate", _root(), aggregation="sum", group_by=[])
+    _, result = _run(tree, data)
+
+    found = result.evaluation.counted_twice
+    assert (found.period, found.member, found.in_some_years) == ("2024", _FINLAND, None)
+
+
+@pytest.mark.parametrize(
+    ("days", "expected"),
+    [
+        ({_FINLAND: "2000-01-01"}, (_FINLAND, None)),
+        ({_FINLAND: "2023-04-04"}, (_FINLAND, _NATO)),
+        ({_KENYA: "2000-01-01"}, None),
+        ({}, None),
+        (None, (_FINLAND, None)),
+    ],
+    ids=["joined", "later", "no-day-for-the-member", "no-days-left", "a-group-without-days"],
+)
+def test_a_member_whose_day_is_not_known_is_no_overlap(days, expected):
+    found = place_overlaps.overlap_from(
+        (_NATO, days), (_FINLAND, None), {_FINLAND}, start="2010-01-01", shared=_FINLAND
+    )
+
+    assert (found and (found.shared, found.in_some_years)) == expected
+    assert (_FINLAND in place_overlaps.in_all_from("2010-01-01", {_FINLAND}, days, None)) is (
+        expected == (_FINLAND, None)
+    )
+
+
+@pytest.mark.parametrize(("year", "sure"), [("1965", False), ("2021", True)])
+def test_a_party_is_in_a_total_from_the_year_it_joined(year, sure, monkeypatch):
+    """No total of the code index has a group with days, so the G7 is given Germany's."""
+    real = place_members_module.join_days
+    monkeypatch.setattr(
+        place_members_module,
+        "join_days",
+        lambda policy, ref: {_GERMANY: "1975-11-15"} if ref == _G7 else real(policy, ref),
+    )
+    parties = counted_twice._Parties(codes=get_index())
+    found = parties.shared_in(_GERMANY, _G7, _GERMANY, year)
+
+    assert found is not None and found.shared == _GERMANY
+    assert found.in_some_years == (None if sure else _G7)
+    assert (parties.left_over(_GERMANY, _G7, (_KENYA,), year) == _GERMANY) is sure
+    assert parties.left_over(_GERMANY, _G7, (_KENYA,), None) == _GERMANY

@@ -13,7 +13,10 @@ Two places overlap when a country is inside both, or when one is inside the othe
   California from Texas.
 
 A country that has left a group may still be counted in it, since a source can use the group of
-each year, so the two overlap and `PlaceOverlap.in_some_years` names the group. The past members of
+each year, so the two overlap and `PlaceOverlap.in_some_years` names the group. So may one in a year
+before it joined, since a source can use today's members in every year (`PlaceOverlaps.shared_in`).
+A member whose day the membership policy lacks, in a group it has days for, is taken for neither.
+The past members of
 some groups are not all known (`PlaceMembers.may_lack`). Whether such a group overlaps a place its
 lists do not reach is not known.
 
@@ -26,9 +29,10 @@ overlap too.
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from dfo_frame_grammar.grammar import parse_time_period
@@ -44,11 +48,52 @@ EARTH = "Earth"
 _BATCH_REFS = 8_000
 """The most places one graph read names."""
 _COUNTRY_PREFIX = "country/"
+_REFS_KEPT = 4_096
+"""The most places the process keeps the declared members of. The lists change with it alone."""
 
 
 def first_day(period: str) -> str:
-    """The first day of a `time_period` cell, an ISO date."""
-    return (parse_time_period(period).start + "-01-01")[:10]
+    """The first day of a `time_period` cell, an ISO date, empty where the cell is."""
+    return (parse_time_period(period).start + "-01-01")[:10] if period else ""
+
+
+type JoinDays = Mapping[str, str] | None
+"""The day each member joined a group, without those whose day is not known, and `None` for a group
+that has no days, which has its members in every year."""
+
+
+def overlap_from(
+    one: tuple[str, JoinDays],
+    other: tuple[str, JoinDays],
+    both: Collection[str],
+    *,
+    start: str,
+    shared: str,
+) -> PlaceOverlap | None:
+    """How two groups, each with its days, overlap from the day `start` on by `both`, the members
+    they share today: by one that is in the two from then on, `shared` before another, else by one
+    that joined either later. `None` where no day tells."""
+    later: PlaceOverlap | None = None
+    places = one[0], other[0]
+    for member in sorted(both, key=lambda ref: (ref != shared, ref)):
+        since = [(ref, days.get(member)) for ref, days in (one, other) if days is not None]
+        if any(day is None for _, day in since):
+            continue
+        joined = next((ref for ref, day in since if day is not None and day > start), None)
+        if joined is None:
+            return PlaceOverlap(places=places, shared=member)
+        later = later or PlaceOverlap(places=places, shared=member, in_some_years=joined)
+    return later
+
+
+def in_all_from(start: str, members: Iterable[str], *groups: JoinDays) -> set[str]:
+    """Those of `members` that are in each of `groups` from the day `start` on."""
+    dated = [days for days in groups if days is not None]
+    return {
+        ref
+        for ref in members
+        if all((day := days.get(ref)) is not None and day <= start for days in dated)
+    }
 
 
 _NO_KIND = frozenset({UNTYPED, "Place"})
@@ -73,8 +118,10 @@ class PlaceOverlaps:
     reads: PlaceReads
     _types_read: dict[str, str] = field(default_factory=dict, init=False)
     _arcs: dict[str, tuple[str, ...]] = field(default_factory=dict, init=False)
-    _inside: dict[tuple[str, str], frozenset[str]] = field(default_factory=dict, init=False)
     _reached: dict[str, frozenset[str] | None] = field(default_factory=dict, init=False)
+    _left: dict[tuple[str, str, frozenset[str]], frozenset[str]] = field(
+        default_factory=dict, init=False
+    )
 
     def __call__(self, places: Collection[str]) -> Iterator[PlaceOverlap | PlacesNotTold]:
         """Every two of `places` known to share a place, those the lists alone give before any
@@ -161,21 +208,49 @@ class PlaceOverlaps:
         yield from self._not_told(refs, rest, lists.unlisted, types, containers)
         yield from _may_have_had(refs, lists)
 
-    def left_over(self, one: str, other: str, taken: Collection[str], period: str) -> str | None:
-        """A country in both of two places from before `period` on, or that is one of them, and that
-        none of `taken` includes, in any year, or may include: one of the two before another. `None`
-        where there is none, or where the arcs that would tell cannot be read. A region and a former
-        state are no such country themselves."""
-        start = first_day(period)
-        inside = self._members(one, start) & self._members(other, start)
+    def shared_in(self, one: str, other: str, shared: str, period: str) -> PlaceOverlap | None:
+        """`dfo_analysis_engine.engine.memberships.SharedIn` for two places. The World has every
+        place in every year. A place inside a country is in a group while its country is."""
+        if EARTH in (one, other):
+            return PlaceOverlap(places=(one, other), shared=shared)
+        days = _join_days(one), _join_days(other)
+        if days == (None, None):
+            return PlaceOverlap(places=(one, other), shared=shared)
+        found = functools.partial(
+            overlap_from, (one, days[0]), (other, days[1]), start=first_day(period)
+        )
+        if both := _listed(one) & _listed(other):
+            return found(both, shared=shared)
+        # The graph's arcs put the one in the other.
+        country = next(filter(_is_country, (shared, *_above(shared, self._arcs))), shared)
+        overlap = found({country}, shared=country)
+        return overlap and replace(overlap, shared=shared)
+
+    def left_over(
+        self, one: str, other: str, taken: Collection[str], period: str | None
+    ) -> str | None:
+        """A country in both of two places from before `period` on, or in both today with no period
+        named, or that is one of them, and that none of `taken` includes, in any year, or may
+        include: one of the two before another. `None` where there is none, or where the arcs that
+        would tell cannot be read. A region and a former state are no such country themselves."""
+        key = one, other, frozenset(taken)
+        if key not in self._left:
+            self._left[key] = self._outside(*key)
+        left: Collection[str] = self._left[key]
+        if left and period is not None:
+            left = in_all_from(first_day(period), left, _join_days(one), _join_days(other))
+        return min(left, key=lambda ref: (ref not in (one, other), ref), default=None)
+
+    def _outside(self, one: str, other: str, taken: frozenset[str]) -> frozenset[str]:
+        """The countries in both of two places today that no year of `taken` reaches."""
+        reached = set[str]()
         for ref in sorted(taken):
-            if not inside:
-                return None
             if ref not in self._reached:
                 self._reached[ref] = self._reach(ref)
             if (held := self._reached[ref]) is None:
-                return None
-            inside -= held
+                return frozenset()
+            reached |= held
+        inside = (_countries_in(one) & _countries_in(other)) - reached
         if inside and any(self._reached[ref] != {ref} for ref in taken):
             try:
                 above = self._containers(sorted(inside), {})
@@ -183,15 +258,9 @@ class PlaceOverlaps:
                 logger.warning(
                     "Which groups some countries are in could not be read", exc_info=True
                 )
-                return None
+                return frozenset()
             inside = {ref for ref in inside if above[ref].isdisjoint(taken)}
-        return min(inside, key=lambda ref: (ref not in (one, other), ref), default=None)
-
-    def _members(self, ref: str, start: str) -> frozenset[str]:
-        """The countries surely in `ref` from the day `start` on, a country in itself."""
-        if (ref, start) not in self._inside:
-            self._inside[ref, start] = _countries_in(ref, start)
-        return self._inside[ref, start]
+        return frozenset(inside)
 
     def _reach(self, ref: str) -> frozenset[str] | None:
         """The countries `ref` includes any of in any year, `None` where it may include others."""
@@ -362,18 +431,38 @@ def _not_read(refs: Sequence[str], lists: _Lists) -> Iterator[PlacesNotTold]:
             yield PlacesNotTold(frozenset({ref}), others, named=False)
 
 
-def _countries_in(ref: str, start: str) -> frozenset[str]:
-    from entity_resolution.place_members import joined_later, place_members
-    from entity_resolution.shared import shared_membership_policy
+@functools.lru_cache(maxsize=16 * _REFS_KEPT)
+def _apart(one: str, other: str) -> bool:
+    from entity_resolution.place_members import place_members
+
+    return place_members().apart(one, other)
+
+
+@functools.lru_cache(maxsize=_REFS_KEPT)
+def _countries_in(ref: str) -> frozenset[str]:
+    """The countries in `ref` today, a country in itself, and none in a former state."""
+    from entity_resolution.place_members import place_members
 
     known = place_members()
     countries = known.countries - known.regions.keys()
     if ref == EARTH:
         return countries
-    if _is_country(ref):
-        return countries & {ref}
-    declared = _declared((ref,)).regions.get(ref, frozenset())
-    return countries & declared - joined_later(shared_membership_policy(), ref, start)
+    return countries & ({ref} if _is_country(ref) else _listed(ref))
+
+
+@functools.lru_cache(maxsize=_REFS_KEPT)
+def _listed(ref: str) -> frozenset[str]:
+    """The countries a list has in `ref` today, a country in itself, none for another place."""
+    lists = _declared((ref,))
+    return lists.regions.get(ref) or lists.countries
+
+
+@functools.lru_cache(maxsize=_REFS_KEPT)
+def _join_days(ref: str) -> JoinDays:
+    from entity_resolution.place_members import join_days
+    from entity_resolution.shared import shared_membership_policy
+
+    return join_days(shared_membership_policy(), ref)
 
 
 def _declared(refs: Collection[str]) -> _Lists:
@@ -401,7 +490,7 @@ def _declared(refs: Collection[str]) -> _Lists:
         countries=frozenset(codes & known.countries),
         unlisted=frozenset(codes - known.countries),
         parts=known.parts if any(ref in known.parts for ref in refs) else {},
-        apart=known.apart,
+        apart=_apart,
         past={ref: gone for ref in refs if (gone := past_countries(policy, ref))},
         may_lack=known.may_lack,
     )

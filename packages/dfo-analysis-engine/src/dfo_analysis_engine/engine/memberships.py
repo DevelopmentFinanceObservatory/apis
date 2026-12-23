@@ -19,10 +19,11 @@ from dfo_analysis_engine.engine.party_overlaps import PartyCells, PartyMembers
 
 @dataclass(frozen=True, slots=True)
 class PlaceOverlap:
-    """Two `places` that may include the same amounts. `shared` is a place inside both, which is
-    one of the two where the other includes it, and `None` where the members of either are not all
-    known. `in_some_years` is the one of the two that `shared` was in for some years and has left,
-    so that the two overlap in those years alone, and `None` where `shared` is in both."""
+    """Two `places`, or two parties, that may include the same amounts. `shared` is one inside both,
+    which is one of the two where the other includes it, and `None` where the members of either are
+    not all known. `in_some_years` is the one of the two that `shared` was in for some years, having
+    left it or joined it later, so that the two overlap in those years alone, and `None` where
+    `shared` is in both."""
 
     places: tuple[str, str]
     shared: str | None
@@ -58,10 +59,16 @@ type PlacesOverlapping = Callable[[Collection[str]], Iterable[PlaceOverlap | Pla
 """The places given that share a member, or that may: every two known to share one first, then the
 groups not told apart. A caller may stop reading them at any one."""
 
-type LeftOver = Callable[[str, str, str, Collection[str], str], str | None]
+type SharedIn = Callable[[str, str, str, str, str], PlaceOverlap | None]
+"""How two places or parties, in the role column named first, overlap in the period named last, given
+one that is inside both today: by a member both have in all of the period, else by one that joined
+either later (`PlaceOverlap.in_some_years`). `None` where the days that would tell are not known."""
+
+type LeftOver = Callable[[str, str, str, Collection[str], str | None], str | None]
 """A country or a party, in the role column named first, that the next two places or parties both
 include, or are, in all of the period named last, and that none of the group taken away includes, in
-any year, or may include. `None` where there is none or it is not known."""
+any year, or may include. `None` where there is none or it is not known. With no period named, one
+that both include today."""
 
 type MayMeet = Callable[[str, str, str], bool]
 """Whether two parties of the role column named first may ever have included the same amounts, by
@@ -130,7 +137,7 @@ class CountedTwice:
     twice, and empty where the check could not be made. `member` is a place or party inside both,
     which is one of the two where the other includes it, and `None` where the members of the two
     are not all known, so that they may or may not share any. `in_some_years` is the one of the two
-    that `member` was in for some years and has left. `period` is the period of an amount both
+    that `member` was in for some years only. `period` is the period of an amount both
     have, or empty. `names` maps each ref to the name the caller gives it, empty until it does."""
 
     refs: tuple[str, str] | tuple[()] = ()
@@ -149,14 +156,19 @@ class CountedTwice:
 class Memberships:
     """What lies inside the groups of a frame: the `parties` of each group total
     (`dfo_analysis_engine.engine.party_overlaps`), which `places` overlap, what is known of one
-    `party`, what two of them share that others leave (`left_over`), which parties `may_meet`, and
-    the `variables` a root's `stat_var` cell adds up. `failed` is called where a check cannot be
-    made."""
+    `party`, what two of them share in a period (`shared_in`) and what others leave of it
+    (`left_over`), which parties `may_meet`, and the `variables` a root's `stat_var` cell adds up.
+    `failed` is called where a check cannot be made. `spent` says that the time of the check, which
+    starts when it is first asked, is over."""
 
     parties: PartyMembers
     places: PlacesOverlapping
     party: PartyDescribed
+    shared_in: SharedIn = lambda role, one, other, shared, period: PlaceOverlap(
+        places=(one, other), shared=shared
+    )
     left_over: LeftOver = lambda role, one, other, taken, period: None
     may_meet: MayMeet = lambda role, one, other: False
     variables: VariablesRead = lambda stat_var: frozenset({stat_var})
     failed: Callable[[], None] = lambda: None
+    spent: Callable[[], bool] = lambda: False

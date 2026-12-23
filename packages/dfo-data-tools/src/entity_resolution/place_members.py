@@ -126,11 +126,16 @@ def past_countries(policy: MembershipPolicy, ref: str) -> frozenset[str]:
     return left - (declared_countries(policy, ref) or frozenset())
 
 
-def joined_later(policy: MembershipPolicy, ref: str, day: str) -> frozenset[str]:
-    """The members the policy has in the region or group `ref` from a date after `day` on, an ISO
-    date."""
-    return frozenset(
-        row.member
-        for row in (policy.get(ref).rows if ref in policy else ())
-        if row.valid_from is not None and row.valid_from.isoformat() > day
-    )
+def join_days(policy: MembershipPolicy, ref: str) -> Mapping[str, str] | None:
+    """The day each present member of the group `ref` joined, an ISO date, without the members the
+    policy has no day for. `None` where it dates no member of `ref`."""
+    if ref not in policy:
+        return None
+    rows = policy.get(ref).rows
+    if all(row.valid_from is None for row in rows):
+        return None
+    return {
+        row.member: row.valid_from.isoformat()
+        for row in rows
+        if row.valid_from is not None and row.valid_until is None
+    }
