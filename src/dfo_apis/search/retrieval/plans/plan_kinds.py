@@ -293,8 +293,9 @@ class PairPlan:
 
     def over_members(self, members: Collection[str]) -> PairPlan:
         """The plan of a read of `members` alone, some of this plan's members: their observation
-        groups and probes, elected again without the others'. A `latest` read then serves the
-        newest period `members` reach."""
+        groups and probes, elected again without the others', with no graph read. A `latest`
+        read then serves the newest period `members` reach, and any read the facet group
+        that serves `members` best."""
         kept = plan_pairs(
             [s for s in self.series if s.stat_var in members],
             members=[sv for sv in self.members if sv in members],
@@ -302,7 +303,11 @@ class PairPlan:
             scope=self.scope,
             roles=self.roles,
             places=self.places,
-            probes={sv: probe for sv, probe in self.probes.items() if sv in members} or None,
+            probes=(
+                {sv: probe for sv, probe in self.probes.items() if sv in members}
+                if self.probes
+                else None
+            ),
             index_sourced=self.index_sourced,
             declared=self.declared,
             elect=self.elect,

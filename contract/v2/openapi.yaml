@@ -5320,7 +5320,7 @@ components:
           description: The code's parent node in its hierarchy.
         edit:
           $ref: "#/components/schemas/Edit"
-          description: The edit that binds the slot to this code (set.slots), ready to post to route 5. Absent when route 5 refuses it.
+          description: The edit that binds the slot to this code (set.slots), ready to post to route 5. Absent when route 5 refuses it, and on an option with no counted rows, whose edit route 5 may still accept.
 
     OptionCurrency:
       type: object

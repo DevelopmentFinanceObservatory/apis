@@ -153,9 +153,10 @@ from dfo_apis.search.retrieval.materialise.role_resolve import (
     AdmittedPopulation,
     admit_population,
 )
+from dfo_apis.search.retrieval.plans import plan_kinds
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan, plan_pairs
-from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
+from dfo_apis.search.retrieval.plans.plan_series import PlanSeries, PlanYears
 from dfo_apis.search.retrieval.units.departures import WarningKey, warning_key
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -193,7 +194,6 @@ from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.conjoin import _unbound_terms
 from search.engine.options.population import options_population
-from search.engine.region import option_coverage as option_coverage_module
 from search.engine.region import phase_election as phase_election_module
 from search.engine.region import phase_rank_bind as phase_rank_bind_module
 from search.engine.region import related_read as related_read_module
@@ -2436,9 +2436,39 @@ _PLACE_ROWS = (
 _PLACE_D = _row("place_d", {"sector": "D"}, _DETAIL, roles=_SUBJECT, five_tuple=_PLACE_AMOUNT)
 
 
+def _place_plan(years: PlanYears, *, unit_b: str = "USD") -> PairPlan:
+    """An answer's plan over sector A, which has 2016 to 2023 in dollars, and sector B, which
+    has 2016 to 2020 in `unit_b`."""
+    return plan_pairs(
+        [
+            PlanSeries(
+                stat_var=sv,
+                role_tuple=(("observationAbout", "geoId/1"),),
+                candidates=(
+                    Facet(
+                        facet_id=unit,
+                        provenance_id=BROAD,
+                        obs_count=int(last) - 2015,
+                        earliest_date="2016",
+                        latest_date=last,
+                        dates=tuple(str(year) for year in range(2016, int(last) + 1)),
+                        measurement_method=None,
+                        unit=unit,
+                    ),
+                ),
+            )
+            for sv, last, unit in (("place_a", "2023", "USD"), ("place_b", "2020", unit_b))
+        ],
+        members=["place_a", "place_b"],
+        years=years,
+        places=["geoId/1"],
+        declared=NO_DECLARED_POLICIES,
+    )
+
+
 @pytest.mark.parametrize(
     ("extra", "counted"),
-    [((), {"A": 5, "B": 5, "D": 0}), ((_PLACE_D,), None)],
+    [((), {"A": 8, "B": 5, "D": 0}), ((_PLACE_D,), None)],
     ids=["one-publisher", "two-publishers"],
 )
 def test_a_subject_place_menu_is_counted_from_the_plan_only_when_one_dataset_can_serve_it(
@@ -2450,19 +2480,11 @@ def test_a_subject_place_menu_is_counted_from_the_plan_only_when_one_dataset_can
     which counts each option over the dataset its election serves."""
     rows = (*_PLACE_ROWS, *extra)
     use_index(monkeypatch, fixture_index(rows=rows, ranks={BROAD: 0, _DETAIL: 1}))
-    monkeypatch.setattr(
-        option_coverage_module,
-        "_plan_series",
-        lambda _plan, **_kw: {
-            row.dcid: {(row.dcid, "geoId/1"): SeriesRows(rows=5, exact=True)} for row in _PLACE_ROWS
-        },
-    )
-
     facts = option_axis_facts(
         _derived_shape(_PLACE_AMOUNT, index_rows=rows),
         [],
         menus={"sector": ["A", "B", "D"]},
-        plan=PairPlan(members=(), years=None, declared=NO_DECLARED_POLICIES),
+        plan=_place_plan(None),
         member_facts={row.dcid: IndexMemberFacts(row=row, dataset=BROAD) for row in _PLACE_ROWS},
         served_members=(),
         served_filter=None,
@@ -2473,34 +2495,24 @@ def test_a_subject_place_menu_is_counted_from_the_plan_only_when_one_dataset_can
     assert counts == counted
 
 
-def test_a_latest_place_menu_counts_each_pick_in_the_newest_period_it_reaches(monkeypatch):
-    """Sector A's series ends in 2023 and sector B's in 2020, so a `latest` answer over both
-    serves A alone. A pick of B is a `latest` read of B, which serves its 2020 row."""
+@pytest.mark.parametrize(
+    ("years", "rows"),
+    [
+        pytest.param("latest", {"A": 1, "B": 1}, id="latest"),
+        pytest.param(None, {"A": 8, "B": 5}, id="every-year"),
+        pytest.param(TimeWindow(start_year=2019, end_year=2023), {"A": 5, "B": 2}, id="window"),
+    ],
+)
+@pytest.mark.parametrize("unit_b", ["USD", "EUR"])
+def test_a_place_menu_counts_each_pick_from_its_own_read(monkeypatch, years, rows, unit_b):
+    """Sector A's series ends in 2023 and sector B's in 2020, in dollars or in euros. An answer
+    over both serves one unit, and under `latest` one year, but a pick of B reads B alone and
+    serves its rows. No count reads the graph."""
     use_index(monkeypatch, fixture_index(rows=_PLACE_ROWS, ranks={BROAD: 0}))
-    plan = plan_pairs(
-        [
-            PlanSeries(
-                stat_var=sv,
-                role_tuple=(("observationAbout", "geoId/1"),),
-                candidates=(
-                    Facet(
-                        facet_id="annual",
-                        provenance_id=BROAD,
-                        obs_count=5,
-                        earliest_date="2016",
-                        latest_date=last,
-                        measurement_method=None,
-                        unit=None,
-                    ),
-                ),
-            )
-            for sv, last in (("place_a", "2023"), ("place_b", "2020"))
-        ],
-        members=["place_a", "place_b"],
-        years="latest",
-        declared=NO_DECLARED_POLICIES,
-    )
-    assert [s.stat_var for s in plan.served] == ["place_a"]
+    plan = _place_plan(years, unit_b=unit_b)
+    alone = years == "latest" or unit_b == "EUR"
+    assert [s.stat_var for s in plan.served] == ["place_a", "place_b"][: 1 if alone else 2]
+    monkeypatch.setattr(plan_kinds, "series_probes", _refuse_read)
 
     [fact] = option_axis_facts(
         _derived_shape(_PLACE_AMOUNT, index_rows=_PLACE_ROWS),
@@ -2513,8 +2525,12 @@ def test_a_latest_place_menu_counts_each_pick_in_the_newest_period_it_reaches(mo
         facets_pinned=False,
     )
 
-    assert {value: fact.rows(value).rows for value in ("A", "B")} == {"A": 1, "B": 1}
-    assert fact.elected == {"A": "2023", "B": "2020"}
+    assert {value: fact.rows(value).rows for value in ("A", "B")} == rows
+    assert fact.elected == ({"A": "2023", "B": "2020"} if years == "latest" else {})
+
+
+def _refuse_read(*_args, **_kwargs):
+    raise AssertionError("a count probed the graph")
 
 
 # ---------------------------------------------------------------------------

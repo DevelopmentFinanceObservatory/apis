@@ -12,7 +12,6 @@ import asyncio
 import logging
 from collections.abc import Callable, Collection, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from functools import partial
 from typing import Literal, NamedTuple, get_args
 
 import search.engine.region.observations.party_totals as party_totals_rules
@@ -827,7 +826,7 @@ def option_axis_facts(
     (`_contradicts_answer`).
 
     A subject-place family's served test needs graph reads, so an unbound slot uses the
-    observation groups `plan` serves in its years (`_plan_series`), unless none of their variables
+    observation groups `plan` holds, elected for each pick alone (`_plan_facts`), unless none of their variables
     declares it: an answer serving its family total leaves the slot to the coverage probe
     (`_maybe_enrich_slot_options`), as it does every bound slot. A family the code index
     decides with more than one eligible dataset does not get any fact, since a pick may elect a
@@ -1026,43 +1025,38 @@ def _plan_facts(
     facets_pinned: bool,
     conversion: CountConversion,
 ) -> tuple[OptionServedFact, ...]:
-    """Count served groups whose variables declare each option in `properties`. Skip a
-    property that none of the served variables declares (`option_axis_facts`). Under `latest`
-    each option counts the plan of its own variables (`PairPlan.over_members`)."""
-    count = partial(_plan_series, facets_pinned=facets_pinned, conversion=conversion)
-    served = count(plan)
+    """Count each option in `properties` from the plan of its own variables
+    (`PairPlan.over_members`), as a pick reads them: `plan` elects one facet group for all its
+    members, and an option whose variables are in another unit still has a group of its own.
+    Reads no graph. Skip a property that none of the variables `plan` serves declares
+    (`option_axis_facts`)."""
     members = {sv: member_facts[sv].read_constraints() for sv in plan.members if sv in member_facts}
     # Options with the same variables, as a parent with one child, share a plan.
     pick_plans: dict[frozenset[str], PickServed] = {}
 
-    def latest_pick(svs: Sequence[str]) -> PickServed:
+    def pick(svs: Sequence[str]) -> PickServed:
         read = frozenset(svs)
         if (found := pick_plans.get(read)) is None:
             pick_plan = plan.over_members(read)
+            served = _plan_series(pick_plan, facets_pinned=facets_pinned, conversion=conversion)
             found = pick_plans[read] = PickServed(
-                _pick_series(count(pick_plan), svs),
-                latest_period(s.latest_period for s in pick_plan.served),
+                _pick_series(served, svs),
+                latest_period(s.latest_period for s in pick_plan.served)
+                if plan.years == "latest"
+                else None,
             )
         return found
 
-    constraints = {sv: m.read_constraints() for sv, m in member_facts.items() if sv in served}
+    answered = {s.stat_var for s in plan.served}
     facts: list[OptionServedFact] = []
     for prop in properties:
-        values = {sv: c.get(prop) for sv, c in constraints.items()}
+        values = {sv: c.get(prop) for sv, c in members.items()}
         # Served statistical variables none of which declares the slot are its family total, and an
         # option binds a part the answer does not read: they cannot count it.
-        if all(value is None for value in values.values()):
+        if all(value is None for sv, value in values.items() if sv in answered):
             continue
-        if plan.years == "latest":
-            admitted = members_by_value({sv: c.get(prop) for sv, c in members.items()}, menus[prop])
-            counted = {value: latest_pick(svs) for value, svs in admitted.items()}
-        else:
-            admitted = members_by_value(values, menus[prop])
-            counted = {
-                value: PickServed(_pick_series(served, svs), None)
-                for value, svs in admitted.items()
-            }
-        facts.append(_served_fact(prop, counted))
+        admitted = members_by_value(values, menus[prop])
+        facts.append(_served_fact(prop, {value: pick(svs) for value, svs in admitted.items()}))
     return tuple(facts)
 
 
