@@ -104,6 +104,7 @@ COMMANDS: dict[str, Run | str] = {
     "admin lift-block": Run(
         f"{_UNPINNED} --reason test --by test", exits=1, because="the dataset has no block"
     ),
+    "admin mark-stale": Run("--all --before {now}"),
     "admin withdraw": Run(
         "comp_00000000000000000000000000 --reason test --by test",
         exits=1,
@@ -230,6 +231,7 @@ def _seed(tmp_path: Path) -> tuple[FakeGCSClient, dict[str, str]]:
         client.bucket("working").blob(name).upload_from_string(data)
     return client, {
         "tmp": str(tmp_path),
+        "now": now,
         "kept": kept,
         "export_sha256": hashlib.sha256(export).hexdigest(),
         "snapshot_sha256": hashlib.sha256(snapshot).hexdigest(),
