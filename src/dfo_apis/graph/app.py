@@ -756,7 +756,9 @@ def graph_surface(
                         if bundle is None:
                             return
                         with bound_catalogue(snapshot), bound_release(candidate), allow_cold():
-                            asyncio.run(install(deps, bundle))
+                            asyncio.run(
+                                install(deps, bundle), loop_factory=asyncio.SelectorEventLoop
+                            )
 
                     return commit
 
@@ -766,7 +768,9 @@ def graph_surface(
                         bound_served_release(release),
                         allow_cold(catalogue_swap=True),
                     ):
-                        asyncio.run(load(deps, startup=False))
+                        asyncio.run(
+                            load(deps, startup=False), loop_factory=asyncio.SelectorEventLoop
+                        )
 
                 if isinstance(release, ReleaseService):
                     if isinstance(catalogue, CatalogueService):

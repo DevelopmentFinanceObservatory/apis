@@ -1238,12 +1238,16 @@ def resolve(request: ResolveRequest) -> ResolveResponse:
     """Synchronous wrapper around ``resolve_async``.
 
     When called inside a running event loop, runs the pipeline in a worker
-    thread with its loop. Use ``resolve_async`` for dependency injection.
+    thread. Its loop is asyncio's on either path. Use ``resolve_async`` for dependency
+    injection.
     """
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(resolve_async(request))
+        return asyncio.run(resolve_async(request), loop_factory=asyncio.SelectorEventLoop)
     # Serial offload (one thread, blocks caller), keeping the caller's bound catalogue.
     with ThreadPoolExecutor(max_workers=1) as pool:
-        return submit_with_context(pool, lambda: asyncio.run(resolve_async(request))).result()
+        return submit_with_context(
+            pool,
+            lambda: asyncio.run(resolve_async(request), loop_factory=asyncio.SelectorEventLoop),
+        ).result()

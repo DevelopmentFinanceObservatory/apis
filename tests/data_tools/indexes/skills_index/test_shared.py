@@ -467,6 +467,10 @@ def test_acquire_waits_for_the_first_build_attempt():
     asyncio.run(scenario())
 
 
+# uvloop rounds a timer to a whole millisecond, so one can fire this much before its time.
+_TIMER_ROUNDING_S = 0.001
+
+
 def _slow_first_build() -> tuple[_BlockingRosterGraph, Callable[[], None]]:
     graph = _BlockingRosterGraph()
     return graph, graph.release_build.set
@@ -494,7 +498,8 @@ def test_startup_proceeds_past_a_first_build_shortfall_and_retries(
             started = loop.time()
             shared = await acquire_shared_index(graph=graph)
             try:
-                assert (loop.time() - started >= bound) is returns_at_the_bound
+                waited = loop.time() - started
+                assert (waited >= bound - _TIMER_ROUNDING_S) is returns_at_the_bound
                 assert shared.build_attempts == attempts_at_return
                 assert shared.index is None
 
