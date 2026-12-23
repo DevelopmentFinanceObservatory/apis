@@ -1235,15 +1235,10 @@ def _amounts(
 def _checked(
     check: Callable[[], CountedTwice | None], *, memberships: Memberships
 ) -> CountedTwice | None:
-    """What `check` finds a value counts twice, with its refs named, or a finding that names
-    nothing, logged, where the check fails: it warns of a result and never refuses one, so no
+    """What `check` finds a value counts twice, or a finding that names nothing, logged, where the check fails: it warns of a result and never refuses one, so no
     error of it leaves here."""
     try:
-        found = check()
-        if found is None:
-            return None
-        named = {ref: memberships.name(ref) for ref in (*found.refs, found.member) if ref}
-        return dataclasses.replace(found, names=named)
+        return check()
     except Exception:
         logger.warning("What a sum counts twice could not be checked", exc_info=True)
         memberships.failed()
@@ -2184,8 +2179,6 @@ def _rank(
                 amounts=frame.amounts,
                 keys=by,
                 memberships=memberships,
-                # A rank checks the level of the places it ranks, and not of those it adds.
-                levels_checked=False,
             ),
             memberships=memberships,
         )

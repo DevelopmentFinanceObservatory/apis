@@ -279,7 +279,8 @@ class RunWarnings:
     the run's Datasets warnings as JSON, and a row has at least one. `settled` are the codes the
     run decides for the frame whatever the policy, so a warning of one that an earlier run stored
     and this one does not raise is withdrawn, under every policy. `undecided` are the codes the run
-    could not decide, so the row it replaces keeps its warnings of them. `summed_reporters` is the evidence they
+    could not decide, so the row it replaces keeps its warnings of them, and takes the run's own
+    of a code where it has none. `summed_reporters` is the evidence they
     rest on (`analysis.summed_evidence`): the distinct sets of `overlapping_reporters` the
     values of the frame adding two or more of them add together, or none when a root
     version's warning raised them. Past `MAX_SUMMED_REPORTER_BYTES` of JSON the sets
@@ -1157,10 +1158,12 @@ def _write_recipe(
             _withdraw_run_warnings(tx, record, codes=run_warnings.settled)
         if run_warnings.warnings:
             kept = _undecided_warnings(tx, record, run_warnings=run_warnings)
+            codes = {warning["code"] for warning in kept}
+            own = (each for each in run_warnings.warnings if each["code"] not in codes)
             _write_run_warnings(
                 tx,
                 record,
-                run_warnings=replace(run_warnings, warnings=(*run_warnings.warnings, *kept)),
+                run_warnings=replace(run_warnings, warnings=(*own, *kept)),
                 recorded_at=recorded_at,
             )
     return written

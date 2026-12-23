@@ -58,6 +58,9 @@ type PlacesOverlapping = Callable[[Collection[str]], Iterable[PlaceOverlap | Pla
 """The places given that share a member, or that may: every two known to share one first, then the
 groups not told apart. A caller may stop reading them at any one."""
 
+type PlaceIncludes = Callable[[str, str], bool]
+"""Whether the first of two places is known to include all of the second."""
+
 type PartyDescribed = Callable[[str, str, str, str | None], PartyCells]
 """What is known of a party, given its role column, its id, and the period and provenance of a row
 that names it."""
@@ -100,7 +103,7 @@ class CountedTwice:
     which is one of the two where the other includes it, and `None` where the members of the two
     are not all known, so that they may or may not share any. `in_some_years` is the one of the two
     that `member` was in for some years and has left. `period` is the period of an amount both
-    have, or empty. `names` maps each ref to the name the caller gives it (`Memberships.name`)."""
+    have, or empty. `names` maps each ref to the name the caller gives it, empty until it does."""
 
     refs: tuple[str, str] | tuple[()] = ()
     member: str | None = None
@@ -117,12 +120,13 @@ class CountedTwice:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Memberships:
     """What lies inside the groups of a frame: the `parties` of each group total
-    (`dfo_analysis_engine.engine.party_overlaps`), which `places` overlap, what is known of one
-    `party`, the `variables` a root's `stat_var` cell adds up, and the `name` of a ref."""
+    (`dfo_analysis_engine.engine.party_overlaps`), which `places` overlap, whether one place
+    `includes` another, what is known of one `party`, and the `variables` a root's `stat_var` cell
+    adds up. `failed` is called where a check cannot be made."""
 
     parties: PartyMembers
     places: PlacesOverlapping
     party: PartyDescribed
+    includes: PlaceIncludes = lambda one, other: one == other
     variables: VariablesRead = lambda stat_var: frozenset({stat_var})
-    name: Callable[[str], str] = lambda ref: ref
     failed: Callable[[], None] = lambda: None

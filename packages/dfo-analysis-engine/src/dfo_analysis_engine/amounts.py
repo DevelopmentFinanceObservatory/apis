@@ -30,9 +30,16 @@ from dfo_frame_grammar.grammar import (
     TIME_PERIOD_COLUMN,
 )
 
+from dfo_analysis_engine.engine.columnar import distinct
 from dfo_analysis_engine.engine.common import entity_roles
 from dfo_analysis_engine.engine.memberships import Amounts, CountedRows, CountedTwice, Memberships
-from dfo_analysis_engine.place_type import PLACE_ROLE, type_column
+from dfo_analysis_engine.place_type import (
+    COUNTRY_LEVEL,
+    LEVELS_IN_COUNTRIES,
+    PLACE_ROLE,
+    levels_of,
+    type_column,
+)
 from dfo_analysis_engine.row_codes import dense, plain, row_codes, row_numbers, text_codes
 from dfo_analysis_engine.shared_amounts import (
     PROVENANCE,
@@ -163,19 +170,16 @@ def shared_by_cells(
     amounts: Amounts | None,
     keys: Sequence[str],
     memberships: Memberships,
-    levels_checked: bool = True,
 ) -> CountedTwice | None:
     """What a sum or a mean of `rows`, rows of `frame`, into a value for each of `keys` counts
     twice.
 
     In a frame whose rows name their own amounts, two rows of one place share nothing, since the
-    parties of a flow role have had their totals left out (`engine.common.without_party_totals`).
-    With `levels_checked`, rows that have a place-type column are at one level already
-    (`engine.common.require_one_place_level`)."""
+    parties of a flow role have had their totals left out (`engine.common.without_party_totals`)."""
     if amounts is None and (
         PLACE_ROLE in keys
         or PLACE_ROLE not in rows.column_names
-        or (levels_checked and type_column(PLACE_ROLE) in rows.column_names)
+        or _at_one_level_in_countries(rows)
     ):
         return None
     cells, count = dense(
@@ -205,6 +209,19 @@ def shared_by_cells(
             )
         )
     return shared_amount(added, memberships=memberships)
+
+
+def _at_one_level_in_countries(rows: pa.Table) -> bool:
+    """Whether the places of `rows` are parts of countries at one level by their place-type column,
+    such as states, so that none includes another. Two places typed `Country` can overlap, as a
+    former state and its successors do, and so can two regions."""
+    column = type_column(PLACE_ROLE)
+    if column not in rows.column_names:
+        return False
+    levels = [levels_of(cell) for cell in distinct(rows, column)]
+    return bool(frozenset.intersection(LEVELS_IN_COUNTRIES, *levels)) and not any(
+        COUNTRY_LEVEL in each for each in levels
+    )
 
 
 def _paired(ones: pa.Array, others: pa.Array, *, most: int) -> tuple[pa.Array, pa.Array] | None:

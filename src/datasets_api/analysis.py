@@ -241,6 +241,7 @@ from datasets_api.config import Frame1DecodeSettings
 from datasets_api.counted_twice import (
     OverlapCheck,
     OverlapReads,
+    named_overlaps,
     run_memberships,
 )
 from datasets_api.description_record import MAX_SUMMED_NAMED
@@ -347,6 +348,7 @@ from dfo_analysis_engine.engine.columnar import (
     distinct_sets,
     no_sets,
 )
+from dfo_analysis_engine.engine.memberships import CountedTwice
 from dfo_analysis_engine.evaluate import (
     EvaluatedStep,
     Evaluation,
@@ -1684,18 +1686,23 @@ def _reporter_warnings(
     ]
 
 
-def _overlap_warnings(evaluation: Evaluation | EvaluationFacts) -> list[WarningModel]:
-    """One `places_or_donors_overlap` warning for what the steps of `evaluation` count twice
-    (`EvaluatedStep.counted_twice`), naming the surest overlap, and the later
-    step's of two as sure. None where no step counts an amount twice."""
+def surest_overlap(evaluation: Evaluation | EvaluationFacts) -> CountedTwice | None:
+    """The surest of what the steps of `evaluation` count twice (`EvaluatedStep.counted_twice`), the
+    later step's of two as sure."""
     found = [
         step.counted_twice
         for step in sorted(evaluation.steps, key=lambda step: step.node)
         if step.counted_twice is not None
     ]
-    if not found:
+    return min(found, key=lambda one: one.doubt, default=None)
+
+
+def _overlap_warnings(evaluation: Evaluation | EvaluationFacts) -> list[WarningModel]:
+    """One `places_or_donors_overlap` warning for what the steps of `evaluation` count twice
+    (`surest_overlap`). None where no step counts an amount twice."""
+    first = surest_overlap(evaluation)
+    if first is None:
         return []
-    first = min(found, key=lambda one: one.doubt)
 
     def shown(ref: str) -> str:
         name = first.names.get(ref, ref)
@@ -3438,8 +3445,10 @@ def _log_left_unlinked(stored: StoredFrame, *, answered: FrameRef, artifact_dige
 def _run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
     """The warnings of `computed` under the overlap policy it evaluated with, or `None` when it
     raised none and settles none. A run that checked what its sums count twice settles
-    `places_or_donors_overlap` for its frame. Any other run stores no warning of that code, which
-    is of its own answer alone, and leaves the one a checked run stored (`RunWarnings.undecided`).
+    `places_or_donors_overlap` for its frame. Any other run leaves the one stored
+    (`RunWarnings.undecided`). Where none is, it stores its own if that names a member two places or
+    parties are known to share, which no read that failed can change, and else its warning is of
+    its answer alone.
 
     Raises:
         RunWarningsRefused: The warnings break a bound of a stored warning row
@@ -3449,7 +3458,8 @@ def _run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
     overlap = frozenset({PLACES_OR_DONORS_OVERLAP})
     checked = computed.overlap_check == "made"
     settled, undecided = (overlap, frozenset()) if checked else (frozenset(), overlap)
-    warnings = [warning for warning in warnings if warning.code not in undecided]
+    if not checked and ((found := surest_overlap(computed.evaluation)) is None or not found.member):
+        warnings = [warning for warning in warnings if warning.code != PLACES_OR_DONORS_OVERLAP]
     if not warnings:
         return (
             RunWarnings(
@@ -4077,7 +4087,7 @@ def _evaluated_tree(
         assert anchor is not None
         _fill_literals(tree, anchor.period)
     overlapping = overlapping_reporters(codes)
-    reads = None if enrichment is None else OverlapReads(enrichment=enrichment)
+    overlap_reads = None if enrichment is None else OverlapReads(enrichment=enrichment)
     try:
         evaluation = evaluate(
             tree,
@@ -4087,8 +4097,10 @@ def _evaluated_tree(
                 max_frame_rows=bounds.max_join_rows,
                 overlapping_reporters=overlapping,
                 memberships=None
-                if codes is None or reads is None
-                else run_memberships(codes=codes, reads=reads, roots=ordered, frames=inputs),
+                if codes is None or overlap_reads is None
+                else run_memberships(
+                    codes=codes, reads=overlap_reads, roots=ordered, frames=inputs
+                ),
                 total_members=party_total_members(codes, ordered),
             ),
         )
@@ -4101,6 +4113,8 @@ def _evaluated_tree(
         if (named := _with_summed_read(refused.refusal, reads)) is None:
             raise
         raise AnalysisRefused(named, roots=refused.roots) from refused
+    if codes is not None and overlap_reads is not None:
+        evaluation = named_overlaps(evaluation, codes=codes, reads=overlap_reads)
     rows = evaluation.frame.num_rows
     if rows > PUBLISH_MAX_ROWS:
         raise AnalysisTooLarge(
@@ -4116,7 +4130,7 @@ def _evaluated_tree(
         output_digest=output_digest(evaluation.frame, names),
         facts_basis=facts_basis(evaluation, order),
         overlapping=overlapping,
-        overlap_check=None if codes is None or reads is None else reads.outcome,
+        overlap_check=None if codes is None or overlap_reads is None else overlap_reads.outcome,
     )
 
 

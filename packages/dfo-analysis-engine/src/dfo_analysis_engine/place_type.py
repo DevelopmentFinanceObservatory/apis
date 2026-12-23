@@ -105,9 +105,13 @@ PlaceLevel = Literal[
 ]
 PLACE_LEVELS: frozenset[str] = frozenset(get_args(PlaceLevel))
 
-_COUNTRY = "Country"
+COUNTRY_LEVEL = "Country"
 _NUTS = frozenset({"EurostatNUTS1", "EurostatNUTS2", "EurostatNUTS3"})
 _SEPARATOR = ","
+
+# The levels whose places are each inside one country. Two places typed `Country` can overlap, as a
+# former state and its successors do.
+LEVELS_IN_COUNTRIES: frozenset[str] = PLACE_LEVELS - {COUNTRY_LEVEL, "Continent"}
 
 # The kinds apis serves in a `{role}_party_kind` cell. A total contains other parties' numbers.
 PartyKind = Literal["party", "residual", "total"]
@@ -180,7 +184,7 @@ def levels_of(cell: str) -> frozenset[str]:
     if cell == UNTYPED:
         return frozenset()
     types = frozenset(part for part in cell.split(_SEPARATOR) if part)
-    return types - {_COUNTRY} if types & _NUTS else types
+    return types - {COUNTRY_LEVEL} if types & _NUTS else types
 
 
 def at_one_level(cells: Collection[str], *, place_count: Callable[[], int]) -> bool:

@@ -151,6 +151,20 @@ class PlaceOverlaps:
                 if others:
                     yield PlacesNotTold(frozenset({ref}), others)
 
+    def includes(self, one: str, other: str) -> bool:
+        """Whether `one` is known to include all of `other`, in every year, by the lists and the
+        arcs read."""
+        if one in (EARTH, other):
+            return True
+        lists = _declared((one, other))
+        held = lists.regions.get(one, frozenset())
+        if other in lists.regions and other not in lists.may_lack:
+            inside = lists.regions[other] | lists.past.get(other, frozenset())
+            if held >= inside:
+                return True
+        above = _above(other, {**self._arcs, **{ref: (at,) for ref, at in lists.parts.items()}})
+        return other in held or one in above or not held.isdisjoint(above)
+
     def _not_told(
         self,
         refs: list[str],

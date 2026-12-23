@@ -6,9 +6,10 @@ such as Kenya and the World (`EvaluatedStep.counted_twice`). `analysis.analysis_
 steps' findings into one `places_or_donors_overlap` warning.
 
 Most runs read no graph for this, since the declared lists tell countries apart. One that does
-spends `GRAPH_BUDGET_S` on it at most, in all its steps together, and reads no more after a read
+spends `GRAPH_BUDGET_S` on it at most, in all its steps together, and checks no more after a read
 fails. The overlap is then unknown, the warning says so, and `OverlapReads.failed` marks the stored
-answer, which a request 15 minutes later computes and checks again (`analysis.UNCHECKED_FOR`).
+answer, which a request 15 minutes later computes and checks again (`analysis.UNCHECKED_FOR`). The
+names of what is found are read last, in the time left (`named_overlaps`).
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import monotonic
 from typing import TYPE_CHECKING, Literal
 
@@ -28,7 +29,7 @@ from dc_graph.errors import GraphReadError
 from dfo_analysis_engine.engine.columnar import distinct
 from dfo_analysis_engine.engine.memberships import Memberships, PlaceOverlap, PlacesNotTold
 from dfo_analysis_engine.engine.party_overlaps import PartyCells
-from dfo_analysis_engine.evaluate import RootFrame
+from dfo_analysis_engine.evaluate import Evaluation, RootFrame
 from materialise.enrichment import (
     PARTY_CLASS_FIELD,
     PARTY_KIND_FIELD,
@@ -71,7 +72,7 @@ meet. An answer whose check failed stands for a short time only
 @dataclass(kw_only=True)
 class OverlapReads:
     """The graph reads of one run's check, `place_overlaps.PlaceReads` over `enrichment` within
-    `GRAPH_BUDGET_S`, none after one that fails. `failed` says that the check could not be made for
+    `GRAPH_BUDGET_S`, none after one that fails, and then `names` in the time left. `failed` says that the check could not be made for
     a cause another run may not meet. A name that could not be read is no such cause."""
 
     enrichment: EnrichmentLookup
@@ -91,6 +92,22 @@ class OverlapReads:
 
     def containers(self, refs: Iterable[str]) -> Mapping[str, tuple[str, ...]]:
         return self._read(lambda deadline: self.enrichment.containers(refs, deadline=deadline))
+
+    def names(self, refs: Collection[str]) -> dict[str, str]:
+        """The name of each of `refs` that has one, none where they cannot be read. Reads though an
+        earlier read failed, once, in the time the run has left."""
+        left = GRAPH_BUDGET_S - self._spent_s
+        if not refs or left <= 0:
+            return {}
+        started = monotonic()
+        try:
+            read = self.enrichment.lookup(refs, deadline=started + left)
+            return {ref: name for ref in refs if (name := read[ref].get("label"))}
+        except Exception:
+            logger.warning("The names of some places could not be read", exc_info=True)
+            return {}
+        finally:
+            self._spent_s += monotonic() - started
 
     def _read[T](self, read: Callable[[float], T]) -> T:
         """What `read` gives by the deadline it is passed.
@@ -119,17 +136,40 @@ def run_memberships(
     frames: Mapping[int, RootFrame],
 ) -> Memberships:
     """The members of each party total `codes` declares, the places that overlap by the declared
-    lists and the graph `reads`, the kind and class of each party, the variables each
-    of `roots`, by its index in `frames`, summed when it was read, and the name of each ref."""
+    lists and the graph `reads`, the kind and class of each party, and the variables each
+    of `roots`, by its index in `frames`, summed when it was read."""
     summed = _summed_variables(roots, frames)
+    overlaps = PlaceOverlaps(reads=reads)
     return Memberships(
         parties=functools.partial(total_members, codes),
-        places=functools.partial(_places_overlapping, reads, PlaceOverlaps(reads=reads)),
+        places=functools.partial(_places_overlapping, reads, overlaps),
+        includes=overlaps.includes,
         party=functools.partial(_party, codes),
         variables=lambda stat_var: summed.get(stat_var) or frozenset({stat_var}),
-        name=functools.partial(_name, codes, reads),
         failed=reads.fail,
     )
+
+
+def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapReads) -> Evaluation:
+    """`evaluation` with the names of the places and parties its steps count twice, from `codes`
+    and then the graph. One whose name is not known or cannot be read is given as its ref."""
+    found = [step.counted_twice for step in evaluation.steps if step.counted_twice is not None]
+    refs = sorted({ref for one in found for ref in (*one.refs, one.member) if ref})
+    names = {
+        ref: party.label
+        for ref in refs
+        if (party := codes.parties.get(ref)) is not None and party.label
+    }
+    names |= reads.names([ref for ref in refs if ref not in names])
+    if not names:
+        return evaluation
+    steps = tuple(
+        step
+        if step.counted_twice is None
+        else replace(step, counted_twice=replace(step.counted_twice, names=names))
+        for step in evaluation.steps
+    )
+    return replace(evaluation, steps=steps)
 
 
 def total_members(codes: CodeIndex, total: str) -> frozenset[str] | None:
@@ -177,19 +217,6 @@ def _party(
         provenance=provenance,
     )
     return PartyCells(kind=cell(PARTY_KIND_FIELD), party_class=cell(PARTY_CLASS_FIELD))
-
-
-def _name(codes: CodeIndex, reads: OverlapReads, ref: str) -> str:
-    """The name of the place or party `ref`, the ref itself where none is known or it cannot be
-    read."""
-    party = codes.parties.get(ref)
-    if party is not None and party.label:
-        return party.label
-    try:
-        return reads.lookup([ref])[ref].get("label") or ref
-    except Exception:
-        logger.warning("The name of a place could not be read", exc_info=True)
-        return ref
 
 
 def _summed_variables(

@@ -5,7 +5,8 @@ or both taken away, have a variable in common, periods that meet, roles whose pl
 overlap (`Memberships`), and equal cells on every other dimension, where a reporter one of them
 does not name may be the other's. An amount one value counts and another takes away leaves nothing,
 so World less Kenya, plus Kenya, is World, while World less Kenya, plus Nigeria, counts Nigeria
-twice. Two values that count exactly the same amounts share none: a definition that adds a figure
+twice. An amount taken away also takes away what it includes: World less Africa, plus Kenya, counts
+Kenya once, and plus Kenya again twice (`_Balance`). Two values that count exactly the same amounts share none: a definition that adds a figure
 to itself asks for twice the figure. What is found changes no figure and refuses none.
 
 The amounts are compared as whole numbers (`run.row_codes`), and most sums end there: two amounts
@@ -16,11 +17,13 @@ nothing, so where all do nothing is asked of the memberships. What remains is re
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
-from itertools import product
+from dataclasses import dataclass, field, replace
+from functools import cached_property
+from itertools import accumulate, product
 from math import prod
-from typing import cast
+from typing import Literal, cast
 
 import pyarrow as pa
 from dfo_frame_grammar import array_kernel, scalar_kernel
@@ -57,6 +60,7 @@ be checked."""
 _ROWS_AHEAD = 20_000
 
 _CELL, _SIDE, _TAKEN, _PART, _ALIKE = "cell", "side", "taken", "part", "alike"
+_LEFT_OUT, _AGAINST = "left_out", "against"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -297,6 +301,7 @@ def _of_families(search: _Search, families: pa.Array) -> _Search:
     several = _on_several(groups, search.column(_SIDE))
     search = search.with_column(_CELL, groups).of(several)
     groups = search.column(_CELL)
+    left_out: list[pa.Array] = []
     for name in search.names:
         held = search.column(name)
         stated = array_kernel("not_equal", held, 0)
@@ -307,10 +312,26 @@ def _of_families(search: _Search, families: pa.Array) -> _Search:
             and scalar_kernel("any", stated).as_py()
         ):
             partly = array_kernel("is_in", groups, value_set=lacking)
+            left_out.append(
+                array_kernel("if_else", partly, held, pa.scalar(0, pa.int32())),
+            )
             search = search.with_column(
                 name, array_kernel("if_else", partly, pa.scalar(0, pa.int32()), held)
             )
-    return search
+    return replace(search, codes=search.codes.append_column(_LEFT_OUT, _one_code(left_out, search)))
+
+
+def _one_code(columns: Sequence[pa.Array], search: _Search) -> pa.Array:
+    """One code for the cells of `columns` in each row of `search`, 0 where all of them are."""
+    if not columns:
+        return _flag(False, search.codes.num_rows)
+    parts = [([column], (scalar_kernel("max", column).as_py() or 0) + 1) for column in columns]
+    codes = combined(parts, counts=(search.codes.num_rows,))[0]
+    # The numbers of `dense` start at 0, and only a row of cells all 0 has the code 0.
+    numbers = array_kernel("add", dense(codes)[0], pa.scalar(1, pa.int32()))
+    return array_kernel(
+        "if_else", array_kernel("equal", codes, 0), pa.scalar(0, pa.int32()), numbers
+    )
 
 
 def _surest(search: _Search, *, memberships: Memberships) -> CountedTwice | None:
@@ -322,6 +343,7 @@ def _surest(search: _Search, *, memberships: Memberships) -> CountedTwice | None
         return None
     read = {name: _partners(near, name, memberships=memberships) for name in names}
     whole = True
+    balance: _Balance | None = None
     doubts = {doubt for held, _ in read.values() for doubt in held.doubts()}
     kinds: pa.Array | None = None
     for doubt in sorted({0, *doubts}):
@@ -333,8 +355,11 @@ def _surest(search: _Search, *, memberships: Memberships) -> CountedTwice | None
         if kinds is None:
             kinds = _kinds(search)
             search = search.with_column(_SIDE, kinds)
+            if scalar_kernel("max", search.column(_TAKEN)).as_py():
+                search = _against(search, [name for name in search.names if name not in names])
+                balance = _Balance(search=search, names=names, memberships=memberships)
             found = _alike(search, search.names, groups=groups)
-        shared, read_all = _first_shared(found, names, sure)
+        shared, read_all = _first_shared(found, names, sure, balance=balance)
         if shared is not None:
             return shared
         whole = whole and read_all
@@ -409,13 +434,19 @@ type _Key = tuple[int, ...]
 
 
 def _first_shared(
-    search: _Search, names: Sequence[str], partners: Mapping[str, _Partners]
+    search: _Search,
+    names: Sequence[str],
+    partners: Mapping[str, _Partners],
+    *,
+    balance: _Balance | None,
 ) -> tuple[CountedTwice | None, bool]:
-    """The first amount two sides of `search` share by `partners`, and whether every amount it had
-    to compare was compared (`_MOST_STEPS`)."""
+    """The first amount two sides of `search` share by `partners` and `balance` leaves counted
+    twice, and whether the rest is known: every amount it had to compare was compared
+    (`_MOST_STEPS`), and `balance` left none that may be counted twice."""
     columns = [partners[name] for name in names]
     steps = 0
-    for holders in _groups(search, names):
+    known = True
+    for against, taken, holders in _groups(search, names):
         steps += len(holders)
         for key, sides in holders.items():
             each = list(zip(key, columns, strict=True))
@@ -432,9 +463,18 @@ def _first_shared(
             for other in others:
                 if other not in holders or len(sides | holders[other]) < 2:
                     continue
-                if (found := _described(search, names, key, other, columns)) is not None:
+                if (found := _described(search, names, key, other, columns)) is None:
+                    continue
+                if balance is None:
                     return found, True
-    return None, True
+                verdict, read = balance.judged(against, key, other, taken=bool(taken))
+                steps += read
+                if verdict == "twice" or (verdict == "maybe" and found.doubt):
+                    return found, True
+                known = known and verdict == "once"
+                if steps > _MOST_STEPS:
+                    return None, False
+    return None, known
 
 
 def _all_beside(key: _Key, other: _Key, partners: Sequence[_Partners]) -> bool:
@@ -444,23 +484,234 @@ def _all_beside(key: _Key, other: _Key, partners: Sequence[_Partners]) -> bool:
     )
 
 
-def _groups(search: _Search, names: Sequence[str]) -> Iterator[dict[_Key, set[int]]]:
+def _groups(
+    search: _Search, names: Sequence[str]
+) -> Iterator[tuple[int, int, dict[_Key, set[int]]]]:
     """The amounts of `search` with one `_ALIKE` code, each with the sides that count it, a code at
-    a time. Few rows are read ahead of the group that is asked for."""
-    rows = search.codes.select([_ALIKE, _SIDE, *names]).sort_by(_ALIKE)
+    a time, after their `_AGAINST` code, 0 where they have none, and whether they are taken away.
+    Few rows are read ahead of the group that is asked for."""
+    against = _AGAINST if _AGAINST in search.codes.column_names else _TAKEN
+    rows = search.codes.select([_ALIKE, _SIDE, _TAKEN, *names])
+    rows = rows.append_column(_AGAINST, search.column(against)).sort_by(_ALIKE)
     group: dict[_Key, set[int]] = {}
     last: int | None = None
+    beside = (0, 0)
     for batch in rows.to_batches(max_chunksize=_ROWS_AHEAD):
-        for alike, side, *key in zip(
+        for alike, side, taken, *key, held in zip(
             *(column.to_pylist() for column in batch.columns), strict=True
         ):
             if alike != last and group:
-                yield group
+                yield *beside, group
                 group = {}
             last = alike
+            beside = (held, taken)
             group.setdefault(tuple(key), set()).add(side)
     if group:
-        yield group
+        yield *beside, group
+
+
+def _against(search: _Search, names: Sequence[str]) -> _Search:
+    """`search` with an `_AGAINST` code, one for the amounts of a cell equal on `names`, those that
+    can take one another away."""
+    codes = dense(search.key(_CELL, *names))[0]
+    return replace(search, codes=search.codes.append_column(_AGAINST, codes))
+
+
+type _Verdict = Literal["once", "maybe", "twice"]
+
+type _Reach = Literal["all", "part", "maybe", "none"]
+"""How much of what two amounts share a third has: all of it, some but not all, an amount not
+known, or none."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Amount:
+    """An amount a side counts or takes away: its codes in the columns that can overlap, and one
+    for what it states of the dimensions left out of the comparison (`_of_families`)."""
+
+    key: _Key
+    side: int
+    taken: bool
+    part: bool
+    left_out: int
+
+
+@dataclass(kw_only=True)
+class _Balance:
+    """How often a cell of `search` counts what two of its amounts share, where some amounts are
+    taken away.
+
+    What the two share is counted once for each amount added that includes it, less once for each
+    taken away that does. Counted twice or more, it is counted twice, and so is an amount
+    taken away more often than it is counted, by two that each take it away. An amount that has only
+    some of what the two share leaves the rest, but several may have all of it between them, as the
+    regions of Africa do, and what one has is not always known. The two may then be counted twice.
+    An amount that is in part (`CountedRows.in_part`) takes away none that is in full.
+
+    The overlaps of the amounts taken away are read when the first two that share are judged."""
+
+    search: _Search
+    names: Sequence[str]
+    memberships: Memberships
+    _read: tuple[int, Mapping[_Amount, int]] | None = field(default=None, init=False)
+    _reaches: dict[tuple[int, int, int, int], tuple[bool, _Reach]] = field(
+        default_factory=dict, init=False
+    )
+
+    def judged(self, against: int, key: _Key, other: _Key, *, taken: bool) -> tuple[_Verdict, int]:
+        """How often what the amounts `key` and `other` share is counted, or taken away where they
+        are `taken`, the most of any two sides, and how many amounts were read for it."""
+        amounts = self._amounts(against)
+        if not amounts:
+            return "twice", 0
+        ones, others = (
+            [each for each in amounts if each.key == held and each.taken == taken]
+            for held in (key, other)
+        )
+        steps = len(amounts)
+        verdict: _Verdict = "once"
+        for one, two in product(ones, others):
+            if one.side == two.side:
+                continue
+            steps += len(amounts)
+            found = self._between(one, two, amounts)
+            if found == "twice" or steps > _MOST_STEPS:
+                return found, steps
+            verdict = found if found == "maybe" else verdict
+        return verdict, steps
+
+    def _between(self, one: _Amount, two: _Amount, amounts: Mapping[_Amount, int]) -> _Verdict:
+        # `most` bounds the count of all that the two share, and `least` that of some of it.
+        most = least = 2
+        parts = 0
+        for each, held in amounts.items():
+            count = held - (each == one) - (each == two)
+            opposite = each.taken != one.taken
+            if not count or (opposite and each.part and not (one.part or two.part)):
+                continue
+            has_all, reach = self._reach(each, one, two)
+            if not opposite:
+                most += count if has_all else 0
+                least += count if reach == "all" else 0
+                continue
+            most -= count if has_all else 0
+            least -= count if reach in ("all", "maybe") else 0
+            parts += count if reach == "part" else 0
+        # One that has some of it leaves the rest.
+        least -= max(0, parts - 1)
+        limit = 1 if one.taken else 2
+        if least >= limit:
+            return "twice"
+        return "once" if most < limit else "maybe"
+
+    def _reach(self, each: _Amount, one: _Amount, two: _Amount) -> tuple[bool, _Reach]:
+        """Whether `each` has all that `one` and `two` share, and how much it has of what is known
+        to be in both: the smaller of the two, or the member they share."""
+        stated = {one.left_out, two.left_out} - {0}
+        same = each.left_out == 0 or stated == {each.left_out}
+        has_all, reach = same, cast("_Reach", "all" if same else "maybe")
+        for index, code in enumerate(each.key):
+            at = (index, code, one.key[index], two.key[index])
+            if at not in self._reaches:
+                self._reaches[at] = self._reach_in(*at)
+            all_here, here = self._reaches[at]
+            if here == "none":
+                return False, "none"
+            has_all = has_all and all_here
+            reach = max(reach, here, key=("all", "part", "maybe").index)
+        return has_all, reach
+
+    def _reach_in(self, index: int, code: int, one: int, two: int) -> tuple[bool, _Reach]:
+        """`_reach` in the column `names[index]` alone."""
+        if code == one == two:
+            return True, "all"
+        name = self.names[index]
+        if name == STAT_VAR_COLUMN:
+            held, first, second = (
+                self.memberships.variables(self.search.text(name, each) or "")
+                for each in (code, one, two)
+            )
+            shared = first & second
+            if held >= shared:
+                return True, "all"
+            return False, "none" if held.isdisjoint(shared) else "part"
+        if name == REPORTING_ORGANISATION_COLUMN:
+            if code in (one, two):
+                return True, "all"
+            return False, "none" if code and (one or two) else "maybe"
+        partners, read_all = self._partners[name]
+        beside = [partners.beside(code, each) for each in (one, two) if each != code]
+        if None in beside:
+            return False, "maybe" if not read_all else "none"
+        if name == TIME_PERIOD_COLUMN:
+            return False, "maybe"
+        if self._includes(name, code, one) or self._includes(name, code, two):
+            return True, "all"
+        shared = partners.beside(one, two)
+        if shared is not None and shared.member and self._holds(name, code, shared.member):
+            return False, "all"
+        return False, "maybe" if any(each and each.doubt for each in beside) else "part"
+
+    def _includes(self, name: str, code: int, other: int) -> bool:
+        text = self.search.text(name, other)
+        return code == other or (text is not None and self._holds(name, code, text))
+
+    def _holds(self, name: str, code: int, other: str) -> bool:
+        """Whether the place or party `code` is known to include all of `other`."""
+        ref = self.search.text(name, code)
+        if ref is None or ref == other:
+            return ref is not None
+        if name == PLACE_ROLE:
+            return self.memberships.includes(ref, other)
+        members = self.memberships.parties(ref) or frozenset()
+        inside = self.memberships.parties(other)
+        return other in members or (bool(inside) and members >= inside)
+
+    @cached_property
+    def _rows(self) -> pa.Table:
+        """The amounts of the `_AGAINST` codes that have some counted and some taken away."""
+        both = _on_several(self.search.column(_AGAINST), self.search.column(_TAKEN))
+        return self.search.codes.filter(both).sort_by(_AGAINST)
+
+    @cached_property
+    def _spans(self) -> Mapping[int, tuple[int, int]]:
+        """Where the rows of each `_AGAINST` code start in `_rows`, and how many they are."""
+        held = array_kernel("value_counts", self._rows.column(_AGAINST).combine_chunks())
+        assert isinstance(held, pa.StructArray)
+        codes, counts = (
+            cast("list[int]", held.field(name).to_pylist()) for name in ("values", "counts")
+        )
+        starts = accumulate(counts, initial=0)
+        return {
+            code: (start, count) for code, start, count in zip(codes, starts, counts, strict=False)
+        }
+
+    @cached_property
+    def _partners(self) -> Mapping[str, tuple[_Partners, bool]]:
+        rows = replace(self.search, codes=self._rows)
+        return {
+            name: _partners(rows, name, memberships=self.memberships)
+            for name in self.names
+            if name not in (STAT_VAR_COLUMN, REPORTING_ORGANISATION_COLUMN)
+        }
+
+    def _amounts(self, against: int) -> Mapping[_Amount, int]:
+        """How often each amount of the code `against` is there, none where none is taken from
+        another. The last code asked for is kept."""
+        if self._read is None or self._read[0] != against:
+            start, count = self._spans.get(against, (0, 0))
+            rows = self._rows.slice(start, count)
+            columns = (_SIDE, _TAKEN, _PART, _LEFT_OUT, *self.names)
+            held = Counter(
+                _Amount(
+                    key=tuple(key), side=side, taken=bool(taken), part=bool(part), left_out=left_out
+                )
+                for side, taken, part, left_out, *key in zip(
+                    *(rows.column(name).to_pylist() for name in columns), strict=True
+                )
+            )
+            self._read = against, held
+        return self._read[1]
 
 
 def _described(

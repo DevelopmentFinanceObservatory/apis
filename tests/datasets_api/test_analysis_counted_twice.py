@@ -31,7 +31,12 @@ from datasets_api.recipe_store import RunWarnings
 from dc_graph.errors import GraphReadError
 from dfo_analysis_engine import amounts, shared_amounts
 from dfo_analysis_engine.amounts import Feed, fed, shared_by_cells
-from dfo_analysis_engine.engine.memberships import CountedTwice, Memberships, PlaceOverlap
+from dfo_analysis_engine.engine.memberships import (
+    CountedRows,
+    CountedTwice,
+    Memberships,
+    PlaceOverlap,
+)
 from dfo_analysis_engine.engine.party_overlaps import PartyCells
 from entity_resolution.place_members import place_members
 from materialise.enrichment import EnrichmentLookup
@@ -804,3 +809,233 @@ def test_the_warning_is_a_manifest_warning_within_the_length_a_reader_is_shown()
 
     [warning] = _warnings(result)
     assert len(WarningModel.model_validate(warning).message) <= 600
+
+
+def _only(*places: str, spec_id: str = _ONE) -> dict[str, Any]:
+    """The total of `places` in 2021."""
+    predicate = {"kind": "category_match", "column": "observationAbout", "values": list(places)}
+    return _total(step("filter", _root(spec_id), predicates=[predicate]))
+
+
+def _less(one: Any, other: Any) -> dict[str, Any]:
+    return step("compare", one, other)
+
+
+@pytest.mark.parametrize(
+    ("places", "group_by"),
+    [
+        (((_SOVIET, "Country"), (_RUSSIA, "Country")), ["time_period"]),
+        ((("country/YUG", "Country"), ("country/HRV", "Country")), ["time_period"]),
+        ((("country/DDR", "Country"), (_GERMANY, "Country")), ["time_period"]),
+        (
+            (("SubSaharanAfrica", "UNGeoRegion"), ("EasternAfrica", "UNGeoRegion")),
+            ["observationAbout_type", "time_period"],
+        ),
+    ],
+    ids=["soviet-union", "yugoslavia", "east-germany", "grouped-by-type"],
+)
+def test_places_of_one_type_can_include_one_another(places, group_by):
+    data = build_frame(
+        role_keys=["observationAbout", "stat_var_gender", "observationAbout_type"],
+        rows=[
+            {
+                "stat_var": "dcid:Count_Person",
+                "observationAbout": place,
+                "observationAbout_type": kind,
+                "stat_var_gender": "Female",
+                "time_period": "1991",
+                "value": 1.0,
+                "unit": "Person",
+            }
+            for place, kind in places
+        ],
+    )
+    tree = step("aggregate", _root(), aggregation="sum", group_by=group_by)
+    _, result = _run(tree, data)
+
+    [warning] = _warnings(result)
+    assert all(place in warning["message"] for place, _ in places)
+
+
+def test_the_places_of_a_level_inside_countries_are_told_apart_with_no_read():
+    graph = _DownGraph()
+    data = build_frame(
+        role_keys=["observationAbout", "observationAbout_type"],
+        rows=[
+            {
+                "stat_var": "dcid:Count_Person",
+                "observationAbout": place,
+                "observationAbout_type": "AdministrativeArea1",
+                "time_period": "2021",
+                "value": 1.0,
+                "unit": "Person",
+            }
+            for place in ("geoId/06", "geoId/48")
+        ],
+    )
+    _, result = _run(_total(_root()), data, enrichment=_reads(graph))
+
+    assert (_warnings(result), graph.asked) == ([], 0)
+
+
+def test_a_certain_overlap_is_stored_where_another_could_not_be_checked():
+    """The lists say that the World has every place, and the graph would tell the states apart."""
+    tree = _total(_root())
+    data = _places((_WORLD, 9.0), ("geoId/06", 1.0), ("geoId/48", 2.0))
+    state = {"typeOf": ("AdministrativeArea1",), "containedInPlace": ("country/USA",)}
+    states = FakeMintGraphReader(arcs={"geoId/06": state, "geoId/48": state})
+
+    stores, failed = _run(tree, data, enrichment=_reads(_DownGraph()))
+    assert _WORLD in _warnings(failed)[0]["message"]
+    assert _stored(stores) == (1, [_CODE])
+
+    for graph in (states, _DownGraph()):
+        _run(tree, data, enrichment=_reads(graph), stores=stores)
+        assert _stored(stores) == (1, [_CODE])
+
+
+@pytest.mark.parametrize("sides", [(_ONE, _OTHER), (_OTHER, _ONE)])
+def test_a_name_that_cannot_be_read_stops_no_other_check(sides):
+    """The overlap of one step is known from the lists, and that of the other from the graph, which
+    fails where it is asked for a name."""
+
+    class _Nameless(FakeMintGraphReader):
+        def node_arcs_many(self, refs: Any, *args: Any, **kwargs: Any) -> Any:
+            if _WORLD in refs:
+                raise GraphReadError("no name")
+            return super().node_arcs_many(refs, *args, **kwargs)
+
+    state = {"typeOf": ("AdministrativeArea1",), "containedInPlace": ("country/USA",)}
+    graph = _Nameless(arcs={"geoId/06": state, "geoId/48": state})
+    stores, result = _run(
+        _both(*(_total(_root(spec_id)) for spec_id in sides)),
+        _places((_KENYA, 50.0), (_WORLD, 7000.0)),
+        _places(("geoId/06", 1.0), ("geoId/48", 2.0), stat_var="dcid:Count_Household"),
+        enrichment=_reads(graph),
+    )
+
+    assert _KENYA in _warnings(result)[0]["message"]
+    with stores.store.transaction() as tx:
+        [row] = tx.fetch_all("SELECT facts_basis FROM datasets.analysis_answer")
+    assert analysis.OVERLAP_UNCHECKED not in (row["facts_basis"] or {})
+
+
+_UNSURE = "It could not be checked whether the places"
+_W, _A, _K, _N = _WORLD, "africa", _KENYA, _NIGERIA
+_EAST, _WEST, _POOR = "EasternAfrica", "WesternAfrica", _LOW_INCOME
+
+
+@pytest.mark.parametrize(
+    ("tree", "warned"),
+    [
+        (_both(_less(_only(_W), _only(_A)), _only(_K)), None),
+        (_both(_only(_K), _less(_only(_W), _only(_A))), None),
+        (_both(_less(_only(_W), _only(_A)), _only(_EAST)), None),
+        (_both(_both(_less(_only(_W), _only(_A)), _only(_K)), _only(_N)), None),
+        (_both(_less(_only(_W), _only(_A)), _only(_K, spec_id=_OTHER)), None),
+        (_both(_both(_less(_only(_W), _only(_A)), _only(_K)), _only(_K)), (_K,)),
+        (_both(_less(_only(_W), _only(_A)), _both(_only(_K), _only(_K))), (_K,)),
+        (_both(_both(_less(_only(_W), _only(_A)), _only(_EAST)), _only(_K)), (_K,)),
+        (_both(_less(_only(_W), _only(_K)), _only(_A)), (_W, _A)),
+        (_both(_less(_only(_W), _only(_A)), _only("country/FRA")), (_W, "country/FRA")),
+        (_both(_less(_only(_W), _only(_A)), _only(_W)), (_W,)),
+        (_both(_less(_less(_only(_W), _only(_EAST)), _only(_WEST)), _only(_A)), (_UNSURE,)),
+        (_both(_less(_only(_W), _only(_A)), _only(_POOR)), (_W, _POOR)),
+        (_both(_less(_only(_W), _only(_A)), _less(_only(_EAST), _only(_K))), None),
+    ],
+    ids=[
+        "member-back",
+        "member-first",
+        "region-back",
+        "two-members-back",
+        "member-of-another-dataset",
+        "member-twice",
+        "member-twice-on-one-side",
+        "region-and-its-member",
+        "whole-after-member",
+        "not-in-what-was-taken",
+        "world-again",
+        "parts-taken",
+        "partly-in-what-was-taken",
+        "part-of-a-region-back",
+    ],
+)
+def test_a_place_is_counted_as_often_as_it_is_added_less_what_is_taken_away(tree, warned):
+    places = (_W, _A, _K, _N, _EAST, _WEST, _POOR, "country/FRA")
+    data = _places(*((place, float(at + 1)) for at, place in enumerate(places)))
+    _, result = _run(tree, data, data)
+
+    messages = [each["message"] for each in _warnings(result)]
+    assert len(messages) == (warned is not None)
+    assert all(part in messages[0] for part in warned or ())
+
+
+@pytest.mark.parametrize(
+    ("added", "warned"),
+    [((_GERMANY,), False), ((_GERMANY, _GERMANY), True), (("country/NLD",), True)],
+)
+def test_a_total_taken_away_takes_its_donors_with_it(added, warned):
+    """DAC countries less the G7, plus Germany, counts Germany once."""
+
+    def only(donor: str) -> dict[str, Any]:
+        predicate = {"kind": "category_match", "column": "financingProvider", "values": [donor]}
+        return step("filter", _root(), predicates=[predicate])
+
+    tree = _less(only(_DAC), only("GroupOfSeven"))
+    for donor in added:
+        tree = _both(tree, only(donor))
+    donors = (_DAC, "GroupOfSeven", _GERMANY, "country/NLD")
+    _, result = _run(tree, _flows(*((donor, _KENYA, 9.0) for donor in donors)))
+
+    assert bool(_warnings(result)) is warned
+
+
+@pytest.mark.parametrize(
+    ("africa", "kenya", "warned"),
+    [
+        ({}, {}, False),
+        ({"time_period": "2020"}, {}, True),
+        ({"stat_var_gender": "Male"}, {"stat_var_gender": "Female"}, True),
+        ({"stat_var_gender": "Female"}, {"stat_var_gender": "Female"}, False),
+        ({"stat_var": "dcid:Count_Death"}, {}, True),
+        ({"in_part": True}, {}, True),
+    ],
+    ids=["alike", "another-year", "another-gender", "one-gender", "another-variable", "in-part"],
+)
+def test_only_an_amount_of_its_kind_and_year_takes_another_away(africa, kenya, warned):
+    """One value counts the World less Africa, and Kenya is added to it. A gender the World's figure
+    does not state is one it includes."""
+    order = (_WORLD, "africa", _KENYA)
+
+    def added(place: str, side: int, *, taken: bool = False, in_part: bool = False, **own: str):
+        cells = {
+            "stat_var": "dcid:Count_Person",
+            "time_period": "2021",
+            "observationAbout": place,
+            "stat_var_gender": None,
+        }
+        schema = pa.schema([(name, pa.string()) for name in cells])
+        zero = pa.array([0], pa.int32())
+        return shared_amounts.Added(
+            counted=CountedRows(
+                source=pa.Table.from_pylist([cells | own], schema=schema),
+                rows=zero,
+                values=zero,
+                in_part=in_part,
+                taken=taken,
+            ),
+            cells=zero,
+            sides=pa.array([side], pa.int32()),
+        )
+
+    memberships = dataclasses.replace(
+        _KNOWN,
+        places=lambda refs: [
+            PlaceOverlap(places=pair, shared=max(pair, key=order.index))
+            for pair in combinations(refs, 2)
+        ],
+        includes=lambda one, other: order.index(one) <= order.index(other),
+    )
+    parts = [added(_WORLD, 0), added("africa", 0, taken=True, **africa), added(_KENYA, 1, **kenya)]
+
+    assert (shared_amounts.shared_amount(parts, memberships=memberships) is not None) is warned
