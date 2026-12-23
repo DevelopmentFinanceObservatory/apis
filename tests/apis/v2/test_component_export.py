@@ -3,6 +3,7 @@
 import csv
 import io
 
+import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from dfo_apis.v2.component_export import (
@@ -14,6 +15,19 @@ from dfo_apis.v2.component_export import (
     component_csv,
     component_png,
 )
+
+
+def _drawn_text(monkeypatch) -> list[str]:
+    """Each text the PNGs drawn from now on print, in order."""
+    text: list[str] = []
+    draw_text = ImageDraw.ImageDraw.text
+
+    def record_text(self, xy, value, *args, **kwargs):
+        text.append(value)
+        return draw_text(self, xy, value, *args, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", record_text)
+    return text
 
 
 def test_a_line_breaks_at_an_absent_period_and_keeps_distinct_series():
@@ -73,14 +87,7 @@ def test_png_mixed_units_table_keeps_values_and_units(monkeypatch):
         }
         for unit, value in (({"currency": "USD", "prices": "current"}, 125), ("EUR", 25))
     ]
-    text = []
-    draw_text = ImageDraw.ImageDraw.text
-
-    def record_text(self, xy, value, *args, **kwargs):
-        text.append(value)
-        return draw_text(self, xy, value, *args, **kwargs)
-
-    monkeypatch.setattr(ImageDraw.ImageDraw, "text", record_text)
+    text = _drawn_text(monkeypatch)
     png = component_png({"kind": "bar", "payload": {"rows": rows}})
 
     with Image.open(io.BytesIO(png)) as image:
@@ -160,3 +167,68 @@ def test_the_enrichment_columns_of_served_rows_are_not_roles():
         "recipient_label",
     )
     assert _roles(columns=columns) == ("provider", "recipient")
+
+
+@pytest.mark.parametrize("kind", ["bar", "line"])
+@pytest.mark.parametrize(
+    ("names", "units", "expected"),
+    [
+        (("Ghana", "Kenya"), ("Year", "Year"), {"Years", "Ghana", "Kenya"}),
+        (("Ghana", "Ghana"), ("Year", "Year"), {"Years", "Ghana", "Ghana (2)"}),
+        (("Ghana", "Kenya"), ("Year", "Death"), {"Years", "Deaths", "Ghana", "Kenya"}),
+        (("", ""), ("Year", "Year"), {"Years"}),
+    ],
+)
+def test_a_resolved_chart_is_labelled_by_its_series_names_and_never_their_ids(
+    monkeypatch, kind, names, units, expected
+):
+    series = [
+        {
+            "id": f"s_{index}723c6e03fe",
+            "label": name,
+            "unit": unit,
+            "points": [{"period": "2024", "value": 60 + index}],
+        }
+        for index, (name, unit) in enumerate(zip(names, units, strict=True))
+    ]
+    chart = {"resolved_payload": {"component": {"series": series}}}
+    text = _drawn_text(monkeypatch)
+    component_png({"kind": kind, "payload": {"rows": [], "chart": chart}})
+    assert expected <= set(text)
+    assert not [one for one in text if "s_" in one or "series_id" in one]
+    assert text.count("series") <= 1
+
+
+@pytest.mark.parametrize("kind", ["bar", "line"])
+def test_served_rows_are_labelled_by_the_names_beside_their_ids(monkeypatch, kind):
+    rows = [
+        {
+            "recipient": f"country/{code}",
+            "recipient_label": name,
+            "provider": "country/FRA",
+            "provider_label": "France",
+            "time_period": "2024",
+            "unit": "Person",
+            "value": 5,
+        }
+        for code, name in (("GHA", "Ghana"), ("KEN", "Kenya"))
+    ]
+    text = _drawn_text(monkeypatch)
+    component_png({"kind": kind, "payload": {"rows": rows}})
+    assert {"Ghana", "Kenya"} <= set(text)
+    assert not [one for one in text if "country/" in one]
+
+
+@pytest.mark.parametrize(
+    ("unit", "value", "expected"),
+    [
+        ("Year", 65, "2024 · Years"),
+        ("Year", 1, "2024 · Year"),
+        ({"numerator": "Death", "denominator": "Person"}, 3, "2024 · Deaths per Person"),
+    ],
+)
+def test_a_countable_unit_agrees_with_its_number(monkeypatch, unit, value, expected):
+    text = _drawn_text(monkeypatch)
+    rows = [{"time_period": "2024", "unit": unit, "value": value}]
+    component_png({"kind": "key_number", "payload": {"rows": rows}})
+    assert expected in text

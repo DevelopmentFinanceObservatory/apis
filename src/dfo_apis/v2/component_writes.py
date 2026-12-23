@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import time
+import traceback
 import unicodedata
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Generator, Mapping
@@ -16,7 +17,7 @@ from functools import cache
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 from jsonschema.protocols import Validator
 
 from dfo_apis.datasets.serving.builds import keeping
@@ -71,7 +72,7 @@ from dfo_apis.v2.components import (
     validator_cache_control,
     withdrawal_validator,
 )
-from dfo_apis.v2.contract import document
+from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.known import dataset_unknown
 from dfo_apis.v2.limits.admission import Admission
@@ -111,7 +112,7 @@ def _validate(payload: object, schema: str) -> dict[str, Any]:
             "request_invalid",
             detail="The component request does not match the contract.",
             pointer=f"/{path}" if path else "",
-        )
+        ) from error
     assert isinstance(payload, dict)
     for key in ("title", "text"):
         value = payload.get(key)
@@ -125,6 +126,71 @@ def _validate(payload: object, schema: str) -> dict[str, Any]:
                 pointer=f"/{key}",
             )
     return payload
+
+
+@cache
+def _contract_names() -> frozenset[str]:
+    """Every member name the contract's schemas declare."""
+    names: set[str] = set()
+    pending: list[object] = [document()["components"]["schemas"]]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            if isinstance(properties := node.get("properties"), dict):
+                names.update(properties)
+            pending.extend(node.values())
+        elif isinstance(node, list):
+            pending.extend(node)
+    return frozenset(names)
+
+
+def _logged_pointer(pointer: str | None) -> str | None:
+    """`pointer` with `*` for each segment that is neither an index nor a member name of the
+    contract, since a caller can write any key in a selection."""
+    if not pointer:
+        return pointer
+    return "/".join(
+        part if not part or part.isdecimal() or part in _contract_names() else "*"
+        for part in pointer.split("/")
+    )
+
+
+def _origin(exc: BaseException) -> BaseException:
+    """The exception `exc` was first raised for, through each one raised in its place."""
+    while (earlier := exc.__cause__ or exc.__context__) is not None:
+        exc = earlier
+    return exc
+
+
+@contextmanager
+def _refusal_logged(route: str, *, component_id: str | None = None) -> Generator[None]:
+    """Log `component_write_refused` at info for a write refused as the caller's mistake, a 4xx.
+
+    The line has the problem's code and pointer, and as its cause the class of the exception it
+    was first raised for, with the schema keyword a body breaks, the function that raised that
+    exception and the pointer it names. The text of a refusal can quote the request, so it is
+    left out."""
+    try:
+        yield
+    except ProblemError as exc:
+        if code_rules()[exc.code].status < 500:
+            origin = _origin(exc)
+            cause = type(origin).__name__
+            if isinstance(origin, ValidationError):
+                cause = f"{cause}:{origin.validator}"
+            frames = traceback.extract_tb(origin.__traceback__)
+            logger.info(
+                "component_write_refused route=%s component_digest=%s code=%s pointer=%s "
+                "cause=%s raised_in=%s cause_pointer=%s",
+                route,
+                key_digest("component", component_id) if component_id is not None else None,
+                exc.code,
+                _logged_pointer(exc.pointer),
+                exc.cause or cause,
+                frames[-1].name if frames else None,
+                _logged_pointer(getattr(origin, "pointer", None)),
+            )
+        raise
 
 
 def _by_value(value: object) -> object:
@@ -1262,38 +1328,40 @@ def component_writes_router(
 
     @router.post("/v2/components")
     async def create_component(request: Request) -> Response:
-        _check_origin(request, origins)
-        runtime = datasets()
-        admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
-        payload = _validate(await checked(request), "ComponentCreateRequest")
-        return await serve_component(
-            _create,
-            request=request,
-            runtime=runtime,
-            presentation=presentation(),
-            caller=admitted.caller,
-            payload=payload,
-            window=admitted.window,
-            legacy_frames=legacy_frames,
-        )
+        with _refusal_logged("POST"):
+            _check_origin(request, origins)
+            runtime = datasets()
+            admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
+            payload = _validate(await checked(request), "ComponentCreateRequest")
+            return await serve_component(
+                _create,
+                request=request,
+                runtime=runtime,
+                presentation=presentation(),
+                caller=admitted.caller,
+                payload=payload,
+                window=admitted.window,
+                legacy_frames=legacy_frames,
+            )
 
     @router.patch("/v2/components/{component_id}")
     async def revise_component(request: Request, component_id: str) -> Response:
-        _check_origin(request, origins)
-        runtime = datasets()
-        admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
-        patch = _validate(await checked_patch(request), "ComponentPatch")
-        return await _answer_write(
-            _revise,
-            request=request,
-            runtime=runtime,
-            presentation=presentation(),
-            caller=admitted.caller,
-            component_id=component_id,
-            patch=patch,
-            window=admitted.window,
-            legacy_frames=legacy_frames,
-        )
+        with _refusal_logged("PATCH", component_id=component_id):
+            _check_origin(request, origins)
+            runtime = datasets()
+            admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
+            patch = _validate(await checked_patch(request), "ComponentPatch")
+            return await _answer_write(
+                _revise,
+                request=request,
+                runtime=runtime,
+                presentation=presentation(),
+                caller=admitted.caller,
+                component_id=component_id,
+                patch=patch,
+                window=admitted.window,
+                legacy_frames=legacy_frames,
+            )
 
     @router.delete("/v2/components/{component_id}")
     async def withdraw_component(request: Request, component_id: str) -> Response:

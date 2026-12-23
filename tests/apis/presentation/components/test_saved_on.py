@@ -74,7 +74,14 @@ def _v1(kind, intent, made_on, shown_on, *, lost=False):
         for stream, version in (made_on, shown_on)
     ]
     release = BakedReleaseRegistry().pinned()
-    stored = chart._patch(frames[0], member=_MEMBER[kind], intent=intent)
+    stored = {
+        **intent,
+        "type": _MEMBER[kind],
+        "frame_ref": {
+            "spec_id": frames[0].frame_ref.spec_id,
+            "content_version": frames[0].frame_ref.content_version,
+        },
+    }
     record = RevisionRecord(
         component_id="cmp_card",
         revision=1,
