@@ -10,11 +10,12 @@ search starts from what is public (`withdrawn_cards.PublicVersions`) and keeps a
 
 `compare` then counts the withdrawn rows each candidate's stored frame holds, and those that a
 version found by `same_data` holds. Two rows are the same when their variable, places, period,
-unit, measurement method, provenance and value are. An old frame can lack the unit or the
-measurement method, so no equal row is no proof between a table that has one of these and a table
-that has none. A place counts with its column when both
-tables have the same place columns, and without it when they differ. A candidate whose rows were
-not compared keeps the reason, so none is left out unsaid.
+unit, measurement method, provenance and value are. A place counts with its column when both
+tables have the same place columns, and without it when they differ.
+
+No equal row is little proof: a sum can hold a withdrawn figure, and a converted copy shows it in
+another unit. `compare` says `none` of a candidate only by the one rule of `_doubt`, and gives the
+reason for each other one, so none is left out unsaid.
 
 A takedown overwrites the files of what it withdraws, so `read_withdrawn` runs before that, and
 after the withdrawal is committed.
@@ -23,7 +24,7 @@ after the withdrawal is committed.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from itertools import batched
 from typing import Literal, Protocol, cast
@@ -77,13 +78,17 @@ _ROW_COLUMNS = (
     *FACET_IDENTITY_COLUMNS,
     VALUE_COLUMN,
 )
+_PERIOD, _VALUE = _ROW_COLUMNS.index(TIME_PERIOD_COLUMN), _ROW_COLUMNS.index(VALUE_COLUMN)
+_MEASURED = slice(_PERIOD + 1, _VALUE)
+"""The unit, measurement method and provenance of a row key."""
 
 type Row = tuple[object, ...]
 type Places = tuple[str, ...]
-type Described = frozenset[int]
-"""Which of `_ROW_COLUMNS` have a cell in at least one row of a frame."""
 """The place columns of a frame, sorted."""
 type Verdict = Literal["overlaps", "may_overlap", "none"]
+
+MADE_OF_OTHERS = "made_of_others"
+"""The reason of a candidate that no comparison of rows can clear (`_doubt`)."""
 
 
 class Artifacts(Protocol):
@@ -106,14 +111,17 @@ class _Unread(Exception):
 class WithdrawnRows:
     """The distinct `rows` of the versions taken down, by the place columns of their frame, and
     the `variables` in them as bare dcids. `read` has the versions read in full, and `unread`
-    each version whose rows are missing here, with the reason. `described` has what the rows of
-    each frame with a row give (`Described`)."""
+    each version whose rows are missing here, with the reason. `bases` are those of the versions
+    that a record says are made of no other, `derived` those it says are, and `figures` the rows
+    of `bases`, by their place columns and by what each is for (`_subject`)."""
 
     rows: dict[Places, set[Row]] = field(default_factory=dict)
     variables: set[str] = field(default_factory=set)
     read: set[str] = field(default_factory=set)
     unread: dict[str, str] = field(default_factory=dict)
-    described: set[Described] = field(default_factory=set)
+    bases: set[str] = field(default_factory=set)
+    derived: set[str] = field(default_factory=set)
+    figures: dict[Places, dict[Row, set[Row]]] = field(default_factory=dict)
     _placed: dict[Places, set[Row]] = field(default_factory=dict)
 
     @property
@@ -165,7 +173,7 @@ class Candidates:
 @dataclass(frozen=True)
 class Compared:
     """How many withdrawn rows the `candidate` holds, of its own `rows`, both `None` when they
-    were not compared. `reason` says why the answer is `may_overlap`."""
+    were not read. `reason` says why the answer is `may_overlap`."""
 
     candidate: Candidate
     verdict: Verdict
@@ -178,11 +186,15 @@ def read_withdrawn(
     store: DatasetStore, artifacts: Artifacts, versions: Sequence[VersionReference]
 ) -> WithdrawnRows:
     """The rows of the `versions` a takedown reaches. A v1 one is named by its pair, and recorded
-    here by its version id."""
+    here by its version id. Base versions come first, so that a limit leaves out the others."""
     withdrawn = WithdrawnRows()
     stop = time.monotonic() + WITHDRAWN_SECONDS
-    for named in versions:
+    with store.transaction() as tx:
+        base = base_versions(tx, versions)
+    for named in sorted(versions, key=lambda each: not base.get(each)):
         version = named if isinstance(named, str) else named[1]
+        if named in base:
+            (withdrawn.bases if base[named] else withdrawn.derived).add(version)
         try:
             if time.monotonic() > stop:
                 raise _Unread("time_limit")
@@ -194,21 +206,20 @@ def read_withdrawn(
                 )
             )
             places, key = _row_key(columns)
-            described: set[int] = set()
+            figures = withdrawn.figures.setdefault(places, {}) if base.get(named) else None
             room = FILE_ROWS - withdrawn.count + len(withdrawn.rows.get(places, ()))
             for row in rows:
                 held = withdrawn.rows.setdefault(places, set())
                 held.add(row_key := key(row))
-                described |= _described(row_key)
+                if figures is not None:
+                    figures.setdefault(_subject(row_key), set()).add(row_key)
                 if len(held) > room:
                     raise _Unread("row_limit")
         except Exception as exc:
             withdrawn.unread[version] = _reason(exc)
             continue
-        if described:
-            withdrawn.described.add(frozenset(described))
         withdrawn.read.add(version)
-    withdrawn.variables = {_bare(str(row[0])) for rows in withdrawn.rows.values() for row in rows}
+    withdrawn.variables = {str(row[0]) for rows in withdrawn.rows.values() for row in rows}
     return withdrawn
 
 
@@ -265,14 +276,22 @@ def compare(
     artifacts: Artifacts | None,
     withdrawn: WithdrawnRows,
     candidates: Sequence[Candidate],
+    *,
+    alone: Set[VersionReference],
+    accepted: Set[Candidate] = frozenset(),
 ) -> list[Compared]:
-    """Each of `candidates` with the withdrawn rows its stored frame holds."""
+    """Each of `candidates` with the withdrawn rows its stored frame holds. `alone` are the
+    references of those that have figures of their own (`standing_alone`). The rows of an
+    `accepted` one are not read, so a repeat of the run gets to those past the limits."""
     stop = time.monotonic() + COMPARE_SECONDS
     # A v1 version id is the digest of its rows, so every dataset that has it has the same ones.
-    read: dict[str, tuple[int, int, bool]] = {}
+    read: dict[str, _Shared] = {}
     tried = 0
     compared: list[Compared] = []
     for candidate in candidates:
+        if candidate in accepted:
+            compared.append(Compared(candidate, "may_overlap", reason="accepted"))
+            continue
         if artifacts is None or (withdrawn.unread and not withdrawn.rows):
             compared.append(Compared(candidate, "may_overlap", reason="withdrawn_rows_unread"))
             continue
@@ -294,40 +313,73 @@ def compare(
             except Exception as exc:
                 compared.append(Compared(candidate, "may_overlap", reason=_reason(exc)))
                 continue
-        shared, rows, comparable = read[candidate.version]
-        reason = None
-        if not shared and withdrawn.unread:
-            reason = "withdrawn_rows_unread"
-        elif not shared and not comparable:
-            reason = "different_columns"
-        verdict: Verdict = "overlaps" if shared else "may_overlap" if reason else "none"
-        compared.append(Compared(candidate, verdict, shared, rows, reason))
+        found = read[candidate.version]
+        reason = None if found.shared else _doubt(withdrawn, found, candidate.reference in alone)
+        verdict: Verdict = "overlaps" if found.shared else "may_overlap" if reason else "none"
+        compared.append(Compared(candidate, verdict, found.shared, found.rows, reason))
     return compared
 
 
-def _shared(withdrawn: WithdrawnRows, frame: tuple[bytes, str, str]) -> tuple[int, int, bool]:
-    """How many withdrawn rows `frame` holds, how many rows it has, and whether its place columns
-    are those of every withdrawn frame and it gives what they give (`Described`), without which no
-    equal row is no proof."""
+@dataclass(frozen=True)
+class _Shared:
+    """How many withdrawn rows a frame holds, how many rows it has, whether its place columns are
+    those of every withdrawn base version, and whether one of its rows may give a withdrawn figure
+    in another form (`_another_figure`)."""
+
+    shared: int
+    rows: int
+    same_columns: bool
+    other_form: bool
+
+
+def _doubt(withdrawn: WithdrawnRows, found: _Shared, alone: bool) -> str | None:
+    """Why a version with no withdrawn row can still hold a withdrawn figure, `None` when it is
+    proved that it does not. That takes all of these:
+
+    - it is a base version, and no version taken down was made from it (`alone`)
+    - a version taken down is a base version, and the rows of each such one were read to the end.
+      The figures of a derived one come from a base, so it takes no part
+    - it has the place columns of each of those, and for every row of theirs with the variable,
+      places and period of one of its own, the two are two figures (`_another_figure`)"""
+    if withdrawn.unread.keys() - withdrawn.derived:
+        return "withdrawn_rows_unread"
+    if not alone or not withdrawn.bases:
+        return MADE_OF_OTHERS
+    if not found.same_columns:
+        return "different_columns"
+    return "unit_method_or_source" if found.other_form else None
+
+
+def _another_figure(one: Row, other: Row) -> bool:
+    """Whether two rows for the same variable, places and period are two figures, and not one in
+    two forms: both state the unit, the method and the provenance, these are equal, and the values
+    differ."""
+    measured = one[_MEASURED]
+    return all(measured) and measured == other[_MEASURED] and one[_VALUE] != other[_VALUE]
+
+
+def _subject(key: Row) -> Row:
+    """What the row `key` is for: its variable, its period, and its place in each column."""
+    return (*key[: _PERIOD + 1], *key[len(_ROW_COLUMNS) :])
+
+
+def _shared(withdrawn: WithdrawnRows, frame: tuple[bytes, str, str]) -> _Shared:
     columns, rows = _rows(*frame)
     places, key = _row_key(columns)
     same_columns = withdrawn.rows.get(places, set())
     others = withdrawn.under_other_columns(places)
+    figures = withdrawn.figures.get(places, {})
     found: set[Row] = set()
-    count = 0
-    described: set[int] = set()
+    count, other_form = 0, False
     for row in rows:
         count += 1
         row_key = key(row)
-        described |= _described(row_key)
         if row_key in same_columns or (others and _without_columns(row_key) in others):
             found.add(row_key)
-    alike = not count or withdrawn.described <= {frozenset(described)}
-    return len(found), count, alike and withdrawn.rows.keys() <= {places}
-
-
-def _described(key: Row) -> set[int]:
-    return {at for at in range(len(_ROW_COLUMNS)) if key[at] is not None}
+        other_form = other_form or not all(
+            _another_figure(row_key, each) for each in figures.get(_subject(row_key), ())
+        )
+    return _Shared(len(found), count, withdrawn.figures.keys() <= {places}, other_form)
 
 
 def _rows(data: bytes, media_type: str, digest: str) -> tuple[tuple[str, ...], Iterable[Row]]:
@@ -346,8 +398,8 @@ def _row_key(columns: Sequence[str]) -> tuple[Places, Callable[[Row], Row]]:
     placed = [index[column] for column in places]
 
     def key(row: Row) -> Row:
-        named = (None if row[at] is None else str(row[at]) for at in placed)
-        return (*(None if at is None else row[at] for at in fixed), *named)
+        named = (None if row[at] is None else _bare(str(row[at])) for at in placed)
+        return (*(None if at is None else _cell(row[at]) for at in fixed), *named)
 
     return places, key
 
@@ -414,6 +466,10 @@ def _bare(dcid: str) -> str:
     return dcid.removeprefix(_DCID)
 
 
+def _cell(value: object) -> object:
+    return _bare(value) if isinstance(value, str) else value
+
+
 _TRACED = "'$.resolved_stat_vars[*].ref'"
 
 
@@ -430,29 +486,54 @@ def _recorded_variables(tx: Transaction, versions: Sequence[str]) -> dict[str, s
     return found
 
 
-def made_of(tx: Transaction, names: Collection[str]) -> dict[str, set[str]]:
-    """What each of `names` that can have sums is made of: a v2 version (`cv_`) its inputs, and a v1
-    one (`DATASET@VERSION`) that is not recorded as a cut the version it groups. A cut has rows of
-    its base as they are, so its own rows say all."""
-    pairs = [each.split("@") for each in names if "@" in each]
+def base_versions(
+    tx: Transaction, versions: Iterable[VersionReference]
+) -> dict[VersionReference, bool]:
+    """Whether each of `versions` is a base version, which has figures of its own: a v2 one with
+    no input, or a v1 one that groups or cuts no other, is no analysis and has no recipe. One with
+    no record is left out."""
+    named = set(versions)
+    pairs = [each for each in named if not isinstance(each, str)]
     rows = tx.fetch_all(
-        "SELECT v.id AS name, i.value AS part FROM datasets.v2_version v "
-        "CROSS JOIN LATERAL jsonb_each_text(v.inputs) i WHERE v.id = ANY(%s) "
-        "UNION ALL SELECT r.subject_id || '@' || r.content_version, "
-        "r.subject_id || '@' || r.base_content_version FROM datasets.version_record r "
+        "SELECT NULL AS dataset, v.id AS version, v.inputs = '{}'::jsonb AS base "
+        "FROM datasets.v2_version v WHERE v.id = ANY(%s) "
+        "UNION ALL SELECT r.subject_id, r.content_version, r.base_content_version IS NULL "
+        "AND NOT starts_with(r.subject_id, 'ops_') AND NOT EXISTS (SELECT 1 "
+        "FROM datasets.frame_recipe f WHERE f.subject_id = r.subject_id "
+        "AND f.content_version = r.content_version) FROM datasets.version_record r "
         "JOIN unnest(%s::text[], %s::text[]) AS n(dataset, version) "
-        "ON r.subject_id = n.dataset AND r.content_version = n.version "
-        "WHERE r.base_content_version IS NOT NULL AND r.frame_summed IS NOT FALSE",
+        "ON r.subject_id = n.dataset AND r.content_version = n.version",
         (
-            [each for each in names if "@" not in each],
+            [each for each in named if isinstance(each, str)],
             [dataset for dataset, _ in pairs],
             [version for _, version in pairs],
         ),
     )
-    found: dict[str, set[str]] = {}
+    found: dict[VersionReference, bool] = {}
     for row in rows:
-        found.setdefault(cast(str, row["name"]), set()).add(cast(str, row["part"]))
+        dataset, version = cast("str | None", row["dataset"]), cast(str, row["version"])
+        found[version if dataset is None else (dataset, version)] = cast(bool, row["base"])
     return found
+
+
+def standing_alone(
+    tx: Transaction, candidates: Iterable[Candidate], taken: Set[VersionReference]
+) -> set[VersionReference]:
+    """The references of the `candidates` that are base versions and that no version in `taken`,
+    those taken down, was made from."""
+    base = base_versions(tx, {each.reference for each in candidates})
+    v2 = sorted(each for each in taken if isinstance(each, str))
+    pairs = [each for each in taken if not isinstance(each, str)]
+    grouped = tx.fetch_all(
+        "SELECT r.subject_id AS dataset, r.base_content_version AS version "
+        "FROM datasets.version_record r JOIN unnest(%s::text[], %s::text[]) AS n(dataset, version) "
+        "ON r.subject_id = n.dataset AND r.content_version = n.version "
+        "WHERE r.base_content_version IS NOT NULL",
+        ([dataset for dataset, _ in pairs], [version for _, version in pairs]),
+    )
+    parts: set[VersionReference] = {*v2_versions.input_closure(tx, v2)}
+    parts |= {(cast(str, row["dataset"]), cast(str, row["version"])) for row in grouped}
+    return {reference for reference, alone in base.items() if alone} - parts
 
 
 def _common(trace: str) -> str:
@@ -533,13 +614,15 @@ def _stored(tx: Transaction, ids: Sequence[str], variables: Set[str]) -> list[Ca
 
 
 __all__ = [
+    "MADE_OF_OTHERS",
     "Artifacts",
     "Candidate",
     "Candidates",
     "Compared",
     "WithdrawnRows",
+    "base_versions",
     "compare",
     "find_candidates",
-    "made_of",
     "read_withdrawn",
+    "standing_alone",
 ]

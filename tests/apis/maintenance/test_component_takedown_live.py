@@ -824,7 +824,10 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_unnamed": 2}
     given |= {"source_corrected": True, "withdraw_live_slots": True, "time_limit": 90}
     given |= {"serving": _COMMIT, "accept_other_image": True}
+    analysis, version = "ops_" + "a" * 32, "ocv_" + "b" * 32
     given |= {"accept_standing": [_OTHER, f"{_DATASET}@{_OTHER}", _DATASET]}
+    given["accept_standing"] += [f"{analysis}@{version}", analysis, version]
+    given |= {"accept_uncovered": [_DATASET], "search_limit": 120}
     command = upkeep._command_line("admin", "takedown", _INPUT, **given)
     parsed = {}
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)
@@ -3873,6 +3876,8 @@ def _frame_file(places, *, variable=_POPULATION, scale=1.0, column="observationA
             "time_period": str(year),
             "value": scale * year * len(place) + ord(place[0]),
             "unit": "dcid:Person",
+            "measurementMethod": "dcid:Census",
+            "provenance": "dcid:Source",
         }
         for place in places
         for year in range(2010, 2019)

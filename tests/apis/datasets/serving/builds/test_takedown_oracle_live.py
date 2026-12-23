@@ -44,7 +44,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     take_down,
     take_down_api,
 )
-from dfo_apis.maintenance import overlaps, upkeep
+from dfo_apis.maintenance import cli, overlaps, upkeep
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_data_tools.materialise.output.formats import (
@@ -636,13 +636,20 @@ def test_each_rebuild_with_a_withdrawn_row_is_named_until_it_is_accepted(
     status, lines = command(buckets, down.name, accept_standing=given)
     [line] = [line for line in lines if "standing_versions" in line]
     assert (status, "no share, chart or page" in line["other_versions_result"]) == (0, True)
+    assert {*_printed(lines)} == {*given}
+    assert cli.main(_command(lines)) == 0
+
+
+def _command(lines: list[dict[str, object]]) -> list[str]:
+    """The arguments of the command for the next run."""
+    printed = next(line for line in lines if line["event"] == "datasets_takedown_unfinished")
+    return shlex.split(str(printed["command"]))[1:]
 
 
 def _printed(lines: list[dict[str, object]]) -> list[str]:
     """What the command for the next run accepts."""
-    printed = next(line for line in lines if line["event"] == "datasets_takedown_unfinished")
-    words = shlex.split(str(printed["command"]))
-    return [value for word, value in itertools.pairwise(words) if word == "--accept-standing"]
+    words = itertools.pairwise(_command(lines))
+    return [value for word, value in words if word == "--accept-standing"]
 
 
 _COMPARE = overlaps.compare
@@ -657,6 +664,8 @@ def _stored(frame: str) -> tuple[bytes, str, str]:
             "destination": f"dcid:{place}",
             "time_period": "2020",
             "unit": "dcid:Person",
+            "measurementMethod": "dcid:Census",
+            "provenance": "dcid:Source",
             "value": float(value),
         }
         for place, value in (row.split() for row in sorted(_FRAMES[frame]))

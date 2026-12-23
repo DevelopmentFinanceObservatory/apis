@@ -13,12 +13,13 @@ versions, neither withdrawn nor revoked, may hold the same values:
 
 It compares what is recorded and reads no file. The searches by key run first, in one
 transaction, and an error there is the caller's. Each search that can read a whole table is a
-statement of its own (`SEARCHES`), stopped after `SEARCH_LIMIT`. One that fails loses its own
+statement of its own (`SEARCHES`), stopped after a limit. One that fails loses its own
 versions alone and is named in `SameData.incomplete`.
 """
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -30,7 +31,7 @@ from dfo_apis.stores.database import pinned_map, takedown_closure, v2_versions
 from dfo_apis.stores.database.dataset_blocks import IdsOf
 from dfo_apis.stores.database.ops_proofs import trace_frames
 from dfo_apis.stores.database.pinned_map import VersionReference
-from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 type Why = Literal["input", "same_dataset", "equal_rows", "derived", "named_by_share"]
@@ -42,8 +43,10 @@ SEARCHES: tuple[Search, ...] = ("equal_rows", "equal_frames", "derived")
 frames by frame digest, and v2 versions by their inputs."""
 
 SEARCH_LIMIT = timedelta(seconds=20)
-"""How long each of `SEARCHES` runs before the server stops it, less than the time the client
-waits for a reply (`bounds.CONNECT_TIMEOUT_SECONDS`), so no query outlives its run."""
+"""How long each of `SEARCHES` runs before the server stops it, unless a caller gives a limit."""
+_REPLY_MARGIN = 30.0
+"""How many seconds after the limit the client still waits for the reply, so that the server ends a
+search and no query outlives its run."""
 
 _QUERY_CANCELED = "57014"
 
@@ -81,29 +84,33 @@ class SameData:
 
 
 def find_same_data(
-    store: DatasetStore,
+    store: LiveDatasetStore,
     root: str,
     versions: Sequence[str],
     *,
     linked: IdsOf,
     api: takedown_closure.ApiFamily | None = None,
+    limit: timedelta | None = None,
 ) -> SameData:
     """The versions that may hold the data of the v2 `versions`, which a takedown of `root`
     reaches, or of `api`, which a takedown of a v1 version does, by the module docstring. `linked`
-    is `takedown_closure.api_versions`'s.
+    is `takedown_closure.api_versions`'s. Each of `SEARCHES` runs for `limit`, `SEARCH_LIMIT` when
+    not given.
 
     Raises:
         Exception: A search by key failed.
     """
     taken = list(versions)
     incomplete: dict[str, str] = {}
+    seconds = (limit or SEARCH_LIMIT).total_seconds()
 
     def search(name: Search, run: Callable[[Transaction], list[Row]]) -> list[Row]:
         try:
-            with store.transaction() as tx:
+            deadline = time.monotonic() + seconds + _REPLY_MARGIN
+            with store.transaction(deadline=deadline, bound_io=True) as tx:
                 tx.execute(
                     "SELECT set_config('statement_timeout', %s, true)",
-                    (f"{int(SEARCH_LIMIT.total_seconds() * 1000)}ms",),
+                    (f"{int(seconds * 1000)}ms",),
                 )
                 return run(tx)
         except Exception as exc:

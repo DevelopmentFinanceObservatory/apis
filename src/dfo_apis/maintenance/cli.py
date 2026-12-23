@@ -33,7 +33,8 @@ Search memo rows across versions. Only the count is logged. The daily
 
 `admin takedown cv_... --reason TEXT --serving COMMIT [--accept-other-image] [--replaced-by cv_...]
 [--by NAME] [--dry-run] [--source-corrected] [--accept-unnamed N]
-[--accept-standing ID]... [--withdraw-live-slots]` runs by hand. `--serving` is the full commit the apis service names in `x-dfo-commit`. The command exits 1
+[--accept-standing ID]... [--accept-uncovered ID]... [--search-limit SECONDS]
+[--withdraw-live-slots]` runs by hand. `--serving` is the full commit the apis service names in `x-dfo-commit`. The command exits 1
 before it opens a store, in a dry run too, when that is not the commit of its own image, unless
 `--accept-other-image` is given. It withdraws the v2 version and every
 version derived from it, recursively, one transaction per version, with `replaced_by` on the
@@ -60,7 +61,7 @@ live components or pages still draw on the versions it reached, or that count co
 or shares are left for a person to settle, or a version of either store that can hold the
 figures stands (`standing_versions`), which needs its own takedown or, when it can be sound,
 `--accept-standing` with its id or that of its dataset, or the v2 id of a v1 definition
-cannot be worked out (`uncovered_in_v2`), which no step clears, and 0 once all are `purged`
+cannot be worked out (`uncovered_in_v2`) and `--accept-uncovered` does not name the id, and 0 once all are `purged`
 with nothing owed. A second run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
 landed under its versions' prefixes since the first. A run for a withdrawn `cv_` whose version
 row is gone tombstones the objects under its prefix and nothing else. It refuses before writing
@@ -124,11 +125,11 @@ with equal rows, versions derived from one of those, and the inputs of the versi
 names each on a `datasets_takedown_other_version` line, and the shares, live slots and components
 that still draw on it on `datasets_takedown_other_version_draws` lines. It withdraws none of them,
 and one that can hold the figures is in `standing_versions` and gives exit 4 until it is taken down
-or accepted. One whose rows were compared to the end and have no withdrawn one is counted in
-`versions_compared_clean` alone, unless a sum in it can hold one. The run's own line counts them:
+or accepted. One that the comparison of rows proves to hold none (`overlaps.compare`) is counted in
+`versions_compared_clean` alone. The run's own line counts them:
 `other_versions` is 0 when every search ran to its end and found none, and null otherwise. `other_versions_unread` and
 `other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
-search that failed or ran out of time, and the run exits 4.
+search that failed or ran out of time, and the run exits 4. `--search-limit` gives each more.
 `other_versions_cut` is true when more were found than were listed.
 
 A version of another dataset can hold the withdrawn rows beside others, and nothing recorded ties
@@ -136,7 +137,7 @@ the two. So the run also reads the rows it withdrew, before it overwrites them, 
 with the versions that public content shows and that share a variable with them or a page with a
 version already named (`dfo_apis.maintenance.overlaps`). It names each on a
 `datasets_takedown_overlap` line, as `overlaps` with the count of withdrawn rows in it, or as
-`may_overlap` with why its rows were not compared, and what shows it on
+`may_overlap` with why the comparison did not clear it, and what shows it on
 `datasets_takedown_overlap_draws` lines. `overlaps_unread` names an error that exits 1.
 `other_versions_searched` says what both searches cover, and `other_versions_result` reads
 `the searches found nothing` only when both ran to their end and named nothing, every withdrawn row
@@ -1270,6 +1271,7 @@ from dfo_apis.maintenance.upkeep import (
     takedown_command,
     withdraw_component_command,
 )
+from dfo_apis.stores.database.same_data import SEARCH_LIMIT
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
 from dfo_apis.stores.specs.derived import OPERATIONS
 from dfo_data_tools.platform.telemetry.job_output import job_entry, job_step
@@ -1301,11 +1303,20 @@ def _taken_version(value: str) -> str:
     return value
 
 
+_STANDING_NAME = re.compile(
+    r"(?:spec_[0-9a-f]{32}|ops_[0-9a-f]{6,64})(?:@(?:cv_[0-9a-f]{32}|ocv_[0-9a-f]{6,64}))?"
+    r"|cv_[0-9a-f]{32}|ocv_[0-9a-f]{6,64}"
+)
+
+
 def _standing_name(value: str) -> str:
-    """An `admin takedown --accept-standing` value: a version, or the dataset of several."""
-    if value.startswith("spec_") and "@" not in value:
-        return _dataset_id(value)
-    return _taken_version(value)
+    """An `admin takedown --accept-standing` value: a version by the name a run gives it, an
+    analysis (`ops_...@ocv_...`) and a version with no record included, or the dataset of several."""
+    if _STANDING_NAME.fullmatch(value) is None:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is no name that `standing_versions` gives, and no dataset id"
+        )
+    return value
 
 
 def cited_accept_flag(value: str) -> AcceptEntry:
@@ -1488,10 +1499,27 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         type=_standing_name,
-        metavar="cv_... | DATASET@VERSION | DATASET",
+        metavar="VERSION | DATASET@VERSION | DATASET",
         help="a version of `standing_versions` that you have read and leave up, by the id the run "
-        "prints, or a dataset id for every such version of it; repeat it for each. One that holds the "
-        "figures for certain is not accepted",
+        "prints, or a dataset id for every such version of it, without the entry that is "
+        "`not_searched:digest`; repeat it for each. One that holds the figures for certain is not "
+        "accepted",
+    )
+    takedown.add_argument(
+        "--accept-uncovered",
+        action="append",
+        default=[],
+        type=_dataset_id,
+        metavar="spec_...",
+        help="an id of `uncovered_in_v2` whose question you have asked on /v2; repeat it for each",
+    )
+    takedown.add_argument(
+        "--search-limit",
+        type=_seconds,
+        metavar="SECONDS",
+        help="how long each search for other versions may take, "
+        f"{int(SEARCH_LIMIT.total_seconds())} when not given; give more when "
+        "`other_versions_incomplete` says `timed_out`",
     )
     takedown.add_argument(
         "--withdraw-live-slots",

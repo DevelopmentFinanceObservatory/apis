@@ -237,11 +237,11 @@ _COMMIT = "a" * 40
 def leave_rows_uncompared(monkeypatch) -> None:
     """The comparison of rows finds none in any version and clears none, for a test whose files hold
     no frame."""
-    monkeypatch.setattr(upkeep, "_sharing_rows", lambda compared: ({}, {}))
+    monkeypatch.setattr(upkeep, "_sharing_rows", lambda compared: ({}, set()))
     monkeypatch.setattr(
         overlaps,
         "compare",
-        lambda store, artifacts, withdrawn, candidates: [
+        lambda store, artifacts, withdrawn, candidates, **_: [
             overlaps.Compared(each, "none", 0, 1) for each in candidates
         ],
     )

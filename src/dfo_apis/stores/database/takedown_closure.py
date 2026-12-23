@@ -69,10 +69,12 @@ The last four are given by the comparison of stored rows (`maintenance.overlaps`
 or record leads to them.
 
 - `some_rows`: at least one of the withdrawn rows is among its own.
-- `not_compared:rows`: its rows, or those withdrawn, could not be read to the end.
+- `not_compared:rows`: its rows, or those withdrawn, could not be read to the end, or could not
+  settle it: a row of it can be a withdrawn figure in another unit, say.
 - `not_compared:record`: something public names it and no store has a record of it.
-- `not_compared:sums`: it has none of the withdrawn rows, and a version it groups or is derived from
-  has one or was not compared. A sum in it can hold a withdrawn figure."""
+- `not_compared:sums`: it has none of the withdrawn rows, and rows cannot clear it: it, or the
+  version taken down, is made of others, or the version taken down was made from it. A sum can hold
+  a figure that no row shows."""
 
 _RELATIONS: tuple[Relation, ...] = get_args(Relation.__value__)
 

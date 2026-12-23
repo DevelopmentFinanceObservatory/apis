@@ -10,6 +10,7 @@ import json
 import shlex
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -17,7 +18,8 @@ from dfo_frame_grammar import Frame, mint_content_version
 
 from dfo_apis.datasets.serving.builds.expiry import delete_unused_definitions
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.maintenance import overlaps, upkeep
+from dfo_apis.maintenance import cli, overlaps, upkeep
+from dfo_apis.presentation.shares.withdrawn_cards import PublicVersions
 from dfo_apis.stores.database import dataset_blocks, same_data, v2_versions
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage
 from dfo_data_tools.materialise.output.formats import (
@@ -442,6 +444,11 @@ def test_a_dataset_with_no_definition_is_reported_as_uncovered(store, buckets, c
 
     taken = _line(lines, "datasets_version_taken_down")
     assert (status, taken["uncovered_in_v2"]) == (4, {dataset: "no_definition"})
+    unfinished = _line(lines, "datasets_takedown_unfinished")
+    [option] = [step for step in unfinished["next"] if "--accept-uncovered" in step]
+    named = option.split("`")[1].split()
+    assert named == ["--accept-uncovered", dataset]
+    assert _run(shlex.split(unfinished["command"]) + named) == 0
 
 
 def test_a_block_written_lifted_is_lifted_when_it_is_written(store, publish):
@@ -456,16 +463,19 @@ def test_a_block_written_lifted_is_lifted_when_it_is_written(store, publish):
 
 
 def _figures(*rows: str) -> tuple[bytes, str, str]:
-    """The stored frame of `rows`, each a place and its value."""
+    """The stored frame of `rows`, each a place, its value, and its unit when that is not a person:
+    `-` for none."""
     built = [
         {
             "stat_var": "dcid:Count_Person",
             "destination": f"dcid:{place}",
             "time_period": "2020",
-            "unit": "dcid:Person",
+            "unit": None if unit == ["-"] else f"dcid:{(unit or ['Person'])[0]}",
+            "measurementMethod": "dcid:Census",
+            "provenance": "dcid:Source",
             "value": float(value),
         }
-        for place, value in map(str.split, rows)
+        for place, value, *unit in map(str.split, rows)
     ]
     sink = io.BytesIO()
     write_canonical_frame((Frame.build(role_keys=["destination"], rows=built),), sink=sink)
@@ -507,55 +517,61 @@ def _old_builds(store, dataset: str, *builds: str) -> dict[str, str]:
     return named
 
 
-def test_a_version_compared_and_clean_leaves_the_list_unless_a_sum_can_hold_a_withdrawn_row(
+def test_a_version_leaves_the_list_only_when_its_own_figures_are_others(
     store, buckets, command, stored_rows
 ):
     dataset = _posted(store, _OPEN)
-    old = _old_builds(store, dataset, "1", "1c", "2", "2c", "2g", "3", "3c", "3g", "4", "4g")
+    old = _old_builds(
+        store, dataset, *["1", "1c", "2", "2c", "2g", "3", "3c", "3g", "4", "4g", "5", "6"]
+    )
     figures = {
         "1": ("KEN 1", "UGA 2"),
         "2": ("KEN 1", "UGA 3"),
-        # A cut has rows as they are. A sum of rows can hold a withdrawn one that it does not show.
         "2c": ("UGA 3",),
         "2g": ("AFR 4",),
         "3": ("KEN 5", "UGA 3"),
         "3c": ("KEN 5",),
         "3g": ("AFR 8",),
-        # Build 4 has no file, so nobody can say what its sum holds.
+        # Build 4 has no file.
         "4g": ("AFR 9",),
+        # One row of each can be the withdrawn figure in another unit.
+        "5": ("KEN 5 Household", "UGA 3"),
+        "6": ("KEN 5 -", "UGA 3"),
     }
     stored_rows |= {old[build]: rows for build, rows in figures.items()}
+    others = {
+        old["2"]: "some_rows",
+        **{old[build]: "not_compared:sums" for build in ("2c", "2g", "3c", "3g", "4g")},
+        **{old[build]: "not_compared:version" for build in ("4", "5", "6")},
+    }
 
     for dry_run in (True, False):
         status, lines = command(buckets, old["1"], dry_run=dry_run)
         [taken] = [line for line in lines if "standing_versions" in line]
-        assert (status, taken["standing_versions"]) == (
-            4,
-            {
-                old["1"]: "not_searched:digest",
-                old["2"]: "some_rows",
-                old["2g"]: "not_compared:sums",
-                old["4"]: "not_compared:version",
-                old["4g"]: "not_compared:sums",
-            },
-        )
-        assert taken["versions_compared_clean"] == 4
+        standing = {old["1"]: "not_searched:digest", **others}
+        assert (status, taken["standing_versions"]) == (4, standing)
+        assert taken["versions_compared_clean"] == 1
         # One entry stands for every version closed.
         assert taken["versions_not_searched"] == {old["1"]: 2}
 
     unfinished = _line(lines, "datasets_takedown_unfinished")
-    cleared = {old[build] for build in ("2c", "3", "3c", "3g")}
-    assert _accepted(unfinished) == cleared
+    assert _accepted(unfinished) == {old["3"]}
     [step] = [step for step in unfinished["next"] if f"--accept-standing {dataset}`" in step]
-    assert "the 4 versions" in step and "1 that nobody compared" in step
-    # What the operator gives is all that the next command has beside those.
-    status, lines = command(buckets, old["1"], accept_standing=[old["4"]])
-    assert status == 4
+    assert "the 9 versions" in step and "1 that nobody compared" in step
+    # The dataset id accepts versions, and not the search that nobody could make. The next command
+    # has the versions in its place, so it accepts none that a later run finds.
+    status, lines = command(buckets, old["1"], accept_standing=[dataset])
     unfinished = _line(lines, "datasets_takedown_unfinished")
-    assert _accepted(unfinished) == {*cleared, old["4"]}
-    [step] = [step for step in unfinished["next"] if f"--accept-standing {dataset}`" in step]
-    assert "the 3 versions" in step and "nobody compared" not in step
-    assert command(buckets, old["1"], accept_standing=[dataset])[0] == 0
+    assert (status, _accepted(unfinished)) == (4, {old["3"], *others})
+    printed = shlex.split(unfinished["command"])
+    assert _run(printed) == 4
+    assert _run([*printed, "--accept-standing", old["1"]]) == 0
+
+
+def _run(printed: list[str]) -> int:
+    """The exit code of a command as a run prints it, over the stores of the last `command`."""
+    assert printed[0] == "datasets-maintenance"
+    return cli.main(printed[1:])
 
 
 def _accepted(unfinished: dict[str, Any]) -> set[str]:
@@ -563,7 +579,10 @@ def _accepted(unfinished: dict[str, Any]) -> set[str]:
     return {value for word, value in words if word == "--accept-standing"}
 
 
-def test_rows_leave_a_doubt_that_they_cannot_answer(store, buckets, command, publish, stored_rows):
+@pytest.mark.parametrize("shares", [False, True])
+def test_a_tie_on_record_stands_unless_a_row_says_more(
+    store, buckets, command, publish, stored_rows, monkeypatch: pytest.MonkeyPatch, shares
+):
     """The twin leaves the party totals out, so no row of it says whether its source had them wrong.
     The other version has the digest of a sum of the withdrawn rows."""
     datasets = _both_totals(_OPEN)
@@ -571,15 +590,113 @@ def test_rows_leave_a_doubt_that_they_cannot_answer(store, buckets, command, pub
     twin = publish(datasets["left_out"], _CORRECTED)
     summed = publish(_SUMS, _SUM, version=_FIRST, of=down)
     other = publish("spec_" + "6" * 32, _SUM, version=_SECOND)
-    stored_rows |= {down: ("KEN 1", "total 9"), twin: ("KEN 5",), summed: ("KEN 1",)}
-    stored_rows |= {other: ("UGA 7",)}
+    stored_rows |= {down: ("KEN 1", "total 9"), twin: ("KEN 1" if shares else "KEN 5",)}
+    stored_rows |= {summed: ("AFR 1",), other: ("UGA 7",)}
+    monkeypatch.setattr(upkeep, "public_now", lambda: PublicVersions(shares={twin: {"share"}}))
 
     status, lines = command(buckets, down)
 
     taken = _line(lines, "datasets_version_taken_down")
-    standing = {twin: "other_party_totals", other: "equal_digest"}
+    standing = {twin: "some_rows" if shares else "other_party_totals", other: "equal_digest"}
     assert (status, taken["standing_versions"]) == (4, standing)
     assert "--accept-standing" not in _line(lines, "datasets_takedown_unfinished")["command"]
+
+
+def test_a_public_version_of_another_dataset_is_cleared_only_on_its_own_figures(
+    store, buckets, command, publish, stored_rows, monkeypatch: pytest.MonkeyPatch
+):
+    """No run looks at the versions that the sums were made from, since nothing public shows them."""
+    unlisted, part = ("spec_" + "7" * 32, "cv_" + "7" * 32), "cv_" + "8" * 32
+    down = publish(_both_totals(_OPEN)["kept"], _ROWS)
+    writer = LiveVersionRecordWriter(store=store)
+    writer.record_version(_v1_record(*unlisted))
+    grouping = "cv_" + "9" * 32
+    writer.record_version(
+        replace(_v1_record(unlisted[0], grouping, base=unlisted[1]), frame_summed=True)
+    )
+    analysis = _analysis(store, "ocv_" + "a" * 32, unlisted)
+    derived = publish(_SUMS, "1" * 64, version=_FIRST, of=part)
+    # A version made from the one taken down and from `beside` is taken down too.
+    beside = publish("spec_" + "8" * 32, "2" * 64, version="cv_" + "b" * 32)
+    mixed = publish("spec_" + "9" * 32, "3" * 64, version="cv_" + "c" * 32, of=down)
+    _sql(
+        "UPDATE datasets.v2_version SET inputs = inputs || %s::jsonb WHERE id = %s",
+        json.dumps({"beside": beside}),
+        mixed,
+    )
+    converted, sound = (
+        publish("spec_" + each * 32, each * 64, version="cv_" + each * 32) for each in "de"
+    )
+    gone = "ocv_" + "f" * 32
+    figures = {
+        down: ("KEN 1",),
+        mixed: ("AFR 3",),
+        f"{unlisted[0]}@{grouping}": ("AFR 4",),
+        analysis: ("AFR 5",),
+        derived: ("AFR 6",),
+        beside: ("KEN 2",),
+        converted: ("KEN 9 Household",),
+        sound: ("KEN 2", "UGA 1"),
+    }
+    stored_rows |= figures
+    public = [name.rpartition("@")[2] for name in (*figures, gone) if name not in (down, mixed)]
+    monkeypatch.setattr(
+        upkeep, "public_now", lambda: PublicVersions(shares={each: {"share"} for each in public})
+    )
+    standing = {
+        **dict.fromkeys((f"{unlisted[0]}@{grouping}", analysis, derived), "not_compared:sums"),
+        beside: "not_compared:sums",
+        converted: "not_compared:rows",
+        gone: "not_compared:record",
+    }
+
+    for dry_run in (True, False):
+        status, lines = command(buckets, down, dry_run=dry_run)
+        [taken] = [line for line in lines if "standing_versions" in line]
+        assert (status, taken["standing_versions"]) == (4, standing)
+        assert taken["versions_compared_clean"] == 1
+
+    # The command it prints runs as printed, whatever kind of version it names.
+    assert _accepted(_line(lines, "datasets_takedown_unfinished")) == {sound}
+    status, lines = command(buckets, down, accept_standing=[sound, *standing])
+    unfinished = _line(lines, "datasets_takedown_unfinished")
+    assert (status, _accepted(unfinished)) == (0, {sound, *standing})
+    assert _run(shlex.split(unfinished["command"])) == 0
+
+
+def test_a_derived_version_taken_down_without_its_base_clears_nothing(
+    store, buckets, command, publish, stored_rows, monkeypatch: pytest.MonkeyPatch
+):
+    datasets = _both_totals(_OPEN)
+    base = publish(datasets["kept"], _ROWS)
+    summed = publish(_SUMS, _SUM, version=_FIRST, of=base)
+    later = publish(_SUMS, "f" * 64, version=_SECOND, of=base)
+    public = publish("spec_" + "7" * 32, "7" * 64, version="cv_" + "7" * 32)
+    stored_rows |= {base: ("KEN 1",), summed: ("AFR 1",), later: ("AFR 2",), public: ("KEN 1",)}
+    monkeypatch.setattr(upkeep, "public_now", lambda: PublicVersions(shares={public: {"share"}}))
+
+    status, lines = command(buckets, summed)
+
+    taken = _line(lines, "datasets_version_taken_down")
+    standing = dict.fromkeys((base, later, public), "not_compared:sums")
+    assert (status, taken["standing_versions"]) == (4, standing)
+
+
+def test_a_repeat_compares_the_versions_past_the_limit(
+    store, buckets, command, stored_rows, monkeypatch: pytest.MonkeyPatch
+):
+    dataset = _posted(store, _OPEN)
+    old = _old_builds(store, dataset, *"1234")
+    stored_rows |= {name: (f"KEN {build}",) for build, name in old.items()}
+    monkeypatch.setattr(overlaps, "COMPARED", 1)
+    accepted: set[str] = set()
+
+    for count in (1, 2, 3):
+        _, lines = command(buckets, old["1"], accept_standing=sorted(accepted))
+        accepted = _accepted(_line(lines, "datasets_takedown_unfinished"))
+        assert len(accepted) == count
+
+    assert accepted == {old[build] for build in "234"}
 
 
 @pytest.mark.parametrize("api", [False, True], ids=["v2", "api"])
@@ -601,3 +718,27 @@ def test_a_search_cut_short_ends_in_exit_4(
             assert ("other_versions_incomplete" in line) is cut_short
             # Every run says what it cannot find, one with exit 0 too.
             assert "no share, chart or page" in line["other_versions_result"]
+    unfinished = _line(lines, "datasets_takedown_unfinished")
+    assert any("--search-limit" in each for each in unfinished["not_done"])
+
+
+def test_an_operator_can_give_a_search_more_time(
+    store, buckets, command, publish, monkeypatch: pytest.MonkeyPatch
+):
+    down = publish(_SUMS, _ROWS)
+    waits: list[float] = []
+
+    def slow(tx: Any, *_: object, **__: object) -> list[object]:
+        waits.append(tx._conn._usock.gettimeout())
+        return tx.fetch_all("SELECT 1 FROM (SELECT pg_sleep(0.3)::text AS t) AS s WHERE t = 'x'")
+
+    monkeypatch.setattr(same_data, "SEARCH_LIMIT", timedelta(milliseconds=100))
+    monkeypatch.setattr(same_data, "_equal_rows", slow)
+    assert command(buckets, down)[0] == 4
+    status, lines = command(buckets, down, search_limit=60)
+    assert status == 0
+    # The client waits longer than the server lets the search run.
+    assert waits[-1] > 60
+    unfinished = shlex.split(_line(lines, "datasets_takedown_unfinished")["command"])
+    assert _run(unfinished) == 0
+    assert unfinished[unfinished.index("--search-limit") + 1] == "60"
