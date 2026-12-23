@@ -148,7 +148,8 @@ class Materialised:
     # plan's. Empty on a carrier with no plan. None when no scope was defaulted.
     scope_member_dcids: list[str] | None = None
     # The default place scope a standard resolve derived from a presence read: that of the
-    # statistical variables in `sv_dcids`, the scope a resubmit of them derives. None when no presence
+    # statistical variables in `sv_dcids`, the scope a resubmit of them derives, unsettled when that
+    # of any member the answer asked for is, with a row or without. None when no presence
     # read was given, or when no member asserts every bound property.
     default_scope: DefaultPlaceScope | None = None
     # Scope discovered for an unbound role axis. None when no discovery ran.

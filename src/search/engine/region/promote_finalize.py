@@ -31,6 +31,7 @@ from search.engine.region.promote_results import _no_data_region
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.related_read import joined_related, stating_related
 from search.engine.region.result import RegionResult, answered_roles
+from search.engine.region.scope import scope_unsettled, stated_menus
 from search.engine.region.state import EngineOptions, _elected_stat_vars
 from search.engine.region.un_system import member_labels
 from search.engine.retrieval.elected_dataset import elected_datasets
@@ -194,8 +195,9 @@ def _enrich_finalize_options(
                 *resubmit_warnings,
                 _coverage_warn.model_copy(update={"spec_id": spec.spec_id}),
             )
+        _stated = stated_menus(_slot_options, unsettled=scope_unsettled(mat_result))
         spec = state.spec = spec.model_copy(
-            update={"resolved": spec.resolved.model_copy(update={"slot_options": _slot_options})}
+            update={"resolved": spec.resolved.model_copy(update={"slot_options": _stated})}
         )
     if not state.stream_slot_options:
         _facet_options, _facet_coverage_warn = _maybe_build_facet_options(

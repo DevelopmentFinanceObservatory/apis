@@ -23,8 +23,9 @@ from dataclasses import replace
 
 import pytest
 
-from materialise.facets import FacetBinding
+from materialise.facets import FacetBinding, NationalCurrency, subject_probe
 from materialise.graph import Facet
+from materialise.national_currency import narrow_to_currencies
 from materialise.pipeline import MaterialisationResult, PreviewResult
 from materialise.reshape import RollupNotSummableError, classify_columns, groupby_sum
 from materialise.window import RequestedWindow
@@ -66,8 +67,6 @@ _UNHELD = "country/XNC"
 
 
 def _national_currency() -> dict[str, FacetBinding]:
-    from materialise.facets import NationalCurrency
-
     return {
         "unit": FacetBinding(
             state="national_currency",
@@ -263,3 +262,17 @@ def test_a_national_currency_hold_keys_on_its_currency_map():
     assert held.key == same.key
     assert held.key != redenominated.key
     assert held.key != other_stat_vars.key
+
+
+@pytest.mark.parametrize("settled", [True, False])
+def test_the_narrowed_probe_keeps_whether_its_place_scope_settled(settled):
+    probe = replace(subject_probe({FRANCE: recorded_facets()[FRANCE]}, [FRANCE]), settled=settled)
+
+    narrowed, gaps = narrow_to_currencies(
+        probe,
+        NationalCurrency(role="observationAbout"),
+        codes={FRANCE: frozenset({"EUR"})},
+    )
+
+    assert narrowed.by_place and not gaps
+    assert narrowed.settled is settled
