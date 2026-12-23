@@ -145,19 +145,25 @@ def _contract_names() -> frozenset[str]:
 
 
 def _logged_pointer(pointer: str | None) -> str | None:
-    """`pointer` with `*` for each segment that is neither an index nor a member name of the
-    contract, since a caller can write any key in a selection."""
+    """`pointer` with `*` for each segment that is neither an index of up to three digits nor a
+    member name of the contract, since a caller can write any key in a selection, a phone number
+    included."""
     if not pointer:
         return pointer
     return "/".join(
-        part if not part or part.isdecimal() or part in _contract_names() else "*"
+        part
+        if not part or (part.isdecimal() and len(part) <= 3) or part in _contract_names()
+        else "*"
         for part in pointer.split("/")
     )
 
 
 def _origin(exc: BaseException) -> BaseException:
-    """The exception `exc` was first raised for, through each one raised in its place."""
-    while (earlier := exc.__cause__ or exc.__context__) is not None:
+    """The exception `exc` was first raised for, through each one raised in its place. A
+    chain that comes back to an exception ends at the last new one."""
+    seen = {id(exc)}
+    while (earlier := exc.__cause__ or exc.__context__) is not None and id(earlier) not in seen:
+        seen.add(id(earlier))
         exc = earlier
     return exc
 

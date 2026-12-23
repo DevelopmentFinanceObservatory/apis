@@ -1261,6 +1261,13 @@ def test_a_foreign_origin_write_is_refused_before_it_counts_in_the_write_window(
             id="a-dimension-the-caller-made-up",
         ),
         pytest.param(
+            {"select": {"intent": {"select": {"07700900123": "x"}}}},
+            "binding_invalid",
+            "code=binding_invalid pointer=/select/intent cause=BindingInvalid "
+            "raised_in=_resolve_by_bindings cause_pointer=/select/*",
+            id="a-phone-number-for-a-dimension",
+        ),
+        pytest.param(
             {"my secret": 1},
             "request_invalid",
             "code=request_invalid pointer= cause=ValidationError:additionalProperties "
@@ -1330,3 +1337,11 @@ def test_a_refused_write_logs_why_without_the_callers_words(
     digest = None if method == "POST" else key_digest("component", NOTE)
     assert line == f"component_write_refused route={method} component_digest={digest} {logged}"
     assert "secret" not in caplog.text
+
+
+def test_the_origin_of_a_refusal_whose_causes_form_a_cycle_is_the_last_new_one():
+    from dfo_apis.v2.component_writes import _origin
+
+    first, second = ValueError(), KeyError()
+    first.__cause__, second.__cause__ = second, first
+    assert _origin(first) is second

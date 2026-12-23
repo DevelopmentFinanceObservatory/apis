@@ -18,21 +18,22 @@ from dfo_data_tools.assembler.core.errors import AssemblerRefusal
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable, RevisionRecord
 from dfo_data_tools.assembler.pipeline.render import render_on_frame
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
-from tests.apis.presentation.components.test_chart import source
+from tests.apis.presentation.components.test_chart import _VAR, source
 
 _ETH, _KEN, _UGA, _TZA = (f"country/{code}" for code in ("ETH", "KEN", "UGA", "TZA"))
 _TWO = [_ETH, _KEN]
 _MEMBER = {"bar": "bar_chart", "line": "line_chart", "table": "table", "key_number": "stat_card"}
 
 
-def _on(version_id: str, countries):
+def _on(version_id: str, countries, variables=(_VAR,)):
     """A version with one value a country and year."""
     stream, version = source(
         *(
             (country, year, 10 * place + int(year) - 2000)
             for place, country in enumerate(countries, 1)
             for year in ("2023", "2024")
-        )
+        ),
+        variables=variables,
     )
     return stream, replace(version, version_id="cv_" + version_id * 32)
 
@@ -294,3 +295,40 @@ def test_a_store_that_does_not_answer_is_no_lost_file(raised, expected, settled)
             stored_selection=True,
             saved_on=card,
         )
+
+
+@pytest.mark.parametrize(
+    ("named", "variables", "mapped", "native"),
+    [
+        pytest.param({}, (_VAR,), False, True, id="one-unnamed"),
+        pytest.param({"stat_var": _VAR}, (_VAR,), True, True, id="one-named"),
+        pytest.param({}, (_VAR, "dcid:Count_Household"), True, True, id="two-unnamed"),
+    ],
+)
+def test_a_mapped_table_has_the_columns_of_v1_and_a_native_one_names_its_only_variable(
+    named, variables, mapped, native
+):
+    made_on = _on("a", _TWO, variables)
+    intent = {"select": {"recipient": _TWO, **named}}
+    component, _ = _v1("table", intent, made_on, made_on)
+
+    def draw(saved_on):
+        stream, version = made_on
+        stream.seek(0)
+        drawing = chart.draw_chart(
+            stream,
+            version=version,
+            kind="table",
+            intent=intent,
+            stored_selection=True,
+            saved_on=saved_on,
+        )
+        public = drawing.at_revision(component_id="comp_" + "3" * 26, revision=1).public()
+        return public["resolved_payload"]["component"]
+
+    def names_variable(drawn):
+        return "stat_var" in {column["key"] for column in drawn["columns"]}
+
+    card = draw(_card(made_on))
+    assert card == component
+    assert (names_variable(card), names_variable(draw(None))) == (mapped, native)

@@ -176,6 +176,7 @@ def test_the_enrichment_columns_of_served_rows_are_not_roles():
         (("Ghana", "Kenya"), ("Year", "Year"), {"Years", "Ghana", "Kenya"}),
         (("Ghana", "Ghana"), ("Year", "Year"), {"Years", "Ghana", "Ghana (2)"}),
         (("Ghana", "Kenya"), ("Year", "Death"), {"Years", "Deaths", "Ghana", "Kenya"}),
+        (("Congo", "Congo"), ("Year", "Death"), {"Congo", "Congo (2)"}),
         (("", ""), ("Year", "Year"), {"Years"}),
     ],
 )
@@ -225,6 +226,7 @@ def test_served_rows_are_labelled_by_the_names_beside_their_ids(monkeypatch, kin
         ("Year", 65, "2024 · Years"),
         ("Year", 1, "2024 · Year"),
         ({"numerator": "Death", "denominator": "Person"}, 3, "2024 · Deaths per Person"),
+        ({"numerator": "Death", "denominator": "Person"}, 1, "2024 · Death per Person"),
     ],
 )
 def test_a_countable_unit_agrees_with_its_number(monkeypatch, unit, value, expected):
@@ -232,3 +234,34 @@ def test_a_countable_unit_agrees_with_its_number(monkeypatch, unit, value, expec
     rows = [{"time_period": "2024", "unit": unit, "value": value}]
     component_png({"kind": "key_number", "payload": {"rows": rows}})
     assert expected in text
+
+
+@pytest.mark.parametrize(("kind", "size"), [("bar", 22), ("line", 28)])
+def test_two_series_of_one_long_name_print_different_labels(monkeypatch, kind, size):
+    name = "Official development assistance disbursements"
+    series = [
+        {"id": f"s_{index}", "label": name, "points": [{"period": "2024", "value": 5}]}
+        for index in range(2)
+    ]
+    chart = {"resolved_payload": {"component": {"series": series}}}
+    text = _drawn_text(monkeypatch)
+    component_png({"kind": kind, "payload": {"rows": [], "chart": chart}})
+    first, second = (one for one in text if one.startswith("Official"))
+    assert first == name[: size - 1] + "…"
+    assert second.endswith("… (2)") and len(second) == size
+
+
+def test_a_table_shows_names_values_and_units_and_leaves_out_what_describes_a_column(monkeypatch):
+    roles = ("provider", "recipient", "sector", "channel")
+    row = {"stat_var": "dcid/Aid", "stat_var_label": "Aid"}
+    for role in roles:
+        row |= {role: f"id/{role}", f"{role}_label": role.upper(), f"{role}_code": "007"}
+    row |= {"time_period": "2024", "value": 1.5, "unit": "Year"}
+    text = _drawn_text(monkeypatch)
+    component_png({"kind": "table", "payload": {"rows": [row]}})
+    assert text == [
+        "Table",
+        *("stat_var", "Aid", "provider", "PROVIDER", "recipient", "RECIPIENT"),
+        *("time_period", "2024", "value", "1.5", "unit", "Years"),
+        "Showing 1 of 1 rows and 6 of 8 columns.",
+    ]

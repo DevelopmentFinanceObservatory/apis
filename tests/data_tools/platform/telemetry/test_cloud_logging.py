@@ -168,6 +168,7 @@ def test_the_dockerfile_log_config_sends_search_datasets_and_request_info_to_std
         "logging.config.dictConfig(json.load(open(sys.argv[1])));"
         "logging.getLogger('search.engine.fanout').info('from search');"
         "logging.getLogger('dfo_apis.datasets.doors.minting.definition').info('from datasets');"
+        "logging.getLogger('dfo_apis.v2.component_writes').info('from a component write');"
         "logging.getLogger('dfo_platform.request').info('from request');"
         "logging.getLogger('dfo_apis.app').info('from startup');"
         "logging.getLogger('dfo_data_tools.release.format').info('from release');"
@@ -187,6 +188,7 @@ def test_the_dockerfile_log_config_sends_search_datasets_and_request_info_to_std
     assert [(e["logger"], e["message"]) for e in entries] == [
         ("search.engine.fanout", "from search"),
         ("dfo_apis.datasets.doors.minting.definition", "from datasets"),
+        ("dfo_apis.v2.component_writes", "from a component write"),
         ("dfo_platform.request", "from request"),
         ("dfo_apis.app", "from startup"),
         ("dfo_data_tools.release.format", "from release"),
