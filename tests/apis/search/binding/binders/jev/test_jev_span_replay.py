@@ -142,6 +142,11 @@ _SPANNED = {
     "kenya_words": {**_AO, **_PPG},
     "dppg_kenya": {**_AO, **_PPG},
     "dppg_kenya_2020": {**_AO, **_PPG},
+    # Jev reads the whole phrase as the measure and gives "public" to the public-sector
+    # debtor and "publicly guaranteed" to the narrower status, each at a higher probability
+    # than PPG's four words. Those four are PPG's label, so PPG holds them.
+    "ppg_kenya_ghana": _PPG,
+    "ppg_kenya_ghana_polite": _PPG,
     # "private sector" names the debtor (w 1.8) and the private creditors (w -0.1).
     "dpng_zambia": {
         **_AO,

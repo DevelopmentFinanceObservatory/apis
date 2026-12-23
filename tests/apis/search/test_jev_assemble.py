@@ -1063,6 +1063,100 @@ def test_one_concept_on_two_properties_keeps_both_values(population, bound):
     assert _bound(output) == bound
 
 
+_G, _D, _C = "how:guaranteeStatus", "how:idsDebtorType", "how:idsCreditorType"
+_LABELLED = replace(
+    _shape(
+        0,
+        population="FinancialPosition",
+        measured="amount",
+        slots=[
+            _GUARANTEE,
+            _DEBTOR,
+            ("how", "idsCreditorType", ["IDSCreditorTypeBLAT", "IDSCreditorTypeMLAT"]),
+        ],
+    ),
+    value_labels={
+        "PublicOrPubliclyGuaranteed": "public or publicly guaranteed",
+        "PubliclyGuaranteedClaim": "publicly guaranteed",
+        "NotPubliclyGuaranteed": "not publicly guaranteed",
+        "IDSDebtorTypePS": "public sector (IDS debtor type)",
+        "IDSCreditorTypeBLAT": "bilateral (IDS creditor type)",
+        "IDSCreditorTypeMLAT": "multilateral (IDS creditor type)",
+    },
+)
+
+
+@pytest.mark.parametrize(
+    ("variable", "named", "spans", "bound"),
+    [
+        pytest.param(
+            "publicly guaranteed and public debt",
+            {(_G, "PublicOrPubliclyGuaranteed"): 0.95, (_G, "PubliclyGuaranteedClaim"): 0.7},
+            {},
+            {"guaranteeStatus": ["PublicOrPubliclyGuaranteed"]},
+            id="one-property-other-order",
+        ),
+        pytest.param(
+            "public and publicly guaranteed debt",
+            {(_G, "PublicOrPubliclyGuaranteed"): 0.7, (_D, "IDSDebtorTypePS"): 0.95},
+            {
+                "PublicOrPubliclyGuaranteed": ("none", 0.4),
+                "IDSDebtorTypePS": "public",
+                "measure": "debt",
+            },
+            {"guaranteeStatus": ["PublicOrPubliclyGuaranteed"]},
+            id="label-outranks-the-span-answers",
+        ),
+        pytest.param(
+            "bilateral and multilateral debt",
+            {(_C, "IDSCreditorTypeBLAT"): 0.95, (_C, "IDSCreditorTypeMLAT"): 0.95},
+            {},
+            {"idsCreditorType": ["IDSCreditorTypeBLAT", "IDSCreditorTypeMLAT"]},
+            id="two-values-stay",
+        ),
+        pytest.param(
+            "public sector and publicly guaranteed debt",
+            {(_G, "PubliclyGuaranteedClaim"): 0.95, (_D, "IDSDebtorTypePS"): 0.95},
+            {
+                "PubliclyGuaranteedClaim": "publicly guaranteed",
+                "IDSDebtorTypePS": "public sector",
+                "measure": "debt",
+            },
+            {
+                "guaranteeStatus": ["PubliclyGuaranteedClaim"],
+                "idsDebtorType": ["IDSDebtorTypePS"],
+            },
+            id="words-of-their-own-stay",
+        ),
+        pytest.param(
+            "public debt and public and publicly guaranteed debt",
+            {(_G, "PublicOrPubliclyGuaranteed"): 0.95, (_D, "IDSDebtorTypePS"): 0.9},
+            {
+                "PublicOrPubliclyGuaranteed": "public and publicly guaranteed",
+                "IDSDebtorTypePS": "public",
+                "measure": "debt",
+            },
+            {
+                "guaranteeStatus": ["PublicOrPubliclyGuaranteed"],
+                "idsDebtorType": ["IDSDebtorTypePS"],
+            },
+            id="word-written-again-outside-stays",
+        ),
+    ],
+)
+def test_a_value_whose_label_the_phrase_writes_out_holds_its_words(variable, named, spans, bound):
+    """A value named by part of a run that writes out another drafted value's label drops,
+    whatever Jev's probabilities, and one with words outside every such run stays."""
+    request = _request([_LABELLED], variable=variable)
+    several = {f"several|{pid}": 0.9 for pid, _value in named}
+    parts = {f"part|{pid}": 0.9 for pid, _value in named}
+    answers = _span_answers(request, named, spans, **several, **parts)
+
+    output, _conf = assemble(jev_menu(request), answers, stated_form=None)
+
+    assert _bound(output) == bound
+
+
 def test_the_span_round_asks_only_for_a_shape_naming_values_on_two_slots():
     """One named slot asks nothing more. Two ask which words name each value and the
     measure, keyed by slot and value."""
