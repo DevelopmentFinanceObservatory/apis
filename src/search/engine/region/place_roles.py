@@ -128,9 +128,9 @@ from search.engine.region.whole_totals import (
 )
 
 if TYPE_CHECKING:
-    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-
     # `ResolveState` has a `PlaceContext`, which has `PlaceRoles`.
+    from dfo_apis.search.models.spec.spec import Spec
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from search.engine.region.state import ResolveState
 
 logger = logging.getLogger(__name__)
@@ -387,6 +387,35 @@ def undirected_place_axes(state: ResolveState, assignment: PlaceAssignment) -> s
         for axis in ("origin", "destination")
         if any(place_key(placed) == key for placed in assignment.sets.get(axis, ()))
     }
+
+
+def keeps_question_sides(state: ResolveState, reading: Spec) -> bool:
+    """Whether `reading` has each place the question names on the side the question gives it.
+
+    A place named with a direction has that side, and a set's members have the side of the
+    set. A place named without one has the side the elected shape reads it on
+    (`undirected_place_axes`), and either side where that shape reads it on none. A provider
+    or recipient the question does not name, such as a dataset's total of its donors, is on
+    no wrong side."""
+    undirected = undirected_set(state)
+    elected = state.elected_place_roles
+    elected_axes = undirected_place_axes(state, elected) if elected is not None else set()
+    sides: dict[str, set[str]] = {}
+    for name in state.entities:
+        place_set = state.place_sets.get(name)
+        if place_set is None:
+            continue
+        axes: set[RoleAxis] = {role.axis for role in state.entity_roles.get(name) or ()}
+        if undirected is not None and place_key(place_set) == place_key(undirected):
+            axes = elected_axes
+        if not axes:
+            continue
+        for dcid in (*place_set.dcids("default"), *place_set.dcids("members")):
+            sides.setdefault(dcid, set()).update(axes)
+    return all(
+        entity.role == "observationAbout" or entity.role in sides.get(entity.ref, {entity.role})
+        for entity in reading.resolved.entities
+    )
 
 
 def undirected_set(state: ResolveState) -> PlaceSet | None:

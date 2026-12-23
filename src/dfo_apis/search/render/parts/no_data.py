@@ -1117,25 +1117,6 @@ def _is_elected_variable(flagged_match: Spec, elected_stat_vars: list[GraphRef] 
     return bool(flagged_stat_vars) and flagged_stat_vars == elected
 
 
-def alternate_preserves_bound_role(
-    alternate: Spec, bound_role_dcids: Mapping[EntityRoleKey, Sequence[str]] | None
-) -> bool:
-    """Return whether an alternate's directional entities match the query's bound roles.
-
-    Subject-only alternates are safe. Every origin or destination entity in
-    a directional alternate must match a dcid bound on the same axis. Otherwise the
-    alternate could reverse provider and recipient roles.
-    """
-    directional = [
-        (e.role, e.ref) for e in alternate.resolved.entities if e.role != "observationAbout"
-    ]
-    if not directional:
-        return True
-    if not bound_role_dcids:
-        return False
-    return all(dcid in bound_role_dcids.get(role, ()) for role, dcid in directional)
-
-
 def no_data_sentence_plan(
     reason: NoDataReason,
     *,
@@ -1149,7 +1130,6 @@ def no_data_sentence_plan(
     unlisted: Mapping[str, UnlistedPopulation] | None = None,
     entity_groups: Sequence[Sequence[str]] | None = None,
     role_axis: EntityRoleKey | None = None,
-    bound_role_dcids: Mapping[EntityRoleKey, Sequence[str]] | None = None,
     ambiguous_candidates: list[str] | None = None,
     ambiguous_roles: Sequence[RoleAxis | None] | None = None,
     qualifier_terms: list[ResolvedQualifier] | None = None,
@@ -1174,9 +1154,8 @@ def no_data_sentence_plan(
       heading of the reading that was checked: "No data for Gates Foundation's gross ODA
       disbursements to Nigeria." (`_claim_plan`), naming the entity, measure, and
       counterpart.
-    - ``only_alternate_has_data`` shows ``alternate_match`` only when its
-      directional roles match the query (`alternate_preserves_bound_role`). Otherwise
-      return the bare phrase.
+    - ``only_alternate_has_data`` says that data exists for ``alternate_match``, after a
+      verdict that names the elected reading.
     - ``role_incompatible`` or ``qualifier_not_bound`` with a flagged match
       returns the bare refusal to avoid contradicting it with the match.
     - ``denominator_not_available`` with a flagged match names the denominator asked and
@@ -1202,7 +1181,7 @@ def no_data_sentence_plan(
     composer replace a term-quoting phrase without parsing rendered prose.
 
     ``entity_terms`` are omitted for the place-availability gate to avoid
-    naming the place twice. ``bound_role_dcids`` checks alternate roles.
+    naming the place twice.
     ``ambiguous_candidates`` and ``ambiguous_roles`` apply only to the bare
     entity-ambiguity form; ``ambiguous_roles`` has each wording's flow axis, parallel to
     ``entity_terms``.
@@ -1240,7 +1219,6 @@ def no_data_sentence_plan(
             unlisted=unlisted,
             entity_groups=entity_groups,
             role_axis=role_axis,
-            bound_role_dcids=bound_role_dcids,
             ambiguous_candidates=ambiguous_candidates,
             ambiguous_roles=ambiguous_roles,
             qualifier_terms=qualifier_terms,
@@ -1276,7 +1254,6 @@ def _no_data_verdict_plan(
     unlisted: Mapping[str, UnlistedPopulation] | None,
     entity_groups: Sequence[Sequence[str]] | None,
     role_axis: EntityRoleKey | None,
-    bound_role_dcids: Mapping[EntityRoleKey, Sequence[str]] | None,
     ambiguous_candidates: list[str] | None,
     ambiguous_roles: Sequence[RoleAxis | None] | None,
     qualifier_terms: list[ResolvedQualifier] | None,
@@ -1307,12 +1284,8 @@ def _no_data_verdict_plan(
             role_axis=role_axis,
             elected_stat_vars=elected_stat_vars,
         )
-        if alternate_preserves_bound_role(alternate_match, bound_role_dcids):
-            lead = _near_match_lead_plan(_near_match_heading(alternate_match))
-            plan = _compose_nearest_series(phrase, reason, lead)
-        else:
-            # Withhold unsafe directional matches.
-            plan = _bare_no_data_plan(phrase, reason)
+        lead = _near_match_lead_plan(_near_match_heading(alternate_match))
+        plan = _compose_nearest_series(phrase, reason, lead)
     elif reason in ("role_incompatible", "qualifier_not_bound") and flagged_match is not None:
         plan = [
             _text(

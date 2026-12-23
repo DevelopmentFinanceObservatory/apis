@@ -114,6 +114,7 @@ from search.engine.region.place_context import (
     install_place_warnings,
     stamp_offered_place_warnings,
 )
+from search.engine.region.place_roles import keeps_question_sides
 from search.engine.region.probe_results import (
     _ObsProbeResult,
 )
@@ -223,6 +224,22 @@ def _unit_omitted_warning(grounded: _GroundedCandidates, spec_id: str) -> Warnin
     )
 
 
+def _on_question_sides(
+    state: ResolveState, specs: list[Spec], grounded: _GroundedCandidates
+) -> list[Spec]:
+    """`specs` without each reading offered beside an elected shape with no data that puts a
+    place the question names on the other side (`keeps_question_sides`): aid from Kenya to
+    Norway is no answer to a question on aid from Norway to Kenya. A reading left out
+    leaves the part as if it had no data."""
+    if state.elected_has_data:
+        return specs
+    return [
+        spec
+        for spec in specs
+        if grounded[spec.spec_id].is_elected or keeps_question_sides(state, spec)
+    ]
+
+
 def _stand_in_warning(state: ResolveState, stand_in: Spec) -> Warning:
     """The warning that `stand_in` alone answers for the elected shape, which has no data."""
     return _elected_sibling_warning(
@@ -244,7 +261,8 @@ def _handle_sparse_survivors(
     (`served_twin`) answers. Else the stand-ins re-election offered answer: one alone,
     several as candidates (`_Candidate.basis` `structural`). Else the part refuses with the
     elected shape's reason, and the first nominated reading with data rides on it as its
-    alternate match.
+    alternate match. `_on_question_sides` has left out each reading that puts a place the
+    question names on the other side.
     """
     if len(unique_specs) == 0:
         # Prefer the elected shape's earlier-ranked failure, such as `no_matching_slice`, over the
@@ -1185,7 +1203,7 @@ async def assemble_candidates(
         (s for s in unique_specs if s.spec_id == grounded.elected_spec_id and s not in _met),
         None,
     )
-    unique_specs = _met
+    unique_specs = _on_question_sides(state, _met, grounded)
 
     unique_specs = _fold_measure_sibling_candidates(
         unique_specs,
