@@ -703,12 +703,11 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
     standing = {
         f"{old}@{no_digest}": "not_compared:digest",
         f"{old}@{its_grouping}": "not_compared:base",
+        f"{other}@{minted}": "other_source",
     }
-    held = {(old, minted), (old, _V1_GROUPED), (old, twice), (posted, minted)}
+    held = {(old, minted), (old, _V1_GROUPED), (old, twice), (posted, minted), (dataset, minted)}
     _publish(store, jobs, buckets, dataset, version)
-    if row == "stands":
-        held.add((dataset, minted))
-    else:
+    if row == "gone":
         _sql(
             "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
             "VALUES (%s, 'ops', 'licence')",
@@ -723,7 +722,6 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
         _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
         _sql("DELETE FROM datasets.operation WHERE result_version = %s", version)
         _sql("DELETE FROM datasets.v2_version WHERE id = %s", version)
-        standing[f"{dataset}@{minted}"] = "not_compared:digest"
     named = sorted(f"{subject}@{each}" for subject, each in held)
 
     assert command(buckets, version, dry_run=True)[0] == 4
@@ -732,7 +730,7 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
     assert (status, planned["would_revoke"]) == (0, named)
     assert planned["standing_versions"] == standing
     assert (planned["versions_not_compared"], set(planned["standing_accepted"])) == (
-        len(standing),
+        2,
         set(standing),
     )
     assert planned["refused_in_v2"] == sorted(
@@ -879,9 +877,10 @@ def test_a_takedown_of_an_api_version_closes_the_rows_of_its_dataset(
     }[named]
     pairs = sorted([f"{dataset}@{minted}", f"{dataset}@{_V1_GROUPED}"])
 
-    status, lines = command(buckets, argument, dry_run=True)
+    status, lines = command(buckets, argument, dry_run=True, accept_standing=[other])
 
     planned = lines[-1]
+    assert planned["standing_versions"] == {f"{other}@{minted}": "other_source"}
     assert (status, planned["would_revoke"], planned["would_block"]) == (0, pairs, [dataset])
     assert planned["base_version"] == f"{dataset}@{minted}"
     assert _sql("SELECT 1 FROM datasets.version_revocation") == []
@@ -901,7 +900,7 @@ def test_a_takedown_of_an_api_version_closes_the_rows_of_its_dataset(
         True: ["gs://p/sha256:" + "d" * 64, "gs://p/sha256:" + "e" * 64],
     }
 
-    status, lines = command(buckets, argument)
+    status, lines = command(buckets, argument, accept_standing=[other])
 
     taken = next(line for line in lines if line["event"] == "datasets_version_taken_down")
     assert (status, taken["revoked_pairs"], taken["blocked_datasets"]) == (0, pairs, [dataset])
@@ -1146,7 +1145,7 @@ def test_an_analysis_closes_with_the_datasets_its_recipe_names(store, buckets, c
 
     assert standing() == set(roots)
 
-    assert command(buckets, f"{dataset}@{minted}")[0] == 0
+    assert command(buckets, f"{dataset}@{minted}", accept_standing=[other])[0] == 0
 
     assert standing() == stay
     recorded = set()

@@ -1565,7 +1565,7 @@ class _StandingReport:
 
 def _acceptable(how: pinned_map.Relation) -> bool:
     """Whether a version can be sound: nothing recorded says that it has the figures, or it is
-    another source's, which can rightly have equal rows."""
+    of another dataset, which can rightly have equal rows."""
     return how in ("other_party_totals", "other_source") or how.startswith("not_compared:")
 
 

@@ -204,9 +204,9 @@ type Relation = Literal[
 """How a version that stands can hold the figures of one taken down. `same_rows`: it has its rows,
 under an id of the dataset. `cut`: it has the rows of a recorded cut or grouping of it.
 `uncut_base`: it is the version the one taken down leaves the party totals out of. `other_source`:
-it has the rows under an id the definition would have in another family. `not_importable`: a v1
-version with the rows, whose definition has no v2 form, so nothing says whether it is the same
-dataset. `other_party_totals`: a version of the dataset whose definition differs in its party totals
+it has the rows under the id of another dataset, or under one the definition would have in another
+family. `not_importable`: a v1 version with the rows, whose definition has no v2 form, so nothing
+says whether it is the same dataset. `other_party_totals`: a version of the dataset whose definition differs in its party totals
 alone. It has the same figures by country under another digest, so nothing recorded says whether
 they are those taken down. `not_compared`: a version of the dataset that could not be compared, with
 why (`Unjudged`). For a v2 one, `digest` says that the v1 version taken down has none. `dataset`
@@ -236,8 +236,10 @@ class ApiVersions:
     its digest. `digests` are those of the rows and of the recorded cuts of them, empty for a
     derived version, whose id the digest alone does not make. `unjudged` are the other records of
     the dataset that could not be compared with the version, each with why (`Unjudged`), and
-    `unplaced` those with the rows whose definition cannot be imported. `unbound` are the v1
-    datasets that import to the version's dataset and that no row binds to it."""
+    `elsewhere` those with the rows outside the dataset: `other_source`, or `not_importable` when
+    the definition has no v2 form. A derived version has no `other_source`, since the same sum can
+    come from sound inputs. `unbound` are the v1 datasets that import to the version's dataset and
+    that no row binds to it."""
 
     dataset: str | None
     rows_sha256: str | None
@@ -250,7 +252,7 @@ class ApiVersions:
     uncut: Mapping[tuple[str, str], str | None]
     digests: Set[str]
     unjudged: Mapping[tuple[str, str], Unjudged]
-    unplaced: Set[tuple[str, str]]
+    elsewhere: Mapping[tuple[str, str], Relation]
     unbound: Set[str]
     uncovered: Mapping[str, str]
 
@@ -385,20 +387,47 @@ class _Taken:
         minted = None if self.rows is None else mint_content_version(frame_sha256=self.rows)
         return {each for each in (self.api, minted) if each is not None}
 
+    def rows_among(self, records: _Records, version: str) -> str | None:
+        """The digest that makes the id of this `version`, from the `records` of its dataset."""
+        for row in (row for stored in records.values() for row in stored):
+            digest = cast("str | None", row["frame_sha256"])
+            if digest is None:
+                continue
+            ids = {base_version_id(dataset_id=each, rows_sha256=digest) for each in records}
+            if self.api is not None:
+                ids = {mint_content_version(frame_sha256=digest)}
+            if version in ids:
+                return digest
+        return None
+
 
 def _reach(
     tx: Transaction, taken: Mapping[str, _Taken], *, linked: IdsOf
 ) -> dict[str, ApiVersions]:
     """The `ApiVersions` of each version of `taken`, by its id. A v1 record holds the rows when the
-    map says so, when its digest is theirs, or when its id is one of `_Taken.v1_ids`. Without a
-    digest of a v2 version, the record's has to make that version's id, which finds every version
-    of a dataset that is not derived.
+    map says so, when its digest is theirs, or when its id is one of `_Taken.v1_ids`. A digest that
+    no row of the version has comes from a record of its dataset when it makes the version's id
+    (`_Taken.rows_among`), which finds that of every version that is not derived.
 
     A v1 dataset that no row binds to the version's is found by its rows, and is the same dataset
     when `linked` gives both one id. For a v2 version a possible id of the v1 dataset is enough,
     since a v1 definition does not say its family."""
     ids = linked(tx, set().union(*(each.named for each in taken.values())))
     joined = {key: [ids[each] for each in sorted(one.named)] for key, one in taken.items()}
+    unread = {
+        key: set().union(*(each.own for each in joined[key]))
+        for key, one in taken.items()
+        if one.rows is None
+    }
+    if unread:
+        kept = _records(tx, set().union(*unread.values()))
+        taken = {**taken} | {
+            key: replace(
+                taken[key],
+                rows=taken[key].rows_among({each: kept.get(each, ()) for each in own}, key),
+            )
+            for key, own in unread.items()
+        }
     stored = tx.fetch_all(
         "SELECT subject_id, content_version, frame_sha256 FROM datasets.version_record "
         "WHERE (content_version = ANY(%s) OR frame_sha256 = ANY(%s)) AND subject_id LIKE 'spec\\_%%'",
@@ -412,21 +441,10 @@ def _reach(
 
     def holds(row: Mapping[str, object], key: str) -> bool:
         one, digest = taken[key], cast("str | None", row["frame_sha256"])
-        if row["content_version"] in one.v1_ids or (digest is not None and digest == one.rows):
-            return True
-        return (
-            one.api is None
-            and one.rows is None
-            and digest is not None
-            and any(
-                base_version_id(dataset_id=each, rows_sha256=digest) == key
-                for dataset in joined[key]
-                for each in dataset.own
-            )
-        )
+        return row["content_version"] in one.v1_ids or (digest is not None and digest == one.rows)
 
     unbound: dict[str, set[str]] = {key: set() for key in taken}
-    unplaced: dict[str, set[tuple[str, str]]] = {key: set() for key in taken}
+    elsewhere: dict[str, dict[tuple[str, str], Relation]] = {key: {} for key in taken}
     for key, one in taken.items():
         own = set().union(*(each.own for each in joined[key]))
         for row in stored:
@@ -438,8 +456,8 @@ def _reach(
                 joined[key].append(other)
                 if own & other.own:
                     unbound[key].add(pair[0])
-            elif other.uncovered:
-                unplaced[key].add(pair)
+            else:
+                elsewhere[key][pair] = "not_importable" if other.uncovered else "other_source"
     records = _records(tx, set().union(*(each.own for all_ in joined.values() for each in all_)))
     found: dict[str, ApiVersions] = {}
     for key, one in taken.items():
@@ -480,12 +498,17 @@ def _reach(
             uncut=uncut,
             digests=set() if rows is None else {rows, *_cut_rows(mine, pairs)},
             unjudged=_unjudged(mine, pairs, rows_known=rows is not None),
-            unplaced=unplaced[key],
+            elsewhere=elsewhere[key],
             unbound=unbound[key],
             uncovered={spec: why for each in joined[key] for spec, why in each.uncovered.items()},
         )
-        derived = one.api is None and key not in reached.v2_versions
-        found[key] = replace(reached, digests=set()) if derived else reached
+        if one.api is None and key not in reached.v2_versions:
+            # Derived, or with no digest known: equal rows elsewhere say nothing.
+            unplaced = {
+                pair: how for pair, how in reached.elsewhere.items() if how == "not_importable"
+            }
+            reached = replace(reached, digests=set(), elsewhere=unplaced)
+        found[key] = reached
     return found
 
 
@@ -493,8 +516,8 @@ def api_versions(
     tx: Transaction, version_ids: Sequence[str], *, linked: IdsOf
 ) -> dict[str, ApiVersions]:
     """What a takedown of each of the v2 `version_ids` reaches behind `/api` (`_reach`). An
-    unbound v1 dataset is not found once the row of the version is gone, nor when all it holds is
-    other rows. A version of another dataset with equal rows is not among the pairs."""
+    unbound v1 dataset is not found when all it holds is other rows, nor once the row of the version
+    is gone and no record of its dataset gives the digest. A version of another dataset with equal rows is not among the pairs."""
     named = list(version_ids)
     if not named:
         return {}
@@ -611,9 +634,15 @@ def standing_versions(
         "SELECT v.id, v.dataset_id, v.facts ->> 'rows_sha256' AS rows, v.read_at, r.identity_bytes "
         "FROM datasets.v2_version v LEFT JOIN datasets.spec_registry r "
         "ON r.spec_id = v.dataset_id AND r.identity_version = '2' "
-        "WHERE (v.dataset_id = ANY(%s) OR v.id = ANY(%s)) AND v.id <> ALL(%s) "
+        "WHERE (v.dataset_id = ANY(%s) OR v.id = ANY(%s) OR v.facts ->> 'rows_sha256' = ANY(%s)) "
+        "AND v.id <> ALL(%s) "
         "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)",
-        (sorted(ids.union(*others.values())), sorted(targets), sorted(found)),
+        (
+            sorted(ids.union(*others.values())),
+            sorted(targets),
+            sorted({api.rows_sha256 for api in found.values() if api.digests and api.rows_sha256}),
+            sorted(found),
+        ),
     )
     left_out = {
         key
@@ -669,7 +698,7 @@ def standing_versions(
             if relation is not None:
                 relations.append((version, Standing(relation, dataset)))
         v1 += [(pair, "uncut_base") for pair in api.uncut]
-        v1 += [(pair, "not_importable") for pair in api.unplaced]
+        v1 += api.elsewhere.items()
         v1 += [
             (pair, cast(Relation, f"not_compared:{why}"))
             for pair, why in api.unjudged.items()

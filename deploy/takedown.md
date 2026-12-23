@@ -63,7 +63,7 @@ datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASO
 
 The dry run writes nothing to a store. Keep its whole output with the incident before the run: it is the only comparison of the withdrawn rows with other versions that can be repeated at will. The run withdraws the versions first, then reads their rows, and then overwrites their files. Once it is done, the withdrawn version answers 410 and its files are gone, so its values can no longer be compared.
 
-The run also revokes the versions behind `/api` that hold the withdrawn rows in the same dataset, under any of its ids, with every grouping and cut of them. `would_revoke` on the `datasets_takedown_planned` line lists each as `DATASET@VERSION` before anything is written, and `revoked_pairs` on the run's own line lists those it revoked. That includes a version a build recorded just before the run and had not yet made the dataset's newest: the build then ends with 410. A v1 dataset that nothing binds to the `/v2` one is found by its rows and its definition, and the run blocks it too, so that Search shows no figure of it. A version of another dataset with equal rows stays. `refused_in_v2` lists the ids a `/v2` build of the same rows, or of a cut of them without party totals, would get under the dataset's other ids. The run withdraws them too, so `/v2` refuses the rows after a [lift](#correct-the-source-and-lift-the-block) under every id.
+The run also revokes the versions behind `/api` that hold the withdrawn rows in the same dataset, under any of its ids, with every grouping and cut of them. `would_revoke` on the `datasets_takedown_planned` line lists each as `DATASET@VERSION` before anything is written, and `revoked_pairs` on the run's own line lists those it revoked. That includes a version a build recorded just before the run and had not yet made the dataset's newest: the build then ends with 410. A v1 dataset that nothing binds to the `/v2` one is found by its rows and its definition, and the run blocks it too, so that Search shows no figure of it. A version of another dataset with equal rows stays, and `standing_versions` names it. `refused_in_v2` lists the ids a `/v2` build of the same rows, or of a cut of them without party totals, would get under the dataset's other ids. The run withdraws them too, so `/v2` refuses the rows after a [lift](#correct-the-source-and-lift-the-block) under every id.
 
 `standing_versions` lists each version of `/api` or `/v2` that can hold the withdrawn figures and that the run does not close, with how. Each stays served, since it has files and derived versions of its own. `next` has the command that takes it down, and the run exits 4 until each is down.
 
@@ -72,7 +72,7 @@ The run also revokes the versions behind `/api` that hold the withdrawn rows in 
 | `same_rows` | has the withdrawn rows, under another id of the dataset |
 | `cut` | has the rows of a recorded cut or grouping of the withdrawn version |
 | `uncut_base` | is the version that the withdrawn one leaves the party totals out of |
-| `other_source` | has the withdrawn rows, under an id the dataset would have if it read another source |
+| `other_source` | has the withdrawn rows, but is of another dataset, or under an id the dataset would have if it read another source |
 | `not_importable` | is behind `/api` and has the withdrawn rows, but its definition has no `/v2` form, so nothing says whether it is the same dataset |
 | `other_party_totals` | is of the dataset that differs only in keeping or leaving out the party totals |
 | `not_compared:digest` | is of the same dataset, and either it or the withdrawn version is an old record with no digest of its rows |
@@ -120,7 +120,7 @@ Each version of the first search gets a `datasets_takedown_other_version` line w
 | --- | --- |
 | `input` | is one the version taken down was built from. The run leaves it in place, and `still_served` is true until it expires |
 | `same_dataset` | belongs to the same dataset, under its v2 id or a v1 id |
-| `equal_rows` | belongs to another dataset and has equal rows. One that `standing_versions` also lists as `not_importable` can be the same dataset, and gives exit 4 |
+| `equal_rows` | belongs to another dataset and has equal rows. `standing_versions` lists it too, and it gives exit 4 until it is taken down or accepted. One listed there as `not_importable` can be the same dataset and cannot be accepted |
 | `derived` | is derived from, groups or cuts a version of the same dataset or with equal rows |
 | `named_by_share` | has no stored row, but a share names it beside the dataset and may still hold its values |
 
@@ -152,7 +152,7 @@ A version of `/api` that `/v2` does not hold is taken down by its dataset and ve
 VERSION=spec_...@cv_...
 ```
 
-The steps are the same, the dry run first. The run revokes every version of the dataset with those rows, under any of the dataset's ids, and every grouping and cut of them, and blocks the dataset. Name a grouping or a cut and the run takes down the version it was made from, which `base_version` names, since the figures stay public while that one stands. Versions of other datasets with equal rows stay, each on a line with its `command`, and so do the analyses of those datasets. An analysis closes with the datasets its stored recipe names. One whose recipe is missing, leaves out a dataset or a version, or names an id with no record of the version closes with every dataset that has the version.
+The steps are the same, the dry run first. The run revokes every version of the dataset with those rows, under any of the dataset's ids, and every grouping and cut of them, and blocks the dataset. Name a grouping or a cut and the run takes down the version it was made from, which `base_version` names, since the figures stay public while that one stands. Versions of other datasets with equal rows stay, each in `standing_versions` and on a line with its `command`, and so do the analyses of those datasets. An analysis closes with the datasets its stored recipe names. One whose recipe is missing, leaves out a dataset or a version, or names an id with no record of the version closes with every dataset that has the version.
 
 The run refuses, writes nothing and exits 1 in three cases: no record of the pair, `--replaced-by`, which `/api` has no place to show, and a version of `/v2` with the same rows that still stands. In the last case `next` has the command that takes down the `/v2` version, and the `/api` versions with it.
 
@@ -302,7 +302,7 @@ Turn components on, repeat each command, and require exit 0. Close the incident 
 
 ## Recover an interrupted run
 
-Exit 0 means that the run knows of no version left that can hold the withdrawn figures, apart from those you accepted. It does not list other datasets with equal rows among them: read their lines. No line names these `/api` versions, which the run cannot find. If you know the question that was asked, look for its dataset on `/api` and take such a version down [by its own address](#a-version-behind-api):
+Exit 0 means that the run knows of no version left that can hold the withdrawn figures, apart from those you accepted. Equal rows of a grouping or an analysis are not among them, since the same sum can come from sound inputs: read their lines. Nor are `/v2` versions of other datasets when no digest of the withdrawn rows is recorded, which `other_versions_no_rows_digest` says. No line names these `/api` versions, which the run cannot find. If you know the question that was asked, look for its dataset on `/api` and take such a version down [by its own address](#a-version-behind-api):
 
 - a version of a dataset that no stored row binds to the withdrawn one, when it is an old record with no digest whose id an older rule made
 - a version with the party totals of a dataset that no stored row binds, after a takedown of the `/v2` version without them, when no cut of it was recorded

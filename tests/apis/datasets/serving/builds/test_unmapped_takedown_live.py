@@ -311,10 +311,11 @@ def test_a_takedown_in_v2_closes_the_api_dataset_that_imports_to_it(
     _publish(store, jobs, buckets, v2_dataset, version)
     closed = [f"{dataset}@{_V1}"] if posted == "before" else []
 
-    status, lines = command(buckets, version, dry_run=True)
+    status, lines = command(buckets, version, dry_run=True, accept_standing=[other])
     planned = _line(lines, "datasets_takedown_planned")
     assert (status, planned["would_revoke"]) == (0, closed)
-    status, lines = command(buckets, version)
+    assert planned["standing_versions"] == {f"{other}@{_V1}": "other_source"}
+    status, lines = command(buckets, version, accept_standing=[other])
 
     taken = _line(lines, "datasets_version_taken_down")
     assert (status, taken["revoked_pairs"]) == (0, closed)
@@ -336,7 +337,7 @@ def test_a_takedown_in_v2_closes_the_api_dataset_that_imports_to_it(
     assert lift(dataset if lifted_by == "v1" else v2_dataset, "--apply")[0] == 0
     assert _sql("SELECT 1 FROM datasets.dataset_block WHERE lifted_at IS NULL") == []
     # A repeat after the lift sets no new block.
-    assert command(buckets, version)[0] == 0
+    assert command(buckets, version, accept_standing=[other])[0] == 0
     assert _sql("SELECT 1 FROM datasets.dataset_block WHERE lifted_at IS NULL") == []
     assert _api_build(store, dataset, _ROWS).state.revocation is not None
     assert _api_build(store, dataset, _CORRECTED).state.revocation is None
@@ -488,6 +489,66 @@ def test_a_dataset_id_accepts_the_doubtful_versions_of_it_that_the_run_names(
     line = _line(lines, "datasets_version_taken_down")
     assert (status, line["standing_accepted"]) == (4, doubtful)
     assert line["standing_versions"][f"{unplaced}@{_V1}"] == "not_importable"
+
+
+@pytest.mark.parametrize("taken", ["kept", "api"])
+def test_equal_rows_of_another_dataset_are_named_until_accepted(
+    store, jobs, buckets, command, taken
+):
+    """They can be sound, so an operator who read them can accept them, in either store."""
+    datasets, dataset = _both_totals(_OPEN), _posted(store, _OPEN)
+    _recorded(store, dataset)
+    named = f"{dataset}@{_V1}"
+    if taken == "kept":
+        named = _cv(datasets["kept"])
+        _publish(store, jobs, buckets, datasets["kept"], named)
+    api, v2 = _posted(store, _PINNED), "spec_" + "7" * 32
+    _recorded(store, api)
+    _v2_dataset(v2)
+    _publish(store, jobs, buckets, v2, _cv(v2))
+    standing = {f"{api}@{_V1}": "other_source", _cv(v2): "other_source"}
+
+    for dry_run, event in (
+        (True, "datasets_takedown_planned"),
+        (False, "datasets_version_taken_down"),
+    ):
+        status, lines = command(buckets, named, dry_run=dry_run)
+        assert (status, _line(lines, event)["standing_versions"]) == (4, standing)
+    status, lines = command(buckets, named, accept_standing=[api, v2])
+    line = _line(lines, "datasets_version_taken_down")
+    assert (status, line["standing_accepted"]) == (0, sorted(standing))
+
+
+@pytest.mark.parametrize("why", ["version", "dataset"])
+def test_a_repeat_after_the_row_of_the_version_is_gone_names_what_it_cannot_compare(
+    store, jobs, buckets, command, why
+):
+    """The block still names the dataset, whose `/api` record has other rows than any known.
+    Without the block nothing names the dataset, and the version itself stands for it."""
+    kept, dataset = _both_totals(_OPEN)["kept"], _posted(store, _OPEN)
+    named = _cv(kept)
+    _sql(
+        "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+        "VALUES (%s, %s, 'spec_v1', 'single')",
+        dataset,
+        kept,
+    )
+    _api_build(store, dataset, _CORRECTED)
+    _publish(store, jobs, buckets, kept, named)
+    assert command(buckets, named)[0] == 0
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
+    _sql("DELETE FROM datasets.operation WHERE result_version = %s", named)
+    _sql("DELETE FROM datasets.v2_version WHERE id = %s", named)
+    standing = f"{dataset}@{mint_content_version(frame_sha256=_CORRECTED)}"
+    if why == "dataset":
+        _sql("DELETE FROM datasets.dataset_block WHERE version_id = %s", named)
+        standing = named
+
+    status, lines = command(buckets, named)
+    line = _line(lines, "datasets_version_taken_down")
+    assert (status, line["standing_versions"]) == (4, {standing: f"not_compared:{why}"})
+    assert line["versions_not_compared"] == 1
+    assert command(buckets, named, accept_standing=[standing])[0] == 0
 
 
 @pytest.mark.parametrize("taken", ["kept", "api"])
