@@ -392,10 +392,10 @@ def test_a_leg_cut_at_the_deadline_hands_on_the_events_it_held():
 
     async def _scenario() -> _FanOutResult:
         out = _FanOutResult()
-        # A leg's first run loads the code index before it reaches `resolve_variable`, which
-        # can take longer than the 0.05 s the other deadline tests allow, so the leg gets a
-        # second to send what it holds.
-        kwargs = _fanout_kwargs(deadline=time.monotonic() + 1.0)
+        # The second starts once the fakes are built, since reading their fixture files can
+        # take that long on a loaded machine.
+        kwargs = _fanout_kwargs(deadline=0.0)
+        kwargs["deadline"] = time.monotonic() + 1.0
         with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
             await _drain(
                 _run_variables_streaming(
