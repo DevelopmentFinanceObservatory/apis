@@ -1692,11 +1692,17 @@ def _standing_report(
         stood_for | {name for name in named & found.keys() if _acceptable(found[name].relation)}
     )
     owed = sorted(standing.keys() - set(taken))
-    # What the id of each dataset would accept.
+    # What the id of each dataset would accept. An analysis has no takedown of its own, so the step of
+    # each one says which versions to take down instead.
     covered: dict[str, list[str]] = {}
     for name in owed:
         dataset, how = found[name].dataset, standing[name]
-        if dataset and _acceptable(how) and how != "not_searched:digest":
+        if (
+            dataset
+            and not dataset.startswith("ops_")
+            and _acceptable(how)
+            and how != "not_searched:digest"
+        ):
             covered.setdefault(dataset, []).append(name)
     together = {dataset: names for dataset, names in covered.items() if len(names) > 1}
 

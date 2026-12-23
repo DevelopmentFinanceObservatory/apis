@@ -5,6 +5,7 @@ directory bucket, and every v2 row in the live tables. No v1 row or artefact is 
 from __future__ import annotations
 
 import contextlib
+import copy
 import functools
 import gc
 import hashlib
@@ -671,8 +672,13 @@ _ACTIVATION = 10
 _BUILT_FILES = {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")}
 
 
-@functools.cache
 def _built_facts() -> dict[str, object]:
+    """A copy of `_one_row_facts` that a test can change."""
+    return copy.deepcopy(_one_row_facts())
+
+
+@functools.cache
+def _one_row_facts() -> dict[str, object]:
     """The facts a production writer (`build.derived_facts`) stores for a one-row frame, so a
     `_built` version reads on route 10 as a built one does. The writer records both stored
     files and reads the bound release's code index; a call from a test's own thread binds the
@@ -707,7 +713,7 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
             "release_read_at": read_at,
             "activation": _ACTIVATION,
             "files": _BUILT_FILES,
-            "facts": dict(_built_facts()),
+            "facts": _built_facts(),
             "sources": (),
             **fields,
         }

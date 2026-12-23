@@ -315,6 +315,31 @@ def test_a_repeat_after_the_daily_delete_names_what_the_first_run_named(
     assert (first, status, taken["standing_versions"]) == (4, 4, {grouping: "equal_digest"})
 
 
+@pytest.mark.parametrize("digest", [None, "f" * 64], ids=["missing", "wrong"])
+def test_a_version_is_known_by_its_id_when_its_digest_is_missing_or_wrong(
+    store, buckets, command, publish, digest
+):
+    """The id is the hash of the dataset and the rows, so it says that a version has those
+    withdrawn. One of an unrelated dataset is looked for when it has no digest."""
+    ids, dataset = _ids(_OPEN), _posted(store, _OPEN)
+    down = _record(store, dataset, _ROWS)
+    standing = {publish(min(ids.possible - ids.imported), _ROWS): "same_rows"}
+    if digest is None:
+        standing[publish("spec_" + "7" * 32, _ROWS)] = "same_rows"
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'rows_sha256' || jsonb_strip_nulls("
+        "jsonb_build_object('rows_sha256', %s::text))",
+        digest,
+    )
+
+    for dry_run, event in (
+        (True, "datasets_takedown_planned"),
+        (False, "datasets_version_taken_down"),
+    ):
+        status, lines = command(buckets, down, dry_run=dry_run)
+        assert (status, _line(lines, event)["standing_versions"]) == (4, standing)
+
+
 @pytest.mark.parametrize("summed", [False, None])
 def test_a_cut_whose_record_does_not_say_so_ties_the_versions_with_its_rows(
     store,

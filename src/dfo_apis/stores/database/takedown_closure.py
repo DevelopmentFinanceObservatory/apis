@@ -203,6 +203,12 @@ class _Row:
         return self.base is None and self.dataset.startswith("spec_")
 
     @property
+    def mislabelled(self) -> bool:
+        """Whether it is a v2 version made of no other whose recorded digest, if any, does not make
+        its id. The id is the hash of its rows, so the digest is the one that is wrong."""
+        return self.v2 and not self.summed and not self.is_base
+
+    @property
     def is_part(self) -> bool:
         """Whether it can hold rows of a base version as they are: it is one, or has one."""
         return self.is_base or self.base is not None
@@ -232,8 +238,8 @@ class _Stored:
         self, datasets: Iterable[str] = (), tokens: Iterable[str] = (), versions: Iterable[str] = ()
     ) -> bool:
         """Read every version of `datasets`, each v2 one of `versions`, and every one that has one
-        of `tokens`, a v1 one with the rest of its dataset. Return whether there was one to look
-        for."""
+        of `tokens`, a v1 one with the rest of its dataset. A v2 one with no digest is read each
+        time, since its id alone says what its rows are. Return whether there was one to look for."""
         looked_for = {(token, self.digests.get(token)) for token in tokens}
         asked = {*datasets, *versions, *looked_for} - self._asked
         self._asked |= asked
@@ -265,24 +271,36 @@ class _Stored:
                 true, EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)
             FROM datasets.v2_version v
             WHERE dataset_id = ANY(%s) OR id = ANY(%s) OR facts ->> 'rows_sha256' = ANY(%s)
+                OR facts ->> 'rows_sha256' IS NULL
             """,
             (named, minted, digests, digests, named, ids, digests),
         ):
             row = _Row(**cast("dict[str, Any]", fields))
-            if row.v2:
-                self.v2[row.version] = row
-            else:
-                self.api[row.pair] = row
-            if row.digest is not None:
-                self.digests[row.token] = row.digest
-            if row.is_base or row.summed is False:
-                self.frames.add(row.token)
-            if row.figures:
-                self.figures.add(row.token)
-            if row.rows == 0:
-                self.empty.add(row.token)
+            self._add(row)
+        self._read_ids()
         self.link(dataset for dataset, _ in self.api if dataset.startswith("spec_"))
         return True
+
+    def _add(self, row: _Row) -> None:
+        if row.v2:
+            self.v2[row.version] = row
+        else:
+            self.api[row.pair] = row
+        if row.digest is not None:
+            self.digests[row.token] = row.digest
+        if row.is_base or row.summed is False:
+            self.frames.add(row.token)
+        if row.figures:
+            self.figures.add(row.token)
+        if row.rows == 0:
+            self.empty.add(row.token)
+
+    def _read_ids(self) -> None:
+        """Give each `mislabelled` version the known digest that makes its id, if one does."""
+        for row in [each for each in self.v2.values() if each.mislabelled]:
+            for digest in set(self.digests.values()):
+                if row.version in base_version_ids([row.dataset], digest):
+                    self._add(replace(row, digest=digest))
 
     def base_token(self, row: _Row) -> str | None:
         """The token of the version that `row` groups or cuts, its id when it has no record."""
