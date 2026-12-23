@@ -44,6 +44,7 @@ class _Rows:
     def __init__(self, *due: DueSeries) -> None:
         self.due = list(due)
         self.failed: list[str] = []
+        self.cleared: list[str] = []
         self.renewed: list[str] = []
         self.deleted: list[str] = []
 
@@ -67,6 +68,11 @@ def _recheck(monkeypatch: pytest.MonkeyPatch, rows: _Rows, **options: Any) -> Re
         capped_place_lists,
         "record_failed_read",
         lambda tx, series: rows.failed.append(series.stat_var),
+    )
+    monkeypatch.setattr(
+        capped_place_lists,
+        "clear_failed_read",
+        lambda tx, series: rows.cleared.append(series.stat_var),
     )
     monkeypatch.setattr(capped_place_lists, "delete_series", delete)
     readers = cast(Any, {_OURS: _Reader(), _UN: _Reader()})
@@ -140,12 +146,13 @@ def test_a_pass_renews_and_deletes(monkeypatch, due, renewed, deleted, stopped) 
     assert (rows.renewed, rows.deleted, done.stopped) == (renewed, deleted, stopped)
 
 
-def test_a_failed_read_is_marked(monkeypatch) -> None:
-    rows = _Rows(*_ours("short", "down", "long", "slow"))
+def test_a_failed_read_is_marked_and_a_list_that_fits_loses_its_mark(monkeypatch) -> None:
+    rows = _Rows(*_ours("short", "down", "long", "slow"), *_ours("short_now", failed_before=True))
 
     done = _recheck(monkeypatch, rows)
 
     assert (rows.failed, done.failed) == (["down", "slow"], 2)
+    assert rows.cleared == ["short_now"]
 
 
 @pytest.mark.parametrize("failed_before", [False, True])

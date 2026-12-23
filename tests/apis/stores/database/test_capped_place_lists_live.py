@@ -14,6 +14,7 @@ from dfo_apis.stores.database.capped_place_lists import (
     IGNORED_AFTER,
     RECHECK_AFTER,
     DueSeries,
+    clear_failed_read,
     delete_series,
     due_series,
     listed_series,
@@ -90,10 +91,16 @@ def test_a_row_counts_is_reread_and_leaves_by_its_age(store: LiveDatasetStore) -
         # A row whose read failed goes behind the others, however old, and is due all the same.
         record_failed_read(tx, older)
         assert _due(tx, now, limit=9) == [month, un_month, older]
+        clear_failed_read(tx, older)
+        assert _due(tx, now, limit=9) == [older, month, un_month]
+        record_failed_read(tx, month)
 
     with store.transaction() as tx:
         # A read renewed one row after the pass listed it as due.
         record_passed_cap(tx, month)
+        # The renewal takes the mark off.
+        marked = "SELECT 1 FROM datasets.capped_place_list WHERE failed_at IS NOT NULL"
+        assert tx.fetch_all(marked) == []
         assert delete_series(tx, [older, month], now=now) == 1
         assert not due_series(tx, backends=[_OURS], now=now, limit=9)
         record_passed_cap(tx, lapsed)

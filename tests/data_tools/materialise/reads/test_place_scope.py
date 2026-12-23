@@ -804,6 +804,14 @@ def _sorted_answer(places: Sequence[str]) -> bytes:
     return json.dumps({"$schema": schema, "data": {"dataConstraints": [constraint]}}).encode()
 
 
+def _long_units_answer() -> bytes:
+    """An answer that lists five places and stops in a long list of units."""
+    places = {"id": "observationAbout", "include": True, "values": _PLACES[:5]}
+    units = {"id": "unit", "include": True, "values": _PLACES}
+    region = {"include": True, "keyValues": [places, units]}
+    return json.dumps({"data": {"dataConstraints": [{"cubeRegions": [region]}]}}).encode()
+
+
 def _object_answer(places: Sequence[str]) -> bytes:
     """An answer in the order of the mixer's formatter (`availability_formatter.go`), which
     leads with `meta` and sends each place as an object, without spaces."""
@@ -845,6 +853,9 @@ def _answer(status: int, content: bytes, content_type: str = _STRUCTURE) -> http
             False,
             id="a-list-that-breaks-off",
         ),
+        pytest.param(_answer(200, _long_units_answer()), False, id="another-component-s-list"),
+        # Closed as it stands, this body would exhaust the JSON parser's stack.
+        pytest.param(_answer(200, b"[1, " * _LONG), False, id="nested-too-deep"),
         pytest.param(httpx.Response(500, json={"message": "internal"}), False, id="http-500"),
         pytest.param(_answer(500, _sorted_answer(_PLACES)), False, id="long-error-body"),
     ],

@@ -440,8 +440,9 @@ def stops_in_values(raw: bytes, *, component: str) -> bool:
     `raw` is cut after the last whole element of its innermost open array, a marker is added as
     the next element, and every open bracket is closed. The result has to be valid JSON,
     pass `parse_availability_json`, and list the marker under `component`. That proves that the
-    bytes up to the cut are the answer's own structure, in whatever order it sends its members,
-    and that the list had not ended there. What follows the cut is at most
+    bytes up to the cut are the answer's own structure and that the list had not ended there. A
+    component's `id` has to come before its `values`, as the mixer sends it: a list whose `id`
+    is still to come is not shown to be the component's. What follows the cut is at most
     `_LONGEST_ELEMENT` bytes, taken to be the start of the next element. Nothing is known of the
     bytes past `raw`."""
     # Each open bracket, with where the last whole element or member inside it ends.

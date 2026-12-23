@@ -82,6 +82,15 @@ def record_failed_read(tx: Transaction, series: SeriesList) -> None:
     )
 
 
+def clear_failed_read(tx: Transaction, series: SeriesList) -> None:
+    """Take the mark of `record_failed_read` off the row of `series`, whose list has been read."""
+    tx.execute(
+        "UPDATE datasets.capped_place_list SET failed_at = NULL "
+        "WHERE stat_var = %s AND backend = %s",
+        (series.stat_var, series.backend),
+    )
+
+
 class DueSeries(NamedTuple):
     """A series due a new read. `failed_before` says the last read of it by the daily job
     failed."""

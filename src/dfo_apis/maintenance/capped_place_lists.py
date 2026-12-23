@@ -5,6 +5,7 @@ A series on the list answers with its countries, so one whose list has shrunk be
 to leave it. The pass reads the lists last read `RECHECK_AFTER` ago or longer, one at a time,
 under the bounds a default place scope reads under. A list past the cap renews its row. A read
 that fails or runs out of time marks the row, and later passes read marked rows after the others.
+A read that succeeds takes the mark off.
 
 A list that now fits is not proof by itself: the mixer hides an error of the graph it forwards to
 and answers with the few places of its own. So those rows are deleted together at the end, only
@@ -27,6 +28,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.stores.database.capped_place_lists import (
+    clear_failed_read,
     delete_series,
     due_series,
     record_failed_read,
@@ -117,6 +119,9 @@ def recheck_place_lists(
             passed.add(series.backend)
             done.renewed += 1
         elif isinstance(outcome, Listed):
+            if failed_before:
+                with store.transaction() as tx:
+                    clear_failed_read(tx, series)
             done.fitting.append(series)
         else:
             with store.transaction() as tx:
