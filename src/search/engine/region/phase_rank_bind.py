@@ -6066,14 +6066,16 @@ def _breakdown_property(
 
 def listed_breakdown_phrases(specs: Sequence[Spec], phrases: Iterable[str]) -> frozenset[str]:
     """The `phrases`, normalised, that ask for a breakdown every one of `specs` lists: "by
-    purpose" on an answer with its CRS purpose left open. Each word of the phrase names that
+    purpose" on an answer whose series have more than one CRS purpose
+    (`ResolvedSpec.open_axis_facts`). An open property with one value splits nothing. Each word of the phrase names that
     property (`_property_name_words`) and no other property of the answer as well
     (`_breakdown_property`), so "by colour" and "by private sector" are none."""
-    slots = [
-        {slot.property: slot.binding.state for slot in spec.definition.identity.slots}
+    properties = {slot.property for spec in specs for slot in spec.definition.identity.slots}
+    names = {prop: _property_name_words(prop) for prop in properties}
+    split = [
+        {fact.property for fact in spec.resolved.open_axis_facts or () if fact.distinct_count > 1}
         for spec in specs
     ]
-    names = {prop: _property_name_words(prop) for states in slots for prop in states}
     listed: set[str] = set()
     for phrase in phrases:
         spans = breakdown_spans(phrase, connectives=_ASKED_BREAKDOWN_CONNECTIVES)
@@ -6084,7 +6086,7 @@ def listed_breakdown_phrases(specs: Sequence[Spec], phrases: Iterable[str]) -> f
         if (
             prop is not None
             and all(_has_word(word, names[prop]) for word in words)
-            and all(states.get(prop) == "unbound" for states in slots)
+            and all(prop in listed_by_spec for listed_by_spec in split)
         ):
             listed.add(normalize(phrase))
     return frozenset(listed)

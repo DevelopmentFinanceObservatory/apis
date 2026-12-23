@@ -63,6 +63,7 @@ _PLURAL = {fold_word(many): role for role, forms in _FORMS.items() for _, many i
 
 _EACH = frozenset({"each", "every", "cada", "chaque", "jeder", "jedes", "jedem", "jeden"})
 _BY = frozenset({"by", "nach"})
+_NOT = "not"
 # These also state a rate over people ("blood donations per donor"), so the word after them
 # needs a noun for places.
 _PER = frozenset({"per", "pro", "por", "par"})
@@ -321,11 +322,13 @@ def _list_opener(words: list[str], i: int) -> str | None:
 
 def _opener_at(words: list[str], i: int) -> int:
     """The token before the list token `i` can stand in, each item before it one word: "by" for
-    "donor" in "by year and donor". -1 where the list opens `words`."""
+    "donor" in "by year and donor". -1 where the list opens `words`, and for "not by donor",
+    which asks for no list."""
     at = i - 1
     while at > 1 and words[at] in _AND:
         at -= 2
-    return at
+    negated = at > 0 and words[at] in _BY | _PER and words[at - 1] == _NOT
+    return -1 if negated else at
 
 
 def _words(text: str) -> list[str]:

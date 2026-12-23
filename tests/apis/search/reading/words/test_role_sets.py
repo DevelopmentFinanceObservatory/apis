@@ -150,6 +150,10 @@ def test_only_a_figure_of_each_giver_is_asked_for_alone(query, phrase, each):
         ("total aid by donors", True),
         ("total aid given by each donor", True),
         ("how much aid is given by donor", True),
+        ("total aid not by donor", False),
+        ("aid not by year and donor", False),
+        ("aid, not per donor country", False),
+        ("aid by year, not total, and by donor", True),
     ],
 )
 def test_a_lone_measure_is_asked_for_giver_by_giver(query, lists):
@@ -240,6 +244,9 @@ def test_every_place_is_named_apart_from_the_givers(query, named):
         # The noun for places is the givers'.
         ("aid by donor country", None),
         ("aid by country of origin", None),
+        ("total aid not by recipient", None),
+        ("aid not per recipient country", None),
+        ("aid not by donor but by recipient", "recipient"),
     ],
 )
 def test_a_lone_measure_is_asked_for_receiver_by_receiver(query, asked):

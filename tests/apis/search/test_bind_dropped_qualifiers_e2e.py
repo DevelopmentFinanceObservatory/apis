@@ -37,6 +37,7 @@ from tests.apis.search.test_qualifier_suppression_and_provenance import (
     E2E_OBS,
     E2E_SV_DCID,
     e2e_graph_for,
+    e2e_sv_arcs,
 )
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -142,23 +143,33 @@ def test_requested_all_on_the_flow_slot_suppresses_the_declared_default_end_to_e
 
 
 @pytest.mark.parametrize(
-    ("phrase", "met"),
+    ("phrase", "purposes", "met"),
     [
         # `crsPurpose`, whose plain name in the index is "sector".
-        ("by purpose", True),
-        ("per purpose", True),
+        ("by purpose", 2, True),
+        ("per purpose", 2, True),
+        # One purpose is no breakdown.
+        ("by purpose", 1, False),
         # The answer binds the type of finance.
-        ("by finance", False),
+        ("by finance", 2, False),
         # Two properties have the word in their names.
-        ("by flow", False),
-        ("by private purpose", False),
-        ("by colour", False),
-        ("not by purpose", False),
+        ("by flow", 2, False),
+        ("by private purpose", 2, False),
+        ("by colour", 2, False),
+        ("not by purpose", 2, False),
     ],
 )
-def test_a_breakdown_the_answer_leaves_open_is_met(phrase, met) -> None:
-    """The model claims no slot for `phrase`, so the answer alone meets it."""
-    graph = e2e_graph_for(_QUERY)
+def test_a_breakdown_the_answer_leaves_open_is_met(phrase, purposes, met) -> None:
+    """The model claims no slot for `phrase`, so the answer alone meets it, by the
+    values its series have."""
+    series = [E2E_SV_DCID, E2E_SV_DCID.replace("11110", "11120")][:purposes]
+    graph = FakeGraph(
+        nodes=E2E_NODES
+        | {sv: {**E2E_NODES[E2E_SV_DCID], "arcs": e2e_sv_arcs(sv)} for sv in series},
+        detect={_QUERY: {"svs": series, "cosine_scores": [0.9] * purposes}},
+        resolve={"Kenya": E2E_KEN_DCID},
+        obs={f"{sv}|{E2E_KEN_DCID}": E2E_OBS[f"{E2E_SV_DCID}|{E2E_KEN_DCID}"] for sv in series},
+    )
     result = asyncio.run(
         resolve_variable(
             _QUERY,

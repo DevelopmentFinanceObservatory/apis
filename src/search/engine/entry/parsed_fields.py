@@ -146,20 +146,19 @@ def negated_words(phrase: str) -> str | None:
     return None if cue is None else phrase[cue.end() :].strip(" ,;:")
 
 
-# "Provider", the one word `/v2` has for the giving side, names a provider of care in health.
-_PROVIDER_WORDS = "provider, donor or creditor"
+# "Provider", the word `/v2` has for every giver but a creditor, names a provider of care in health.
+_PROVIDER_WORDS = "provider or donor"
 
 
 def parsed_bind_query(part: ParsedPart) -> str:
     """What the bind reads in place of a query for a part posted without one, or one of several:
     its role query (`role_text.parsed_role_query`) and "by" with the word for each side it opens,
     so "health spending" by "donor" elects a table with donors as the question does. "Provider"
-    reads with the other words for that side (`_PROVIDER_WORDS`). "Origin"
-    and "destination" are no words of a question. A phrase for the givers ("from all donors")
-    adds nothing, since a restatement can hold one its question's part was bound without
-    (`interpreted._restated_givers`)."""
+    reads with "donor" (`_PROVIDER_WORDS`). "Origin" and "destination" are no words of a
+    question. A phrase for the givers ("from all donors") adds nothing, since a restatement can
+    hold one its question's part was bound without (`interpreted._restated_givers`)."""
     sides = [
-        f"by {_PROVIDER_WORDS if role == 'provider' else role}"
+        f"by {_PROVIDER_WORDS if giver_word(role) == 'provider' else role}"
         for role in part.open_roles or ()
         if giver_word(role) is not None
         or (role != "destination" and class_noun_axis(role) == "destination")

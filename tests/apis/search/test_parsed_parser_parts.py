@@ -577,6 +577,8 @@ def test_a_side_opened_with_no_word_for_givers_is_noted_in_general_terms() -> No
         ),
         # The first part names its giver.
         ("france_aid_and_gdp_donor", [None, ["origin"]]),
+        ("total_aid_not_by_donor", [None]),
+        ("total_aid_not_by_recipient", [None]),
     ],
 )
 def test_a_side_the_parser_left_closed_opens_where_the_query_lists_its_members(
@@ -754,8 +756,8 @@ def test_a_word_for_donors_alone_is_applied_where_the_answer_lists_them() -> Non
     assert ["donor" in words for words in asked] == [False, True]
 
 
-# How the bind reads the one word `/v2` has for the giving side.
-_ANY_GIVER = "provider, donor or creditor"
+# How the bind reads "provider", the word `/v2` has for every giver but a creditor.
+_ANY_GIVER = "provider or donor"
 
 
 @pytest.mark.usefixtures("subjects_declared")
@@ -772,7 +774,7 @@ _ANY_GIVER = "provider, donor or creditor"
         (
             "government_debt_by_creditor",
             ["government debt by creditor"],
-            [f"government debt by {_ANY_GIVER}"],
+            ["government debt by creditor"],
         ),
         (
             "climate_finance_per_donor",
@@ -810,8 +812,8 @@ def test_a_restatement_posted_back_gives_the_outcome_of_its_question(
     """Over the parser service's recorded replies, each answered by data that marks the givers
     and by data that marks no side, with a figure for each place or the World alone. The repost
     has the status, open sides and departures of its question, and its bind reads the words for
-    the sides, as each part of several does. So does the repost through `/v2`, whose one word
-    for the givers is "provider". A post cannot name every place, so how many places
+    the sides, as each part of several does. So does the repost through `/v2`, whose word
+    for givers other than creditors is "provider". A post cannot name every place, so how many places
     a note covers is left out."""
 
     def outcome(region: RegionResult) -> tuple:
@@ -846,6 +848,13 @@ def test_a_restatement_posted_back_gives_the_outcome_of_its_question(
             (posted,) = repost.parts
             assert outcome(_answered(repost, posted, role=role)) == outcome(first)
             assert (posted.open_axes, posted.bind_query) == (part.open_axes, words)
+
+
+@pytest.mark.parametrize("role", ["provider", "Provider"])
+def test_provider_is_bound_with_donor(role) -> None:
+    part = ParsedPart(variable_text="health spending", open_roles=[role])
+    (read,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"]).parts
+    assert read.bind_query == f"health spending by {_ANY_GIVER}"
 
 
 def _asked_of_the_binder(part: InterpretedPart) -> tuple:

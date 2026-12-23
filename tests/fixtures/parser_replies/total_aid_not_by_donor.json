@@ -1,0 +1,46 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "total aid not by donor",
+  "user_message": "total aid not by donor",
+  "parts": [
+   {
+    "variable_text": "aid",
+    "qualifiers": [
+     "not by donor",
+     "total"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "not by donor",
+     "total"
+    ],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 28.55512499809265,
+  "generate": 28.215708000061568
+ }
+}
