@@ -78,16 +78,17 @@ class ObservationReads:
 
         Within a request that binds a `RequestFacets`, every pair returned is kept there too,
         a cache hit included, since this read's other pairs can evict it from the cache. A
-        pair the cache lost is served from there and cached again, as rereading it would. A
-        read with a `max_bytes` goes to the graph for it, so the cap judges the same reply.
-        A read that raises keeps none of its pairs.
+        pair the cache lost is served from there, except to a read with a `max_bytes`, which
+        goes to the graph so that the cap judges the same reply. A read that raises keeps
+        none of the pairs it asked the graph for. A client without an observation cache keeps
+        nothing there either, so each of its reads sends every pair.
         """
         if not stat_vars or not entities:
             return {}
         stamp = self._generation.stamp()
         result: dict[str, dict[str, list[Facet]]] = {sv: {} for sv in stat_vars}
         miss_pairs: list[tuple[str, str]] = []
-        kept = request_facets()
+        kept = request_facets() if self._obs_cache is not None else None
         scope = (self, stamp.key, needs_dates, domains)
         cached: dict[tuple[str, str], list[Facet]] = {}
         for sv in stat_vars:
@@ -104,9 +105,6 @@ class ObservationReads:
                     held = kept.get(scope, (sv, entity))
                     if held is not None:
                         result[sv][entity] = held
-                        if self._obs_cache is not None:
-                            with self._cache_lock:
-                                self._obs_cache[cache_key] = held
                         continue
                 result[sv][entity] = []
                 miss_pairs.append((sv, entity))

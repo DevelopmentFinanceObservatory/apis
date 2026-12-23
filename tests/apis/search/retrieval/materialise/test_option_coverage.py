@@ -43,6 +43,8 @@ from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.request_facets import keeping_request_facets
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
 from search.engine.region.option_coverage import _observed_facets
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -53,6 +55,7 @@ from tests.apis.search.support._harness import (
     with_member_arcs,
 )
 from tests.apis.search.support._search_app import search_app
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, _load_json, make_resolver
 
@@ -119,12 +122,17 @@ def test_the_menu_reads_no_pair_the_family_read_held():
         }
         return httpx.Response(200, json=body)
 
-    graph = GraphClient(
-        base_url="https://graph.example.org/core/api",
-        transport=httpx.MockTransport(handler),
-        obs_cache_size=2,
+    ours, un = (
+        GraphClient(
+            base_url=f"https://{host}.example.org/core/api",
+            transport=httpx.MockTransport(handler),
+            obs_cache_size=2,
+        )
+        for host in ("ours", "un")
     )
-    with keeping_request_facets():
+    graph = OriginGraphClient(ours=ours, un=un)
+    catalogue = FakeCatalogue(mixer_domains=("worldbank.org",))
+    with bound_catalogue(catalogue), keeping_request_facets():
         facets_at_own_places(
             graph, dict.fromkeys(["sv/elected", "sv/sibling"], places), needs_dates=True
         )

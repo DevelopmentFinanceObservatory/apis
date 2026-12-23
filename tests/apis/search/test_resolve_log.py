@@ -748,22 +748,29 @@ def test_a_stream_closed_at_a_yield_closes_the_pipeline_first(monkeypatch):
     assert (record.cache, record.error_code) == ("miss", None)
 
 
-@pytest.mark.parametrize("ending", ["drained", "closed", "cancelled"])
+@pytest.mark.parametrize("ending", ["drained", "closed", "cancelled", "raised"])
 def test_each_request_keeps_its_own_facets_until_it_ends(monkeypatch, ending):
-    """The record is bound in the request's worker threads, holds nothing once the request
-    has ended, takes nothing from a read that outlives it, and is not the next request's."""
-    seen: list[RequestFacets] = []
+    """Two requests open at once each find their own record in their worker threads. A record
+    holds nothing once its request has ended and takes nothing from a read that outlives it."""
     pair = ("sv/A", "country/KEN")
+    opened: list[RequestFacets] = []
+    found: list[bool] = []
 
     async def _pipeline(*_args, **_kwargs):
         kept = await asyncio.to_thread(request_facets)
         assert kept is not None
-        kept.keep("scope", {pair: []})
-        seen.append(kept)
+        facets: list = []
+        kept.keep("scope", {pair: facets})
+        opened.append(kept)
+        while len(opened) < 2:
+            await asyncio.sleep(0)
+        same = await asyncio.to_thread(request_facets) is kept
+        found.append(same and kept.get("scope", pair) is facets)
         yield _done()
-        assert kept.get("scope", pair) == []
         if ending == "cancelled":
             await asyncio.Event().wait()
+        if ending == "raised":
+            raise RuntimeError("the pipeline failed")
 
     monkeypatch.setattr("search.engine.core._resolve_pipeline_events", _pipeline)
     graph = FakeGraph()
@@ -783,22 +790,25 @@ def test_each_request_keeps_its_own_facets_until_it_ends(monkeypatch, ending):
         async for _event in stream:
             pass
 
-    async def _run() -> None:
-        for number in (1, 2):
-            request = asyncio.create_task(_request())
-            while len(seen) < number and not request.done():
+    async def _run() -> list[BaseException | None]:
+        requests = [asyncio.create_task(_request()) for _ in range(2)]
+        if ending == "cancelled":
+            while len(found) < 2 and not any(request.done() for request in requests):
                 await asyncio.sleep(0)
-            if ending == "cancelled":
+            for request in requests:
                 request.cancel()
-            await asyncio.gather(request, return_exceptions=ending == "cancelled")
+        async with asyncio.timeout(10):
+            return await asyncio.gather(*requests, return_exceptions=True)
 
-    asyncio.run(_run())
+    outcomes = asyncio.run(_run())
 
-    assert len({id(kept) for kept in seen}) == 2
-    for kept in seen:
+    raised = {"cancelled": asyncio.CancelledError, "raised": RuntimeError}.get(ending, type(None))
+    assert [type(outcome) for outcome in outcomes] == [raised, raised]
+    assert found == [True, True]
+    for kept in opened:
+        assert kept.held_bytes == 0
         kept.keep("scope", {pair: []})
         assert kept.get("scope", pair) is None
-        assert kept.held_bytes == 0
 
 
 def test_a_request_cancelled_in_the_cache_lookup_reports_its_cache(monkeypatch, search_settings):

@@ -16,6 +16,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
 from dfo_data_tools.datacommons.graph.request_facets import (
+    FacetBudget,
     RequestFacets,
     keeping_request_facets,
 )
@@ -370,7 +371,8 @@ def test_a_request_reads_a_pair_once_and_the_next_request_reads_it_again():
         # Each of these changes the reply, so it is another read.
         client.observation_facets_batch(["sv/A"], places)
         client.observation_facets_batch(["sv/A"], places, needs_dates=True, domains=("oecd.org",))
-        _client(server, budget=None).observation_facets_batch(["sv/A"], places, needs_dates=True)
+        other = _client(server, budget=None, obs_cache_size=1)
+        other.observation_facets_batch(["sv/A"], places, needs_dates=True)
         assert len(server.observation_requests()) == 4
 
     with keeping_request_facets():
@@ -402,18 +404,79 @@ def test_a_request_reads_again_after_a_failed_read_and_under_a_byte_cap():
             return httpx.Response(503, json={})
         return server.handler(request)
 
-    client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler), max_attempts=1)
+    client = GraphClient(
+        base_url=_BASE_URL,
+        transport=httpx.MockTransport(handler),
+        max_attempts=1,
+        obs_cache_size=1,
+    )
     with keeping_request_facets() as kept:
         with pytest.raises(GraphReadError):
             client.observation_facets_batch(["sv/A"], ["country/KEN"])
         assert kept.held_bytes == 0
 
         down[0] = False
-        read = client.observation_facets_batch(["sv/A"], ["country/KEN"])
+        read = client.observation_facets_batch(["sv/A", "sv/B"], ["country/KEN"])
         assert read["sv/A"]["country/KEN"][0].obs_count == 2
 
+        # The cache holds `sv/B` alone, so only the record has `sv/A`.
         with pytest.raises(GraphCapExceededError):
             client.observation_facets_batch(["sv/A"], ["country/KEN"], max_bytes=1)
+
+
+def test_a_kept_pair_evicts_no_cache_hit_of_the_same_read():
+    """The cache holds two pairs. The request kept `sv/A` and `sv/B`, which later reads
+    evicted. Serving them must leave `sv/Z`, which the same read asks for last, in the cache."""
+    server = _ObservationServer(get_only=False)
+    client = _client(server, budget=None, obs_cache_size=2)
+
+    with keeping_request_facets():
+        client.observation_facets_batch(["sv/A", "sv/B"], ["country/KEN"])
+        # Another request, outside this one's record, caches two pairs.
+        with keeping_request_facets():
+            client.observation_facets_batch(["sv/Y", "sv/Z"], ["country/KEN"])
+        sent = len(server.observation_requests())
+        client.observation_facets_batch(["sv/A", "sv/B", "sv/Z"], ["country/KEN"])
+
+    assert len(server.observation_requests()) == sent
+
+
+def test_a_client_without_its_cache_sends_whole_batches_within_a_request():
+    """The eval bank turns the observation cache off so that a batch is recorded and replayed
+    whole."""
+    server = _ObservationServer(get_only=False)
+    client = _client(server, budget=None, obs_cache_size=0)
+
+    with keeping_request_facets() as kept:
+        client.observation_facets_batch(["sv/A"], ["country/KEN"])
+        client.observation_facets_batch(["sv/A", "sv/B"], ["country/KEN"])
+
+    named = [json.loads(r.content)["variable"]["dcids"] for r in server.observation_requests()]
+    assert named == [["sv/A"], ["sv/A", "sv/B"]]
+    assert kept.held_bytes == 0
+
+
+def test_open_requests_share_one_byte_budget_and_give_it_back_once():
+    facet = Facet(obs_count=1, earliest_date="2020", latest_date="2020")
+    pairs = {("sv/A", place): [facet] for place in ("country/KEN", "country/GHA")}
+    probe = RequestFacets(budget=FacetBudget())
+    probe.keep("scope", pairs)
+    size = probe.held_bytes // 2
+
+    budget = FacetBudget(max_bytes=3 * size)
+    first, second = RequestFacets(budget=budget), RequestFacets(budget=budget)
+    first.keep("scope", pairs)
+    second.keep("scope", pairs)
+    assert (first.held_bytes, second.held_bytes, budget.held) == (2 * size, size, 3 * size)
+
+    first.close()
+    first.close()
+    first.keep("scope", pairs)
+    assert budget.held == size
+    second.keep("scope", pairs)
+    assert (second.held_bytes, budget.held) == (2 * size, 2 * size)
+    second.close()
+    assert budget.held == 0
 
 
 def test_a_request_keeps_facets_up_to_its_byte_bound():
