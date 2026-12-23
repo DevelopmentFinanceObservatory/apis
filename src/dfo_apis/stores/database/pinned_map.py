@@ -22,7 +22,11 @@ from dfo_frame_grammar import mint_content_version
 from dfo_apis.stores.database.dataset_blocks import DatasetIds, IdsOf
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import MappingSupport
-from dfo_apis.stores.database.version_id import base_version_id
+from dfo_apis.stores.database.version_id import (
+    base_version_id,
+    leaves_party_totals_out,
+    other_party_totals,
+)
 
 type VersionReference = str | tuple[str, str]
 """How stored content names a version: a v2 `cv_`, or a dataset with a version, the form a v1
@@ -193,14 +197,18 @@ class ApiVersions:
     compared with the version, each with why (`Unjudged`). `v2_versions` are the ids a v2 build of
     its rows, or of the rows of a party-totals cut of one of `pairs`, gets under each possible id of
     the dataset (`_v2_versions`, `DatasetIds.possible`), the version's own among them.
-    It is empty for a derived version and when the digest of the rows is not known. `uncovered` is
-    `DatasetIds.uncovered`."""
+    It is empty for a derived version and when the digest of the rows is not known. `other_totals`
+    are the standing v2 versions of the dataset that has the same definition with the other party
+    totals (`_standing_with_other_totals`). `unbound` are the v1 datasets that import to the
+    version's dataset and that no row binds to it. `uncovered` is `DatasetIds.uncovered`."""
 
     ids: Set[str]
     pairs: Set[tuple[str, str]]
     mapped: Set[tuple[str, str]]
     unjudged: Mapping[tuple[str, str], Unjudged]
     v2_versions: Sequence[str]
+    other_totals: Sequence[str] = ()
+    unbound: Set[str] = frozenset()
     uncovered: Mapping[str, str] = field(default_factory=dict)
 
     def references(self, pairs: Set[tuple[str, str]]) -> set[VersionReference]:
@@ -216,8 +224,9 @@ class ApiFamily:
     these and each stored version that groups or cuts one, at any depth. `ids` are the dataset's
     ids. `standing` are the v2 versions of the dataset with equal rows, or that the map maps a pair
     to, that are not withdrawn. `standing_beside` are those a takedown of which does not close the
-    dataset: one with equal rows under an id of another family (`DatasetIds.possible`), and one with
-    the rows of a party-totals cut. `v2_versions` are the ids a v2 build of the rows, or of such a
+    dataset: one with equal rows under an id of another family (`DatasetIds.possible`), one with
+    the rows of a party-totals cut, and one of the dataset that leaves party totals out, whose
+    figures by country are those of the rows (`_standing_with_other_totals`). `v2_versions` are the ids a v2 build of the rows, or of such a
     cut's, gets under each possible id, those of `standing_beside` left out, by dataset id.
     `v2_blocks` has a (dataset, version) pair for each id that the import alone gives
     (`DatasetIds.imported`), to block with the dataset. `unjudged` is `ApiVersions.unjudged`, and
@@ -350,16 +359,58 @@ def standing_unjudged(
 
 
 def _named_by_rows(tx: Transaction, digests: Set[str]) -> dict[str, set[str]]:
-    """The datasets with a v1 record of the version v1 mints from rows with each of `digests`."""
+    """The datasets with a v1 record of rows with each of `digests`: by the id v1 mints from them,
+    for a record made before records had a digest, or by the record's own digest, for one whose id
+    an older rule minted."""
     minted = {mint_content_version(frame_sha256=digest): digest for digest in digests}
     found: dict[str, set[str]] = {digest: set() for digest in digests}
     if minted:
         for row in tx.fetch_all(
-            "SELECT subject_id, content_version FROM datasets.version_record "
-            "WHERE content_version = ANY(%s) AND subject_id LIKE 'spec\\_%%'",
-            (sorted(minted),),
+            "SELECT subject_id, content_version, frame_sha256 FROM datasets.version_record "
+            "WHERE (content_version = ANY(%s) OR frame_sha256 = ANY(%s)) "
+            "AND subject_id LIKE 'spec\\_%%'",
+            (sorted(minted), sorted(digests)),
         ):
-            found[minted[cast(str, row["content_version"])]].add(cast(str, row["subject_id"]))
+            for digest in {minted.get(cast(str, row["content_version"])), row["frame_sha256"]}:
+                if digest in found:
+                    found[cast(str, digest)].add(cast(str, row["subject_id"]))
+    return found
+
+
+def _standing_with_other_totals(
+    tx: Transaction, datasets: Mapping[str, Set[str]]
+) -> dict[str, list[str]]:
+    """The v2 versions that stand under the dataset whose definition differs from that of one of
+    `datasets`, given by withdrawn version, in its party totals alone
+    (`version_id.other_party_totals`). Such a dataset has the same figures by country with or
+    without the totals, under another digest, so nothing recorded says whether one of its versions
+    has the withdrawn ones. One whose build read its source after the block of the withdrawn
+    version was lifted is not among them, since the source was corrected by then."""
+    found: dict[str, list[str]] = {version: [] for version in datasets}
+    others = {
+        cast(str, row["spec_id"]): other_party_totals(cast(bytes, row["identity_bytes"]))
+        for row in tx.fetch_all(
+            "SELECT spec_id, identity_bytes FROM datasets.spec_registry WHERE spec_id = ANY(%s)",
+            (sorted(set().union(*datasets.values())),),
+        )
+    }
+    pairs = sorted(
+        (version, other)
+        for version, named in datasets.items()
+        for each in named
+        if (other := others.get(each)) is not None
+    )
+    if pairs:
+        versions, named = zip(*pairs, strict=True)
+        for row in tx.fetch_all(
+            "SELECT DISTINCT n.version, v.id FROM unnest(%s::text[], %s::text[]) "
+            "AS n(version, dataset) JOIN datasets.v2_version v ON v.dataset_id = n.dataset "
+            "WHERE NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
+            "AND NOT EXISTS (SELECT 1 FROM datasets.dataset_block b "
+            "WHERE b.version_id = n.version AND b.lifted_at <= v.read_at) ORDER BY v.id",
+            (list(versions), list(named)),
+        ):
+            found[cast(str, row["version"])].append(cast(str, row["id"]))
     return found
 
 
@@ -416,11 +467,15 @@ def api_versions(
             join(version, links[each])
     by_rows = _named_by_rows(tx, set(rows_of.values()))
     others = linked(tx, set().union(*by_rows.values()) - set().union(*ids.values()))
+    unbound: dict[str, set[str]] = {version: set() for version in named}
     for version, digest in rows_of.items():
         bound = frozenset(ids[version])
         for each in by_rows[digest] & others.keys():
             if bound & others[each].possible:
                 join(version, others[each])
+            if bound & others[each].own:
+                unbound[version].add(each)
+    other_totals = _standing_with_other_totals(tx, datasets)
     records = _records(tx, set().union(*ids.values()))
 
     def holds(row: Mapping[str, object], version: str) -> bool:
@@ -460,6 +515,8 @@ def api_versions(
             mapped=from_map,
             unjudged=_unjudged(own, pairs, rows_known=rows is not None),
             v2_versions=made if version in made else [],
+            other_totals=other_totals[version],
+            unbound=unbound[version],
             uncovered=uncovered[version],
         )
     return found
@@ -469,19 +526,53 @@ def under_other_ids(
     tx: Transaction, found: Mapping[str, ApiVersions]
 ) -> tuple[list[str], list[str]]:
     """The versions v2 makes of the rows of `found`, or of a cut of them, under another id of the
-    dataset: the ids that no version has, and the versions that stand. One that stands has files, and versions derived
+    dataset: the ids that no version has, and the versions that stand, those with the other party
+    totals (`ApiVersions.other_totals`) among them. One that stands has files, and versions derived
     from it, so it needs a takedown of its own."""
     named = {version for api in found.values() for version in api.v2_versions} - found.keys()
+    beside = {version for api in found.values() for version in api.other_totals} - found.keys()
     if not named:
-        return [], []
+        return [], sorted(beside)
     rows = tx.fetch_all(
         "SELECT v.id, EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
         "AS withdrawn FROM datasets.v2_version v WHERE v.id = ANY(%s)",
         (sorted(named),),
     )
     withdrawn = {cast(str, row["id"]): row["withdrawn"] for row in rows}
-    standing = sorted(version for version, gone in withdrawn.items() if not gone)
-    return sorted(named - withdrawn.keys()), standing
+    standing = beside.union(version for version, gone in withdrawn.items() if not gone)
+    return sorted(named - withdrawn.keys()), sorted(standing)
+
+
+def _by_pair(records: _Records) -> dict[tuple[str, str], Mapping[str, object]]:
+    return {
+        (dataset, cast(str, row["content_version"])): row
+        for dataset, rows in records.items()
+        for row in rows
+    }
+
+
+def _with_datasets_of_rows(
+    tx: Transaction, ids: DatasetIds, version: str, rows: str | None, *, linked: IdsOf
+) -> DatasetIds:
+    """`ids` joined with those of each v1 dataset that shares one of them (`DatasetIds.own`) and
+    has a record of `version` or of rows with the digest `rows`."""
+    named = {
+        cast(str, row["subject_id"])
+        for row in tx.fetch_all(
+            "SELECT DISTINCT subject_id FROM datasets.version_record "
+            "WHERE (content_version = ANY(%s) OR frame_sha256 = %s) "
+            "AND subject_id LIKE 'spec\\_%%'",
+            ([version, *([mint_content_version(frame_sha256=rows)] if rows else [])], rows),
+        )
+    }
+    same = [each for each in linked(tx, named - ids.own).values() if each.own & ids.own]
+    return DatasetIds(
+        own=ids.own.union(*(each.own for each in same)),
+        imported=ids.imported.union(*(each.imported for each in same)),
+        possible=ids.possible.union(*(each.possible for each in same)),
+        uncovered=dict(ids.uncovered)
+        | {spec: why for each in same for spec, why in each.uncovered.items()},
+    )
 
 
 def api_family(
@@ -490,14 +581,10 @@ def api_family(
     """What a takedown of the v1 `version` of `dataset_id`, named by any of the dataset's ids
     (`linked`), reaches, or `None` when none of them has a record of it. A record has the rows of another of
     its dataset when its frame digest or its id is the other's, since v1 mints the id from the
-    rows."""
+    rows. A second v1 dataset with such a record is the same dataset when one id names both
+    (`DatasetIds.own`): two definitions can differ in what the import drops."""
     ids = linked(tx, [dataset_id])[dataset_id]
-    records = _records(tx, ids.own)
-    stored = {
-        (dataset, cast(str, row["content_version"])): row
-        for dataset, rows in records.items()
-        for row in rows
-    }
+    stored = _by_pair(_records(tx, ids.own))
     named = [pair for pair in stored if pair[1] == version]
     if not named:
         return None
@@ -507,6 +594,9 @@ def api_family(
             break
         root = (root[0], cast(str, base))
     rows = cast("str | None", stored[root]["frame_sha256"])
+    ids = _with_datasets_of_rows(tx, ids, root[1], rows, linked=linked)
+    records = _records(tx, ids.own)
+    stored = _by_pair(records)
     bases = {
         pair
         for pair, row in stored.items()
@@ -525,10 +615,14 @@ def api_family(
         "JOIN unnest(%s::text[], %s::text[]) AS n(dataset, version) "
         "ON m.old_dataset = n.dataset AND m.old_version = n.version) "
         "SELECT v.id, v.dataset_id, v.facts ->> 'rows_sha256' AS rows, "
-        "v.id IN (SELECT new_version FROM mapped) AS mapped FROM datasets.v2_version v "
+        "v.id IN (SELECT new_version FROM mapped) AS mapped, r.identity_bytes, "
+        "EXISTS (SELECT 1 FROM datasets.dataset_block b WHERE b.dataset_id = ANY(%s) "
+        "AND b.version_id = %s AND b.lifted_at <= v.read_at) AS corrected "
+        "FROM datasets.v2_version v "
+        "LEFT JOIN datasets.spec_registry r ON r.spec_id = v.dataset_id "
         "WHERE (v.dataset_id = ANY(%s) OR v.id IN (SELECT new_version FROM mapped)) "
         "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)",
-        (list(old_datasets), list(old_versions), sorted(possible)),
+        (list(old_datasets), list(old_versions), sorted(ids.own), root[1], sorted(possible)),
     )
     standing: set[str] = set()
     beside: set[str] = set()
@@ -540,7 +634,15 @@ def api_family(
         )
         if row["mapped"] or (same and row["dataset_id"] in ids.own):
             standing.add(cast(str, row["id"]))
-        elif same or held in cuts:
+        elif (
+            same
+            or held in cuts
+            or (
+                row["dataset_id"] in ids.own
+                and not row["corrected"]
+                and leaves_party_totals_out(cast("bytes | None", row["identity_bytes"]) or b"")
+            )
+        ):
             beside.add(cast(str, row["id"]))
     built = _v2_versions(possible, cuts if rows is None else {rows, *cuts})
     return ApiFamily(

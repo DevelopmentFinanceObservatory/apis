@@ -544,7 +544,7 @@ def _withdraw_closure(
     outcome.already = [version_id for version_id in closure if not inserted_by_version[version_id]]
     outcome.blocks = dataset_blocks.set_blocks(
         tx,
-        dataset_blocks.v2_pairs(tx, closure),
+        blocked_pairs(tx, closure, found),
         set_by=withdrawn_by,
         source_corrected=source_corrected,
     )
@@ -568,6 +568,24 @@ def _withdraw_closure(
             problem=job_withdrawal_problem(tx, withdrawal, subject=version_id),
         )
     return closure
+
+
+def blocked_pairs(
+    tx: Transaction, closure: Sequence[str], found: Mapping[str, pinned_map.ApiVersions]
+) -> list[tuple[str, str]]:
+    """The (dataset, version) pairs a takedown of `closure` blocks: the dataset of each version, and
+    each v1 dataset that imports to it with no row that binds the two (`ApiVersions.unbound`),
+    which Search leaves the figures out of by its own block alone. A lift of either dataset lifts
+    both (`_ids_to_lift`). A run repeated after the lift blocks no v1 dataset it finds since."""
+    pairs = dataset_blocks.v2_pairs(tx, closure)
+    lifted = dataset_blocks.lifted_among(tx, pairs)
+    unbound = {
+        (each, version)
+        for version, api in found.items()
+        if version not in lifted
+        for each in api.unbound
+    }
+    return sorted({*pairs, *unbound})
 
 
 def _decide(

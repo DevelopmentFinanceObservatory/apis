@@ -121,9 +121,11 @@ _BY_STATEMENT = {
         "datasets/versions/manifests/manifest.py": {"record_version"},
     },
     "withdrawn_rows_in_api": {
+        "datasets/serving/builds/build.py": {"get_withdrawal"},
         "datasets/serving/builds/keeping.py": {"withdrawn_references"},
         "datasets/serving/builds/takedown.py": {
             "api_family",
+            "api_versions",
             "revoke_api_versions",
             "revoke_pairs",
             "standing_unjudged",

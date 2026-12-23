@@ -177,7 +177,9 @@ class BuiltVersion:
     manifest facts the build described (`snapshot.manifest_facts_document`), which
     Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`.
     `scope_unsettled` says whether the build took the countries with data because a read of the
-    full list of places timed out or failed (`Dependencies.scope_unsettled`)."""
+    full list of places timed out or failed (`Dependencies.scope_unsettled`). `uncut_version` is
+    the `cv_` the rows had before a definition that leaves party totals out cut them, under the
+    dataset that keeps them. Its withdrawal refuses the build as an input's does."""
 
     dataset_id: str
     version_id: str
@@ -193,6 +195,7 @@ class BuiltVersion:
     inputs: Mapping[str, str] = field(default_factory=dict)
     manifest: Mapping[str, object] | None = None
     scope_unsettled: bool = False
+    uncut_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -682,7 +685,9 @@ def _withdrawn(
     input's, or `None` when nothing refuses it, and the version's own withdrawal, which a
     `latest` build observes (`_refuse`). Both are read after locking the version row, those of
     the inputs and those of `keepable`."""
-    input_ids = sorted(set(built.inputs.values()))
+    input_ids = sorted(
+        {*built.inputs.values(), *([built.uncut_version] if built.uncut_version else [])}
+    )
     # A component can settle or release the output and its inputs in one transaction.
     # Lock them in the same order before writing the output's version row.
     v2_versions.lock_versions(tx, [built.version_id, *input_ids, *keepable])

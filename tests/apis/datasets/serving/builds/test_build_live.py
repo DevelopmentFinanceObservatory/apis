@@ -706,7 +706,9 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
     )
 
 
-def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
+@pytest.mark.parametrize("named_by", ["inputs", "uncut_version"])
+def test_a_withdrawn_input_refuses_a_derived_version(store, jobs, named_by):
+    """The version that a definition without party totals cuts counts as an input."""
     dataset = register_definition(build_deps(store))
     job = _claimed(jobs, dataset)
     input_id = "cv_" + "b" * 32
@@ -716,7 +718,11 @@ def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
     outcome = publish_registered(
         store,
         job=job,
-        built=_built(dataset, read_at=datetime.now(UTC), inputs={"x": input_id}),
+        built=_built(
+            dataset,
+            read_at=datetime.now(UTC),
+            **{named_by: {"x": input_id} if named_by == "inputs" else input_id},
+        ),
         serving=None,
     )
 
@@ -1227,6 +1233,15 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
     assert left_out.facts["party_totals_left_out"] == [
         {"id": party_fixture._DAC_TOTAL, "label": party_fixture._DAC_TOTAL}
     ]
+
+    # Once the uncut rows are withdrawn, a build that leaves their totals out is refused as well.
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=kept.version_id, withdrawn_by="ops", reason="takedown")
+    again = _build_with(store, jobs, objects, _claimed(jobs, left_out.dataset_id))
+    assert again.status == "failed"
+    assert again.problem is not None
+    assert again.problem["code"] == "version_withdrawn"
+    assert kept.version_id in str(again.problem["detail"])
 
 
 # The SHA-256 of each build's facts without its release's id, as canonical JSON, and of its CSV,

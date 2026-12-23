@@ -53,6 +53,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     Takedown,
     TakedownLockTimeout,
     TakedownRefused,
+    blocked_pairs,
     lift_block,
     planned_api_takedown,
     planned_closure,
@@ -2151,12 +2152,12 @@ def _plan_takedown(
     try:
         closure = planned_closure(store, version_id=version, replaced_by=replaced_by)
         with store.transaction() as tx:
+            api = pinned_map.api_versions(tx, closure, linked=dataset_ids)
             would_block = (
                 []
                 if source_corrected
-                else dataset_blocks.would_block(tx, dataset_blocks.v2_pairs(tx, closure))
+                else dataset_blocks.would_block(tx, blocked_pairs(tx, closure, api))
             )
-            api = pinned_map.api_versions(tx, closure, linked=dataset_ids)
             pairs = set().union(*(each.pairs for each in api.values()))
             would_revoke = pairs - pinned_map.revoked_pairs(tx, pairs)
             unsearched = pinned_map.versions_unsearched(tx, api)
@@ -2513,8 +2514,8 @@ def _take_down_api(
             not_done.append("the files left in the buckets could not be read")
         if family.standing_beside:
             not_done.append(
-                f"{len(family.standing_beside)} /v2 versions with the same rows, or with those of a "
-                "cut, are still served"
+                f"{len(family.standing_beside)} /v2 versions with the same rows, with those of a "
+                "cut, or of the dataset without party totals are still served"
             )
         if not_done:
             steps = [] if components_on else [_REPEAT]
@@ -2839,8 +2840,8 @@ def takedown_command(
         not_done.append("the search for other versions of the data did not finish")
     if outcome.standing_in_v2:
         not_done.append(
-            f"{len(outcome.standing_in_v2)} /v2 versions with the same rows, under another id of "
-            "the dataset, are still served"
+            f"{len(outcome.standing_in_v2)} /v2 versions with the same rows under another id of "
+            "the dataset, or of the dataset with the other party totals, are still served"
         )
     not_done += shares.not_done
     if not_done:

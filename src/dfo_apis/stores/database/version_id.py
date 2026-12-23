@@ -21,10 +21,11 @@ vectors of both forms.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Mapping
 
-from dfo_spec_kit.identity import canonicalize
+from dfo_spec_kit.identity import canonicalize, mint_spec_id
 
 IDENTITY_VERSION = "cv3"
 
@@ -63,6 +64,25 @@ def derived_version_id(
         else {key: resolved_periods[key] for key in HASHED_PERIODS if key in resolved_periods}
     )
     return _version_id(document)
+
+
+def other_party_totals(definition: bytes) -> str | None:
+    """The id of the dataset whose definition differs from the canonical `definition` in its
+    `party_totals` alone, or `None` when it states none."""
+    document = _document(definition)
+    other = {"kept": "left_out", "left_out": "kept"}.get(document.get("party_totals"))
+    return (
+        None if other is None else mint_spec_id(canonicalize({**document, "party_totals": other}))
+    )
+
+
+def leaves_party_totals_out(definition: bytes) -> bool:
+    """Whether the canonical `definition` leaves the totals of its open parties out."""
+    return _document(definition).get("party_totals") == "left_out"
+
+
+def _document(definition: bytes) -> dict[str, object]:
+    return json.loads(definition or b"{}")
 
 
 def _preimage(*, dataset_id: str, rows_sha256: str) -> dict[str, object]:

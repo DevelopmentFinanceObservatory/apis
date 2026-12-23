@@ -157,6 +157,16 @@ def would_block(tx: Transaction, versions: Iterable[tuple[str, str]]) -> list[st
     return [cast(str, row["dataset_id"]) for row in rows]
 
 
+def lifted_among(tx: Transaction, versions: Iterable[tuple[str, str]]) -> set[str]:
+    """The versions of the (dataset, version) pairs `versions` whose block was lifted."""
+    rows = tx.fetch_all(
+        f"SELECT version_id FROM datasets.dataset_block JOIN {_NAMED} "
+        "USING (dataset_id, version_id) WHERE lifted_at IS NOT NULL",
+        _columns(versions),
+    )
+    return {cast(str, row["version_id"]) for row in rows}
+
+
 # The other ids of the dataset `{of}`: the one the id map moved it to or from, and those
 # `spec_alias` binds it to, since a posted id and its canonical one build the same rows.
 _OTHER_IDS = """
@@ -339,6 +349,7 @@ __all__ = [
     "ids_of",
     "import_blocks",
     "lift",
+    "lifted_among",
     "refusing_block",
     "set_blocks",
     "standing",
