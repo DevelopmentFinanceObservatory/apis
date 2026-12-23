@@ -93,6 +93,19 @@ diagnostics. `origin_catalogue_stale` also leaves a `sources` gap when a name or
 unknown, and the two conversion gaps add a `coverage_gap` caveat pointing at the conversion."""
 
 
+def reader_warnings(facts: Mapping[str, object]) -> list[dict[str, object]]:
+    """The warnings in a version's `facts` that a reader of its figures gets, on a chart or in a
+    download: all but those about how DFO prepared the version. A code `WARNING_DESTINATIONS`
+    does not list is among them."""
+    left_out = {
+        code
+        for code, route in WARNING_DESTINATIONS.items()
+        if route.destination in {"gap", "diagnostics", "retired"}
+    }
+    warnings = cast("Sequence[dict[str, object]]", facts.get("warnings", ()))
+    return [warning for warning in warnings if warning["code"] not in left_out]
+
+
 CHOICE_RANKING = ("places_covered", "years_covered", "observation_count")
 """The ranking a deployment's default facet policy applies, in order."""
 

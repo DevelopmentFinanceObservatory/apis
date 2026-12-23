@@ -177,6 +177,7 @@ def build_readme(
     """
     sections = [
         _readme_heading(context, export),
+        _warnings_section(context.warnings),
         _composites_section(composites),
         _files_section(members, codes=codes, codes_path=codes_path),
         _variables_section(codes, codes_path=codes_path, files=len(members)),
@@ -210,6 +211,13 @@ def _readme_heading(context: BundleContext, export: ComponentExport | None) -> s
     if context.summary:
         lines += ["", _inline(context.summary)]
     return "\n".join(lines)
+
+
+def _warnings_section(warnings: Sequence[str]) -> str:
+    """What to know before using the figures. Empty where the version has no warning."""
+    if not warnings:
+        return ""
+    return "\n".join(["## Before you use the figures", "", *(f"- {_inline(w)}" for w in warnings)])
 
 
 def _composites_section(composites: Sequence[CompositeNote]) -> str:

@@ -36,7 +36,8 @@ plain arguments (`bundle.assemble_bundle`: `README.md`, `SOURCES.md`, `CITATION.
 `datapackage.json` and `data/codes.csv`, every code the rows use with its label), the
 definition (`definition.json`) and the request that reproduces the version (`request.json`).
 `CITATION.cff`, the README and `datapackage.json` link the version by its citation link
-(`citations.cite_as`) under the public site origin.
+(`citations.cite_as`) under the public site origin. The README also has the version's warnings
+about its figures (`reader_warnings`).
 It reads stored inputs only: the version's facts, its stored definition, the codebook the build
 wrote (`files.codebook`), which gives every code's label and kind and the scan the column and
 coverage text come from, the column names in the canonical Parquet's footer, read by range,
@@ -90,6 +91,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     fail_job,
     fence_job,
 )
+from dfo_apis.datasets.versions.manifests.description_facts import reader_warnings
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, ObjectNameTaken
 from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -500,6 +502,9 @@ def write_bundle(
                 links=BundleLinks(
                     version=cite_as(version.version_id, site=site),
                     latest=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
+                ),
+                warnings=tuple(
+                    str(warning["detail"]) for warning in reader_warnings(version.facts)
                 ),
                 emit_v2_paths=inputs.emit_v2_paths,
             ),

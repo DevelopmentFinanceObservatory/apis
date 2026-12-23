@@ -68,7 +68,7 @@ x-common-problem-codes:
   description: Codes any route can raise. rate_limited is the edge flood guard's 429, with a problem body. upstream_unavailable is a Postgres fault on any route that needs a stored row. not_found answers an operation this deployment leaves out, and method_not_allowed a method the path does not serve.
   codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable, not_found, method_not_allowed]
 x-warning-codes:
-  description: Warning codes of answers, parts and candidates. An answer carries no other warning code. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them. A warning carries no param its code does not list here. severity is the one the code is sent with, or the heavier of two.
+  description: Warning codes of answers, parts, candidates, versions and components. None of them carries another warning code. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them. A warning carries no param its code does not list here. severity is the one the code is sent with, or the heavier of two.
   not_refreshed: { severity: warn }
   binding_folded: { severity: info }
   not_kept: { severity: warn, optional-params: [version, expires_at] }
@@ -117,6 +117,16 @@ x-warning-codes:
   whole_total_available: { severity: info, optional-params: [total, total_label, whole_of] }
   withdrawal_check_failed: { severity: warn }
   withheld_by_registry: { severity: warn }
+  coverage_below_scope: { severity: warn }
+  empty_result: { severity: warn }
+  enrichment_unavailable: { severity: warn }
+  facet_default_selected: { severity: warn }
+  official_donors_read: { severity: info }
+  processing_level_undeclared: { severity: warn }
+  reporters_combined: { severity: warn }
+  reporters_summed: { severity: warn }
+  revision_unavailable: { severity: info }
+  stat_vars_summed: { severity: info }
 x-assumption-codes:
   description: Assumption codes of a part or candidate. An assumption has the edit that clears it when an edit can. A code listed with a value shape has its value in that shape, and Assumption requires it.
   expanded_to_children: { value: "a non-empty list of {id, label}, the children added to the group the words named" }
@@ -6262,7 +6272,7 @@ components:
         warnings:
           type: array
           items: { $ref: "#/components/schemas/Warning" }
-          description: A component made by a guest or without a token has the warning not_kept, whose params give the version and its expires_at.
+          description: "The warnings of the version the component draws, as the version states them, then not_kept on a component made by a guest or without a token, whose params give the version and its expires_at. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
         payload:
           type: object
           required: [rows]

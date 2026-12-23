@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from pathlib import Path
 
 import pytest
 
 from dfo_apis.v2.answer.served_warnings import DROPPED, NOT_EMITTED, PUBLIC_DETAIL
 from dfo_apis.v2.contract import warning_codes, warning_params
+from dfo_data_tools.assembler.mint.provenance import WARNING_KIND_BY_CODE
 from search.engine.codes import WARNING_CODES
 from tests.apis.search.guards.test_codes_registry import (
     _MINTED_WARNING_CODES,
@@ -20,6 +22,7 @@ from tests.apis.search.guards.test_codes_registry import (
     _search_source_paths,
     _warning_import_bindings,
 )
+from tests.apis.v2.support import contract
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 
@@ -38,6 +41,61 @@ def test_a_dropped_code_is_an_engine_code_the_contract_does_not_declare() -> Non
 def test_the_codes_dropped_as_not_emitted_are_the_dropped_codes_no_engine_path_emits() -> None:
     not_emitted = {code for code, reason in DROPPED.items() if reason == NOT_EMITTED}
     assert sorted(not_emitted) == sorted(DROPPED.keys() - _MINTED_WARNING_CODES)
+
+
+def _codes_of_built_warnings() -> set[str]:
+    """The code of each warning the materialiser and Datasets make: a dict display or a call
+    with a `code` and a `severity`, or a `code_warning` call. A code held in a variable that is
+    no module constant is one passed on from such a place."""
+    root = Path(__file__).parents[4]
+    sources = [
+        path
+        for folder in (
+            "packages/dfo-data-tools/src/dfo_data_tools/materialise",
+            "src/dfo_apis/datasets",
+        )
+        for path in (root / folder).rglob("*.py")
+    ]
+    trees = [ast.parse(path.read_text(encoding="utf-8")) for path in sources]
+    constants = {
+        target.id: node.value.value
+        for tree in trees
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    found: set[str] = set()
+    for node in (node for tree in trees for node in ast.walk(tree)):
+        match node:
+            case ast.Dict():
+                members = {
+                    key.value: value
+                    for key, value in zip(node.keys, node.values, strict=True)
+                    if isinstance(key, ast.Constant)
+                }
+            case ast.Call(func=ast.Name(id="code_warning"), args=[code]):
+                members = {"code": code, "severity": code}
+            case ast.Call():
+                members = {word.arg: word.value for word in node.keywords}
+            case _:
+                continue
+        if {"code", "severity"} <= members.keys():
+            match members["code"]:
+                case ast.Constant(value=str(code)):
+                    found.add(code)
+                case ast.Name(id=name) if name.isupper():
+                    found.add(constants[name])
+    return found
+
+
+def test_every_warning_code_a_build_can_write_is_declared() -> None:
+    """A version's facts have the warnings its build made, and an imported version's those of
+    its stored manifest, whose codes `WARNING_KIND_BY_CODE` lists."""
+    built = _codes_of_built_warnings()
+    assert {"members_left_out", "places_or_donors_overlap", "empty_result"} <= built
+    declared = contract()["x-warning-codes"].keys()
+    assert sorted((built | WARNING_KIND_BY_CODE.keys()) - declared) == []
 
 
 class _ParamNames:

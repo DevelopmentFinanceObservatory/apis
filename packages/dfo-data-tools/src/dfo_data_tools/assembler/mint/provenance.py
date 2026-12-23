@@ -89,6 +89,20 @@ WARNING_KIND_BY_CODE: Mapping[str, str] = {
     "official_donors_read": "coverage_gap",
 }
 
+WARNINGS_AS_CAVEATS = frozenset({"places_or_donors_overlap", "official_donors_read"})
+"""The warning codes a described card states as a caveat of the same kind, since no step or
+caveat of the version's record states them and a described card has no `provenance.warnings`."""
+
+
+def warning_caveats(provenance: Mapping[str, object]) -> list[dict[str, object]]:
+    """The caveats of the `provenance` warnings whose code is in `WARNINGS_AS_CAVEATS`."""
+    warnings = cast("Sequence[Mapping[str, object]]", provenance["warnings"])
+    return [
+        {"kind": warning["code"], "text": warning["detail"]}
+        for warning in warnings
+        if warning.get("code") in WARNINGS_AS_CAVEATS
+    ]
+
 
 def _derive_source_id(*, raw_ref: str) -> str:
     """Returns a deterministic `src_` id.

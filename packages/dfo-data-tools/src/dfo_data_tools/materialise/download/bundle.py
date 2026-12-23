@@ -308,6 +308,8 @@ class BundleContext:
     rebuild_request: Mapping[str, object] | None = None
     """The exact `POST /api/datasets` body that re-mints the dataset, `None` for a card
     export."""
+    warnings: tuple[str, ...] = ()
+    """What a reader of the figures should know, one sentence or more each, for the README."""
     emit_v2_paths: bool = False
     """Use the v2 source documentation links when the public gateway serves them."""
 

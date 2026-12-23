@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "fixtures/bar_chart/intent.json": "sha256:51242decdf9c0a877625674039ac42a18fdf509029b06a26dd432cb1a928d3ac",
-    "fixtures/bar_chart/payload.json": "sha256:eb487d86f870059ca1f30f109e9925332774f7c002a569591fe29a82d4e2cf26",
-    "fixtures/bar_chart/payload_span.json": "sha256:008fe9ff65ef8747a50e8995180a5d5e88db8df9e6b9ec6a880ad30579563dbb",
+    "fixtures/bar_chart/payload.json": "sha256:96c01151d719220d86117dc3478c1ef8c690b012e40a9efe25193e0eb88fbfbb",
+    "fixtures/bar_chart/payload_span.json": "sha256:7b645516f9a7b5911928cdca197d6a2fe3647e00b71c2b6ef98948a1630ba497",
     "fixtures/constraints/bar_zero_in_domain/negative.json": "sha256:4651e489b0f7f910f174b77b228941684879e7dba437b9d4bea77de9ccfa1d9f",
     "fixtures/constraints/bar_zero_in_domain/positive.json": "sha256:0317670b5412eee82b8528173fa2dc640896a8fa57cae13a795c3b4197eb6c90",
     "fixtures/constraints/comparable_units_required/negative_composed_denominator_differs.json": "sha256:574d0e2955aa794b4db0b86b8cc96d2c6c049c10180b1ca837ec9d0808f45735",
@@ -20,20 +20,20 @@
     "fixtures/constraints/range_contains_visible_data/positive.json": "sha256:aa5505090f58d86431adee8b638f74612f6b851f2e470e21a578ff62c28cf8d5",
     "fixtures/line_chart/intent.json": "sha256:07f076017fff56f4b2fe2f5ef18ec560c2abad105fd1e07fda4e320af806f11d",
     "fixtures/line_chart/intent_relative_window.json": "sha256:e668f8a447120634e115f0418553a950ea7117904e75f820a41825a0f0df7928",
-    "fixtures/line_chart/payload.json": "sha256:ae87144f369a47ab068ed329e0327332786cb69eff7eeabb30a404072a8bab29",
-    "fixtures/line_chart/payload_description.json": "sha256:55b51d02f77214dbd3cc6197d4fd81494f9c583d069ea064d0842414ca5d9a0b",
+    "fixtures/line_chart/payload.json": "sha256:3870d999f3ed37d654ce6fa736fcab2810a6d3d9163ebc91d263d86ebfdee92d",
+    "fixtures/line_chart/payload_description.json": "sha256:b3a31db35d25fe60070d809ed74206616416320be4169ee03e02dff7039cda7f",
     "fixtures/note_narration/intent.json": "sha256:6243e2dc039f2140a4953e6d1e0ac7b2887a375acb747a9d71866a20855a381f",
-    "fixtures/note_narration/payload.json": "sha256:fbfad7a726c218b19beeab4d9e7af082ae3c5557c48454ac833fe3cb43483d36",
-    "fixtures/note_narration/payload_lineage.json": "sha256:8a90503b0cb3ea54c1beac2ef7980f0f38df25ccb0345f5cae389d7e63dbd84e",
+    "fixtures/note_narration/payload.json": "sha256:21f10dcc078c5171cccf44ee90bffee1bbb78f8b7a5e508c3fc721b96f6032ae",
+    "fixtures/note_narration/payload_lineage.json": "sha256:ad0ec4652cbe291a90c821d2f33748d56059da0f866d171f1a1cc9d02af373f1",
     "fixtures/source_card/intent.json": "sha256:86b40868df1573bf3846c3f6b2558d4d42ff018e8c3dc99dbab0269ca334dd4f",
-    "fixtures/source_card/payload.json": "sha256:e724454ffd3e02a120ebf18e2cb495841bfec662eb6100e5ff5025f0c86293d7",
+    "fixtures/source_card/payload.json": "sha256:3b39f71e6f7f2d827845050c99978197699d70bd0bed1b907df7c26159520f4c",
     "fixtures/stat_card/intent.json": "sha256:a3d85ceea29437bb0e172808f7853f6fea1f84ec2255c14ee038c5f47bf33e6b",
     "fixtures/stat_card/intent_relative_change.json": "sha256:34f63a4b47046fcc926615b690ae57d882f0e805686c27ae10e46e35a74b00d3",
-    "fixtures/stat_card/payload.json": "sha256:6bab573238cd010389983bae4c8c920455033c0bb052cf1ad3934fe7e735f5e1",
-    "fixtures/stat_card/payload_composed_unit.json": "sha256:70ec79448165aa36f75ee8e12822167a57e55293797de4113925565e19601c8a",
+    "fixtures/stat_card/payload.json": "sha256:d2400693437eab82cb33192abeed9a0f39dffdaeed7c9501bb128ec5e21f8654",
+    "fixtures/stat_card/payload_composed_unit.json": "sha256:8447d1cd1613d3afe576de15907bde01157f003293708ef6377266a85da6de5d",
     "fixtures/table/intent.json": "sha256:c45298eefb2ebf3e1b4e2075efbceab5fdacbdfc28a80abb727c04429e47367f",
-    "fixtures/table/payload.json": "sha256:78ad0134df407996a02b4c23d8cd54c03f8a0bd28d21d20c8b628e99868e4164",
-    "fixtures/table/payload_composed_unit.json": "sha256:a82a04fcc3351cd3cc7421bb3599d2bfcf66afb0712e9510be53922544f28819",
+    "fixtures/table/payload.json": "sha256:7913deb3ff0e8c066fedab91f80e48960ff89339738098c90930035553f3fe69",
+    "fixtures/table/payload_composed_unit.json": "sha256:d9b246897e7c5e9fa211d451d4a561640385274df5bf8622ee07059427f8b611",
     "intents/bar_chart.minimal.json": "sha256:67e13bc8c5ae45a5bc5a313c6c5df906fccb8d1294bc4d6ccf53d88bd3b47ed8",
     "intents/line_chart.minimal.json": "sha256:8f651e9608781926ee6ce98d0eb66dda1453660ee975b0250b6bbb3f6cbd52ef",
     "intents/note_narration.minimal.json": "sha256:90e3179c563a3b9969d5dd6d3645cf6659489ce165abdf5047b781ea7fb6f11a",
@@ -49,7 +49,7 @@
     "schemas/envelope.schema.json": "sha256:691fce3b64e05ce7949d5cbfb3bbd97ac5cd9c20dd0aa03e1bf2d39c5d76a548",
     "schemas/intent.v0.json": "sha256:00f0753e8c5f8dfbfe8f90c5d7f3f095735cdfee69330f0a7da65db424eee8c0"
   },
-  "catalog_version": "2026.12.5",
+  "catalog_version": "2026.12.6",
   "encoding_classes": {
     "bar_chart": "position",
     "line_chart": "position",
@@ -74,7 +74,7 @@
     "significant_digits": 3
   },
   "referenced_schemas": {
-    "https://developmentfinance.org/descriptions/schema/v1/description.schema.json": "sha256:c63493e0c47dfc53ef2ab9714eebd5143004e3af545c2ea4cb843fa7d1cc7905",
+    "https://developmentfinance.org/descriptions/schema/v1/description.schema.json": "sha256:bf1963e56970365bdad3f827e7d648b4446b60d9b4291eea4eeab47d4859d407",
     "https://developmentfinance.org/descriptions/schema/v1/steps.schema.json": "sha256:a15064c2f2a0186a8641537090dd8735d32019580c1bf45de8461320e0b13de1"
   },
   "retry_modes": {

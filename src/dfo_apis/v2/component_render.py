@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.datasets.versions.manifests.description_facts import reader_warnings
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.components.mapped_card import draws_saved_card
 from dfo_apis.presentation.components.row_projection import saved_card_rows, stored_rows
@@ -342,7 +343,8 @@ def attach_drawing(
     frozen_revision: bool = False,
     preview: ComponentPreview | None = None,
 ) -> str | None:
-    """Attach exactly the rows this revision draws and return the drawn version's cache tag."""
+    """Attach exactly the rows this revision draws, and the warnings of their version, and return
+    the drawn version's cache tag."""
     frozen = frozen_revision or saved is not None
     if not component.current and not frozen:
         return None
@@ -424,6 +426,7 @@ def attach_drawing(
     drawn = body.get("drawn_on")
     if version is not None and drawn is not None and drawn["version"] == version.version_id:
         drawn.update(retention(version))
+    warnings = reader_warnings(version.facts) if version is not None else []
     if component.owner_kind in {None, "guest"} and (version is None or not is_kept(version)):
         warning: dict[str, Any] = {
             "code": "not_kept",
@@ -435,7 +438,9 @@ def attach_drawing(
                 "version": version.version_id,
                 "expires_at": wire_time(version.expires_at),
             }
-        body["warnings"] = [warning]
+        warnings.append(warning)
+    if warnings:
+        body["warnings"] = warnings
     if version is None:
         return None
     links = body.setdefault("links", {})
