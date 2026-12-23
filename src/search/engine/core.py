@@ -60,6 +60,7 @@ from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degr
 from dfo_apis.search.runtime.durable_memo import active_request, request_day
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
+from dfo_data_tools.datacommons.graph.request_facets import keeping_request_facets
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -598,6 +599,9 @@ async def resolve_events(
     each scope's one graph stamp. The default stamp has key ``unknown`` and a short
     lifetime.
 
+    The facets the request's reads return are kept until it ends
+    (``keeping_request_facets``), so its steps share them without a second request.
+
     The request reads rate tables through one ``RateTableCache.for_request``
     view, so every spec it converts cites one version of each table.
 
@@ -651,6 +655,7 @@ async def resolve_events(
                 held_family_memo(),
                 noting_left_out_once(),
                 place_scope.waiting_once(),
+                keeping_request_facets(),
                 recording_fallbacks() as fallbacks,
                 recording_degraded_reads() as request_reads,
                 tallying_reads() as graph_reads,
