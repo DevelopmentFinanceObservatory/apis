@@ -114,8 +114,8 @@ def find_same_data(
         rows_of, v2_datasets, placed = _taken(tx, taken)
         digests = {rows for rows in rows_of.values() if rows}
         if api is not None:
-            v2_datasets |= api.ids
-            digests |= {api.rows_sha256} if api.rows_sha256 else set()
+            v2_datasets |= api.reached.ids
+            digests |= {api.reached.rows_sha256} if api.reached.rows_sha256 else set()
         minted = _minted(digests) | ({api.root[1]} if api is not None else set())
         datasets = v2_datasets | _v1_datasets(tx, v2_datasets)
         # A v1 version has none, and the closure of `root` holds `root`.
@@ -144,7 +144,7 @@ def find_same_data(
         found.setdefault(cast(str, row["id"]), ("derived", row))
 
     without_digest = [each for each in taken if not rows_of.get(each)]
-    if api is not None and api.rows_sha256 is None:
+    if api is not None and api.reached.rows_sha256 is None:
         without_digest.append("@".join(api.root))
 
     def same_rows(rows: object) -> bool | None:

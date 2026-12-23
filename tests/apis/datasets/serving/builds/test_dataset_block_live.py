@@ -982,16 +982,18 @@ def test_rows_taken_down_in_v2_are_refused_under_each_id_of_the_dataset(
     _publish(store, jobs, buckets, dataset, version)
     if alias == "stands":
         _publish(store, jobs, buckets, posted, other)
-    refused, standing, left = ([other], [], 0) if alias == "unbuilt" else ([], [other], 4)
+    refused, standing, left = (
+        ([other], {}, 0) if alias == "unbuilt" else ([], {other: "same_rows"}, 4)
+    )
 
     status, lines = command(buckets, version, dry_run=True)
     planned = next(line for line in lines if line["event"] == "datasets_takedown_planned")
     assert (status, planned["refused_in_v2"]) == (left, refused)
-    assert planned["standing_in_v2"] == standing
+    assert planned["standing_versions"] == standing
     assert _sql("SELECT 1 FROM datasets.withdrawal") == []
     status, lines = command(buckets, version)
     taken = next(line for line in lines if line["event"] == "datasets_version_taken_down")
-    assert (status, taken["state"], taken["standing_in_v2"]) == (left, "purged", standing)
+    assert (status, taken["state"], taken["standing_versions"]) == (left, "purged", standing)
     assert (taken["refused_in_v2"], taken["withdrawn"]) == (refused, [version])
     named = {
         line["other_version"]: line["command"].split()[3]
@@ -1019,33 +1021,19 @@ def test_rows_taken_down_in_v2_are_refused_under_each_id_of_the_dataset(
     assert (built.problem["status"], built.problem["code"]) == (410, "version_withdrawn")
 
 
-@pytest.mark.parametrize("binding", ["rows", "map", "digest"])
 def test_a_takedown_of_an_api_version_that_v2_holds_names_the_v2_command(
-    store, jobs, buckets, command, binding
+    store, jobs, buckets, command
 ):
-    """The `/v2` version is found by the id its rows give, by the map, or by the digest of a
-    record whose id an older rule minted. Its takedown closes the version derived from it too."""
+    """Its takedown closes the version derived from it too, and the `/api` run writes nothing."""
     deps = build_deps(store)
     dataset = register_definition(deps)
     derived = register_definition(deps, window={"kind": "latest"})
     # The digest every version `_built` makes has.
     rows = "0" * 64
-    old = mint_content_version(frame_sha256=rows) if binding == "rows" else _V1
-    record = replace(_v1_record(dataset, old), frame_sha256=rows if binding == "digest" else None)
-    LiveVersionRecordWriter(store=store).record_version(record)
+    old = mint_content_version(frame_sha256=rows)
+    LiveVersionRecordWriter(store=store).record_version(_v1_record(dataset, old))
     _publish(store, jobs, buckets, dataset, _BASE)
     _publish(store, jobs, buckets, derived, _DERIVED, inputs={"x": _BASE})
-    if binding == "map":
-        _sql(
-            "INSERT INTO datasets.pinned_version_map "
-            "(old_dataset, old_version, dataset_id, new_version, support) "
-            "VALUES (%s, %s, %s, %s, 'single')",
-            dataset,
-            old,
-            dataset,
-            _BASE,
-        )
-
     for dry_run in (True, False):
         status, lines = command(buckets, f"{dataset}@{old}", dry_run=dry_run)
         assert (status, [line["event"] for line in lines]) == (1, ["datasets_maintenance_failed"])

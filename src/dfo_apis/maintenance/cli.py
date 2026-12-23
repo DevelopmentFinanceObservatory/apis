@@ -32,8 +32,8 @@ Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
 `admin takedown cv_... --reason TEXT --serving COMMIT [--accept-other-image] [--replaced-by cv_...]
-[--by NAME] [--dry-run] [--source-corrected] [--accept-unnamed N] [--withdraw-live-slots]` runs by
-hand. `--serving` is the full commit the apis service names in `x-dfo-commit`. The command exits 1
+[--by NAME] [--dry-run] [--source-corrected] [--accept-unnamed N]
+[--accept-standing ID]... [--withdraw-live-slots]` runs by hand. `--serving` is the full commit the apis service names in `x-dfo-commit`. The command exits 1
 before it opens a store, in a dry run too, when that is not the commit of its own image, unless
 `--accept-other-image` is given. It withdraws the v2 version and every
 version derived from it, recursively, one transaction per version, with `replaced_by` on the
@@ -57,8 +57,9 @@ version it reached has a purge row, else `withdrawing`, naming those versions. A
 both buckets. It exits 1 when a listing or a write failed, which a second run retries, 3 while a
 version is `withdrawing`, 4 once all are `purged` while `DFO_TAKEDOWN_COMPONENTS` is off and
 live components or pages still draw on the versions it reached, or that count could not be read,
-or shares are left for a person to settle, or a version with the same rows stands under another
-id of the dataset (`standing_in_v2`), which needs its own takedown, or the v2 id of a v1 definition
+or shares are left for a person to settle, or a version of either store that can hold the
+figures stands (`standing_versions`), which needs its own takedown or, when it is the dataset's with
+the other party totals, `--accept-standing` with its id, or the v2 id of a v1 definition
 cannot be worked out (`uncovered_in_v2`), which no step clears, and 0 once all are `purged`
 with nothing owed. A second run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
 landed under its versions' prefixes since the first. A run for a withdrawn `cv_` whose version
@@ -1415,6 +1416,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="how long the withdrawal may take, while new versions of every dataset wait",
     )
     takedown.add_argument("--accept-unnamed", type=_count, default=0, metavar="N")
+    takedown.add_argument(
+        "--accept-standing",
+        action="append",
+        default=[],
+        type=_taken_version,
+        metavar="cv_... | DATASET@VERSION",
+        help="a version of the dataset with the other party totals that you have read and leave up; "
+        "repeat it for each",
+    )
     takedown.add_argument(
         "--withdraw-live-slots",
         action="store_true",

@@ -785,7 +785,7 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
         assert "datasets_takedown_unfinished" not in {line["event"] for line in lines}
     if components in ("off", "off-count-unread"):
         # The card draws on `_DERIVED`, whose withdrawal came with the one of `_INPUT`.
-        assert unfinished == [upkeep.UnfinishedTakedown(_INPUT, 1, False, command + _COMMIT)]
+        assert unfinished == [upkeep.UnfinishedTakedown(_INPUT, 1, False, command + "COMMIT")]
         monkeypatch.setattr(upkeep, "UNPURGED_ERROR_AFTER", timedelta(0))
         assert [each.overdue for each in upkeep.unfinished_takedowns(store)] == [True]
     elif components == "off-without-a-presentation-user":
@@ -816,6 +816,7 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_unnamed": 2}
     given |= {"source_corrected": True, "withdraw_live_slots": True, "time_limit": 90}
     given |= {"serving": _COMMIT, "accept_other_image": True}
+    given |= {"accept_standing": [_OTHER, f"{_DATASET}@{_OTHER}"]}
     command = upkeep._command_line("admin", "takedown", _INPUT, **given)
     parsed = {}
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)

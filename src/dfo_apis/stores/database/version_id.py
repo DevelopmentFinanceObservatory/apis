@@ -66,23 +66,19 @@ def derived_version_id(
     return _version_id(document)
 
 
+def party_totals(definition: bytes) -> str | None:
+    """`kept` or `left_out`, as the canonical `definition` states for the totals of its open
+    parties, or `None` when it states neither."""
+    return json.loads(definition or b"{}").get("party_totals")
+
+
 def other_party_totals(definition: bytes) -> str | None:
     """The id of the dataset whose definition differs from the canonical `definition` in its
     `party_totals` alone, or `None` when it states none."""
-    document = _document(definition)
-    other = {"kept": "left_out", "left_out": "kept"}.get(document.get("party_totals"))
-    return (
-        None if other is None else mint_spec_id(canonicalize({**document, "party_totals": other}))
-    )
-
-
-def leaves_party_totals_out(definition: bytes) -> bool:
-    """Whether the canonical `definition` leaves the totals of its open parties out."""
-    return _document(definition).get("party_totals") == "left_out"
-
-
-def _document(definition: bytes) -> dict[str, object]:
-    return json.loads(definition or b"{}")
+    other = {"kept": "left_out", "left_out": "kept"}.get(party_totals(definition) or "")
+    if other is None:
+        return None
+    return mint_spec_id(canonicalize({**json.loads(definition), "party_totals": other}))
 
 
 def _preimage(*, dataset_id: str, rows_sha256: str) -> dict[str, object]:
