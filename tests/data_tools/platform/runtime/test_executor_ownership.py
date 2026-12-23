@@ -1,4 +1,4 @@
-"""Tests shared executor installation, ownership checks, restoration, and shutdown."""
+"""Tests shared executor installation, ownership checks, and shutdown."""
 
 from __future__ import annotations
 
@@ -39,25 +39,22 @@ def _thread_name_surface(prefix: str) -> Surface:
     )
 
 
-def _loop_capturing_surface(prefix: str, captured: dict) -> Surface:
-    """Captures the event loop and its default executor during startup."""
+@pytest.fixture
+def pools(monkeypatch: pytest.MonkeyPatch) -> list[SaturationTrackingExecutor]:
+    """Every platform pool an app starts, in order."""
+    started: list[SaturationTrackingExecutor] = []
 
-    @asynccontextmanager
-    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        loop = asyncio.get_running_loop()
-        captured["loop"] = loop
-        # Captures the installed pool through the loop's `_default_executor` attribute.
-        captured["executor"] = loop._default_executor
-        yield
+    def start(**kwargs) -> SaturationTrackingExecutor:
+        started.append(SaturationTrackingExecutor(**kwargs))
+        return started[-1]
 
-    return Surface(
-        name=prefix.strip("/").replace("/", "-"),
-        prefix=prefix,
-        router=APIRouter(),
-        capability_version="v1",
-        codes={},
-        lifespan=lifespan,
-    )
+    monkeypatch.setattr(platform_app, "SaturationTrackingExecutor", start)
+    return started
+
+
+def _assert_shut_down(pool: ThreadPoolExecutor) -> None:
+    with pytest.raises(RuntimeError):
+        pool.submit(lambda: None)
 
 
 class TestInstalledAsRealLoopDefault:
@@ -131,11 +128,10 @@ class TestEnforcementFiresOnHijack:
         assert "set_default_executor" in str(exc_info.value)
 
 
-class TestStartupFailureRestoresOwnership:
-    def test_unrelated_lifespan_failure_still_restores_executor(self):
-        """A surface startup error restores the host loop and executor."""
-        captured: dict = {}
-        capture_surface = _loop_capturing_surface("/api/capture", captured)
+class TestStartupFailureReleasesTheLoop:
+    def test_a_surface_that_fails_to_start_leaves_no_pool_running_and_no_shadow(self, pools):
+        """A surface startup error shuts the platform pool down, and the host can set its own
+        executor on the loop again."""
 
         @asynccontextmanager
         async def failing_lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -150,22 +146,41 @@ class TestStartupFailureRestoresOwnership:
             codes={},
             lifespan=failing_lifespan,
         )
-        # Capture the host loop before the second surface raises during startup.
-        app = create_app([capture_surface, failing_surface])
+        app = create_app([failing_surface])
 
-        with (
-            pytest.raises(RuntimeError, match="boom before yield"),
-            TestClient(app, raise_server_exceptions=True),
-        ):
+        async def scenario() -> None:
+            with pytest.raises(RuntimeError, match="boom before yield"):
+                async with app.router.lifespan_context(app):
+                    pass
+            asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=1))
+
+        asyncio.run(scenario())
+        [pool] = pools
+        _assert_shut_down(pool)
+
+
+class TestASurfaceThatRemovesTheShadow:
+    def test_the_ownership_error_survives_and_the_pool_is_shut_down(self, pools):
+        @asynccontextmanager
+        async def bad_lifespan(_app: FastAPI) -> AsyncIterator[None]:
+            loop = asyncio.get_running_loop()
+            del loop.set_default_executor
+            loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+            yield
+
+        surface = Surface(
+            name="bad",
+            prefix="/api/bad",
+            router=APIRouter(),
+            capability_version="v1",
+            codes={},
+            lifespan=bad_lifespan,
+        )
+        with pytest.raises(SurfaceConfigurationError), TestClient(create_app([surface])):
             pass
 
-        loop = captured["loop"]
-        executor = captured["executor"]
-
-        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
-
-        with pytest.raises(RuntimeError):
-            executor.submit(lambda: None)
+        [pool] = pools
+        _assert_shut_down(pool)
 
 
 class TestEnforcementHoldsForWholeLifetime:
@@ -205,18 +220,12 @@ class TestSharedPoolAcrossSurfaces:
 
 
 class TestCleanShutdown:
-    def test_exiting_testclient_shuts_down_the_executor(self):
-        captured: dict = {}
-        surface = _loop_capturing_surface("/api/capture", captured)
-        app = create_app([surface])
-
-        with TestClient(app):
+    def test_exiting_testclient_shuts_down_the_executor(self, pools):
+        with TestClient(create_app([_thread_name_surface("/api/probe")])):
             pass  # exiting this block must not raise
 
-        executor = captured["executor"]
-        # A shut-down executor rejects submissions.
-        with pytest.raises(RuntimeError):
-            executor.submit(lambda: None)
+        [pool] = pools
+        _assert_shut_down(pool)
 
 
 class _NoShadowLoop:
@@ -249,43 +258,6 @@ def _install_no_shadow_loop(monkeypatch: pytest.MonkeyPatch) -> None:
         @staticmethod
         def get_running_loop():
             return _NoShadowLoop(real_get_running_loop())
-
-    monkeypatch.setattr(platform_app, "asyncio", _FakeAsyncioModule())
-
-
-class _ExecutorAttrWriteBlockedLoop:
-    """Wraps a loop and blocks writes to `_default_executor`."""
-
-    __slots__ = ("_loop",)
-
-    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
-        object.__setattr__(self, "_loop", loop)
-
-    def __getattr__(self, name):
-        return getattr(self._loop, name)
-
-    def __setattr__(self, name, value):
-        if name == "_default_executor":
-            raise AttributeError(
-                "this loop implementation does not permit writing _default_executor directly"
-            )
-        setattr(self._loop, name, value)
-
-    def __delattr__(self, name):
-        delattr(self._loop, name)
-
-
-def _install_executor_attr_write_blocked_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Makes `dfo_data_tools.platform.web.app` receive a loop that rejects `_default_executor` writes."""
-    real_get_running_loop = asyncio.get_running_loop
-
-    class _FakeAsyncioModule:
-        def __getattr__(self, name):
-            return getattr(asyncio, name)
-
-        @staticmethod
-        def get_running_loop():
-            return _ExecutorAttrWriteBlockedLoop(real_get_running_loop())
 
     monkeypatch.setattr(platform_app, "asyncio", _FakeAsyncioModule())
 
@@ -338,45 +310,27 @@ class TestShadowInstallFallback:
         assert "set_default_executor" in str(exc_info.value)
 
 
-class TestExecutorRestoration:
-    """The app lifespan restores the host executor or the loop's default behavior."""
+class TestTheAppTakesTheLoopsExecutorForGood:
+    def test_a_host_that_keeps_the_loop_sets_its_own_executor_again(self):
+        """The host's executor is not put back: `to_thread` refuses until the host sets one."""
 
-    def test_to_thread_works_before_and_after_and_a_prior_host_executor_is_restored(self):
         async def scenario() -> None:
             loop = asyncio.get_running_loop()
-            host_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="host-io")
-            loop.set_default_executor(host_executor)
+            host = ThreadPoolExecutor(max_workers=1, thread_name_prefix="host-io")
+            loop.set_default_executor(host)
 
-            pre_name = await asyncio.to_thread(lambda: threading.current_thread().name)
-            assert pre_name.startswith("host-io")
+            async def worker() -> str:
+                return await asyncio.to_thread(lambda: threading.current_thread().name)
 
-            surface = _thread_name_surface("/api/probe")
-            app = create_app([surface])
+            assert (await worker()).startswith("host-io")
+            app = create_app([_thread_name_surface("/api/probe")])
             async with app.router.lifespan_context(app):
-                in_name = await asyncio.to_thread(lambda: threading.current_thread().name)
-                assert in_name.startswith("dfo-io")
+                assert (await worker()).startswith("dfo-io")
 
-            post_name = await asyncio.to_thread(lambda: threading.current_thread().name)
-            assert post_name.startswith("host-io")
-            assert loop._default_executor is host_executor
-
-            host_executor.shutdown(wait=True)
-
-        asyncio.run(scenario())
-
-    def test_to_thread_works_after_lifespan_when_there_was_no_prior_executor(self):
-        async def scenario() -> None:
-            loop = asyncio.get_running_loop()
-            assert loop._default_executor is None
-
-            surface = _thread_name_surface("/api/probe")
-            app = create_app([surface])
-            async with app.router.lifespan_context(app):
-                pass
-
-            # With no prior executor, asyncio creates a new default pool after shutdown.
-            name = await asyncio.to_thread(lambda: threading.current_thread().name)
-            assert not name.startswith("dfo-io")
+            with pytest.raises(RuntimeError):
+                await worker()
+            loop.set_default_executor(host)
+            assert (await worker()).startswith("host-io")
 
         asyncio.run(scenario())
 
@@ -457,55 +411,6 @@ class TestShutdownHijackIsLoggedNotRaised:
 
         assert any(
             "set_default_executor" in r.message and r.levelname == "ERROR" for r in caplog.records
-        )
-
-
-class TestOuterFinallyGuardsAgainstAttributeError:
-    """A restore failure leaves the active error intact and shuts down the pool."""
-
-    def test_restore_write_failure_logs_warning_without_masking_the_hijack_and_still_shuts_down(
-        self, monkeypatch, caplog
-    ):
-        _install_executor_attr_write_blocked_loop(monkeypatch)
-
-        captured: dict = {}
-        capture_surface = _loop_capturing_surface("/api/capture", captured)
-
-        @asynccontextmanager
-        async def bad_lifespan(_app: FastAPI) -> AsyncIterator[None]:
-            asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=1))
-            yield  # pragma: no cover -- the line above always raises first
-
-        bad_surface = Surface(
-            name="bad",
-            prefix="/api/bad",
-            router=APIRouter(),
-            capability_version="v1",
-            codes={},
-            lifespan=bad_lifespan,
-        )
-        # capture_surface first, so its lifespan has already captured loop
-        # and executor by the time bad_surface's own lifespan raises.
-        app = create_app([capture_surface, bad_surface])
-
-        with (
-            caplog.at_level(logging.WARNING, logger="dfo_data_tools.platform.web.app"),
-            pytest.raises(SurfaceConfigurationError) as exc_info,
-            TestClient(app, raise_server_exceptions=True),
-        ):
-            pass  # startup should raise before reaching here
-
-        # The hijack error remains top-level. The restore error is logged.
-        assert "set_default_executor" in str(exc_info.value)
-
-        # The pool shuts down even when executor restoration fails.
-        executor = captured["executor"]
-        with pytest.raises(RuntimeError):
-            executor.submit(lambda: None)
-
-        assert any(
-            "could not fully restore" in r.message and r.levelname == "WARNING"
-            for r in caplog.records
         )
 
 

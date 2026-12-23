@@ -77,7 +77,7 @@ from dfo_apis.search.models.terms.vocab import (
     Ordering,
     StatusLiteral,
 )
-from dfo_apis.search.reading.words.role_sets import GivingRole, givers_noun
+from dfo_apis.search.reading.words.role_sets import GivingRole, Receiver, givers_noun
 from dfo_apis.search.reading.words.role_text import every_member_axis, every_member_breakdown
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.parts.assumptions import NameCorrection
@@ -91,6 +91,7 @@ from dfo_apis.search.retrieval.materialise.results import MemberPopulation
 from dfo_apis.search.retrieval.units.departures import (
     NO_ENTITY_WORDS,
     FactsByWarning,
+    WarningKey,
     breakdown_not_applied,
     givers_not_marked,
     served_datasets,
@@ -1010,6 +1011,7 @@ def with_dropped_open_roles(
     every_place: bool = False,
     each_giver: bool = False,
     by_giver: bool = False,
+    by_receiver: Receiver | None = None,
 ) -> RegionResult:
     """Return `region` warning `query_qualifier_dropped` for each of `open_axes`, the part's
     open roles and the sides opened by a whole population requested member by member
@@ -1030,9 +1032,11 @@ def with_dropped_open_roles(
     (`_declares_subjects`) or the places of some of what `region` reads are the givers
     (`places_give`). An answer whose places all are does neither, and one that is a single
     total over them (`_one_total`) warns as a dropped open role where the part asks giver by
-    giver (`by_giver`), since the total answers "climate finance from all donors". A side opened
-    for recipients raises nothing there: the places of "which countries receive the most
-    remittances" are the ones asked for. A candidate set departs or refuses only where every
+    giver (`by_giver`), since the total answers "climate finance from all donors". So does one
+    total asked for receiver by receiver (`by_receiver`, "climate finance by recipient"), by
+    "country" only where the part opens that side or the places receive (`_places_sit_on`). A side opened for recipients
+    raises nothing else there: the places of "which countries receive the most remittances" are
+    the ones asked for. A candidate set departs or refuses only where every
     candidate declares no role. A result that answers nothing warns only for a bound axis. An
     axis every Spec binding it reads as a group's members (`_reads_members`) delivers the
     requested breakdown without a warning.
@@ -1085,19 +1089,54 @@ def with_dropped_open_roles(
         warnings.append(warning)
         departure_facts[warning_key(warning)] = fact
     elif by_giver and giving and all(map(_one_total, region.specs)):
-        warning = _undeclared_open_role_warning("origin")
-        warnings.append(warning)
-        # The series has no slot for the giving side: a named place clears the departure.
-        departure_facts[warning_key(warning)] = dataclasses.replace(
-            breakdown_not_applied("origin", asked=None), binding_ref=WHERE_REF
+        _note_one_total(region, "origin", warnings=warnings, facts=departure_facts)
+    if (
+        by_receiver is not None
+        and "destination" not in departed
+        and marks_no_side(region)
+        and all(map(_one_total, region.specs))
+        and (
+            by_receiver == "recipient"
+            or "destination" in open_axes
+            or _all_sit_on(region, "destination")
         )
+    ):
+        _note_one_total(region, "destination", warnings=warnings, facts=departure_facts)
     return dataclasses.replace(region, warnings=tuple(warnings), departure_facts=departure_facts)
+
+
+def _note_one_total(
+    region: RegionResult,
+    axis: RoleAxis,
+    *,
+    warnings: list[Warning],
+    facts: dict[WarningKey, DepartureFact],
+) -> None:
+    """Add to `warnings` and `facts` that `region`, whose series declare no flow role, answers
+    with a total where its part asked for a breakdown over `axis`. The place slot clears the
+    departure where a group's total answers and the series' places are on that side. A series
+    read for the World by default has no other place (`place_scope.DefaultPlaceScope`), one asked
+    for the World by name may have none, and the places of another side break nothing down, so
+    there no edit clears it."""
+    nameable = all(map(_group_total, region.specs)) and (
+        axis == "origin" or _all_sit_on(region, axis)
+    )
+    warning = _undeclared_open_role_warning(axis, nameable=nameable)
+    warnings.append(warning)
+    facts[warning_key(warning)] = dataclasses.replace(
+        breakdown_not_applied(axis, asked=None), binding_ref=WHERE_REF if nameable else None
+    )
+
+
+def _group_total(spec: Spec) -> bool:
+    """Whether `spec` reads a group's published total."""
+    return any(group.total is not None for group in (spec.resolved.entity_groups or {}).values())
 
 
 def _one_total(spec: Spec) -> bool:
     """Whether `spec`, whose series declare no flow role, answers with one figure over many
     places: the World's or a group's published total."""
-    if any(group.total is not None for group in (spec.resolved.entity_groups or {}).values()):
+    if _group_total(spec):
         return True
     scope = spec.resolved.scope
     named = [dcid for dcids in spec.definition.identity.entities.values() for dcid in dcids]
@@ -1115,25 +1154,36 @@ type GivingPlaces = Literal["all", "some", "none"]
 
 def places_give(spec: Spec, role: GivingRole) -> GivingPlaces:
     """How much of `spec`, whose series declare no flow role, is about places that are `role`s.
-    Only donors, or providers, are declared so: by each dataset it is served from
-    (`DatasetDeclaration.subject_axis`: DAC1's GNI is the donors'), by its UN series
-    (`declared_side`: climate finance provided), or by a group it reads that a dataset
-    publishes as a provider ("DAC countries")."""
-    if role not in ("donor", "provider"):
+    Only donors, or providers, are declared so, and "origin" asks for no other giver. They are
+    declared by each dataset it is served from (`DatasetDeclaration.subject_axis`: DAC1's GNI is
+    the donors'), by its UN series (`declared_side`: climate finance provided), or by a group it
+    reads that a dataset publishes as a provider ("DAC countries")."""
+    if role not in ("donor", "provider", "origin"):
         return "none"
     index = get_index()
-    shape = spec.definition.identity.shape
-    if isinstance(shape, IdentityShapeSchema) and declared_side(shape.population_type) == "origin":
-        return "all"
     groups = (spec.resolved.entity_groups or {}).values()
     totals = [index.totals_by_group.get(group.ref or group.group_id or "") for group in groups]
     if totals and all(
         total is not None and total.publishes("origin", ANY_DATASET) for total in totals
     ):
         return "all"
+    return _places_sit_on(spec, "origin")
+
+
+def _all_sit_on(region: RegionResult, axis: RoleAxis) -> bool:
+    return all(_places_sit_on(spec, axis) == "all" for spec in region.specs)
+
+
+def _places_sit_on(spec: Spec, axis: RoleAxis) -> GivingPlaces:
+    """How much of `spec`, whose series declare no flow role, is about places its UN series or
+    the datasets it is served from declare on `axis`."""
+    index = get_index()
+    shape = spec.definition.identity.shape
+    if isinstance(shape, IdentityShapeSchema) and declared_side(shape.population_type) == axis:
+        return "all"
     served = [index.datasets.get(dataset) for dataset in served_datasets(spec)]
-    giving = [row is not None and row.subject_axis == "origin" for row in served]
-    return "none" if not any(giving) else "all" if all(giving) else "some"
+    sitting = [row is not None and row.subject_axis == axis for row in served]
+    return "none" if not any(sitting) else "all" if all(sitting) else "some"
 
 
 _UNFINISHED_SEARCH_MESSAGE = (
@@ -1230,16 +1280,17 @@ def _bound_open_role_warning(axis: RoleAxis) -> Warning:
     )
 
 
-def _undeclared_open_role_warning(axis: RoleAxis) -> Warning:
+def _undeclared_open_role_warning(axis: RoleAxis, *, nameable: bool = True) -> Warning:
     """The `query_qualifier_dropped` warning for an open role the answer declares no role
-    on."""
+    on. `nameable` is whether a place named on that side gives a breakdown."""
     noun = axis_noun(axis)
+    offer = f", and a breakdown by {noun} needs a named {noun}" if nameable else ""
     return Warning(
         code=QUERY_QUALIFIER_DROPPED,
         severity="degraded",
         message=(
             f"The requested breakdown over every {noun} was not applied: the answer is the "
-            f"total over every {noun}, and a breakdown by {noun} needs a named {noun}."
+            f"total over every {noun}{offer}."
         ),
     )
 

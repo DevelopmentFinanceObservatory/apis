@@ -33,7 +33,14 @@ from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, So
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
-from dfo_apis.search.reading.words.role_sets import GivingRole, giver_word, lists_givers
+from dfo_apis.search.reading.words.role_sets import (
+    GivingRole,
+    MeasurePlace,
+    giver_word,
+    listed_receiver,
+    lists_givers,
+    measure_places,
+)
 from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, writes_words
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
@@ -256,7 +263,8 @@ class ParserQueryReading:
     versus education ODA" answers as two compared parts. Each part's sets of places are read as
     open sides (`_with_open_sides`), and a side the query asks for by giver is open where the
     parser left it out (`_with_giving_side`). A part with an open giving side states it by
-    the query's word for it (`_with_role_word`). `unclaimed` are the stretches of
+    the query's word for it (`_with_side_word`), and one asked for recipient by recipient states
+    the receiving side it opens as "recipient". `unclaimed` are the stretches of
     the query with a word no part's field claims, less the comparison connectives that
     marked a part (`source_spans.unclaimed_stretches`). `every_place` are the positions in
     `parts` of those that named every place as an entity, which reading the open sides left out."""
@@ -282,9 +290,19 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     read = [part for part, _ in opened]
     every_place = frozenset(i for i, (_, named) in enumerate(opened) if named)
     if role is not None:
-        read = [_with_role_word(part, role=role) for part in read]
+        read = [_with_side_word(part, axis="origin", word=role) for part in read]
     word = role if len(read) == 1 else None
-    read = [_with_giving_side(part, query=query, lone_role=word) for part in read]
+    places = measure_places(query, [part.variable_text for part in read])
+    read = [
+        _with_giving_side(part, query=query, place=place, lone_role=word)
+        for part, place in zip(read, places, strict=True)
+    ]
+    read = [
+        _with_side_word(part, axis="destination", word="recipient")
+        if listed_receiver(query, place=place, lone=len(read) == 1) is not None
+        else part
+        for part, place in zip(read, places, strict=True)
+    ]
     return ParserQueryReading(parts=read, unclaimed=unclaimed, every_place=every_place)
 
 
@@ -300,11 +318,13 @@ def _shared_giving_role(query: str) -> GivingRole | None:
     return giver_word(query) if len(nouns) <= 1 else None
 
 
-def _with_giving_side(part: ParsedPart, *, query: str, lone_role: GivingRole | None) -> ParsedPart:
+def _with_giving_side(
+    part: ParsedPart, *, query: str, place: MeasurePlace | None, lone_role: GivingRole | None
+) -> ParsedPart:
     """`part` with its giving side open where the query asks for it giver by giver
     (`role_sets.lists_givers`) and the parser posted neither the side nor a giver, as for "aid by
     donor". Its answer would else be one total. A lone part opens it by `lone_role`, its query's
-    word for givers. A part of several opens it only for the words beside its own measure, by
+    word for givers. A part of several opens it only for the words beside its own measure, at `place`, by
     "origin", which never refuses (`role_sets.REFUSING_ROLES`), since the words may ask for
     another part ("GDP and population by donor")."""
     sides = [
@@ -312,20 +332,20 @@ def _with_giving_side(part: ParsedPart, *, query: str, lone_role: GivingRole | N
         *(entity.role_text for entity in part.entities or () if not entity.excluded),
     ]
     if "origin" in map(role_axis_for_text, sides) or not lists_givers(
-        query, measure=None if lone_role else part.variable_text
+        query, place=place, lone=lone_role is not None
     ):
         return part
     return part.model_copy(update={"open_roles": [*(part.open_roles or ()), lone_role or "origin"]})
 
 
-def _with_role_word(part: ParsedPart, *, role: GivingRole) -> ParsedPart:
-    """`part` with the giving side it opens stated by `role`, the word its query asks for it by
+def _with_side_word(part: ParsedPart, *, axis: RoleAxis, word: str) -> ParsedPart:
+    """`part` with the side it opens on `axis` stated by `word`, which its query asks for it by
     (`role_sets.giver_word`): "donor" for "GDP by donor", which the parser posts as "origin".
     Both words open the same axis, so the part reads the same data, and its restatement keeps
     what the question asked for."""
     if part.open_roles is None:
         return part
-    stated = [role if role_axis_for_text(word) == "origin" else word for word in part.open_roles]
+    stated = [word if role_axis_for_text(posted) == axis else posted for posted in part.open_roles]
     return part.model_copy(update={"open_roles": stated})
 
 

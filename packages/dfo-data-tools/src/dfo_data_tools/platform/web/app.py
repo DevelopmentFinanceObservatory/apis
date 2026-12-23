@@ -17,6 +17,7 @@ from contextlib import (
     AbstractContextManager,
     AsyncExitStack,
     asynccontextmanager,
+    suppress,
 )
 from dataclasses import dataclass, field
 from typing import Annotated, Any
@@ -815,15 +816,17 @@ async def _lifespan(
 
     Lifespans enter in surface order and unwind in reverse. Resolve
     `executor_max_workers` at startup so configuration loaded by a surface
-    import is available. After teardown, restore the prior executor and shut
-    down the platform pool with `wait=False, cancel_futures=True` because
-    running `to_thread` calls are uninterruptible. Once every surface lifespan has loaded,
-    freeze the heap (`dfo_data_tools.platform.runtime.heap.freeze_heap`) unless `heap_freeze_enabled` is false,
+    import is available. After teardown, shut down the platform pool with
+    `wait=False, cancel_futures=True` because running `to_thread` calls are
+    uninterruptible. The app takes the loop's default executor for good: no public call
+    reads a loop's default executor and uvloop hides it, so the one a host had set is not put
+    back. A host that keeps the loop after the app sets its own again with
+    `set_default_executor`; until then its `asyncio.to_thread` raises `RuntimeError`.
+    Once every surface lifespan has loaded, freeze the heap
+    (`dfo_data_tools.platform.runtime.heap.freeze_heap`) unless `heap_freeze_enabled` is false,
     and release that freeze after teardown (`dfo_data_tools.platform.runtime.heap.unfreeze_heap`).
     """
     loop = asyncio.get_running_loop()
-    # Save the existing executor so the host loop can be restored after the app lifespan.
-    prior_executor = getattr(loop, "_default_executor", None)
     resolved_max_workers = (
         executor_max_workers
         if executor_max_workers is not None
@@ -864,23 +867,11 @@ async def _lifespan(
             # Probe after surface teardown so the check cannot delay resource cleanup.
             await _log_default_executor_ownership_at_shutdown(loop, platform_executor=executor)
     finally:
-        try:
-            if shadow_installed:
+        executor.shutdown(wait=False, cancel_futures=True)
+        if shadow_installed:
+            # A surface that deleted the shadow leaves the first error, the probe's, on top.
+            with suppress(AttributeError):
                 del loop.set_default_executor
-            # Assign directly. CPython rejects set_default_executor(None).
-            # A prior None is valid, and run_in_executor creates a pool lazily.
-            loop._default_executor = prior_executor  # ty: ignore[missing-attribute]
-        except AttributeError as exc:
-            # Preserve the active exception and always reach executor shutdown.
-            logger.warning(
-                "could not fully restore the event loop's prior state "
-                "after the composed app's own lifespan (%s); the "
-                "platform's own executor is still shut down below "
-                "regardless",
-                exc,
-            )
-        finally:
-            executor.shutdown(wait=False, cancel_futures=True)
 
 
 @dataclass(frozen=True)
