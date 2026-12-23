@@ -26,7 +26,7 @@ from typing import Literal, cast
 
 from dfo_frame_grammar import mint_content_version
 
-from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.stores.database import pinned_map, takedown_closure, v2_versions
 from dfo_apis.stores.database.dataset_blocks import IdsOf
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -85,11 +85,11 @@ def find_same_data(
     versions: Sequence[str],
     *,
     linked: IdsOf,
-    api: pinned_map.ApiFamily | None = None,
+    api: takedown_closure.ApiFamily | None = None,
 ) -> SameData:
     """The versions that may hold the data of the v2 `versions`, which a takedown of `root`
     reaches, or of `api`, which a takedown of a v1 version does, by the module docstring. `linked`
-    is `pinned_map.api_versions`'s.
+    is `takedown_closure.api_versions`'s.
 
     Raises:
         Exception: A search by key failed.
@@ -153,7 +153,7 @@ def find_same_data(
         return None if rows is None or without_digest else False
 
     with store.transaction() as tx:
-        references = pinned_map.references_by_version(tx, [*taken, *found], linked=linked)
+        references = takedown_closure.references_by_version(tx, [*taken, *found], linked=linked)
         own = set().union(*(references[version] for version in taken))
         own |= api.references if api is not None else set()
         known = own.union(*references.values())

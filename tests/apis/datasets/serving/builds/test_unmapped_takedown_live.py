@@ -36,6 +36,7 @@ from tests.apis.datasets.serving.builds.test_build_live import (
     _sql,
 )
 from tests.apis.datasets.serving.builds.test_dataset_block_live import (
+    _count_rows,
     _v1_record,
     lift,  # noqa: F401 (fixture)
 )
@@ -134,11 +135,12 @@ def _posted(store, definition: Mapping[str, Any]) -> str:
     return spec_id
 
 
-def _recorded(store, dataset: str, *, cut: bool = False) -> None:
+def _recorded(store, dataset: str, *, cut: bool = False, rows: int = 1) -> None:
     writer = LiveVersionRecordWriter(store=store)
     writer.record_version(replace(_v1_record(dataset, _V1), frame_sha256=_ROWS))
     if cut:
         writer.record_version(replace(_v1_record(dataset, _CUT, base=_V1), frame_sha256=_CUT_ROWS))
+    _count_rows(rows)
 
 
 def _api_build(store, dataset: str, rows: str):
@@ -668,6 +670,7 @@ def test_a_takedown_closes_or_names_each_version_with_the_figures(
                 )
             )
             names[kind], base = f"{dataset}@{version}", version
+        _count_rows()
         if bound != "none":
             _sql(
                 "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "

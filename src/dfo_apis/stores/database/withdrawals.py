@@ -9,7 +9,7 @@ listing of its prefixes found, in both buckets, was a tombstone, by a listing be
 
 `withdrawal_of_rows` finds the withdrawal that covers a set of rows. The id of a base version is a
 digest of its dataset and its rows (`version_id.base_version_id`), so it needs no version row,
-which the daily delete can have removed. `api_objects` names the stored objects of v1 versions,
+which the rows refused in advance never had. `api_objects` names the stored objects of v1 versions,
 which a takedown revokes and whose files it leaves in place.
 
 Every function runs inside a caller's `Transaction`.
@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from typing import cast
 
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.dataset_blocks import DatasetIds
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.version_id import base_version_id
 
@@ -58,16 +59,42 @@ def unpurged(tx: Transaction, version_ids: Sequence[str] | None = None) -> list[
 HONOURS = "withdrawn_rows_in_api"
 
 
-def withdrawal_of_rows(
-    tx: Transaction, dataset_ids: Collection[str], rows_sha256: str
-) -> v2_versions.Withdrawal | None:
-    """The withdrawal of the base version that holds the rows with the digest `rows_sha256`, under
-    any of `dataset_ids`, the ids of one dataset (`dataset_blocks.DatasetIds.possible`)."""
-    versions = [
-        base_version_id(dataset_id=each, rows_sha256=rows_sha256) for each in sorted(dataset_ids)
+def base_version_ids(datasets: Collection[str], rows_sha256: str) -> list[str]:
+    """The id of the base version with the rows `rows_sha256` under each of `datasets`, the ids of
+    one dataset. An analysis that the id map binds to it (`ops_`) has no base version."""
+    return [
+        base_version_id(dataset_id=each, rows_sha256=rows_sha256)
+        for each in sorted(datasets)
+        if each.startswith("spec_")
     ]
-    found = v2_versions.withdrawals_of(tx, versions)
-    return found[0] if found else None
+
+
+def withdrawal_of_rows(
+    tx: Transaction, ids: DatasetIds, rows_sha256: str, *, rows: int | None
+) -> v2_versions.Withdrawal | None:
+    """The withdrawal that refuses a base version with the digest `rows_sha256` and `rows` rows to
+    the dataset with `ids`: that of the same rows under any id its definition can have
+    (`DatasetIds.possible`), or, when neither `rows` nor a stored version says that there is a row,
+    under an id of its own (`DatasetIds.own`). Every empty frame has the same digest, whichever
+    source it is of."""
+    found = v2_versions.withdrawals_of(tx, base_version_ids(ids.possible, rows_sha256))
+    own = {*base_version_ids(ids.own, rows_sha256)}
+    for each in found:
+        if each.version_id in own:
+            return each
+    if found and (rows or _has_a_row(tx, rows_sha256)):
+        return found[0]
+    return None
+
+
+def _has_a_row(tx: Transaction, rows_sha256: str) -> bool:
+    """Whether a stored v2 version with the digest `rows_sha256` is recorded to have a row."""
+    row = tx.fetch_one(
+        "SELECT 1 FROM datasets.v2_version WHERE facts ->> 'rows_sha256' = %s "
+        "AND facts @? '$.coverage.rows ? (@ > 0)' LIMIT 1",
+        (rows_sha256,),
+    )
+    return row is not None
 
 
 def purged_within(tx: Transaction, within: timedelta) -> list[str]:
@@ -153,6 +180,7 @@ def database_clock(tx: Transaction) -> datetime:
 __all__ = [
     "Unpurged",
     "api_objects",
+    "base_version_ids",
     "database_clock",
     "insert_purge",
     "purged_within",

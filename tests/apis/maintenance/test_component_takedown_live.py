@@ -3651,9 +3651,12 @@ def test_a_takedown_names_the_other_versions_of_its_data_and_what_draws_on_them(
         (False, "datasets_version_taken_down"),
     ):
         status, lines = run(dry_run=dry_run)
-        # What it finds is for the operator, and leaves the exit code as it was.
-        assert status == 0
         line, *found = _others(lines, event)
+        # The versions with the digest of the rows are for a person to read.
+        assert (status, line["standing_versions"]) == (
+            4,
+            {_OTHER: "same_rows", twin: "equal_digest"},
+        )
         assert tuple(found) == expected
         counts = ("other_versions", "other_versions_listed", "other_versions_drawn_on")
         assert [line[name] for name in counts] == [5, 5, 3]
@@ -3664,13 +3667,13 @@ def test_a_takedown_names_the_other_versions_of_its_data_and_what_draws_on_them(
     assert {row["version_id"] for row in rows} == {_INPUT, _DERIVED, gone}
 
     # A search that runs past its limit loses its own versions alone. The list says so by name,
-    # and the takedown still exits 0.
+    # and the exit code stays that of the standing versions.
     with monkeypatch.context() as slow:
         slow.setattr(same_data, "SEARCH_LIMIT", timedelta(milliseconds=50))
         slow.setattr(same_data, "_equal_rows", lambda tx, *_, **__: tx.fetch_all(_SLEEP))
         status, lines = run()
         line, named, _ = _others(lines, "datasets_version_taken_down")
-    assert (status, line["severity"]) == (0, "WARNING")
+    assert (status, line["severity"]) == (4, "WARNING")
     assert line["other_versions_incomplete"] == {"equal_rows": "timed_out"}
     assert (line["other_versions"], set(named)) == (None, {_OTHER, v1_twin, expired})
 
@@ -3751,7 +3754,10 @@ def test_a_takedown_names_v1_versions_however_their_record_is_kept(
         (cut, "shares"): {shown},
         (None, "computed"): {computed},
     }
-    assert (status, line["other_versions"]) == (0, 6)
+    assert (status, line["other_versions"]) == (4, 6)
+    # Neither record gives its number of rows, and each has a digest that ties it to the rows.
+    assert {f"{foreign}@{twin}", f"{summing}@{twin}"} <= line["standing_versions"].keys()
+    assert set(line["standing_versions"].values()) == {"equal_digest"}
     assert typed not in json.dumps(lines)
 
 

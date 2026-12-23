@@ -152,7 +152,7 @@ which have no block of their own that stands, though one on a dataset they are d
 refuses their builds, and `versions_without_dataset`, whose dataset no row names, so nothing was blocked for them and the
 line is a `WARNING`, and says in `block_limits` what a block does not cover. The dry run names the
 datasets it `would_block`, and in `would_revoke` the v1 versions of the same datasets that hold the
-withdrawn rows, which the run revokes with their groupings (`pinned_map.api_versions`) and names in
+withdrawn rows, which the run revokes with their groupings (`takedown_closure.api_versions`) and names in
 `revoked_pairs`. `versions_not_compared` counts those of `standing_versions` that could not be
 compared. A rerun leaves every block as it is, a lifted one included. `/api` quotes
 the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in

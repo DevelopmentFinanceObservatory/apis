@@ -30,7 +30,7 @@ from dfo_apis.maintenance import cli, upkeep
 from dfo_apis.stores.database import (
     dataset_blocks,
     ops_proofs,
-    pinned_map,
+    takedown_closure,
     v2_versions,
     withdrawals,
 )
@@ -344,7 +344,8 @@ def test_a_lift_opens_the_dataset_and_those_blocked_through_it(store, jobs, buck
     assert lifted["still_refused_by"] is None
     assert blocked() == frozenset()
     assert None not in {_dataset(store, each).stale_at for each in (dataset, derived)}
-    assert _sql("SELECT count(*) FROM datasets.withdrawal") == [(2,)]
+    withdrawn = {version for (version,) in _sql("SELECT version_id FROM datasets.withdrawal")}
+    assert {_BASE, _DERIVED} <= withdrawn
     # The version taken down stays refused, and another one is published.
     again = publish_registered(
         store,
@@ -416,6 +417,14 @@ def _v1_record(dataset: str, version: str, *, base: str | None = None) -> Versio
         artifacts=(),
         base_content_version=base,
         frame_summed=None if base is None else False,
+    )
+
+
+def _count_rows(rows: int = 1) -> None:
+    """Give each recorded v1 version of a dataset its number of rows, as a production record has."""
+    _sql(
+        "UPDATE datasets.version_record SET coverage = %s::jsonb WHERE subject_id LIKE 'spec_%%'",
+        json.dumps({"rows": rows}),
     )
 
 
@@ -700,6 +709,7 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
     no_digest, its_grouping = "cv_" + "a" * 32, "cv_" + "b" * 32
     writer.record_version(_v1_record(old, no_digest))
     writer.record_version(_v1_record(old, its_grouping, base=no_digest))
+    _count_rows()
     standing = {
         f"{old}@{no_digest}": "not_compared:digest",
         f"{old}@{its_grouping}": "not_compared:base",
@@ -763,7 +773,7 @@ def test_a_takedown_revokes_the_api_versions_that_hold_its_rows(store, jobs, buc
         assert (status, taken["revoked_pairs"], taken["withdrawn"]) == (0, revoked, [])
     # A run purges the edge copies of every version with the rows, one revoked before it included.
     with store.transaction() as tx:
-        purged = pinned_map.legacy_content_versions(tx, [version], linked=dataset_ids)
+        purged = takedown_closure.legacy_content_versions(tx, [version], linked=dataset_ids)
     assert set(purged) == {each for _, each in held} | {late}
 
 
@@ -831,6 +841,7 @@ def test_a_takedown_of_an_api_version_closes_the_rows_of_its_dataset(
         replace(_v1_record(other, minted), frame_sha256=rows),
     ):
         writer.record_version(record)
+    _count_rows()
     # One object is this dataset's alone, another dataset's version links the second too, and an
     # export of that version, which has no link, needs the third. No version links the last.
     for digest, linked in (("c", [dataset]), ("d", [dataset, other]), ("e", [dataset]), ("f", [])):
@@ -1157,7 +1168,7 @@ def test_an_analysis_closes_with_the_datasets_its_recipe_names(store, buckets, c
         recorded.add(name)
     assert recorded == stay
     with store.transaction() as tx:
-        family = pinned_map.api_family(tx, dataset, minted, linked=dataset_ids)
+        family = takedown_closure.api_family(tx, dataset, minted, linked=dataset_ids)
         assert family is not None
         computed, _ = ops_proofs.trace_frames(
             tx, {frame(name, "stored") for name in roots}, family.references

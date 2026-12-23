@@ -150,6 +150,7 @@ from dfo_apis.stores.database import (
     ops_proofs,
     pinned_map,
     same_data,
+    takedown_closure,
     v2_versions,
     withdrawals,
 )
@@ -1441,7 +1442,7 @@ def _references_of(
 ) -> set[pinned_map.VersionReference]:
     """`versions`, and for each v2 one the v1 pairs that hold its rows."""
     named = set(versions)
-    return named | pinned_map.version_references(
+    return named | takedown_closure.version_references(
         tx, [v for v in named if isinstance(v, str)], linked=dataset_ids
     )
 
@@ -1512,7 +1513,7 @@ def _report_old_cards(
     v2 = [each for each in named if isinstance(each, str)]
     try:
         with store.transaction() as tx:
-            found = pinned_map.api_versions(tx, v2, linked=dataset_ids)
+            found = takedown_closure.api_versions(tx, v2, linked=dataset_ids)
         drawn: set[pinned_map.VersionReference] = set(v2)
         drawn |= {ref for each in found.values() for ref in each.references(each.mapped)}
         closed = named | {ref for each in found.values() for ref in each.references(each.pairs)}
@@ -1549,16 +1550,17 @@ def _report_uncovered(version: str, uncovered: Mapping[str, str]) -> dict[str, o
     return {"uncovered_in_v2": dict(uncovered)}
 
 
-def _id_effects(family: pinned_map.ApiFamily, *, blocks: bool) -> dict[str, str]:
+def _id_effects(family: takedown_closure.ApiFamily, *, blocks: bool) -> dict[str, str]:
     """What a takedown of `family` does under each id the dataset has or can have in v2. It
     `blocks` those that name the dataset, and refuses the withdrawn rows alone under one of
-    another family, which can be a sound dataset of another source."""
+    another family, which can be a sound dataset of another source. For a version with no row
+    there is no such id, since every empty frame has the same digest."""
     return {
         dataset: "blocked"
         if blocks and dataset in family.reached.ids
-        else "rows refused"
-        if family.reached.digests
         else "open: the rows have no digest"
+        if family.reached.rows_sha256 is None
+        else "rows refused"
         for dataset in sorted(family.reached.possible)
     }
 
@@ -1566,7 +1568,7 @@ def _id_effects(family: pinned_map.ApiFamily, *, blocks: bool) -> dict[str, str]
 @dataclass(frozen=True)
 class _StandingReport:
     """The versions a takedown leaves that can hold its figures, each with how
-    (`pinned_map.standing_versions`). `owed` are those not accepted. A version is accepted by its
+    (`takedown_closure.standing_versions`). `owed` are those not accepted. A version is accepted by its
     name, or by the id of its dataset, and only when it is `_acceptable`: when it can be sound."""
 
     fields: Mapping[str, object]
@@ -1575,16 +1577,16 @@ class _StandingReport:
     steps: Sequence[str]
 
 
-def _acceptable(how: pinned_map.Relation) -> bool:
+def _acceptable(how: takedown_closure.Relation) -> bool:
     """Whether a version can be sound: nothing recorded says that it has the figures, or it is
     of another dataset, which can rightly have equal rows."""
-    return how in ("other_party_totals", "other_source") or how.startswith(
-        ("not_compared:", "not_searched:")
-    )
+    return how not in takedown_closure.TO_BE_TAKEN_DOWN
 
 
 def _standing_report(
-    found: Mapping[str, pinned_map.Standing], accepted: Collection[str], next_run: _NextTakedown
+    found: Mapping[str, takedown_closure.Standing],
+    accepted: Collection[str],
+    next_run: _NextTakedown,
 ) -> _StandingReport:
     standing = {name: how.relation for name, how in found.items()}
     taken = sorted(
@@ -1607,7 +1609,13 @@ def _standing_report(
                 f"figures by hand, then accept that with `--accept-standing {name}`"
             )
         accept = f", or accept it with `--accept-standing {name}` once you have read it"
-        return f"take down {name} as well ({how}): `{next_run.command_for(name)}`" + (
+        command = next_run.command_for(name)
+        if command is None:
+            return (
+                f"{name} is an analysis ({how}) and has no takedown of its own: take down a "
+                f"version it was computed from{accept}"
+            )
+        return f"take down {name} as well ({how}): `{command}`" + (
             accept if _acceptable(how) else ""
         )
 
@@ -1874,7 +1882,7 @@ def _report_other_versions(
     shares: _SharesReport,
     *,
     next_run: _NextTakedown,
-    api: pinned_map.ApiFamily | None = None,
+    api: takedown_closure.ApiFamily | None = None,
 ) -> _OthersReport:
     """Name the versions outside `reached`, the v2 versions a takedown reaches, or the v1 ones
     `api`, that may show the same values: those tied to it
@@ -1980,13 +1988,13 @@ def _find_overlaps(
     reached: Sequence[str],
     withdrawn: overlaps.WithdrawnRows,
     same: _SameData,
-    api: pinned_map.ApiFamily | None,
+    api: takedown_closure.ApiFamily | None,
 ) -> overlaps.Candidates:
     """The public versions to compare that the first search did not name."""
     known = same.known
     if not known:
         with store.transaction() as tx:
-            known = pinned_map.version_references(tx, reached, linked=dataset_ids)
+            known = takedown_closure.version_references(tx, reached, linked=dataset_ids)
         known |= api.references if api is not None else set()
     unrecorded: dict[str, set[str]] = {}
     for other, by_kind in same.others:
@@ -2063,7 +2071,10 @@ def _report_overlaps(
 
 
 def _find_same_data(
-    store: DatasetStore, version: str, reached: Sequence[str], api: pinned_map.ApiFamily | None
+    store: DatasetStore,
+    version: str,
+    reached: Sequence[str],
+    api: takedown_closure.ApiFamily | None,
 ) -> _SameData:
     """The versions outside `reached` that may hold the same data, and what draws on each."""
     try:
@@ -2225,7 +2236,7 @@ def _plan_takedown(
     try:
         closure = planned_closure(store, version_id=version, replaced_by=replaced_by)
         with store.transaction() as tx:
-            api = pinned_map.api_versions(tx, closure, linked=dataset_ids)
+            api = takedown_closure.api_versions(tx, closure, linked=dataset_ids)
             would_block = (
                 []
                 if source_corrected
@@ -2233,7 +2244,7 @@ def _plan_takedown(
             )
             pairs = set().union(*(each.pairs for each in api.values()))
             would_revoke = pairs - pinned_map.revoked_pairs(tx, pairs)
-            refused_in_v2, found = pinned_map.standing_versions(tx, api, linked=dataset_ids)
+            refused_in_v2, found = takedown_closure.standing_versions(tx, api, linked=dataset_ids)
         standing = _standing_report(found, accept_standing, next_run)
         uncovered = {spec: why for each in api.values() for spec, why in each.uncovered.items()}
         reached = _reached_versions(store, version, closure)
@@ -2400,7 +2411,7 @@ def _takedown_impact(
     with store.transaction() as tx:
         # The gateway caches both v2 version URLs and their v1 aliases.
         file_tags = sorted(
-            {*versions, *pinned_map.legacy_content_versions(tx, versions, linked=dataset_ids)}
+            {*versions, *takedown_closure.legacy_content_versions(tx, versions, linked=dataset_ids)}
         )
 
     impact = TakedownImpact(tuple(versions))
@@ -2806,7 +2817,7 @@ def takedown_command(
         cards = _report_old_cards(store, version, reached)
         shares = _report_shares(store, version, reached, accept_unnamed)
         with store.transaction() as tx:
-            api = pinned_map.api_versions(tx, reached, linked=dataset_ids)
+            api = takedown_closure.api_versions(tx, reached, linked=dataset_ids)
         pairs = set().union(*(each.pairs for each in api.values()))
         files, files_read = _report_api_files(store, version, pairs)
         others = _report_other_versions(

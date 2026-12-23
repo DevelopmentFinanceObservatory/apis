@@ -1001,8 +1001,7 @@ def withdrawn_dataset_ids(tx: Transaction) -> frozenset[str]:
     withdrawals and stays clear of the number of datasets.
 
     A dataset whose block stands (`datasets.dataset_block`) and that has no clean latest version
-    is in the set too, since the daily delete removes the withdrawn version and the dataset's row
-    after twelve months without use, and leaves the block. A database without that table answers
+    is in the set too, as is a v1 dataset, whose versions are in no v2 table. A database without that table answers
     from the withdrawals alone."""
     blocks = tx.fetch_one("SELECT to_regclass('datasets.dataset_block') IS NOT NULL AS present")
     blocked = _BLOCKED_DATASETS if blocks is not None and blocks["present"] else ""
@@ -1708,13 +1707,14 @@ _INPUT_OF_LIVE_DERIVE = (
 # `pinned_version_map` row naming it as a legacy reference's dataset (a reference resolves
 # only with its dataset), no unexpired definition row in the memo (an answer named it), no v2
 # job row and no live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A
-# version keeps it while it is kept, cited, marked (its pinned objects are not deleted yet) or
-# has a `hold`, unless it is withdrawn: takedown wrote tombstones over a withdrawn version's
-# objects, and its withdrawal row answers for its `cv_` without the version row.
+# version keeps it while it is kept, cited, marked (its pinned objects are not deleted yet),
+# withdrawn or has a `hold`. A withdrawn one stays because its row alone says what its rows were
+# and what it was made of, by which a repeat of the takedown finds what still has the figures
+# (`takedown_closure.standing_versions`).
 _DEFINITION_UNUSED = (
     "d.last_used_at < now() - %s::interval "
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "
-    f"AND NOT {_WITHDRAWN} AND (v.kept_at IS NOT NULL OR v.cited_at IS NOT NULL "
+    f"AND ({_WITHDRAWN} OR v.kept_at IS NOT NULL OR v.cited_at IS NOT NULL "
     f"OR v.delete_marked_at IS NOT NULL OR {_LIVE_HOLD})) "
     "AND NOT EXISTS (SELECT 1 FROM datasets.id_map m WHERE m.new_id = d.dataset_id) "
     "AND NOT EXISTS (SELECT 1 FROM datasets.pinned_version_map p "
@@ -1750,8 +1750,7 @@ def unused_definitions(tx: Transaction, *, unused_for: str, limit: int) -> list[
 def delete_definition(tx: Transaction, dataset_id: str, *, unused_for: str) -> int | None:
     """Delete the dataset row and its version rows, with their `hold` and `version_source`
     rows, when the definition may still be deleted (`_DEFINITION_UNUSED`). Return how many
-    version rows went, or `None` when it stays. The registry row and the version rows'
-    withdrawals stay.
+    version rows went, or `None` when it stays. The registry row stays.
 
     The version rows are locked before the dataset row, the order a keep, a release and
     takedown take, so a keep that commits first is found and one that comes later does not find a

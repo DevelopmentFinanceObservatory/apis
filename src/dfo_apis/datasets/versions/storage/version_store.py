@@ -508,26 +508,33 @@ def refuse_blocked_build(tx: Transaction, subject_id: str, *, read_at: datetime 
 
 def _withdrawal_of_rows(tx: Transaction, record: VersionRecord) -> SnapshotRevoked | None:
     """The refusal of `record` when a takedown withdrew the v2 version that holds its rows, or
-    those of the version it groups or cuts, in the same dataset, under any id its definition can
-    have in v2 (`dataset_ids`, `withdrawals.withdrawal_of_rows`). A takedown can revoke only a v1 version that exists, and a
-    lifted block refuses no build, so without this check a build after the lift would serve the
-    withdrawn rows again. Another dataset with equal rows is not refused, and neither is a new
-    grouping of a version recorded without a digest."""
+    those of the version it groups or cuts, under an id its definition has or, for a version with
+    at least one row, can have in v2 (`dataset_ids`, `withdrawals.withdrawal_of_rows`). A takedown
+    can revoke only a v1 version that exists, and a lifted block refuses no build, so without this
+    check a build after the lift would serve the withdrawn rows again. Another dataset with equal
+    rows is not refused, and neither is a new grouping of a version recorded without a digest."""
     if not record.subject_id.startswith("spec_"):
         return None
     rows, version = record.frame_sha256, record.content_version
+    coverage = record.facts.coverage if isinstance(record.facts, ManifestFacts) else None
     if record.base_content_version is not None:
         version = record.base_content_version
         base = tx.fetch_one(
-            "SELECT frame_sha256 FROM datasets.version_record "
+            "SELECT frame_sha256, coverage FROM datasets.version_record "
             "WHERE subject_id = %s AND content_version = %s",
             (record.subject_id, version),
         )
         rows = None if base is None else cast("str | None", base["frame_sha256"])
+        coverage = None if base is None else cast("Mapping[str, object] | None", base["coverage"])
     if rows is None:
         return None
-    ids = dataset_ids(tx, [record.subject_id])[record.subject_id].possible
-    withdrawal = withdrawals.withdrawal_of_rows(tx, ids, rows)
+    count = (coverage or {}).get("rows")
+    withdrawal = withdrawals.withdrawal_of_rows(
+        tx,
+        dataset_ids(tx, [record.subject_id])[record.subject_id],
+        rows,
+        rows=count if isinstance(count, int) else None,
+    )
     if withdrawal is None:
         return None
     return SnapshotRevoked(id=record.subject_id, content_version=version, reason=withdrawal.reason)

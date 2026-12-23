@@ -117,8 +117,8 @@ def set_blocks(
     (`v2_pairs`) and the revocation of each v1 one before it. The version of a pair can be one that
     no build made, or one recorded under another id of the dataset. A version with neither gets no row. A
     pair blocked before keeps its row, lifted or not, so a repeated takedown sets no lifted block
-    again. With `source_corrected` a new row is written lifted: it refuses only the builds that
-    began before it."""
+    again. With `source_corrected` a new row is written lifted at the time of the statement, which the
+    caller runs once it holds its locks: it refuses only the builds that began before it."""
     datasets, version_ids = _columns(versions)
     if not datasets:
         return []
@@ -128,7 +128,7 @@ def set_blocks(
         "(dataset_id, version_id, reason_code, set_by, lifted_at, lifted_by, lift_reason) "
         "SELECT n.dataset_id, n.version_id, CASE WHEN w.replaced_by IS NULL "
         "THEN 'version_withdrawn' ELSE 'version_replaced' END, "
-        "%s, CASE WHEN %s::boolean THEN now() END, %s, %s "
+        "%s, CASE WHEN %s::boolean THEN clock_timestamp() END, %s, %s "
         f"FROM {_NAMED} "
         "LEFT JOIN datasets.withdrawal w ON w.version_id = n.version_id "
         "WHERE w.version_id IS NOT NULL OR EXISTS (SELECT 1 FROM datasets.version_revocation r "
