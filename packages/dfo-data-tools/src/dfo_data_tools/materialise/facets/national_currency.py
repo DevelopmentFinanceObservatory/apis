@@ -240,6 +240,7 @@ def narrow_to_currencies(
         subject_probe(narrowed, list(probe.by_place)),
         places=probe.places,
         every_place=probe.every_place,
+        settled=probe.settled,
         variable_breadth=probe.variable_breadth,
     )
     return rebuilt, gaps
