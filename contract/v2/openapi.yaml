@@ -3666,8 +3666,9 @@ components:
           type: array
           maxItems: 2
           uniqueItems: true
-          description: The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role.
-          items: { type: string, enum: [provider, recipient] }
+          description: The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role. Name creditor and debtor for debt, and provider and recipient for everything else. provider and creditor open one side, as recipient and debtor do, and two words for one side answer 400 request_invalid. Answers and definitions keep provider and recipient.
+          items: { type: string, enum: [provider, recipient, creditor, debtor] }
+          not: { enum: [[provider, creditor], [creditor, provider], [recipient, debtor], [debtor, recipient]] }
         entities:
           type: array
           maxItems: 16

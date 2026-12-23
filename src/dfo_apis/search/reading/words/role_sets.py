@@ -63,6 +63,7 @@ _PLURAL = {fold_word(many): role for role, forms in _FORMS.items() for _, many i
 
 _EACH = frozenset({"each", "every", "cada", "chaque", "jeder", "jedes", "jedem", "jeden"})
 _BY = frozenset({"by", "nach"})
+_NOT = "not"
 # These also state a rate over people ("blood donations per donor"), so the word after them
 # needs a noun for places.
 _PER = frozenset({"per", "pro", "por", "par"})
@@ -167,9 +168,12 @@ def giver_word(query: str, *, after: MeasurePlace | None = None) -> GivingRole |
 
 
 def asks_for_givers(phrase: str) -> bool:
-    """Whether `phrase` holds a word for givers in a closed form or as `all <role>s`, so it is a
-    phrase of theirs ("of every donor") and no word of the measure ("bilateral donors")."""
+    """Whether `phrase` holds a word for givers in a closed form or as `all <role>s`, or is "per
+    <role>", so it is a phrase of theirs ("of every donor") and no word of the measure ("bilateral
+    donors")."""
     words = _words(phrase)
+    if words and words[0] in _PER and names_givers(" ".join(words[1:])):
+        return True
     return any(_asks(words, i, found) for i, found in _phrases(words))
 
 
@@ -229,12 +233,15 @@ def lists_givers(query: str, *, place: MeasurePlace | None, lone: bool) -> bool:
     return False
 
 
-def listed_receiver(query: str, *, place: MeasurePlace | None, lone: bool) -> Receiver | None:
+def listed_receiver(
+    query: str, *, place: MeasurePlace | None, lone: bool, by_only: bool = False
+) -> Receiver | None:
     """What `query` asks for the answer of the part whose measure stands at `place` receiver by
     receiver in: a noun after "each", "every", "by" or "per" ("climate finance by recipient",
     "to each country"). "To all recipients" asks for their total. The plural after a verb
     of giving or receiving says who did it ("received by countries"), and "country of origin"
-    names no receiver. Only the words straight after the measure ask, but for a `lone` part."""
+    names no receiver. Only the words straight after the measure ask, but for a `lone` part. With
+    `by_only`, only "by" and "per" ask, since "exports of every recipient" names whose they are."""
     words = _words(query)
     listed: Receiver | None = None
     for i, word in enumerate(words):
@@ -245,7 +252,7 @@ def listed_receiver(query: str, *, place: MeasurePlace | None, lone: bool) -> Re
         last = i + (axis == "destination" and not PLACE_NOUNS.isdisjoint(words[i + 1 : i + 2]))
         plural = words[last].endswith("s")
         at = _opener_at(words, i)
-        if at < 0 or words[at] not in _BY | _PER | _EACH:
+        if at < 0 or words[at] not in (_BY | _PER if by_only else _BY | _PER | _EACH):
             continue
         if plural and (_did(words, at, _GAVE) or _did(words, at, _TOOK)):
             continue
@@ -315,11 +322,13 @@ def _list_opener(words: list[str], i: int) -> str | None:
 
 def _opener_at(words: list[str], i: int) -> int:
     """The token before the list token `i` can stand in, each item before it one word: "by" for
-    "donor" in "by year and donor". -1 where the list opens `words`."""
+    "donor" in "by year and donor". -1 where the list opens `words`, and for "not by donor",
+    which asks for no list."""
     at = i - 1
     while at > 1 and words[at] in _AND:
         at -= 2
-    return at
+    negated = at > 0 and words[at] in _BY | _PER and words[at - 1] == _NOT
+    return -1 if negated else at
 
 
 def _words(text: str) -> list[str]:

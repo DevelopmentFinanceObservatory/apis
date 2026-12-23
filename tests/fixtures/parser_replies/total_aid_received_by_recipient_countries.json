@@ -1,0 +1,44 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "total aid received by recipient countries",
+  "user_message": "total aid received by recipient countries",
+  "parts": [
+   {
+    "variable_text": "aid",
+    "qualifiers": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "total"
+    ],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 19.818875000055414,
+  "generate": 19.448249993729405
+ }
+}

@@ -35,6 +35,7 @@ from dfo_apis.search.reading.words.role_sets import (
     asks_for_each,
     asks_for_givers,
     giver_word,
+    lists_givers,
     names_givers,
 )
 from dfo_apis.search.reading.words.role_text import DoorRole
@@ -105,9 +106,11 @@ class InterpretedPart:
     each identity to its declared axes (`DoorRole`), `member_entities` and
     `whole_entities` are the identities it posts `members` true and false for, and
     `role_query` is its variable text and bare entity names, which checks its roles
-    against their words. `open_axes` are the flow axes it asks every member of, and
-    `giving_role` the word it asks for givers by, its own or its query's (`parsed._givers_asked`),
-    which its answer notes where the data does not mark them. `giver_phrases` are the posted
+    against their words, and `bind_query` that text with the words for the sides it opens
+    (`parsed_fields.parsed_bind_query`), which its bind reads in place of a query. `open_axes`
+    are the flow axes it asks every member of, and `giving_role` the word it asks for givers by,
+    its own or its query's (`parsed._givers_asked`), which its answer notes where the data does
+    not mark them. `giver_phrases` are the posted
     phrases that ask for them and open no axis, which the part reports where its answer's data
     has sides. `every_place` is whether the query a part with a `giving_role` was read from names
     every place beside them, by its words ("of all countries", `role_sets.names_every_place`) or
@@ -152,6 +155,7 @@ class InterpretedPart:
     member_entities: frozenset[str]
     whole_entities: frozenset[str]
     role_query: str
+    bind_query: str
     open_axes: frozenset[RoleAxis]
     giving_role: GivingRole | None
     pins: Mapping[str, Resolution]
@@ -239,9 +243,11 @@ def _restated_givers(
     """The qualifiers `restatement` posts back. Where `region` answers or refuses on data that does
     not mark the part's `giving_role` (`result.with_dropped_open_roles`), they include that word
     as a phrase, since a client's post has no query to read it from: "of every donor" where the
-    repost must refuse or names the places, else "from all donors", which answers with the same
-    note, as a post cannot name every place (`InterpretedPart.every_place`). A posted phrase with
-    the word that asks the same ("top 5 donors") stays instead. A phrase opens no
+    repost must refuse or names the places, "per donor" where the part asks giver by giver
+    (`InterpretedPart.by_giver`) and answers, and else "from all donors", which asks for their
+    total. "Per donor" also stands for a part that names every place, as a post cannot
+    (`InterpretedPart.every_place`). A posted phrase with the word that asks the same ("top 5
+    donors") stays instead. A phrase opens no
     side (`parsed_fields.QualifierReading.givers`), so the repost asks the binder what the
     question asked, and both doors state it as posted, where `/v2` has one word for every giving
     role. An open side with no word (`role_sets.GivingRole`) is restated as posted, and a part
@@ -253,14 +259,20 @@ def _restated_givers(
         return {}
     places_named = any(spec.definition.identity.entities for spec in region.specs)
     each = part.each_giver and (places_named or not part.every_place)
-    said = [phrase for phrase in posted if asks_for_givers(phrase)]
-    if said and all(giver_word(p) == role and asks_for_each(p) == each for p in said):
+    said = [phrase for phrase in posted if asks_for_givers(phrase) or names_givers(phrase)]
+    if said and all(
+        giver_word(p) == role
+        and asks_for_each(p) == each
+        and lists_givers(p, place=None, lone=True) == part.by_giver
+        for p in said
+    ):
         return {}
-    if not said and not each and any(giver_word(phrase) == role for phrase in posted):
+    if not said and not part.by_giver and any(giver_word(phrase) == role for phrase in posted):
         return {}
     kept = [phrase for phrase in posted if phrase not in said]
     if len(kept) < PARSED_MAX_PART_QUALIFIERS:
-        kept.append(f"of every {role}" if each else f"{_SIDE.get(role, 'from')} all {role}s")
+        listed = f"of every {role}" if each else f"per {role}"
+        kept.append(listed if part.by_giver else f"{_SIDE.get(role, 'from')} all {role}s")
     return {"qualifiers": kept}
 
 

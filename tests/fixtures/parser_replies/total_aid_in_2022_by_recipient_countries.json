@@ -1,0 +1,57 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "total aid in 2022 by recipient countries",
+  "user_message": "total aid in 2022 by recipient countries",
+  "parts": [
+   {
+    "variable_text": "aid",
+    "dates": [
+     {
+      "kind": "point",
+      "start": 2022
+     }
+    ],
+    "qualifiers": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "aid",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [
+     "total"
+    ],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [
+   {
+    "kind": "point",
+    "start": "2022",
+    "end": "2022",
+    "years": null
+   }
+  ],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 39.15233300358523,
+  "generate": 38.37241700239247
+ }
+}

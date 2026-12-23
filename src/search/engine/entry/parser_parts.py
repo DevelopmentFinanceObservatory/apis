@@ -264,7 +264,7 @@ class ParserQueryReading:
     open sides (`_with_open_sides`), and a side the query asks for by giver is open where the
     parser left it out (`_with_giving_side`). A part with an open giving side states it by
     the query's word for it (`_with_side_word`), and one asked for recipient by recipient states
-    the receiving side it opens as "recipient". `unclaimed` are the stretches of
+    that side as "recipient" (`_with_receiving_side`). `unclaimed` are the stretches of
     the query with a word no part's field claims, less the comparison connectives that
     marked a part (`source_spans.unclaimed_stretches`). `every_place` are the positions in
     `parts` of those that named every place as an entity, which reading the open sides left out."""
@@ -298,9 +298,7 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
         for part, place in zip(read, places, strict=True)
     ]
     read = [
-        _with_side_word(part, axis="destination", word="recipient")
-        if listed_receiver(query, place=place, lone=len(read) == 1) is not None
-        else part
+        _with_receiving_side(part, query=query, place=place, lone=len(read) == 1)
         for part, place in zip(read, places, strict=True)
     ]
     return ParserQueryReading(parts=read, unclaimed=unclaimed, every_place=every_place)
@@ -336,6 +334,27 @@ def _with_giving_side(
     ):
         return part
     return part.model_copy(update={"open_roles": [*(part.open_roles or ()), lone_role or "origin"]})
+
+
+def _with_receiving_side(
+    part: ParsedPart, *, query: str, place: MeasurePlace | None, lone: bool
+) -> ParsedPart:
+    """`part` with the receiving side it opens stated as "recipient" where `query` asks for its
+    answer receiver by receiver (`role_sets.listed_receiver`). "By recipient" opens the side where
+    the parser posted neither it nor a receiver, as for "total aid by recipient". "By country"
+    does not, since it names no side."""
+    sides = [
+        *(part.open_roles or ()),
+        *(entity.role_text for entity in part.entities or () if not entity.excluded),
+    ]
+    if "destination" in map(role_axis_for_text, sides):
+        listed = listed_receiver(query, place=place, lone=lone)
+        return (
+            part if listed is None else _with_side_word(part, axis="destination", word="recipient")
+        )
+    if listed_receiver(query, place=place, lone=lone, by_only=True) != "recipient":
+        return part
+    return part.model_copy(update={"open_roles": [*(part.open_roles or ()), "recipient"]})
 
 
 def _with_side_word(part: ParsedPart, *, axis: RoleAxis, word: str) -> ParsedPart:

@@ -1084,6 +1084,8 @@ class ResolveState:
     # Verbatim query for qualifier matching. Set only for a single-variable
     # raw-text request, where query-level phrases have an unambiguous owner.
     query_text: str | None = None
+    # What the bind reads where there is no `query_text`, `role_query` where it is None.
+    bind_query: str | None = None
     # The stretches of `query_text` no field of the reader's reading claims, set with it
     # by the raw-text door (`source_spans.unclaimed_stretches`). The part names the measure values
     # they name as it names those of its variable (`phase_rank_bind._phase_bind`), so

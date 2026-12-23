@@ -61,9 +61,9 @@ PART_FIELDS: Mapping[str, str] = {
     "source_code": "code: a pinned code answers as pinned and reads no quantity",
     "operations": "steps: verb, phrase, over as given, target_year to period",
     "open_roles": (
-        "open_roles: provider to origin, recipient to destination (_AXIS_OF_ROLE), so "
-        "a word such as donor is asked again by its axis, and a restatement that has to keep "
-        "the word states it among its qualifiers"
+        "open_roles: as given, each asking for its side by that word: creditor and debtor for "
+        "debt, provider and recipient for everything else. A word such as donor is asked again as "
+        "provider, and a restatement that has to keep it states it among its qualifiers"
     ),
     "separate": "separate",
     "dates": "time, in words (_time_words), from the engine only",
@@ -118,7 +118,6 @@ _ROLE_TEXT: Mapping[str, str | None] = {
     "place": None,
 }
 _ROLE_OF_AXIS: Mapping[RoleAxis, str] = {"origin": "provider", "destination": "recipient"}
-_AXIS_OF_ROLE: Mapping[str, RoleAxis] = {role: axis for axis, role in _ROLE_OF_AXIS.items()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +267,7 @@ def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:
     if part.get("separate"):
         data["separate"] = True
     if (open_roles := part.get("open_roles")) is not None:
-        data["open_roles"] = [_AXIS_OF_ROLE[role] for role in open_roles]
+        data["open_roles"] = list(open_roles)
     if (entities := part.get("entities")) is not None:
         data["entities"] = [_parsed_entity(row) for row in entities]
     if (time := part.get("time")) is not None:
@@ -331,7 +330,10 @@ def _v2_part(part: ParsedPart) -> dict[str, Any]:
     if part.separate:
         body["separate"] = True
     if part.open_roles:
-        body["open_roles"] = list(dict.fromkeys(_v2_open_role(word) for word in part.open_roles))
+        sides: dict[RoleAxis | None, str] = {}
+        for word in part.open_roles:
+            sides.setdefault(role_axis_for_text(word), _v2_role(word))
+        body["open_roles"] = list(sides.values())
     if part.entities:
         body["entities"] = [_v2_entity(entity) for entity in part.entities]
     if (time := _time_words(part.dates) if part.dates else part.time_text) is not None:
@@ -414,25 +416,19 @@ def _v2_entity(entity: ParsedEntity) -> dict[str, Any]:
 
 
 def _v2_role(role_text: str) -> str:
-    """The v2 role a v1 role word states: a debt party as itself, since the engine reads no
-    contradiction from the wording for it (`role_text.contradicts`), else its flow axis."""
+    """The v2 role a v1 role word of an entity or of an open side states: a debt party as
+    itself, since the engine reads no contradiction from the wording for it
+    (`role_text.contradicts`) and binds an open side by its word
+    (`parsed_fields.parsed_bind_query`), else its flow axis.
+
+    Raises:
+        NotAskable: `role_text` names no flow axis.
+    """
     axis = role_axis_for_text(role_text)
     if axis is None:
         raise NotAskable(f"the role word {role_text!r} names no flow axis")
     if (party := party_for_text(role_text)) in ("creditor", "debtor"):
         return party
-    return _ROLE_OF_AXIS[axis]
-
-
-def _v2_open_role(word: str) -> str:
-    """The v2 open role a v1 open-role word states: the role of its flow axis, so `creditor`
-    and `donor` are `provider`.
-
-    Raises:
-        NotAskable: `word` names no flow axis.
-    """
-    if (axis := role_axis_for_text(word)) is None:
-        raise NotAskable(f"the open role {word!r} names no flow axis")
     return _ROLE_OF_AXIS[axis]
 
 

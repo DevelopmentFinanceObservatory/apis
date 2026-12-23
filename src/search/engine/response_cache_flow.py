@@ -49,6 +49,7 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION, GraphGeneration
 from search.engine.definition_rows import definition_rows_enabled
 from search.engine.enrichment import stream_place_options
+from search.engine.entry.parsed_fields import parsed_bind_query
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
 from search.engine.memo_keys import memo_scope
@@ -170,10 +171,18 @@ def _held_texts(texts: Iterable[str], stated_scopes: Sequence[ScopeIntake]) -> f
 
 def _parsed_texts(parsed: ParsedInput, stated_scopes: Sequence[ScopeIntake]) -> frozenset[str]:
     """The texts in a parsed request's layer-2 key (`parsed_key`): each part's role
-    query (`role_text.parsed_role_query`) as `_held_texts` reads it. The key leaves out
+    query (`role_text.parsed_role_query`) and bind query (`parsed_fields.parsed_bind_query`) as
+    `_held_texts` reads them. The key leaves out
     the user's message and the included entries, so a text read from them is none of
     these."""
-    return _held_texts((parsed_role_query(part) for part in parsed.parts), stated_scopes)
+    return _held_texts(
+        (
+            text
+            for part in parsed.parts
+            for text in (parsed_role_query(part), parsed_bind_query(part))
+        ),
+        stated_scopes,
+    )
 
 
 class CacheScope:
@@ -196,11 +205,11 @@ class CacheScope:
     `binder` is the binder the request was routed to. Its name and model join the key,
     so answers two binders give never share one. Each layer-2 key tracks the text versions
     it covers, before and after removing stated provider phrases (`_held_texts`): a
-    parsed request tracks each part's role query (`_parsed_texts`). Its key excludes the
-    user's message and included entries apart from their stated scope.
+    parsed request tracks each part's role and bind queries (`_parsed_texts`). Its key excludes
+    the user's message and included entries apart from their stated scope.
     An answer that reads text absent from its key abandons its layer-2 lease.
     `degraded_reads.note_words_read` records this when a house move reads a part's
-    `query_text` or `role_query`, or when a catalogue answer for several parts uses their
+    `query_text` or `bind_query`, or when a catalogue answer for several parts uses their
     places and sources from the full text. Neither the key nor a follower of another wording
     then takes an answer that wording would not give
     (`_publish`). A follower of the same wording joined the leader on layer 1, which a
@@ -560,7 +569,7 @@ class CacheScope:
         (`interpreted_key`). A hit keeps the stored answer and
         echoes this request's `query`, the one place the answer quotes it whole; it
         reports `llm_usage`, the tokens the read spent. The texts the key contains are each
-        part's measure and role query and the request's query text and unclaimed
+        part's measure, role query and bind query and the request's query text and unclaimed
         stretches, so an answer whose model call read any other words of the query is not
         stored. The first miss owns the layer-2 lease (`_acquire`). A request under
         reduced cache layers looks up nothing here (`ResponseCache.reduced_layers`)."""
@@ -571,7 +580,11 @@ class CacheScope:
             return None
         self._keyed_texts = _held_texts(
             (
-                *(text for part in request.parts for text in (part.variable_text, part.role_query)),
+                *(
+                    text
+                    for part in request.parts
+                    for text in (part.variable_text, part.role_query, part.bind_query)
+                ),
                 *((request.query_text,) if request.query_text else ()),
                 *request.unclaimed,
             ),
