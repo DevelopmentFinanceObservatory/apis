@@ -853,6 +853,8 @@ def test_table_builds_one_row_per_coordinate_by_period(release, role, header):
         clock=_fixed_clock(),
     )
     component = minted.component
+    # Two series of one measure: the title names the measure, by ref where unlabelled.
+    assert component["title"]["text"] == "dcid:MalariaGrantDisbursements"
     assert len(component["rows"]) == 4
     assert "total_rows" not in component
     assert [(col["key"], col["label"]) for col in component["columns"]] == [
@@ -975,6 +977,8 @@ def test_table_row_unit_reflects_its_own_bound_series(release):
         release=release,
         clock=_fixed_clock(),
     )
+    # Series with no stat_var dimension have no measure to name.
+    assert minted.component["title"]["text"] == "Value"
     rows = minted.component["rows"]
     eth_row = next(r for r in rows if r["dimensions"]["recipient"] == "Ethiopia")
     gha_row = next(r for r in rows if r["dimensions"]["recipient"] == "Ghana")
@@ -1015,6 +1019,8 @@ def test_table_preserves_status_for_a_missing_period(release):
         release=release,
         clock=_fixed_clock(),
     )
+    title = minted.component["title"]["text"]
+    assert title == "dcid:MalariaGrantDisbursements — Kenya"
     rows = minted.component["rows"]
     assert len(rows) == 2
     missing_row = next(r for r in rows if r["period"] == "2022")
@@ -1126,6 +1132,7 @@ def test_table_labels_a_dimension_one_series_leaves_null(release):
         "period",
         "value",
     ]
+    assert component["title"]["text"] == "GDP, Population"
     rows = component["rows"]
     assert len(rows) == 4
     gdp_dimensions = {
