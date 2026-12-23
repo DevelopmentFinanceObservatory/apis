@@ -733,15 +733,32 @@ def test_a_takedown_closes_or_names_each_version_with_the_figures(
     assert seen == [outcome] * 3
 
 
-def test_api_refuses_rows_withdrawn_under_the_id_of_another_family(store, jobs, buckets, command):
-    """A definition does not say which family a search picks, so the rows are refused under each.
-    The dataset is not blocked, and its other rows build."""
+@pytest.mark.parametrize("described_by", ["v2", "revoked"])
+def test_api_refuses_rows_withdrawn_under_the_id_of_another_family(
+    store, jobs, buckets, command, described_by
+):
+    """A definition does not say which family a search picks, so the rows are refused under each,
+    once a stored version says what they are: the one taken down, or a revoked record of another
+    dataset whose id an older rule minted. The dataset is not blocked, and its other rows build."""
     dataset, ids = _posted(store, _OPEN), _ids(_OPEN)
     other = min(ids.possible - ids.imported)
     _v2_dataset(other)
     _publish(store, jobs, buckets, other, _cv(other))
-    _describe(_cv(other))
+    if described_by == "v2":
+        _describe(_cv(other))
     assert command(buckets, _cv(other))[0] == 0
+    if described_by == "revoked":
+        first, older = _posted(store, _PINNED), "cv_" + "9" * 32
+        LiveVersionRecordWriter(store=store).record_version(
+            replace(_v1_record(first, older), frame_sha256=_ROWS)
+        )
+        _count_rows()
+        _sql(
+            "INSERT INTO datasets.version_revocation (subject_id, content_version, revoked_at) "
+            "VALUES (%s, %s, now())",
+            first,
+            older,
+        )
 
     assert _api_build(store, dataset, _ROWS).state.revocation is not None
     assert _api_build(store, dataset, _CORRECTED).state.revocation is None
