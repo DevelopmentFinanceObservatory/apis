@@ -76,13 +76,17 @@ class CountedRows:
     columns identify an amount (`dfo_analysis_engine.amounts.amount_columns`), and `values`,
     beside each, the row number in the frame of the value that counts it. `in_part` says that a
     value is no plain sum of them, as a mean or a share is not, and `taken` that they are taken
-    away, as those of the side a difference subtracts are."""
+    away, as those of the side a difference subtracts are. `chosen` says that their values chose
+    them among others, as a largest value does its row, and `in_doubt` that a value counts one of the
+    rows it has here and not which, as a largest value that several rows share does."""
 
     source: pa.Table
     rows: pa.Array
     values: pa.Array
     in_part: bool = False
     taken: bool = False
+    chosen: bool = False
+    in_doubt: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,13 +8,14 @@ that the one includes the other. So a step states, beside its rows, the amounts 
 - A `filter`, a `rank` and a `growth` keep each row's amounts, as does a `join` those of both
   sides.
 - An `aggregate`, a `share_of` and a `quotient_of` give a value the amounts of the rows summed
-  into it, a share those of its numerator.
+  into it, a share those of its numerator. A largest or smallest value has those of the row it is
+  taken from alone (`picked`).
 - A `sum_of` gives a value the amounts of both sides.
 - A `compare` gives a difference the amounts of both sides, those of the side it subtracts as
   taken away.
 
 A frame whose rows still name their own cells states none, since each row is one amount.
-`run.shared_amounts` finds the amounts two values share.
+`dfo_analysis_engine.shared_amounts` finds the amounts two values share.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from dfo_frame_grammar.grammar import (
     REPORTING_ORGANISATION_COLUMN,
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
+    VALUE_COLUMN,
 )
 
 from dfo_analysis_engine.engine.columnar import distinct
@@ -59,8 +61,8 @@ and what its values add up is then not known. A row takes eight bytes."""
 @dataclass(frozen=True, kw_only=True)
 class Feed:
     """Rows a step reads: the `rows` it uses of `frame`, whose values add up `amounts`, and the
-    column of `rows` that each column of the result in `on` was read from. `in_part` and `taken`
-    say how the step counts them (`CountedRows`)."""
+    column of `rows` that each column of the result in `on` was read from. `in_part`, `taken`,
+    `chosen` and `in_doubt` say how the step counts them (`CountedRows`)."""
 
     frame: Frame
     amounts: Amounts | None
@@ -68,6 +70,8 @@ class Feed:
     on: Mapping[str, str]
     in_part: bool = False
     taken: bool = False
+    chosen: bool = False
+    in_doubt: bool = False
 
 
 def amount_columns(frame: Frame) -> list[str]:
@@ -116,6 +120,8 @@ def fed(result: pa.Table, feeds: Sequence[Feed]) -> Amounts:
                     values=values,
                     in_part=feed.in_part,
                     taken=feed.taken,
+                    chosen=feed.chosen,
+                    in_doubt=feed.in_doubt,
                 )
             )
             room -= len(rows)
@@ -133,10 +139,44 @@ def fed(result: pa.Table, feeds: Sequence[Feed]) -> Amounts:
                     values=values.take(at),
                     in_part=part.in_part or feed.in_part,
                     taken=part.taken != feed.taken,
+                    chosen=part.chosen or feed.chosen,
+                    in_doubt=part.in_doubt or feed.in_doubt,
                 )
             )
             room -= len(counted)
     return Amounts(parts=tuple(parts))
+
+
+def picked(feed: Feed, *, largest: bool) -> tuple[Feed, ...]:
+    """`feed` by the row each value is taken from where the values are the `largest` or the smallest
+    of the rows they match: the rows with no other to match, those that have the value alone, and
+    those that share it, in doubt."""
+    rows = feed.rows
+    by = [(rows.column(held),) for held in feed.on.values()]
+    cells = dense(row_codes(by, counts=(rows.num_rows,))[0])[0]
+    values = rows.column(VALUE_COLUMN).combine_chunks()
+    held = pa.table({"cell": cells, "value": values}).group_by("cell")
+    ends = held.aggregate([("value", "max" if largest else "min")])
+    at = array_kernel("index_in", cells, value_set=ends.column("cell").combine_chunks())
+    end = ends.column(f"value_{'max' if largest else 'min'}").combine_chunks().take(at)
+    has_it = array_kernel("equal", values, end)
+    sole = _once(cells, cells)
+    alone = array_kernel("and_", has_it, _once(cells, cells.filter(has_it)))
+    shared = array_kernel("and_not", has_it, alone)
+    alone = array_kernel("and_not", alone, sole)
+    return (
+        replace(feed, rows=rows.filter(sole)),
+        replace(feed, rows=rows.filter(alone), chosen=True),
+        replace(feed, rows=rows.filter(shared), chosen=True, in_doubt=True),
+    )
+
+
+def _once(cells: pa.Array, among: pa.Array) -> pa.Array:
+    """Whether each of `cells` is there once `among` others."""
+    counted = array_kernel("value_counts", among)
+    assert isinstance(counted, pa.StructArray)
+    once = counted.field("values").filter(array_kernel("equal", counted.field("counts"), 1))
+    return array_kernel("is_in", cells, value_set=once)
 
 
 def _parts(amounts: Amounts | None) -> tuple[CountedRows, ...]:

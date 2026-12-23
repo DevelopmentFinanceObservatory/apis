@@ -290,6 +290,37 @@ def test_a_difference_counts_what_it_does_not_take_away(added, warned, aggregati
     assert all(ref in messages[0] for ref in warned or ())
 
 
+@pytest.mark.parametrize("verb", ["aggregate", "rank"])
+@pytest.mark.parametrize("aggregation", ["max", "min"])
+@pytest.mark.parametrize(
+    ("uganda", "nigeria", "message"),
+    [
+        (45.0, 200.0, None),
+        (200.0, 45.0, "Uganda"),
+        (200.0, 200.0, "could not be checked"),
+    ],
+    ids=["of-another", "its-own", "tied"],
+)
+def test_a_largest_or_smallest_value_counts_the_place_it_is_taken_from(
+    uganda, nigeria, message, aggregation, verb
+):
+    """Aid to Uganda, plus the largest or smallest of three countries' aid."""
+    sign = 1 if aggregation == "max" else -1
+    three = _places((_KENYA, sign * 20.0), (_UGANDA, sign * uganda), (_NIGERIA, sign * nigeria))
+    by = ["stat_var_gender"]
+    end = (
+        step("aggregate", _root(), aggregation=aggregation, group_by=by)
+        if verb == "aggregate"
+        else step("rank", _root(), rank_by=by, aggregation=aggregation)
+    )
+    added = step("aggregate", _root(_OTHER), aggregation="sum", group_by=by)
+    _, result = _run(step("sum_of", end, added, on=by), three, _places((_UGANDA, sign * uganda)))
+
+    messages = [each["message"] for each in _warnings(result)]
+    assert len(messages) == (message is not None)
+    assert message is None or message in messages[0]
+
+
 @pytest.mark.parametrize(
     "reporters", [("DEU", None), (None, "DEU"), ("DEU", "DEU"), ("DEU", "FRA")]
 )

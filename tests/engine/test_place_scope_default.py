@@ -504,7 +504,7 @@ def test_multiple_shapes_both_with_real_data_yield_two_real_candidates():
 def test_no_country_has_data_reports_no_observations_flagged_match():
     """No place named, a confirmed shape, but no Earth-listed country carries
     data for it: honest no_data (genuine data gap), never a fabricated
-    definite from _SV existence."""
+    definite from SV existence."""
     graph = _make_graph(obs={})
     result = _run(graph=graph)
 
@@ -1537,6 +1537,21 @@ def test_only_a_scope_that_did_not_settle_leaves_the_rows_unknown(
     assert _stated(_run(graph=graph, sdmx=_scope_sdmx(graph)).spec) == (
         stated if cause == "too_large" else _WHOLE
     )
+
+
+@pytest.mark.parametrize("settled", [False, True])
+def test_only_a_scope_that_settled_states_the_years_with_data(settled: bool) -> None:
+    """The city's year is earlier than the country's. An answer whose place check failed covers
+    the country alone, so it cannot say when the data begin or which years have none."""
+    graph = _make_graph(
+        obs={f"{_SV}|country/A1": _one_point("2020"), f"{_SV}|{_CITY}": _one_point("2015")},
+        cls=_FailedPlaceCheckGraph,
+    )
+    graph.failing = not settled
+
+    years = _run(graph=graph, sdmx=_scope_sdmx(graph)).spec.resolved.years_with_data
+
+    assert (years and (years.start_year, years.end_year)) == ((2015, 2020) if settled else None)
 
 
 class _OneFailedAvailability(ScopeAvailability):

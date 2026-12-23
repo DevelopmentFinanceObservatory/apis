@@ -97,6 +97,7 @@ from dfo_analysis_engine.amounts import (
     amount_columns,
     fed,
     names_its_amounts,
+    picked,
     shared_by_cells,
     shared_by_sum_of,
 )
@@ -2041,14 +2042,7 @@ def _aggregate(
         )
     return _Outcome(
         result=result,
-        feeds=(
-            _feed(
-                frame,
-                call.checked.table,
-                on=call.group_by,
-                in_part=op_spec.aggregation != "sum",
-            ),
-        ),
+        feeds=_reduced(frame, call.checked.table, on=call.group_by, by=op_spec.aggregation),
         # A row over several periods names none of them.
         names_rows=not collapses,
         counted_twice=counted_twice,
@@ -2089,6 +2083,15 @@ def _feed(
         in_part=in_part,
         taken=taken,
     )
+
+
+def _reduced(
+    frame: Input, rows: pa.Table, *, on: Collection[str], by: str | None
+) -> tuple[Feed, ...]:
+    """The `rows` of `frame` that the values of an aggregation `by` count, a largest or smallest
+    value the row it is taken from (`picked`)."""
+    feed = _feed(frame, rows, on=on, in_part=by == "mean")
+    return picked(feed, largest=by == "max") if by in ("max", "min") else (feed,)
 
 
 def _bound_rows(frame: Input, entity: Mapping[str, str]) -> pa.Table:
@@ -2184,14 +2187,7 @@ def _rank(
         )
     return _Outcome(
         result=result,
-        feeds=(
-            _feed(
-                frame,
-                call.window.table,
-                on=by,
-                in_part=op_spec.aggregation not in (None, "sum"),
-            ),
-        ),
+        feeds=_reduced(frame, call.window.table, on=by, by=op_spec.aggregation),
         # A row over several periods names none of them.
         names_rows=not collapses,
         counted_twice=counted_twice,

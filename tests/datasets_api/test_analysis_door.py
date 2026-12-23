@@ -697,12 +697,15 @@ def test_an_answer_due_a_new_check_answers_where_its_run_cannot(
     monkeypatch: pytest.MonkeyPatch, error: Exception | None, status: int
 ) -> None:
     """One analysis thread. Without `error` another run holds it, and with it the run gets the
-    thread and fails."""
+    thread and fails. A run that failed for another reason than want of capacity is not made
+    again for `UNCHECKED_FOR`."""
+    clock = 0.0
+    shared = (DepsCell(), RunningAnalyses(timer=lambda: clock))
     monkeypatch.setattr(analysis_door, "_RUN_WAIT_SECONDS", 0.2)
     stores = Stores()
     roots = _FailingReads(source(stores))
     roots.release.set()
-    with _client(stores, roots, monkeypatch, analysis_max_concurrency=1) as client:
+    with _client(stores, roots, monkeypatch, shared=shared, analysis_max_concurrency=1) as client:
         computed = client.post(_PATH, json={"tree": _TREE})
         assert computed.status_code == 200, computed.text
         with stores.store.transaction() as tx:
@@ -727,6 +730,11 @@ def test_an_answer_due_a_new_check_answers_where_its_run_cannot(
         roots.release.set()
         if error is None:
             held.join(5)
+        if isinstance(error, GraphReadError):
+            reads = roots.reads
+            assert client.post(_PATH, json={"tree": _TREE}).content == computed.content
+            assert roots.reads == reads
+            clock = UNCHECKED_FOR.total_seconds()
         again = client.post(_PATH, json={"tree": _TREE})
 
     assert answered.status_code == status, answered.text

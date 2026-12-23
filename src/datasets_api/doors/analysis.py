@@ -136,7 +136,8 @@ file is still served answers that body there (`analysis.stored_answer`), taking 
 thread and no ledger reservation, so stored answers keep answering while every analysis thread
 computes. One whose check of what its sums count twice failed 15 minutes ago or longer
 (`Answered.recheck`) is computed again, and still answers where that run finds no thread, joins one
-of its key, or fails (`_unless_taken_down`). Any other run then waits for a thread of the analysis executor
+of its key, or fails (`_unless_taken_down`). One that fails is not made again
+by this process for 15 minutes (`RunningAnalyses.check_failed`). Any other run then waits for a thread of the analysis executor
 (`DATASETS_ANALYSIS_MAX_CONCURRENCY`) as keying waits for a slot, up to `_RUN_WAIT_SECONDS`
 or its deadline with `_RUN_QUEUE_PER_THREAD` runs waiting per thread, refusing retryable
 `service_unavailable` (503) at either bound or on a release swap, and computes the key it was
@@ -188,6 +189,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Annotated, Any, Literal
 
+import cachetools
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -203,6 +205,7 @@ from datasets_api.admission import (
 )
 from datasets_api.analysis import (
     STORED,
+    UNCHECKED_FOR,
     UNPRICED,
     AnalysisBounds,
     AnalysisPending,
@@ -675,6 +678,9 @@ def verification_charge(current: Deps, deps: DefinitionDeps) -> VerificationChar
 # The `Retry-After` of a request that joins a run already computing its key.
 _JOIN_RETRY_AFTER_S = 5.0
 
+# The most keys of failed checks one process has, the oldest leaving first.
+_MOST_FAILED_CHECKS = 4_096
+
 
 class RunningAnalyses:
     """The request keys this process is computing.
@@ -682,11 +688,26 @@ class RunningAnalyses:
     One instance serves every caller that runs a keyed analysis in the process: the analysis
     door, and the live share slot check (`presentation_api.newest_frames`) when the app mounts
     both surfaces. So a key computes once, and every other caller answers pending meanwhile.
+    It also has the keys whose run to check a stored answer again failed in the last
+    `UNCHECKED_FOR` by `timer`, which answer as stored until then.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, timer: Callable[[], float] = time.monotonic) -> None:
         self._lock = threading.Lock()
         self._keys: set[str] = set()
+        self._failed_checks: cachetools.TTLCache[str, bool] = cachetools.TTLCache(
+            maxsize=_MOST_FAILED_CHECKS, ttl=UNCHECKED_FOR.total_seconds(), timer=timer
+        )
+
+    def note_failed_check(self, key: str) -> None:
+        """Let the answer stored under `key` stand for `UNCHECKED_FOR` more."""
+        with self._lock:
+            self._failed_checks[key] = True
+
+    def check_failed(self, key: str) -> bool:
+        """Whether a run to check the answer of `key` again failed in the last `UNCHECKED_FOR`."""
+        with self._lock:
+            return key in self._failed_checks
 
     @contextmanager
     def claim(self, key: str) -> Generator[None]:
@@ -778,12 +799,16 @@ class _Keyed:
 _TAKEN_DOWN = frozenset({"snapshot_revoked", "identity_quarantined"})
 
 
-def _unless_taken_down(failed: Exception, *, key: str) -> None:
+def _unless_taken_down(failed: Exception, *, key: str, running: RunningAnalyses) -> None:
     """Let a stored answer due a new check stand in for the run of `key` that `failed`, logged, or
     raise `failed` where a frame was taken down meanwhile, since the answer is then no longer to
-    be served."""
+    be served. A run that computed and failed is noted in `running`, so the next requests answer as
+    stored without one. One that found no capacity or waits for another computes at the next
+    request."""
     if isinstance(failed, Refusal) and failed.code in _TAKEN_DOWN:
         raise failed
+    if not isinstance(failed, Backpressure | AnalysisPending):
+        running.note_failed_check(key)
     logger.warning(
         "datasets_analysis_overlap_unchecked request_key=%s error=%s", key, type(failed).__name__
     )
@@ -990,7 +1015,7 @@ def _analysis_job(
             summary=_wants_summary(body),
             on_hit=renew_on_hit(current),
         )
-        if stored is not None and not stored.recheck:
+        if stored is not None and (not stored.recheck or running.check_failed(prepared.key)):
             answer = stored
         else:
             try:
@@ -1005,7 +1030,7 @@ def _analysis_job(
             except Exception as failed:
                 if stored is None:
                     raise
-                _unless_taken_down(failed, key=prepared.key)
+                _unless_taken_down(failed, key=prepared.key, running=running)
                 answer = stored
     return _ready(answer, body=body, prepared=prepared, current=current, code_index=deps.code_index)
 
@@ -1243,6 +1268,7 @@ class _AnalysisRoutes:
     def __init__(self, cell: DepsCell, *, running: RunningAnalyses) -> None:
         self._cell = cell
         self._analysis_job = functools.partial(_analysis_job, running=running)
+        self._analyses = running
         # The requests waiting for or with a thread of the analysis key executor, and of the
         # analysis executor for a run, an anchor or a verification. Read and written on the
         # event loop alone.
@@ -1557,6 +1583,12 @@ class _AnalysisRoutes:
                 )
                 if keyed.answer is not None:
                     return keyed.answer
+                if (
+                    keyed.unchecked is not None
+                    and keyed.prepared is not None
+                    and self._analyses.check_failed(keyed.prepared.key)
+                ):
+                    return keyed.unchecked
                 try:
                     return await self._on_analysis_thread(
                         self._analysis_job,
@@ -1571,7 +1603,7 @@ class _AnalysisRoutes:
                 except Exception as failed:
                     if keyed.unchecked is None or keyed.prepared is None:
                         raise
-                    _unless_taken_down(failed, key=keyed.prepared.key)
+                    _unless_taken_down(failed, key=keyed.prepared.key, running=self._analyses)
                     return keyed.unchecked
 
             return await _once_more_if_unreadable(run)
