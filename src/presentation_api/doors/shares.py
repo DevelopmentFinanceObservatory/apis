@@ -14,7 +14,8 @@ that a replace giving a live `card` share several cards makes it a `canvas` shar
 share stays one, and no other replace changes a share's kind. A live share has at most `MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on
 create and on replace (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 400 `request_invalid` at `/cards`.
 `payload` is website-owned JSON of at most `presentation_store.MAX_SHARE_PAYLOAD_BYTES` (10 MiB)
-as compact UTF-8, stored as given and read back on GET. A larger one refuses 413
+as compact UTF-8, each number counted at its stored length, a plain decimal. It is stored as
+given and read back on GET. A larger one refuses 413
 `payload_too_large`, and one containing NaN or Infinity, which JSON lacks, 400 `request_invalid`
 at `/payload`. The create spends one unit of the caller's `share` limit
 (`datasets_api.allowance`, caller named by `dfo_platform.caller.resolve_caller`), refusing 429
@@ -513,7 +514,8 @@ class CreateShareBody(BaseModel):
     payload: JsonValue = Field(
         default=None,
         description="website-owned JSON stored with the share as given and read back on GET, "
-        f"at most {MAX_SHARE_PAYLOAD_BYTES} bytes as compact UTF-8",
+        f"at most {MAX_SHARE_PAYLOAD_BYTES} bytes as compact UTF-8, each number counted as "
+        "a plain decimal",
     )
     write_token: str | None = Field(
         default=None,
