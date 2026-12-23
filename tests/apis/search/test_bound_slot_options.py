@@ -7,6 +7,7 @@ values, declared roles and years. Counts are the rows a resubmit of the pick ser
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -465,6 +466,7 @@ def _debt_facts(menu: Sequence[str], years: Mapping[str, list[int]]):
         menus={"financialFlowType": menu},
         plan=cast(PairPlan, object()),
         member_facts={},
+        served_members=(),
         served_filter=RoleServedFilter(
             probe_entities={_RECIPIENT: [_KEN]},
             open_axes=frozenset(),
@@ -501,6 +503,78 @@ def test_a_first_answer_counts_a_bound_slots_options_from_the_rows_the_index_lis
         "Principal": 0,
     }
     assert fact.undecided == frozenset()
+
+
+def test_an_open_slot_counts_a_value_that_only_another_role_class_takes(
+    unlisted_index: CodeIndex,
+):
+    """Kenya's debt total states no provider, and IMF credit, its only loan series, does. An
+    answer over the total counts loans from the IMF series, which a pick of loans serves."""
+    total, imf = "dfo/debt/total", "dfo/debt/imf"
+    rows = tuple(
+        dataclasses.replace(
+            _debt_row("Outstanding"),
+            dcid=dcid,
+            observation_properties=roles,
+            constraint_properties=constraints,
+        )
+        for dcid, roles, constraints in (
+            (total, (_RECIPIENT,), {}),
+            (imf, (_PROVIDER, _RECIPIENT), {"financingResource": "Loan"}),
+        )
+    )
+    unlisted_index.listed_statvars = rows
+    unlisted_index.listed_by_five_tuple = {
+        FiveTuple("FinancialFlow", "amount", "measuredValue", "Nominal"): rows
+    }
+
+    [fact] = option_axis_facts(
+        ShapeDraft(
+            shape_id="debt",
+            label="debt",
+            pop_type_dcid="FinancialFlow",
+            meas_prop_dcid="amount",
+            stat_type_dcid="measuredValue",
+            meas_qual_dcid="Nominal",
+            meas_denom_dcid=None,
+            slot_keys=(
+                SlotKeyDraft(axis="how", property_dcid="financingResource", label="resource"),
+            ),
+            declared_roles=(_RECIPIENT,),
+            sv_arc_facts={
+                total: {
+                    "populationType": _nodes("FinancialFlow"),
+                    "measuredProperty": _nodes("amount"),
+                    "statType": _nodes("measuredValue"),
+                    "measurementQualifier": _nodes("Nominal"),
+                    "observationProperties": _nodes(_RECIPIENT),
+                }
+            },
+        ),
+        [],
+        menus={"financingResource": ["Loan", "Grant"]},
+        plan=cast(PairPlan, object()),
+        member_facts={},
+        served_members=(total,),
+        served_filter=RoleServedFilter(
+            probe_entities={_RECIPIENT: [_KEN]},
+            open_axes=frozenset(),
+            years=None,
+            coverage=build_coverage_index(
+                [
+                    (total, "f", ABSENT_ENTITY, _KEN, [2019, 2020, 2021]),
+                    (imf, "f", "InternationalMonetaryFund", _KEN, [2020, 2021]),
+                ],
+                role_names={
+                    total: RoleNames(donor=None, recipient=_RECIPIENT),
+                    imf: RoleNames(donor=_PROVIDER, recipient=_RECIPIENT),
+                },
+            ),
+        ),
+        facets_pinned=False,
+    )
+
+    assert {value: fact.rows(value).rows for value in ("Loan", "Grant")} == {"Loan": 2, "Grant": 0}
 
 
 def test_a_merged_menu_leaves_an_option_one_member_did_not_count_uncounted():

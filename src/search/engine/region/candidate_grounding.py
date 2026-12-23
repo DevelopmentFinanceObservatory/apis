@@ -1082,6 +1082,7 @@ def _finish_candidate(
         bindings=cand_bindings,
         plan=groundwork.plan,
         member_facts=cand_served_member_facts,
+        served_members=cand_mat.sv_dcids,
         served_filter=served_filter,
         facets_pinned=groundwork.facets_pinned,
     ).options

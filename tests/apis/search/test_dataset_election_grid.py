@@ -154,9 +154,11 @@ from dfo_apis.search.retrieval.materialise.role_resolve import (
     admit_population,
 )
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
-from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan, plan_pairs
+from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
 from dfo_apis.search.retrieval.units.departures import WarningKey, warning_key
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -200,6 +202,7 @@ from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.candidates import walk_alternate
 from search.engine.region.grounding import _ground_answer
 from search.engine.region.option_coverage import (
+    PickServed,
     RoleServedFilter,
     _maybe_enrich_slot_options,
     option_axis_facts,
@@ -2389,6 +2392,12 @@ class _DatasetRowsFilter:
             for sv, facts in member_facts.items()
         }
 
+    def served_picks(self, member_facts, picks) -> list[PickServed]:
+        served = self.served(member_facts)
+        return [
+            PickServed({k: r for sv in svs for k, r in served[sv].items()}, None) for svs in picks
+        ]
+
 
 def test_each_pick_counts_the_facets_of_its_own_election_where_picks_share_a_row(monkeypatch):
     """Flow F1 and sector A both read `collide_shared`, from `_BROAD` and from `_DETAIL`.
@@ -2404,6 +2413,7 @@ def test_each_pick_counts_the_facets_of_its_own_election_where_picks_share_a_row
         menus={"flow": ["F1"], "sector": ["A"]},
         plan=PairPlan(members=(), years=None, declared=NO_DECLARED_POLICIES),
         member_facts={},
+        served_members=(),
         served_filter=cast(RoleServedFilter, _DatasetRowsFilter()),
         facets_pinned=False,
     )
@@ -2454,12 +2464,57 @@ def test_a_subject_place_menu_is_counted_from_the_plan_only_when_one_dataset_can
         menus={"sector": ["A", "B", "D"]},
         plan=PairPlan(members=(), years=None, declared=NO_DECLARED_POLICIES),
         member_facts={row.dcid: IndexMemberFacts(row=row, dataset=BROAD) for row in _PLACE_ROWS},
+        served_members=(),
         served_filter=None,
         facets_pinned=False,
     )
 
     counts = {value: facts[0].rows(value).rows for value in ("A", "B", "D")} if facts else None
     assert counts == counted
+
+
+def test_a_latest_place_menu_counts_each_pick_in_the_newest_period_it_reaches(monkeypatch):
+    """Sector A's series ends in 2023 and sector B's in 2020, so a `latest` answer over both
+    serves A alone. A pick of B is a `latest` read of B, which serves its 2020 row."""
+    use_index(monkeypatch, fixture_index(rows=_PLACE_ROWS, ranks={BROAD: 0}))
+    plan = plan_pairs(
+        [
+            PlanSeries(
+                stat_var=sv,
+                role_tuple=(("observationAbout", "geoId/1"),),
+                candidates=(
+                    Facet(
+                        facet_id="annual",
+                        provenance_id=BROAD,
+                        obs_count=5,
+                        earliest_date="2016",
+                        latest_date=last,
+                        measurement_method=None,
+                        unit=None,
+                    ),
+                ),
+            )
+            for sv, last in (("place_a", "2023"), ("place_b", "2020"))
+        ],
+        members=["place_a", "place_b"],
+        years="latest",
+        declared=NO_DECLARED_POLICIES,
+    )
+    assert [s.stat_var for s in plan.served] == ["place_a"]
+
+    [fact] = option_axis_facts(
+        _derived_shape(_PLACE_AMOUNT, index_rows=_PLACE_ROWS),
+        [],
+        menus={"sector": ["A", "B"]},
+        plan=plan,
+        member_facts={row.dcid: IndexMemberFacts(row=row, dataset=BROAD) for row in _PLACE_ROWS},
+        served_members=["place_a"],
+        served_filter=None,
+        facets_pinned=False,
+    )
+
+    assert {value: fact.rows(value).rows for value in ("A", "B")} == {"A": 1, "B": 1}
+    assert fact.elected == {"A": "2023", "B": "2020"}
 
 
 # ---------------------------------------------------------------------------

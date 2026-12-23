@@ -20,6 +20,7 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.families.values.measure_election import (
     identity_query,
+    listed_axis_values,
 )
 from dfo_apis.search.families.values.walked_members import (
     walked_family_label,
@@ -37,8 +38,6 @@ from dfo_apis.search.runtime.errors import (
     RoleSignatureError,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.views.members import five_tuple_rows
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.statvar_members.logged import logged_five_tuple
 from dfo_data_tools.indexes.statvar_members.reverse import five_tuple_reverse_filters
@@ -107,31 +106,14 @@ def _reads_slot_taxonomy(shape: ShapeDraft) -> bool:
 
 
 def _listed_axis_values(state: _PromoteState, axes: Sequence[str]) -> dict[str, list[str]] | None:
-    """The values of `axes` across the shape's whole five-tuple family, read from the code
-    index, or None when the index does not list the five-tuple whole. An axis no member
-    declares is left out.
-
-    Only a five-tuple with a listed row is whole: the export refuses unless the index has
-    every `StatVar` a graph read under the five-tuple's own filters returns
-    (`_verify_listed_five_tuples` in `code_index/exchange/export.py`, the filters
-    `_family_axis_sample` reads under). A five-tuple with index rows alone can have variables
-    the index leaves out, and so can a family with an unresolved qualifier, which its
-    five-tuple does not state.
-
-    A row's `constraint_properties` are the constraint arcs of its `StatVar`: the export
-    refuses a declared property with no value, several values or an unresolved one. Values
-    come in the order of the first dcid that declares each, the order a graph sample gives
-    (`_confirm_axes_against_family`)."""
-    index = get_index()
-    ft = state.ft
-    listed = index.listed_by_five_tuple.get(ft)
-    if not listed or state.family_measurement_qualifiers != {ft.measurement_qualifier}:
+    """The values of `axes` across the shape's whole five-tuple family
+    (`measure_election.listed_axis_values`, whose rows are those the filters of
+    `_family_axis_sample` read, in the order a graph sample gives), or None where the code
+    index does not list it whole. A family with an unresolved qualifier can have variables
+    the index leaves out, since its five-tuple does not state it."""
+    if state.family_measurement_qualifiers != {state.ft.measurement_qualifier}:
         return None
-    values: dict[str, dict[str, None]] = {axis: {} for axis in axes}
-    for row in sorted((*five_tuple_rows(index, ft), *listed), key=lambda row: row.dcid):
-        for axis in values.keys() & row.constraint_properties.keys():
-            values[axis][row.constraint_properties[axis]] = None
-    return {axis: list(found) for axis, found in values.items() if found}
+    return listed_axis_values(state.ft, axes)
 
 
 class _FamilyAxisValues(NamedTuple):

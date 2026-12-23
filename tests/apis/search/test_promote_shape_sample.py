@@ -22,6 +22,7 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.families.values import measure_election
 from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.families.values.measure_families import log_refused_election
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
@@ -444,7 +445,7 @@ def _sample_family(
 ) -> tuple[list[str], list[str]]:
     """The sampled values of `flowKind`, and the leads of the reverse reads made for them."""
     index = _family_index(listed=listed)
-    monkeypatch.setattr(promote_shape, "get_index", lambda: index)
+    monkeypatch.setattr(measure_election, "get_index", lambda: index)
     reader = SampleReader(
         serve=True,
         arcs={

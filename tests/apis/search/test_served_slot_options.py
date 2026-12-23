@@ -426,6 +426,27 @@ def test_an_unbound_role_bearing_menu_lists_only_the_options_the_answer_serves(m
     assert roots == spec.resolved.download.rows == 4
 
 
+def test_a_latest_menu_counts_each_pick_in_the_year_its_own_members_elect(monkeypatch):
+    """Under `latest` the answer serves one year for all its members, and a pick elects
+    again over its own. Technical assistance runs to 2021 and the project-type members to
+    2020. Every count is the rows the option's own resubmit downloads."""
+    latest = "latest"
+    [spec] = _crs_region(monkeypatch, bound={}, window=latest).specs
+
+    modality = _menu(spec, _MODALITY)
+    assert modality == {
+        "CRSCooperationModalityC": 2,
+        "CRSCooperationModalityC01": 2,
+        "CRSCooperationModalityD": 1,
+        "CRSCooperationModalityD02": 1,
+    }
+    for prop, menu in ((_MODALITY, modality), (_PURPOSE, _menu(spec, _PURPOSE))):
+        for value, rows in menu.items():
+            [pick] = _crs_region(monkeypatch, bound={prop: value}, window=latest).specs
+            assert pick.resolved.download is not None
+            assert (value, pick.resolved.download.rows) == (value, rows)
+
+
 def test_an_unbound_hierarchical_menu_counts_each_level_through_its_descendants(monkeypatch):
     """The two-level purpose menu lists roots and their children. Social infrastructure
     (100) holds all four rows, education (110) the three in policy and administration
@@ -865,8 +886,8 @@ def test_a_menu_counted_at_zero_for_every_option_is_left_uncounted(monkeypatch, 
     metadata, counting finds no series for any option. The answer still serves data, so
     the menus with a served option stay, uncounted, under a warning."""
     monkeypatch.setattr(
-        "search.engine.region.option_coverage.RoleServedFilter.served",
-        lambda self, member_facts: {},
+        "search.engine.region.option_coverage.RoleServedFilter._served_in",
+        lambda self, member_facts, family_year: {},
     )
     with caplog.at_level("WARNING", logger="search.engine.region.option_coverage"):
         spec = _resubmit(monkeypatch)
@@ -974,7 +995,11 @@ def _instrument_facts(monkeypatch, *, open_axes, answer_members, series):
     from typing import cast
 
     from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
-    from search.engine.region.option_coverage import RoleServedFilter, option_axis_facts
+    from search.engine.region.option_coverage import (
+        PickServed,
+        RoleServedFilter,
+        option_axis_facts,
+    )
 
     picks = {
         "Bonds": _instrument_pick("Bonds", "debtor"),
@@ -985,8 +1010,11 @@ def _instrument_facts(monkeypatch, *, open_axes, answer_members, series):
         lambda query, prop, values: {value: picks[value] for value in values},
     )
     monkeypatch.setattr(
-        "search.engine.region.option_coverage.RoleServedFilter.served",
-        lambda self, member_facts: {sv: series(sv) for sv in member_facts},
+        "search.engine.region.option_coverage.RoleServedFilter.served_picks",
+        lambda self, member_facts, picks: [
+            PickServed({key: rows for sv in svs for key, rows in series(sv).items()}, None)
+            for svs in picks
+        ],
     )
     shape = ShapeDraft(
         shape_id="debt",
@@ -1003,7 +1031,8 @@ def _instrument_facts(monkeypatch, *, open_axes, answer_members, series):
         [],
         menus={_INSTRUMENT: ["Bonds", "Loans"]},
         plan=cast(PairPlan, object()),
-        member_facts=dict.fromkeys(answer_members),
+        member_facts={},
+        served_members=answer_members,
         served_filter=RoleServedFilter(
             probe_entities={"debtor": ["country/KEN"]},
             open_axes=open_axes,
@@ -1294,12 +1323,17 @@ def test_a_bulk_read_options_rows_are_exact_only_in_one_facet(
     _assert_option_bounds_its_pick(rows_counted, rows_exact, pick)
 
 
-def test_a_merged_options_rows_are_its_parts_download_rows_under_latest(monkeypatch):
-    """Aid for education and aid for basic health care from Germany and France merge into
-    one answer, read at the latest year. Education's latest year is 2021, from France
-    alone, and health care's is 2020, so a pick of project-type interventions downloads
-    one row of each, the two the merged option states."""
-    rows = _TWO_DONORS_DIFFERENT_LAST_YEARS
+@pytest.mark.parametrize("health_year", [2020, 2021], ids=["years-differ", "years-agree"])
+def test_a_merged_option_is_counted_where_its_parts_elect_one_year(monkeypatch, health_year):
+    """Aid for education and aid for basic health care from Germany and France merge into one
+    answer, read at the latest year. Education's latest year is 2021, from France alone. A
+    pick on the merged answer reads one year for both, so its count is the sum of theirs when
+    health care elects 2021 too, and is not stated when it elects 2020."""
+    rows = [
+        (_PROJECT_EDUCATION, "crs", _DEU, _GTM, [2020]),
+        (_PROJECT_EDUCATION, "crs", _FRA, _GTM, [2021]),
+        (_PROJECT_HEALTH, "crs", _DEU, _GTM, [health_year]),
+    ]
     members = list(dict.fromkeys(row[0] for row in rows))
     coverage = patch_coverage(monkeypatch, rows, role_names=dict.fromkeys(members, _ROLE_NAMES))
     read = {"origins": (_DEU, _FRA), "rows": rows, "coverage": coverage, "window": "latest"}
@@ -1309,11 +1343,11 @@ def test_a_merged_options_rows_are_its_parts_download_rows_under_latest(monkeypa
     [merged], _residual = _collapse([education, replace(health, earliest_index=1)], coverage)
 
     option = _option(merged.spec, _MODALITY, "CRSCooperationModalityC01")
-    downloads = [part.specs[0].resolved.download for part in (education, health)]
-    assert all(d is not None and d.rows_exact for d in downloads)
+    pick = _crs_region(monkeypatch, bound={}, definition=merged.spec.definition, **read).specs[0]
+    assert pick.resolved.download is not None
+    assert pick.resolved.download.rows == (2 if health_year == 2021 else 1)
     assert (option.served_rows, option.served_rows_exact) == (
-        sum(d.rows for d in downloads if d is not None),
-        True,
+        (2, True) if health_year == 2021 else (None, None)
     )
 
 

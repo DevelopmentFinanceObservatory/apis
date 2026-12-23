@@ -291,6 +291,30 @@ class PairPlan:
             request_filtered=self.request_filtered,
         )
 
+    def over_members(self, members: Collection[str]) -> PairPlan:
+        """The plan of a read of `members` alone, some of this plan's members: their observation
+        groups and probes, elected again without the others'. A `latest` read then serves the
+        newest period `members` reach."""
+        kept = plan_pairs(
+            [s for s in self.series if s.stat_var in members],
+            members=[sv for sv in self.members if sv in members],
+            years=self.years,
+            scope=self.scope,
+            roles=self.roles,
+            places=self.places,
+            probes={sv: probe for sv, probe in self.probes.items() if sv in members} or None,
+            index_sourced=self.index_sourced,
+            declared=self.declared,
+            elect=self.elect,
+            national_currency=self.national_currency,
+        )
+        return replace(
+            kept,
+            omitted=self.omitted,
+            left_out=self.left_out,
+            request_filtered=self.request_filtered,
+        )
+
     def every_date(self) -> PairPlan:
         """Re-elect the existing candidates and probes with the window removed."""
         return self.windowed(None)

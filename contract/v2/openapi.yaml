@@ -6369,6 +6369,7 @@ components:
       properties:
         items:
           type: array
+          description: Empty with partial false when the axis has nothing to pick; for a constraint slot, no code found for it gives rows for the dataset's entities and years.
           items: { $ref: "#/components/schemas/OptionItem" }
         partial:
           type: boolean

@@ -31,12 +31,15 @@ from dfo_apis.search.families.values.bound_values import (
 from dfo_apis.search.families.values.measure_election import (
     entity_role_keys,
     identity_query,
+    listed_axis_values,
     served_open_axes,
     shape_query,
     slot_expansions,
 )
 from dfo_apis.search.families.values.measure_families import (
+    as_member_five_tuple,
     index_carries_shape,
+    shape_five_tuple,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.families.values.walked_members import (
@@ -607,6 +610,10 @@ class _GroundingLookup:
     labels: dict[str, str]
     slot_pairs: list[tuple[SlotKeyDraft, SlotBindingDraft | None]]
     level_options_by_key: dict[str, tuple[LevelOption, ...]]
+    # The option values of each slot of a shape the code index does not include, by
+    # `axis:property`, and the keys whose values are those of the whole five-tuple family.
+    taxonomy: Mapping[str, list[str]]
+    whole_taxonomy_keys: frozenset[str]
     # Constraint values a member the shape stands for or a served member asserts, by
     # `axis:property`.
     evidenced_values: dict[str, set[str]]
@@ -616,6 +623,31 @@ class _GroundingLookup:
     role_refs: dict[str, GraphRef]
     # The first type of each bound entity, read beside `labels`.
     node_types: dict[str, str]
+
+
+def _whole_open_axes(
+    shape: ShapeDraft, slot_pairs: Sequence[tuple[SlotKeyDraft, SlotBindingDraft | None]]
+) -> dict[str, list[str]]:
+    """By `axis:property`, the values each unbound slot of role-bearing `shape` takes across
+    its whole five-tuple family, where the code index lists that family
+    (`measure_election.listed_axis_values`). Empty elsewhere, and where a member's qualifier
+    is unresolved, since the five-tuple does not state it. A subject-place family's options
+    are counted by graph reads, one set for each option, so it keeps the values its shape
+    has."""
+    if not is_role_bearing(shape) or any(
+        shape.meas_qual_dcid is None and "measurementQualifier" in arcs
+        for arcs in (shape.sv_arc_facts or {}).values()
+    ):
+        return {}
+    open_slots = {
+        slot.property_dcid: f"{slot.axis}:{slot.property_dcid}"
+        for slot, binding in slot_pairs
+        if slot.property_dcid is not None
+        and slot.axis in ("what", "how")
+        and (binding is None or binding.kind == "unbound")
+    }
+    listed = listed_axis_values(as_member_five_tuple(shape_five_tuple(shape)), list(open_slots))
+    return {open_slots[prop]: values for prop, values in (listed or {}).items()}
 
 
 def _ground_answer_lookup(
@@ -639,6 +671,9 @@ def _ground_answer_lookup(
     root, its children and every other root (`CodeIndex.level_scoped_options`). Unbound
     slots and bound sets offer each root and its children. Deeper levels are excluded from
     the lookup.
+    The unbound slots of a role-bearing family the code index lists whole are offered every
+    value it takes (`_whole_open_axes`). Any other slot of a shape the index does not include
+    is offered the values of its slot taxonomy.
     A slot gets an index-sourced menu only when a dataset that can serve the family
     `bindings`, the roles' keys and `open_axes` state publishes a row including its property
     (`dfo_data_tools.indexes.code_index.views.members.offers_slot`), so a table without the slot's code system does not offer any
@@ -674,6 +709,8 @@ def _ground_answer_lookup(
     resolved_role_bindings = role_bindings(roles)
     name_dcids.update(dcid for dcid, _role in resolved_role_bindings)
     level_options_by_key: dict[str, tuple[LevelOption, ...]] = {}
+    taxonomy: Mapping[str, list[str]] = shape_draft.slot_taxonomy or {}
+    whole_taxonomy_keys = shape_draft.whole_taxonomy_keys
     if shape_draft.slot_taxonomy_index_sourced:
         index = get_index()
         bound_keys = frozenset(role for _dcid, role in resolved_role_bindings)
@@ -698,7 +735,10 @@ def _ground_answer_lookup(
             level_options_by_key[key] = opts
             name_dcids.update(o.dcid for o in opts)
     else:
-        for option_dcids in (shape_draft.slot_taxonomy or {}).values():
+        whole = _whole_open_axes(shape_draft, slot_pairs)
+        taxonomy = {**taxonomy, **whole}
+        whole_taxonomy_keys |= whole.keys()
+        for option_dcids in taxonomy.values():
             name_dcids.update(option_dcids)
 
     # Citations keep their first-seen order, and join no batch (`refs.provenance_labels`).
@@ -750,6 +790,8 @@ def _ground_answer_lookup(
         labels=labels,
         slot_pairs=slot_pairs,
         level_options_by_key=level_options_by_key,
+        taxonomy=taxonomy,
+        whole_taxonomy_keys=whole_taxonomy_keys,
         evidenced_values=evidenced_values,
         prov_dcids=prov_dcids,
         resolved_role_bindings=resolved_role_bindings,
@@ -859,7 +901,7 @@ def _build_grounded_slots(
                         )
                     )
             else:
-                option_dcids = (shape_draft.slot_taxonomy or {}).get(taxonomy_key, [])
+                option_dcids = lookup.taxonomy.get(taxonomy_key, [])
                 option_refs = _refs_present(option_dcids, labels) if option_dcids else []
                 if option_refs:
                     slot_options.append(
@@ -869,7 +911,9 @@ def _build_grounded_slots(
                                 SlotOption(value=SlotValue(ref=ref, value_kind=value_kind))
                                 for ref in option_refs
                             ],
-                            truncated=taxonomy_key not in shape_draft.whole_taxonomy_keys,
+                            # A value with no label is left out of the menu.
+                            truncated=taxonomy_key not in lookup.whole_taxonomy_keys
+                            or len(option_refs) < len(option_dcids),
                             source="observed",
                         )
                     )

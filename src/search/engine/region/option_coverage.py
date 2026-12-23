@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Literal, NamedTuple, get_args
 
 import search.engine.region.observations.party_totals as party_totals_rules
@@ -37,6 +38,7 @@ from dfo_apis.search.families.values.measure_election import (
     identity_query,
     members_by_value,
     served_rows,
+    shape_listed_rows,
     shape_query,
     without_values,
 )
@@ -150,6 +152,7 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
 from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.window import latest_period
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
@@ -334,6 +337,14 @@ class _FacetSource(NamedTuple):
     provenance_id: str | None
 
 
+class PickServed(NamedTuple):
+    """The observation groups a pick serves and, under `latest`, the period it elects
+    (`OptionServedFact.elected`)."""
+
+    series: ServedSeriesRows
+    elected: str | None
+
+
 @dataclass(frozen=True, slots=True)
 class RoleServedFilter:
     """The served test of a role-bearing answer, read in memory from the coverage index.
@@ -343,8 +354,8 @@ class RoleServedFilter:
     at the answer's bound roles with a point inside `years` in a facet its elected dataset
     publishes, the rows the role paths elect a facet from
     (`dfo_data_tools.materialise.facets.candidates.role_bearing_facets`). Use the union of years across those facets. For
-    `latest`, count groups with data in the shared year elected over all members' rows
-    (`CoverageIndex.elected_family_year`, `CoverageIndex.series_years`). `probe_entities` maps each
+    `latest`, count groups with data in the one year elected over the rows of the members a pick
+    reads (`CoverageIndex.elected_years`, `CoverageIndex.series_years`). `probe_entities` maps each
     declared role name to its bound entities (`coverage_probe_role_entities`). A role it
     omits stays open. No graph or SDMX request is made.
 
@@ -385,9 +396,52 @@ class RoleServedFilter:
     party_totals: LeftOutTotals | None = None
 
     def served(self, member_facts: Mapping[str, MemberFacts]) -> Mapping[str, ServedSeriesRows]:
-        """Return the served observation groups and their rows for each covered member."""
-        window = self.years if isinstance(self.years, TimeWindow) else None
-        latest = self.years == "latest"
+        """Return the served observation groups and their rows for each covered member of a
+        read of `member_facts`."""
+        year = self.elected_years(member_facts, [tuple(member_facts)])[0]
+        return self._served_in(member_facts, year)
+
+    def served_picks(
+        self, member_facts: Mapping[str, MemberFacts], picks: Sequence[Sequence[str]]
+    ) -> list[PickServed]:
+        """What a read of each of `picks`, some of the members `member_facts`, serves. Under
+        `latest` each is counted in the year its own members elect, as its resubmit reads
+        them, with one coverage read for the elections and one for each year elected."""
+        years = self.elected_years(member_facts, picks)
+        reads: dict[int | None, dict[str, MemberFacts]] = {}
+        for year, svs in zip(years, picks, strict=True):
+            reads.setdefault(year, {}).update((sv, member_facts[sv]) for sv in svs)
+        served = {year: self._served_in(members, year) for year, members in reads.items()}
+        return [
+            PickServed(_pick_series(served[year], svs), None if year is None else str(year))
+            for year, svs in zip(years, picks, strict=True)
+        ]
+
+    def elected_years(
+        self, member_facts: Mapping[str, MemberFacts], picks: Sequence[Sequence[str]]
+    ) -> list[int | None]:
+        """The year a `latest` read of each of `picks` serves, None for one with no year to elect
+        and under any other window."""
+        if self.years != "latest" or not any(picks):
+            return [None] * len(picks)
+        return self.coverage.elected_years(
+            selections=[
+                SeriesSelection(variables=svs, bound=self._bound(names))
+                for names, svs in self._by_roles(member_facts).items()
+            ],
+            reads=picks,
+            admits=self._admits(member_facts),
+        )
+
+    def _by_roles(self, members: Iterable[str]) -> dict[RoleNames, list[str]]:
+        by_roles: dict[RoleNames, list[str]] = {}
+        for sv in members:
+            if (names := self.coverage.role_names.get(sv)) is not None:
+                by_roles.setdefault(names, []).append(sv)
+        return by_roles
+
+    def _admits(self, member_facts: Mapping[str, MemberFacts]) -> Callable[[str, str], bool]:
+        """Whether a member's elected dataset publishes a facet."""
         datasets = elected_datasets(member_facts)
         metadata = self.coverage.facet_metadata
 
@@ -395,25 +449,20 @@ class RoleServedFilter:
             found = metadata.get(facet_id)
             return publishes(datasets, sv, _FacetSource(found.provenance_id if found else None))
 
-        by_roles: dict[RoleNames, list[str]] = {}
-        for sv in member_facts:
-            if (names := self.coverage.role_names.get(sv)) is not None:
-                by_roles.setdefault(names, []).append(sv)
+        return admits
+
+    def _served_in(
+        self, member_facts: Mapping[str, MemberFacts], family_year: int | None
+    ) -> Mapping[str, ServedSeriesRows]:
+        """What `served` returns, where a `latest` read serves `family_year`."""
+        window = self.years if isinstance(self.years, TimeWindow) else None
+        latest = self.years == "latest"
+        metadata = self.coverage.facet_metadata
+        admits = self._admits(member_facts)
         conversion = self.conversion
         counted = conversion if isinstance(conversion, CountedConversion) else None
-        family_year = (
-            self.coverage.elected_family_year(
-                selections=[
-                    SeriesSelection(variables=svs, bound=self._bound(names))
-                    for names, svs in by_roles.items()
-                ],
-                admits=admits,
-            )
-            if latest
-            else None
-        )
         served: dict[str, dict[ServedSeries, SeriesRows]] = {}
-        for names, svs in by_roles.items():
+        for names, svs in self._by_roles(member_facts).items():
             role_names: dict[Role, str] = {
                 role: name
                 for role, name in (("recipient", names.recipient), ("donor", names.donor))
@@ -581,10 +630,11 @@ def _pick_population(
     )
 
 
-type _PickGroup = tuple[Literal["elected", "population"], str | None]
+type _PickGroup = tuple[Literal["elected", "population", "other_class"], str | None]
 """The members a pick is counted over (`option_axis_facts`): those of the dataset its
-election serves, by provenance, or those of the population it is drawn from, by the bound
-property it leaves open, None for the answer's own."""
+election serves, by provenance, those of the population it is drawn from, by the bound
+property it leaves open, None for the answer's own, or those of another role class, by the
+property picked."""
 
 
 class _IndexPick(NamedTuple):
@@ -645,16 +695,54 @@ def _known_option_members(
     if shape.bound_option_members is not None and prop in shape.bound_option_members:
         walked = shape.bound_option_members[prop]
         return {value: dict(found) for value in values if (found := walked.get(value))}
+    return _listed_option_members(shape, bindings, prop, values, role_keys)
+
+
+def _other_class_values(
+    shape: ShapeDraft,
+    bound: Mapping[str, Collection[str]],
+    prop: str,
+    values: Sequence[str],
+    role_keys: RoleKeys,
+) -> list[str]:
+    """Those of `values`, which no member of the answer's population includes, that a variable
+    the code index lists for the five-tuple includes on `prop` beside the values `bound`
+    admits, while it declares every role a pick states. The population has one role class, and a pick can elect another: IMF credit
+    states its provider and the debt total does not."""
+    if not values:
+        return []
+    keys = role_keys.bound | role_keys.open
+    rows = {
+        row.dcid: row.constraint_properties[prop]
+        for row in shape_listed_rows(shape)
+        if prop in row.constraint_properties
+        and all(row.constraint_properties.get(p) in admitted for p, admitted in bound.items())
+        and covers_role_keys(tuple(row.observation_properties), keys)
+    }
+    return [value for value, found in members_by_value(rows, values).items() if found]
+
+
+def _listed_option_members(
+    shape: ShapeDraft,
+    bindings: Sequence[SlotBindingDraft],
+    prop: str,
+    values: Sequence[str],
+    role_keys: RoleKeys,
+) -> dict[str, dict[str, MemberFacts]]:
+    """For each of `values`, the members the mint elects for a pick of it on `prop` from the
+    variables the code index lists for the five-tuple (`listed_group`), none where no variable
+    includes the value beside the other bound slots. A value the election leaves undecided is
+    left out, and so is every value of a five-tuple the index does not list."""
     index = get_index()
     known: dict[str, dict[str, MemberFacts]] = {}
+    axis = next((slot.axis for slot in shape.slot_keys if slot.property_dcid == prop), "how")
+    others = [b for b in bindings if b.property_dcid != prop]
     for value in values:
         query = shape_query(
             shape,
             [
-                b.model_copy(update={"kind": "value", "value_dcids": [value]})
-                if b.property_dcid == prop
-                else b
-                for b in bindings
+                *others,
+                SlotBindingDraft(axis=axis, property_dcid=prop, kind="value", value_dcids=[value]),
             ],
             role_keys.bound,
             open_role_keys=role_keys.open,
@@ -706,12 +794,18 @@ def option_axis_facts(
     menus: Mapping[str, Sequence[str]],
     plan: ReadPlan | None,
     member_facts: Mapping[str, MemberFacts],
+    served_members: Collection[str],
     served_filter: RoleServedFilter | None,
     facets_pinned: bool,
     conversion: CountConversion = None,
 ) -> tuple[OptionServedFact, ...]:
     """Return the observation groups and rows each option would serve for what and how
-    slots in `menus` (property to option value dcids).
+    slots in `menus` (property to option value dcids). `served_members` are the variables
+    the answer serves. `member_facts` can hold more, the population they were elected from.
+
+    Under `latest` an option counts in the year its pick's own members elect, or for a
+    subject-place family in the newest period they reach, since the pick is a `latest`
+    read of them alone. That period can differ from the answer's.
 
     A role-bearing family counts in memory (`served_filter`), each option over the members
     its pick reads: the family the code index elects with the option bound where the index
@@ -769,8 +863,8 @@ def option_axis_facts(
     role_keys = entity_role_keys(served_filter.probe_entities, open_axes=served_filter.open_axes)
     # Each pick is counted over the members of the group it reads from: the dataset its
     # election serves, or the population it is drawn from. A row two datasets publish thus
-    # counts the facets of each pick's dataset. The picks of one group overlap, so the
-    # coverage index is read once per group.
+    # counts the facets of each pick's dataset. The picks of one group overlap, so they
+    # share its coverage reads (`RoleServedFilter.served_picks`).
     groups: dict[_PickGroup, dict[str, MemberFacts]] = {}
     prop_picks: dict[str, dict[str, tuple[_PickGroup, Sequence[str]]]] = {}
     undecided: dict[str, frozenset[str]] = {}
@@ -804,10 +898,27 @@ def option_axis_facts(
             group = ("population", None)
         if population is not None:
             groups[group] = dict(population.members)
+            picked = population.picks(prop, menus[prop])
             prop_picks[prop] = {
                 value: (group, _serving_open_keys(population.members, svs, role_keys.open))
-                for value, svs in population.picks(prop, menus[prop]).items()
+                for value, svs in picked.items()
             }
+            unheld = _other_class_values(
+                shape, bound, prop, [value for value, svs in picked.items() if not svs], role_keys
+            )
+            if unheld:
+                elsewhere = _listed_option_members(shape, bindings, prop, unheld, role_keys)
+                other = ("other_class", prop)
+                groups[other] = {
+                    sv: m for members in elsewhere.values() for sv, m in members.items()
+                }
+                prop_picks[prop] |= {
+                    value: (other, _serving_open_keys(members, list(members), role_keys.open))
+                    for value, members in elsewhere.items()
+                }
+                undecided[prop] = frozenset(unheld) - elsewhere.keys()
+                for value in undecided[prop]:
+                    del prop_picks[prop][value]
         elif known := _known_option_members(shape, bindings, prop, menus[prop], role_keys):
             groups[group] = {sv: m for members in known.values() for sv, m in members.items()}
             prop_picks[prop] = {
@@ -815,18 +926,25 @@ def option_axis_facts(
                 for value, members in known.items()
             }
             undecided[prop] = frozenset(menus[prop]) - known.keys()
-    served = {group: served_filter.served(members) for group, members in groups.items()}
+    counted: dict[tuple[str, str], PickServed] = {}
+    for group, members in groups.items():
+        asked = {
+            (prop, value): svs
+            for prop, grouped in prop_picks.items()
+            for value, (read, svs) in grouped.items()
+            if read == group
+        }
+        counts = served_filter.served_picks(members, list(asked.values()))
+        counted.update(zip(asked, counts, strict=True))
     facts: list[OptionServedFact] = []
     for prop, grouped in prop_picks.items():
         picks = {value: svs for value, (_group, svs) in grouped.items()}
-        fact = OptionServedFact(
-            property=prop,
-            served={
-                value: _pick_series(served[group], svs) for value, (group, svs) in grouped.items()
-            },
+        fact = _served_fact(
+            prop,
+            {value: counted[prop, value] for value in picks},
             undecided=undecided.get(prop, frozenset()),
         )
-        if not _contradicts_answer(fact, picks, member_facts, shape_id=shape.shape_id):
+        if not _contradicts_answer(fact, picks, served_members, shape_id=shape.shape_id):
             facts.append(fact)
     return tuple(facts)
 
@@ -839,6 +957,17 @@ def _options_may_elect_elsewhere(shape: ShapeDraft, bindings: Sequence[SlotBindi
     query = shape_query(shape, bindings, ())
     index = get_index()
     return index_decides(index, query) and len(eligible_datasets(index, query)) > 1
+
+
+def _served_fact(
+    prop: str, counted: Mapping[str, PickServed], *, undecided: frozenset[str] = frozenset()
+) -> OptionServedFact:
+    return OptionServedFact(
+        property=prop,
+        served={value: pick.series for value, pick in counted.items()},
+        undecided=undecided,
+        elected={value: p for value, pick in counted.items() if (p := pick.elected) is not None},
+    )
 
 
 def _pick_series(
@@ -898,8 +1027,24 @@ def _plan_facts(
     conversion: CountConversion,
 ) -> tuple[OptionServedFact, ...]:
     """Count served groups whose variables declare each option in `properties`. Skip a
-    property that none of the served variables declares (`option_axis_facts`)."""
-    served = _plan_series(plan, facets_pinned=facets_pinned, conversion=conversion)
+    property that none of the served variables declares (`option_axis_facts`). Under `latest`
+    each option counts the plan of its own variables (`PairPlan.over_members`)."""
+    count = partial(_plan_series, facets_pinned=facets_pinned, conversion=conversion)
+    served = count(plan)
+    members = {sv: member_facts[sv].read_constraints() for sv in plan.members if sv in member_facts}
+    # Options with the same variables, as a parent with one child, share a plan.
+    pick_plans: dict[frozenset[str], PickServed] = {}
+
+    def latest_pick(svs: Sequence[str]) -> PickServed:
+        read = frozenset(svs)
+        if (found := pick_plans.get(read)) is None:
+            pick_plan = plan.over_members(read)
+            found = pick_plans[read] = PickServed(
+                _pick_series(count(pick_plan), svs),
+                latest_period(s.latest_period for s in pick_plan.served),
+            )
+        return found
+
     constraints = {sv: m.read_constraints() for sv, m in member_facts.items() if sv in served}
     facts: list[OptionServedFact] = []
     for prop in properties:
@@ -908,13 +1053,16 @@ def _plan_facts(
         # option binds a part the answer does not read: they cannot count it.
         if all(value is None for value in values.values()):
             continue
-        admitted = members_by_value(values, menus[prop])
-        facts.append(
-            OptionServedFact(
-                property=prop,
-                served={value: _pick_series(served, svs) for value, svs in admitted.items()},
-            )
-        )
+        if plan.years == "latest":
+            admitted = members_by_value({sv: c.get(prop) for sv, c in members.items()}, menus[prop])
+            counted = {value: latest_pick(svs) for value, svs in admitted.items()}
+        else:
+            admitted = members_by_value(values, menus[prop])
+            counted = {
+                value: PickServed(_pick_series(served, svs), None)
+                for value, svs in admitted.items()
+            }
+        facts.append(_served_fact(prop, counted))
     return tuple(facts)
 
 
@@ -992,6 +1140,7 @@ def counted_slot_options(
     bindings: Sequence[SlotBindingDraft],
     plan: ReadPlan | None,
     member_facts: Mapping[str, MemberFacts],
+    served_members: Collection[str],
     served_filter: RoleServedFilter | None,
     facets_pinned: bool,
     conversion: CountConversion = None,
@@ -1013,6 +1162,7 @@ def counted_slot_options(
         },
         plan=plan,
         member_facts=member_facts,
+        served_members=served_members,
         served_filter=served_filter,
         facets_pinned=facets_pinned,
         conversion=conversion,
