@@ -1276,6 +1276,9 @@ def test_each_candidate_counts_the_places_of_its_own_scope(monkeypatch, fell_bac
         _SV_A: _WHOLE,
         _SV_B: (*_FELL_BACK[:2], ("breadth", "places")) if fell_back else _WHOLE,
     }
+    if not fell_back:
+        counts = {spec.resolved.coverage.observation_count for spec in result.specs}
+        assert counts == {2}
     assert {
         sv: [entity.ref for entity in spec.resolved.scope.members]
         for sv, spec in by_stat_var.items()
@@ -1534,7 +1537,7 @@ def test_only_a_scope_that_did_not_settle_leaves_the_rows_unknown(
                 graph.scope_availability.release.set()
     assert _stated(first.spec) == stated
     # A degraded answer is kept in no cache.
-    assert first.degraded is (stated is _FELL_BACK)
+    assert first.degraded is first.spec.resolved.scope.unsettled is (stated is _FELL_BACK)
     # The mark is the engine's own: the wire states the scope as it always does.
     assert set(first.spec.resolved.scope.model_dump()) == {"axis", "members"}
 
@@ -1665,6 +1668,38 @@ async def _menus(resolving: Coroutine[Any, Any, RegionResult], *, streamed: bool
         ]
 
 
+def _open_gender_clients(*stat_vars: str) -> dict[str, Any]:
+    """The clients of a run over `stat_vars`, each with a row at one country. `_RELAX_SEX` and
+    `_RELAX_AGE` are one family, whose open gender slot lists Male and Female."""
+    obs = {f"{sv}|country/A1": _one_point("2020") for sv in stat_vars}
+    graph = FakeGraph(
+        nodes={
+            _RELAX_SEX: _relax_sv("Test place scope population: men", "Male", "Years15Onwards"),
+            _RELAX_AGE: _relax_sv("Test place scope population: women", "Female", "Years15Onwards"),
+            _SV_B: _CANDIDATES_NODES[_SV_B],
+            "Female": {"label": "Female"},
+            "Male": {"label": "Male"},
+            "Years15Onwards": {"label": "15 years or over"},
+        },
+        detect={
+            DETECT_QUERY: {
+                "svs": list(stat_vars),
+                "cosine_scores": [0.9, 0.89, 0.88][: len(stat_vars)],
+            }
+        },
+        resolve={},
+        obs=obs,
+        children=EARTH_CHILDREN,
+    )
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
+    return {
+        "graph": graph,
+        "sdmx": scope_sdmx(graph),
+        "materialise_graph": with_member_arcs(materialise_graph, graph),
+        "materialise_sdmx": materialise_sdmx,
+    }
+
+
 @pytest.mark.parametrize("fell_back", [False, True])
 @pytest.mark.parametrize("door", ["counted", "probed", "streamed", "candidates", "resubmitted"])
 def test_no_slot_option_of_an_answer_that_fell_back_states_rows(
@@ -1676,34 +1711,14 @@ def test_no_slot_option_of_an_answer_that_fell_back_states_rows(
     if fell_back:
         _fall_back(monkeypatch, *svs)
     recalled = [*svs, _SV_B] if door == "candidates" else svs
-    obs = {f"{sv}|country/A1": _one_point("2020") for sv in recalled}
-    graph = FakeGraph(
-        nodes={
-            _RELAX_SEX: _relax_sv("Test place scope population: men", "Male", "Years15Onwards"),
-            _RELAX_AGE: _relax_sv("Test place scope population: women", "Female", "Years15Onwards"),
-            _SV_B: _CANDIDATES_NODES[_SV_B],
-            "Female": {"label": "Female"},
-            "Male": {"label": "Male"},
-            "Years15Onwards": {"label": "15 years or over"},
-        },
-        detect={
-            DETECT_QUERY: {"svs": recalled, "cosine_scores": [0.9, 0.89, 0.88][: len(recalled)]}
-        },
-        resolve={},
-        obs=obs,
-        children=EARTH_CHILDREN,
-    )
-    materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
-    member_graph = with_member_arcs(materialise_graph, graph)
+    clients = _open_gender_clients(*recalled)
+    graph, member_graph = clients["graph"], clients["materialise_graph"]
 
     resolving = _resolve(
-        graph=graph,
         llm=_CandidatesBindLLM() if door == "candidates" else OpenSlotsBindLLM("gender"),
-        sdmx=scope_sdmx(graph),
-        materialise_graph=member_graph,
-        materialise_sdmx=materialise_sdmx,
         include_option_coverage=door in ("probed", "candidates"),
         stream_slot_options=door == "streamed",
+        **clients,
     )
     if door == "resubmitted":
         answered = asyncio.run(resolving)
@@ -1721,6 +1736,8 @@ def test_no_slot_option_of_an_answer_that_fell_back_states_rows(
     assert {option.value.ref.ref for option in options} >= {"Male", "Female"}
     assert any(option.served_rows for option in options) is not fell_back
     assert not (fell_back and any(option.coverage for option in options))
+    # The mark `/v2` offers an edit by is in no dump.
+    assert not any("counted" in o.model_dump(context=ROW_IDENTITY_CONTEXT) for o in options)
 
 
 @pytest.mark.parametrize("unsettled", [False, True], ids=["settled", "fell-back"])

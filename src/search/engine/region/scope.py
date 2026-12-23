@@ -71,12 +71,20 @@ def stated_menus[MenuT: (SlotOptions, SlotOptionsEvent)](
     menus: Iterable[MenuT], *, unsettled: bool
 ) -> list[MenuT]:
     """`menus`, whose options state no rows and no coverage where their answer's scope is
-    `unsettled` (`scope_unsettled`): a mint of a pick reads the places the answer lacks too."""
+    `unsettled` (`scope_unsettled`): a mint of a pick reads the places the answer lacks too.
+    An option that had rows is still marked `SlotOption.counted`."""
     if not unsettled:
         return list(menus)
     uncounted = {"served_rows": None, "served_rows_exact": None, "coverage": None}
     return [
-        menu.model_copy(update={"options": [o.model_copy(update=uncounted) for o in menu.options]})
+        menu.model_copy(
+            update={
+                "options": [
+                    o.model_copy(update=uncounted | {"counted": o.counted or bool(o.served_rows)})
+                    for o in menu.options
+                ]
+            }
+        )
         for menu in menus
     ]
 

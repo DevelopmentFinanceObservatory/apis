@@ -655,7 +655,9 @@ def role_listing(
         if menu.key.property is not None and menu.key.property.ref == role
         for o in menu.options
     ]
-    counted = {o.value.ref.ref for o in _named(options) if o.value.ref and o.served_rows}
+    counted = {
+        o.value.ref.ref for o in _named(options) if o.value.ref and (o.served_rows or o.counted)
+    }
     return RoleListing(
         options=_named(options),
         cut=False,
