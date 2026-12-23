@@ -15,9 +15,13 @@ from search.engine.retrieval.coverage import scope_members
 from search.models import EntityRoleKey, ResolvedEntity, ResolvedScope
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from search.engine.clients.graph import EngineGraphClient
+    from search.engine.events import SlotOptionsEvent
     from search.engine.retrieval.read_plan import ReadPlan
     from search.engine.retrieval.retrieve import Materialised
+    from search.models import SlotOptions
 
 
 def scope_axis(mat_result: Materialised) -> EntityRoleKey:
@@ -27,15 +31,24 @@ def scope_axis(mat_result: Materialised) -> EntityRoleKey:
     return "observationAbout"
 
 
+def scope_unsettled(mat_result: Materialised) -> bool:
+    """Whether the default place scope of any statistical variable the answer asked for is a
+    countries fallback this request alone took (`Materialised.default_scope`)."""
+    return mat_result.default_scope is not None and not mat_result.default_scope.settled
+
+
 def build_scope(
     axis: EntityRoleKey,
     member_dcids: list[str],
     labels: dict[str, str],
     types: dict[str, str],
+    *,
+    unsettled: bool = False,
 ) -> ResolvedScope:
     """Build a scope. Missing labels or types remain `None`. A place scope
     (`observationAbout`) is in `scope_places` order, by dcid with Earth last, as the datasets
-    door states a default scope. A discovered role scope is sorted by dcid."""
+    door states a default scope. A discovered role scope is sorted by dcid. `unsettled` is
+    `scope_unsettled` of the answer's resolve."""
     ordered = scope_places(member_dcids) if axis == "observationAbout" else sorted(member_dcids)
     return ResolvedScope(
         axis=axis,
@@ -48,7 +61,22 @@ def build_scope(
             )
             for dcid in ordered
         ],
+        unsettled=unsettled,
     )
+
+
+def stated_menus[MenuT: (SlotOptions, SlotOptionsEvent)](
+    menus: Iterable[MenuT], *, unsettled: bool
+) -> list[MenuT]:
+    """`menus`, whose options state no rows and no coverage where their answer's scope is
+    `unsettled` (`scope_unsettled`): a mint of a pick reads the places the answer lacks too."""
+    if not unsettled:
+        return list(menus)
+    uncounted = {"served_rows": None, "served_rows_exact": None, "coverage": None}
+    return [
+        menu.model_copy(update={"options": [o.model_copy(update=uncounted) for o in menu.options]})
+        for menu in menus
+    ]
 
 
 def stated_scope_members(mat_result: Materialised, plan: ReadPlan | None) -> list[str] | None:

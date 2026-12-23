@@ -10,6 +10,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from dfo_platform.roles import FlowAccount
 
@@ -225,6 +226,15 @@ class ResolvedScope(StrictModel):
             "role == axis and a best-effort label/entity_type from a batched graph read, "
             "None when the graph has neither"
         )
+    )
+    unsettled: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether members are the countries with data because a read of the full list of "
+            "places timed out or failed in this request, so a later one may answer over more "
+            "places. Only the engine sets it, and no dump carries it"
+        ),
     )
 
 
@@ -525,7 +535,8 @@ class DownloadFacts(StrictModel):
             "included. A long-layout CSV or XLSX keeps the rows where a role the Datasets "
             "options document lists in long_layout_totals holds a total out of its main "
             "table, so that table can hold fewer. Null when it could understate: a served "
-            "member the coverage artifact does not hold"
+            "member the coverage artifact does not hold, or an answer that covers the "
+            "countries with data because the check of its other places did not finish"
         ),
     )
     rows_exact: bool = Field(

@@ -78,7 +78,9 @@ class SlotOption(StrictModel):
             "nothing for is omitted from the menu, except the slot's current value. None "
             "where the option is not counted: on entity_options, facet_options and the "
             "options door, and on a bound slot whose family needs graph reads to count, "
-            "where a trailing slot_options event can supply it. A StatVar the coverage artifact "
+            "where a trailing slot_options event can supply it, and on every option of an answer "
+            "that covers the countries with data because the check of its other places did not "
+            "finish. A StatVar the coverage artifact "
             "does not hold adds no rows: the count covers the pick's other StatVars, and an "
             "option all of whose StatVars are missing from the artifact is omitted"
         ),

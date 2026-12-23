@@ -29,6 +29,7 @@ from search.engine.config import settings
 from search.engine.departures import members_left_out
 from search.engine.extract import DateRequest
 from search.engine.named_group import NamedGroup
+from search.engine.region.scope import stated_menus
 from search.engine.retrieval.bound_values import (
     MeasurePartition,
     StatedMembers,
@@ -91,6 +92,9 @@ from search.models import (
     BindingValue,
     Confidence,
     Coverage,
+    CoverageBare,
+    CoverageBreadth,
+    CoverageExact,
     DataCommonsRef,
     DateRange,
     DownloadFacts,
@@ -1488,6 +1492,7 @@ def build_spec(
     measure_served_rows: Callable[[BaseIdentity], ServedRows | None] | None = None,
     pin_scope: SourceScope | None = None,
     answer: AnswerIdentity | None = None,
+    scope_settled: bool = True,
     composite: CompositeMint | None,
 ) -> Spec:
     """Assemble a Spec with a deterministic spec_id.
@@ -1575,6 +1580,12 @@ def build_spec(
             (``stated_members``) for an identity the code index decides and one ``walked``
             walked, and neither otherwise. Where it states the digest, ``shape.member_count``
             is the size of that family. Elsewhere it keeps the count ``shape`` includes.
+        scope_settled: Whether the default place scope ``plan`` reads settled, for a Spec
+            that states no ``scope``. Where it, or ``scope`` itself, did not
+            (`ResolvedScope.unsettled`), a mint reads more places than the answer, so the
+            Spec states no count of the whole as exact: no download rows, no coverage
+            count, no rows or coverage of a slot option, no years with data, and a member count that
+            is a floor.
         Other optional arguments populate response metadata, including render data,
             facets, observations, scope, qualifiers, and open-axis facts. Slot provenance
             properties, scope, qualifiers, open-axis facts, and role-axis facts never feed
@@ -1684,6 +1695,19 @@ def build_spec(
         capability_version=settings().capability_version,
     )
 
+    scope_settled = scope_settled and (scope is None or not scope.unsettled)
+    if not scope_settled and isinstance(coverage, (CoverageExact, CoverageBreadth)):
+        # The observations and variables counted are those of the countries alone.
+        places = [
+            dim
+            for dim in coverage.dimensions or ()
+            if dim.label in ("places", "countries", "worldwide")
+        ]
+        coverage = (
+            CoverageBreadth(has_data=coverage.has_data, dimensions=places, window=coverage.window)
+            if places
+            else CoverageBare(has_data=coverage.has_data, window=coverage.window)
+        )
     provenance = (facets or {}).get("provenance")
     download: DownloadFacts | None = None
     years_with_data: YearsWithData | None = None
@@ -1699,9 +1723,10 @@ def build_spec(
                 requested_window=requested_window,
                 conversion=conversion,
                 provenance=provenance.ref if provenance is not None else None,
+                scope_settled=scope_settled,
             )
         free = window_free(plan)
-        if free is not None:
+        if free is not None and scope_settled:
             years_with_data = answer_years(
                 free,
                 coverage_index,
@@ -1715,7 +1740,7 @@ def build_spec(
     resolved_stat_vars = _resolved_stat_vars(
         stat_vars,
         member_count=stat_vars_member_count,
-        member_count_exact=stat_vars_member_count_exact,
+        member_count_exact=stat_vars_member_count_exact and scope_settled,
         stated=stated,
         identity=identity_doc,
         provenance=provenance.ref if provenance is not None else None,
@@ -1768,7 +1793,7 @@ def build_spec(
             slots=resolved_slots,
             inapplicable_slots=inapplicable_slots or [],
             unresolved_slots=unresolved_slots or [],
-            slot_options=slot_options or [],
+            slot_options=stated_menus(slot_options or [], unsettled=not scope_settled),
             entity_options=entity_options or [],
             facet_options=facet_options or [],
             stat_vars=resolved_stat_vars,

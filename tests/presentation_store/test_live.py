@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import json
 import os
 import secrets
 import threading
@@ -29,6 +30,7 @@ from assembler.testing import malaria_ethiopia_resolved_frame
 from assembler.write_token import write_token_digest
 from dataset_store import ConnectionPool, LiveDatasetStore, connect
 from dataset_store.migrate import apply_pending
+from presentation_store import shares as shares_module
 from presentation_store.migrate import MIGRATIONS_DIR
 from presentation_store.shares import (
     ImportedShare,
@@ -41,6 +43,7 @@ from presentation_store.shares import (
     ShareNotFound,
     SlotCheck,
     live_share_frames,
+    payload_refusal,
 )
 from presentation_store.store import (
     DrawnCards,
@@ -792,6 +795,20 @@ def test_a_share_keeps_its_slots_across_replacements_and_reads_absent_once_delet
     shares.delete_share(share_id=created.id)
     with pytest.raises(ShareNotFound):
         shares.read_share(share_id=created.id)
+
+
+def test_the_payload_bound_counts_numbers_at_the_length_postgres_writes(live_store, monkeypatch):
+    numbers = [0, -7, 12.5, 0.0001, 0.00001, -0.0000123, 2.5e-10, 1e15, 1e16, -1.25e17, 10**20]
+    with live_store.transaction() as tx:
+        for number in numbers:
+            row = tx.fetch_one(
+                "SELECT octet_length(%s::jsonb::text) AS size", (json.dumps([number]),)
+            )
+            assert row is not None
+            monkeypatch.setattr(shares_module, "MAX_SHARE_PAYLOAD_BYTES", row["size"])
+            assert payload_refusal([number]) is None, number
+            monkeypatch.setattr(shares_module, "MAX_SHARE_PAYLOAD_BYTES", row["size"] - 1)
+            assert payload_refusal([number]) is not None, number
 
 
 def test_a_share_mint_moves_past_an_id_already_stored(live_store):

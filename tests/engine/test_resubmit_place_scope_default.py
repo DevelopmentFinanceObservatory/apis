@@ -21,6 +21,7 @@ from search.engine.region.codes import MEMBERSHIP_UNVERIFIED
 from search.engine.region.state import EngineOptions, identity_served_stat_vars
 from search.engine.retrieval.bound_values import synthetic_shape_for_identity
 from search.models import BaseIdentity, CoverageExact, IdentityShapeSchema, ResubmitIdentityPayload
+from search.render.assumptions import assumptions_for
 from statvar_members import MemberEnumerator
 from tests.code_index.aid_identity import (
     EDUCATION_AID_SPEC_ID,
@@ -146,7 +147,8 @@ def test_no_where_slot_resubmit_is_definite_with_bulk_series():
 
 
 def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
-    """A countries fallback holds for this request only, so the part memo keeps none of it."""
+    """A countries fallback holds for this request only, so the part memo keeps none of it,
+    and the answer states no count of the whole as exact."""
     obs = {
         f"{_SV}|{_COUNTRIES[0]}": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "facetId": "F1"}
@@ -175,6 +177,12 @@ def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
     )
 
     assert region.degraded is True
+    resolved = region.spec.resolved
+    assert resolved.download is not None
+    assert (resolved.download.rows, resolved.download.rows_exact) == (None, False)
+    assert resolved.coverage.kind == "bare"
+    assert resolved.stat_vars.member_count_exact is False
+    assert "every country with data" in [a.text for a in assumptions_for(region.spec)]
 
 
 def test_no_where_slot_resubmit_no_country_has_data_reports_no_observations():
