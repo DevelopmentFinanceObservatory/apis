@@ -497,6 +497,8 @@ class TestWarmUp:
 
         with _live_client(monkeypatch, graph) as client:
             wait_until(lambda: _schema_stats(client)["entries"] == 1)
+            # `GET /internal/refresh` holds an instance's first call for this task.
+            wait_until(client.app.state.startup_build.done)
             reads = _reads(graph)
             document = client.get(_DOCUMENT)
 
