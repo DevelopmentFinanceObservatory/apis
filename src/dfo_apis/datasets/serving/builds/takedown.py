@@ -539,6 +539,7 @@ def _withdraw_closure(
             withdrawn_by=f"{v2_versions.LINEAGE_PREFIX}{root}",
             reason=reason,
         )
+    v2_versions.drop_preview_rows(tx, closure)
     outcome.withdrawn = [version_id for version_id in closure if inserted_by_version[version_id]]
     outcome.already = [version_id for version_id in closure if not inserted_by_version[version_id]]
     outcome.blocks = dataset_blocks.set_blocks(

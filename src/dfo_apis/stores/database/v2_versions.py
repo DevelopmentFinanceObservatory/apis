@@ -1309,6 +1309,16 @@ def insert_withdrawal(
     return row is not None
 
 
+def drop_preview_rows(tx: Transaction, version_ids: Sequence[str]) -> None:
+    """Take the preview rows out of the stored facts of the withdrawn `version_ids`. Their rows stay
+    in the store, and a read answers `410` before it opens the facts."""
+    tx.execute(
+        "UPDATE datasets.v2_version SET facts = facts - 'preview' "
+        "WHERE id = ANY(%s) AND facts ? 'preview'",
+        (list(version_ids),),
+    )
+
+
 def get_withdrawal(tx: Transaction, version_id: str) -> Withdrawal | None:
     """The version's `withdrawal` row, `None` when it has none. A version is withdrawn from the
     commit of that row alone. Takedown writes the rows of a version and of every version

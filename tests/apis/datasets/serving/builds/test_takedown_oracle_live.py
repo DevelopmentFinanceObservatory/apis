@@ -2,22 +2,31 @@
 """What a takedown leaves served, judged by the rows alone, against a migrated Postgres clone.
 
 Each store has two datasets with one version or two, alone and beside a third dataset that records a
-cut of the same rows. Every version in it is taken down in turn, and each time the test asks which
-versions still answer with a country row of the frame taken down. It knows which rows each version
-was filled with, and nothing of how the takedown looks for them.
+cut of the same rows. Every version in it is taken down in turn. The test knows the rows that it
+gave each version, and judges from them what may be closed, what has to be named, and what nobody
+may accept. It also asks that the dataset is blocked and that the ids a build of the same rows would
+get are refused. The ids of the definitions, how a version id is made, and the relations that nobody
+may accept are written out here.
 
 A second set of stores adds what equal digests do not settle: a derived version over each base, two
-bases with one sum, frames with no row, a cut that leaves none, a grouping that selects one variable, an analysis id mapped to a derived dataset, cuts whose
-record does not say that they are cuts, and a repeat of the takedown after the daily delete.
+bases with one sum, frames with no row, a cut that leaves none, a grouping that selects one variable,
+an analysis id mapped to a derived dataset, cuts whose record does not say that they are cuts, and a
+repeat of the takedown after the daily delete. A third runs the command over rebuilds that share
+some of their rows.
 
-Every version has the digest of its rows. Records with no digest or an older id and rows of the
-version map are left to the other tests."""
+The test is no independent proof of three things. It allows for the limits the guide gives
+(`_cannot_be_found`), it reads what is closed from the tables of withdrawals and revocations and not
+from an answer, and the definitions come from the code that imports them. Every version has the
+digest of its rows. Records with no digest or an older id, and rows of the version map, are left to
+`test_unmapped_takedown_live.py`, and shares and cards to `test_component_takedown_live.py`."""
 
 from __future__ import annotations
 
 import hashlib
+import io
 import itertools
 import json
+import shlex
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -25,7 +34,7 @@ from datetime import UTC, datetime
 from unittest import mock
 
 import pytest
-from dfo_frame_grammar import mint_content_version
+from dfo_frame_grammar import Frame, mint_content_version
 
 from dfo_apis.datasets.identities import import_v1
 from dfo_apis.datasets.serving.builds import takedown
@@ -35,17 +44,17 @@ from dfo_apis.datasets.serving.builds.takedown import (
     take_down,
     take_down_api,
 )
-from dfo_apis.maintenance.upkeep import _acceptable
+from dfo_apis.maintenance import overlaps
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.version_id import (
-    base_version_id,
-    derived_version_id,
-    party_totals,
+from dfo_data_tools.materialise.output.formats import (
+    CANONICAL_FRAME_MEDIA_TYPE,
+    write_canonical_frame,
 )
 from tests.apis.datasets.serving.builds.test_dataset_block_live import _TRACE
 from tests.apis.datasets.serving.builds.test_takedown_live import (
     buckets,  # noqa: F401 (fixture)
+    command,  # noqa: F401 (fixture)
     store,  # noqa: F401 (fixture)
 )
 from tests.apis.datasets.serving.builds.test_unmapped_takedown_live import (
@@ -156,6 +165,28 @@ def _sum_digest(frame: str) -> str:
     return hashlib.sha256(f"sum {sum(values)} of {len(values) > 0}".encode()).hexdigest()
 
 
+_IDS = {
+    "a": "spec_182471ffa6779884ba2efbc1f42b9ee5",
+    "b": "spec_adc072d907907d4899889f177c700018",
+    "other": "spec_6cb25cea22021bdc2cacd8fcce0cd4ec",
+    "foreign": "spec_77777777777777777777777777777777",
+    "own kept": "spec_4c4425bc54aed63f4e46d26f2303f2aa",
+    "own left_out": "spec_0fa296446cf2d3912b33f51d02f7cc95",
+    "second kept": "spec_2cb60a6c29f0cf548a3b44012098b97a",
+    "second left_out": "spec_a3dc51431aa484d5ba4b1289d9d2a019",
+}
+"""The id of each dataset. The four v2 ones are every id that the definition of `a` and `b` can have."""
+_POSSIBLE = {"own kept", "own left_out", "second kept", "second left_out"}
+_CANNOT_BE_ACCEPTED = {"same_rows", "cut", "uncut_base"}
+
+
+def _version_id(dataset: str, digest: str, **derived: object) -> str:
+    """The id of the v2 version of `dataset` with the rows of `digest`."""
+    document = {"identity_version": "cv3", "dataset": dataset, "rows_sha256": digest, **derived}
+    text = json.dumps(document, sort_keys=True, separators=(",", ":"))
+    return "cv_" + hashlib.sha256(text.encode()).hexdigest()[:32]
+
+
 def _of_sums(dataset: str) -> str:
     """The dataset of the versions derived from those of the v2 `dataset`."""
     return "spec_" + hashlib.sha256(dataset.encode()).hexdigest()[:32]
@@ -171,17 +202,15 @@ def _datasets(store) -> dict[str, str]:
         return texts[-1]
 
     with mock.patch.object(import_v1, "canonicalize", kept):
-        ids = _ids(_OPEN)
-    named = {"a": _posted(store, _OPEN), "b": _posted(store, _OPEN_TWICE)}
-    named |= {"other": _posted(store, _PINNED), "foreign": "spec_" + "7" * 32}
-    _v2_dataset(named["foreign"])
+        _ids(_OPEN)
+    posted = {"a": _OPEN, "b": _OPEN_TWICE, "other": _PINNED}
+    assert {name: _posted(store, each) for name, each in posted.items()}.items() <= _IDS.items()
+    _v2_dataset(_IDS["foreign"])
     for text in texts:
-        dataset = import_v1.identity.mint_spec_id(text)
-        family = "own" if dataset in ids.imported else "second"
-        named[f"{family} {party_totals(text)}"] = dataset
-        _v2_dataset(dataset, text)
-    assert {each.dataset for each in _ITEMS} == named.keys()
-    assert _ids(_OPEN_TWICE) == ids
+        _v2_dataset(import_v1.identity.mint_spec_id(text), text)
+    named = dict(_IDS)
+    v2 = {import_v1.identity.mint_spec_id(text) for text in texts}
+    assert v2 == {named[each] for each in _POSSIBLE}
     with store.transaction() as tx:
         for name, dataset in named.items():
             if name not in ("a", "b", "other"):
@@ -210,7 +239,7 @@ def _filled(tx: Transaction, items: tuple[_Item, ...], ids: Mapping[str, str]) -
             digest = _DIGESTS[frame]
             if not item.api:
                 version = v2_versions.Version(
-                    version_id=base_version_id(dataset_id=dataset, rows_sha256=digest),
+                    version_id=_version_id(dataset, digest),
                     dataset_id=dataset,
                     built_at=now,
                     read_at=now,
@@ -227,11 +256,8 @@ def _filled(tx: Transaction, items: tuple[_Item, ...], ids: Mapping[str, str]) -
                     inputs, total = {"x": version.version_id}, _sum_digest(frame)
                     derived = replace(
                         version,
-                        version_id=derived_version_id(
-                            dataset_id=_of_sums(dataset),
-                            rows_sha256=total,
-                            inputs=inputs,
-                            resolved_periods=None,
+                        version_id=_version_id(
+                            _of_sums(dataset), total, inputs=inputs, resolved_periods=None
                         ),
                         dataset_id=_of_sums(dataset),
                         facts={"rows_sha256": total, "coverage": {"rows": 1}},
@@ -300,7 +326,12 @@ def _undone(tx: Transaction) -> Iterator[None]:
         tx.execute("RELEASE SAVEPOINT here")
 
 
-def _taken_down(tx: Transaction, buckets, down: _Held):
+def _alone(down: _Held) -> bool:
+    """Whether `down` is a derived version. Its rows are its sums, and it has no country row."""
+    return down.of is not None and not down.item.api
+
+
+def _taken_down(tx: Transaction, buckets, down: _Held, versions: list[_Held]):
     """The versions a takedown of `down` names, with every version closed after it, or `None` when
     it refuses and names what to take down in its place."""
     store, why = _OneTransaction(tx), {"reason": "licence", "withdrawn_by": "ops"}
@@ -311,7 +342,14 @@ def _taken_down(tx: Transaction, buckets, down: _Held):
         else:
             standing = take_down(store, buckets, version_id=down.name, **why).standing
     except HeldByV2 as refused:
-        assert refused.versions
+        # They are of the dataset, and have the rows of the version or of the one it was cut from.
+        rows = {down.frame, down.item.frames[0]}
+        holders = {
+            each.name
+            for each in versions
+            if each.item.dataset.startswith("own ") and each.frame in rows
+        }
+        assert refused.versions and {*refused.versions} <= holders and down.item.dataset in "ab"
         return None
     closed = {
         row["name"]
@@ -320,7 +358,13 @@ def _taken_down(tx: Transaction, buckets, down: _Held):
             "SELECT subject_id || '@' || content_version FROM datasets.version_revocation"
         )
     }
+    blocked = {
+        row["dataset_id"] for row in tx.fetch_all("SELECT dataset_id FROM datasets.dataset_block")
+    }
     assert down.name in closed
+    assert (
+        _of_sums(_IDS[down.item.dataset]) if _alone(down) else _IDS[down.item.dataset]
+    ) in blocked
     return standing, closed
 
 
@@ -331,15 +375,20 @@ def _wrong(
     leaves unnamed with a country row or the digest of a closed one, and one that it
     lets a person accept although it has the rows or a record ties them. A repeat after the daily delete
     has to give the same answer."""
-    outcome = _taken_down(tx, buckets, down)
+    outcome = _taken_down(tx, buckets, down, versions)
     if outcome is None:
         return
     standing, closed = outcome
     # The takedown of a v1 version takes down the one it is a cut of, with every cut of that.
     top = down.item.api and down.item.recorded
     whole = down.item.frames[0] if top else down.frame
-    # The rows of a derived version withdrawn alone are its sums, and it has no country row.
-    alone = down.of is not None and not down.item.api
+    alone = _alone(down)
+    if not alone and _FRAMES[whole]:
+        # A build of the rows gets one of these ids, under each dataset it can be of.
+        datasets = _POSSIBLE if down.item.dataset in ("a", "b") else {down.item.dataset}
+        ids = {_version_id(_IDS[each], _DIGESTS[whole]) for each in datasets - {"other"}}
+        if missing := ids - closed - {each.name for each in versions}:
+            yield f"not refused: {down.item} {down.frame} {down.of}, {sorted(missing)}"
     named = {
         each.item
         for each in versions
@@ -354,6 +403,9 @@ def _wrong(
                 yield f"a sum closed without its base, or left without it: {pair}"
         elif each.name in closed:
             same = _FRAMES[each.frame] if _FRAMES[each.frame] <= _FRAMES[whole] else None
+            datasets = {down.item.dataset, each.item.dataset}
+            if len(datasets) > 1 and datasets & {"other", "foreign"}:
+                yield f"closed in another dataset: {pair}"
             if alone or same is None or not (same or _own(down, each)):
                 yield f"closed with other rows: {pair}"
         elif each.name in standing:
@@ -362,7 +414,7 @@ def _wrong(
                 and each.countries
                 and each.frame in _figures(items)
                 and _tied(down.frame, each.frame, items)
-                and _acceptable(standing[each.name].relation)
+                and standing[each.name].relation not in _CANNOT_BE_ACCEPTED
             ):
                 yield f"can be accepted as {standing[each.name].relation}: {pair}"
         elif (
@@ -372,6 +424,12 @@ def _wrong(
             and _cannot_be_found(down, each, items) is None
         ):
             yield f"left unnamed: {pair}"
+        if (
+            each.name in standing
+            and standing[each.name].relation in _CANNOT_BE_ACCEPTED
+            and (alone or each.of is not None or not _FRAMES[each.frame] & _FRAMES[whole])
+        ):
+            yield f"named {standing[each.name].relation} with no row in common: {pair}"
         if (
             each.name not in closed | standing.keys()
             and each.digest in digests
@@ -383,7 +441,7 @@ def _wrong(
         "SELECT DISTINCT dataset_id FROM datasets.v2_version WHERE id = ANY(%s)", (sorted(closed),)
     ):
         v2_versions.delete_definition(tx, str(row["dataset_id"]), unused_for="1 year")
-    if _taken_down(tx, buckets, down) != outcome:
+    if _taken_down(tx, buckets, down, versions) != outcome:
         yield f"a repeat after the daily delete says something else: {down}"
 
 
@@ -502,3 +560,60 @@ def test_a_takedown_closes_only_the_rows_and_names_each_version_that_still_has_o
         tx.execute("ROLLBACK")
     assert runs > least
     assert not wrong, "\n".join(wrong)
+
+
+_REBUILT = [
+    # One wrong figure in each build, and a build with none of the withdrawn rows.
+    (_Item("own kept", ("R", "R2", "U")),),
+    (_Item("a", ("R", "R2", "U"), recorded=False),),
+    (_Item("a", ("R", "R2"), recorded=False, bound=True), _Item("own kept", ("U",))),
+]
+
+
+@pytest.mark.parametrize("items", _REBUILT, ids=["v2", "api", "both"])
+def test_each_rebuild_with_a_withdrawn_row_is_named_until_it_is_accepted(
+    store, buckets, command, monkeypatch: pytest.MonkeyPatch, items
+):
+    ids = _datasets(store)
+    with store.transaction() as tx:
+        versions = _filled(tx, items, ids)
+    frames = {each.name: _stored(each.frame) for each in versions}
+    monkeypatch.setattr(overlaps, "compare", _COMPARE)
+    monkeypatch.setattr(overlaps, "_v2_frame", lambda store, artifacts, name: frames[name])
+    monkeypatch.setattr(
+        overlaps, "_v1_frame", lambda store, artifacts, *pair: frames["@".join(pair)]
+    )
+    down, *others = versions
+    sharing = {each.name for each in others if _FRAMES[each.frame] & _FRAMES[down.frame]}
+    assert 0 < len(sharing) < len(others)
+
+    for dry_run in (True, False):
+        status, lines = command(buckets, down.name, dry_run=dry_run)
+        [line] = [line for line in lines if "standing_versions" in line]
+        assert (status, line["standing_versions"]) == (4, dict.fromkeys(sharing, "some_rows"))
+    # The command printed accepts them, for the person who has read each.
+    printed = next(line for line in lines if line["event"] == "datasets_takedown_unfinished")
+    words = shlex.split(printed["command"])
+    named = [value for word, value in itertools.pairwise(words) if word == "--accept-standing"]
+    assert {*named} == sharing
+    assert command(buckets, down.name, accept_standing=named)[0] == 0
+
+
+_COMPARE = overlaps.compare
+
+
+def _stored(frame: str) -> tuple[bytes, str, str]:
+    """The stored frame with the rows of `frame`."""
+    rows = [
+        {
+            "stat_var": "dcid:Count_Person",
+            "destination": f"dcid:{place}",
+            "time_period": "2020",
+            "unit": "dcid:Person",
+            "value": float(value),
+        }
+        for place, value in (row.split() for row in sorted(_FRAMES[frame]))
+    ]
+    sink = io.BytesIO()
+    write_canonical_frame((Frame.build(role_keys=["destination"], rows=rows),), sink=sink)
+    return sink.getvalue(), CANONICAL_FRAME_MEDIA_TYPE, f"sha256:{_DIGESTS[frame]}"

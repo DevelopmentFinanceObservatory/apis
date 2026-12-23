@@ -80,6 +80,7 @@ from tests.apis.datasets.analysis import test_derived as derived_fixtures
 from tests.apis.datasets.doors.computed import test_exports as exports_fixtures
 from tests.apis.datasets.doors.stored import test_description_route as description_fixtures
 from tests.apis.datasets.serving.builds._support import grant_for
+from tests.apis.datasets.serving.builds.test_takedown_live import leave_rows_uncompared
 from tests.apis.datasets.test_component_retention_live import (
     _DATASET,
     _DERIVED,
@@ -128,6 +129,11 @@ _HEAD = "cv_" + "5" * 32
 
 # The commit of the image that runs a takedown and serves.
 _COMMIT = "a" * 40
+
+
+@pytest.fixture
+def no_shared_rows(monkeypatch) -> None:
+    leave_rows_uncompared(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
@@ -603,6 +609,7 @@ def test_takedown_preserves_a_pending_edit_hold(presentation, store, copies, mon
     assert _holders(store, _SECOND_INPUT) == {("component", page.component_id)}
 
 
+@pytest.mark.usefixtures("no_shared_rows")
 def test_command_repeats_the_same_dataset_tag_purge_on_a_takedown_rerun(
     presentation, store, copies, monkeypatch, capsys
 ):
@@ -703,6 +710,7 @@ def test_operator_withdraw_finishes_once_and_uses_its_own_audit_tags(
         ("on-with-the-edge-purge-off", 0),
     ],
 )
+@pytest.mark.usefixtures("no_shared_rows")
 def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
     presentation, store, copies, monkeypatch, capsys, components, exit_code
 ):
@@ -837,6 +845,7 @@ def _serve(presentation, version, minute):
 
 @pytest.mark.parametrize("mapped", ["before", "after", "edited"])
 @pytest.mark.usefixtures("saved_card_reader")
+@pytest.mark.usefixtures("no_shared_rows")
 def test_no_takedown_withdraws_a_live_slot_that_shows_clean_data_now(
     presentation, store, copies, tmp_path, monkeypatch, capsys, mapped
 ):
@@ -900,6 +909,7 @@ def test_no_takedown_withdraws_a_live_slot_that_shows_clean_data_now(
         assert writer_fixtures._component(presentation, gone)["withdrawn_at"] is not None
 
 
+@pytest.mark.usefixtures("no_shared_rows")
 def test_a_live_slot_that_moves_while_the_takedown_runs_stays_up(
     presentation, store, copies, monkeypatch, capsys
 ):
@@ -948,6 +958,7 @@ def _claimed(line, member, sentence):
     return int(found[0]) if found else 0
 
 
+@pytest.mark.usefixtures("no_shared_rows")
 def test_the_last_line_claims_what_the_stores_and_routes_hold(
     presentation, store, copies, monkeypatch, capsys
 ):
@@ -3277,6 +3288,7 @@ def _reported(lines, event):
     }
 
 
+@pytest.mark.usefixtures("no_shared_rows")
 def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_versions(
     presentation, store, copies, monkeypatch, capsys
 ):
@@ -3490,6 +3502,7 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         assert read(steady).json()["payload"] == _HELD
 
 
+@pytest.mark.usefixtures("no_shared_rows")
 def test_a_takedown_that_cannot_read_the_shares_exits_1_and_a_rerun_names_them(
     presentation, store, copies, monkeypatch, capsys
 ):
@@ -3560,6 +3573,7 @@ def _create_share(client, payload, kind="conversation"):
     return made.json()["id"]
 
 
+@pytest.mark.usefixtures("no_shared_rows")
 def test_a_takedown_names_the_other_versions_of_its_data_and_what_draws_on_them(
     presentation, store, copies, monkeypatch, capsys
 ):
@@ -3657,10 +3671,11 @@ def test_a_takedown_names_the_other_versions_of_its_data_and_what_draws_on_them(
     ):
         status, lines = run(dry_run=dry_run)
         line, *found = _others(lines, event)
-        # The versions with the digest of the rows are for a person to read.
+        # The versions with the digest of the rows are for a person to read. The old record has none,
+        # and the version map says that it has the rows of `_OTHER`.
         assert (status, line["standing_versions"]) == (
             4,
-            {_OTHER: "equal_digest", twin: "equal_digest"},
+            dict.fromkeys((_OTHER, twin, f"{_OLD_DATASET}@{_OLD_VERSION}"), "equal_digest"),
         )
         assert tuple(found) == expected
         counts = ("other_versions", "other_versions_listed", "other_versions_drawn_on")
@@ -3700,6 +3715,7 @@ def _record_rows(store, rows):
             )
 
 
+@pytest.mark.usefixtures("no_shared_rows")
 def test_a_takedown_names_v1_versions_however_their_record_is_kept(
     presentation, store, copies, monkeypatch, capsys
 ):
@@ -3766,6 +3782,7 @@ def test_a_takedown_names_v1_versions_however_their_record_is_kept(
     assert typed not in json.dumps(lines)
 
 
+@pytest.mark.usefixtures("no_shared_rows")
 def test_a_takedown_of_a_derived_version_names_the_inputs_it_leaves_served(
     presentation, store, copies, monkeypatch, capsys
 ):
@@ -4044,11 +4061,19 @@ def test_a_takedown_names_a_wider_dataset_that_still_shows_the_withdrawn_rows(
         status, lines = run(dry_run=dry_run)
         # Only the run that is no dry run writes to a store.
         assert (_contents(store, presentation) == before) is dry_run
-        assert status == 0
+        standing = {
+            wide: "some_rows",
+            f"{v1_dataset}@{wide_v1}": "some_rows",
+            unread: "not_compared:rows",
+            # It is of the dataset, and nothing public shows it.
+            _OTHER: "not_compared:rows",
+        }
+        assert status == 4
         assert _overlaps(lines) == (expected, shown_by)
         line, *_ = _others(lines, event)
         counts = ("withdrawn_rows", "overlaps", "may_overlap", "overlaps_other_variables")
         assert [line[name] for name in counts] == [9, 2, 1, 1]
+        assert line["standing_versions"] == standing
         assert line["severity"] == "WARNING"
         assert "nothing found" not in line["other_versions_result"]
 
@@ -4058,6 +4083,8 @@ def test_a_takedown_names_a_wider_dataset_that_still_shows_the_withdrawn_rows(
     assert {row[0] for row in named.values()} == {"may_overlap"}
     assert line["withdrawn_rows_unread"] == {_INPUT: "no_file"}
     assert named.keys() == {wide, wide_v1, revised, beside, unread}
+    assert set(line["standing_versions"].values()) == {"not_compared:rows"}
+    assert run(accept_standing=list(line["standing_versions"]))[0] == 0
 
 
 def test_a_takedown_counts_the_withdrawn_rows_in_a_sibling_and_in_its_twin(

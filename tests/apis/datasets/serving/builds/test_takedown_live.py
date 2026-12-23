@@ -27,7 +27,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
 )
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.maintenance import upkeep
+from dfo_apis.maintenance import overlaps, upkeep
 from dfo_apis.presentation.shares.withdrawn_cards import AffectedShares, Drawings, PublicVersions
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
@@ -233,10 +233,22 @@ def imports_to_no_other_id(monkeypatch) -> None:
 _COMMIT = "a" * 40
 
 
+def leave_rows_uncompared(monkeypatch) -> None:
+    """The comparison of rows finds none in any version, for a test whose files hold no frame."""
+    monkeypatch.setattr(
+        overlaps,
+        "compare",
+        lambda store, artifacts, withdrawn, candidates: [
+            overlaps.Compared(each, "none", 0, 1) for each in candidates
+        ],
+    )
+
+
 @pytest.fixture
 def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, object]]]]:
     """`takedown_command` over `store` and the buckets each call names, returning its exit
     status and the lines it emitted."""
+    leave_rows_uncompared(monkeypatch)
     lines: list[dict[str, object]] = []
     current: dict[Tier, object] = {}
     monkeypatch.setenv("DFO_BUILD_COMMIT", _COMMIT)
@@ -1389,3 +1401,20 @@ def test_a_failed_listing_writes_no_purge_row(store, jobs, buckets, recover):
     assert failures == 1
     assert lines[0]["failed_listings"] == [f"pinned:{_BASE}/"]
     assert _purges() == []
+
+
+def test_a_takedown_takes_the_preview_rows_out_of_the_facts(store, jobs, buckets, command):
+    """The row of a withdrawn version stays for good, and the reason can be a licence."""
+    dataset = register_definition(build_deps(store))
+    for version in (_BASE, _REPLACEMENT):
+        _publish(store, jobs, buckets, dataset, version)
+    _sql("UPDATE datasets.v2_version SET facts = facts || %s::jsonb", '{"preview": [{"value": 1}]}')
+
+    for dry_run, kept in ((True, {_BASE, _REPLACEMENT}), (False, {_REPLACEMENT})):
+        command(buckets, dry_run=dry_run)
+        rows = _sql("SELECT id FROM datasets.v2_version WHERE facts ? 'preview'")
+        assert {version for (version,) in rows} == kept
+    [(facts,)] = _sql(
+        "SELECT facts ->> 'rows_sha256' FROM datasets.v2_version WHERE id = %s", _BASE
+    )
+    assert facts

@@ -28,6 +28,7 @@ from dfo_frame_grammar import mint_content_version
 
 from dfo_apis.stores.database import pinned_map, takedown_closure, v2_versions
 from dfo_apis.stores.database.dataset_blocks import IdsOf
+from dfo_apis.stores.database.ops_proofs import trace_frames
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
@@ -157,7 +158,7 @@ def find_same_data(
         own = set().union(*(references[version] for version in taken))
         own |= api.reached.references() if api is not None else set()
         known = own.union(*references.values())
-        v1_versions = _v1_versions(tx, [*records, *equal_frames], datasets, known=known)
+        v1_versions = _v1_versions(tx, [*records, *equal_frames], datasets, known=known, taken=own)
     others = [
         OtherVersion(
             version=version,
@@ -315,10 +316,11 @@ def _v1_versions(
     datasets: Set[str],
     *,
     known: Set[VersionReference],
+    taken: Set[VersionReference],
 ) -> dict[tuple[str, str], tuple[Why, str | None, set[VersionReference]]]:
     """Each v1 pair of `records` and each grouping or cut of one, with why, its frame digest
-    and the pairs that name it. It leaves out a revoked pair and one that names a version in
-    `known`."""
+    and the pairs that name it. It leaves out a revoked pair, one that names a version in `known`,
+    and an analysis of one in `taken`, which a read refuses by its recipe."""
     found: dict[tuple[str, str], tuple[Why, str | None]] = {}
 
     def add(rows: Sequence[Row], other: Why) -> None:
@@ -337,7 +339,9 @@ def _v1_versions(
             (list(subjects), list(versions)),
         )
         add(cuts, "derived")
-    refused = pinned_map.withdrawn_references(tx, found.keys())
+    refused = set(pinned_map.withdrawn_references(tx, found.keys()))
+    if frames := {pair for pair in found if pair[0].startswith("ops_")}:
+        refused |= set(trace_frames(tx, frames, taken)[0])
     posted = _posted_ids(tx, {dataset for dataset, _ in found})
     return {
         pair: (why, rows, {(each, pair[1]) for each in (pair[0], *posted.get(pair[0], ()))})

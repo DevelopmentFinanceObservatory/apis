@@ -436,8 +436,8 @@ def test_a_version_with_the_other_party_totals_is_accepted_or_taken_down(
     store, jobs, buckets, command, lift
 ):
     """Nothing recorded says whether it has the withdrawn figures, so an operator who read it can
-    accept it, by its id, on each run. A version built after the lift, from the corrected source,
-    is not named."""
+    accept it, by its id, on each run. A lift does not say which source was corrected, so a version
+    built after it is named too."""
     datasets = _both_totals(_OPEN)
     named, version = _cv(datasets["kept"]), _cv(datasets["left_out"], _CUT_ROWS)
     _publish(store, jobs, buckets, datasets["kept"], named)
@@ -463,7 +463,8 @@ def test_a_version_with_the_other_party_totals_is_accepted_or_taken_down(
     assert isinstance(_v2_build(store, jobs, datasets["left_out"], _CORRECTED), Published)
     status, lines = command(buckets, named)
     line = _line(lines, "datasets_version_taken_down")
-    assert (status, line["standing_versions"]) == (0, {})
+    later = {_cv(datasets["left_out"], _CORRECTED): "other_party_totals"}
+    assert (status, line["standing_versions"]) == (4, later)
 
 
 def test_a_dataset_id_accepts_the_doubtful_versions_of_it_that_the_run_names(
@@ -494,7 +495,7 @@ def test_a_dataset_id_accepts_the_doubtful_versions_of_it_that_the_run_names(
     status, lines = command(buckets, named, accept_standing=[dataset, unplaced])
     line = _line(lines, "datasets_version_taken_down")
     assert (status, line["standing_accepted"]) == (4, doubtful)
-    assert line["standing_versions"][f"{unplaced}@{_V1}"] == "not_importable"
+    assert line["standing_versions"][f"{unplaced}@{_V1}"] == "same_rows"
 
 
 @pytest.mark.parametrize("taken", ["kept", "api"])
@@ -564,8 +565,7 @@ def test_a_repeat_after_the_row_of_the_version_is_gone_names_what_it_cannot_comp
 def test_a_definition_that_cannot_be_imported_is_named_for_its_equal_rows(
     store, jobs, buckets, command, taken
 ):
-    """Nothing says whether it is the same dataset, and it holds the withdrawn rows, so it cannot be
-    accepted. Its own takedown ends it."""
+    """It holds the withdrawn rows, so it cannot be accepted. Its own takedown ends it."""
     unplaced = _posted(store, _NOT_IMPORTED)
     _recorded(store, unplaced)
     if taken == "api":
@@ -580,7 +580,7 @@ def test_a_definition_that_cannot_be_imported_is_named_for_its_equal_rows(
     status, lines = command(buckets, named, accept_standing=[standing, unplaced])
 
     line = _line(lines, "datasets_version_taken_down")
-    assert (status, line["standing_versions"]) == (4, {standing: "not_importable"})
+    assert (status, line["standing_versions"]) == (4, {standing: "same_rows"})
     assert line["standing_accepted"] == []
     command(buckets, standing)
     assert command(buckets, named)[0] == 0
@@ -633,6 +633,7 @@ _GRID = [
         _cells("kept", "left_out", True, "none", "cut"),
         _cells("left_out", "api", False, "none", *["not found"] * 4),
         _cells("left_out", "api", False, "id_map", *["other_party_totals"] * 4),
+        _cells("left_out", "api", False, "map_alone", *["other_party_totals"] * 4),
         _cells("left_out", "api", True, "none", *["uncut_base"] * 4),
         _cells("left_out", "api_cut", True, "none", "closed", "closed", "closed", "not found"),
         _cells("left_out", "api_cut", True, "id_map", "closed", "closed", "closed", "base named"),
@@ -645,7 +646,7 @@ _GRID = [
 """What a takedown of one version does with another that stands: a v1 version with the party totals
 (`api`) or its `api_cut` without them, and a v2 one with them `kept` or `left_out`. `cut` says
 whether v1 recorded the cut. `bound` is the row that binds the v1 dataset: none, one of the id map,
-or one of the version map too. Two v2 versions of one definition with one `party_totals` and the
+one of the version map too, or that one alone. Two v2 versions of one definition with one `party_totals` and the
 same rows are one version."""
 
 
@@ -674,14 +675,14 @@ def test_a_takedown_closes_or_names_each_version_with_the_figures(
             )
             names[kind], base = f"{dataset}@{version}", version
         _count_rows()
-        if bound != "none":
+        if bound in ("id_map", "map"):
             _sql(
                 "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
                 "VALUES (%s, %s, 'spec_v1', 'single')",
                 dataset,
                 datasets["kept"],
             )
-        if bound == "map":
+        if bound.startswith("map"):
             _sql(
                 "INSERT INTO datasets.pinned_version_map "
                 "(old_dataset, old_version, dataset_id, new_version, support) "

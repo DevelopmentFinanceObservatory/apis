@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
-from datetime import datetime
 from functools import cached_property
 from typing import Any, Literal, NamedTuple, cast, get_args
 
@@ -37,7 +36,6 @@ type Relation = Literal[
     "same_rows",
     "cut",
     "uncut_base",
-    "not_importable",
     "equal_digest",
     "other_party_totals",
     "not_compared:digest",
@@ -45,14 +43,15 @@ type Relation = Literal[
     "not_compared:version",
     "not_compared:dataset",
     "not_searched:digest",
+    "some_rows",
+    "not_compared:rows",
+    "not_compared:record",
 ]
 """How a version that stands is tied to one taken down.
 
 - `same_rows`: it has the rows, whatever its dataset, since each row names its source.
-- `cut`: it has the rows of a recorded cut, or a map row binds it to a version the run closes.
+- `cut`: it has the rows of a recorded cut, or of a grouping that selects some of the rows.
 - `uncut_base`: a recorded cut of it has the rows.
-- `not_importable`: it has the rows, or a recorded cut ties it to them, for a v1 version whose definition has no v2 form, so nothing says
-  whether it is the same dataset.
 - `equal_digest`: it shares a digest that proves nothing: that of a derived version, or one that no
   record says to have a row and a provenance (`withdrawals.has_figures`).
 - `other_party_totals`: a version of the twin with other rows. It has the same figures by country,
@@ -62,13 +61,18 @@ type Relation = Literal[
   no record. `version`: the digest of the rows withdrawn is not known. `dataset` stands for the
   version taken down itself: no row names its dataset, so no v1 version was looked for.
 - `not_searched:digest` stands for a version closed: no digest of its rows is recorded, so equal rows
-  of another dataset could not be looked for."""
+  of another dataset could not be looked for.
+
+The last three are given by the comparison of stored rows (`maintenance.overlaps`), and no digest
+or record leads to them.
+
+- `some_rows`: at least one of the withdrawn rows is among its own.
+- `not_compared:rows`: its rows, or those withdrawn, could not be read to the end.
+- `not_compared:record`: something public names it and no store has a record of it."""
 
 _RELATIONS: tuple[Relation, ...] = get_args(Relation.__value__)
 
-TO_BE_TAKEN_DOWN: frozenset[Relation] = frozenset(
-    {"same_rows", "cut", "uncut_base", "not_importable"}
-)
+TO_BE_TAKEN_DOWN: frozenset[Relation] = frozenset({"same_rows", "cut", "uncut_base"})
 """The relations of a version that cannot be accepted. One of any other can be sound."""
 
 
@@ -152,8 +156,7 @@ class ApiFamily:
 class _Row:
     """A stored version. `base` is the v1 version it groups or cuts, and `summed` whether it is a
     grouping, `None` when no record says, or for a v2 one whether it is made of others. `rows` is the
-    number of its rows, `None` when no record says, and `figures` is `has_figures`. `at` is when its
-    source was read, for a v1 one when it was recorded. `refused` says that it is revoked or
+    number of its rows, `None` when no record says, and `figures` is `has_figures`. `refused` says that it is revoked or
     withdrawn."""
 
     dataset: str
@@ -163,7 +166,6 @@ class _Row:
     summed: bool | None
     rows: int | None
     figures: bool
-    at: datetime
     v2: bool
     refused: bool
 
@@ -234,22 +236,29 @@ class _Stored:
             return False
         for fields in self._tx.fetch_all(
             f"""
-            SELECT subject_id AS dataset, content_version AS version, frame_sha256 AS digest,
+            SELECT subject_id AS dataset, content_version AS version,
+                COALESCE(frame_sha256, (SELECT v.facts ->> 'rows_sha256'
+                    FROM datasets.pinned_version_map m JOIN datasets.v2_version v
+                    ON v.id = m.new_version WHERE m.old_dataset = r.subject_id
+                    AND m.old_version = r.content_version)) AS digest,
                 base_content_version AS base, frame_summed AS summed,
                 (r.coverage ->> 'rows')::numeric::bigint AS rows, {has_figures("r.coverage", "r.trace")} AS figures,
-                recorded_at AS at, false AS v2, EXISTS (SELECT 1 FROM datasets.version_revocation x
+                false AS v2, EXISTS (SELECT 1 FROM datasets.version_revocation x
                     WHERE x.subject_id = r.subject_id AND x.content_version = r.content_version) AS refused
             FROM datasets.version_record r WHERE subject_id IN (SELECT unnest(%s::text[])
                 UNION SELECT subject_id FROM datasets.version_record
-                WHERE content_version = ANY(%s) OR frame_sha256 = ANY(%s))
+                WHERE content_version = ANY(%s) OR frame_sha256 = ANY(%s)
+                UNION SELECT m.old_dataset FROM datasets.pinned_version_map m
+                JOIN datasets.v2_version v ON v.id = m.new_version
+                WHERE v.facts ->> 'rows_sha256' = ANY(%s))
             UNION ALL SELECT dataset_id, id, facts ->> 'rows_sha256', NULL, inputs <> '{{}}'::jsonb,
                 (facts #>> '{{coverage,rows}}')::numeric::bigint,
                 {has_figures("v.facts -> 'coverage'", "v.manifest -> 'trace'")},
-                read_at, true, EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)
+                true, EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)
             FROM datasets.v2_version v
             WHERE dataset_id = ANY(%s) OR id = ANY(%s) OR facts ->> 'rows_sha256' = ANY(%s)
             """,
-            (named, minted, digests, named, ids, digests),
+            (named, minted, digests, digests, named, ids, digests),
         ):
             row = _Row(**cast("dict[str, Any]", fields))
             if row.v2:
@@ -515,19 +524,13 @@ def _tied(stored: _Stored, api: ApiVersions) -> dict[str, tuple[Relation, bool]]
 class _Question:
     """What asks the same as one version taken down, for the versions that can hold its figures
     under other rows. `twins` are the v2 datasets that differ from one of its `possible` ones in
-    the party totals alone, and `own_twins` those of its own ids. `left_out` says that it leaves
+    the party totals alone. `left_out` says that it leaves
     the party totals out, and `with_totals` are then the v1 datasets a row binds to one of these,
-    whose uncut versions keep them. `lifted` is when each block of it was lifted."""
+    whose uncut versions keep them."""
 
     twins: Set[str]
-    own_twins: Set[str]
     left_out: bool
     with_totals: Set[str]
-    lifted: Sequence[datetime]
-
-    def corrected(self, row: _Row) -> bool:
-        """Whether the source of `row` was read after a lift, when it was corrected by then."""
-        return any(at <= row.at for at in self.lifted)
 
 
 def _questions(
@@ -540,11 +543,6 @@ def _questions(
         key: {twin for each in api.possible if (twin := other.get(each)) is not None}
         for key, api in found.items()
     }
-    lifts = tx.fetch_all(
-        "SELECT version_id, dataset_id, lifted_at AS at FROM datasets.dataset_block "
-        "WHERE version_id = ANY(%s) AND lifted_at IS NOT NULL",
-        (sorted(found),),
-    )
     left_out = {
         key
         for key, api in found.items()
@@ -562,16 +560,10 @@ def _questions(
     questions = {
         key: _Question(
             twins=twins[key],
-            own_twins={cast(str, other[each]) for each in api.ids if other.get(each)},
             left_out=key in left_out,
             with_totals=set().union(
                 *(stored.ids[old].own for each in asked.get(key, ()) for old in bound[each])
             ),
-            lifted=[
-                cast(datetime, each["at"])
-                for each in lifts
-                if each["version_id"] == key and each["dataset_id"] in api.ids
-            ],
         )
         for key, api in found.items()
     }
@@ -599,13 +591,11 @@ def standing_versions(
 
     1. its digest is that of a closed version, a derived one included;
     2. records of cuts, in any dataset and in either direction, tie its digest to one of those
-       (`_tied`), or the version map binds it to one;
+       (`_tied`);
     3. it belongs to the same question and could not be compared.
 
-    An empty frame is named only when its dataset can be that of the version taken down. The
-    `Relation` says whether a person can accept the version. One that only a digest that proves
-    nothing or its question ties, and whose source was read after the block of the version taken
-    down was lifted, is not named, since the source was corrected by then."""
+    An empty frame is named only when it shares an id with the dataset taken down. The `Relation`
+    says whether a person can accept the version."""
     stored = _Stored(tx, linked)
     for api in found.values():
         stored.digests |= {token: digest for token, digest in api.tokens.items() if digest}
@@ -628,38 +618,20 @@ def standing_versions(
             break
     closed = set().union(*(api.pairs for api in found.values()))
     relations: list[tuple[str, Standing]] = []
-    kin: dict[str, dict[Pair, Relation]] = {}
     for key, api in found.items():
-        kin[key] = dict.fromkeys(api.pairs, "cut")
         for row in stored.api.values():
-            if row.pair in closed:
-                kin[key] |= {row.pair: "same_rows"} if row.token == api.token else {}
+            if row.pair in closed or row.refused:
                 continue
-            relation = _by_digest(stored, api, tied[key], row, questions[key])
-            if relation in ("same_rows", "cut", "uncut_base"):
-                kin[key][row.pair] = relation
-            relation = relation or _api_doubt(stored, api, row, questions[key])
-            if relation is not None and not row.refused:
+            relation = _by_digest(stored, api, tied[key], row) or _api_doubt(
+                stored, api, row, questions[key]
+            )
+            if relation is not None:
                 relations.append((row.name, Standing(relation, row.dataset)))
-    kindred = sorted(set().union(*kin.values()))
-    targets: dict[str, set[Pair]] = {}
-    for each in tx.fetch_all(
-        "SELECT old_dataset, old_version, new_version FROM datasets.pinned_version_map "
-        "WHERE (old_dataset, old_version) IN (SELECT * FROM unnest(%s::text[], %s::text[]))",
-        ([dataset for dataset, _ in kindred], [version for _, version in kindred]),
-    ):
-        old = (cast(str, each["old_dataset"]), cast(str, each["old_version"]))
-        targets.setdefault(cast(str, each["new_version"]), set()).add(old)
-    stored.load_versions(versions={*targets})
-    for key, api in found.items():
         for row in stored.v2.values():
             if row.version in found or row.refused:
                 continue
-            mapped = [kin[key][pair] for pair in targets.get(row.version, ()) if pair in kin[key]]
-            relation = (
-                min(mapped, key=_RELATIONS.index, default=None)
-                or _by_digest(stored, api, tied[key], row, questions[key])
-                or _v2_doubt(api, row, questions[key], definitions)
+            relation = _by_digest(stored, api, tied[key], row) or _v2_doubt(
+                api, row, questions[key], definitions
             )
             if relation is not None:
                 relations.append((row.name, Standing(relation, row.dataset)))
@@ -692,7 +664,6 @@ def _by_digest(
     api: ApiVersions,
     tied: Mapping[str, tuple[Relation, bool]],
     row: _Row,
-    of: _Question,
 ) -> Relation | None:
     """What the digest of `row` says of it beside the versions of `api`."""
     if row.token not in tied:
@@ -702,18 +673,12 @@ def _by_digest(
     own = row.dataset in api.ids if its is None else bool(its.own & api.ids)
     if row.token in stored.empty and not own:
         return None
-    proved = proved or own or (row.v2 and row.dataset in of.own_twins)
-    if relation == "equal_digest" or not row.is_part or not proved:
-        return None if of.corrected(row) else "equal_digest"
-    apart = its is not None and its.uncovered and not its.possible & api.ids
-    return "not_importable" if apart else relation
+    return relation if row.is_part and (proved or own) else "equal_digest"
 
 
 def _api_doubt(stored: _Stored, api: ApiVersions, row: _Row, of: _Question) -> Relation | None:
     """Why the v1 version `row` of the same question could not be compared with the rows withdrawn,
     `None` when it was, or is of another question."""
-    if of.corrected(row):
-        return None
     if row.dataset in of.with_totals and row.base is None:
         return "other_party_totals"
     if row.dataset not in api.ids:
@@ -732,7 +697,7 @@ def _v2_doubt(
     api: ApiVersions, row: _Row, of: _Question, definitions: Mapping[str, bytes]
 ) -> Relation | None:
     """The same for the v2 version `row`."""
-    if row.dataset not in api.possible | of.twins or of.corrected(row):
+    if row.dataset not in api.possible | of.twins:
         return None
     totals = party_totals(definitions.get(row.dataset, b""))
     if totals == ("kept" if of.left_out else "left_out"):
