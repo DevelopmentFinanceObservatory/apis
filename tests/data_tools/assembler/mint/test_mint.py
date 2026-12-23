@@ -2442,3 +2442,60 @@ def test_provenance_warnings_refuses_a_code_absent_from_the_translation_table(re
     )
     with pytest.raises(AssertionError, match="not_a_real_code"):
         _mint_line_chart_provenance(resolved_frame=resolved_frame, release=release)
+
+
+# -- default table title -----------------------------------------------------
+
+
+def _untitled_table(*, release, resolved_frame, select, series, bound):
+    intent = {
+        "type": "table",
+        "frame_ref": {
+            "spec_id": resolved_frame.frame_ref.spec_id,
+            "content_version": resolved_frame.frame_ref.content_version,
+        },
+        "select": select,
+    }
+    minted = mint_component(
+        member="table",
+        merged_intent=intent,
+        resolved_frame=resolved_frame,
+        series=series,
+        bound_series=bound,
+        release=release,
+        clock=_fixed_clock(),
+    )
+    return minted.component["title"]["text"]
+
+
+def test_a_table_of_one_series_named_by_its_measure_states_the_measure_once(release):
+    stat_var = "dcid:MalariaGrantDisbursements"
+    frame = build_resolved_frame(
+        frame_ref=malaria_ethiopia_frame_ref(),
+        role_keys=(),
+        rows=[
+            {
+                "stat_var": stat_var,
+                "time_period": "2020",
+                "value": 1.0,
+                "unit": None,
+                "measurementMethod": None,
+                "provenance": "src_oecd_dac",
+            }
+        ],
+        labels={stat_var: "Malaria grant disbursements"},
+    )
+    series, bound = _resolve_and_bind(
+        resolved_frame=frame,
+        selectors=[{"bindings": [{"dimension": "stat_var", "values": [stat_var]}]}],
+    )
+
+    title = _untitled_table(
+        release=release,
+        resolved_frame=frame,
+        select={"stat_var": stat_var},
+        series=series,
+        bound=bound,
+    )
+
+    assert title == "Malaria grant disbursements"

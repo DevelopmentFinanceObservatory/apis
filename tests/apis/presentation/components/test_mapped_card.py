@@ -89,6 +89,25 @@ def test_a_key_number_that_gains_a_change_shows_another_figure():
     assert drawing_difference(saved, drawn, name_of=_NAMES.get) == ("values_differ", "/change")
 
 
+_MEASURE = "Malaria grant disbursements " * 5
+
+
+@pytest.mark.parametrize(
+    ("saved_title", "code"),
+    [
+        (f"{_MEASURE} — {_MEASURE}"[:200], None),
+        (f"{_MEASURE} — Kenya", "labels_differ"),
+    ],
+)
+def test_a_key_number_titled_with_its_measure_twice_maps_to_the_measure_once(saved_title, code):
+    saved, drawn = (
+        {"type": "stat_card", "title": {"text": text}, "value": 2}
+        for text in (saved_title, _MEASURE)
+    )
+    found = drawing_difference(saved, drawn, name_of=_NAMES.get)
+    assert (found and found[0]) == code
+
+
 def test_a_unit_that_gains_a_member_is_another_unit():
     saved = _set(_line(), "series/0/unit", {"currency": "USD"})
     drawn = _set(_line(), "series/0/unit", {"currency": "USD", "magnitude": "Million"})
