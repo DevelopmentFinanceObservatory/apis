@@ -52,6 +52,7 @@ from dfo_data_tools.datacommons.sdmx.response import (
     check_expected_roles,
     parse_availability_json_bytes,
     raise_for_non_success,
+    read_availability_body,
     reproject_batch,
     rescale_chunk_cap_error,
     stream_batches,
@@ -1122,7 +1123,9 @@ class SdmxClient:
                         reader = CappedByteReader(
                             response, max_bytes=max_bytes, deadline_guard=guard
                         )
-                        raw_bytes = reader.readall()
+                        raw_bytes = read_availability_body(
+                            reader, response, component=component, max_bytes=max_bytes
+                        )
                         if guard is not None:
                             guard.check()
                         body = parse_availability_json_bytes(

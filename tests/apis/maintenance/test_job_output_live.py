@@ -69,6 +69,7 @@ def _settings(live_database: None, monkeypatch: pytest.MonkeyPatch) -> None:  # 
         "DATASET_STORE_RUNTIME_DB_USER": params["DATASET_STORE_MIGRATOR_DB_USER"],
         "DATASET_STORE_RUNTIME_DB_PASSWORD": params["DATASET_STORE_MIGRATOR_DB_PASSWORD"],
         "DATASET_STORE_WORKER_DB_USER": params["DATASET_STORE_MIGRATOR_DB_USER"],
+        "DATASETS_SDMX_BASE_URL": "http://127.0.0.1:9",
     }.items():
         monkeypatch.setenv(name, value)
 
