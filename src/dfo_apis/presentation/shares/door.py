@@ -904,7 +904,7 @@ def _redrawn_under(
 
 # The shape version of a slot reply's body. A change to what a body states for the same
 # inputs bumps it, so an ETag minted for a body of the old shape answers 200 with the new one.
-SLOT_BODY_VERSION = 5
+SLOT_BODY_VERSION = 6
 
 
 def _slot_etag(
