@@ -99,6 +99,7 @@ from dfo_analysis_engine.engine.two_sided import (
     ResultCoverage,
     Side,
     SideSums,
+    SummedRows,
     denominator_key_columns,
     divide_cell,
     key_sample,
@@ -316,6 +317,7 @@ def _sum_side(
     by: Sequence[str],
     pinned_unit: UnitCell | None,
     numerator_by: Sequence[str] = (),
+    summed: SummedRows | None = None,
 ) -> SideSums:
     """`sum_side` for `side`. A composed side refuses as `_unit_part`
     refuses it (`QuotientOfSideUnitUnsupportedError`) whether its cells have
@@ -328,6 +330,7 @@ def _sum_side(
             by=by,
             pinned_unit=pinned_unit,
             numerator_by=numerator_by,
+            summed=summed,
         )
     except ComposedUnitSumError as exc:
         raise QuotientOfSideUnitUnsupportedError(
@@ -347,6 +350,7 @@ def run_quotient_of(
     numerator_pinned_unit: UnitCell | None = None,
     denominator_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    summed: SummedRows | None = None,
 ) -> QuotientOfResult:
     """Divide `numerator_frame`'s (narrowed by `numerator_entity`) sum by
     `denominator_frame`'s (narrowed by `denominator_entity`) per matched
@@ -359,7 +363,7 @@ def run_quotient_of(
     column out raises `DenominatorByPartialError`, which
     `QuotientOfOpSpec` refuses first.
     `overlapping_reporters` names the member provenances whose accounts overlap,
-    which the result's `reporters_summed` counts.
+    which the result's `reporters_summed` counts. `summed` is told the rows of each side.
     """
     numerator_by = tuple(numerator_by)
     denominator_columns = denominator_key_columns(
@@ -371,6 +375,7 @@ def run_quotient_of(
         entity=numerator_entity,
         by=numerator_by,
         pinned_unit=numerator_pinned_unit,
+        summed=summed,
     )
     denominator = _sum_side(
         denominator_frame,
@@ -379,6 +384,7 @@ def run_quotient_of(
         by=denominator_columns,
         pinned_unit=denominator_pinned_unit,
         numerator_by=numerator_by,
+        summed=summed,
     )
     refuse_untyped_key_matches(
         numerator_frame,

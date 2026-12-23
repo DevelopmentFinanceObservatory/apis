@@ -124,6 +124,7 @@ from dfo_analysis_engine.engine.two_sided import (
     KeyPeriods,
     NonFiniteCellError,
     ResultCoverage,
+    SummedRows,
     denominator_key_columns,
     divide_cell,
     key_sample,
@@ -456,6 +457,7 @@ def run_share_of(
     numerator_pinned_unit: UnitCell | None = None,
     denominator_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    summed: SummedRows | None = None,
 ) -> ShareOfResult:
     """Compute `numerator_frame`'s (narrowed by `numerator_entity`) share of
     `denominator_frame`'s (narrowed by `denominator_entity`) value, per
@@ -465,7 +467,7 @@ def run_share_of(
     its refusal condition. `numerator_by=()` (the default) computes a single
     total, with no key.
     `overlapping_reporters` names the member provenances whose accounts overlap,
-    which the result's `reporters_summed` counts.
+    which the result's `reporters_summed` counts. `summed` is told the rows of each side.
     """
     numerator_by = tuple(numerator_by)
     denominator_by = dict(denominator_by or {})
@@ -480,6 +482,7 @@ def run_share_of(
             entity=numerator_entity,
             by=numerator_by,
             pinned_unit=numerator_pinned_unit,
+            summed=summed,
         )
         denominator = sum_side(
             denominator_frame,
@@ -488,6 +491,7 @@ def run_share_of(
             by=denominator_columns,
             pinned_unit=denominator_pinned_unit,
             numerator_by=numerator_by,
+            summed=summed,
         )
     refuse_untyped_key_matches(
         numerator_frame,
