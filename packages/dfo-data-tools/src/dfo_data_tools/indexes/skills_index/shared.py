@@ -60,9 +60,8 @@ class SharedSkillsIndex:
     `first_build_deadline` is the event-loop time at which acquirers stop waiting for the
     first build, `SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS` after construction.
     `_close` cancels and awaits the refresh task, and ends every wait for the first build. A
-    running worker thread may finish
-    after cancellation. The cancelled awaiter discards the result. The application shuts down
-    the executor with `wait=False` and `cancel_futures=True`.
+    running worker thread may finish after cancellation. The cancelled awaiter discards the
+    result. The application shuts down the executor with `wait=False` and `cancel_futures=True`.
     """
 
     def __init__(
