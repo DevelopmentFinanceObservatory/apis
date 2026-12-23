@@ -13,6 +13,9 @@ reads the first round's answers and returns the ``span|`` questions they call fo
 `assemble` reads the merged answers of both. Where two values of one shape name
 overlapping words, the shape keeps one of them (`_span_owned`), so "public and publicly
 guaranteed" binds the guarantee status alone and no public-sector debtor beside it. A value
+whose label joins alternatives, as "public or publicly guaranteed" does, holds the words that
+write the label out against every value named by part of them (`_label_owned`), whatever
+probabilities Jev gave the two. A value
 whose words lie inside the measure's, or partly across them, yields to the values the
 phrase names and stays only where a member contains it beside them. One whose words equal or
 contain the measure's is the user's choice and contends as any named value does.
@@ -22,6 +25,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 
 from dfo_apis.search.binding.bind import (
@@ -61,6 +65,8 @@ from dfo_apis.search.binding.binders.jev.menu import (
 from dfo_apis.search.binding.binders.jev.request import (
     NONE,
     SPAN_MEASURE,
+    joins_alternatives,
+    label_occurrences,
     span_id,
     span_occurrences,
     span_questions,
@@ -915,6 +921,52 @@ def owning_claims(worded: Sequence[Claim], reserved: frozenset[int], search: Sea
     return won
 
 
+def _label_owned(
+    menu: JevMenu,
+    answers: JevAnswers,
+    slots: Sequence[_Slot],
+    named: Sequence[int],
+    reserved: frozenset[int],
+) -> tuple[set[tuple[int, str]], dict[tuple[int, str], tuple[frozenset[int], ...]]]:
+    """The drafted values of `named` that yield their words to a union the phrase writes
+    out, and the runs each such union holds, both keyed by slot index and value.
+
+    A value whose label joins alternatives (`jev_request.joins_alternatives`) holds each run
+    of the phrase that writes the label out (`jev_request.label_occurrences`): "public and
+    publicly guaranteed" means the union "public or publicly guaranteed" and none of its
+    parts. Jev divides its span answer between such a run and the shorter ones inside it, so
+    it gives the union a lower probability than the values named by "public" and by "publicly
+    guaranteed", and the label settles the question from the text. A label that joins nothing
+    holds no words: "not publicly guaranteed" inside "publicly guaranteed and not publicly
+    guaranteed" leaves the other status named.
+
+    A value's words are the runs of its own label, else the ones its ``span|`` answer names,
+    and it yields only when every occurrence of them lies strictly inside a held run.
+    Anchored slots do not take part, and a run touching `reserved` holds nothing."""
+    variable = menu.request.variable
+    owners: dict[tuple[int, str], tuple[frozenset[int], ...]] = {}
+    words: dict[tuple[int, str], tuple[frozenset[int], ...]] = {}
+    for i in named:
+        if slots[i].anchors:
+            continue
+        d = slots[i].draft
+        for value in d.value_dcids:
+            label = menu.labels.get(value, value)
+            written = label_occurrences(variable, label)
+            qid = span_id((d.axis, d.property_dcid or ""), value)
+            words[i, value] = written or _read_occurrences(answers, qid, variable)[0] or ()
+            held = tuple(run for run in written if not run & reserved)
+            if held and joins_alternatives(label):
+                owners[i, value] = held
+    held_runs = [run for held in owners.values() for run in held]
+    yielding = {
+        key
+        for key, occurrences in words.items()
+        if occurrences and all(any(o < run for run in held_runs) for o in occurrences)
+    }
+    return yielding, {key: held for key, held in owners.items() if key not in yielding}
+
+
 def _span_owned(
     menu: JevMenu,
     answers: JevAnswers,
@@ -924,8 +976,12 @@ def _span_owned(
 ) -> list[SlotBindingDraft]:
     """The drafts of `slots` with each stretch of the phrase paying for one value.
 
+    A drafted union whose label the phrase writes out holds those words (`_label_owned`).
+    A value named only by part of them drops first, and the union is read as named by them
+    with certainty.
+
     The values the phrase names (`election.mentioned_drafts`) on two or more properties
-    contend. With fewer the drafts stand as drafted. ``sole_option`` drafts do not take any part:
+    then contend. With fewer the drafts left stand as drafted. ``sole_option`` drafts do not take any part:
     the phrase names none of their values, and the engine unbinds one the members do not
     all share before any requirement is judged.
 
@@ -937,7 +993,9 @@ def _span_owned(
     occurrence of its words overlaps an occurrence of the measure's words
     (``span|measure``) without containing it, so the measure noun implies it, as
     "Outstanding external debt" implies a loan through "debt". Else worded. A value whose
-    words equal or contain the measure's is worded: the user chose those words.
+    words equal or contain the measure's is worded: the user chose those words. So is a
+    union that holds its words, even where Jev reads the whole phrase as the measure, so the
+    engine refuses on it where no member has it beside the other typed values.
 
     A set of claims is word-consistent when one occurrence of each claim's words can be
     chosen, clear of every anchor's words and of the other claims' chosen words. Two values
@@ -981,8 +1039,6 @@ def _span_owned(
     """
     drafts = [slot.draft for slot in slots]
     named = [i for i, slot in enumerate(slots) if mentioned_drafts([slot.draft])]
-    if len({drafts[i].property_dcid for i in named}) < 2:
-        return drafts
     variable = menu.request.variable
     anchored = [i for i in named if slots[i].anchors]
     reserved = frozenset[int]().union(
@@ -993,6 +1049,10 @@ def _span_owned(
             if m.start is not None and m.end is not None
         )
     )
+    yielding, owners = _label_owned(menu, answers, slots, named, reserved)
+    left = {(i, v) for i in named for v in drafts[i].value_dcids} - yielding
+    if len({drafts[i].property_dcid for i, _value in left}) < 2:
+        return _surviving(slots, named, left, conf)
     measure = _read_occurrences(answers, SPAN_MEASURE, variable)[0] or ()
 
     worded: list[Claim] = []
@@ -1004,13 +1064,19 @@ def _span_owned(
         d = drafts[i]
         prop = (d.axis, d.property_dcid or "")
         for value in d.value_dcids:
+            if (i, value) in yielding:
+                continue
             occurrences, p_span = _read_occurrences(answers, span_id(prop, value), variable)
+            if (i, value) in owners:
+                occurrences, p_span = owners[i, value], 1.0
             weight = _logit(slots[i].named.get(value, 0.5) * p_span)
             claim = Claim(i, prop[1], value, weight, occurrences)
             if occurrences is None:
                 wordless.append(claim)
-            elif occurrences and all(
-                any(o & m and not o >= m for m in measure) for o in occurrences
+            elif (
+                occurrences
+                and (i, value) not in owners
+                and all(any(o & m and not o >= m for m in measure) for o in occurrences)
             ):
                 measured.append(claim)
             else:
@@ -1062,7 +1128,19 @@ def _span_owned(
     # 4. Wordless claims.
     kept += [x for x in wordless if narrows_nothing(x, kept)]
 
-    survivors = {(c.slot, c.value) for c in kept}
+    return _surviving(slots, named, {(c.slot, c.value) for c in kept}, conf)
+
+
+def _surviving(
+    slots: Sequence[_Slot],
+    named: Sequence[int],
+    survivors: AbstractSet[tuple[int, str]],
+    conf: Confidence,
+) -> list[SlotBindingDraft]:
+    """The drafts of `slots`, each unanchored one of `named` rebuilt from the values of
+    `survivors` it drafted, as `_span_owned` states. The values it loses go to
+    `conf.inferred`."""
+    drafts = [slot.draft for slot in slots]
     for i in named:
         if slots[i].anchors:
             continue
