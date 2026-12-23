@@ -70,6 +70,8 @@ _GAPS = {
     "giving_role": 6,
     # Whether the query asks for each of them, which that answer restates too.
     "each_giver": 4,
+    # Whether it asks for its answer giver by giver, which is noted on one total alone.
+    "by_giver": 4,
 }
 
 # Readings in the banks, and those the parsed door reads as a resolution and answers.
@@ -249,6 +251,7 @@ def _role_note(
         giving_role=part.giving_role,
         every_place=part.every_place,
         each_giver=part.each_giver,
+        by_giver=part.by_giver,
     )
     note = [
         departure_text(fact, family=None, shows_data=True)

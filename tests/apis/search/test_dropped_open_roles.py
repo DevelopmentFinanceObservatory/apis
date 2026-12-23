@@ -14,7 +14,8 @@ from dfo_apis.search.models.parts.warning_codes import (
     QUERY_QUALIFIER_DROPPED,
     UN_SYSTEM_UNAVAILABLE,
 )
-from dfo_apis.search.models.terms.entity import EntityGroup
+from dfo_apis.search.models.spec.resolved_facts import ResolvedScope
+from dfo_apis.search.models.terms.entity import EntityGroup, ResolvedEntity
 from dfo_apis.search.reading.words.role_sets import giver_word
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -192,6 +193,8 @@ def test_a_refusal_for_givers_keeps_the_facts_of_a_read_that_did_not_finish():
         (None, None, "no_data"),
         # The DAC's total is a provider of the aid tables, so its members give. Africa's receives.
         (None, "groups/OECD.DAC", "definite"),
+        # Its published total is one figure for them all.
+        (None, "DACCountriesTotal", "one total"),
         (None, "africa", "noted"),
     ],
 )
@@ -199,7 +202,10 @@ def test_places_that_are_the_givers_answer_with_no_note(monkeypatch, subject_axi
     region = _country_region({"observationAbout": _DAC_MEMBERS} if group else {})
     (spec,) = region.specs
     if group:
-        groups = {"observationAbout": EntityGroup(ref=group, label=group)}
+        total = group if outcome == "one total" else None
+        groups = {"observationAbout": EntityGroup(ref="groups/OECD.DAC", label=group, total=total)}
+        if total is None:
+            groups = {"observationAbout": EntityGroup(ref=group, label=group)}
         resolved = spec.resolved.model_copy(update={"entity_groups": groups})
         spec = spec.model_copy(update={"resolved": resolved})
         region = dataclasses.replace(region, specs=(spec,))
@@ -208,11 +214,16 @@ def test_places_that_are_the_givers_answer_with_no_note(monkeypatch, subject_axi
     monkeypatch.setitem(cast(dict, get_index().datasets), dataset, declared)
     monkeypatch.setattr(result, "served_datasets", lambda _spec: frozenset({dataset}))
 
-    answer = with_dropped_open_roles(region, {"origin"}, giving_role="donor", each_giver=True)
+    answer = with_dropped_open_roles(
+        region, {"origin"}, giving_role="donor", each_giver=True, by_giver=True
+    )
     assert (answer.status, bool(answer.warnings)) == (
         "no_data" if outcome == "no_data" else "definite",
-        outcome == "noted",
+        outcome in ("noted", "one total"),
     )
+    assert "one total" not in outcome or [f.places for f in answer.departure_facts.values()] == [
+        None
+    ]
 
 
 @pytest.mark.parametrize(
@@ -239,6 +250,37 @@ def test_a_un_series_whose_places_provide_answers_for_donors(series, query, stat
         region, {"origin"}, giving_role=giver_word(query), each_giver=True
     )
     assert (answer.status, answer.warnings) == (status, ())
+
+
+@pytest.mark.parametrize(
+    ("members", "by_giver", "departs"),
+    [(["Earth"], True, True), (["Earth"], False, False), (_DAC_MEMBERS, True, False)],
+    ids=["by-giver", "total-asked", "several-places"],
+)
+def test_one_figure_for_the_world_departs_where_it_was_asked_by_giver(members, by_giver, departs):
+    """ "Climate finance from every donor": the series' places provide, and it answers with the
+    World alone."""
+    (spec,) = _country_region({}).specs
+    shape = spec.definition.identity.shape.model_copy(
+        update={"population_type": "undata/sdg/SERIES-DC_FIN_CLIMT"}
+    )
+    identity = spec.definition.identity.model_copy(update={"shape": shape})
+    places = [ResolvedEntity(ref=member, role="observationAbout") for member in members]
+    spec = spec.model_copy(
+        update={
+            "definition": spec.definition.model_copy(update={"identity": identity}),
+            "resolved": spec.resolved.model_copy(
+                update={"scope": ResolvedScope(axis="observationAbout", members=places)}
+            ),
+        }
+    )
+    region = dataclasses.replace(_country_region({}), specs=(spec,))
+    answer = with_dropped_open_roles(region, {"origin"}, giving_role="donor", by_giver=by_giver)
+    assert answer.status == "definite"
+    assert [
+        (fact.code, fact.over, fact.places, fact.binding_ref)
+        for fact in answer.departure_facts.values()
+    ] == ([("breakdown_not_applied", "origin", None, "where:")] if departs else [])
 
 
 @pytest.mark.parametrize(

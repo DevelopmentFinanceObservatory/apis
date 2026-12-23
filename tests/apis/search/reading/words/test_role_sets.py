@@ -9,6 +9,7 @@ from dfo_apis.search.reading.words.role_sets import (
     asks_for_each,
     asks_for_givers,
     giver_word,
+    lists_givers,
     names_every_place,
 )
 
@@ -114,6 +115,25 @@ def test_a_phrase_for_all_givers_is_met_by_their_total(phrase, for_all):
 )
 def test_only_a_figure_of_each_giver_is_asked_for_alone(query, phrase, each):
     assert asks_for_each(query, phrase=phrase) is each
+
+
+@pytest.mark.parametrize(
+    ("query", "measure", "lists"),
+    [
+        ("aid by donors", None, True),
+        ("aid by year and provider", None, True),
+        ("aid from all donors", None, False),
+        ("number of donors", None, False),
+        ("aid by donor type", None, False),
+        ("population and total aid by donor", "aid", True),
+        ("population and total aid by donor", "population", False),
+        ("aid per donor and GDP", "aid per donor", True),
+        ("aid from each of the donors", "aid", False),
+        ("aid from every donor and GDP", "aid", True),
+    ],
+)
+def test_an_answer_giver_by_giver_is_asked_for_beside_its_measure(query, measure, lists):
+    assert lists_givers(query, measure=measure) is lists
 
 
 @pytest.mark.parametrize(

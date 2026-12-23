@@ -33,7 +33,7 @@ from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, So
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
-from dfo_apis.search.reading.words.role_sets import GivingRole, giver_word
+from dfo_apis.search.reading.words.role_sets import GivingRole, giver_word, lists_givers
 from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, writes_words
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
@@ -254,7 +254,8 @@ class ParserQueryReading:
     raw-text door reads them about its extraction. `parts` are the parts, each one the query
     compares with another marked `separate` (`source_spans.read_sources`), so "health ODA
     versus education ODA" answers as two compared parts. Each part's sets of places are read as
-    open sides (`_with_open_sides`). A part whose giving side the parser opened states it by
+    open sides (`_with_open_sides`), and a side the query asks for by giver is open where the
+    parser left it out (`_with_giving_side`). A part with an open giving side states it by
     the query's word for it (`_with_role_word`). `unclaimed` are the stretches of
     the query with a word no part's field claims, less the comparison connectives that
     marked a part (`source_spans.unclaimed_stretches`). `every_place` are the positions in
@@ -282,6 +283,8 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     every_place = frozenset(i for i, (_, named) in enumerate(opened) if named)
     if role is not None:
         read = [_with_role_word(part, role=role) for part in read]
+    word = role if len(read) == 1 else None
+    read = [_with_giving_side(part, query=query, lone_role=word) for part in read]
     return ParserQueryReading(parts=read, unclaimed=unclaimed, every_place=every_place)
 
 
@@ -295,6 +298,24 @@ def _shared_giving_role(query: str) -> GivingRole | None:
         if class_noun_axis(token.text) == "origin"
     }
     return giver_word(query) if len(nouns) <= 1 else None
+
+
+def _with_giving_side(part: ParsedPart, *, query: str, lone_role: GivingRole | None) -> ParsedPart:
+    """`part` with its giving side open where the query asks for it giver by giver
+    (`role_sets.lists_givers`) and the parser posted neither the side nor a giver, as for "aid by
+    donor". Its answer would else be one total. A lone part opens it by `lone_role`, its query's
+    word for givers. A part of several opens it only for the words beside its own measure, by
+    "origin", which never refuses (`role_sets.REFUSING_ROLES`), since the words may ask for
+    another part ("GDP and population by donor")."""
+    sides = [
+        *(part.open_roles or ()),
+        *(entity.role_text for entity in part.entities or () if not entity.excluded),
+    ]
+    if "origin" in map(role_axis_for_text, sides) or not lists_givers(
+        query, measure=None if lone_role else part.variable_text
+    ):
+        return part
+    return part.model_copy(update={"open_roles": [*(part.open_roles or ()), lone_role or "origin"]})
 
 
 def _with_role_word(part: ParsedPart, *, role: GivingRole) -> ParsedPart:

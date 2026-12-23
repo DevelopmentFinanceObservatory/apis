@@ -414,7 +414,11 @@ def test_a_recorded_readings_reask_reads_as_the_reading_does() -> None:
                 query=asked.input.raw_query or "",
             ).parts
             unit_words = {"variable_text"} if part.restatement.unit is not None else set()
-            role_word = {"giving_role", "each_giver"} if posted.giving_role is not None else set()
+            role_word = (
+                {"giving_role", "each_giver", "by_giver"}
+                if posted.giving_role is not None
+                else set()
+            )
             assert _misses(posted, again) <= moved | unit_words | role_word, query
             assert posted.date_request == again.date_request, query
             restated = part.restatement

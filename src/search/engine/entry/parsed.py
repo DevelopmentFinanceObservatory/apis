@@ -66,6 +66,7 @@ from dfo_apis.search.reading.words.role_sets import (
     GivingRole,
     asks_for_each,
     giver_word,
+    lists_givers,
     names_every_place,
 )
 from dfo_apis.search.reading.words.role_text import (
@@ -545,6 +546,10 @@ def interpret_parts(
     givers = _givers_asked(parts, qualifier_readings, query=text)
     # A query of several parts names places for each of them only where each asks for givers.
     places_named = None not in givers and names_every_place(exclusions.text)
+    each = [
+        _asks_for_each_giver(p, reading, query=text, alone=one_read)
+        for p, reading in zip(parts, qualifier_readings, strict=True)
+    ]
     interpreted = tuple(
         InterpretedPart(
             pointer=pointer_prefixes[i],
@@ -567,7 +572,9 @@ def interpret_parts(
             every_place=reader is not None
             and givers[i] is not None
             and (places_named or i in reader.every_place),
-            each_giver=_asks_for_each_giver(p, qualifier_readings[i], query=text, alone=one_read),
+            each_giver=each[i],
+            by_giver=each[i]
+            or lists_givers(text or "", measure=None if one_read else p.variable_text),
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),

@@ -32,6 +32,7 @@ from search.engine.entry.parser_parts import (
     read_parser_parts,
     read_parser_query,
 )
+from search.engine.region import result
 from search.engine.region.result import RegionResult, with_dropped_open_roles
 from tests.apis.search.support._assemble_fixtures import make_spec
 from tests.apis.search.support._reading import reader_of
@@ -303,8 +304,8 @@ def test_an_axis_word_posted_as_an_entity_leaves_only_a_side_the_part_opens(
     ("reply", "opened", "refusals"),
     [
         ("gdp_and_aid_donor", [["donor"], ["donor"]], 2),
-        ("gdp_donor", [None], 1),
-        ("economy_by_donor", [None], 1),
+        ("gdp_donor", [["donor"]], 1),
+        ("economy_by_donor", [["donor"]], 1),
         ("exports", [None], 0),
         ("debt", [["destination"], None], 0),
     ],
@@ -313,7 +314,7 @@ def test_a_series_that_marks_no_givers_refuses_a_part_that_asks_for_them_alone(
     reply, opened, refusals
 ) -> None:
     """Over the parser service's recorded replies: "GDP and aid of every donor" opens the giving
-    side of both parts, "GDP of every donor" opens none, and the other two ask for no givers. An
+    side of both parts, "GDP of every donor" of its one, and the other two ask for no givers. An
     answer that marks no side refuses for the word, and its restatement, posted back without the
     query on either door, refuses the same. The repost hands the binder the sides and
     phrases the question did, so it elects the same series. An answer whose data has sides opens
@@ -543,6 +544,66 @@ def test_a_side_opened_with_no_word_for_givers_is_noted_in_general_terms() -> No
     assert _outcome(answer) == "places of origin noted"
 
 
+@pytest.mark.parametrize(
+    ("reply", "opened"),
+    [
+        ("aid_by_donor", [["donor"]]),
+        ("aid_per_donor", [["donor"]]),
+        ("aid_by_donors", [["donor"]]),
+        ("total_aid_by_donor", [["donor"]]),
+        # The words may ask for the other part too, so the side opens by no word that refuses.
+        ("population_and_total_aid_by_donor", [None, ["origin"]]),
+        # The first part names its giver.
+        ("france_aid_and_gdp_donor", [None, ["origin"]]),
+    ],
+)
+def test_a_giving_side_the_parser_left_closed_opens_where_the_query_lists_givers(
+    reply, opened
+) -> None:
+    """Over the parser service's recorded replies, whose answer would else be the one total of
+    the DAC countries."""
+    recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
+    query = recorded["parsed"]["raw_query"]
+    request = to_parsed(Target.model_validate(recorded["target"]), query=query)
+    reading = read_parser_query(request.parts, query=query)
+    assert [part.open_roles for part in reading.parts] == opened
+
+
+@pytest.mark.parametrize(
+    ("reply", "departs"),
+    [
+        ("climate_finance_every_donor", [True, True]),
+        # "From all donors" asks for the total.
+        ("climate_finance_all_donors", [False, False]),
+        # No posted phrase says "per donor" and refuses nothing, so the repost asks for the total.
+        ("climate_finance_per_donor", [True, False]),
+    ],
+)
+def test_the_world_total_departs_only_where_it_was_asked_by_donor(
+    monkeypatch, reply, departs
+) -> None:
+    """Over the parser service's recorded replies, each answered with the World alone by a series
+    of what the places provide, then posted back."""
+    monkeypatch.setattr(result, "places_give", lambda _spec, _role: "all")
+    monkeypatch.setattr(result, "_one_total", lambda _spec: True)
+    recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
+    query = recorded["parsed"]["raw_query"]
+    request = to_parsed(Target.model_validate(recorded["target"]), query=query)
+    parts = read_parser_query(request.parts, query=query).parts
+    read = interpret_parts(
+        parts, pointer_prefixes=["/input/parts/0"], query=query, reader=reader_of(query)
+    )
+    answer = _answered(read, read.parts[0], role="observationAbout")
+    assert answer.restatement is not None
+    repost = interpret_parts([answer.restatement], pointer_prefixes=["/input/parts/0"])
+    again = _answered(repost, repost.parts[0], role="observationAbout")
+    for region, departed in zip((answer, again), departs, strict=True):
+        assert region.status == "definite"
+        assert [(f.code, f.places) for f in region.departure_facts.values()] == (
+            [("breakdown_not_applied", None)] if departed else []
+        )
+
+
 def _outcome(region: RegionResult) -> str:
     if region.unmarked_givers is not None:
         return "refused"
@@ -688,6 +749,7 @@ def _answered(
         giving_role=part.giving_role,
         every_place=part.every_place,
         each_giver=part.each_giver,
+        by_giver=part.by_giver,
     )
     return finished_region(region, part, request=request)
 
@@ -1033,8 +1095,9 @@ def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) ->
         ("government debt by creditor", [["origin"]], [["creditor"]]),
         ("GDP by donor and recipient", [["destination", "origin"]], [["destination", "donor"]]),
         ("GDP by country of origin", [["origin"]], [["origin"]]),
-        # A side the parser leaves closed stays so: "donor" would change what ODA answers.
-        ("donors' ODA", [None], [None]),
+        # A side the parser leaves closed opens where the query asks for each giver.
+        ("donors' ODA", [None], [["donor"]]),
+        ("ODA from all donors", [None], [None]),
         # The word can belong to either part.
         (
             "refugees by country of origin and GDP by donor",
@@ -1042,7 +1105,7 @@ def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) ->
             [["origin"], ["origin"]],
         ),
     ],
-    ids=["creditor", "both-sides", "no-role-word", "closed", "two-parts"],
+    ids=["creditor", "both-sides", "no-role-word", "closed", "closed-total", "two-parts"],
 )
 def test_a_lone_part_states_its_open_giving_side_by_the_word_asked(
     query, open_roles, stated

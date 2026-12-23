@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, Literal, cast
 
 from dfo_apis.search.binding.source_code import SourceCodeRefusal
+from dfo_apis.search.families.places.place import is_worldwide_scope
 from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.families.series_declarations import declared_side
 from dfo_apis.search.families.shape import ShapeDraft
@@ -41,6 +42,7 @@ from dfo_apis.search.models.parts.asked import (
 from dfo_apis.search.models.parts.assumption import (
     Assumption,
 )
+from dfo_apis.search.models.parts.departure import WHERE_REF
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -979,6 +981,7 @@ def with_dropped_open_roles(
     giving_role: GivingRole | None = None,
     every_place: bool = False,
     each_giver: bool = False,
+    by_giver: bool = False,
 ) -> RegionResult:
     """Return `region` warning `query_qualifier_dropped` for each of `open_axes`, the part's
     open roles and the sides opened by a whole population requested member by member
@@ -997,12 +1000,14 @@ def with_dropped_open_roles(
     the part asks for each of them (`each_giver`, "GDP by donor") and names no place, its own or
     `every_place` (`InterpretedPart.every_place`), unless the index declares no table's subjects
     (`_declares_subjects`) or the places of some of what `region` reads are the givers
-    (`places_give`). An answer whose places all are does neither. A side opened for recipients
-    raises nothing there: the places of "which countries receive the most remittances"
-    are the ones asked for. A candidate set departs or refuses only where every candidate
-    declares no role. A result that answers nothing warns only for a bound axis. An axis every
-    Spec binding it reads as a group's members (`_reads_members`) delivers the requested
-    breakdown without a warning.
+    (`places_give`). An answer whose places all are does neither, and one that is a single
+    total over them (`_one_total`) warns as a dropped open role where the part asks giver by
+    giver (`by_giver`), since the total answers "climate finance from all donors". A side opened
+    for recipients raises nothing there: the places of "which countries receive the most
+    remittances" are the ones asked for. A candidate set departs or refuses only where every
+    candidate declares no role. A result that answers nothing warns only for a bound axis. An
+    axis every Spec binding it reads as a group's members (`_reads_members`) delivers the
+    requested breakdown without a warning.
     """
     bound = {key for spec in region.specs for key in spec.definition.identity.entities}
     bound_alone = {
@@ -1051,7 +1056,24 @@ def with_dropped_open_roles(
         )
         warnings.append(warning)
         departure_facts[warning_key(warning)] = fact
+    elif by_giver and giving and all(map(_one_total, region.specs)):
+        warning = _undeclared_open_role_warning("origin")
+        warnings.append(warning)
+        # The series has no slot for the giving side: a named place clears the departure.
+        departure_facts[warning_key(warning)] = dataclasses.replace(
+            breakdown_not_applied("origin", asked=None), binding_ref=WHERE_REF
+        )
     return dataclasses.replace(region, warnings=tuple(warnings), departure_facts=departure_facts)
+
+
+def _one_total(spec: Spec) -> bool:
+    """Whether `spec`, whose series declare no flow role, answers with one figure over many
+    places: the World's or a group's published total."""
+    if any(group.total is not None for group in (spec.resolved.entity_groups or {}).values()):
+        return True
+    scope = spec.resolved.scope
+    named = [dcid for dcids in spec.definition.identity.entities.values() for dcid in dcids]
+    return is_worldwide_scope([member.ref for member in scope.members] if scope else named)
 
 
 def _declares_subjects() -> bool:

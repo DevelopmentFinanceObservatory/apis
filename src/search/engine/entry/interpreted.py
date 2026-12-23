@@ -110,7 +110,8 @@ class InterpretedPart:
     has sides. `every_place` is whether the query a part with a `giving_role` was read from names
     every place beside them, by its words ("of all countries", `role_sets.names_every_place`) or
     as an entity its reading left out (`ReaderContext.every_place`). `each_giver` is whether it
-    asks for a figure of each of them (`role_sets.asks_for_each`).
+    asks for a figure of each of them (`role_sets.asks_for_each`), and `by_giver` whether it asks
+    for its answer giver by giver, "per donor" included (`role_sets.lists_givers`).
     `pins` are its confirmed pinned entities by identity (`parsed.confirm_part_pins`).
 
     `dates` are its posted or parsed dates, less the years a forecast it reads targets,
@@ -170,6 +171,7 @@ class InterpretedPart:
     giver_phrases: tuple[str, ...] = ()
     every_place: bool = False
     each_giver: bool = False
+    by_giver: bool = False
 
     @property
     def givers_alone(self) -> GivingRole | None:
@@ -269,7 +271,7 @@ def finished_region(
     warnings, the words of each entity (`with_entity_words`), and its restatement with its
     source mentions and their resolved references, or for a part naming none the dataset
     the leg's answer binds (`restated_sources`), and with the word for its givers that the
-    answer's note reads (`_restated_open_roles`).
+    answer's note reads (`_restated_givers`).
 
     Each phrase the answer leaves unapplied (`_unapplied_phrases`) adds a
     `query_qualifier_dropped` warning, with the departure a dropped phrase asks for

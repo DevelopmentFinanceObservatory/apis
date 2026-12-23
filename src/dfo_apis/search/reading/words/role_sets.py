@@ -64,6 +64,7 @@ _PER = frozenset({"per", "pro", "por", "par"})
 _OF = frozenset({"of", "for", "in", "de", "des", "dos", "pour", "para", "en", "dans", "em", "von"})
 _THE = frozenset({"the", "los", "les", "os"})
 _SIDE = frozenset({"to", "from", "by"})
+_BEFORE_GIVERS = _BY | _PER | _OF | _THE | _SIDE | _EACH | {"all"}
 _AND = frozenset({"and", "or", "&", "/", ",", "y", "e", "et", "und"})
 _LEADING_PLACE_NOUNS = frozenset({"país", "países", "pays"})
 _WORLDWIDE = "worldwide"
@@ -153,6 +154,24 @@ def asks_for_each(query: str, *, phrase: str | None = None) -> bool:
     return bool(each) and all(each.values())
 
 
+def lists_givers(query: str, *, measure: str | None = None) -> bool:
+    """Whether `query` asks for its answer giver by giver, so the part lists that side where its
+    data has it: a closed form ("aid from every donor") or a word for givers after "by" or "per"
+    ("aid by donors", "aid per donor"). With `measure`, only the words the query writes in it or
+    straight after it: "GDP" in "GDP and total aid by donor" does not ask."""
+    words = _words(query)
+    asked = [i for i, found in _phrases(words) if _lists(words, i, found)]
+    if measure is None:
+        return bool(asked)
+    part = _words(measure)
+    starts = [at for at in range(len(words)) if part and _stands(words, part, at)]
+    return any(
+        at < i and all(word in _BEFORE_GIVERS for word in words[at + len(part) : i])
+        for i in asked
+        for at in starts
+    )
+
+
 def names_every_place(query: str) -> bool:
     """Whether `query` names places as a class beside the role word: "of all countries", "by
     country", "which countries", "worldwide", "by debtor". A noun in the givers' own phrase
@@ -161,6 +180,12 @@ def names_every_place(query: str) -> bool:
     words = _words(query)
     givers = {at for i, phrase in _phrases(words) for at in range(i, phrase.end)}
     return any(i not in givers and _names_places(words, i) for i in range(len(words)))
+
+
+def _lists(words: list[str], i: int, phrase: _Phrase) -> bool:
+    if _asks(words, i, phrase):
+        return not _on_a_side(words, i, phrase)
+    return phrase.whole and _list_opener(words, i) in _BY | _PER
 
 
 def _names_places(words: list[str], i: int) -> bool:

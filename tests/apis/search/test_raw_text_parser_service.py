@@ -26,6 +26,7 @@ from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.events import serialize_sse
 from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
+from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.fixtures import FakeGraph, FakeLLM
@@ -88,6 +89,16 @@ class _ReadingLLM(FakeLLM):
             usage = {"input_tokens": 7, "output_tokens": 3, "cached_tokens": 0}
             return parse(json.dumps(self.target), Target, model=_FALLBACK_MODEL, usage=usage), usage
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+class _ElectingLLM(_ReadingLLM):
+    """Elects the first shape, for a question whose election is not what the test reads."""
+
+    async def generate_structured(self, *, prompt: str, system: str, schema):
+        if schema is Target:
+            return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+        assert schema.__name__ == "_UniversalBindOutput"
+        return elected_reply(0), None
 
 
 def _serve(
@@ -463,7 +474,7 @@ def _reply(variable: str, entity: dict, qualifier: str) -> dict:
 
 
 def _resolve_query(
-    monkeypatch, query: str, reply: dict
+    monkeypatch, query: str, reply: dict, *, llm: FakeLLM | None = None
 ) -> tuple[ResolveResponse, list[InterpretedRequest]]:
     """Resolve `query` with the service answering `reply`, and the requests the fan-out
     ran."""
@@ -478,7 +489,7 @@ def _resolve_query(
     _serve(monkeypatch, _ok(reply))
     request = ResolveRequest(input=RawTextInput(query=query))
     response = asyncio.run(
-        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient())
+        resolve_async(request, graph=FakeGraph(), llm=llm or _ReadingLLM(), sdmx=FakeSdmxClient())
     )
     return response, seen
 
@@ -557,7 +568,7 @@ def test_every_donors_measure_refuses_and_streams_no_sentence(monkeypatch) -> No
     async def events() -> list:
         request = ResolveRequest(input=RawTextInput(query="every donor's fertility rate"))
         stream = resolve_events(
-            request, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient()
+            request, graph=FakeGraph(), llm=_ElectingLLM(), sdmx=FakeSdmxClient()
         )
         return [event async for event in stream]
 
@@ -583,7 +594,7 @@ def test_a_part_whose_places_are_the_word_donor_refuses_alone(monkeypatch) -> No
     for part in reply["parts"]:
         part["measure"] = "fertility rate"
     query = "fertility rate by country and fertility rate of every donor"
-    response, _ = _resolve_query(monkeypatch, query, reply)
+    response, _ = _resolve_query(monkeypatch, query, reply, llm=_ElectingLLM())
     by_country, donors = response.parts
     assert by_country.status == "definite"
     assert "query_qualifier_dropped" in [warning.code for warning in by_country.warnings]
@@ -718,7 +729,7 @@ def test_the_world_for_each_donor_answers_for_every_place(monkeypatch) -> None:
         "entities": [{"text": "World"}],
     }
     query = "fertility rate of the world for each donor"
-    response, _ = _resolve_query(monkeypatch, query, reply)
+    response, _ = _resolve_query(monkeypatch, query, reply, llm=_ElectingLLM())
     assert [part.status for part in response.parts] == ["definite"]
 
 
