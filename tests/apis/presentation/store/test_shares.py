@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import json
 import secrets
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any, Literal
 
 import pytest
 
+from dfo_apis.presentation.store import shares as shares_module
 from dfo_apis.presentation.store.shares import (
     ImportedShare,
     LiveShareStore,
@@ -23,6 +26,7 @@ from dfo_apis.presentation.store.shares import (
     ShareSlot,
     ShareWriteTokenInUse,
     SlotCheck,
+    payload_refusal,
 )
 from dfo_apis.presentation.store.store_errors import (
     GeneratedIdCollision,
@@ -535,3 +539,28 @@ def test_a_slot_read_locks_the_share_only_when_what_the_slot_shows_changes():
 
     assert [locks_taken(frame) for frame in (_FRAME, _NEWER, _NEWER, _FRAME)] == [0, 1, 0, 1]
     assert len(store.served_frames(share_id=share.id, limit=10).entries) == 3
+
+
+def _counted(monkeypatch: pytest.MonkeyPatch, payload: object, *, size: int) -> bool:
+    """Whether `payload_refusal` counts `payload` as exactly `size` bytes."""
+    monkeypatch.setattr(shares_module, "MAX_SHARE_PAYLOAD_BYTES", size)
+    fits = payload_refusal(payload) is None
+    monkeypatch.setattr(shares_module, "MAX_SHARE_PAYLOAD_BYTES", size - 1)
+    return fits and payload_refusal(payload) is not None
+
+
+@pytest.mark.parametrize(
+    "number", [0, -7, 12.5, 123456789012345.6, 0.0001, 0.00001, -0.0000123, 1e16, -1.25e17, 2.5e-10]
+)
+def test_the_payload_bound_counts_a_number_as_a_plain_decimal(monkeypatch, number: float):
+    written = format(Decimal(json.dumps(number)), "f")
+
+    assert _counted(
+        monkeypatch, {"rows": [number, number]}, size=len('{"rows":[,]}') + 2 * len(written)
+    )
+
+
+def test_the_payload_bound_counts_text_that_reads_as_a_number_as_it_is(monkeypatch):
+    text = ["1e-05", 'said "1e-05" \\', "é"]
+
+    assert _counted(monkeypatch, text, size=len('["1e-05","said \\"1e-05\\" \\\\","é"]'.encode()))
