@@ -643,8 +643,6 @@
   why: The SDG database publishes the world share of parliamentary seats held by women, so the global question reads the World aggregate for the latest year.
   tier: core
   tags: {theme: gender, entity: region_group, direction: subject, time: latest, breakdown: sex, door: raw_text, conjunction: none}
-  # Known failure: answers with every country's share and no World value.
-  known_failure: {issue: 708, checks: [entities]}
   expect:
     definite:
       measure:

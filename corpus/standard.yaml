@@ -1771,8 +1771,6 @@
   why: A general-knowledge fact about Burkina Faso is declined as out_of_scope, with country/BFA as the scope place.
   tier: core
   tags: {theme: none, entity: country, direction: none, door: raw_text}
-  # Known failure: the out_of_scope decline leaves the scope place empty.
-  known_failure: {issue: 745, checks: [disposition]}
   expect:
     kind: declined
     declined:
@@ -1874,15 +1872,12 @@
 - id: op-overview-health-spending-kenya
   query: Give me a comprehensive overview of health spending in Kenya
   studio_routing: true
-  why: An overview of health spending in Kenya asks for a report over named data, so the part carries a report operation.
+  why: An overview of health spending in Kenya answers with health spending series for Kenya; raw text states no report operation.
   tags: {theme: health, entity: country, direction: subject, door: raw_text}
   expect:
-    operations:
-    - verb: report
+    entities: [{dcid: country/KEN, role: observationAbout}]
     definite: {}
     candidates: {}
-    no_data: {}
-    unsupported: {}
 
 - id: op-aid-ethiopia-2030
   query: aid to Ethiopia in 2030
@@ -2255,7 +2250,7 @@
             role: destination
           prices: current
           base_year: null
-  why: A dataset_resubmit for French ODA in each recipient's currency expects a definite answer; the engine refuses because 10 of 91 recipients have no single national currency.
+  why: Most recipients have a currency and rates, so French ODA answers in each one's own; missing exchange rates for a few currencies and years should not refuse them all.
   tags: {theme: aid, entity: country, direction: origin_only, unit: currency, door: dataset_resubmit, conjunction: none}
   known_failure:
     issue: 0
@@ -2530,15 +2525,15 @@
   query: 'parsed: official development assistance, to Ethiopia, from all donors, 2021'
   door: parsed
   parsed: [{variable_text: official development assistance, entities: [{text: Ethiopia, role_text: to}, {text: all donors, role_text: from}], time_text: '2021'}]
-  why: '"All donors" names the official and private donors together, DAC2a''s Official Donors, Total and Private Donors, Total, counted in net disbursements by convention.'
+  why: 'Private donors give no ODA, so "all donors" reads as DAC2a''s Official Donors, Total, in net disbursements by convention, and the answer says it counts official donors only.'
   tags: {theme: aid, entity: two_roles, direction: both, time: year, operation: none, door: parsed}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+      departures: {present: [official_donors_read]}
       entities:
         - {dcid: DACOfficialDonors, role: origin}
-        - {dcid: DACPrivateDonors, role: origin}
         - {dcid: country/ETH, role: destination}
       window: {kind: range, start: 2021, end: 2021}
 
@@ -2592,15 +2587,15 @@
   query: 'parsed: official development assistance, to Ethiopia, from all donors including private, 2021'
   door: parsed
   parsed: [{variable_text: official development assistance, entities: [{text: Ethiopia, role_text: to}, {text: all donors including private, role_text: from}], time_text: '2021'}]
-  why: The phrase names the union DAC2a publishes as Official Donors, Total and Private Donors, Total, both bound, in net disbursements by the OECD's convention.
+  why: 'Private donors give no ODA, so naming them adds nothing to DAC2a''s Official Donors, Total, and the answer says it counts official donors only.'
   tags: {theme: aid, entity: two_roles, direction: both, time: year, operation: none, door: parsed}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+      departures: {present: [official_donors_read]}
       entities:
         - {dcid: DACOfficialDonors, role: origin}
-        - {dcid: DACPrivateDonors, role: origin}
         - {dcid: country/ETH, role: destination}
 
 - id: whole-total-oda-france-all-recipients

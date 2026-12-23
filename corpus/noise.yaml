@@ -7,8 +7,6 @@
   why: "Casing is typing noise, so the answer is dq-ids-015's: Ghana's debt service to commercial banks."
   intent: ghana-debt-service-commercial-banks
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual, probe: noise}
-  # Known failure: search reads "commercial banks" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -22,8 +20,6 @@
   why: "A misspelt measure word is typing noise, so the answer is dq-ids-015's: Ghana's debt service to commercial banks."
   intent: ghana-debt-service-commercial-banks
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: misspelt, probe: noise}
-  # Known failure: search reads "commercial banks" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -37,8 +33,6 @@
   why: "A chat prefix is typing noise, so the answer is dq-ids-015's: Ghana's debt service to commercial banks."
   intent: ghana-debt-service-commercial-banks
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual, probe: noise}
-  # Known failure: search reads "commercial banks" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure:

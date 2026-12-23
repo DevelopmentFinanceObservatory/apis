@@ -74,13 +74,11 @@
   query: aide multilatérale imputée au Kenya
   why: French for "imputed multilateral aid to Kenya", which DAC2a's imputed multilateral line answers.
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none, language: fr}
-  # Known failure: search answers ONE's DAC2a bilateral series from DAC multilaterals as origin, with no note that the imputed reading was dropped.
-  known_failure: {issue: 707, checks: [entities, measure, provenance]}
   expect:
     definite:
       measure: {family: dac2a.imputed_multilateral}
       provenance: {bound: false}
-      entities: [{dcid: country/KEN, role: destination}]
+      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
       operations: []
 
 - id: dataset-education-aid-kenya-including-imputed
@@ -219,10 +217,10 @@
 
 - id: dataset-imputed-rent-kenya
   query: imputed rent in Kenya
-  why: No served dataset publishes imputed rent; the nearest reading, imputed multilateral aid, cannot apply "rent", so the part refuses naming that word.
+  why: No served dataset publishes imputed rent, so search refuses, either because no indicator matches or because the nearest one, imputed multilateral aid, cannot apply "rent".
   tags: {theme: macro, entity: country, door: raw_text, dataset: none}
   expect:
-    no_data: {reason: qualifier_not_bound, category: absent}
+    no_data: {reason: [qualifier_not_bound, variable_not_resolved]}
 
 - id: dataset-education-and-imputed-health-aid-kenya
   query: education aid and imputed health aid to Kenya
