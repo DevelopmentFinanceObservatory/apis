@@ -42,6 +42,7 @@ from dfo_apis.search.families.values.measure_election import (
     without_values,
 )
 from dfo_apis.search.families.values.measure_families import (
+    shape_slot_properties,
     synthetic_shape_for_identity,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
@@ -708,15 +709,18 @@ def _other_class_values(
 ) -> list[str]:
     """Those of `values`, which no member of the answer's population includes, that a variable
     the code index lists for the five-tuple includes on `prop` beside the values `bound`
-    admits, while it declares every role a pick states. The population has one role class, and a pick can elect another: IMF credit
+    admits, while it declares every role a pick states and no property a pick's query has no
+    slot for. The population has one role class, and a pick can elect another: IMF credit
     states its provider and the debt total does not."""
     if not values:
         return []
     keys = role_keys.bound | role_keys.open
+    slots = shape_slot_properties(shape) | bound.keys()
     rows = {
         row.dcid: row.constraint_properties[prop]
         for row in shape_listed_rows(shape)
         if prop in row.constraint_properties
+        and row.constraint_properties.keys() <= slots
         and all(row.constraint_properties.get(p) in admitted for p, admitted in bound.items())
         and covers_role_keys(tuple(row.observation_properties), keys)
     }

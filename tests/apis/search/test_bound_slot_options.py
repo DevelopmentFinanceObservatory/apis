@@ -509,8 +509,12 @@ def test_an_open_slot_counts_a_value_that_only_another_role_class_takes(
     unlisted_index: CodeIndex,
 ):
     """Kenya's debt total states no provider, and IMF credit, its only loan series, does. An
-    answer over the total counts loans from the IMF series, which a pick of loans serves."""
+    answer over the total counts loans from the IMF series, which a pick of loans serves.
+    Bonds serve nothing: the one bond series that states the recipient also states a maturity,
+    which the answer has no slot for, and the other states no recipient, so its rows are not
+    Kenya's."""
     total, imf = "dfo/debt/total", "dfo/debt/imf"
+    dated, unplaced = "dfo/debt/dated-bonds", "dfo/debt/unplaced-bonds"
     rows = tuple(
         dataclasses.replace(
             _debt_row("Outstanding"),
@@ -521,6 +525,8 @@ def test_an_open_slot_counts_a_value_that_only_another_role_class_takes(
         for dcid, roles, constraints in (
             (total, (_RECIPIENT,), {}),
             (imf, (_PROVIDER, _RECIPIENT), {"financingResource": "Loan"}),
+            (dated, (_RECIPIENT,), {"financingResource": "Bond", "maturity": "LongTerm"}),
+            (unplaced, (_PROVIDER,), {"financingResource": "Bond"}),
         )
     )
     unlisted_index.listed_statvars = rows
@@ -552,7 +558,7 @@ def test_an_open_slot_counts_a_value_that_only_another_role_class_takes(
             },
         ),
         [],
-        menus={"financingResource": ["Loan", "Grant"]},
+        menus={"financingResource": ["Loan", "Bond", "Grant"]},
         plan=cast(PairPlan, object()),
         member_facts={},
         served_members=(total,),
@@ -564,17 +570,26 @@ def test_an_open_slot_counts_a_value_that_only_another_role_class_takes(
                 [
                     (total, "f", ABSENT_ENTITY, _KEN, [2019, 2020, 2021]),
                     (imf, "f", "InternationalMonetaryFund", _KEN, [2020, 2021]),
+                    (dated, "f", ABSENT_ENTITY, _KEN, [2021]),
+                    (unplaced, "f", _USA, ABSENT_ENTITY, [2020, 2021]),
                 ],
                 role_names={
                     total: RoleNames(donor=None, recipient=_RECIPIENT),
                     imf: RoleNames(donor=_PROVIDER, recipient=_RECIPIENT),
+                    dated: RoleNames(donor=None, recipient=_RECIPIENT),
+                    unplaced: RoleNames(donor=_PROVIDER, recipient=None),
                 },
             ),
         ),
         facets_pinned=False,
     )
 
-    assert {value: fact.rows(value).rows for value in ("Loan", "Grant")} == {"Loan": 2, "Grant": 0}
+    assert fact.undecided == frozenset()
+    assert {value: fact.rows(value).rows for value in ("Loan", "Bond", "Grant")} == {
+        "Loan": 2,
+        "Bond": 0,
+        "Grant": 0,
+    }
 
 
 def test_a_merged_menu_leaves_an_option_one_member_did_not_count_uncounted():
