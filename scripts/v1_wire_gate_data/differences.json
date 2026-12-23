@@ -1548,8 +1548,8 @@
   },
   {
    "pointer": "/probe/datasets-capabilities/0/headers/etag",
-   "base": "\"e69cdd5e3f1dcffd\"",
-   "head": "\"8d384184afc58ddc\"",
+   "base": "\"b4f389f53e4c32ed\"",
+   "head": "\"bd5eae9337c9dcbc\"",
    "why": "The ETag is the hash of the document, which holds the capability version."
   },
   {
@@ -1584,8 +1584,8 @@
   },
   {
    "pointer": "/replay/datasets/capabilities/0/headers/etag",
-   "base": "\"e69cdd5e3f1dcffd\"",
-   "head": "\"8d384184afc58ddc\"",
+   "base": "\"b4f389f53e4c32ed\"",
+   "head": "\"bd5eae9337c9dcbc\"",
    "why": "The ETag is the hash of the document, which holds the capability version."
   },
   {
