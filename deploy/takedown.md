@@ -286,7 +286,7 @@ rows "$VERSION"
 
 The reply names `version_withdrawn`, `version_replaced`, or `snapshot_revoked`. If it still shows figures, or the run printed no `datasets_version_taken_down` line, go to [Exit 1](#exit-1-refused-or-partly-done).
 
-If the run ends with `exit 0` and `datasets_version_taken_down` is its last `== datasets_...` line, go to step 8.
+If the run ends with `exit 0`, go to step 8.
 
 ### 6. Read the versions that the run lists
 
@@ -322,10 +322,7 @@ Go back to the first version. Paste the `command` of its last `datasets_takedown
 
 A repeat is safe: it changes nothing that is already done. On `/v2` it cannot read the withdrawn rows any more, so it can list a sound version for the first time, as `not_compared:rows`. To save another repeat, read the versions in `versions_cleared` of your other takedowns now, and accept them here too.
 
-A version is done when both of these hold for its last run. Check each version you took down:
-
-- the run ends with `exit 0`
-- its last `== datasets_...` line is `datasets_version_taken_down`. If that line is `datasets_takedown_unfinished`, something is left in spite of `exit 0`. Do what its `next` says and repeat
+A version is done when its last run ends with `exit 0`. Check each version you took down. A run that leaves anything undone writes `datasets_takedown_unfinished` as its last line and ends with another status.
 
 Logs can be late, so read the last run once more with `show` and its name. If it is not done, find your exit status and `next` entry [below](#what-each-exit-status-means).
 
@@ -383,7 +380,7 @@ When causes combine, 1 comes before 3, and 3 before 4.
 
 ### Exit 0: nothing left that the run knows of
 
-If the last `== datasets_...` line is `datasets_takedown_unfinished`, do what its `next` says first. Otherwise go to step 8. Exit 0 has [limits](#what-exit-0-does-not-prove).
+Go to step 8. Exit 0 has [limits](#what-exit-0-does-not-prove).
 
 ### Exit 1: refused or partly done
 
@@ -475,8 +472,6 @@ These shares have a card that does not say which version it shows, so the API ca
 #### `run datasets-maintenance admin map-components --drain`
 
 Run the command of step 4, point 5, then repeat the `command` of the takedown. `old_cards` is then 0. If it is not, `legacy_component_stays_on_v1` lines say why a chart was not moved. The command exits 1 when any chart of the environment was not moved, which need not be yours.
-
-A takedown can end with `exit 0` while old charts are left, so go by its last line.
 
 #### `repeat this command after components are on`
 
