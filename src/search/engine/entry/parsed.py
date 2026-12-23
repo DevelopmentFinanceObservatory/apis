@@ -64,9 +64,11 @@ from dfo_apis.search.reading.words.posted_unit import UnitReading, measure_text,
 from dfo_apis.search.reading.words.role_sets import (
     REFUSING_ROLES,
     GivingRole,
+    MeasurePlace,
     asks_for_each,
     giver_word,
     lists_givers,
+    measure_places,
     names_every_place,
 )
 from dfo_apis.search.reading.words.role_text import (
@@ -543,7 +545,8 @@ def interpret_parts(
     unit_best_effort = any(p.unit is not None for p in parts)
     one_read = parser_query is not None and len(parts) == 1
     text = exclusions.text if parser_query is not None else None
-    givers = _givers_asked(parts, qualifier_readings, query=text)
+    places = measure_places(text or "", [p.variable_text for p in parts])
+    givers = _givers_asked(parts, qualifier_readings, query=text, places=places)
     # A query of several parts names places for each of them only where each asks for givers.
     places_named = None not in givers and names_every_place(exclusions.text)
     each = [
@@ -573,8 +576,7 @@ def interpret_parts(
             and givers[i] is not None
             and (places_named or i in reader.every_place),
             each_giver=each[i],
-            by_giver=each[i]
-            or lists_givers(text or "", measure=None if one_read else p.variable_text),
+            by_giver=each[i] or lists_givers(text or "", place=places[i], lone=one_read),
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),
@@ -622,7 +624,11 @@ def _giving_role(part: ParsedPart, reading: QualifierReading) -> GivingRole | No
 
 
 def _givers_asked(
-    parts: Sequence[ParsedPart], readings: Sequence[QualifierReading], *, query: str | None
+    parts: Sequence[ParsedPart],
+    readings: Sequence[QualifierReading],
+    *,
+    query: str | None,
+    places: Sequence[MeasurePlace | None],
 ) -> list[GivingRole | None]:
     """The word each part asks for givers by, which its answer notes where the data does not mark
     them: its own (`_giving_role`), else the one the `query` a reader read holds
@@ -632,12 +638,12 @@ def _givers_asked(
     own = [_giving_role(p, reading) for p, reading in zip(parts, readings, strict=True)]
     claims = [role is not None or not p.entities for p, role in zip(parts, own, strict=True)]
     asked: list[GivingRole | None] = []
-    for part, role, claim in zip(parts, own, claims, strict=True):
+    for part, role, claim, place in zip(parts, own, claims, places, strict=True):
         named = any(role_axis_for_text(e.role_text) == "origin" for e in part.entities or ())
         if query is None or (role is None and (named or (any(claims) and not claim))):
             asked.append(role)
         else:
-            word = giver_word(query, after=part.variable_text)
+            word = giver_word(query, after=place)
             asked.append(word if role in (None, "origin") and word is not None else role)
     return asked
 

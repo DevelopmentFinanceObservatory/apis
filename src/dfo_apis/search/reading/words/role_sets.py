@@ -17,9 +17,9 @@ word for their side ("from all donors", "owed to all creditors") asks for their 
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import fold_word
@@ -64,7 +64,8 @@ _PER = frozenset({"per", "pro", "por", "par"})
 _OF = frozenset({"of", "for", "in", "de", "des", "dos", "pour", "para", "en", "dans", "em", "von"})
 _THE = frozenset({"the", "los", "les", "os"})
 _SIDE = frozenset({"to", "from", "by"})
-_BEFORE_GIVERS = _BY | _PER | _OF | _THE | _SIDE | _EACH | {"all"}
+_LISTING = _BY | _PER | {"across"}
+_BEFORE_GIVERS = _LISTING | _OF | _THE | _SIDE | _EACH | {"all"}
 _AND = frozenset({"and", "or", "&", "/", ",", "y", "e", "et", "und"})
 _LEADING_PLACE_NOUNS = frozenset({"país", "países", "pays"})
 _WORLDWIDE = "worldwide"
@@ -101,21 +102,45 @@ class _Phrase:
     end: int
 
 
+class MeasurePlace(NamedTuple):
+    """The words of a query a part's measure stands at, `end` the first after it."""
+
+    start: int
+    end: int
+
+
 def givers_noun(role: GivingRole) -> str:
     """What a note or a refusal calls the places `role` asks for."""
     return "places of origin" if role == "origin" else f"{role}s"
 
 
-def giver_word(query: str, *, after: str | None = None) -> GivingRole | None:
-    """The word for givers `query` holds, in any place: the first after the measure `after`, else
-    the last before it, and the first of all where `query` does not write the measure. "GDP" in
+def measure_places(query: str, measures: Sequence[str]) -> list[MeasurePlace | None]:
+    """The words of `query` each of `measures` stands at, None for one the query does not write.
+    The longest takes its place first and no word serves two, so "aid" in "food aid by donor and
+    total aid" stands at the end."""
+    words = _words(query)
+    places: list[MeasurePlace | None] = [None] * len(measures)
+    taken: set[int] = set()
+    parts = [_words(measure) for measure in measures]
+    for i in sorted(range(len(parts)), key=lambda i: -len(parts[i])):
+        for at in range(len(words)):
+            span = range(at, at + len(parts[i]))
+            if span and _stands(words, parts[i], at) and taken.isdisjoint(span):
+                places[i] = MeasurePlace(at, span.stop)
+                taken.update(span)
+                break
+    return places
+
+
+def giver_word(query: str, *, after: MeasurePlace | None = None) -> GivingRole | None:
+    """The word for givers `query` holds, in any place: the first after the measure at `after`,
+    else the last before it, and the first of all with no `after`. "GDP" in
     "debt by creditor and GDP by donor" is asked for by "donor"."""
     words = _words(query)
     found = {i: role for i, word in enumerate(words) if (role := _role_of(word)) is not None}
     if not found:
         return None
-    measure = _words(after or "")
-    at = next((i for i in range(len(words)) if measure and _stands(words, measure, i)), 0)
+    at = after.start if after is not None else 0
     return found[min((i for i in found if i >= at), default=max(found))]
 
 
@@ -124,6 +149,12 @@ def asks_for_givers(phrase: str) -> bool:
     phrase of theirs ("of every donor") and no word of the measure ("bilateral donors")."""
     words = _words(phrase)
     return any(_asks(words, i, found) for i, found in _phrases(words))
+
+
+def names_givers(phrase: str) -> bool:
+    """Whether `phrase` is a word for givers alone ("donor", "the donor countries")."""
+    words = [word for word in _words(phrase) if word not in _THE]
+    return any(i == 0 and found.end == len(words) for i, found in _phrases(words))
 
 
 def asks_for_all(phrase: str) -> bool:
@@ -154,21 +185,35 @@ def asks_for_each(query: str, *, phrase: str | None = None) -> bool:
     return bool(each) and all(each.values())
 
 
-def lists_givers(query: str, *, measure: str | None = None) -> bool:
-    """Whether `query` asks for its answer giver by giver, so the part lists that side where its
-    data has it: a closed form ("aid from every donor") or a word for givers after "by" or "per"
-    ("aid by donors", "aid per donor"). With `measure`, only the words the query writes in it or
-    straight after it: "GDP" in "GDP and total aid by donor" does not ask."""
+def lists_givers(query: str, *, place: MeasurePlace | None, lone: bool) -> bool:
+    """Whether `query` asks for the answer of the part whose measure stands at `place` giver by
+    giver, so the part lists that side where its data has it: a closed form ("aid from every
+    donor") or a word for givers after "by", "per" or "across" ("aid by donors", "aid by donor
+    type"). Only the words in the measure or straight after it ask, but for a `lone` part. A
+    question for one amount ("how much", "total") has the plural name who gave it, as in "total
+    aid given by donors", unless "by" or "per" follows the measure."""
     words = _words(query)
-    asked = [i for i, found in _phrases(words) if _lists(words, i, found)]
-    if measure is None:
-        return bool(asked)
-    part = _words(measure)
-    starts = [at for at in range(len(words)) if part and _stands(words, part, at)]
-    return any(
-        at < i and all(word in _BEFORE_GIVERS for word in words[at + len(part) : i])
-        for i in asked
-        for at in starts
+    beside = words[place.end] if place is not None and place.end < len(words) else None
+    one_amount = "total" in words or any(
+        _stands(words, ["how", "much"], i) for i in range(len(words))
+    )
+    for i, found in _phrases(words):
+        if _asks(words, i, found):
+            lists = not _on_a_side(words, i, found)
+        else:
+            lists = _list_opener(words, i) in _LISTING and (
+                found.singular or not one_amount or beside in _BY | _PER
+            )
+        if lists and (lone or _is_beside(words, i, place)):
+            return True
+    return False
+
+
+def _is_beside(words: list[str], i: int, place: MeasurePlace | None) -> bool:
+    return (
+        place is not None
+        and place.start < i
+        and all(word in _BEFORE_GIVERS for word in words[place.end : i])
     )
 
 
@@ -180,12 +225,6 @@ def names_every_place(query: str) -> bool:
     words = _words(query)
     givers = {at for i, phrase in _phrases(words) for at in range(i, phrase.end)}
     return any(i not in givers and _names_places(words, i) for i in range(len(words)))
-
-
-def _lists(words: list[str], i: int, phrase: _Phrase) -> bool:
-    if _asks(words, i, phrase):
-        return not _on_a_side(words, i, phrase)
-    return phrase.whole and _list_opener(words, i) in _BY | _PER
 
 
 def _names_places(words: list[str], i: int) -> bool:

@@ -33,7 +33,13 @@ from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, So
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
-from dfo_apis.search.reading.words.role_sets import GivingRole, giver_word, lists_givers
+from dfo_apis.search.reading.words.role_sets import (
+    GivingRole,
+    MeasurePlace,
+    giver_word,
+    lists_givers,
+    measure_places,
+)
 from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, writes_words
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
@@ -284,7 +290,11 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     if role is not None:
         read = [_with_role_word(part, role=role) for part in read]
     word = role if len(read) == 1 else None
-    read = [_with_giving_side(part, query=query, lone_role=word) for part in read]
+    places = measure_places(query, [part.variable_text for part in read])
+    read = [
+        _with_giving_side(part, query=query, place=place, lone_role=word)
+        for part, place in zip(read, places, strict=True)
+    ]
     return ParserQueryReading(parts=read, unclaimed=unclaimed, every_place=every_place)
 
 
@@ -300,11 +310,13 @@ def _shared_giving_role(query: str) -> GivingRole | None:
     return giver_word(query) if len(nouns) <= 1 else None
 
 
-def _with_giving_side(part: ParsedPart, *, query: str, lone_role: GivingRole | None) -> ParsedPart:
+def _with_giving_side(
+    part: ParsedPart, *, query: str, place: MeasurePlace | None, lone_role: GivingRole | None
+) -> ParsedPart:
     """`part` with its giving side open where the query asks for it giver by giver
     (`role_sets.lists_givers`) and the parser posted neither the side nor a giver, as for "aid by
     donor". Its answer would else be one total. A lone part opens it by `lone_role`, its query's
-    word for givers. A part of several opens it only for the words beside its own measure, by
+    word for givers. A part of several opens it only for the words beside its own measure, at `place`, by
     "origin", which never refuses (`role_sets.REFUSING_ROLES`), since the words may ask for
     another part ("GDP and population by donor")."""
     sides = [
@@ -312,7 +324,7 @@ def _with_giving_side(part: ParsedPart, *, query: str, lone_role: GivingRole | N
         *(entity.role_text for entity in part.entities or () if not entity.excluded),
     ]
     if "origin" in map(role_axis_for_text, sides) or not lists_givers(
-        query, measure=None if lone_role else part.variable_text
+        query, place=place, lone=lone_role is not None
     ):
         return part
     return part.model_copy(update={"open_roles": [*(part.open_roles or ()), lone_role or "origin"]})

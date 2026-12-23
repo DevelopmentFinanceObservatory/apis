@@ -553,6 +553,18 @@ def test_a_side_opened_with_no_word_for_givers_is_noted_in_general_terms() -> No
         ("total_aid_by_donor", [["donor"]]),
         # The words may ask for the other part too, so the side opens by no word that refuses.
         ("population_and_total_aid_by_donor", [None, ["origin"]]),
+        ("aid_by_donor_annually", [["donor"]]),
+        ("aid_by_donor_chart", [["donor"]]),
+        ("aid_across_donors", [["donor"]]),
+        # One amount is asked for, which the donors gave.
+        ("how_much_aid_given_by_donors", [None]),
+        ("total_aid_given_by_donors_to_kenya", [None]),
+        # Each part stands at its own words.
+        ("food_aid_by_donor_and_total_aid", [["origin"], None]),
+        (
+            "climate_finance_by_donor_and_by_recipient",
+            [["donor", "destination"], ["destination"]],
+        ),
         # The first part names its giver.
         ("france_aid_and_gdp_donor", [None, ["origin"]]),
     ],
@@ -664,6 +676,24 @@ def test_only_a_part_whose_entity_named_every_place_says_so() -> None:
     ]
     reading = read_parser_query(parts, query="GDP, exports, population and aid of every donor")
     assert reading.every_place == {1}
+
+
+def test_a_word_for_donors_alone_is_applied_where_the_answer_lists_them() -> None:
+    """The parser posts "donor" as a phrase of "food aid by donor and total aid", whose first
+    part lists its donors."""
+    recorded = json.loads((_REPLIES / "food_aid_by_donor_and_total_aid.json").read_text())
+    query = recorded["parsed"]["raw_query"]
+    request = to_parsed(Target.model_validate(recorded["target"]), query=query)
+    parts = read_parser_query(request.parts, query=query).parts
+    read = interpret_parts(
+        parts, pointer_prefixes=["/parts/0", "/parts/1"], query=query, reader=reader_of(query)
+    )
+    assert [part.by_giver for part in read.parts] == [True, False]
+    listed = _answered(read, read.parts[0], role="financingProvider")
+    unlisted = dataclasses.replace(read.parts[0], open_axes=frozenset())
+    total = _answered(read, unlisted, role="financingProvider")
+    asked = [[f.asked for f in region.departure_facts.values()] for region in (listed, total)]
+    assert ["donor" in words for words in asked] == [False, True]
 
 
 def _asked_of_the_binder(part: InterpretedPart) -> tuple:

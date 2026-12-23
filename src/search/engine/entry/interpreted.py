@@ -34,6 +34,7 @@ from dfo_apis.search.reading.words.role_sets import (
     asks_for_each,
     asks_for_givers,
     giver_word,
+    names_givers,
 )
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.parts.assumptions import NameCorrection
@@ -350,7 +351,8 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
     on an answer whose data has sides and lists none of them, and one for all of them
     (`role_sets.asks_for_all`) on an answer that binds some alone, since the total over them
     meets it. An answer whose data has no side notes the word
-    (`result.with_dropped_open_roles`)."""
+    (`result.with_dropped_open_roles`), so a word for givers alone ("donor",
+    `role_sets.names_givers`) is applied wherever the part lists that side."""
     lists_givers = "origin" in part.open_axes | region.listed_axes
     some_givers = any(_binds_some_givers(spec) for spec in region.specs)
     judged = [
@@ -370,6 +372,7 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
         phrase
         for phrase in judged
         if normalize(phrase) not in region.admitted_qualifier_phrases
+        and not (lists_givers and names_givers(phrase))
         and not (
             region.specs
             and phrase.casefold() in NARROWING_WORDS
