@@ -1,10 +1,13 @@
 # ruff: noqa: F811 (tests take the imported fixtures by name)
 """What a takedown leaves served, judged by the rows alone, against a migrated Postgres clone.
 
-Each store has two datasets with one version or two, alone and beside a third dataset that records
-a cut of the same rows. Every version in it is taken down in turn, and
-each time the test asks which versions still answer with a country row of the frame taken down. It
-knows which rows each version was filled with, and nothing of how the takedown looks for them."""
+Each store has two datasets with one version or two, alone and beside a third dataset that records a
+cut of the same rows. Every version in it is taken down in turn, and each time the test asks which
+versions still answer with a country row of the frame taken down. It knows which rows each version
+was filled with, and nothing of how the takedown looks for them.
+
+Every version has the digest of its rows. Groupings, derived versions, records with no digest or an
+older id, rows of the version map and a second takedown are left to the other tests."""
 
 from __future__ import annotations
 
@@ -26,6 +29,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     take_down,
     take_down_api,
 )
+from dfo_apis.maintenance.upkeep import _acceptable
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.version_id import base_version_id, party_totals
@@ -79,6 +83,11 @@ class _Item:
     def api(self) -> bool:
         return self.dataset in ("a", "b", "other")
 
+    @property
+    def question(self) -> str:
+        """What it asks of which source, whether or not it keeps the party totals."""
+        return "own" if self.dataset in ("a", "b") else self.dataset.split()[0]
+
 
 _ITEMS = [
     *(
@@ -90,11 +99,16 @@ _ITEMS = [
     *(_Item(dataset, ("R", "C"), recorded=False) for dataset in ("a", "b")),
     *(_Item("other", frames) for frames in (("R",), ("R", "C"), ("C",))),
     *(_Item(f"{family} kept", ("R",)) for family in ("own", "second")),
-    *(_Item(f"{family} left_out", ("C",)) for family in ("own", "second")),
+    *(
+        _Item(f"{family} left_out", (frame,))
+        for family in ("own", "second")
+        for frame in ("R", "C")
+    ),
     *(_Item("foreign", (frame,)) for frame in ("R", "C")),
 ]
 """`a` and `b` are two v1 definitions of one dataset, and `other` one of another. The v2 datasets
-are those `a` can be, in the family it imports to or a `second` one, and a `foreign` one."""
+are those `a` can be, in the family it imports to or a `second` one, and a `foreign` one. A `left_out`
+one has `R` when its source has no party total to leave out."""
 
 
 @dataclass(frozen=True)
@@ -202,11 +216,13 @@ def _undone(tx: Transaction) -> Iterator[None]:
         tx.execute("RELEASE SAVEPOINT here")
 
 
-def _served_and_unnamed(
-    tx: Transaction, buckets, down: _Held, versions: list[_Held]
-) -> list[_Held]:
-    """The versions that still have a country row of `down` after its takedown, and that the run
-    does not name. A run that refuses names what to take down in its place."""
+def _wrong(
+    tx: Transaction, buckets, down: _Held, versions: list[_Held], items: tuple[_Item, ...]
+) -> Iterator[str]:
+    """What the takedown of `down` gets wrong: a version it closes that has other rows, one it
+    leaves unnamed with a country row of `down`, and one of the same question that it lets a person
+    accept although a record ties the rows. A run that refuses names what to take down in its
+    place."""
     store, why = _OneTransaction(tx), {"reason": "licence", "withdrawn_by": "ops"}
     try:
         if down.item.api:
@@ -216,7 +232,7 @@ def _served_and_unnamed(
             standing = take_down(store, buckets, version_id=down.name, **why).standing
     except HeldByV2 as refused:
         assert refused.versions
-        return []
+        return
     closed = {
         row["name"]
         for row in tx.fetch_all(
@@ -225,17 +241,31 @@ def _served_and_unnamed(
         )
     }
     assert down.name in closed
-    assert all(each.countries & down.countries for each in versions if each.name in closed)
     # The takedown of a v1 version takes down the one it is a cut of, with every cut of that.
-    named = {each.item for each in versions if each.name in standing and each.item.api}
-    return [
-        each
+    whole = down.item.frames[0] if down.item.api and down.item.recorded else down.frame
+    named = {
+        each.item
         for each in versions
-        if each.countries & down.countries
-        and each.name not in closed
-        and each.name not in standing
-        and each.item not in named
-    ]
+        if each.name in standing and each.item.api and each.item.recorded
+    }
+    for each in versions:
+        pair = f"{down.item} {down.frame}, {each.item} {each.frame}"
+        if each.name in closed:
+            if not _FRAMES[each.frame] <= _FRAMES[whole]:
+                yield f"closed with other rows: {pair}"
+        elif each.name in standing:
+            if (
+                each.item.question == down.item.question
+                and _tied(down.frame, each.frame, items)
+                and _acceptable(standing[each.name].relation)
+            ):
+                yield f"can be accepted as {standing[each.name].relation}: {pair}"
+        elif (
+            each.countries & down.countries
+            and each.item not in named
+            and _cannot_be_found(down, each, items) is None
+        ):
+            yield f"left unnamed: {pair}"
 
 
 def _tied(frame: str, other: str, items: tuple[_Item, ...]) -> bool:
@@ -277,13 +307,13 @@ def _stores() -> Iterator[tuple[_Item, ...]]:
                 yield (*items, _RECORDER)
 
 
-def test_a_takedown_names_each_version_that_still_has_a_country_row(
+def test_a_takedown_closes_only_the_rows_and_names_each_version_that_still_has_one(
     store, buckets, monkeypatch: pytest.MonkeyPatch
 ):
     # The versions have no files, and one transaction has one time, so no purge can follow in it.
     monkeypatch.setattr(takedown, "reconcile_withdrawn", lambda *_, **__: Reconciled())
     ids = _datasets(store)
-    silent: dict[str, None] = {}
+    wrong: dict[str, None] = {}
     runs = 0
     with store.transaction() as tx:
         for items in _stores():
@@ -291,13 +321,8 @@ def test_a_takedown_names_each_version_that_still_has_a_country_row(
                 versions = _filled(tx, items, ids)
                 for down in versions:
                     with _undone(tx):
-                        left = _served_and_unnamed(tx, buckets, down, versions)
+                        wrong |= dict.fromkeys(_wrong(tx, buckets, down, versions, items))
                     runs += 1
-                    for each in left:
-                        if _cannot_be_found(down, each, items) is None:
-                            silent[f"{down.item} {down.frame} leaves {each.item} {each.frame}"] = (
-                                None
-                            )
         tx.execute("ROLLBACK")
     assert runs > 500
-    assert not silent, "\n".join(silent)
+    assert not wrong, "\n".join(wrong)

@@ -203,17 +203,19 @@ type Relation = Literal[
     "not_searched:digest",
 ]
 """How a version that stands can hold the figures of one taken down. `same_rows`: it has its rows,
-under an id of the dataset. `cut`: it has the rows of a recorded cut or grouping of it.
-`uncut_base`: it is a version that a cut with its rows leaves the party totals out of.
-`other_source`: it has the rows, or those of a recorded cut or of such an uncut version, under the
-id of another dataset or under one the definition would have in another family. `not_importable`: a v1 version with the rows, whose definition has no v2 form, so nothing
-says whether it is the same dataset. `other_party_totals`: a version of the dataset whose definition differs in its party totals
-alone. It has the same figures by country under another digest, so nothing recorded says whether
-they are those taken down. `not_compared`: a version of the dataset that could not be compared, with
-why (`Unjudged`). For a v2 one, `digest` says that the v1 version taken down has none. `dataset`
-stands for the version taken down itself: no row names its dataset, so no v1 version was looked
-for. `not_searched:digest` stands for it too: no digest of its rows is recorded, so equal rows of
-another dataset could not be looked for."""
+under an id of the dataset or of its twin, which differs in keeping or leaving out the party totals
+alone and has equal rows when there is no total to leave out. `cut`: it has the rows of a recorded
+cut or grouping of it. `uncut_base`: it is a version that a cut with its rows leaves the party
+totals out of. `other_source`: it has the rows, or those of a recorded cut or of such an uncut
+version, under the id of another dataset or under one the definition would have in another family.
+`not_importable`: a v1 version with the rows, whose definition has no v2 form, so nothing says
+whether it is the same dataset. `other_party_totals`: a version of the twin with other rows. It has
+the same figures by country under another digest, so nothing recorded says whether they are those
+taken down. `not_compared`: a version of the dataset that could not be compared, with why
+(`Unjudged`). For a v2 one, `digest` says that the v1 version taken down has none. `dataset` stands
+for the version taken down itself: no row names its dataset, so no v1 version was looked for.
+`not_searched:digest` stands for it too: no digest of its rows is recorded, so equal rows of another
+dataset could not be looked for."""
 
 _RELATIONS: tuple[Relation, ...] = get_args(Relation.__value__)
 
@@ -434,8 +436,8 @@ def _reach(
 
     A record of a cut, in any dataset, gives the digest of rows that another dataset, or another
     definition of this one, can hold with no record of the uncut ones. So the search runs again
-    with each digest it finds until it finds no other. For a derived version it runs once: the same sum can come from
-    sound inputs.
+    with each digest it finds until it finds no other. For a derived version it runs once: the same
+    sum can come from sound inputs.
 
     A v1 dataset that no row binds to the version's is found by its rows, and is the same dataset
     when `linked` gives both one id. For a v2 version a possible id of the v1 dataset is enough,
@@ -778,6 +780,8 @@ def standing_versions(
     relations: list[tuple[str, Standing]] = []
     v1: list[tuple[tuple[str, str], Relation]] = []
     for key, api in found.items():
+        # The dataset and its twin that differs in the party totals alone.
+        same_question = api.ids | {other.get(each) for each in api.ids}
         ends = [at for (version, each), at in lifted.items() if version == key and each in api.ids]
 
         def corrected(read_at: object, ends: Sequence[datetime] = ends) -> bool:
@@ -791,7 +795,7 @@ def standing_versions(
                 cast("str | None", row["rows"]),
                 targets.get(version, set()),
                 key,
-                same_question=dataset in api.ids or other.get(dataset) in api.ids,
+                same_question=dataset in same_question,
             )
             if (
                 relation is None
@@ -861,10 +865,10 @@ def _relation(
         same = (rows == api.rows_sha256 and rows in api.digests) or (
             api.rows_sha256 is None and mint_content_version(frame_sha256=rows) == version
         )
-        if same and dataset in api.ids:
-            return "same_rows"
-        if same or (not same_question and rows in api.digests | api.uncut_digests):
+        if not same_question and (same or rows in api.digests | api.uncut_digests):
             return "other_source"
+        if same:
+            return "same_rows"
         if rows in api.digests:
             return "cut"
         if rows in api.uncut_digests or rows in api.uncut.values():
