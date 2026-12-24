@@ -362,19 +362,18 @@ class Measured:
     """What a base dataset measures: the `label` its definition gives it, else the one statistical
     `variable` it has, whose name the graph gives, and neither where it has several."""
 
-    label: str | None
-    variable: str | None
+    label: str | None = None
+    variable: str | None = None
 
 
 def measure_names(
-    measured: Mapping[str, Collection[Measured]], *, fields: Mapping[str, Mapping[str, str]]
+    measured: Mapping[str, Measured], *, fields: Mapping[str, Mapping[str, str]]
 ) -> dict[str, str | None]:
-    """The name of what each input of `measured` measures, `None` where it has none or several."""
-    names: dict[str, str | None] = {}
-    for name, found in measured.items():
-        labels = {each.label or fields.get(each.variable or "", {}).get("label") for each in found}
-        names[name] = labels.pop() if len(labels) == 1 else None
-    return names
+    """The name of what each input of `measured` measures, `None` where it has none."""
+    return {
+        name: found.label or fields.get(found.variable or "", {}).get("label")
+        for name, found in measured.items()
+    }
 
 
 @dataclass(frozen=True)
@@ -706,12 +705,15 @@ class StoredVersions:
                 resolved=read.resolved,
             )
 
-    def measured(self, version: InputVersion) -> frozenset[Measured]:
-        """What the base datasets under `version` measure."""
+    def measured(self, version: InputVersion) -> Measured:
+        """What `version` measures: of a calculation, what the input it keeps the measure of does
+        (`reader_words.kept_input`), and nothing with a name where it keeps none."""
         stored = self.version(version.version_id)
         if stored.inputs:
-            return frozenset[Measured]().union(
-                *(self.measured(below) for below in self._recorded_inputs(stored).values())
+            steps = self._definition(stored.dataset_id)["steps"]
+            kept = reader_words.kept_input(steps, steps[-1]["as"])
+            return (
+                Measured() if kept is None else self.measured(self._recorded_inputs(stored)[kept])
             )
         label = None
         if self.groupby_index is not None:
@@ -725,7 +727,7 @@ class StoredVersions:
         alone = None
         if label is None and len(variables) == 1:
             alone = variables[0].removeprefix("dcid:")
-        return frozenset({Measured(label=label, variable=alone)})
+        return Measured(label=label, variable=alone)
 
     def passed_on(
         self,
@@ -1675,7 +1677,7 @@ def build_derived(
         if counted_twice is not None:
             named += [ref for ref in (*counted_twice.refs, counted_twice.member) if ref]
         measured = {name: source.measured(version) for name, version in versions.items()}
-        named += [each.variable for found in measured.values() for each in found if each.variable]
+        named += [found.variable for found in measured.values() if found.variable]
         fields = read_build_fields(
             deps.enrichment,
             list(dict.fromkeys([*frame_refs(chunks), *named])),

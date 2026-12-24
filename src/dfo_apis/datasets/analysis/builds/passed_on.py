@@ -96,35 +96,39 @@ def passed_on(
     sides: Sides,
 ) -> list[dict[str, object]]:
     """The `cautions` of each input of the canonical `definition` that hold for the rows it reads,
-    each once, with `inputs`, the names of the inputs that have it. `lines` are those of each input,
+    each sentence once, with `inputs`, the names of the inputs that have it. `lines` are those of each input,
     `own` the cautions of the calculation itself, which none here repeats, and `last_step` gives
     the last step of an input that is a calculation. `sides` words the inputs."""
     read = readings(definition, lines)
-    found: dict[str, tuple[dict[str, Any], list[str]]] = {}
-    nested: set[str] = set()
+    found: dict[str, dict[str, Any]] = {}
+    noun = _noun(definition["steps"][-1])
+    # The inputs of each caution, by the sentence it has, `None` for one worded from its reason.
+    of: dict[tuple[str, str | None, bool], list[str]] = {}
     for name in sorted(cautions):
         for caution in cautions[name]:
             for each in _apart(caution):
                 last = partial(last_step, name)
-                if _holds(each, lines=lines[name], read=read[name], last_step=last):
-                    entry = {key: value for key, value in each.items() if key != "inputs"}
-                    key = json.dumps(entry, sort_keys=True)
-                    found.setdefault(key, (entry, []))[1].append(name)
-                    if "inputs" in each:
-                        nested.add(key)
-    stated = {warning["code"] for warning in own} | {entry["code"] for entry, _ in found.values()}
+                if not _holds(each, lines=lines[name], read=read[name], last_step=last):
+                    continue
+                entry = {key: each[key] for key in each if key not in ("inputs", "detail")}
+                key = json.dumps(entry, sort_keys=True)
+                found[key] = entry
+                stated = "inputs" in each
+                worded = _worded(entry) and (not stated or sides.has_measure(name))
+                detail = None if worded else each.get("detail")
+                of.setdefault((key, detail, stated and not worded), []).append(name)
+    merged: dict[tuple[str, str], list[str]] = {}
+    for (key, detail, stated), names in of.items():
+        text = _detail(found[key], names, detail=detail, noun=noun, sides=sides, stated=stated)
+        merged.setdefault((key, text), []).extend(names)
+    codes = {warning["code"] for warning in own} | {entry["code"] for entry in found.values()}
     repeated = {what for warning in own if (what := _what(warning)) is not None}
-    noun = _noun(definition["steps"][-1])
     return [
-        {
-            **entry,
-            "detail": _detail(entry, names, noun=noun, sides=sides, nested=key in nested),
-            "inputs": names,
-        }
-        for key, (entry, names) in found.items()
-        if _what(entry) not in repeated
+        {**found[key], "detail": text, "inputs": sorted(set(names))}
+        for (key, text), names in merged.items()
+        if _what(found[key]) not in repeated
         # A value that adds reporters says already that the rows have several.
-        and not (entry["code"] == REPORTERS_COMBINED and REPORTERS_SUMMED in stated)
+        and not (found[key]["code"] == REPORTERS_COMBINED and REPORTERS_SUMMED in codes)
     ]
 
 
@@ -137,7 +141,7 @@ def _apart(caution: Caution) -> list[Caution]:
     named = {key: value for key, value in caution["params"].items() if key != "reasons"}
     return [
         {
-            **{key: value for key, value in caution.items() if key != "detail"},
+            **caution,
             "params": {"reasons": [reason], **(named if reason == PLACES_WITHOUT_DATA else {})},
         }
         for reason in reasons
@@ -206,12 +210,28 @@ def _noun(step: Mapping[str, Any]) -> str:
     return "total" if step.get("operation") == "sum" else "result"
 
 
+def _worded(entry: Mapping[str, Any]) -> bool:
+    """Whether `_detail` words `entry` from its one reason."""
+    return entry["code"] == _BELOW_SCOPE and bool(entry.get("params", {}).get("reasons"))
+
+
 def _detail(
-    entry: Mapping[str, Any], names: Sequence[str], *, noun: str, sides: Sides, nested: bool
+    entry: Mapping[str, Any],
+    names: Sequence[str],
+    *,
+    detail: str | None,
+    noun: str,
+    sides: Sides,
+    stated: bool,
 ) -> str:
-    """The sentence of the caution `entry` of the inputs `names`. One that an input passed on in
-    turn (`nested`) says already which figures it is about."""
+    """The sentence of the caution `entry` of the inputs `names`: worded from its reason where it
+    has no `detail` of its own. A `detail` that an input passed on in turn (`stated`) says which of
+    that input's figures it is about, so it follows the input's place alone."""
     data, one = sides.all_of(names)
+    if detail is not None:
+        if stated and (data == DATA or all(map(sides.has_measure, names))):
+            return detail
+        return f"In {'the data used here' if data == DATA else f'the figures of {data}'}: {detail}"
     has = "has" if one else "have"
     match entry.get("params", {}).get("reasons"):
         case [reason] if reason == COUNTRIES_WITH_DATA:
@@ -225,10 +245,7 @@ def _detail(
             return sentence(f"{data} {has} no figures for {_places(entry['params'])}.")
         case [reason] if reason == SERIES_WITHOUT_DATA:
             return sentence(f"{data} {has} no figures for some of the series asked for.")
-    detail = entry.get("detail") or f"A caution applies ({entry['code']})."
-    if nested:
-        return detail
-    return f"In {'the data used here' if data == DATA else f'the figures of {data}'}: {detail}"
+    return f"A caution applies to {data} ({entry['code']})."
 
 
 def _places(params: Mapping[str, Any]) -> str:

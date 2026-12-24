@@ -47,6 +47,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     SpecRoot,
 )
+from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.doors.worker.v2_jobs import not_buildable_problem, step_refused_problem
 from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
@@ -362,6 +363,41 @@ def test_the_latest_year_of_a_pair_is_one_that_half_the_places_have_on_both_side
     assert build._lines_left_out(evaluation, versions) == [{"label": place} for place in late]
     dropped = build.keys_left_out(evaluation, definition=definition)
     assert {ref for each in dropped for ref in each.refs} >= {*late}
+
+
+# A join of one latest year pairs the members whatever their years are.
+@pytest.mark.parametrize(
+    ("verb", "ranked"),
+    [(verb, ("a", "b")) for verb in _PAIRED] + [(verb, "a") for verb in _PAIRED if verb != "join"],
+)
+def test_a_pair_with_no_common_year_is_refused_with_the_latest_year_of_each_side(verb, ranked):
+    ranks = [{**_rank("latest", 4), "as": f"{name}1", "input": name} for name in ranked]
+    sides = {"input": "a1", "of": "b1" if "b" in ranked else "b"}
+    definition = {
+        "inputs": {"a": _A.dataset_id, "b": _B.dataset_id},
+        "steps": [*ranks, {"as": "p", **sides, **_PAIRED[verb]}],
+    }
+    lines = {"a": _BY_RECIPIENT, "b": _BY_RECIPIENT}
+    early = [("country/KEN", "2015", 1.0), ("country/UGA", "2015", 1.0)]
+    frames = {
+        _A.version_id: _ending(2024, 2024, 2024, 2024, variable="dcid:SV"),
+        _B.version_id: _frame(early, variable="dcid:Other"),
+    }
+    request = derived_request(definition, versions={"a": _A, "b": _B}, lines=lines)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        compute_analysis(request, source=_Frames(frames))
+
+    detail = step_refusal_detail(refused.value, definition, lines=lines)
+    if len(ranked) == 1:
+        # Each side by its name, in the order the engine reads them.
+        assert set(re.findall(r"of (a1|b)(?: is)? (\d{4})", detail)) == {
+            ("a1", "2024"),
+            ("b", "2015"),
+        }
+    else:
+        assert set(re.findall(r"\d{4}", detail)) == {"2024", "2015"}
+    assert ("latest year on both sides" in detail) == (len(ranked) == 1)
 
 
 def _kept(name: str, *places: str) -> dict:

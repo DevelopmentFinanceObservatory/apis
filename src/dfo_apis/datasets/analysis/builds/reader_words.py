@@ -18,49 +18,97 @@ DATA = "the data"
 """What a sentence calls an input whose measure has no name, or that needs none."""
 
 
+def kept_input(steps: Sequence[Mapping[str, Any]], name: str) -> str | None:
+    """The input of `steps` whose measure the input or step `name` still has, for every member with
+    data: `name` itself where it is an input, or the one an `aggregate` over it reads. `None` over
+    any other step: a growth or a share is another measure, a rank and a filter can leave out a
+    member that has data, and a step of two sides has neither's."""
+    found = next((step for step in steps if step["as"] == name), None)
+    if found is None:
+        return name
+    return kept_input(steps, found["input"]) if found["op"] == "aggregate" else None
+
+
 @dataclass(frozen=True)
 class Sides:
-    """What a reader calls the inputs and steps of a calculation of `steps`: by what they measure,
-    from `measures`, the name of each input's measure, `None` where it has none or several."""
+    """What a reader calls the inputs of a calculation of `steps`, each by one name in every
+    sentence: its measure where no other input has that one, else its place in the last step of two
+    sides. `measures` has the name of what each input measures, `None` where it has none or
+    several."""
 
     steps: Sequence[Mapping[str, Any]]
     measures: Mapping[str, str | None]
 
-    def data(self, name: str) -> str:
-        """The input or step `name`, by the one measure of the inputs it reads."""
-        measures = {self.measures.get(read) for read in self._inputs(name)}
-        [measure] = measures if len(measures) == 1 else [None]
-        return DATA if measure is None else f'"{measure}"'
+    def called(self, name: str) -> str:
+        """The input or step `name`. A step has the name of an input only where it keeps that
+        input's measure (`kept_input`), and is called by its place otherwise."""
+        return self._measure(name) or self._place(name)
 
     def pair(self, step: str, name: str) -> tuple[str, str]:
-        """The side `name` of the step `step`, and the other one. Two sides of one measure, or with
-        one of no name, are told apart by their place in the step."""
+        """The side `name` of the step `step`, and the other one."""
         found = next(each for each in self.steps if each["as"] == step)
         if "of" not in found:
-            return self.data(name), DATA
-        first = name == found["input"]
-        mine, other = self.data(name), self.data(found["of"] if first else found["input"])
-        if mine != other and DATA not in (mine, other):
-            return mine, other
-        if found["op"] == "share":
-            sides = ("the numerator", "the denominator")
-            return sides if first else (sides[1], sides[0])
-        return "one side", "the other side"
+            return self.called(name), DATA
+        places = _places(found)
+        if step != self._two_sided()[-1]["as"]:
+            earlier = "ratio" if found["op"] == "share" else "comparison"
+            places = (
+                f"{places[0]} of an earlier {earlier}",
+                f"{places[1]} of an earlier {earlier}",
+            )
+        measures = self._measure(found["input"]), self._measure(found["of"])
+        if measures[0] == measures[1]:
+            measures = None, None
+        named = measures[0] or places[0], measures[1] or places[1]
+        return named if name == found["input"] else (named[1], named[0])
 
     def all_of(self, names: Collection[str]) -> tuple[str, bool]:
         """The inputs `names` in words, and whether the words are singular."""
-        sides = list(dict.fromkeys(self.data(name) for name in names))
+        sides = list(dict.fromkeys(self.called(name) for name in names))
         if DATA in sides:
             return DATA, True
         return listed(sides), len(sides) == 1
 
-    def _inputs(self, name: str) -> set[str]:
-        step = next((each for each in self.steps if each["as"] == name), None)
-        if step is None:
-            return {name}
-        return {
-            read for side in ("input", "of") if side in step for read in self._inputs(step[side])
-        }
+    def has_measure(self, name: str) -> bool:
+        """Whether the input `name` is called by its measure."""
+        return self._measure(name) is not None
+
+    def _measure(self, name: str) -> str | None:
+        kept = kept_input(self.steps, name)
+        measure = None if kept is None else self.measures.get(kept)
+        if measure is None or list(self.measures.values()).count(measure) > 1:
+            return None
+        return f'"{measure}"'
+
+    def _place(self, name: str) -> str:
+        """The side of the last step of two sides that `name` is, or is a part of."""
+        if not (paired := self._two_sided()):
+            return DATA
+        last = paired[-1]
+        sides = [self._below(last[side]) for side in ("input", "of")]
+        on = [place for place, below in zip(_places(last), sides, strict=True) if name in below]
+        if len(on) != 1:
+            # Read on both sides, or a step after them.
+            return "part of the data" if on and len(self.measures) > 1 else DATA
+        below = next(below for below in sides if name in below)
+        return on[0] if len(below & self.measures.keys()) == 1 else f"part of {on[0]}"
+
+    def _two_sided(self) -> list[Mapping[str, Any]]:
+        return [step for step in self.steps if "of" in step]
+
+    def _below(self, name: str) -> set[str]:
+        """`name` and every step and input it reads."""
+        found = next((step for step in self.steps if step["as"] == name), {})
+        return {name}.union(
+            *(self._below(found[side]) for side in ("input", "of") if side in found)
+        )
+
+
+def _places(step: Mapping[str, Any]) -> tuple[str, str]:
+    """What the `input` and the `of` of the two-sided `step` are called."""
+    if step["op"] == "share":
+        return "the numerator", "the denominator"
+    return "the first side", "the second side"
 
 
 def listed(names: Sequence[str], *, total: int | None = None) -> str:
@@ -81,7 +129,7 @@ def totals_cut_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     """What the read of an input left out of its group totals. A code or a year that only a group
     reports is then in no amount, and neither is it in a growth or a share of their total."""
     text = (
-        f"{sentence(sides.data(params['input']))} lists group totals, such as {_members(params)}. "
+        f"{sentence(sides.called(params['input']))} lists group totals, such as {_members(params)}. "
         "They are left out, because a group total can include amounts of the other parties. "
         f"That leaves out {_figures(params['rows'])} of all it holds. "
         "A total of the remaining figures can come to less than a published one."
@@ -131,10 +179,9 @@ def _why(kind: str, *, mine: str, other: str, one: bool) -> str:
         case "unmatched":
             return f"{other} has no figure for {them}"
         case "period_unmatched":
-            both = f"{mine} and {other}" if mine[0] == other[0] == '"' else "the two sides"
-            return f"{both} have no figures for {them} in the same year"
+            return f"{mine} and {other} have no figures for {them} in the same year"
         case "zero_denominator":
-            return f"{other} is zero for {them} in every year that both sides have"
+            return f"{other} is zero for {them} in every year that both have"
         case "some_periods_unmatched":
             return f"{other} has no figure for the same years"
         case "some_zero_denominators":
@@ -157,7 +204,7 @@ def _why(kind: str, *, mine: str, other: str, one: bool) -> str:
 
 def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     """A value made of several years, some of which have no figure."""
-    asked, present, side = params["years"], params["years_present"], sides.data(params["input"])
+    asked, present, side = params["years"], params["years_present"], sides.called(params["input"])
     of = "" if side == DATA else f" of {side}"
     text = f"One value{of} is made of {_counted(asked, 'year')}"
     if present < asked:
@@ -192,6 +239,7 @@ __all__ = [
     "DATA",
     "NAMED",
     "Sides",
+    "kept_input",
     "keys_text",
     "listed",
     "parties_text",

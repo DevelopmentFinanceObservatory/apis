@@ -12,9 +12,10 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from dfo_analysis_engine.paired_verbs.paired import DATA_SIDE
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.lines import Lines, relative_periods
 from dfo_apis.datasets.analysis.builds.tree import step_at, steps_running
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
@@ -241,6 +242,22 @@ def _step_detail(
         return why
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
+    if (latest := _latest_of_sides(refusal)) is not None:
+        found = next((each for each in definition["steps"] if each["as"] == name), None)
+        first, second = "one side", "the other"
+        if found is not None:
+            first, second = found["input"], found["of"]
+            if DATA_SIDE.get(verb or "") == "right":
+                first, second = second, first
+        return _sentence(
+            f"the two sides of {step} have no year in common. The latest year of {first} is "
+            f"{latest[0]}, and of {second} {latest[1]}. "
+            + (
+                "Take the latest year on both sides, or state one year that both have."
+                if found is not None and _one_side_is_relative(definition, found)
+                else "Give their inputs windows that overlap."
+            )
+        )
     if refusal.code is RefusalCode.STAT_VAR_UNRESOLVED and not refusal.fix.get(
         "distinct_stat_vars"
     ):
@@ -262,6 +279,35 @@ def _step_detail(
         ),
     )
     return detail[0].upper() + detail[1:]
+
+
+def _one_side_is_relative(definition: Mapping[str, Any], step: Mapping[str, Any]) -> bool:
+    """Whether one side of the two-sided `step` alone has a period counted from the latest."""
+    steps = {each["as"]: each for each in definition["steps"]}
+
+    def relative(name: str) -> bool:
+        if (under := steps.get(name)) is None:
+            return False
+        return relative_periods(under) or any(
+            relative(under[side]) for side in ("input", "of") if side in under
+        )
+
+    return relative(step["input"]) != relative(step["of"])
+
+
+def _latest_of_sides(refusal: Refusal) -> tuple[str, str] | None:
+    """The latest period of each side of a pair that shares none, `None` for any other refusal."""
+    fix = refusal.fix
+    match refusal.code:
+        case RefusalCode.ROLLING_ANCHOR_UNRESOLVED:
+            sides = [[period] for period in fix.get("latest_periods", ())]
+        case RefusalCode.COMPARISON_PERIODS_DISJOINT | RefusalCode.SHARE_OF_GRAIN_MISMATCH:
+            sides = [periods for key, periods in fix.items() if key.endswith("_periods")]
+        case _:
+            return None
+    if len(sides) != 2 or not all(sides):
+        return None
+    return max(sides[0]), max(sides[1])
 
 
 def _why_unsummed(refusal: Refusal, name: str | None, definition: Mapping[str, Any]) -> str | None:

@@ -153,30 +153,111 @@ def test_no_sentence_a_build_states_names_a_step_an_input_or_a_ref(measures):
         assert not schema_errors("Warning", warning), detail
 
 
+_GROWN = {"op": "growth", "operation": "relative"}
+_ONLY_LARGE = {"op": "filter", "where": {"column": "value", "comparison": ">", "value": 1}}
+_ONLY_GHANA = {"op": "filter", "where": {"column": "place", "in": ["country/GHA"]}}
+_SUMMED = {"op": "aggregate", "by": "place", "operation": "sum"}
+_GDP = '"gross domestic product"'
+
+
 @pytest.mark.parametrize(
-    ("step", "measures", "detail"),
+    ("op", "under", "measures", "other"),
     [
-        ("step1", _MEASURES, '"gross domestic product" has no figure for them'),
-        ("step1", _ONE_MEASURE, "the other side has no figure for them"),
-        ("step2", _NO_NAMES, "the denominator has no figure for them"),
+        ("compare", None, _MEASURES, _GDP),
+        ("compare", _SUMMED, _MEASURES, _GDP),
+        # Kenya can have figures that these steps leave out, so its measure is not what it lacks.
+        ("compare", _GROWN, _MEASURES, "the second side"),
+        ("compare", _ONLY_LARGE, _MEASURES, "the second side"),
+        ("share", _ONLY_GHANA, _MEASURES, "the denominator"),
+        ("compare", None, _ONE_MEASURE, "the second side"),
+        ("share", None, _NO_NAMES, "the denominator"),
     ],
-    ids=["by-measure", "by-side", "by-place-in-a-share"],
+    ids=["input", "sum", "growth", "values", "members", "one-measure", "no-names"],
 )
-def test_a_side_is_named_by_its_measure_where_that_tells_it_apart(step, measures, detail):
+def test_a_side_has_the_name_of_a_measure_only_where_it_holds_all_of_it(op, under, measures, other):
+    steps = [{"as": "step0", "input": "in1", **under}] if under else []
+    pair = {"as": "step1", "op": op, "input": "in0", "of": "step0" if under else "in1"}
+
     [warning] = build.keys_left_out_warnings(
-        [_dropped("unmatched_key", step=step, keys=7, rows=None, wide=False)],
-        sides=Sides(_STEPS, measures),
+        [_dropped("unmatched_key", step="step1", keys=7, rows=None, wide=False)],
+        sides=Sides([*steps, pair], measures),
         fields=_FIELDS,
     )
 
     assert warning["detail"] == (
-        f"Kenya, Ghana, Togo, Mali, Chad, and 2 more are left out, because {detail}."
+        "Kenya, Ghana, Togo, Mali, Chad, and 2 more are left out, because "
+        f"{other} has no figure for them."
     )
 
 
-@pytest.mark.parametrize("stored", [False, True], ids=["base", "calculation"])
+def test_two_inputs_of_one_measure_keep_apart_names_in_every_sentence():
+    """One name each for the whole calculation, by the last step that has two sides."""
+    grown = [{"as": f"g{at}", "op": "growth", "input": f"in{at}"} for at in (0, 1)]
+    ratio = {"as": "p", "op": "share", "input": "g0", "of": "g1"}
+    sides = Sides([*grown, ratio], _ONE_MEASURE)
+    cuts = {name: build.TotalsCut(rows=3, parties=_REFS[:1]) for name in _ONE_MEASURE}
+    years = [build.YearsLacking(f"g{at}", f"in{at}", 9, 8, 0, ()) for at in (0, 1)]
+    absent = {"reasons": ["places_without_data"], "places": [{"id": "x", "label": "Chad"}]}
+    caution = {"code": "coverage_below_scope", "severity": "warn", "params": {**absent, "count": 1}}
+
+    totals = build.cut_warnings(cuts, sides=sides, fields=_FIELDS)
+    lacking = build.years_warnings(years, sides=sides, fields={})
+    [passed] = _of_inputs(sides, in1=[caution])
+
+    assert [str(each["detail"]).split(" lists")[0] for each in totals] == [
+        "The numerator",
+        "The denominator",
+    ]
+    assert [
+        "of the numerator" in lacking[0]["detail"],
+        "of the denominator" in lacking[1]["detail"],
+    ]
+    assert passed["detail"] == "The denominator has no figures for Chad."
+
+
+def _of_inputs(sides: Sides, **cautions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return passed_on(
+        {"inputs": sides.measures, "steps": sides.steps},
+        lines=dict.fromkeys(sides.measures, _PLACES),
+        cautions={name: cautions.get(name, []) for name in sides.measures},
+        own=(),
+        last_step=lambda _: None,
+        sides=sides,
+    )
+
+
+def test_a_calculation_of_two_measures_keeps_the_sentence_it_passed_on():
+    """The input `in1` is a comparison, one side of which has no figure for a place."""
+    reasons = {"reasons": ["series_without_data"]}
+    stored = {"code": "coverage_below_scope", "severity": "warn", "params": reasons}
+    stored |= {"detail": "The first side lacks some of the series.", "inputs": ["x"]}
+    pair = {"as": "p", "op": "share", "input": "in0", "of": "in1", "operation": "share"}
+
+    [passed] = _of_inputs(Sides([pair], {"in0": "net aid", "in1": None}), in1=[stored])
+    [alone] = _of_inputs(Sides([_STEPS[0]], {"in0": None}), in0=[stored])
+
+    assert passed["detail"] == f"In the figures of the denominator: {stored['detail']}"
+    assert alone["detail"] == stored["detail"]
+
+
+def test_cautions_with_one_sentence_are_stated_once_for_every_input():
+    """One input has the caution itself, and the other, a calculation, passed it on in words."""
+    base = {"code": "origin_catalogue_stale", "severity": "warn", "detail": "An older copy."}
+    nested = {**base, "detail": 'In the figures of "net aid": An older copy.', "inputs": ["x"]}
+
+    [passed] = _of_inputs(Sides(_STEPS[1:2], _MEASURES), in0=[base], in1=[nested])
+
+    assert (passed["detail"], passed["inputs"]) == (nested["detail"], ["in0", "in1"])
+
+
+@pytest.mark.parametrize(
+    ("stored", "kept"),
+    [(None, True), (_SUMMED, True), (_GROWN, False), (_ONLY_LARGE, False)],
+    ids=["base", "sum", "growth", "values"],
+)
 def test_the_measure_of_an_input_is_what_its_base_definition_or_its_one_variable_measures(
     stored,
+    kept,
     v2_identity,  # noqa: F811
 ):
     aid = public_definition(_CALCULATIONS["education-aid-to-uganda"]["definitions"]["in0"])
@@ -198,6 +279,7 @@ def test_the_measure_of_an_input_is_what_its_base_definition_or_its_one_variable
     )
     source.version = lambda version_id: versions[version_id]  # ty: ignore[invalid-assignment]
     source.definitions = {f"spec_{at}": stated for at, stated in definitions.items()}
+    source.definitions["spec_t"] = {"steps": [{"as": "s", "input": "x", **(stored or {})}]}
 
     measured = {
         name: source.measured(InputVersion(dataset_id=f"spec_{at}", version_id=at))
@@ -206,7 +288,7 @@ def test_the_measure_of_an_input_is_what_its_base_definition_or_its_one_variable
     names = build.measure_names(measured, fields={"Count_Person": {"label": "Population"}})
 
     assert names == {
-        "aid": "gross disbursements, education, official development assistance",
+        "aid": "gross disbursements, education, official development assistance" if kept else None,
         "people": "Population",
     }
 

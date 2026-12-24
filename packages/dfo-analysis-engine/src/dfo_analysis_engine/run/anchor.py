@@ -30,7 +30,8 @@ before any frame is read.
 
 Every population must match at least one root frame by dataset `spec_id`, and
 every root frame must match a population. Refusals use `rolling_anchor_unresolved`
-with the failed check in `fix["detail"]`. Periods other than calendar years use
+with the failed check in `fix["detail"]`. Where the two sides of a pairing share no
+period, `fix["latest_periods"]` has the latest period of each. Periods other than calendar years use
 `rolling_grain_unsupported`.
 """
 
@@ -38,7 +39,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 import pyarrow as pa
@@ -85,6 +86,9 @@ __all__ = ["MAX_DISTINCT_POPULATIONS", "LeftOutSeries", "ResolvedPeriods", "late
 
 # How many periods a `rolling_grain_unsupported` refusal names.
 _NAMED_PERIODS = 3
+
+# The `fix["detail"]` of a refusal where no period is held by half of every population.
+_NO_QUALIFYING_PERIOD = "no_qualifying_period"
 
 # The most distinct populations, flat and pairing, one recipe's latest period
 # is taken over. Each is one reading of the root frames of its dataset.
@@ -147,7 +151,19 @@ def latest_period(
     _unmatched(populations, frames)
     reading = _Reading(frames)
     counted, owners, coordinates = _counted(populations, reading)
-    anchor = _latest(counted, read=reading.held)
+    try:
+        anchor = _latest(counted, read=reading.held)
+    except AnalysisRefused as refused:
+        fix = refused.refusal.fix
+        if fix.get("detail") != _NO_QUALIFYING_PERIOD:
+            raise
+        apart = (
+            reading.sides_apart(population)
+            for population in populations
+            if isinstance(population, PairingPopulation)
+        )
+        years = next((found for found in apart if found is not None), {})
+        raise AnalysisRefused(replace(refused.refusal, fix={**fix, **years})) from refused.__cause__
     return ResolvedPeriods(
         period=anchor.period,
         rule=ANCHOR_RULE,
@@ -455,6 +471,30 @@ class _Reading:
         self._pseudo[key] = pseudo
         return pseudo
 
+    def sides_apart(self, pairing: PairingPopulation) -> dict[str, Any] | None:
+        """The `keys` of a `pairing` no key of which has a period on both sides, with the latest
+        period of each side as `latest_periods`. `None` for any other pairing."""
+        if any(self.pseudo_series(pairing)[1].values()):
+            return None
+        sides = (tuple(pairing.keys), tuple(pairing.keys.values()))
+        latest = [
+            max(
+                (
+                    period
+                    for unit in self.grouped(side, columns)
+                    for series in unit.values()
+                    for periods in series
+                    for period in periods
+                ),
+                default=None,
+            )
+            for side, columns in zip(pairing.pair, sides, strict=True)
+        ]
+        if None in latest:
+            # A side that is a pairing itself, whose own sides share no period.
+            return None
+        return {"keys": dict(pairing.keys), "latest_periods": latest}
+
     def _paired(self, pairing: PairingPopulation, columns: tuple[str, ...]) -> _Pseudo:
         """`pseudo_series`, computed."""
         keys = tuple(pairing.keys)
@@ -555,7 +595,7 @@ def _latest(counted: Sequence[_Counted], *, read: set[str]) -> Anchor[tuple[int,
     try:
         return latest_anchor(counted)
     except RollingAnchorUnresolved as exc:
-        raise _unresolved("no_qualifying_period", str(exc)) from exc
+        raise _unresolved(_NO_QUALIFYING_PERIOD, str(exc)) from exc
     except RollingGrainUnsupported as exc:
         raise AnalysisRefused(
             Refusal.rolling_grain_unsupported(reason=str(exc), periods=held[:_NAMED_PERIODS])

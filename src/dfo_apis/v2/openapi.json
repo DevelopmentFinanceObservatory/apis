@@ -13522,7 +13522,7 @@
       "items": {
        "$ref": "#/components/schemas/Warning"
       },
-      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that draws a version and was made by a guest or without a token, whose params give the version and its expires_at. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
      },
      "payload": {
       "type": "object",
