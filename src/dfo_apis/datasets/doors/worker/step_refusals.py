@@ -16,6 +16,7 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import step_at, steps_running
+from dfo_apis.stores.specs.definition import SHAPE_FIELDS
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 _AXIS_WORDS = {"origin": "provider", "destination": "recipient"}
@@ -236,6 +237,8 @@ def _step_detail(
     step = _step_words(verb, definition) if name is None else f"the step {name}"
     if refusal.code is RefusalCode.PLACE_LEVELS_MIXED:
         return _levels_mixed(refusal, verb=verb, lines=lines)
+    if why := _why_unsummed(refusal, name, definition):
+        return why
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
     if refusal.code is RefusalCode.STAT_VAR_UNRESOLVED and not refusal.fix.get(
@@ -259,6 +262,45 @@ def _step_detail(
         ),
     )
     return detail[0].upper() + detail[1:]
+
+
+def _why_unsummed(refusal: Refusal, name: str | None, definition: Mapping[str, Any]) -> str | None:
+    """Why the variables of an input that the step `name` reads do not add up, as the build found
+    (`build.StoredVersions.explains`), and the datasets to make in its place. With no `name`, the
+    build met it as it read the input, for the first step over it that is no filter."""
+    found: Mapping[str, Mapping[str, Any]] = refusal.fix.get("unsummed") or {}
+    if not found:
+        return None
+    inputs = {
+        key: value["dataset"] if isinstance(value, Mapping) else value
+        for key, value in definition["inputs"].items()
+    }
+    read: dict[str, set[str]] = {key: {key} for key in inputs}
+    for step in definition["steps"]:
+        read[step["as"]] = set().union(*(read[step[at]] for at in ("input", "of") if at in step))
+    over = [name] if name else [s["as"] for s in definition["steps"] if s["op"] != "filter"]
+    for step_name in over:
+        for source in sorted(read[step_name]):
+            if (why := found.get(inputs[source])) is None:
+                continue
+            step = f"The step {step_name}"
+            if column := why.get("column"):
+                return (
+                    f"{step} reads several codes of {column} from {source}, and those codes "
+                    "overlap, so they do not add up. Make one dataset for each code to read, with "
+                    f"shape.slots.{column} set to that code."
+                )
+            stated = " and ".join(
+                f"{value or 'not stated'} in {variable}"
+                for value, variable in zip(why["values"], why["variables"], strict=True)
+            )
+            member = SHAPE_FIELDS.get(why["property"], f"slots.{why['property']}")
+            return (
+                f"{step} reads two measures from {source}, which it cannot put into one figure: "
+                f"{why['property']} is {stated}. Make one dataset for each measure, told apart by "
+                f"shape.{member}."
+            )
+    return None
 
 
 def _pooled_edit(name: str | None, definition: Mapping[str, Any]) -> str:

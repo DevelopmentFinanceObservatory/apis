@@ -71,7 +71,9 @@ class Lines:
     under this frame leaves out whose codes add up to its total, which an `aggregate` directly over
     the base may name, and `overlapping` those whose codes do not
     (`stores.specs.runtime.left_out_codes`). `unstated` are the parties of a flow the base
-    definition neither binds nor opens. None of the three is a column of this frame. `spans` is
+    definition neither binds nor opens. None of the three is a column of this frame. `broken_down`
+    are the columns of this frame that a base definition under it leaves out and a step named: a
+    latest period is counted without them (`tree.derived_request`). `spans` is
     whether each line has one value for several years, or a value made with one, as a yearly amount
     divided by a peak: its period says where that value comes from, as the year of a line's peak,
     and not which years the line has."""
@@ -85,6 +87,7 @@ class Lines:
     codes: frozenset[str] = frozenset()
     overlapping: frozenset[str] = frozenset()
     unstated: frozenset[str] = frozenset()
+    broken_down: frozenset[str] = frozenset()
     spans: bool = False
 
     @property
@@ -229,11 +232,14 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
     )
     source = inputs[step["input"]]
     lines = _step_lines(step, source, inputs)
+    sides = [inputs[step[side]] for side in ("input", "of") if side in step]
+    named = source.codes if source.base else frozenset[str]()
     return replace(
         lines,
         spans=spans,
         codes=source.codes - lines.names,
         overlapping=source.overlapping - lines.names,
+        broken_down=named.union(*(side.broken_down for side in sides)) & lines.names,
     )
 
 

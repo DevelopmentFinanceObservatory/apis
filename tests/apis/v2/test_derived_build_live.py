@@ -308,12 +308,19 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
             for year in range(2021, end + 1)
         ],
     )
-    monkeypatch.setattr(derived_build, "read_version_frame", lambda _version, *, reads: frame)
+    base_version = _latest(rig, base)
+
+    def read(version, *, reads):
+        # A stored calculation is read back as its build wrote it.
+        of_base = version.version_id == base_version
+        return frame if of_base else read_version_frame(version, reads=reads)
+
+    monkeypatch.setattr(derived_build, "read_version_frame", read)
     _sql(
         "UPDATE datasets.v2_version SET manifest = "
         "jsonb_set(manifest, '{trace,resolved_stat_vars}', %s::jsonb) WHERE id = %s",
         json.dumps([{"ref": "dcid:SV_health"}, {"ref": "dcid:SV_malaria"}]),
-        _latest(rig, base),
+        base_version,
     )
     base_lines = line_rules.base_lines
 

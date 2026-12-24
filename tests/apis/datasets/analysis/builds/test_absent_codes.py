@@ -4,6 +4,7 @@ not known (`absent_codes`), and the caution of a value that adds two organisatio
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -334,3 +335,20 @@ def test_a_total_over_unnamed_codes_that_adds_two_reporting_organisations_is_kno
         "2023": 14.0,
     }
     assert source.adds_reporters == {_A.version_id}
+
+
+def test_the_latest_year_of_a_breakdown_is_counted_where_its_total_lacks_a_code(monkeypatch):
+    """The year is counted over the lines that have a row, and no total is made for it."""
+    rank = {"as": "r", "op": "rank", "input": "t", "by": "value", "limit": 1, "period": "latest"}
+    definition = _definition(_sum("crsPurpose"), rank)
+    source = _source(monkeypatch).reading(definition)
+    lines = {"a": replace(_UNNAMED["a"], codes=frozenset({"crsPurpose"}))}
+
+    computed = compute_analysis(
+        derived_request(definition, versions={"a": _A}, lines=lines),
+        source=source,
+        memberships=source.memberships,
+    )
+
+    [largest] = computed.evaluation.frame.table.to_pylist()
+    assert (largest["time_period"], largest["value"]) == ("2024", 4.0)

@@ -252,7 +252,8 @@ def merged_roots[R: ResolvedRoot](
     merged root keeps the
     first `sum_refused` among those it merges, with the `by` it is logged with
     (`sum_refused_by`), the first stored head any of them resolved to (`ResolvedRoot.head`),
-    and names `stat_var` when any of them did (`ResolvedRoot.stat_var_named`)."""
+    names `stat_var` when any of them did (`ResolvedRoot.stat_var_named`), and is counted alone when
+    all of them are (`ResolvedRoot.counted_alone`)."""
     index: dict[int, int] = {}
     kept: list[R] = []
     first: dict[bytes, int] = {}
@@ -269,6 +270,7 @@ def merged_roots[R: ResolvedRoot](
                 sum_refused_by=held.sum_refused_by or root.sum_refused_by,
                 stat_var_named=held.stat_var_named or root.stat_var_named,
                 head=held.head or root.head,
+                counted_alone=held.counted_alone and root.counted_alone,
             )
         index[at] = first[key]
     if len(kept) == len(resolved):

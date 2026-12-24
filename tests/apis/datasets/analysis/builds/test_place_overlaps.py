@@ -195,7 +195,7 @@ class _Places(StoredVersions):
     def rows(self, version: Any) -> int:
         return len(self.held.get(version.dataset_id, ()))
 
-    def root_frame(self, version: Any, *, groupby: Any) -> Any:
+    def stored_frame(self, version: Any) -> Any:
         if version.dataset_id in self.derived:
             source, steps = self.derived[version.dataset_id]
             return self.computed(source, steps or _NIGERIA_SUM)
