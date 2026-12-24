@@ -58,6 +58,11 @@ class HeadroomSemaphore(threading.BoundedSemaphore):
             self._value -= 1
             return True
 
+    def has_leaving(self, headroom: int) -> bool:
+        """Whether `acquire_leaving` would take a unit now. It takes none."""
+        with self._cond:
+            return self._value > headroom
+
 
 def admission_headroom() -> int:
     """The operation backlog places the current request must leave free: `BACKGROUND_HEADROOM`
