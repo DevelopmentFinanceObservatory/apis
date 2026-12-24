@@ -330,14 +330,18 @@ class CountedTwice:
     `stat_var` column for two series, and empty where the check could not be made. A finding whose
     amounts are of two series names them in `series`, with their `relation` (`EQUAL`, `INCLUDES`,
     `OVERLAPS` or `NOT_KNOWN`), the first being the one that includes the other. One of two series
-    has no `refs`. One that has both is of two places or parties, and its series surely share
-    amounts. `certain` says that the value surely counts the amounts of two series twice, on a fact
-    that may refuse it. Every other finding is possible at most, that of two places or parties
-    too, as the weaker fact.
+    has no `refs`. One that has both and no `periods` is of two places or parties, and its series
+    surely share amounts. `certain` says that the value surely counts the amounts of two series, or
+    one amount, twice, on a fact that may refuse it. Every other finding is possible at most, that
+    of two places or parties too, as the weaker fact.
 
     `donors` are the donors of the two `series`, in their order, where money that one gave may be
     counted again as what the other passed on (`SeriesRelated.gives` and `core`). `dimension` is then the
     donor's role column, the relation is `NOT_KNOWN`, and the two series may be one.
+
+    `periods` are those of one amount that two sums added to each other both have, all of them in
+    order, and empty in every other finding. The finding is then `certain`, its `series` are one
+    variable twice, `EQUAL`, and `refs` its place or party twice, or empty where it names none.
 
     `groups` are all the group totals of `dimension` that a value counts beside another party that
     each may include, in order, where the two `refs` are of a party's role: the two are the surest
@@ -360,6 +364,7 @@ class CountedTwice:
     certain: bool = False
     donors: tuple[str, str] | tuple[()] = ()
     groups: tuple[str, ...] = ()
+    periods: tuple[str, ...] = ()
     node: int | None = None
 
     @property

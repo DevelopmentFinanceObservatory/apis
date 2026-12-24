@@ -1446,12 +1446,12 @@ def _wrong(world: _World, tree: _Tree, found: CountedTwice | None) -> str | None
     must_refuse = may_refuse = excused = passed_on = False
     for boxes in tree.boxes.values():
         counts: Counter[tuple[str, ...]] = Counter()
-        added: dict[tuple[str, ...], set[tuple[object, ...]]] = {}
+        added: dict[tuple[str, ...], Counter[tuple[object, ...]]] = {}
         settled = set()
         for on, sign, *box in boxes:
             counts[tuple(box)] += sign
             if sign > 0:
-                added.setdefault(tuple(box), set()).add(on)
+                added.setdefault(tuple(box), Counter())[on] += 1
             else:
                 settled.add(tuple(box))
         for taken in (False, True):
@@ -1481,9 +1481,13 @@ def _wrong(world: _World, tree: _Tree, found: CountedTwice | None) -> str | None
                 if not world.meet(one, other):
                     passed_on, known = True, False
                 excused |= not (stands and known)
-                if taken or not (stands and known) or one[0] == other[0] or one[1:] != other[1:]:
+                if taken or not (stands and known) or one[1:] != other[1:]:
                     continue
-                if added[one] & added[other]:
+                if one == other:
+                    again = max(added[one].values()) > 1
+                    may_refuse |= again
+                    must_refuse |= again and not against and one not in settled
+                elif added[one] & added[other]:
                     may_refuse = True
                     # Which of several an equal amount taken away leaves is no part of the rule.
                     must_refuse |= not {one, other} & settled
@@ -2488,3 +2492,141 @@ def test_a_fault_whose_step_is_not_found_in_time_names_none():
             nodes.add(found.node)
 
     assert nodes == {None, 2}
+
+
+_K_AND_N = _of("Grants", _K, _N)
+_GRANTS_K = _of("Grants", _K)
+_SPAN = _years("Service", "2019", "2020", "2021")
+_ITS_ENDS = _years("Service", "2019", "2021")
+
+
+@pytest.mark.parametrize(
+    ("tree", "data", "series", "place", "periods"),
+    [
+        (_both(_K_AND_N, _GRANTS_K), _EVERY_SERIES, "Grants", _K, ("2021",)),
+        (_both(_GRANTS_K, _K_AND_N), _EVERY_SERIES, "Grants", _K, ("2021",)),
+        (_both(_K_AND_N, _of("Grants", _N)), _EVERY_SERIES, "Grants", _N, ("2021",)),
+        (
+            _both(_both(_of("Debt", _W), _GRANTS_K), _K_AND_N),
+            _EVERY_SERIES,
+            "Grants",
+            _K,
+            ("2021",),
+        ),
+        (
+            _less(_both(_of("Grants", _K, _W), _GRANTS_K), _of("Grants", _W)),
+            _EVERY_SERIES,
+            "Grants",
+            _K,
+            ("2021",),
+        ),
+        (_both(_ITS_ENDS, _SPAN), _HELD_YEARS, "Service", _K, ("2019", "2021")),
+        (
+            _step("quotient_of", _both(_ITS_ENDS, _SPAN), _years("Other", "2019", "2020", "2021")),
+            _HELD_YEARS,
+            "Service",
+            _K,
+            ("2019", "2021"),
+        ),
+        (
+            _step("quotient_of", _of("Debt", _K), _both(_K_AND_N, _GRANTS_K)),
+            _EVERY_SERIES,
+            "Grants",
+            _K,
+            ("2021",),
+        ),
+    ],
+    ids=[
+        "a-country-of-two",
+        "the-country-first",
+        "the-other-country",
+        "beside-another-series",
+        "less-the-other-of-the-two",
+        "two-years-of-three",
+        "over-the-same-years",
+        "in-what-a-ratio-divides-by",
+    ],
+)
+def test_one_amount_in_two_sums_that_are_added_is_certain(tree, data, series, place, periods):
+    found = _run(tree, data, **_SINGLE, relate=_related_or_same).counted_twice
+
+    assert found is not None
+    assert (found.certain, found.relation) == (True, SeriesRelation.EQUAL)
+    assert (found.series, found.refs, found.dimension) == (
+        (f"dcid:{series}", f"dcid:{series}"),
+        (place, place),
+        _PLACE,
+    )
+    assert (found.periods, found.period, found.member) == (periods, periods[0], place)
+
+
+def _related_or_same(one: str, other: str) -> SeriesRelated:
+    names = {each.removeprefix("dcid:") for each in (one, other)}
+    return _related(one, other) if names <= _ATOMS.keys() else _same(one, other)
+
+
+@pytest.mark.parametrize(
+    ("tree", "silent"),
+    [
+        (_less(_K_AND_N, _GRANTS_K), True),
+        (_less(_both(_K_AND_N, _GRANTS_K), _GRANTS_K), True),
+        (_less(_both(_K_AND_N, _GRANTS_K), _of("Grants", _W)), None),
+        (_both(_GRANTS_K, _GRANTS_K), True),
+        (_share(_GRANTS_K, _K_AND_N), True),
+        (_step("quotient_of", _K_AND_N, _GRANTS_K), True),
+        (_both(_less(_K_AND_N, _of("Debt", _N)), _less(_GRANTS_K, _of("Debt", _N))), False),
+        (_both(_of("Grants", _K, _N, by="mean"), _GRANTS_K), False),
+        (_both(_of("Grants", _K, _N, by="max"), _of("Grants", _N)), False),
+    ],
+    ids=[
+        "a-sum-less-its-part",
+        "added-twice-and-taken-once",
+        "less-one-that-may-have-it",
+        "a-figure-and-itself",
+        "a-share",
+        "a-ratio",
+        "two-differences",
+        "a-mean",
+        "the-largest",
+    ],
+)
+def test_one_amount_that_may_be_counted_once_is_not_certain(tree, silent):
+    found = _run(tree, _EVERY_SERIES, **_SINGLE, relate=_related).counted_twice
+
+    assert found is None or not found.certain
+    if silent is not None:
+        assert (found is None) is silent
+
+
+@pytest.mark.parametrize(("lacking", "certain"), [(None, None), ("2020", True)])
+def test_years_cancel_only_where_each_code_of_a_sum_has_them(lacking, certain):
+    """Long-term and short-term debt, two codes of one sum, over what a country earns."""
+    rows = [
+        {
+            "stat_var": f"dcid:{series}",
+            "observationAbout": _K,
+            "stat_var_term": code,
+            "time_period": year,
+            "value": 1.0 + at,
+        }
+        for at, year in enumerate(("2019", "2020", "2021"))
+        for series, code in (("Owed", "Long"), ("Owed", "Short"), ("Service", "Every"))
+        if (code, year) != ("Short", lacking)
+    ]
+    years = ("2019", "2020", "2021")
+    tree = _step("quotient_of", _years("Owed", *years), _years("Service", *years))
+    found = _run(tree, _frame(rows), at_one_date=_at_one_date).added_over_years
+
+    assert (found and found.certain) == certain
+
+
+@pytest.mark.parametrize(("role", "fault"), [(_DONORS, _UNKNOWN), ("financingRecipient", None)])
+def test_a_whole_that_names_no_recipient_has_all_of_them_and_may_lack_a_donor(role, fault):
+    row = {"stat_var": "dcid:Outflows", "time_period": "2021", "value": 1.0}
+    other = "financingRecipient" if role == _DONORS else _DONORS
+    whole = _frame([{**row, other: _K}])
+    part = _frame([{**row, other: _K, role: _F}])
+    tree = _share(_total(_ROOT), _total(_SECOND))
+    found = _run(tree, part, whole, **_SINGLE, relate=_same).part_of_no_whole
+
+    assert (found and found.fault) == fault

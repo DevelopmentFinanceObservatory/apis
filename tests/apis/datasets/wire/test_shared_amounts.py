@@ -10,6 +10,7 @@ from dfo_apis.datasets.wire.shared_amounts import (
     SharedAmountsCause,
     SharedAmountsRefusal,
     added_over_years_message,
+    amount_added_twice,
     amount_of,
     passed_on_message,
     series_counted_twice,
@@ -94,6 +95,26 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
         "share_part_outside",
         "Total aid includes Aid to health, so the total of this share is inside its part. Swap the "
         'two to get the share. To divide one by the other as a ratio, send operation "quotient".',
+    ),
+    (
+        amount_added_twice("total debt", ["2019", "2021"], name="Kenya", role="observationAbout"),
+        "series_counted_twice",
+        "Total debt in Kenya for 2019 and 2021 is in two of the sums added here, so adding them "
+        "counts it twice. Leave it out of one of the two, so that it is read once.",
+    ),
+    (
+        amount_added_twice(
+            "ODA", ["2018", "2019", "2021"], name="Germany", role="financingProvider"
+        ),
+        "series_counted_twice",
+        "ODA from Germany for 2018, 2019, and 2021 is in two of the sums added here, so adding "
+        "them counts it twice. Leave it out of one of the two, so that it is read once.",
+    ),
+    (
+        amount_added_twice("ODA", ["2018", "2019", "2020", "2021"]),
+        "series_counted_twice",
+        "ODA for 4 periods from 2018 to 2021 is in two of the sums added here, so adding them "
+        "counts it twice. Leave it out of one of the two, so that it is read once.",
     ),
 ]
 

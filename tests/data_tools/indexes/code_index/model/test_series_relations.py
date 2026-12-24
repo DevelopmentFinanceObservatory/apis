@@ -1269,6 +1269,7 @@ def test_a_sum_with_a_variable_no_index_lists_is_not_known(index: CodeIndex):
         ("NoSuchVariable", "Gdp", True),
         ("LifeOfWomen", "People", True),
         ("worldBank/SP_POP_TOTL_FE_IN", "worldBank/SP_POP_TOTL", True),
+        ("worldBank/SP_POP_TOTL_MA_IN", "worldBank/SP_POP_TOTL_FE_IN", False),
         ("Gdp", "Gni", True),
         ("Gdp", "Exports", False),
         ("Exports", "GdpOfFarming", False),

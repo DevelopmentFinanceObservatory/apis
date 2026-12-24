@@ -64,6 +64,7 @@ from dfo_analysis_engine.run.shared_amounts import (
     Added,
     SeriesCheck,
     ShareCheck,
+    added_again,
     groups_beside,
     same_amounts,
     same_years,
@@ -437,7 +438,7 @@ def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Count
         if memberships.series is None
         else _with_series(amounts, memberships=memberships)
     )
-    if found is None or not found.refs or found.dimension not in PARTY_ROLES:
+    if found is None or found.certain or not found.refs or found.dimension not in PARTY_ROLES:
         return found
     role = found.dimension
     groups: set[str] = set()
@@ -453,14 +454,17 @@ def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Count
 
 
 def _with_series(amounts: Amounts, *, memberships: Memberships) -> CountedTwice | None:
-    """What a value counts twice of one series or of two. A certain finding of two series comes
-    before all others, and is looked for first, since it refuses the figure. Two series taken away
-    are never one, since only a difference takes them. One that is possible comes after two places
+    """What a value counts twice of one series or of two. A certain finding comes before all others,
+    and is looked for first, since it refuses the figure: two series, or else one amount that two
+    sums both have (`added_again`). What is taken away is never one, since only a difference takes
+    it. One that is possible comes after two places
     or parties known to overlap."""
     checks = []
+    again: CountedTwice | None = None
     for parts in _divided(amounts):
         if (found := SeriesCheck(_added(parts), memberships=memberships).certain()) is not None:
             return found
+        again = again or added_again(_added(parts), memberships=memberships)
     for parts in _sums(amounts):
         added = _added(parts)
         ways = (False, True) if any(part.taken for part in parts) else (False,)
@@ -470,7 +474,10 @@ def _with_series(amounts: Amounts, *, memberships: Memberships) -> CountedTwice 
         }
         if (found := held[False].certain()) is not None:
             return found
+        again = again or added_again(added, memberships=memberships)
         checks.append(held)
+    if again is not None:
+        return again
     groups = _of_groups(amounts, memberships=memberships, checks=checks)
     if groups is not None and not groups.doubt:
         return groups
