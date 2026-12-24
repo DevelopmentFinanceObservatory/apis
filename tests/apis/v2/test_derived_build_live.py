@@ -47,6 +47,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JOB_MAX_ATTEMPTS,
     rebuild_mode,
 )
+from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.maintenance import mark_stale
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
@@ -208,6 +209,10 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
             input_cv,
         )
     ) == [(False, True), (True, False)]
+    # The manifest counts the rows of each statistical variable, which tells whether a step reads
+    # the version summed (`build._several_variables`).
+    [(trace,)] = _sql("SELECT manifest -> 'trace' FROM datasets.v2_version WHERE id = %s", input_cv)
+    assert recorded_contributors(trace) == [_STAT_VAR]
     assert facts["id"] == derived_version_id(
         dataset_id=derived,
         rows_sha256=facts["rows_sha256"],
@@ -979,10 +984,11 @@ def test_a_step_over_several_years_builds_and_rebuilds(rig, step, rows, latest):
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
     assert sorted((row["period"], row["value"]) for row in facts["preview"]) == rows
     assert (facts.get("resolved_periods") or {}).get("period") == latest
-    # The rank from 2010 has 2 of its 7 years. Every other step has each year it asks for.
+    # The rank from 2010 has 2 of its 7 years, and its one series lacks no year that another has.
+    # Every other step has each year it asks for.
     missing = [warning["params"] for warning in facts.get("warnings", [])]
-    assert [(found["years"], found["years_present"], found["count"]) for found in missing] == (
-        [(7, 2, 1)] if (step.get("period") or {}) == {"from": 2010, "to": "latest"} else []
+    assert [(found["years"], found["years_present"], "count" in found) for found in missing] == (
+        [(7, 2, False)] if (step.get("period") or {}) == {"from": 2010, "to": "latest"} else []
     )
     rebuilt = _build(rig, derived, facts["id"])
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, facts["id"]), rebuilt.text

@@ -331,6 +331,49 @@ def test_check_1_proves_a_compiled_tree_against_its_mapped_datasets(definition):
     assert outcome == Proven(definition=_canonical({**canonical, "inputs": mapped}))
 
 
+_LEFT_OUT = Lines(
+    keys=frozenset({"recipient"}),
+    columns=frozenset({"provider"}),
+    codes=frozenset({"sector"}),
+    base=True,
+)
+
+
+@pytest.mark.parametrize(
+    ("filtered", "proves"), [(None, True), ("recipient", True), ("value", False)]
+)
+def test_a_root_that_states_the_sum_of_its_variables_proves_where_the_build_sums_it(
+    filtered, proves
+):
+    """A threshold on `value` keeps other rows of the variables than of their sum."""
+    total = {"as": "step0", "op": "aggregate", "input": "in0", "by": "recipient"}
+    where = {
+        "recipient": {"column": "recipient", "in": ["country/KEN"]},
+        "value": {"column": "value", "comparison": ">", "value": 5},
+    }
+    steps = [total]
+    if filtered:
+        kept = {"as": "step0", "op": "filter", "input": "in0", "where": where[filtered]}
+        steps = [kept, {**total, "as": "step1", "input": "step0"}]
+    recipe = _compiled(_canonical(_definition(*steps)), _LEFT_OUT)
+    recipe["roots"][0]["options"]["groupby"] = {"by": ["time_period"], "op": "sum"}
+
+    outcome = structural_proof(recipe, {A: MappedRoot(dataset_id=A2, lines=_LEFT_OUT)}, rules=RULES)
+
+    assert isinstance(outcome, Proven) is proves
+
+
+@pytest.mark.parametrize("sector", ["sector", {"role": "sector", "level": 0}])
+def test_a_recipe_by_a_column_its_dataset_leaves_out_proves(sector):
+    step = {"as": "step0", "op": "aggregate", "input": "in0", "by": ["recipient", sector]}
+    canonical = _canonical(_definition(step))
+    root_map = {A: MappedRoot(dataset_id=A2, lines=_LEFT_OUT)}
+
+    outcome = structural_proof(_compiled(canonical, SECTORS), root_map, rules=RULES)
+
+    assert outcome == Proven(definition=_canonical({**canonical, "inputs": {"in0": A2}}))
+
+
 @pytest.mark.parametrize("read_without", [False, True])
 def test_a_root_read_without_group_totals_maps_to_a_dataset_read_so(read_without):
     canonical = _canonical(_AGGREGATE)

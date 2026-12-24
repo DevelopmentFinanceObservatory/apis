@@ -248,8 +248,8 @@ def refuse_absent_codes(
     resolved: Iterable[str] = (),
 ) -> None:
     """Check each of `sums` over the rows it adds of the stored `frame` of a base version, against
-    the release's `coverage`. `resolved` names the `dcid:` statistical variables its definition resolved to, so
-    one with no row in any year is missed as well.
+    the release's `coverage`. `resolved` names the `dcid:` statistical variables its definition
+    resolved to, so one with no row in any year is missed as well.
 
     Raises:
         RollupNotSummableError: A total lacks a code, and the dataset does not say that it counts as

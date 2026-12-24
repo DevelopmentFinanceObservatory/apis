@@ -29,6 +29,7 @@ from dfo_analysis_engine.spec.rolling import (
     PopulationEmptyError,
     PopulationLevelColumnMissingError,
     anchor_populations,
+    anchor_roots_of,
 )
 from dfo_apis.datasets.analysis.recipes.forms import (
     RENDERING_SHARED,
@@ -60,6 +61,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     logger,
     recipe_roots,
 )
+from dfo_apis.datasets.render.collapse import KEPT_AXIS_PREFIX
 from dfo_apis.datasets.versions.manifests.description_facts import MAX_SUMMED_NAMED
 from dfo_apis.datasets.wire.models.publish import (
     MAX_RECIPE_LEFT_OUT_SERIES,
@@ -956,10 +958,33 @@ def renumbered(tree: dict[str, Any], count: int) -> tuple[dict[str, Any], list[i
     return renumbered, order
 
 
+def uncounted_columns(
+    tree: Mapping[str, Any], roots: Sequence[ResolvedRoot], frames: Sequence[Frame]
+) -> list[frozenset[str]]:
+    """The code columns (`stat_var_<axis>`) of each of `roots` that no anchor root of its dataset
+    has: a breakdown of the rows the latest period of `tree` is taken over, whose lines do not
+    decide it. None for a root that does not ask for it (`ResolvedRoot.counted_without_codes`)."""
+    counted: dict[str, set[str]] = {}
+    for node in anchor_roots_of(tree):
+        dataset = roots[node["root"]].dataset.spec_id
+        counted.setdefault(dataset, set()).update(frames[node["root"]].columns)
+    return [
+        frozenset(
+            column
+            for column in frame.columns
+            if column.startswith(KEPT_AXIS_PREFIX) and column not in counted[root.dataset.spec_id]
+        )
+        if root.counted_without_codes and root.dataset.spec_id in counted
+        else frozenset()
+        for root, frame in zip(roots, frames, strict=True)
+    ]
+
+
 def fill_populations(
-    tree: dict[str, Any], records: Sequence[Mapping[str, Any]], frames: Sequence[Frame]
+    tree: dict[str, Any], roots: Sequence[ResolvedRoot], frames: Sequence[Frame]
 ) -> None:
-    """Set the populations of every rolling overlay that states none, from the tree."""
+    """Set the populations of every rolling overlay that states none, from the tree. Its latest
+    period is counted without the columns of `uncounted_columns`."""
     missing = [
         node["op_spec"]["parameters"][ROLLING]
         for node in derived_nodes(tree)
@@ -970,7 +995,10 @@ def fill_populations(
         return
     try:
         populations = anchor_populations(
-            tree, records, root_columns=[frame.columns for frame in frames]
+            tree,
+            [root.record for root in roots],
+            root_columns=[frame.columns for frame in frames],
+            uncounted=uncounted_columns(tree, roots, frames),
         )
     except (
         PopulationEmptyError,

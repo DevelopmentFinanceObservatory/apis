@@ -40,11 +40,13 @@ decompiles to `["period"]`, the canonical form.
 decompiled definition, its inputs re-pointed to their mapped version 2 datasets and
 canonicalised (`stores.specs.v2.prepare_definition`), is compiled again (`tree.derived_request`)
 and its engine normal form (`dfo_analysis_engine.spec.recipe.normal_form`) must equal the
-legacy tree's with each root re-pointed. Three parts of the normal form are read by the data and
-not by the tree, so both sides leave them out of the comparison: a root rendering's `columns`
-and `enrichment`, which the read resolves from the version's coverage, its `without_party_totals`,
-which holds a recipe whose mapped dataset a derived build reads with its group totals, and the order
-of the top node's `anchor_roots`, compared as a set. The rows check (`out_` digests) covers both.
+legacy tree's with each root re-pointed. A root of several statistical variables that states their
+sum is one that states none, since the build sums it alike (`_comparable`). Three parts of the
+normal form are read by the data and not by the tree, so both sides leave them out of the
+comparison: a root rendering's `columns` and `enrichment`, which the read resolves from the
+version's coverage, its `without_party_totals`, which holds a recipe whose mapped dataset a derived
+build reads with its group totals, and the order of the top node's `anchor_roots`, compared as a
+set. The rows check (`out_` digests) covers both.
 
 Each rolling overlay's `population` decides which observation groups the latest period is
 counted over on every later release, so it is compared in its canonical spelling
@@ -90,6 +92,7 @@ from dfo_analysis_engine.spec.rolling import (
 )
 from dfo_apis.datasets.analysis.builds.lines import (
     PERIOD,
+    VALUE,
     Lines,
     pairs_of,
     step_lines,
@@ -1036,13 +1039,24 @@ def _reads_one_value(parameters: Mapping[str, Any]) -> bool:
     return start == end
 
 
-def _comparable(normal: Mapping[str, Any], *, populations: bool) -> dict[str, Any]:
+_TOTAL = {"by": [TIME_PERIOD_COLUMN], "op": "sum"}
+
+
+def _comparable(
+    normal: Mapping[str, Any], *, populations: bool, summed: bool = False
+) -> dict[str, Any]:
     """The normal form `normal` without what the roots' data gives: a root rendering's `columns`
     and `enrichment`, its `without_party_totals`, which the mapped dataset's definition decides
-    (`MappedRoot.without_party_totals`), and the order of `anchor_roots`. Each rolling `population` is kept in
-    its canonical spelling with `populations`, and left out without."""
+    (`MappedRoot.without_party_totals`), and the order of `anchor_roots`. Each rolling `population`
+    is kept in its canonical spelling with `populations`, and left out without.
+
+    `summed` is whether the step over `normal` reads a root of several statistical variables as
+    their sum with none stated (`runner.planning.plan_node`), as the build does
+    (`build.StoredVersions`), so a root that states that sum (`_TOTAL`) is one that states none."""
     if "verb" not in normal:
         rendering = stated_options(normal.get("rendering") or {})
+        if summed and rendering.get("groupby") == _TOTAL:
+            del rendering["groupby"]
         return {
             "spec_id": normal["spec_id"],
             "rendering": {
@@ -1052,6 +1066,10 @@ def _comparable(normal: Mapping[str, Any], *, populations: bool) -> dict[str, An
             },
         }
     parameters = dict(normal["parameters"])
+    if normal["verb"] != Verb.FILTER:
+        summed = True
+    elif any(predicate["column"] == VALUE for predicate in parameters["predicates"]):
+        summed = False
     if normal["verb"] == Verb.RANK and _reads_one_value(parameters):
         parameters.pop("aggregation", None)
     if isinstance(overlay := parameters.get(_ROLLING), Mapping):
@@ -1063,17 +1081,18 @@ def _comparable(normal: Mapping[str, Any], *, populations: bool) -> dict[str, An
         **normal,
         "parameters": parameters,
         "inputs": {
-            slot: _comparable(child, populations=populations)
+            slot: _comparable(child, populations=populations, summed=summed)
             for slot, child in normal["inputs"].items()
         },
     }
     if anchors := normal.get(_ANCHOR_ROOTS):
         distinct = {
-            rfc8785.dumps(_comparable(anchor, populations=populations)): anchor
+            rfc8785.dumps(_comparable(anchor, populations=populations, summed=True)): anchor
             for anchor in anchors
         }
         comparable[_ANCHOR_ROOTS] = [
-            _comparable(distinct[key], populations=populations) for key in sorted(distinct)
+            _comparable(distinct[key], populations=populations, summed=True)
+            for key in sorted(distinct)
         ]
     return comparable
 

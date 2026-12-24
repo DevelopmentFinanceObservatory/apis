@@ -7,9 +7,11 @@ route 5 stores computes, or meets a refusal that depends on the data, as a `join
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Iterator
 
 import pytest
+from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
@@ -17,11 +19,19 @@ from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.doors.worker import step_refusals
+from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
+from dfo_apis.v2.edit_checks import check_buildable
 from dfo_apis.v2.problems import ProblemError
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds.test_tree import _Frames
+from tests.apis.datasets.analysis.builds.test_tree import (
+    _built,
+    _Frames,
+    _over_base,
+    _recorded,
+)
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _VERSIONS = {
     name: InputVersion(dataset_id=f"spec_{letter * 32}", version_id=f"cv_{letter * 32}")
@@ -636,6 +646,176 @@ def test_a_step_that_names_a_party_the_input_leaves_unstated_is_told_to_open_it(
 
 def _of(name: str, op: str, source: str, **stated: object) -> dict:
     return {"as": name, "op": op, "input": source, **stated}
+
+
+_KENYA = {
+    "identity_version": 2,
+    "window": {"kind": "all"},
+    "roles": {"provider": "country/DEU", "recipient": "country/KEN"},
+    **_COMMITMENTS,
+}
+_MODALITY = "crsCooperationModality"
+
+
+def _lines_of(definition: dict) -> Lines:
+    return base_lines(definition, between_parties=lambda _: False)
+
+
+def _by_code(source: str, by: str = "crsPurpose") -> dict:
+    return _of("each", "aggregate", source, by=[by, "provider", "recipient"])
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        pytest.param(
+            _of("x", "filter", "a", where={"column": "crsPurpose", "in": ["CRSPurposeCode12220"]}),
+            id="filter",
+        ),
+        pytest.param(_share("a", "a", "crsPurpose", match="keyed"), id="share"),
+        pytest.param({**_rank(2022), "partition_by": ["crsPurpose"]}, id="rank"),
+        pytest.param(_of("j", "aggregate", "x", by="crsPurpose"), id="aggregate-over-a-step"),
+    ],
+)
+def test_only_an_aggregate_over_the_dataset_names_a_code_column_it_leaves_out(step):
+    """Each other step names the aggregate to add, which is stored and computes."""
+    lines = {**_LINES, "a": _lines_of(_KENYA)}
+    first = {"column": "provider", "in": ["country/DEU"]}
+    under = [_of("x", "filter", "a", where=first)] if step["input"] == "x" else []
+
+    problem, _ = _route_5([*under, step], lines)
+
+    assert problem is not None
+    assert "Add an aggregate step directly over that dataset by crsPurpose" in str(problem.detail)
+
+    over = {side: "each" for side in ("input", "of") if side in step}
+    problem, document = _route_5([_by_code("a"), {**step, **over}], lines)
+
+    assert problem is None
+    assert _over_base(_recorded(), load_index(INDEX_FIXTURE), *document["steps"], lines=lines["a"])
+
+
+@pytest.mark.parametrize(
+    ("definition", "column"),
+    [
+        pytest.param(_KENYA, _MODALITY, id="some-variables-lack-it"),
+        pytest.param(
+            {**_KENYA, "facets": {"provenance": "provenance/ONEBilateralAndImputedMultilateral"}},
+            "crsTypeOfFinance",
+            id="a-dataset-of-the-composite-lacks-it",
+        ),
+    ],
+)
+def test_a_code_column_whose_codes_some_variables_lack_is_a_line_for_each_code_of_a_set(
+    definition, column
+):
+    steps = [_of("each", "aggregate", "a", by=column)]
+
+    problem, _ = _route_5(steps, {**_LINES, "a": _lines_of(definition)})
+
+    assert problem is not None
+    assert f"Set shape.slots.{column} of that dataset to a set of codes" in str(problem.detail)
+
+    index, table = load_index(INDEX_FIXTURE), _recorded().table
+    stated = {
+        ref: index.statvar_by_dcid(ref.removeprefix("dcid:")).constraint_properties.get(column)
+        for ref in table.column("stat_var").unique().to_pylist()
+    }
+    codes = sorted({code for code in stated.values() if code})[:2]
+    kept = [_built(row) for row in table.to_pylist() if stated[row["stat_var"]] in codes]
+    slots = {column: {"set": codes}}
+    lines = _lines_of({**definition, "shape": {**definition["shape"], "slots": slots}})
+    problem, document = _route_5(steps, {**_LINES, "a": lines})
+    assert problem is None
+    frame = Frame.build(role_keys=["financingProvider", "financingRecipient"], rows=kept)
+    rows = _over_base(frame, index, *document["steps"], lines=lines)
+    expected = Counter()
+    for row in kept:
+        expected[stated[row["stat_var"]]] += row["value"]
+    found = Counter()
+    for row in rows:
+        found[row[f"stat_var_{column}"].removeprefix("dcid:")] += row["value"]
+    assert len(codes) == 2 and found == pytest.approx(expected)
+
+
+def test_a_code_column_whose_codes_overlap_is_read_from_a_dataset_for_each_code():
+    """A set of such codes is refused by every step, since a sum over them counts amounts twice."""
+    definition = {
+        **_KENYA,
+        "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+        "shape": {**_COMMITMENTS["shape"], "population_type": "FinancialFlow"},
+    }
+
+    def lines_with(binding: object) -> Lines:
+        slots = {"dac2aAidType": binding}
+        return _lines_of({**definition, "shape": {**definition["shape"], "slots": slots}})
+
+    problem, _ = _route_5(
+        [_of("each", "aggregate", "a", by="dac2aAidType")], {**_LINES, "a": _lines_of(definition)}
+    )
+
+    assert problem is not None
+    assert "Make one dataset for each code" in str(problem.detail)
+    ref = "dcid:Amount_FinancialFlow_{}_Disbursement_DAC2aAidType206_Nominal"
+    frame = Frame.build(
+        role_keys=["financingProvider"],
+        rows=[
+            {
+                "stat_var": ref.format("Net"),
+                "financingProvider": "country/DEU",
+                "time_period": "2020",
+                "value": 3.0,
+                "unit": "CurrencyUSD",
+            }
+        ],
+    )
+    index, steps = load_index(INDEX_FIXTURE), [_of("each", "aggregate", "a", by=["period"])]
+    one = lines_with("DAC2aAidType206")
+    problem, document = _route_5(steps, {**_LINES, "a": one})
+    assert problem is None
+    [row] = _over_base(frame, index, *document["steps"], lines=one)
+    assert row["value"] == 3.0
+    several = lines_with({"set": ["DAC2aAidType206", "DAC2aAidType106"]})
+    with pytest.raises(DefinitionNotBuildable, match="one dataset for each code"):
+        _over_base(frame, index, *document["steps"], lines=several)
+
+
+def test_a_column_a_definition_states_as_open_is_one_it_leaves_out():
+    """A definition restored from version 1 states each open column as a slot with no code."""
+    slots = {"crsPurpose": None, _MODALITY: None}
+    stated = {**_KENYA, "shape": {**_KENYA["shape"], "slots": slots}}
+
+    assert _lines_of(stated).codes == _lines_of(_KENYA).codes
+    assert _route_5([_by_code("a")], {**_LINES, "a": _lines_of(stated)})[0] is None
+
+
+def test_a_definition_with_no_family_leaves_out_the_columns_of_the_families_with_its_slots():
+    """Debt and headline aid share the measure of aid by sector, and have no sector."""
+    shape = {**_KENYA["shape"], "population_type": "FinancialFlow"}
+    open_shape = {key: value for key, value in _KENYA.items() if key != "family"}
+
+    codes = {
+        name: _lines_of({**open_shape, "shape": {**shape, "slots": slots}}).codes
+        for name, slots in {"none": {}, "purpose": {"crsPurpose": None}}.items()
+    }
+
+    assert codes == {
+        "none": frozenset(),
+        "purpose": {"crsPurpose", "crsTypeOfFinance", "crsTypeOfFlow"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("column", "edit"),
+    [("crsPurpose", "aggregate step directly over it"), (_MODALITY, f"shape.slots.{_MODALITY}")],
+)
+def test_an_open_code_column_is_refused_with_the_edit_that_gives_its_lines(column, edit):
+    canonical = json.dumps({**_KENYA, "open_roles": [column]}).encode()
+
+    with pytest.raises(ProblemError) as refused:
+        check_buildable(canonical, pointer=lambda member: f"/{member}")
+
+    assert edit in str(refused.value.detail)
 
 
 def _measured(stat_var: str, role: str, rows: list[tuple[str, str, float]], unit: str) -> object:

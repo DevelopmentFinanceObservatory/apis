@@ -73,15 +73,16 @@ def _source(
     monkeypatch: pytest.MonkeyPatch,
     *,
     last_year: int = 2024,
+    first_year: int = 2021,
     health: tuple[str, ...] = ("2021", "2023"),
     absent_zero: bool = True,
 ) -> StoredVersions:
     """A build over the rows of Kenya that North files on health in the years `health` and South
-    files on malaria from 2021 to `last_year`. North has no data in 2024. The definition resolved to
-    both, and `absent_zero` is whether the dataset counts a code with no row as zero."""
+    files on malaria from `first_year` to `last_year`. North has no data in 2024. The definition
+    resolved to both, and `absent_zero` is whether the dataset counts a code with no row as zero."""
     rows = [
         *(("SV_health", year, 10.0, _NORTH) for year in health),
-        *(("SV_malaria", str(year), 4.0, _SOUTH) for year in range(2021, last_year + 1)),
+        *(("SV_malaria", str(year), 4.0, _SOUTH) for year in range(first_year, last_year + 1)),
     ]
     columns = ("financingProvider", "financingRecipient", "time_period", "value")
     frame = frame_of_rows(
@@ -129,7 +130,10 @@ def _source(
             facts={"coverage": {"rows": len(rows)}},
             manifest={
                 "trace": {
-                    "resolved_stat_vars": [{"ref": "dcid:SV_health"}, {"ref": "dcid:SV_malaria"}]
+                    "resolved_stat_vars": [
+                        {"ref": f"dcid:{ref}", "observation_count": 1}
+                        for ref in ("SV_health", "SV_malaria")
+                    ]
                 }
             },
         ),
@@ -285,3 +289,48 @@ def test_a_read_that_adds_codes_misses_one_that_has_no_row_in_any_year(monkeypat
         )
 
     assert missing.value.precondition == "missing_members"
+
+
+_UNNAMED = {"a": Lines(keys=frozenset(), columns=frozenset({"provider", "recipient"}), base=True)}
+_LESS = {"as": "t", "op": "compare", "input": "a", "of": "a", "operation": "difference"}
+
+
+@pytest.mark.parametrize(
+    ("step", "first_year"),
+    # With malaria from 2024 on, each year has a row of one purpose.
+    [(_sum("provider"), 2021), (_LESS, 2021), (_LESS, 2024)],
+    ids=["aggregate", "compare", "compare-of-one-row-a-year"],
+)
+def test_a_total_over_unnamed_codes_lacks_none_in_a_year_its_reporter_has_no_data(
+    monkeypatch, step, first_year
+):
+    definition = _definition(step)
+    source = _source(monkeypatch, first_year=first_year).reading(definition)
+
+    with pytest.raises(RollupNotSummableError) as missing:
+        compute_analysis(
+            derived_request(definition, versions={"a": _A}, lines=_UNNAMED),
+            source=source,
+            memberships=source.memberships,
+        )
+
+    assert missing.value.precondition == "missing_members"
+
+
+def test_a_total_over_unnamed_codes_that_adds_two_reporting_organisations_is_known(monkeypatch):
+    definition = _definition(_sum("provider"))
+    source = _source(monkeypatch, last_year=2023).reading(definition)
+
+    computed = compute_analysis(
+        derived_request(definition, versions={"a": _A}, lines=_UNNAMED),
+        source=source,
+        memberships=source.memberships,
+    )
+
+    rows = computed.evaluation.frame.table.to_pylist()
+    assert {row["time_period"]: row["value"] for row in rows} == {
+        "2021": 14.0,
+        "2022": 4.0,
+        "2023": 14.0,
+    }
+    assert source.adds_reporters == {_A.version_id}

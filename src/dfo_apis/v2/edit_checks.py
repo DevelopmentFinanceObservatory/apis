@@ -16,7 +16,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
-from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -32,7 +32,7 @@ from dfo_apis.search.models.terms.role_kinds import (
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.stores.specs.definition import PARTIES
-from dfo_apis.stores.specs.runtime import unread_members
+from dfo_apis.stores.specs.runtime import codes_overlap, left_out_codes, unread_members
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
 from dfo_apis.v2.edits import edited_definition
@@ -259,7 +259,8 @@ def check_buildable(canonical: bytes, *, pointer: Callable[[str], str]) -> None:
     for member in unread_members(document):
         if member == "open_roles":
             opened = [role for role in document["open_roles"] if role not in PARTIES]
-            detail = " ".join(_named_instead(role) for role in opened)
+            adding_up, _ = left_out_codes(document)
+            detail = " ".join(_named_instead(role, adding_up=adding_up) for role in opened)
         else:
             detail = (
                 "A version cannot be limited to figures with no provenance. Leave provenance "
@@ -268,12 +269,26 @@ def check_buildable(canonical: bytes, *, pointer: Callable[[str], str]) -> None:
         raise ProblemError("requested_option_unavailable", detail=detail, pointer=pointer(member))
 
 
-def _named_instead(role: str) -> str:
-    """What a definition states in place of the open role `role`, no provider or recipient."""
+def _named_instead(role: str, *, adding_up: Collection[str]) -> str:
+    """What a definition states in place of the open role `role`, no provider or recipient.
+    `adding_up` are the code columns it leaves out that an `aggregate` step over it may name."""
     if role == "place":
         return (
             "Leave place out of open_roles. Without it, a measure observed at places holds every "
             "place, and one of flows between a provider and a recipient has no place."
+        )
+    if role in adding_up:
+        return (
+            f"open_roles takes provider and recipient, not {role}. Leave {role} out, and for a line "
+            "for each code derive from the dataset with an aggregate step directly over it, whose "
+            f'by names {role} and each other column to keep, such as "by": ["{role}"]. Set its '
+            "allow_sparse to true where few codes have an amount every year."
+        )
+    if codes_overlap(role):
+        return (
+            f"open_roles takes provider and recipient, not {role}. For a line for each code, set "
+            f"shape.slots.{role} to a set of codes. Those codes overlap, so for a derive make one "
+            f"dataset for each code, with shape.slots.{role} set to that code."
         )
     return (
         f"open_roles takes provider and recipient, not {role}. For a line for each code, set "
