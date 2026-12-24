@@ -430,7 +430,9 @@ def attach_drawing(
     if version is not None and drawn is not None and drawn["version"] == version.version_id:
         drawn.update(retention(version))
     warnings = reader_warnings(version.facts) if version is not None else []
-    if component.owner_kind in {None, "guest"} and (version is None or not is_kept(version)):
+    # A legacy card can show rows that no stored version holds.
+    keeps = is_kept(version) if version is not None else "payload" not in body
+    if component.owner_kind in {None, "guest"} and not keeps:
         warning: dict[str, Any] = {
             "code": "not_kept",
             "severity": "warn",

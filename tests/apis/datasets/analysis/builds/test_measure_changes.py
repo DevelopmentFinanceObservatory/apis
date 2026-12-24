@@ -22,6 +22,7 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
     measures_mixed,
     spliced_composite,
 )
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
@@ -129,14 +130,18 @@ def _source(*, base: Frame | None = None, **stated: Any) -> _Headline:
     )
 
 
-def _stated(source: _Headline, origin: str, steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The `measures_mixed` warnings of a build of `steps` over the dataset `origin`."""
+def _stated(
+    source: _Headline, origin: str, steps: list[dict[str, Any]], *, measure: str | None = None
+) -> list[dict[str, Any]]:
+    """The `measures_mixed` warnings of a build of `steps` over the dataset `origin`, which a
+    reader calls by its `measure`."""
     versions = {origin: _version(origin)}
     definition, lines = source.tree(origin, steps)
     source.read_inputs_again(definition, versions)
     evaluation = source.computed(origin, steps, states_result=True)
-    own = measure_warnings(source.measures_mixed(evaluation, versions))
-    passed = source.passed_on(definition, versions=versions, lines=lines, own=own)
+    sides = Sides(definition["steps"], {origin: measure})
+    own = measure_warnings(source.measures_mixed(evaluation, versions), sides=sides)
+    passed = source.passed_on(definition, versions=versions, lines=lines, own=own, sides=sides)
     return cast(Any, [each for each in (*own, *passed) if each["code"] == "measures_mixed"])
 
 
@@ -222,14 +227,18 @@ def test_a_figure_over_years_of_two_measures_names_its_years(case):
     assert _spans(_stated(_source(), "a", _steps(steps))) == spans
 
 
-def test_the_warning_names_what_each_measure_is_and_the_years_that_mix_them():
-    [warning] = _stated(_source(), "a", [_growth(2017, 2018)])
+@pytest.mark.parametrize(
+    ("measure", "figures"),
+    [(None, "The figures"), ("headline aid", 'The figures of "headline aid"')],
+)
+def test_the_warning_names_what_each_measure_is_and_the_years_that_mix_them(measure, figures):
+    [warning] = _stated(_source(), "a", [_growth(2017, 2018)], measure=measure)
 
     assert warning == {
         "code": "measures_mixed",
         "severity": "warn",
-        "detail": "Net disbursements up to 2017 and grant equivalents from 2018 are different "
-        "measures, so the change from 2017 to 2018 mixes the two.",
+        "detail": f"{figures} are net disbursements up to 2017 and grant equivalents from 2018, "
+        "which are different measures, so the change from 2017 to 2018 mixes the two.",
         "params": {
             "measures": [
                 {"label": "net disbursements", "to": 2017},
@@ -301,7 +310,7 @@ def test_a_shared_smallest_value_mixes_with_another_where_its_measure_is_known()
     one = Amounts(parts=(counted("2012", "2013", in_doubt=True), later))
     either = Amounts(parts=(counted("2012", "2020", in_doubt=True), later))
 
-    assert _spans(measure_warnings(_mixed(one))) == [(2012, 2018)]
+    assert _spans(_warned(_mixed(one))) == [(2012, 2018)]
     assert _mixed(either) == []
 
 
@@ -326,6 +335,10 @@ def test_components_that_declare_one_measure_are_not_two(monkeypatch):
     assert "mixes the two" in warning["detail"]
 
 
+def _warned(mixed: list[MeasuresMixed]) -> list[dict[str, object]]:
+    return measure_warnings(mixed, sides=Sides([], {}))
+
+
 def _mixed(amounts: Amounts) -> list[MeasuresMixed]:
     return measures_mixed(amounts, frame=_uk_headline_aid(), composites=[_HEADLINE])
 
@@ -346,7 +359,7 @@ def test_a_value_counts_the_years_of_the_sum_it_is_divided_by():
         divisors=(Divisors(parts=(counted("2016", "2018"),), sums=both, values=both),),
     )
 
-    assert _spans(measure_warnings(_mixed(amounts))) == [(2017, 2018)]
+    assert _spans(_warned(_mixed(amounts))) == [(2017, 2018)]
 
 
 def test_the_rows_of_another_dataset_are_not_read_for_the_years(monkeypatch):
@@ -373,7 +386,7 @@ def test_the_rows_of_another_dataset_are_not_read_for_the_years(monkeypatch):
     divisor = Divisors(parts=(counted(other), counted(both)), sums=zero, values=zero)
     amounts = Amounts(parts=(counted(own),), divisors=(divisor,))
 
-    assert _spans(measure_warnings(_mixed(amounts))) == [(2010, 2025)]
+    assert _spans(_warned(_mixed(amounts))) == [(2010, 2025)]
     assert read == [own.num_rows, 2]
 
 
@@ -405,11 +418,14 @@ def test_what_an_input_says_stands_where_it_cannot_be_computed_again(step, named
 
     *_, warning = _stated(source, "e", [step])
 
-    assert (warning["detail"], warning["inputs"]) == ("Two measures.", ["e"])
+    assert (warning["detail"], warning["inputs"]) == (
+        "In the data used here: Two measures.",
+        ["e"],
+    )
 
 
 def test_years_that_are_not_known_are_not_named():
-    [warning] = measure_warnings(_mixed(NOT_KNOWN))
+    [warning] = _warned(_mixed(NOT_KNOWN))
 
     assert "may mix the two" in str(warning["detail"])
     assert "spans" not in cast(Any, warning["params"])

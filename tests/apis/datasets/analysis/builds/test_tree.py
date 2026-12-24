@@ -9,7 +9,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -74,9 +74,9 @@ _RECIPIENTS = Lines(
 _BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
 
 
-def _frame(rows: Sequence[tuple[str, str, float]]) -> Frame:
+def _frame(rows: Sequence[tuple[str, str, float]], *, variable: str = "dcid:SV") -> Frame:
     return frame_of_rows(
-        _COLUMNS, [("dcid:SV", recipient, year, value, "USD") for recipient, year, value in rows]
+        _COLUMNS, [(variable, recipient, year, value, "USD") for recipient, year, value in rows]
     )
 
 
@@ -291,6 +291,156 @@ def test_a_relative_period_anchors_over_the_annual_inputs_beside_a_span(period):
     ]
 
 
+def _ending(*last: int, variable: str) -> Frame:
+    """Four recipients, each with a figure a year from 2018 to its year of `last`."""
+    return _frame(
+        [
+            (f"country/{name}", str(year), 1.0 + place)
+            for place, (name, end) in enumerate(
+                zip(["GHA", "KEN", "TZA", "UGA"], last, strict=True)
+            )
+            for year in range(2018, end + 1)
+        ],
+        variable=variable,
+    )
+
+
+_KEYED = {"by": "recipient", "match": "keyed"}
+
+
+_PAIRED = {
+    "compare": {"op": "compare", "operation": "difference"},
+    "sum_of": {"op": "compare", "operation": "sum"},
+    "share": {"op": "share", "operation": "share", **_KEYED},
+    "quotient": {"op": "share", "operation": "quotient", **_KEYED},
+    "join": {"op": "join", "by": "recipient"},
+}
+
+
+# A rank takes one variable, and a join has two.
+@pytest.mark.parametrize(
+    ("verb", "above"),
+    [
+        (verb, above)
+        for verb in _PAIRED
+        for above in (False, True)
+        if (verb, above) != ("join", True)
+    ],
+)
+@pytest.mark.parametrize(
+    ("last", "of_last", "year", "late"),
+    [
+        ((2024, 2024, 2023, 2023), (2023, 2023, 2024, 2024), "2023", []),
+        ((2024,) * 4, (2024,) * 4, "2024", []),
+        ((2024,) * 4, (2024, 2024, 2024, 2023), "2024", ["country/UGA"]),
+    ],
+    ids=["each-half-on-one-side", "complete", "one-late"],
+)
+def test_the_latest_year_of_a_pair_is_one_that_half_the_places_have_on_both_sides(
+    last, of_last, year, late, verb, above
+):
+    """Whether the sides are ranked in the latest year or the result of the pair is."""
+    paired = _PAIRED[verb]
+    ranks = [{**_rank("latest", 4), "as": name, "input": name[0]} for name in ("a1", "b1")]
+    steps = [*ranks, {"as": "p", "input": "a1", "of": "b1", **paired}]
+    if above:
+        steps = [{"as": "p", "input": "a", "of": "b", **paired}, {**ranks[0], "input": "p"}]
+    frames = {
+        _A.version_id: _ending(*last, variable="dcid:SV"),
+        _B.version_id: _ending(*of_last, variable="dcid:Other"),
+    }
+    definition = {"inputs": {"a": _A.dataset_id, "b": _B.dataset_id}, "steps": steps}
+    versions = {"a": _A, "b": _B}
+    request = derived_request(
+        definition, versions=versions, lines=dict.fromkeys(versions, _BY_RECIPIENT)
+    )
+
+    evaluation = compute_analysis(request, source=_Frames(frames)).evaluation
+
+    found = evaluation.resolved_periods
+    assert found is not None
+    assert (found.period, found.rule) == (year, "half1")
+    assert build._lines_left_out(evaluation, versions) == [{"label": place} for place in late]
+    dropped = build.keys_left_out(evaluation, definition=definition)
+    assert {ref for each in dropped for ref in each.refs} >= {*late}
+
+
+# A join of one latest year pairs the members whatever their years are.
+@pytest.mark.parametrize(
+    ("verb", "ranked"),
+    [(verb, ("a", "b")) for verb in _PAIRED] + [(verb, "a") for verb in _PAIRED if verb != "join"],
+)
+def test_a_pair_with_no_common_year_is_refused_with_the_latest_year_of_each_side(verb, ranked):
+    ranks = [{**_rank("latest", 4), "as": f"{name}1", "input": name} for name in ranked]
+    sides = {"input": "a1", "of": "b1" if "b" in ranked else "b"}
+    definition = {
+        "inputs": {"a": _A.dataset_id, "b": _B.dataset_id},
+        "steps": [*ranks, {"as": "p", **sides, **_PAIRED[verb]}],
+    }
+    lines = {"a": _BY_RECIPIENT, "b": _BY_RECIPIENT}
+    early = [("country/KEN", "2015", 1.0), ("country/UGA", "2015", 1.0)]
+    frames = {
+        _A.version_id: _ending(2024, 2024, 2024, 2024, variable="dcid:SV"),
+        _B.version_id: _frame(early, variable="dcid:Other"),
+    }
+    request = derived_request(definition, versions={"a": _A, "b": _B}, lines=lines)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        compute_analysis(request, source=_Frames(frames))
+
+    detail = step_refusal_detail(refused.value, definition, lines=lines)
+    if len(ranked) == 1:
+        # Each side by its name, in the order the engine reads them.
+        assert set(re.findall(r"of (a1|b)(?: is)? (\d{4})", detail)) == {
+            ("a1", "2024"),
+            ("b", "2015"),
+        }
+    else:
+        assert set(re.findall(r"\d{4}", detail)) == {"2024", "2015"}
+    assert ("latest year on both sides" in detail) == (len(ranked) == 1)
+
+
+def _kept(name: str, *places: str) -> dict:
+    where = {"column": "recipient", "in": [f"country/{place}" for place in places]}
+    return {"as": name, "op": "filter", "input": "a", "where": where}
+
+
+@pytest.mark.parametrize(
+    ("steps", "versions", "late"),
+    [
+        ([], {"a": _B, "b": _A}, {"b"}),
+        ([_kept("f", "GHA", "KEN"), _kept("g", "TZA", "UGA")], {"a": _A}, {"a"}),
+        ([], {"a": _A, "b": replace(_A, version_id=_B.version_id)}, {None}),
+    ],
+    ids=["datasets-in-another-order", "one-input-in-two-parts", "one-dataset-as-two-inputs"],
+)
+def test_a_line_that_the_latest_year_leaves_out_names_the_input_it_was_read_from(
+    steps, versions, late
+):
+    """The sides of a pooled share are counted apart, each over its own lines."""
+    sides = [step["as"] for step in steps] or [*versions]
+    ranks = [{**_rank("latest", 4), "as": f"r{side}", "input": side} for side in sides]
+    share = {"as": "p", "op": "share", "input": f"r{sides[0]}", "of": f"r{sides[1]}"}
+    share |= {"operation": "share", "by": "recipient", "match": "pooled"}
+    definition = {
+        "inputs": {name: version.dataset_id for name, version in versions.items()},
+        "steps": [*steps, *ranks, share],
+    }
+    frames = {
+        _A.version_id: _ending(2024, 2024, 2024, 2023, variable="dcid:SV"),
+        _B.version_id: _ending(2024, 2024, 2024, 2024, variable="dcid:SV"),
+    }
+    request = derived_request(
+        definition, versions=versions, lines=dict.fromkeys(versions, _BY_RECIPIENT)
+    )
+
+    evaluation = compute_analysis(request, source=_Frames(frames)).evaluation
+
+    lines = build._lines_left_out(evaluation, versions)
+    assert {line.get("input") for line in lines} == late
+    assert all(line["label"].startswith("country/UGA") for line in lines)
+
+
 def test_an_annual_input_beside_a_rolling_step_builds():
     # A latest-period rank of `b`, compared with `a`, which no rolling step reads. The engine
     # counts a population over `b` alone, so the anchor is `b`'s latest period.
@@ -387,6 +537,15 @@ class _Stored(StoredVersions):
 
     def stored_frame(self, version) -> Frame:
         return self.frames[version.version_id]
+
+
+class _Counted(_Stored):
+    """`_Stored` whose versions each record the rows of their own statistical variables."""
+
+    def version(self, version_id: str):
+        version = super().version(version_id)
+        version.manifest = {"trace": _counts([self.frames[version_id]])}
+        return version
 
 
 _SECTOR = frozenset({"crsPurpose"})
@@ -488,9 +647,13 @@ def _over_bases(
     inputs = {name: version.dataset_id for name, version in versions.items()}
     definition = {"identity_version": 2, "inputs": inputs, "steps": stated}
     request = derived_request(definition, versions=versions, lines=lines)
-    manifest = {"trace": _counts(frames.values())} if counted else None
     stored = {versions[name].version_id: frame for name, frame in frames.items()}
-    source = _Stored(stored, index, manifest=manifest, inputs=inputs_of)
+    # A stored calculation records no variables.
+    source = (
+        _Counted(stored, index)
+        if counted and inputs_of is None
+        else _Stored(stored, index, inputs=inputs_of)
+    )
     source.ops = frozenset(step["op"] for step in steps)
     source.one_variable = one_variable_inputs(definition)
     source.compared = compared_inputs(definition)

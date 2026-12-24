@@ -27,6 +27,7 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import build as derived_build
+from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds import measure_changes
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
@@ -76,12 +77,19 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
+from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
     _CSV_HEADER,
     _FACET,
     _STAT_VAR,
     _csv_row,
+)
+from tests.apis.datasets.render.test_render_groupby_declaration import (
+    _HELD_COVERAGE,
+    _NORTH,
+    _SOUTH,
+    _ledger_index,
 )
 from tests.apis.datasets.serving.builds._support import (
     REFRESH_DATE,
@@ -280,6 +288,81 @@ def test_a_total_names_the_recipient_its_input_has_no_figure_of_at_every_depth(r
         assert [place["id"] for place in caution["params"]["places"]] == [absent]
         assert caution["inputs"] == [name]
         assert caution["params"]["places"][0]["label"] in caution["detail"]
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["read", "stored-sum"])
+@pytest.mark.parametrize("last_year", [2023, 2024], ids=["every-code-known", "one-unknown"])
+def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caution(
+    rig, monkeypatch, last_year, stored
+):
+    """The input keeps two purposes apart: North files one up to 2023, and South files the other up
+    to `last_year`. It has no figure of Uganda, which its definition names."""
+    _, base = _recipients(rig, {"country/KEN": 1000}, named=("country/KEN", "country/UGA"))
+    assert _build(rig, base).status_code == 201
+    source = "OECD_DAC2A"  # The provenance the input's definition names.
+    frame = frame_of_rows(
+        (
+            *("stat_var", "financingProvider", "financingRecipient", "time_period", "value"),
+            *("measurementMethod", "provenance", "reporting_organisation", "unit"),
+        ),
+        [
+            (f"dcid:{code}", "country/USA", "country/KEN", str(year), 4.0, None, source, by, "USD")
+            for code, by, end in (("SV_health", _NORTH, 2023), ("SV_malaria", _SOUTH, last_year))
+            for year in range(2021, end + 1)
+        ],
+    )
+    base_version = _latest(rig, base)
+
+    def read(version, *, reads):
+        # A stored calculation is read back as its build wrote it.
+        of_base = version.version_id == base_version
+        return frame if of_base else read_version_frame(version, reads=reads)
+
+    monkeypatch.setattr(derived_build, "read_version_frame", read)
+    _sql(
+        "UPDATE datasets.v2_version SET manifest = "
+        "jsonb_set(manifest, '{trace,resolved_stat_vars}', %s::jsonb) WHERE id = %s",
+        json.dumps([{"ref": "dcid:SV_health"}, {"ref": "dcid:SV_malaria"}]),
+        base_version,
+    )
+    base_lines = line_rules.base_lines
+
+    def with_purposes(*args, **kwargs):
+        lines = base_lines(*args, **kwargs)
+        return dataclasses.replace(
+            lines, keys=lines.keys | {"crsPurpose"}, slots=frozenset({"crsPurpose"})
+        )
+
+    monkeypatch.setattr(line_rules, "base_lines", with_purposes)
+    rig.deps = dataclasses.replace(
+        rig.deps,
+        code_index=_ledger_index(absent_zero=True, dataset=source),
+        coverage=FakeCoverageService(_HELD_COVERAGE),
+    )
+    if stored:
+        by_purpose = {**_SUM, "by": ["crsPurpose", "recipient"]}
+        base = _derived(rig, {"inputs": {"aid": base}, "steps": [by_purpose]})
+        apart = _build(rig, base)
+        assert apart.status_code == 201, apart.text
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+
+    built = _build(rig, derived)
+
+    if last_year == 2024:
+        assert built.status_code == 422, built.text
+        assert built.json()["code"] == "rollup_not_summable"
+        assert _sql("SELECT 1 FROM datasets.v2_version WHERE dataset_id = %s", derived) == []
+        return
+    assert built.status_code == 201, built.text
+    facts = built.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    cautions = {warning["code"]: warning for warning in facts["warnings"]}
+    assert cautions.keys() == {"reporters_summed", "coverage_below_scope"}
+    # The calculation itself adds the two organisations' rows, and its input lacks Uganda.
+    assert "inputs" not in cautions["reporters_summed"]
+    assert cautions["coverage_below_scope"]["inputs"] == ["aid"]
+    [place] = cautions["coverage_below_scope"]["params"]["places"]
+    assert place["id"] == "country/UGA"
 
 
 def _recipients(

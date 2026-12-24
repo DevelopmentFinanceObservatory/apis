@@ -7241,7 +7241,8 @@
       ]
      },
      "detail": {
-      "type": "string"
+      "type": "string",
+      "description": "The caution in words, for a reader of the figures, who can be shown it as it stands. Of a derived version it names no step and no input of the definition, which params do. It gives at most five places or donors by name, with the count of the others, and an input by what it measures."
      },
      "params": {
       "type": "object",
@@ -11707,7 +11708,7 @@
      },
      "resolved_periods": {
       "type": "object",
-      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
+      "description": "What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input that a step with a relative period reads, directly or through the steps under it, hold, and every relative period of the tree counts from it. Two inputs that a step matches by columns are counted as pairs, each with the periods that both sides hold, so the period is one that at least half of the pairs have on both sides. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.",
       "dependentRequired": {
        "period": [
         "rule",
@@ -11754,7 +11755,7 @@
          "properties": {
           "input": {
            "type": "string",
-           "description": "The input name, in a derived version."
+           "description": "The input name, in a derived version. Absent where the series is a pair that two inputs were counted in, and where two inputs read its dataset."
           },
           "label": {
            "type": "string"
@@ -13516,6 +13517,10 @@
         "format": "date-time",
         "description": "When the component started drawing that version."
        },
+       "stale": {
+        "type": "boolean",
+        "description": "Whether the drawing may not be the latest. True when the drawn version is not the latest_version of the dataset the component follows, or when that dataset is stale, as route 6 states it in latest_version.stale. A drawn version recorded under an older id of the same data as latest_version counts as that version. Stated by GET of one component, on the component and on each of the live items of a page read with expand=items. Absent on a component whose source names a version, on a fixed item of a page, on a note and on a page itself, while the dataset has no latest_version or its freshness could not be read in time, and in listings and write responses."
+       },
        "fallback": {
         "description": "Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check. Null or absent when the component drew its latest version.",
         "oneOf": [
@@ -13617,7 +13622,7 @@
       "items": {
        "$ref": "#/components/schemas/Warning"
       },
-      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component made by a guest or without a token, whose params give the version and its expires_at. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
+      "description": "The warnings of the version the component draws, as the version states them, then not_kept on a component that shows data and was made by a guest or without a token, whose params give the version and its expires_at where it has one. A live component has those of the version it draws now. Codes about how DFO prepared the version, and not about its figures, are on the version alone: origin_catalogue_stale, processing_level_undeclared and revision_unavailable. Absent where there is none."
      },
      "payload": {
       "type": "object",

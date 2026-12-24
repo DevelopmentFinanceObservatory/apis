@@ -24,6 +24,7 @@ from dfo_apis.datasets.analysis.builds.build import (
     resolution,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.counted_twice import total_members
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -444,6 +445,13 @@ def _built(roles: tuple[str, ...], flows: list[_Row], *steps: dict) -> tuple[dic
     return figures, warnings
 
 
+_NO_SIDES = Sides((), {})
+
+
+def _sides(definition: dict[str, Any]) -> Sides:
+    return Sides(definition["steps"], {})
+
+
 _PROVIDER = ("financingProvider",)
 _RECIPIENT = ("financingRecipient",)
 _FLOW = ("financingProvider", "financingRecipient")
@@ -527,6 +535,7 @@ def test_a_step_counts_the_members_one_side_alone_has(step, left_out):
 
     warnings = build.keys_left_out_warnings(
         build.keys_left_out(evaluation, definition=definition),
+        sides=_sides(definition),
         fields={"country/KEN": {"label": "Kenya"}},
     )
 
@@ -580,7 +589,7 @@ def test_a_member_both_sides_have_in_no_common_year_is_told_from_one_with_no_mat
     )
 
     warnings = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), fields={}
+        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
 
     assert [
@@ -590,8 +599,6 @@ def test_a_member_both_sides_have_in_no_common_year_is_told_from_one_with_no_mat
         ("unmatched", "us", 1, ["country/TZA"]),
         ("period_unmatched", "us", 1, ["country/KEN"]),
     ]
-    assert warnings[0]["detail"].endswith("because uk has no match.")
-    assert "no match" not in warnings[1]["detail"]
 
 
 def test_a_member_a_quotient_would_divide_by_zero_is_named():
@@ -616,7 +623,7 @@ def test_a_member_a_quotient_would_divide_by_zero_is_named():
     )
 
     [warning] = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), fields={}
+        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     params = warning["params"]
 
@@ -637,7 +644,7 @@ def test_a_combination_left_out_names_no_member_that_keeps_other_rows():
     evaluation, definition = _evaluated(_FLOW, flows, part, both)
 
     [warning] = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), fields={}
+        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     params = warning["params"]
 
@@ -672,7 +679,7 @@ def test_a_total_a_share_leaves_out_of_its_of_input_is_no_unmatched_member(opera
 
 def _left_out(evaluation: Evaluation, definition: dict[str, Any]) -> list[dict]:
     warnings = build.keys_left_out_warnings(
-        build.keys_left_out(evaluation, definition=definition), fields={}
+        build.keys_left_out(evaluation, definition=definition), sides=_sides(definition), fields={}
     )
     for warning in warnings:
         assert not schema_errors("Warning", warning)
@@ -849,7 +856,9 @@ def test_a_value_of_several_years_is_served_and_says_which_years_are_missing(
 
     evaluation, definition = _evaluated(_RECIPIENT, flows, {"as": "s", "input": "a", **step})
     warnings = build.years_warnings(
-        build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)), fields={}
+        build.years_lacking(evaluation, definition=definition, lines=_lines(_RECIPIENT)),
+        sides=_sides(definition),
+        fields={},
     )
 
     if asked is None:
@@ -1624,13 +1633,10 @@ def test_a_version_1_recipe_reads_the_group_totals_unless_its_root_left_them_out
 
 
 @pytest.mark.parametrize("periods", [(), ("1968", "1969")])
-@pytest.mark.parametrize("adds", [False, True])
-def test_the_warning_of_a_cut_names_its_totals_its_lost_years_and_what_a_sum_covers(adds, periods):
-    step = _sum("period") if adds else _top()
-
+def test_the_warning_of_a_cut_names_its_totals_and_its_lost_years(periods):
     [warning] = build.cut_warnings(
         {"a": build.TotalsCut(rows=2, parties=("DACCountriesTotal",), periods=periods)},
-        definition={"steps": [step]},
+        sides=_NO_SIDES,
         fields={"DACCountriesTotal": {"label": "DAC countries"}},
     )
 
@@ -1642,5 +1648,4 @@ def test_the_warning_of_a_cut_names_its_totals_its_lost_years_and_what_a_sum_cov
         "input": "a",
         **({"periods_without_rows": list(periods)} if periods else {}),
     }
-    assert ("published total" in str(warning["detail"])) == adds
     assert ("1968 and 1969" in str(warning["detail"])) == bool(periods)

@@ -23,6 +23,7 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedRows
+from dfo_apis.datasets.analysis.builds.reader_words import Sides, measures_text
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     components_splice,
@@ -34,8 +35,6 @@ from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 MEASURES_MIXED = "measures_mixed"
 MAX_SPANS = 20
 """The most spans of years a warning lists. Its `count` counts every one."""
-_NAMED_SPANS = 3
-"""The most spans its text names."""
 
 
 @dataclass(frozen=True, order=True)
@@ -51,10 +50,12 @@ class Span:
 @dataclass(frozen=True)
 class MeasuresMixed:
     """The `spans` of the values that count years of two measures of `composite`, each once, and
-    none where what the values count is not known."""
+    none where what the values count is not known. `inputs` are the names of the inputs of the
+    calculation that are made from it."""
 
     composite: CompositeDeclaration
     spans: tuple[Span, ...] = ()
+    inputs: tuple[str, ...] = ()
 
 
 def spliced_composite(definition: Mapping[str, Any]) -> CompositeDeclaration | None:
@@ -234,18 +235,14 @@ def _serving(composite: CompositeDeclaration, year: int) -> int:
     )
 
 
-def measure_warnings(mixed: Iterable[MeasuresMixed]) -> list[dict[str, object]]:
+def measure_warnings(mixed: Iterable[MeasuresMixed], *, sides: Sides) -> list[dict[str, object]]:
     """A `measures_mixed` warning for each composite of `mixed`: what its components measure and in
-    which years, and the years of the figures that mix them."""
-    return [_warning(each) for each in mixed]
+    which years, and the years of the figures that mix them. `sides` words the inputs."""
+    return [_warning(each, sides=sides) for each in mixed]
 
 
-def _warning(mixed: MeasuresMixed) -> dict[str, object]:
-    components = mixed.composite.components
-    named = [f"{_words(recipe)} {_when(recipe)}".strip() for recipe in components]
-    what = _listed(named)
-    both = "the two" if len(_measures(mixed.composite)) == 2 else "them"
-    params: dict[str, object] = {
+def _warning(mixed: MeasuresMixed, *, sides: Sides) -> dict[str, object]:
+    params: dict[str, Any] = {
         "measures": [
             {
                 "label": _words(recipe),
@@ -258,17 +255,18 @@ def _warning(mixed: MeasuresMixed) -> dict[str, object]:
                     if year is not None
                 },
             }
-            for recipe in components
+            for recipe in mixed.composite.components
         ]
     }
     if spans := list(dict.fromkeys((span.first, span.last) for span in mixed.spans)):
         params["spans"] = [{"from": first, "to": last} for first, last in spans[:MAX_SPANS]]
         params["count"] = len(spans)
+    data, _ = sides.all_of(mixed.inputs)
+    changes = bool(mixed.spans) and all(span.change for span in mixed.spans)
     return {
         "code": MEASURES_MIXED,
         "severity": "warn",
-        "detail": f"{what[:1].upper()}{what[1:]} are different measures, "
-        f"so {_figures(mixed.spans, both=both)}.",
+        "detail": measures_text(params, data=data, changes=changes),
         "params": params,
     }
 
@@ -277,37 +275,6 @@ def _words(recipe: ComponentRecipe) -> str:
     """What the component `recipe` measures, as its declared basis names it."""
     basis = None if recipe.basis is None else declared_basis(*recipe.basis)
     return recipe.role if basis is None else basis.words
-
-
-def _when(recipe: ComponentRecipe) -> str:
-    match recipe.periods:
-        case None:
-            return ""
-        case periods if periods.first is None:
-            return "" if periods.last is None else f"up to {periods.last}"
-        case periods if periods.last is None:
-            return f"from {periods.first}"
-        case periods:
-            return f"from {periods.first} to {periods.last}"
-
-
-def _figures(spans: Sequence[Span], *, both: str) -> str:
-    """What mixes the measures, in words."""
-    if not spans:
-        return f"a figure over years of each may mix {both}"
-    if len(spans) == 1:
-        [span] = spans
-        what = "change" if span.change else "figure"
-        return f"the {what} from {span.first} to {span.last} mixes {both}"
-    what = "changes" if all(span.change for span in spans) else "figures"
-    named = [f"{span.first} to {span.last}" for span in spans[:_NAMED_SPANS]]
-    if (more := len(spans) - _NAMED_SPANS) > 0:
-        named = [*named, f"{more} other span{'' if more == 1 else 's'} of years"]
-    return f"the {what} from {_listed(named)} mix {both}"
-
-
-def _listed(names: Sequence[str]) -> str:
-    return " and ".join(part for part in (", ".join(names[:-1]), names[-1]) if part)
 
 
 __all__ = [
