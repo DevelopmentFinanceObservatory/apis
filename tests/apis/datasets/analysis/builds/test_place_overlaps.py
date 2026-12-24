@@ -189,6 +189,7 @@ class _Places(StoredVersions):
             inputs={} if source is None else {"a": source.replace("spec_", "cv_")},
             resolved_periods=None,
             manifest=None,
+            facts={},
         )
 
     def rows(self, version: Any) -> int:

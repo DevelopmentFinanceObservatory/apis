@@ -1235,6 +1235,25 @@ def test_a_step_its_input_lines_rule_out_answers_422_at_its_member(
     assert _sql("SELECT count(*) FROM datasets.spec_registry") == registered
 
 
+def test_a_step_that_names_an_unstated_party_is_given_the_edit_that_opens_it(client: TestClient):
+    flow = _stored(client, {**_FLOW, "family": "test-flow"})
+    steps = [
+        {"as": "f", "op": "filter", "input": "a", "where": _POSITIVE},
+        {"as": "t", "op": "aggregate", "input": "f", "by": "recipient"},
+    ]
+    problem = _problem(
+        client.post("/v2/datasets", json=_derive({"a": flow}, steps)), 422, "derive_step_invalid"
+    )
+
+    [edit] = problem["next"]
+    opened = client.request(edit["method"], edit["href"], json=edit["body"])
+
+    assert opened.status_code == 201, opened.text
+    assert opened.json()["definition"]["open_roles"] == ["provider", "recipient"]
+    derived = client.post("/v2/datasets", json=_derive({"a": opened.json()["id"]}, steps))
+    assert derived.status_code == 201, derived.text
+
+
 def test_a_build_reads_the_lines_a_derive_was_posted_under(
     client: TestClient, store: LiveDatasetStore
 ):

@@ -47,8 +47,8 @@ in this order:
    - a `growth` over a span of periods (a `growth`, or a `rank` or `aggregate` that makes one
      value of several years, through any `filter`), and a `rank` over a span at any period but
      `latest`, since it ranks each line by its one whole span: cause `derived_input_unusable`.
-   - a `rank`, a `share` or a relative `growth` over positions in a ranking (`Lines.positions`),
-     which are no amounts: cause `derived_input_ordinal`.
+   - a `rank`, a `share`, a relative `growth`, or an `aggregate` or `compare` that adds, over
+     positions in a ranking (`Lines.positions`), which are no amounts: cause `derived_input_ordinal`.
    - a `rank` whose `partition_by` names a column its input lacks: cause `role_ambiguous`. One
      that names every key column leaves none to rank, as an input of one line does, and answers `400 request_invalid`.
    - an `aggregate` by or a `filter` on a column its input lacks (an `aggregate` directly over a
@@ -59,6 +59,10 @@ in this order:
    - a `share` by a column its input lacks, a keyed one over an `of` with no such column, and
      one that states no `match` where its lines leave two readings (`lines.share_match`): cause
      `share_of_key_unknown`.
+
+   Where the column is a party of a flow that the input's definition neither binds nor opens
+   (`Lines.unstated`), the refusal offers the edit that opens it as `next`, if the definition can
+   take that edit.
 
    A `compare` whose `by` is every key column of both sides, each under one name, is stored
    with no `by`, the form that says the same.
@@ -133,7 +137,7 @@ from dfo_apis.v2.codes import v2_code
 from dfo_apis.v2.contract import input_bounds
 from dfo_apis.v2.datasets import stored_definition
 from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
-from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.problems import ProblemError, next_request
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import withdrawal_problem
 from dfo_data_tools.indexes.code_index.model.types import level_axes
@@ -618,13 +622,41 @@ def _check_lines(
         with runtime.request_scope():
             return frozenset(level_axes(runtime.definition_deps().code_index.declarations))
 
-    _check_steps(
-        document,
-        lines,
-        posted=posted,
-        pointer=pointer,
-        restored=restored,
-        rollup_roles=rollup_roles,
+    try:
+        _check_steps(
+            document,
+            lines,
+            posted=posted,
+            pointer=pointer,
+            restored=restored,
+            rollup_roles=rollup_roles,
+        )
+    except _PartyUnstated as refused:
+        if (request := _opened(refused, document, tree=tree)) is not None:
+            refused.detail = f"{refused.detail} The request in next opens it."
+            refused.next_requests = [request]
+        raise
+
+
+def _opened(
+    refused: _PartyUnstated, document: Mapping[str, Any], *, tree: _Tree
+) -> dict[str, Any] | None:
+    """The request that stores the base input `refused` reads, by itself or through the steps over
+    it, with the party opened. `None` where its definition can open no party, such as one that
+    names a statistical variable."""
+    inputs = {step["as"]: step["input"] for step in document["steps"]}
+    name = refused.name
+    while name in inputs:
+        name = inputs[name]
+    dataset_id = _dataset_of(document["inputs"][name])
+    definition = tree.definitions.get(dataset_id) or {}
+    opened = sorted({*definition.get("open_roles", ()), refused.word})
+    try:
+        prepare_definition({**definition, "open_roles": opened}, rules=enabled_rules())
+    except IdentityError:
+        return None
+    return next_request(
+        "POST", "/v2/datasets", body={"base": dataset_id, "set": {"open_roles": opened}}
     )
 
 
@@ -693,9 +725,11 @@ def _check_steps(
 
 
 def _check_amounts(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: str) -> None:
-    """Refuse a `rank`, a `share` or a relative `growth` over positions in a ranking."""
-    if step["op"] not in ("rank", "share") and not (
-        step["op"] == "growth" and step["operation"] == "relative"
+    """Refuse a `rank`, a `share`, a relative `growth` or a sum over positions in a ranking."""
+    if step["op"] not in ("rank", "share") and (step["op"], step.get("operation")) not in (
+        ("growth", "relative"),
+        ("aggregate", "sum"),
+        ("compare", "sum"),
     ):
         return
     for side in ("input", "of"):
@@ -705,7 +739,7 @@ def _check_amounts(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: s
                 cause="derived_input_ordinal",
                 detail=(
                     f"The values of {step[side]} are positions in a ranking, which can be "
-                    "subtracted and not ranked, divided or read as a relative change. Read the "
+                    "subtracted and not added, ranked, divided or read as a relative change. Read the "
                     "input of the rank step, or give the rank step a limit for amounts."
                 ),
                 pointer=f"{at}/{side}",
@@ -893,6 +927,10 @@ def _check_share(
             raise _invalid("A share with no by states no match.", pointer=f"{at}/match")
         return
     source, of = lines[step["input"]], lines[step["of"]]
+    for word in sorted(pairs.keys() & source.unstated):
+        raise _PartyUnstated(
+            word, name=step["input"], pointer=f"{at}/by", cause="share_of_key_unknown"
+        )
     if unknown := pairs.keys() - source.names:
         raise ProblemError(
             "derive_step_invalid",
@@ -940,7 +978,29 @@ def _check_share(
     step["match"] = match
 
 
+class _PartyUnstated(ProblemError):
+    """A step names the party `word` of `name`, whose base definition neither binds nor opens
+    it."""
+
+    def __init__(
+        self, word: str, *, name: str, pointer: str, cause: str = "role_ambiguous"
+    ) -> None:
+        super().__init__(
+            "derive_step_invalid",
+            cause=cause,
+            detail=(
+                f"The definition of {name} says nothing of its {word}, so no step can name it. "
+                f"Derive from a dataset whose definition opens or names the {word}."
+            ),
+            pointer=pointer,
+        )
+        self.word = word
+        self.name = name
+
+
 def _check_column(word: str, lines: Lines, *, name: str, pointer: str) -> None:
+    if word in lines.unstated:
+        raise _PartyUnstated(word, name=name, pointer=pointer)
     if word not in lines.names:
         raise ProblemError(
             "derive_step_invalid",

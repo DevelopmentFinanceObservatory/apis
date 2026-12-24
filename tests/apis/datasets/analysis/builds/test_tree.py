@@ -28,6 +28,7 @@ from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.build import (
     StoredVersions,
     grouped_frame,
+    parties_left_out,
     summed_amounts,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines, base_lines
@@ -46,12 +47,15 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     SpecRoot,
 )
+from dfo_apis.datasets.doors.worker.v2_jobs import not_buildable_problem, step_refused_problem
 from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
 )
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.stores.specs.runtime import mint_version
+from dfo_apis.v2.codes import stored_problem
+from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.frames.test_groupby import _profile
@@ -62,6 +66,7 @@ _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _B = InputVersion(dataset_id="spec_" + "b" * 32, version_id="cv_" + "b" * 32)
 _C = InputVersion(dataset_id="spec_" + "c" * 32, version_id="cv_" + "c" * 32)
 _FRANCE = "country/FRA"
+_DAC = "DACOfficialDonors"
 _RECIPIENTS = Lines(
     keys=frozenset({"crsPurpose", "recipient"}), slots=frozenset({"crsPurpose"}), base=True
 )
@@ -561,7 +566,7 @@ def test_a_total_added_to_its_own_sectors_is_counted_twice():
 
 def test_a_filter_and_a_compare_of_one_row_a_line_read_the_rows_as_stored(monkeypatch):
     """Versions computed from such rows are stored, and a version is named by its rows."""
-    monkeypatch.setattr(build, "grouped_frame", None)
+    monkeypatch.setattr(build, "_grouped", None)
     index = load_index(INDEX_FIXTURE)
     first, *rest = _recorded().table.to_pylist()
     second = next(
@@ -689,6 +694,18 @@ def test_a_base_of_several_variables_gives_version_1s_figures(name, v2_identity)
     assert [row["value"] for row in rows] == pytest.approx([*case["version_1"].values()])
 
 
+def _answered(refused: AnalysisRefused, step: dict) -> ProblemError:
+    """What a caller reads of a build whose `step` over the dataset `a` `refused`."""
+    definition = {"inputs": {"a": _A.dataset_id}, "steps": [step]}
+    answer = stored_problem(
+        step_refused_problem(
+            refused, definition=definition, lines={"a": _LEFT_OUT}, labels=lambda _: {}
+        )
+    )
+    assert answer.pointer is None and "groupby" not in str(answer.detail)
+    return answer
+
+
 _GRANT = "CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModality"
 
 
@@ -740,17 +757,20 @@ def test_a_compare_of_a_base_reads_the_sum_of_its_variables(operation):
     ids=["codes-that-overlap", "gross-and-net", "commitments-and-disbursements"],
 )
 @pytest.mark.parametrize(
-    ("step", "code"),
+    ("step", "code", "words"),
     [
-        (_by("period"), RefusalCode.STAT_VAR_UNRESOLVED),
+        (_by("period"), RefusalCode.STAT_VAR_UNRESOLVED, "t reads rows of more than one variable"),
         (
             {"as": "c", "op": "compare", "input": "a", "of": "a", "operation": "difference"},
             RefusalCode.ROLE_AMBIGUOUS,
+            "c ",
         ),
     ],
     ids=["aggregate", "compare"],
 )
-def test_variables_that_do_not_add_up_are_refused(variables, step, code):
+def test_variables_that_do_not_add_up_are_refused_in_the_words_of_the_step(
+    variables, step, code, words
+):
     index = load_index(INDEX_FIXTURE)
     assert all(index.statvar_by_dcid(f"Amount_{variable}") for variable in variables)
     rows = [
@@ -769,6 +789,9 @@ def test_variables_that_do_not_add_up_are_refused(variables, step, code):
     with pytest.raises(AnalysisRefused) as refused:
         _over_base(frame, index, step)
     assert refused.value.code is code
+    answer = _answered(refused.value, step)
+    assert (answer.code, answer.cause) == ("derive_step_invalid", code.value)
+    assert words in str(answer.detail)
 
 
 def test_a_variable_the_code_index_lacks_is_named_in_the_refusal_of_a_total():
@@ -782,7 +805,9 @@ def test_a_variable_the_code_index_lacks_is_named_in_the_refusal_of_a_total():
     for step in (_by("period"), _by("crsPurpose")):
         with pytest.raises(DefinitionNotBuildable, match=unknown) as refused:
             _over_base(frame, index, step)
-        assert "groupby" not in refused.value.detail
+        answer = stored_problem(not_buildable_problem(refused.value))
+        assert (answer.code, answer.pointer) == ("requested_option_unavailable", None)
+        assert unknown in str(answer.detail) and "groupby" not in str(answer.detail)
 
 
 _PURPOSES = _by("crsPurpose", "provider", "recipient", "period", name="s")
@@ -1177,14 +1202,64 @@ def test_a_summed_input_less_a_stored_difference_names_what_both_add():
     assert found is not None and set(found.refs) == {_FRANCE}
 
 
-def test_a_stored_rank_of_a_sum_over_sectors_added_to_one_of_them_is_counted_twice():
+_KENYAS = {
+    "as": "k",
+    "op": "filter",
+    "input": "c",
+    "where": {"column": "recipient", "in": ["country/KEN"]},
+}
+_EVERY_RANK = {"as": "r", "op": "rank", "order": "desc", "limit": "all", "period": 2020}
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {**_EVERY_RANK, "input": "f"},
+        {**_by("period"), "input": "f"},
+        {
+            "as": "p",
+            "op": "share",
+            "input": "f",
+            "of": "f",
+            "by": "provider",
+            "match": "keyed",
+            "operation": "share",
+        },
+    ],
+    ids=["rank", "aggregate", "share"],
+)
+def test_a_filter_that_leaves_one_variable_of_several_gives_its_figures(step):
+    rows = [("FRA", "11110", 2019), ("FRA", "11120", 2020), ("DEU", "11120", 2020)]
+    frame, index = _aid(rows), load_index(INDEX_FIXTURE)
+    where = {"column": "period", "comparison": "=", "value": 2020}
+    kept = {"as": "f", "op": "filter", "input": "a", "where": where}
+
+    summed = _over_base(frame, index, kept, step)
+    apart = _over_base(frame, index, kept, step, counted=False)
+
+    def figures(found: list[dict]) -> list[dict]:
+        return [{key: cell for key, cell in row.items() if key != "stat_var"} for row in found]
+
+    assert summed and figures(summed) == figures(apart)
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [{**_EVERY_RANK, "input": "c"}],
+        [_KENYAS, {**_EVERY_RANK, "input": "k"}],
+        [_KENYAS, {"as": "d", "op": "compare", "input": "c", "of": "k", "operation": "sum"}],
+    ],
+    ids=["rank", "rank-of-a-filter", "compare"],
+)
+def test_a_stored_calculation_over_every_sector_added_to_one_of_them_is_counted_twice(steps):
     from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
 
     france = [row for row in fixture._base().rows.values() if row["financingProvider"] == _FRANCE]
     index = fixture._index(extra=(), bare=False, absent_zero=False)
     index.parties = get_index().parties
-    rank = {"as": "r", "op": "rank", "input": "c", "order": "desc", "limit": "all"}
-    rank["period"] = int(france[0]["time_period"])
+    year = int(str(france[0]["time_period"]))
+    steps = [{**step, "period": year} if step["op"] == "rank" else step for step in steps]
     source = _Again(
         store=None,  # ty: ignore[invalid-argument-type]
         reads={},
@@ -1194,7 +1269,7 @@ def test_a_stored_rank_of_a_sum_over_sectors_added_to_one_of_them_is_counted_twi
             _A.version_id: _sectors("201", "202"),
             _C.version_id: Frame.build(role_keys=fixture._ROLES, rows=france),
         },
-        steps=[rank],
+        steps=steps,
         lines=Lines(keys=frozenset({"recipient"}), columns=frozenset({"provider"}), base=True),
     )
     recorded, lines = source.recorded_definition(None, {})
@@ -1340,3 +1415,66 @@ def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
     ] * 2
     (price,) = held
     assert price.bytes > sum(root.read_bytes or 0 for root in located)
+
+
+@pytest.mark.parametrize("unnamed", [True, False], ids=["unnamed", "opened"])
+def test_a_total_over_unnamed_codes_counts_no_group_total_of_the_donors(monkeypatch, unnamed):
+    """The read of a dataset that names no donor leaves the group totals out code by code, before
+    it adds the codes. It keeps the one row of the code that the group alone reports, which the
+    step leaves out beside the group's members, as it does each row of the group where the dataset
+    opens its donors with their totals. The step names the group either way."""
+    index = load_index(INDEX_FIXTURE)
+    index.parties = get_index().parties
+    donors = [("FRA", "11110"), ("DEU", "11110"), ("DAC", "11110"), ("FRA", "11120")]
+    donors += [("DAC", "11120"), ("DAC", "15110")]
+    rows = [
+        _built(row)
+        for row in _aid(
+            [(*each, year) for each in donors for year in (2019, 2020)]
+        ).table.to_pylist()
+    ]
+    for row in rows:
+        if row["financingProvider"] == "country/DAC":
+            row["financingProvider"] = _DAC
+    frame = Frame.build(role_keys=["financingProvider", "financingRecipient"], rows=rows)
+    monkeypatch.setattr(build, "read_version_frame", lambda version, *, reads: frame)
+    stated = {"identity_version": 2, "roles": {"recipient": ["country/KEN"]}}
+    if not unnamed:
+        stated |= {"open_roles": ["provider"], "party_totals": "kept"}
+    definition = {
+        "identity_version": 2,
+        "inputs": {"a": _A.dataset_id},
+        "steps": [{**_by("period"), "operation": "sum", "allow_sparse": True}],
+    }
+    source = StoredVersions(
+        store=None,  # ty: ignore[invalid-argument-type]
+        reads={},
+        enrichment=None,  # ty: ignore[invalid-argument-type]
+        groupby_index=index,
+        definitions={_A.dataset_id: stated},
+    ).reading(definition)
+    source.versions[_A.version_id] = SimpleNamespace(  # ty: ignore[invalid-assignment]
+        dataset_id=_A.dataset_id,
+        version_id=_A.version_id,
+        inputs={},
+        facts={
+            "coverage": {"rows": frame.num_rows},
+            "dimensions": [{"name": "financingProvider", "count": 3}],
+        },
+        manifest={"trace": _counts([frame])},
+    )
+    lines = {"a": base_lines(stated, between_parties=lambda _: True)}
+
+    computed = compute_analysis(
+        derived_request(definition, versions={"a": _A}, lines=lines), source=source
+    )
+
+    found = {
+        row["time_period"]: row["value"] for row in computed.evaluation.frame.table.to_pylist()
+    }
+    assert found == {"2019": 3.0, "2020": 3.0}
+    left_out = parties_left_out(computed.evaluation.steps)
+    assert {party for each in left_out for party in each.parties} == {_DAC}
+    assert [(cut.rows, cut.parties) for cut in source.cuts.values()] == (
+        [(4, (_DAC,))] if unnamed else []
+    )

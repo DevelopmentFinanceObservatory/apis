@@ -137,6 +137,9 @@
             }
           ]
         },
+        "party_totals": {
+          "const": "left_out"
+        },
         "preimage": {
           "$ref": "#/$defs/preimage"
         },

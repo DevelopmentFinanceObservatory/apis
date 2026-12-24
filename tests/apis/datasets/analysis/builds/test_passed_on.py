@@ -1,0 +1,204 @@
+"""The cautions a derived version passes on from its inputs (`passed_on.passed_on`)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.passed_on import passed_on
+from dfo_apis.datasets.wire.warnings import reporters_summed_message
+from tests.apis.datasets.analysis.builds.test_ops_decompile import (
+    _canonical as canonical_definition,
+)
+from tests.apis.v2.support import schema_errors
+
+_PLACES = Lines(keys=frozenset({"place"}), base=True)
+_COUNTRIES = {
+    "code": "coverage_below_scope",
+    "severity": "warn",
+    "detail": "The data covers less than was asked for.",
+    "params": {"reasons": ["countries_with_data"]},
+}
+_KENYA = {
+    "as": "kenya",
+    "op": "filter",
+    "input": "a",
+    "where": {"column": "place", "in": ["country/KEN"]},
+}
+
+
+def _rank(source: str = "a") -> dict[str, Any]:
+    return {"as": "top", "op": "rank", "input": source, "by": "value", "limit": 5}
+
+
+def _total(source: str = "a", name: str = "total") -> dict[str, Any]:
+    step = {"op": "aggregate", "input": source, "by": ["period"], "operation": "sum"}
+    return {"as": name, **step}
+
+
+def _growth(source: str = "a") -> dict[str, Any]:
+    period = {"from": 2015, "to": 2020}
+    return {"as": "change", "op": "growth", "input": source, "period": period}
+
+
+def _passed(
+    cautions: dict[str, list[dict[str, Any]]],
+    *steps: dict[str, Any],
+    own: tuple[dict[str, Any], ...] = (),
+    last_step: str | None = None,
+) -> list[dict[str, Any]]:
+    inputs = {name: "spec_" + name * 32 for name in cautions}
+    definition = canonical_definition(
+        {"identity_version": 2, "inputs": inputs, "steps": list(steps)}
+    )
+    found = passed_on(
+        definition,
+        lines=dict.fromkeys(inputs, _PLACES),
+        cautions=cautions,
+        own=own,
+        last_step=lambda _: last_step,
+    )
+    for warning in found:
+        assert not schema_errors("Warning", warning)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("steps", "covers"),
+    [
+        ([_rank()], "The ranking covers"),
+        ([_total()], "The total covers"),
+        ([_growth()], "The result covers"),
+        # The rank and the total read every country before the filter keeps one.
+        ([_rank(), {**_KENYA, "input": "top"}], "The result covers"),
+        (
+            [
+                _KENYA,
+                _total(),
+                {"as": "s", "op": "share", "input": "kenya", "of": "total", "match": "pooled"},
+            ],
+            "The result covers",
+        ),
+        ([_KENYA, _total("kenya")], None),
+        # Each member's growth reads no other member.
+        ([_growth(), {**_KENYA, "input": "change"}], None),
+    ],
+    ids=["rank", "sum", "growth", "rank-first", "share-of-all", "filter-first", "growth-first"],
+)
+def test_a_calculation_over_the_countries_with_data_says_so_unless_it_names_its_places(
+    steps, covers
+):
+    found = _passed({"a": [_COUNTRIES]}, *steps)
+
+    if covers is None:
+        assert found == []
+        return
+    [warning] = found
+    assert warning["params"] == {"reasons": ["countries_with_data"]}
+    assert warning["inputs"] == ["a"]
+    assert warning["detail"].startswith(covers)
+
+
+def test_a_caution_is_stated_once_with_the_inputs_that_carry_it_at_any_depth():
+    # What `b`, a calculation, passed on from an input of its own.
+    [nested] = _passed({"a": [_COUNTRIES]}, _rank())
+    added = {"as": "t", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
+    all_three = {"as": "u", "op": "compare", "input": "t", "of": "c", "operation": "sum"}
+
+    [warning] = _passed({"a": [_COUNTRIES], "b": [nested], "c": []}, added, all_three)
+
+    assert warning["inputs"] == ["a", "b"]
+    assert "because a and b have" in warning["detail"]
+
+
+def test_each_reason_is_passed_on_apart():
+    several = {**_COUNTRIES, "params": {"reasons": ["countries_with_data", "years_without_data"]}}
+
+    [years] = _passed({"a": [several]}, _KENYA)
+
+    assert years["params"] == {"reasons": ["years_without_data"]}
+
+
+_SOMALIA = {
+    **_COUNTRIES,
+    "params": {
+        "reasons": ["places_without_data"],
+        "places": [{"id": "country/SOM", "label": "Somalia"}],
+        "count": 1,
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("caution", "place", "holds"),
+    [
+        (_SOMALIA, "country/KEN", False),
+        (_SOMALIA, "country/SOM", True),
+        ({**_SOMALIA, "params": {**_SOMALIA["params"], "count": 7}}, "country/KEN", True),
+        # A stored ranking read every country, whatever is kept of it.
+        ({**_COUNTRIES, "inputs": ["x"]}, "country/KEN", True),
+    ],
+    ids=["other", "named", "cut-list", "passed-on"],
+)
+def test_a_filter_clears_only_the_caution_of_places_it_leaves_out(caution, place, holds):
+    kept = {**_KENYA, "where": {"column": "place", "in": [place]}}
+
+    assert bool(_passed({"a": [caution]}, kept)) == holds
+
+
+def _step_caution(code: str, *members: str, count: int | None = None, **params: Any) -> dict:
+    return {
+        "code": code,
+        "severity": "warn",
+        "detail": "The step last leaves something out.",
+        "params": {
+            "members": [{"id": member, "label": member} for member in members],
+            "count": len(members) if count is None else count,
+            "step": "last",
+            "input": "x",
+            **params,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("caution", "holds"),
+    [
+        (_step_caution("members_left_out", "country/UGA", kind="unmatched"), False),
+        (_step_caution("members_left_out", "country/KEN", kind="unmatched"), True),
+        # The list is cut, so Kenya may be past its end.
+        (_step_caution("members_left_out", "country/UGA", count=30, kind="unmatched"), True),
+        (_step_caution("date_coverage_partial", "country/UGA", years=5, years_present=5), False),
+        # A year nobody has a figure in is missing for Kenya too.
+        (_step_caution("date_coverage_partial", "country/UGA", years=5, years_present=4), True),
+    ],
+    ids=["other", "named", "cut-list", "other-short", "year-of-none"],
+)
+@pytest.mark.parametrize("last_step", ["last", "later"])
+def test_a_caution_about_members_the_filter_leaves_out_is_left_out(caution, holds, last_step):
+    found = _passed({"a": [caution]}, _KENYA, last_step=last_step)
+
+    # The members of an earlier step need not be members of the rows.
+    assert len(found) == (holds or last_step == "later")
+    assert all(warning["detail"].startswith("In a: ") for warning in found)
+
+
+def test_a_calculation_states_no_caution_of_its_own_twice_and_no_missing_label():
+    def stated(code: str, **params: Any) -> dict[str, Any]:
+        return {"code": code, "severity": "warn", "detail": code, **params}
+
+    pair = {"members": [{"id": "Earth", "label": "World"}]}
+    overlap = stated("places_or_donors_overlap", params=pair)
+    summed = {**stated("reporters_summed"), "detail": reporters_summed_message()}
+    cautions = [overlap, stated("reporters_combined"), stated("enrichment_unavailable")]
+
+    assert _passed({"a": [summed, *cautions]}, _rank(), own=(overlap, summed)) == []
+    assert [
+        warning["code"] for warning in _passed({"a": [summed], "b": cautions}, _pair_of("a", "b"))
+    ] == ["reporters_summed", "places_or_donors_overlap"]
+
+
+def _pair_of(left: str, right: str) -> dict[str, Any]:
+    return {"as": "t", "op": "compare", "input": left, "of": right, "operation": "sum"}

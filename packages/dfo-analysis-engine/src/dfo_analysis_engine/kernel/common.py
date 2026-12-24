@@ -165,6 +165,12 @@ DATA_GAP_REASONS: frozenset[ExclusionReason] = frozenset(
 # One key as its `(column, value)` pairs, in the key columns' order; `()` for an un-keyed call.
 type KeyPairs = tuple[tuple[str, str], ...]
 
+type GapReason = Literal[
+    "first_year_missing", "last_year_missing", "no_rate", "no_figure_in_period"
+]
+"""Why a verb over one input has no row for a key: no figure in the first year or in the last year
+of a growth, a change that cannot be computed, or no figure in the period of a rank."""
+
 # One observation group a record dropped: its `(column, value)` coordinates and its row count.
 type SeriesRows = tuple[tuple[tuple[str, str], ...], int]
 

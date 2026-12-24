@@ -53,11 +53,25 @@ which parties those are from columns the canonical frame does not store. `Stored
 supplies them for the steps that read them (`_PARTY_OPS`), and the place types a rank and a
 share read (`_LEVEL_OPS`), for the length of the run. The version stores none of them.
 
+An input whose definition says nothing of a party, such as aid to Kenya, which names no provider, has
+the group totals of that party among its rows. Every step reads such an input without them, as the
+definition that opens the party is built by default (`serving.builds.unstated_parties`,
+`StoredVersions.stored_frame`). The facts name the parties left out, and a warning says how many rows
+(`cut_warnings`). A rebuild of a version computed over every row reads every row again
+(`Recorded.keeps_unstated_totals`).
+
 A sum also needs the members of each total, to tell whether the parties beside it stand for it
 (`dfo_analysis_engine.kernel.party_totals`). `counted_twice.total_members` gives them from the code
 index and the membership policy. The facts name each party a step left out, with how many rows
-(`left_out_warnings`), and the members one side of a share, a compare or a join has and the other
-lacks, has in other periods only, or divides by zero (`unmatched_warnings`).
+(`left_out_warnings`). Whatever else a step drops that no predicate, period or limit of it asks
+for is named too, with the reason (`keys_left_out_warnings`): the members, or some years of them, that
+one side of a share, a compare, a sum or a join lacks, a growth's members with no first or last
+year or no change to state, and a rank's with no figure in its period. A step that makes one value of
+several years states how many it asks for and which members have fewer (`years_warnings`), and is
+served whatever the share of years. A value that adds what two or more organisations of one register
+report says that money can be counted twice (`reporters_warning`), and a sum over codes one of them
+has no data for in a year is refused (`absent_codes`). The facts end with the cautions of the inputs
+that hold for the rows read (`passed_on`).
 
 No column says which places include one another either, so the evaluation asks
 `counted_twice.run_memberships` for two places or parties a value of the result counts twice, such
@@ -104,7 +118,7 @@ from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.amounts import NOT_KNOWN, onto, summed_from
-from dfo_analysis_engine.run.evaluate import EvaluatedStep, Evaluation, UnmatchedReason
+from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
@@ -120,7 +134,13 @@ from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger, CapacityOverCeiling
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import lines as line_rules
+from dfo_apis.datasets.analysis.builds.absent_codes import (
+    SummedCodes,
+    refuse_absent_codes,
+    summed_codes,
+)
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
+from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     compared_inputs,
@@ -165,7 +185,13 @@ from dfo_apis.datasets.frames.groupby import (
     recorded_fold_groups,
     roll_up_levels,
 )
-from dfo_apis.datasets.render.collapse import KEPT_AXIS_PREFIX
+from dfo_apis.datasets.frames.party_totals import cut_party_totals, periods_without_rows
+from dfo_apis.datasets.frames.reporter_checks import MemberCoverage
+from dfo_apis.datasets.render.collapse import (
+    KEPT_AXIS_PREFIX,
+    GroupbyCollapseRendering,
+    member_coverage,
+)
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
@@ -194,11 +220,17 @@ from dfo_apis.datasets.serving.builds.keeping import file_location, lost_files
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
+    began_reading_at,
     fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.serving.builds.unstated_parties import (
+    TOTALS_LEFT_OUT,
+    reads_without_totals,
+    unstated_parties,
+)
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
@@ -206,11 +238,12 @@ from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,
     PLACES_OR_DONORS_OVERLAP,
+    REPORTERS_SUMMED,
+    reporters_summed_message,
 )
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_versions, write_grants
-from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
     Lineage,
@@ -226,6 +259,8 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.composites import component_of
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
@@ -306,6 +341,10 @@ class _ComputedAgain:
     amounts: Amounts | None
 
 
+# The precondition a total fails that lacks a code its reporting organisation may have
+# (`reporter_checks.ReporterCheck.refuse_unknown_absence`).
+_ABSENT = "missing_members"
+
 # The most statistical variables a refusal names.
 _NAMED_VARIABLES = 5
 
@@ -323,21 +362,41 @@ class InputUnreadable(RuntimeError):
 class Recorded:
     """What a rebuild reads as its version recorded it: the latest period of its relative
     periods and each `growth` start, or `None` and empty for a tree with none, and the
-    `resolved_periods` document they were read from, which `resolution` carries forward."""
+    `resolved_periods` document they were read from, which `resolution` carries forward.
+    `keeps_unstated_totals` says that the version was computed over the group totals of the parties
+    its inputs leave unstated."""
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
     document: Mapping[str, Any] = field(default_factory=dict)
+    keeps_unstated_totals: bool = False
 
     @classmethod
-    def of(cls, resolved_periods: Mapping[str, Any] | None) -> Recorded:
-        if not resolved_periods:
+    def of(cls, version: Version | None) -> Recorded:
+        """What `version` recorded, and nothing for a build that is no rebuild."""
+        if version is None:
             return cls()
+        keeps = not reads_without_totals(version.facts)
+        resolved_periods = cast("Mapping[str, Any] | None", version.resolved_periods)
+        if not resolved_periods:
+            return cls(keeps_unstated_totals=keeps)
         return cls(
+            keeps_unstated_totals=keeps,
             period=resolved_periods.get("period"),
             growth_from=dict(resolved_periods.get("from") or {}),
             document=dict(resolved_periods),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class TotalsCut:
+    """The group totals a read of an input version left out: how many `rows`, the `parties` they
+    name, sorted, and the `periods` in which a line had no other row
+    (`party_totals.periods_without_rows`)."""
+
+    rows: int
+    parties: tuple[str, ...]
+    periods: tuple[str, ...] = ()
 
 
 def resolution(
@@ -430,7 +489,12 @@ class StoredVersions:
     from the canonical Parquet its row records. `reading` gives the source a definition's steps
     are computed over, whose frames carry the columns those steps read and no version stores.
     `ops` are those steps' names, and `temporary_fields` tells of each column a read met whether
-    the source supplied it."""
+    the source supplied it. `cuts` has, by version, the group totals its read left out of the
+    parties its definition leaves unstated, unless `keeps_unstated_totals`. `coverage` gives the
+    release's coverage, which says in what years a reporting organisation has data. `added_codes`
+    has, by version, the sums the steps make over codes its read keeps apart, each of which a read
+    checks against it (`absent_codes`), and `adds_reporters` is the versions whose own sum adds the
+    rows of two or more reporting organisations."""
 
     store: DatasetStore
     reads: Mapping[Tier, NamedReads]
@@ -451,6 +515,12 @@ class StoredVersions:
     compared: frozenset[str] = frozenset()
     # The dataset of each input a `filter` on `value` reads (`tree.value_filtered_inputs`).
     value_filtered: frozenset[str] = frozenset()
+    keeps_unstated_totals: bool = False
+    coverage: Callable[[], CoverageIndex] | None = None
+    added_codes: dict[str, list[SummedCodes]] = field(default_factory=dict)
+    adds_reporters: set[str] = field(default_factory=set, init=False)
+    definitions: dict[str, Mapping[str, Any]] = field(default_factory=dict)
+    cuts: dict[str, TotalsCut] = field(default_factory=dict, init=False)
     temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
     # What the rows of each summed root read add up, by its content version.
     summed: dict[str, Amounts] = field(default_factory=dict, init=False)
@@ -557,6 +627,33 @@ class StoredVersions:
             map(self._subtracts, inputs.values())
         )
 
+    def passed_on(
+        self,
+        definition: Mapping[str, Any],
+        *,
+        versions: Mapping[str, InputVersion],
+        lines: Mapping[str, Lines],
+        own: Sequence[Mapping[str, Any]],
+    ) -> list[dict[str, object]]:
+        """The cautions of `versions`, the inputs of `definition`, that a version of it states
+        beside its `own` (`passed_on.passed_on`)."""
+        rows = {name: self.version(version.version_id) for name, version in versions.items()}
+
+        def last_step(name: str) -> str | None:
+            steps = self._definition(rows[name].dataset_id).get("steps")
+            return steps[-1]["as"] if steps else None
+
+        return passed_on(
+            definition,
+            lines=lines,
+            cautions={
+                name: cast("list[dict[str, Any]]", row.facts.get("warnings", ()))
+                for name, row in rows.items()
+            },
+            own=own,
+            last_step=last_step,
+        )
+
     def _recorded_inputs(self, version: Version) -> dict[str, InputVersion]:
         return {
             name: InputVersion(
@@ -585,6 +682,7 @@ class StoredVersions:
                 CapacityOverCeiling,
                 DefinitionNotBuildable,
                 InputUnreadable,
+                RollupNotSummableError,
             ) as exc:
                 logger.warning(
                     "What the rows of %s add up is not known: %s", version_id, type(exc).__name__
@@ -610,7 +708,13 @@ class StoredVersions:
         versions = self._recorded_inputs(version)
         definition, lines = self.recorded_definition(version, versions)
         steps = definition["steps"]
-        source = replace(self.reading(definition), compares=True)
+        recorded = Recorded.of(version)
+        source = replace(
+            self.reading(definition),
+            compares=True,
+            keeps_unstated_totals=recorded.keeps_unstated_totals,
+            added_codes={},
+        )
         source._read_again(versions, permit=permit, ledger=ledger)
         if (
             len(versions) == 1
@@ -625,7 +729,6 @@ class StoredVersions:
             read = not self.version(below).inputs or below in self.computed_again
             if read and self.computed_again.get(below) is None:
                 return None
-        recorded = Recorded.of(version.resolved_periods)
         if any(name not in recorded.growth_from for name, _ in growth_inputs(definition)):
             raise InputUnreadable(f"version {version.version_id} records no growth start")
         return compute_analysis(
@@ -743,17 +846,27 @@ class StoredVersions:
         records bound (`fold_groups`), one a row where they bound none."""
         version = self.version(str(root.source))
         rows = self.rows(version)
-        located = replace(LocatedRoot.of(root), rows=rows, amount_rows=self._amount_rows(version))
         groupby = self._groupby(root, version)
-        if groupby is None:
-            return located
-        if self.compares:
-            located = replace(located, amount_rows=rows)
-        groups = self.fold_groups(version, groupby, rows=rows)
-        return replace(
-            located,
-            read_bytes=pricing.grouped_read_bytes(rows, groups=groups),
+        located = replace(
+            LocatedRoot.of(root),
+            rows=rows,
+            amount_rows=self._amount_rows(version),
+            read_bytes=self.read_bytes(version, groupby=groupby, rows=rows),
         )
+        return replace(located, amount_rows=rows) if groupby and self.compares else located
+
+    def read_bytes(self, version: Version, *, groupby: Mapping[str, Any] | None, rows: int) -> int:
+        """The bytes a read of the `rows` rows of `version`, summed by `groupby` when it states one,
+        needs, with those of the cut of the group totals it leaves out (`unstated_parties`)."""
+        held = (
+            pricing.root_read_bytes(None, rows=rows)
+            if groupby is None
+            else pricing.grouped_read_bytes(
+                rows, groups=self.fold_groups(version, groupby, rows=rows)
+            )
+        )
+        cut = pricing.PARTY_TOTALS_CUT_BYTES_PER_ROW * rows if self.unstated_parties(version) else 0
+        return held + cut
 
     def _amount_rows(self, version: Version) -> int | None:
         """The rows that state what the rows of `version` add up (`read_inputs_again`)."""
@@ -791,9 +904,52 @@ class StoredVersions:
             index=self.groupby_index,
         )
 
+    def unstated_parties(self, version: Version) -> tuple[str, ...]:
+        """The party roles whose group totals a read of `version` leaves out
+        (`unstated_parties.unstated_parties`)."""
+        if self.keeps_unstated_totals:
+            return ()
+        return unstated_parties(version, definition=lambda: self._definition(version.dataset_id))
+
+    def _definition(self, dataset_id: str) -> Mapping[str, Any]:
+        if dataset_id not in self.definitions:
+            with self.store.transaction() as tx:
+                _, stored = read_stored_definitions(tx, [dataset_id])
+            if (found := stored.get(dataset_id)) is None:
+                raise InputUnreadable(f"dataset {dataset_id} has no stored definition")
+            self.definitions[dataset_id] = json.loads(found.identity_bytes)
+        return self.definitions[dataset_id]
+
     def stored_frame(self, version: Version) -> Frame:
-        """The canonical frame `version` stored (`read_version_frame`)."""
-        return read_version_frame(version, reads=self.reads)
+        """The canonical frame `version` stored (`read_version_frame`), less the group totals of
+        each party its definition leaves unstated (`unstated_parties`), which `cuts` records.
+
+        Raises:
+            InputUnreadable: The dataset has no stored definition, or a party is unstated and the
+                source has no code index.
+        """
+        frame = read_version_frame(version, reads=self.reads)
+        roles = self.unstated_parties(version)
+        if not roles:
+            return frame
+        if self.groupby_index is None:
+            raise InputUnreadable("the kinds of the parties need the code index")
+        cut = cut_party_totals(
+            lambda: iter((frame,)), roles=roles, parties=self.groupby_index.parties
+        )
+        if not cut.left_out:
+            return frame
+        kept = next(cut.chunks(lambda: iter((frame,)))(), None)
+        # A cell keeps a party whenever it has one, so a cut leaves every series a row.
+        assert kept is not None
+        self.cuts[version.version_id] = TotalsCut(
+            rows=frame.num_rows - kept.num_rows,
+            parties=tuple(
+                sorted({ref for entry in cut.trace_entries() for ref in entry["entities"]})
+            ),
+            periods=periods_without_rows(frame, kept, roles=roles),
+        )
+        return kept
 
     def root_frame(self, version: Version, *, groupby: Mapping[str, Any] | None) -> Frame:
         """The canonical frame `version` stored, summed by `groupby` when it states one
@@ -810,9 +966,16 @@ class StoredVersions:
         if groupby == _TOTAL and not _one_measure(frame, self.groupby_index):
             # The step refuses the rows of several variables in its own words.
             return frame
+        coverage = self._coverage(version)
+        if sums := self.added_codes.get(version.version_id):
+            refuse_absent_codes(frame, sums, code_index=self.groupby_index, coverage=coverage)
         try:
-            return grouped_frame(
-                frame, groupby=groupby, code_index=self.groupby_index, subject_id=version.dataset_id
+            collapse = _grouped(
+                frame,
+                groupby=groupby,
+                code_index=self.groupby_index,
+                subject_id=version.dataset_id,
+                coverage=coverage,
             )
         except RollupNotSummableError as refused:
             if unknown := _unindexed(frame, self.groupby_index):
@@ -834,9 +997,23 @@ class StoredVersions:
                     f"several of them from {version.dataset_id}. Use one dataset for each code, "
                     "with the slot set to that code."
                 ) from refused
-            if groupby != _TOTAL:
+            # A code of unknown amount leaves the total short, which no step's own words say.
+            if groupby != _TOTAL or refused.precondition == _ABSENT:
                 raise
             return frame
+        if collapse.reporters_summed:
+            self.adds_reporters.add(version.version_id)
+        return collapse.frame
+
+    def _coverage(self, version: Version) -> MemberCoverage | None:
+        """What the release holds of the codes the definition of the base `version` selects."""
+        if self.coverage is None or self.groupby_index is None or version.inputs:
+            return None
+        return member_coverage(
+            self.coverage,
+            identity=self._definition(version.dataset_id),
+            code_index=self.groupby_index,
+        )
 
     def read(self, root: LocatedRoot) -> Frame:
         version = self.version(str(root.source))
@@ -845,6 +1022,14 @@ class StoredVersions:
         if groupby is None or (stated and not self.compares):
             frame = self.root_frame(version, groupby=groupby)
         elif _one_row_a_line(stored := self.stored_frame(version)) and not stated:
+            if self.groupby_index is not None:
+                # Each row is its line's total, which may lack a code as a sum may.
+                refuse_absent_codes(
+                    stored,
+                    [SummedCodes(kept=frozenset())],
+                    code_index=self.groupby_index,
+                    coverage=self._coverage(version),
+                )
             frame = stored
         else:
             frame = self._summed(stored, version, groupby=groupby)
@@ -857,12 +1042,16 @@ class StoredVersions:
             columns.add(type_column(PLACE_ROLE))
         return self._described(frame, columns)
 
-    def asked_for(self, root: LocatedRoot, columns: Collection[str]) -> Frame:
-        """The frame of `root` with the enrichment columns `columns` names as a version 1 root
-        option does, and no other: `party_kind` for every flow role, or
-        `observationAbout_type`."""
+    def asked_for(
+        self, root: LocatedRoot, columns: Collection[str], *, without_party_totals: bool
+    ) -> Frame:
+        """The frame of `root` as version 1 reads it: with the enrichment columns `columns` names as
+        a root option does, and no other (`party_kind` for every flow role, or
+        `observationAbout_type`), and less the group totals of its unbound parties only where the
+        root asked for that (`without_party_totals`)."""
         version = self.version(str(root.source))
-        frame = self.root_frame(version, groupby=root.rendering.get("groupby"))
+        source = replace(self, keeps_unstated_totals=not without_party_totals)
+        frame = source.root_frame(version, groupby=root.rendering.get("groupby"))
         return self._described(frame, columns)
 
     def _described(self, frame: Frame, columns: Collection[str]) -> Frame:
@@ -1042,6 +1231,25 @@ def grouped_frame(
     for the version's members and sources.
 
     Raises:
+        As `_grouped`.
+    """
+    return _grouped(
+        frame, groupby=groupby, code_index=code_index, subject_id=subject_id, coverage=None
+    ).frame
+
+
+def _grouped(
+    frame: Frame,
+    *,
+    groupby: Mapping[str, Any],
+    code_index: CodeIndex,
+    subject_id: str,
+    coverage: MemberCoverage | None,
+) -> GroupbyCollapseRendering:
+    """The collapse behind `grouped_frame`, which reads a code with no row of a reporting
+    organisation as zero only in the years `coverage` has data of it.
+
+    Raises:
         DefinitionNotBuildable: The sum leaves the frame as it was, so nothing was summed.
         As `reshape_frame`, `rollup_not_summable` among them.
     """
@@ -1058,10 +1266,11 @@ def grouped_frame(
         resolved_stat_var_refs=_distinct(table, STAT_VAR_WORD),
         provenance_refs=_distinct(table, "provenance"),
         subject_id=subject_id,
+        member_coverage=coverage,
     )
     if result.collapse is None:
         raise DefinitionNotBuildable(f"The sum {dict(groupby)} of {subject_id} sums nothing.")
-    return result.collapse.frame
+    return result.collapse
 
 
 def summed_amounts(
@@ -1158,16 +1367,20 @@ def build_derived(
         As `compute_analysis` and the publication.
     """
     release = current_release()
-    read_at = job.claimed_at if job.claimed_at is not None else utc_now()
+    read_at = began_reading_at(services.store, job)
     source = StoredVersions(
         store=services.store,
         reads=services.reads,
         enrichment=deps.enrichment,
         groupby_index=deps.code_index,
         deadline=deps.deadline,
+        keeps_unstated_totals=recorded.keeps_unstated_totals,
+        coverage=deps.coverage.current,
     ).reading(definition)
     with services.store.transaction() as tx:
         lines = input_lines(tx, definition, code_index=deps.code_index, versions=versions)
+    for name, sums in summed_codes(definition, lines).items():
+        source.added_codes.setdefault(versions[name].version_id, []).extend(sums)
     source.read_inputs_again(
         definition, versions, permit=derived_permit(deps), ledger=deps.materialise_ledger
     )
@@ -1187,6 +1400,12 @@ def build_derived(
     inputs = {name: version.version_id for name, version in sorted(versions.items())}
     input_ids = sorted(set(inputs.values()))
     observation = release_observation(release, read_at=read_at)
+    # Hashed by the inputs' definitions and facts, which `staleness` reads as well, so a dataset it
+    # finds computed over every row gets another version.
+    without_totals = any(
+        source.unstated_parties(source.version(version_id)) for version_id in input_ids
+    )
+    build = takedown_causes.Build(read_at=read_at, knows_source=True)
 
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
@@ -1201,7 +1420,8 @@ def build_derived(
             frame, [name for name in frame.columns if source.temporary_fields.get(name)]
         )
         left_out = parties_left_out(computed.evaluation.steps)
-        unmatched = keys_left_out(computed.evaluation, definition=definition)
+        dropped = keys_left_out(computed.evaluation, definition=definition)
+        lacking = years_lacking(computed.evaluation, definition=definition, lines=lines)
         periods = computed.evaluation.resolved_periods
         resolved = resolution(
             periods,
@@ -1219,6 +1439,7 @@ def build_derived(
             rows_sha256=rows_sha256,
             inputs=inputs,
             resolved_periods=resolved,
+            party_totals_left_out=without_totals,
         )
         with services.store.transaction() as tx:
             grant = write_grants.register(
@@ -1227,6 +1448,7 @@ def build_derived(
                 "working",
                 attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count),
                 inputs=input_ids,
+                build=build,
             )
             sources = _input_sources(tx, inputs.values())
             continuing = input_continuations(
@@ -1235,7 +1457,14 @@ def build_derived(
         if isinstance(grant, v2_versions.Withdrawal):
             return _Withdrawn(version_id=version_id, sources=sources)
         named = [party for entry in left_out for party in entry.parties]
-        named += [ref for entry in unmatched for ref in entry.refs]
+        named += [ref for entry in (*dropped, *lacking) for ref in entry.refs]
+        cuts = {
+            name: source.cuts[version_id]
+            for name, version_id in inputs.items()
+            if version_id in source.cuts
+        }
+        totals = sorted({party for cut in cuts.values() for party in cut.parties})
+        named += totals
         if counted_twice is not None:
             named += [ref for ref in (*counted_twice.refs, counted_twice.member) if ref]
         fields = read_build_fields(
@@ -1255,7 +1484,7 @@ def build_derived(
                 progress=progress,
             )
         except ObjectNameTaken:
-            if fenced_withdrawal(services.store, version_id, inputs=input_ids) is None:
+            if fenced_withdrawal(services.store, version_id, inputs=input_ids, build=build) is None:
                 raise
             return _Withdrawn(version_id=version_id, sources=sources)
         facts = derived_facts(
@@ -1267,10 +1496,17 @@ def build_derived(
             resolved=resolved,
             continuing=continuing,
         )
-        warnings = left_out_warnings(left_out, definition=definition, fields=fields)
-        warnings += unmatched_warnings(unmatched, fields=fields)
+        if not recorded.keeps_unstated_totals:
+            facts[TOTALS_LEFT_OUT] = [_labelled(party, fields) for party in totals]
+        warnings = cut_warnings(cuts, definition=definition, fields=fields)
+        warnings += left_out_warnings(left_out, definition=definition, fields=fields)
+        warnings += keys_left_out_warnings(dropped, fields=fields)
+        warnings += years_warnings(lacking, fields=fields)
         if counted_twice is not None:
             warnings.append(overlap_warning(counted_twice, fields=fields))
+        if source.adds_reporters or adds_reporters(computed.evaluation):
+            warnings.append(reporters_warning())
+        warnings += source.passed_on(definition, versions=versions, lines=lines, own=warnings)
         if warnings:
             facts["warnings"] = warnings
         return BuiltVersion(
@@ -1295,6 +1531,7 @@ def build_derived(
         permit=derived_permit(deps),
         ledger=deps.materialise_ledger,
         memberships=source.memberships,
+        overlapping=overlapping_reporters(deps.code_index),
         beside=source.held_bytes,
         then=written,
     )
@@ -1388,13 +1625,7 @@ def _start(
         rows = source.rows(version)
         root = input_root(definition, input_name, versions=versions, lines=lines)
         groupby = root.get("rendering", {}).get("groupby")
-        held = (
-            pricing.root_read_bytes(None, rows=rows)
-            if groupby is None
-            else pricing.grouped_read_bytes(
-                rows, groups=source.fold_groups(version, groupby, rows=rows)
-            )
-        )
+        held = source.read_bytes(version, groupby=groupby, rows=rows)
         price = pricing.analysis(
             roots=[pricing.RootRead(rows=rows, held=held)],
             steps=[],
@@ -1546,6 +1777,64 @@ def parties_left_out(steps: Iterable[EvaluatedStep]) -> list[PartiesLeftOut]:
     return list(found)
 
 
+def _labelled(ref: str, fields: Mapping[str, Mapping[str, str]]) -> dict[str, str]:
+    return {"id": ref, "label": fields.get(ref, {}).get("label") or ref}
+
+
+def cut_warnings(
+    cuts: Mapping[str, TotalsCut],
+    *,
+    definition: Mapping[str, Any],
+    fields: Mapping[str, Mapping[str, str]],
+) -> list[dict[str, object]]:
+    """A `members_left_out` warning for each input of `cuts`, by name: the group totals its read
+    left out, with their labels, how many of the input's rows they are, and the periods in which
+    a line of the input had no other row. Where a step adds the parties up, it says that their sum
+    can be below a published total."""
+    adds = any(map(_adds, definition["steps"]))
+    warnings: list[dict[str, object]] = []
+    for name, cut in cuts.items():
+        members = [_labelled(party, fields) for party in cut.parties]
+        detail = (
+            f"{name} lists group totals, such as {members[0]['label']}, among parties whose amounts "
+            f"they can include. The calculation reads {name} without them. They are "
+            f"{_counted(cut.rows, 'row')} of all that {name} holds, and one figure can read fewer."
+        )
+        if cut.periods:
+            detail += (
+                f" In {_listed(cut.periods)}, {name} has only such totals for some or all of its "
+                "series, so the calculation has no row of them there."
+            )
+        if adds:
+            detail += " A sum of the other rows can come to less than a published total."
+        warnings.append(
+            {
+                "code": "members_left_out",
+                "severity": "warn",
+                "detail": detail,
+                "params": {
+                    "members": members,
+                    "kind": "total",
+                    "rows": cut.rows,
+                    "input": name,
+                    **({"periods_without_rows": list(cut.periods)} if cut.periods else {}),
+                },
+            }
+        )
+    return warnings
+
+
+def _listed(names: Sequence[str]) -> str:
+    """`names` in words, with a count in place of those past the first `_LISTED`."""
+    if (more := len(names) - _LISTED) > 1:
+        return f"{', '.join(names[:_LISTED])} and {more} more periods"
+    return " and ".join(part for part in (", ".join(names[:-1]), names[-1]) if part)
+
+
+_LISTED = 10
+"""The most periods a warning's text names one by one. Its params name each."""
+
+
 def left_out_warnings(
     left_out: Iterable[PartiesLeftOut],
     *,
@@ -1556,10 +1845,7 @@ def left_out_warnings(
     their kind, how many rows, and the step where one step alone runs its verb."""
     warnings: list[dict[str, object]] = []
     for entry in left_out:
-        members = [
-            {"id": party, "label": fields.get(party, {}).get("label") or party}
-            for party in entry.parties
-        ]
+        members = [_labelled(party, fields) for party in entry.parties]
         names = steps_running(definition, entry.verb)
         step = names[0] if len(names) == 1 else None
         rows = f"{entry.rows} row{'' if entry.rows == 1 else 's'}"
@@ -1585,31 +1871,41 @@ def left_out_warnings(
     return warnings
 
 
-MAX_UNMATCHED_MEMBERS = 20
-"""The most members, and the most combinations of members, a warning of a kind in `_KINDS` names.
-Its `count` counts every one."""
+MAX_NAMED_MEMBERS = 20
+"""The most members, and the most combinations of members, a warning of a kind in `_KINDS` or of
+the years a step lacks names. Its `count` counts every one."""
 
 # The `kind` a `members_left_out` warning states for each reason of the engine.
-_KINDS: Mapping[UnmatchedReason, str] = {
+_KINDS: Mapping[DropReason, str] = {
     "unmatched_key": "unmatched",
     "period_unmatched": "period_unmatched",
     "zero_denominator": "zero_denominator",
+    "some_periods_unmatched": "some_periods_unmatched",
+    "some_zero_denominators": "some_zero_denominators",
+    "first_year_missing": "first_year_missing",
+    "last_year_missing": "last_year_missing",
+    "no_rate": "no_rate",
+    "no_figure_in_period": "no_figure_in_period",
+    "unit_unbound": "unit_missing",
 }
 
 
 @dataclass(frozen=True)
 class KeysLeftOut:
-    """The keys of the side `input` of the step `step` that it has no row for because of what
-    `reason` says of its other side, `other` (`evaluate.UnmatchedKeys`): how many, the first
-    `MAX_UNMATCHED_MEMBERS`, and as many `members` of them that no row of the step names."""
+    """What the step `step` leaves out of its input `input` for `reason`
+    (`evaluate.DroppedKeys`): how many keys, the first `MAX_NAMED_MEMBERS`, the `members` a warning
+    lists, and the `rows` where the step keeps other rows of a key. The members are the keys', or for
+    keys of several columns those no row of the step names. `other` is the step's `of`, where it has
+    one."""
 
     step: str
     input: str
-    other: str
+    other: str | None
     count: int
     keys: tuple[tuple[str, ...], ...]
     members: tuple[str, ...]
-    reason: UnmatchedReason
+    reason: DropReason
+    rows: int | None = None
 
     @property
     def refs(self) -> list[str]:
@@ -1617,76 +1913,227 @@ class KeysLeftOut:
         return [*self.members, *(member for key in self.keys for member in key)]
 
 
-def keys_left_out(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> list[KeysLeftOut]:
-    """The keys each two-sided step of `evaluation` left out for want of a match
-    (`EvaluatedStep.unmatched`), once for each step, side and reason: a step two others read is
-    computed twice."""
+@dataclass(frozen=True)
+class YearsLacking:
+    """The step `step` makes one value of `asked` years, `present` of which have a figure, and
+    `count` keys of its input `input` have one in only some of those: the first
+    `MAX_NAMED_MEMBERS` are `keys`."""
+
+    step: str
+    input: str
+    asked: int
+    present: int
+    count: int
+    keys: tuple[tuple[str, ...], ...]
+
+    @property
+    def refs(self) -> list[str]:
+        """Every member a warning of these years names."""
+        return [member for key in self.keys for member in key]
+
+
+def _evaluated_steps(
+    evaluation: Evaluation, definition: Mapping[str, Any]
+) -> Iterator[tuple[Mapping[str, Any], EvaluatedStep]]:
+    """Each step of `evaluation` with the step of `definition` it computes. A step two others read
+    is computed twice."""
     names = step_names(definition, evaluation.tree)
     steps = {step["as"]: step for step in definition["steps"]}
-    found: dict[tuple[str, str, str], KeysLeftOut] = {}
     for evaluated in evaluation.steps:
-        step = steps[names[evaluated.node]]
-        for unmatched in evaluated.unmatched:
-            side, other = ("input", "of") if unmatched.slot == "data" else ("of", "input")
-            found[step["as"], side, unmatched.reason] = KeysLeftOut(
+        yield steps[names[evaluated.node]], evaluated
+
+
+def keys_left_out(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> list[KeysLeftOut]:
+    """What each step of `evaluation` left out of its inputs with no predicate, period or limit of
+    the step asking it to (`EvaluatedStep.dropped_keys`), once for each step, side and reason."""
+    found: dict[tuple[str, str, str], KeysLeftOut] = {}
+    for step, evaluated in _evaluated_steps(evaluation, definition):
+        for dropped in evaluated.dropped_keys:
+            side, other = ("input", "of") if dropped.slot == "data" else ("of", "input")
+            keys = dropped.keys[:MAX_NAMED_MEMBERS]
+            alone = bool(keys) and len(keys[0]) == 1
+            found[step["as"], side, dropped.reason] = KeysLeftOut(
                 step=step["as"],
                 input=step[side],
-                other=step[other],
-                count=len(unmatched.keys),
-                keys=unmatched.keys[:MAX_UNMATCHED_MEMBERS],
-                members=unmatched.without_rows[:MAX_UNMATCHED_MEMBERS],
-                reason=unmatched.reason,
+                other=step.get(other),
+                count=len(dropped.keys),
+                keys=keys,
+                members=tuple(member for (member,) in keys)
+                if alone
+                else dropped.without_rows[:MAX_NAMED_MEMBERS],
+                reason=dropped.reason,
+                rows=dropped.rows,
             )
     return list(found.values())
 
 
-def unmatched_warnings(
+def years_lacking(
+    evaluation: Evaluation, *, definition: Mapping[str, Any], lines: Mapping[str, Lines]
+) -> list[YearsLacking]:
+    """The steps of `evaluation` that make one value of several years (`lines.years_operation`)
+    and lack a figure in some of them (`EvaluatedStep.years_held`), each once. `lines` are those of
+    each input. A step over values of several years each, such as a mean of every country's peak,
+    asks for no years (`Lines.spans`)."""
+    over = line_rules.tree_lines(definition["steps"], lines)
+    found: dict[str, YearsLacking] = {}
+    for step, evaluated in _evaluated_steps(evaluation, definition):
+        held = evaluated.years_held
+        if held is None or years_operation(step) is None or over[step["input"]].spans:
+            continue
+        if not held.short and held.present == held.asked:
+            continue
+        found[step["as"]] = YearsLacking(
+            step=step["as"],
+            input=step["input"],
+            asked=held.asked,
+            present=held.present,
+            count=len(held.short),
+            keys=tuple(
+                tuple(member for _, member in key) for key in held.short[:MAX_NAMED_MEMBERS]
+            ),
+        )
+    return list(found.values())
+
+
+def _counted(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def _counted_keys(
+    count: int, keys: Sequence[tuple[str, ...]], fields: Mapping[str, Mapping[str, str]]
+) -> tuple[str, str]:
+    """How many keys there are, in words, and the first of them by its labels."""
+    noun = "member" if len(keys[0]) == 1 else "combination"
+    of_members = "" if len(keys[0]) == 1 else " of members"
+    example = " with ".join(_labelled(member, fields)["label"] for member in keys[0])
+    return f"{_counted(count, noun)}{of_members}", example
+
+
+def _key_params(
+    count: int,
+    keys: Sequence[tuple[str, ...]],
+    members: Sequence[str],
+    fields: Mapping[str, Mapping[str, str]],
+) -> dict[str, object]:
+    """The `members`, `combinations` and `count` of a warning that names `keys`. Keys of several
+    columns are `combinations`."""
+    params: dict[str, object] = {}
+    if members:
+        params["members"] = [_labelled(member, fields) for member in members]
+    if keys and len(keys[0]) > 1:
+        params["combinations"] = [[_labelled(member, fields) for member in key] for key in keys]
+    if keys:
+        params["count"] = count
+    return params
+
+
+def _why_left_out(entry: KeysLeftOut) -> str:
+    one = entry.count == 1
+    them, they, have = ("it", "it", "has") if one else ("them", "they", "have")
+    match entry.reason:
+        case "unmatched_key":
+            return f"{entry.other} has no match"
+        case "period_unmatched":
+            return f"{entry.input} and {entry.other} have no period in common for {them}"
+        case "zero_denominator":
+            return f"{entry.other} is zero for {them} in every period both have"
+        case "some_periods_unmatched":
+            return f"{entry.other} has no figure in those years"
+        case "some_zero_denominators":
+            return f"{entry.other} is zero in those years"
+        case "first_year_missing":
+            return f"{they} {have} no figure in its first year"
+        case "last_year_missing":
+            return f"{they} {have} no figure in its last year"
+        case "no_rate":
+            return (
+                f"it can state no change for {them}, as from or to zero, between a negative and a "
+                "positive figure, or past the largest number"
+            )
+        case "no_figure_in_period":
+            return f"{they} {have} no figure in its period"
+        case "unit_unbound":
+            return "those rows state no unit and others do"
+
+
+def keys_left_out_warnings(
     left_out: Iterable[KeysLeftOut], *, fields: Mapping[str, Mapping[str, str]]
 ) -> list[dict[str, object]]:
     """A `members_left_out` warning for each entry of `left_out`, of the kind its reason has
-    (`_KINDS`). Keys of several
-    columns are stated as `combinations`, and `members` then names those with no row at all."""
-
-    def label(member: str) -> str:
-        return fields.get(member, {}).get("label") or member
-
-    def named(members: Iterable[str]) -> list[dict[str, str]]:
-        return [{"id": member, "label": label(member)} for member in members]
-
+    (`_KINDS`). Keys of several columns are stated as `combinations`, and `members` then names
+    those with no row at all. An entry of a step that names no member states its rows alone."""
     warnings: list[dict[str, object]] = []
     for entry in left_out:
-        several = len(entry.keys[0]) > 1
-        noun = "combination of members" if several else "member"
-        if entry.count > 1:
-            noun = "combinations of members" if several else "members"
-        example = " with ".join(map(label, entry.keys[0]))
-        them = "it" if entry.count == 1 else "them"
-        why = {
-            "unmatched_key": f"{entry.other} has no match",
-            "period_unmatched": (
-                f"{entry.input} and {entry.other} have no period in common for {them}"
-            ),
-            "zero_denominator": f"{entry.other} is zero for {them} in every period both have",
-        }[entry.reason]
+        named, example = _counted_keys(entry.count, entry.keys, fields) if entry.keys else ("", "")
+        if entry.rows is None:
+            what = f"{named} of {entry.input}, such as {example},"
+        else:
+            what = f"{_counted(entry.rows, 'row')} of {entry.input}"
+            if entry.keys:
+                what += f", for {named} such as {example},"
         warnings.append(
             {
                 "code": "members_left_out",
                 "severity": "warn",
-                "detail": (
-                    f"The step {entry.step} leaves out {entry.count} {noun} of {entry.input}, "
-                    f"such as {example}, because {why}."
-                ),
+                "detail": f"The step {entry.step} leaves out {what} because {_why_left_out(entry)}.",
                 "params": {
-                    **({"members": named(entry.members)} if entry.members else {}),
-                    **({"combinations": [named(key) for key in entry.keys]} if several else {}),
+                    **_key_params(entry.count, entry.keys, entry.members, fields),
                     "kind": _KINDS[entry.reason],
                     "step": entry.step,
                     "input": entry.input,
-                    "count": entry.count,
+                    **({} if entry.rows is None else {"rows": entry.rows}),
                 },
             }
         )
     return warnings
+
+
+def years_warnings(
+    lacking: Iterable[YearsLacking], *, fields: Mapping[str, Mapping[str, str]]
+) -> list[dict[str, object]]:
+    """A `date_coverage_partial` warning for each entry of `lacking`: how many years the step asks
+    for, how many have a figure, and the members with a figure in only some of those."""
+    warnings: list[dict[str, object]] = []
+    for entry in lacking:
+        detail = f"The step {entry.step} makes one value of {_counted(entry.asked, 'year')}."
+        if entry.present < entry.asked:
+            have = "has" if entry.present == 1 else "have"
+            detail += f" {entry.present} of them {have} a figure in {entry.input}."
+        if entry.keys:
+            named, example = _counted_keys(entry.count, entry.keys, fields)
+            have = "has" if entry.count == 1 else "have"
+            detail += (
+                f" {named} of {entry.input}, such as {example}, {have} a figure in only "
+                "some of the years that have one."
+            )
+        alone = bool(entry.keys) and len(entry.keys[0]) == 1
+        warnings.append(
+            {
+                "code": "date_coverage_partial",
+                "severity": "warn",
+                "detail": detail,
+                "params": {
+                    **_key_params(entry.count, entry.keys, entry.refs if alone else (), fields),
+                    "step": entry.step,
+                    "input": entry.input,
+                    "years": entry.asked,
+                    "years_present": entry.present,
+                },
+            }
+        )
+    return warnings
+
+
+def adds_reporters(evaluation: Evaluation) -> bool:
+    """Whether a value of a step of `evaluation` adds the rows of two or more reporting
+    organisations (`EvaluatedStep.reporters_summed`)."""
+    return any(step.reporters_summed >= 2 for step in evaluation.steps)
+
+
+def reporters_warning() -> dict[str, object]:
+    """The `reporters_summed` warning of a value that adds what several organisations report."""
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
+    return {"code": REPORTERS_SUMMED, "severity": severity, "detail": reporters_summed_message()}
 
 
 def overlap_warning(
@@ -1790,12 +2237,14 @@ __all__ = [
     "input_continuations",
     "input_lines",
     "keys_left_out",
+    "keys_left_out_warnings",
     "left_out_warnings",
     "overlap_warning",
     "parties_left_out",
     "read_version_frame",
     "resolution",
-    "unmatched_warnings",
     "version_rows",
     "without_columns",
+    "years_lacking",
+    "years_warnings",
 ]

@@ -537,6 +537,7 @@ def evaluated(
     bounds: AnalysisBounds,
     latest: bool,
     memberships: Memberships | None = None,
+    overlapping: frozenset[str] | None = None,
     priced_amounts: int = 0,
     enrichment: EnrichmentLookup | None = None,
 ) -> Computed:
@@ -546,6 +547,7 @@ def evaluated(
     `memberships`, for a build of a derived version, decide as well which group totals a sum
     leaves out (`dfo_analysis_engine.run.evaluate.Policy.sums_by_members`). Its price counts
     `priced_amounts` rows for the check (`amount_rows`). A caller gives one of the two or neither.
+    `overlapping` is as `compute_analysis` takes it.
 
     Raises:
         AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes the rows
@@ -564,6 +566,7 @@ def evaluated(
         latest=latest,
         codes=source.code_index,
         memberships=memberships,
+        overlapping=overlapping,
         enrichment=enrichment,
     )
     if source.code_index is None:
@@ -606,12 +609,13 @@ def evaluated_frames(
     latest: bool,
     codes: CodeIndex | None,
     memberships: Memberships | None = None,
+    overlapping: frozenset[str] | None = None,
     enrichment: EnrichmentLookup | None = None,
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
-    (`Engine.matched`). `memberships` and `enrichment` are as `evaluated` takes them. Times under
-    the `evaluate` phase.
+    (`Engine.matched`). `memberships`, `overlapping` and `enrichment` are as `evaluated` takes
+    them. Times under the `evaluate` phase.
 
     Raises:
         AnalysisTooLarge: The frame passes the rows the publish door stores
@@ -626,6 +630,7 @@ def evaluated_frames(
             latest=latest,
             codes=codes,
             memberships=memberships,
+            overlapping=overlapping,
             enrichment=enrichment,
         )
 
@@ -639,6 +644,7 @@ def _evaluated_tree(
     latest: bool,
     codes: CodeIndex | None,
     memberships: Memberships | None,
+    overlapping: frozenset[str] | None,
     enrichment: EnrichmentLookup | None,
 ) -> Computed:
     """`evaluated_frames` outside its phase."""
@@ -674,7 +680,8 @@ def _evaluated_tree(
         # A lifted reference sets a rolling overlay, so the tree has a latest period.
         assert anchor is not None
         fill_literals(tree, anchor.period)
-    overlapping = overlapping_reporters(codes)
+    if overlapping is None:
+        overlapping = overlapping_reporters(codes)
     # The caller's memberships settle the totals of its sums. Those read here only check them.
     sums_by_members = memberships is not None
     overlap_reads = None
@@ -887,6 +894,7 @@ def compute_analysis(
     ledger: ByteLedger | None = ...,
     trace_id: str | None = ...,
     memberships: Memberships | None = ...,
+    overlapping: frozenset[str] | None = ...,
     beside: int = ...,
 ) -> Computed: ...
 
@@ -901,6 +909,7 @@ def compute_analysis[T](
     ledger: ByteLedger | None = ...,
     trace_id: str | None = ...,
     memberships: Memberships | None = ...,
+    overlapping: frozenset[str] | None = ...,
     beside: int = ...,
     then: Callable[[Computed], T],
 ) -> T: ...
@@ -915,6 +924,7 @@ def compute_analysis(
     ledger: ByteLedger | None = None,
     trace_id: str | None = None,
     memberships: Memberships | None = None,
+    overlapping: frozenset[str] | None = None,
     beside: int = 0,
     then: Callable[[Computed], object] | None = None,
 ) -> object:
@@ -926,7 +936,9 @@ def compute_analysis(
 
     `memberships` gives the parties inside each group total, by which a sum over a flow role
     treats its totals (`dfo_analysis_engine.kernel.party_totals`), and what its result counts
-    twice. `None` sums as version 1 does and checks nothing. The price counts
+    twice. `None` sums as version 1 does and checks nothing. `overlapping` are the reporting
+    organisations whose rows a value counts when it adds them (`overlapping_reporters`), read from
+    the source's code index where it is `None`. The price counts
     what the run holds to state what its values add up (`amount_rows`), and the `beside` bytes
     its caller holds.
 
@@ -953,6 +965,7 @@ def compute_analysis(
             bounds=bounds,
             latest=request.latest is True,
             memberships=memberships,
+            overlapping=overlapping,
             priced_amounts=held,
         )
         if then is None:

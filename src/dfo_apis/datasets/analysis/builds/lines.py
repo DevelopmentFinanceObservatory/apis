@@ -15,10 +15,13 @@ A base definition's key columns are its open roles, each role bound to more than
 each slot bound to a set of more than one node, since each member has a line. A role bound
 to one member is a column of the frame and identifies no line. A definition that names no role
 of a measure observed at places reads every place (`stores.specs.runtime.holds_every_place`),
-and its key column is `place`. A party role a definition leaves unnamed is no column, since it
-asks for the total over that role, and neither is a slot it leaves unbound. Its rows still hold
-every code of such a slot, so an `aggregate` directly over the definition may name one whose codes
-add up to the total (`Lines.codes`), and its root is then summed by that slot too. An open role that is no party
+and its key column is `place`. A party role a definition leaves unnamed is no column, though its
+version has a row for every party: the definition says nothing of it, so no step may name it
+(`Lines.unstated`), and a step reads its rows without their group totals
+(`serving.builds.unstated_parties`). Neither is a slot it leaves unbound a column. Its rows still
+hold every code of such a slot, so an `aggregate` directly over the definition may name one whose
+codes add up to the total (`Lines.codes`), and its root is then summed by that slot too. An open
+role that is no party
 (`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties
 of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).
 Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
@@ -54,7 +57,8 @@ VALUE = "value"
 # by its flow axis (`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), which the
 # analysis planner reads as the one column on that axis.
 _ENGINE_WORDS = {"provider": "origin", "recipient": "destination", PERIOD: TIME_PERIOD_COLUMN}
-PARTY_WORDS = frozenset({"provider", "recipient", "place"})
+_FLOW_PARTIES = frozenset({"provider", "recipient"})
+PARTY_WORDS = _FLOW_PARTIES | {"place"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +70,11 @@ class Lines:
     positions in a ranking, which are no amounts. `codes` are the code columns a base definition
     under this frame leaves out whose codes add up to its total, which an `aggregate` directly over
     the base may name, and `overlapping` those whose codes do not
-    (`stores.specs.runtime.left_out_codes`). Neither is a column of this frame."""
+    (`stores.specs.runtime.left_out_codes`). `unstated` are the parties of a flow the base
+    definition neither binds nor opens. None of the three is a column of this frame. `spans` is
+    whether each line has one value for several years, or a value made with one, as a yearly amount
+    divided by a peak: its period says where that value comes from, as the year of a line's peak,
+    and not which years the line has."""
 
     keys: frozenset[str]
     columns: frozenset[str] = frozenset()
@@ -76,6 +84,8 @@ class Lines:
     positions: bool = False
     codes: frozenset[str] = frozenset()
     overlapping: frozenset[str] = frozenset()
+    unstated: frozenset[str] = frozenset()
+    spans: bool = False
 
     @property
     def names(self) -> frozenset[str]:
@@ -131,10 +141,20 @@ def base_lines(
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
         if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
             slots.add(name(slot))
-    if holds_every_place(definition, between_parties=between_parties):
+    every_place = holds_every_place(definition, between_parties=between_parties)
+    if every_place:
         keys.add("place")
+    named = keys | columns
+    # A definition that names a party measures a flow, and so does one that names no role and
+    # reads no places.
+    unstated = (
+        _FLOW_PARTIES - named
+        if named & _FLOW_PARTIES or not (named or every_place)
+        else frozenset[str]()
+    )
     codes, overlapping = (
-        frozenset(map(name, left_out)) - keys - slots for left_out in left_out_codes(definition)
+        frozenset(map(name, left_out)) - named - slots - _FLOW_PARTIES
+        for left_out in left_out_codes(definition)
     )
     return Lines(
         keys=frozenset(keys | slots),
@@ -143,6 +163,7 @@ def base_lines(
         base=True,
         codes=codes,
         overlapping=overlapping,
+        unstated=unstated,
     )
 
 
@@ -201,10 +222,16 @@ def relative_periods(step: Mapping[str, Any]) -> bool:
 def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
     """The lines of the canonical step `step`, over the lines of every input and earlier
     step by name."""
+    spans = (
+        any(inputs[step[side]].spans for side in ("input", "of") if side in step)
+        or step["op"] == "growth"
+        or years_operation(step) is not None
+    )
     source = inputs[step["input"]]
     lines = _step_lines(step, source, inputs)
     return replace(
         lines,
+        spans=spans,
         codes=source.codes - lines.names,
         overlapping=source.overlapping - lines.names,
     )
@@ -273,6 +300,7 @@ def output_lines(definition: Mapping[str, Any], inputs: Mapping[str, Lines]) -> 
         base=False,
         codes=frozenset(),
         overlapping=frozenset(),
+        unstated=frozenset(),
     )
 
 

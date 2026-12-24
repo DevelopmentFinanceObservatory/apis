@@ -13,20 +13,25 @@ decompiler writes the live form. The definition it returns is in the canonical f
 (`stores.specs.derived.canonical_derived`).
 
 Anything the compiler never writes answers `Held` with a reason code (`HeldReason`) and the
-place it was found: a unit or entity pin, a filter with several predicates or a predicate kind
+place it was found: a rank of a line's years with no window and no aggregation whose input is not
+known to have one year, a unit or entity pin, a filter with several predicates or a predicate kind
 other than `category_match` and `ordered_threshold` (`place_level` among them), a rolling entry
 the compiler does not write, a join that states no keys, a period that is no four-digit year or
 relative window the compiler writes, a rank of each period that also states an aggregation or
 reads one year, which takes a filter step before it, a root read with a rendering other
-than the `groupby` sum it writes, and two root records that name one dataset at two versions, an anchor root the
+than the `groupby` sum it writes and `without_party_totals`, and two root records that name one dataset at two versions, an anchor root the
 tree does not reach among them, since a definition names each input by its dataset alone and
 reads it at one version. Each such recipe stays on the v1 path.
+A rank with no window that states no aggregation refuses a line of two years, so it is read as a rank
+of the one year its input has, by a dataset whose window is that year or by a filter
+(`_with_one_year`): its later versions then add no second year.
 `structural_proof` also holds a recipe two of whose distinct legacy datasets map to one version
 2 dataset (`mapped_together`), since the definition would read that one dataset on both sides.
 
 Four readings of the compiler's output are not one-to-one, so the decompiler picks one form:
 a `growth` with no `from` compiles to the literal period the build was given and decompiles to
-that year. A `rank` over a span input compiles to no window and decompiles to `"latest"`. A
+that year. A `rank` over a span input compiles to no window and decompiles to `"latest"`, one that
+sums or averages each line's one span among them. A
 `period` threshold compiles to the year's string and decompiles to the integer year. An
 `aggregate` by `time_period` alone compiles from `by: "period"` and from `by: ["period"]`, and
 decompiles to `["period"]`, the canonical form.
@@ -36,10 +41,12 @@ decompiled definition, its inputs re-pointed to their mapped version 2 datasets 
 canonicalised (`stores.specs.v2.prepare_definition`), is compiled again (`tree.derived_request`)
 and its engine normal form (`dfo_analysis_engine.spec.recipe.normal_form`) must equal the
 legacy tree's with each root re-pointed. A root of several statistical variables that states their
-sum is one that states none, since the build sums it alike (`_comparable`). Two parts of the normal
-form are read by the data and not by the tree, so both sides leave them out of the comparison: a root rendering's `columns`
-and `enrichment`, which the read resolves from the version's coverage, and the order of the top
-node's `anchor_roots`, compared as a set. The rows check (`out_` digests) covers both.
+sum is one that states none, since the build sums it alike (`_comparable`). Three parts of the
+normal form are read by the data and not by the tree, so both sides leave them out of the
+comparison: a root rendering's `columns` and `enrichment`, which the read resolves from the
+version's coverage, its `without_party_totals`, which holds a recipe whose mapped dataset a derived
+build reads with its group totals, and the order of the top node's `anchor_roots`, compared as a
+set. The rows check (`out_` digests) covers both.
 
 Each rolling overlay's `population` decides which observation groups the latest period is
 counted over on every later release, so it is compared in its canonical spelling
@@ -60,7 +67,7 @@ import copy
 import json
 import re
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, cast
@@ -156,14 +163,18 @@ class Proven:
 class MappedRoot:
     """The version 2 dataset a legacy root's dataset maps to, its lines, the role columns of
     its frame as the build reads it (`planning.role_columns`), which name each column a step
-    states, every column of that frame, which a rolling population binds, and whether its values
-    are of one measure per another, which have no sum."""
+    states, every column of that frame, which a rolling population binds, and the `year` its
+    definition's window is, where that is one fixed year. `without_party_totals` says that a derived
+    build reads the dataset without the group totals of every party it leaves unbound, as a legacy
+    root with that option does. It is false where the definition opens a party and keeps its totals
+    (`unstated_parties.parties_read_with_totals`)."""
 
     dataset_id: str
     lines: Lines
     columns: tuple[str, ...] = ()
     frame_columns: tuple[str, ...] = ()
-    rate: bool = False
+    year: int | None = None
+    without_party_totals: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,17 +259,19 @@ _STATED: Mapping[str, frozenset[str]] = {
 _AGGREGATIONS = frozenset({"sum", "mean", "max", "min"})
 
 
-def decompile(recipe: Mapping[str, Any], *, rates: Collection[str] = ()) -> dict[str, Any] | Held:
+def decompile(
+    recipe: Mapping[str, Any], *, years: Mapping[str, int] | None = None
+) -> dict[str, Any] | Held:
     """The canonical derived definition whose compiled tree is the stored recipe body
     `recipe`'s, each input the dataset its root names, or `Held` naming the first part of the
-    recipe the compiler never writes. `rates` are the root datasets whose values are of one
-    measure per another, which no recipe states. See the module docstring."""
+    recipe the compiler never writes. `years` has each root dataset whose definition's window is
+    one fixed year, with that year, which no recipe states. See the module docstring."""
     try:
-        tree = recipe["tree"]
+        tree = _with_one_year(recipe, years or {})
         roots = recipe["roots"]
         if "root" in tree:
             raise _Hold(HeldReason.NO_STEP, "tree")
-        walk = _Decompiler(roots=roots, rate_roots=rates)
+        walk = _Decompiler(roots=roots)
         walk.name(tree, at="tree")
         _one_version_each(roots)
     except _Hold as hold:
@@ -286,15 +299,12 @@ def _one_version_each(roots: Sequence[Mapping[str, Any]]) -> None:
 @dataclass(kw_only=True)
 class _Decompiler:
     roots: Sequence[Mapping[str, Any]]
-    rate_roots: Collection[str] = ()
     inputs: dict[str, str] = field(default_factory=dict)
     steps: list[dict[str, Any]] = field(default_factory=list)
     by_version: dict[tuple[str, str], str] = field(default_factory=dict)
     by_node: dict[bytes, str] = field(default_factory=dict)
     # The periods of each input and step, whose columns no rule here reads.
     lines: dict[str, Lines] = field(default_factory=dict)
-    # The inputs and steps whose values are of one measure per another.
-    rates: set[str] = field(default_factory=set)
 
     def name(
         self, node: Mapping[str, Any], *, at: str, levels: Mapping[str, int] | None = None
@@ -309,12 +319,6 @@ class _Decompiler:
         name = f"step{len(self.steps)}"
         self.steps.append({"as": name, **step})
         self.lines[name] = step_lines(step, self.lines)
-        if step["op"] == "share":
-            rate = step["operation"] == "quotient"
-        else:
-            rate = step["input"] in self.rates and step.get("operation") != "relative"
-        if rate:
-            self.rates.add(name)
         self.by_node[key] = name
         return name
 
@@ -325,8 +329,6 @@ class _Decompiler:
         if options is None:
             raise _Hold(HeldReason.ROOT_RENDERING, f"{where}.options")
         rendering = RootRendering.of_options(options)
-        if rendering.without_party_totals:
-            raise _Hold(HeldReason.ROOT_RENDERING, f"{where}.options.without_party_totals")
         stated: dict[str, Any] = {}
         if rendering.groupby is not None:
             stated = rendering.groupby.model_dump(mode="json", exclude_none=True)
@@ -345,8 +347,6 @@ class _Decompiler:
             self.by_version[version] = known
             self.inputs[known] = dataset["spec_id"]
             self.lines[known] = Lines(keys=frozenset(), base=True)
-            if dataset["spec_id"] in self.rate_roots:
-                self.rates.add(known)
         return known
 
     def step(self, node: Mapping[str, Any], *, at: str) -> dict[str, Any]:
@@ -399,6 +399,8 @@ class _Decompiler:
                     raise _Hold(HeldReason.PARAMETER, f"{within}.on")
                 data, other = SLOTS[verb]
                 assert other is not None
+                if verb == Verb.SUM_OF:
+                    self.hold_positions(inputs, (data, other), at=at)
                 compare = {
                     "op": "compare",
                     "input": child(data),
@@ -427,6 +429,12 @@ class _Decompiler:
                     "input": child("frame_ref"),
                     "where": _where(parameters, at=within),
                 }
+
+    def hold_positions(self, inputs: Mapping[str, Any], slots: Iterable[str], *, at: str) -> None:
+        """Hold a step that adds the positions of a ranking, which route 5 refuses."""
+        for slot in slots:
+            if self.lines[self.name(inputs[slot], at=f"{at}.inputs.{slot}")].positions:
+                raise _Hold(HeldReason.PARAMETER, f"{at}.inputs.{slot}")
 
     def rank(self, source: str, parameters: Mapping[str, Any], *, at: str) -> dict[str, Any]:
         # A stored recipe leaves an unset `limit` out.
@@ -459,14 +467,14 @@ class _Decompiler:
                 raise _Hold(HeldReason.PERIOD, at)
             step |= {"period": period, "per_period": True}
             return step | ({"output": "position"} if limit is None else {})
-        if spans and start is None and aggregation is None:
+        if spans:
+            # Each line has one span, which its sum and its mean are.
+            if start is not None or aggregation in ("max", "min"):
+                raise _Hold(HeldReason.PERIOD, at)
             return {**step, "period": "latest"}
         if several_periods(period):
             if aggregation is None:
-                if start is not None:
-                    raise _Hold(HeldReason.PERIOD, at)
-                # Each line has one year, whose mean it is. A rate has no sum.
-                aggregation = "mean" if source in self.rates else "sum"
+                raise _Hold(HeldReason.PERIOD, at)
             if aggregation != "sum":
                 step["operation"] = aggregation
         return {**step, "period": period}
@@ -496,10 +504,51 @@ class _Decompiler:
             else:
                 by.append(word)
         name = self.name(source, at=f"{at}.inputs.frame_ref", levels=used)
+        if operation == "sum" and self.lines[name].positions:
+            raise _Hold(HeldReason.PARAMETER, f"{at}.inputs.frame_ref")
         if not by and "period" not in options:
             by = [PERIOD]
         by.sort(key=lambda item: item if isinstance(item, str) else item["role"])
         return {"op": "aggregate", "input": name, "by": by, "operation": operation, **options}
+
+
+def _with_one_year(recipe: Mapping[str, Any], years: Mapping[str, int]) -> dict[str, Any]:
+    """The tree of `recipe` with the year each rank reads that states no window and no
+    aggregation, where its input has one: the rank refuses a line of two years, so it is the rank
+    of that year. `years` has the year of each root dataset that has one."""
+
+    def walk(node: Mapping[str, Any]) -> tuple[dict[str, Any], str | None]:
+        """The node, and the one year its rows are in, where that is known."""
+        if "root" in node:
+            year = years.get(recipe["roots"][node["root"]]["dataset"]["spec_id"])
+            return dict(node), None if year is None else str(year)
+        walked = {slot: walk(child) for slot, child in node["inputs"].items()}
+        read = next((year for _, year in walked.values() if year is not None), None)
+        op_spec = node["op_spec"]
+        parameters = dict(op_spec["parameters"])
+        verb = op_spec["verb"]
+        year = read
+        if verb == Verb.GROWTH or (
+            verb == Verb.AGGREGATE and TIME_PERIOD_COLUMN not in parameters["group_by"]
+        ):
+            year = None
+        elif verb == Verb.RANK and not parameters.get("per_period"):
+            start, end = (parameters.get(bound) for bound in _BOUNDS)
+            if start is None and not parameters.get(_ROLLING):
+                if parameters.get("aggregation") is None and read is not None:
+                    parameters |= dict.fromkeys(_BOUNDS, read)
+                else:
+                    year = None
+            else:
+                year = start if start == end and not parameters.get(_ROLLING) else None
+        elif verb == Verb.FILTER and not parameters.get(_ROLLING):
+            for predicate in parameters["predicates"]:
+                if (predicate["column"], predicate.get("op")) == (TIME_PERIOD_COLUMN, "eq"):
+                    year = predicate["value"]
+        inputs = {slot: child for slot, (child, _) in walked.items()}
+        return {**node, "op_spec": {**op_spec, "parameters": parameters}, "inputs": inputs}, year
+
+    return walk(recipe["tree"])[0]
 
 
 def _without_frames(node: Mapping[str, Any]) -> dict[str, Any]:
@@ -824,13 +873,23 @@ def structural_proof(
     lines) and canonicalised under `rules`, compiled again computes the stored recipe body
     `recipe`'s tree, compared by engine normal form as the module docstring describes.
     `Proven` gives the canonical definition, `Held` why it is not."""
-    decompiled = decompile(recipe, rates={old for old, mapped in root_map.items() if mapped.rate})
+    years = {old: mapped.year for old, mapped in root_map.items() if mapped.year is not None}
+    decompiled = decompile(recipe, years=years)
     if isinstance(decompiled, Held):
         return decompiled
+    tree = _with_one_year(recipe, years)
     roots = recipe["roots"]
     for index, record in enumerate(roots):
         if record["dataset"]["spec_id"] not in root_map:
             return Held(reason=HeldReason.ROOT_UNMAPPED, at=f"roots.{index}")
+        options = canonical_options(record.get("options") or {}) or {}
+        if (
+            RootRendering.of_options(options).without_party_totals
+            and not root_map[record["dataset"]["spec_id"]].without_party_totals
+        ):
+            return Held(
+                reason=HeldReason.ROOT_RENDERING, at=f"roots.{index}.options.without_party_totals"
+            )
     names = decompiled["inputs"]
     to = {old: mapped.dataset_id for old, mapped in root_map.items()}
     if len({to[spec_id] for spec_id in names.values()}) < len(names):
@@ -873,7 +932,7 @@ def structural_proof(
     ]
     try:
         legacy_tree = _legacy_populations(
-            recipe["tree"],
+            tree,
             legacy_roots,
             to=to,
             root_columns=[root_map[record["dataset"]["spec_id"]].frame_columns for record in roots],
@@ -987,8 +1046,9 @@ def _comparable(
     normal: Mapping[str, Any], *, populations: bool, summed: bool = False
 ) -> dict[str, Any]:
     """The normal form `normal` without what the roots' data gives: a root rendering's `columns`
-    and `enrichment`, and the order of `anchor_roots`. Each rolling `population` is kept in
-    its canonical spelling with `populations`, and left out without.
+    and `enrichment`, its `without_party_totals`, which the mapped dataset's definition decides
+    (`MappedRoot.without_party_totals`), and the order of `anchor_roots`. Each rolling `population`
+    is kept in its canonical spelling with `populations`, and left out without.
 
     `summed` is whether the step over `normal` reads a root of several statistical variables as
     their sum with none stated (`runner.planning.plan_node`), as the build does
@@ -1002,7 +1062,7 @@ def _comparable(
             "rendering": {
                 key: value
                 for key, value in rendering.items()
-                if key not in ("columns", "enrichment")
+                if key not in ("columns", "enrichment", "without_party_totals")
             },
         }
     parameters = dict(normal["parameters"])

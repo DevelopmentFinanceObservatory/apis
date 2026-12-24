@@ -20,7 +20,8 @@ Two checks follow, and both must pass:
    heads, and their output digests (`out_`), less the columns no version stores, must be equal
    on this release. Each tree runs as its own service runs it. The legacy tree reads the
    columns each of its roots asked for and no other (`_RecipeSource`), and sums flow parties by
-   version 1's rule. The definition's tree reads the columns the derived build supplies for its
+   version 1's rule. It reads a root without its group totals only where the root asked for that.
+   The definition's tree reads the columns the derived build supplies for its
    steps (`build.StoredVersions.reading`), and sums by the build's rule. So a recipe whose
    version 1 figures the build would change is unproven. This covers what check 1 leaves out:
    the roots' columns and enrichment and the order of the anchor roots.
@@ -61,6 +62,7 @@ writes the mapping (`ops_proofs.insert_proven_mapping`). Nothing else writes an 
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -68,10 +70,9 @@ from typing import Any
 
 import rfc8785
 from dfo_frame_grammar import Frame
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, ComposedUnit
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_analysis_engine.kernel.common import Units
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.spec.recipe import (
     derived_nodes,
@@ -116,12 +117,14 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
+from dfo_apis.datasets.serving.builds.unstated_parties import parties_read_with_totals
 from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import ops_proofs, v2_versions
 from dfo_apis.stores.database.ops_proofs import OpsProof, StoredRecipe
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import IdMapping
+from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
@@ -138,8 +141,11 @@ identity within one run; "5" computes both trees over the columns the derived bu
 (`StoredVersions.reading`); "6" computes the legacy tree over the columns its own roots asked
 for; "7" refuses the definition's sum over places or parties that share
 amounts; "8" computes that sum, so the definition's rows compare with the legacy tree's; "9"
-reads a rank that states no aggregation as the sum or mean of each line's one value; "13"
-reads a root that states the sum of its statistical variables as one that states none."""
+reads a rank that states no aggregation as the sum or mean of each line's one value; "10" reads a
+legacy root without its group totals only where the root asked for that, and the definition's as the
+derived build does; "11" reads a rank that states no window and no aggregation as the rank of the one
+year its input has, and holds it where that is not known; "13" reads a root that states the sum of
+its statistical variables as one that states none."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -250,8 +256,8 @@ class OpsOutcome:
 @dataclass(kw_only=True)
 class _RecipeSource:
     """`RootSource` over `source`, whose one stored recipe is `body`. Its frames have the
-    enrichment columns the root's record asked for (`StoredVersions.asked_for`), as version 1
-    read them."""
+    enrichment columns the root's record asked for, and its group totals unless the record left them
+    out (`StoredVersions.asked_for`), as version 1 read them."""
 
     source: StoredVersions
     body: Mapping[str, Any]
@@ -267,14 +273,17 @@ class _RecipeSource:
         return self.source.locate(root)
 
     def read(self, root: LocatedRoot) -> Frame:
-        """The frame of `root` with the columns its record asked for.
+        """The frame of `root` as its record asked for it.
 
         Raises:
             RootRenderingUnreadable: No record reads the dataset, or two read it with different
-                columns.
+                columns or group totals.
         """
         asked = {
-            frozenset(record["options"].get("columns") or ())
+            (
+                frozenset(record["options"].get("columns") or ()),
+                bool(record["options"].get("without_party_totals")),
+            )
             for record in self.body["roots"]
             if record["dataset"] == root.dataset.model_dump()
         }
@@ -282,11 +291,12 @@ class _RecipeSource:
             raise RootRenderingUnreadable(
                 spec_id=root.dataset.spec_id,
                 content_version=root.dataset.content_version,
-                reason="the recipe reads this dataset with two sets of columns"
+                reason="the recipe reads this dataset with two sets of columns or parties"
                 if asked
                 else "no root of the recipe reads this dataset",
             )
-        return self.source.asked_for(root, next(iter(asked)))
+        [(columns, without_party_totals)] = asked
+        return self.source.asked_for(root, columns, without_party_totals=without_party_totals)
 
     def recipe(self, **_: object) -> Mapping[str, Any]:
         return self.body
@@ -332,7 +342,10 @@ def ineligible(recipe: StoredRecipe) -> Unproven | None:
         return Unproven(ProofReason.NOT_REPLAYABLE, at=at)
     if hashed != recipe.normal_form_hash:
         return Unproven(ProofReason.NORMAL_FORM_MISMATCH, at=at)
-    if isinstance(held := decompile(recipe.body), Held):
+    # The year a root's window is, if it is one, is read with the root's definition. Any year here
+    # holds what is held whatever the windows are.
+    years = {record["dataset"]["spec_id"]: 2000 for record in recipe.body["roots"]}
+    if isinstance(held := decompile(recipe.body, years=years), Held):
         return Unproven(held.reason, at=held.at)
     return None
 
@@ -423,9 +436,7 @@ class OpsProver:
     rules: IdentityRules
     compute: Compute = _computed_digest
     proven: dict[str, OpsProof | Unproven] = field(default_factory=dict)
-    read_columns: dict[str, tuple[tuple[str, ...], tuple[str, ...], bool]] = field(
-        default_factory=dict
-    )
+    read_columns: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = field(default_factory=dict)
 
     def prove(self, ops_ids: Iterable[str]) -> list[OpsOutcome]:
         """The outcome of each of `ops_ids`, in order, storing a proof per normal form it
@@ -553,7 +564,7 @@ class OpsProver:
 
     def inputs(self, body: Mapping[str, Any]) -> Inputs | Unproven:
         """The mapped dataset, lines, role columns and head of each root of `body`, or why a
-        root has none. A head's columns, and whether its values are rates, are read once per run
+        root has none. A head's columns are read once per run
         (`read_columns`, by version):
         its dataset id fixes its lines, and a version's frame never changes."""
         roots: dict[str, MappedRoot] = {}
@@ -575,6 +586,8 @@ class OpsProver:
                     {"inputs": {dataset_id: dataset_id}},
                     code_index=self.source.groupby_index,
                 )[dataset_id]
+                _, stored = read_stored_definitions(tx, [dataset_id])
+            document = json.loads(stored[dataset_id].identity_bytes)
             if (read := self.read_columns.get(head.version_id)) is None:
                 try:
                     frame = self._frame(head, lines, dataset_id)
@@ -582,16 +595,15 @@ class OpsProver:
                     return Unproven(ProofReason.INPUT_UNREADABLE, at=at)
                 except _REFUSED as exc:
                     return Unproven(_refusal_reason(exc), at=at)
-                units = Units.of(frame.table).declared() if frame.table.num_rows else []
-                rate = any(isinstance(unit, ComposedUnit) for unit in units)
-                read = (tuple(role_columns(frame)), tuple(frame.columns), rate)
+                read = (tuple(role_columns(frame)), tuple(frame.columns))
                 self.read_columns[head.version_id] = read
             roots[old] = MappedRoot(
                 dataset_id=dataset_id,
                 lines=lines,
                 columns=read[0],
                 frame_columns=read[1],
-                rate=read[2],
+                year=_one_year(document.get("window")),
+                without_party_totals=not parties_read_with_totals(document),
             )
             heads[dataset_id] = head.version_id
         return Inputs(roots=roots, heads=heads)
@@ -618,6 +630,14 @@ class OpsProver:
                 frame, groupby=groupby, code_index=self.source.groupby_index, subject_id=dataset_id
             )
         return frame
+
+
+def _one_year(window: object) -> int | None:
+    """The year a base definition's `window` is, where it is one fixed year."""
+    if not isinstance(window, Mapping) or window.get("kind") != "range":
+        return None
+    start, end = window.get("from"), window.get("to")
+    return start if isinstance(start, int) and start == end else None
 
 
 def _mapped_dataset(tx: Transaction, spec_id: str) -> str | None:

@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextvars
 import csv
 import dataclasses
+import functools
 import io
 import json
 import os
@@ -57,6 +58,7 @@ from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.inputs import resolved_inputs
+from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2 import builds
@@ -223,9 +225,66 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
     assert again.json()["id"] == facts["id"]
 
 
-def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
+def test_a_calculation_passes_on_the_caution_of_its_input_at_every_depth(rig):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    caution = {
+        "code": "coverage_below_scope",
+        "severity": "warn",
+        "detail": "The data covers less than was asked for.",
+        "params": {"reasons": ["countries_with_data"]},
+    }
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{warnings}', %s::jsonb) "
+        "RETURNING id",
+        json.dumps([caution]),
+    )
+    ranked = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    again = _derived(rig, {"inputs": {"top": ranked}, "steps": [_rank("top", "once_more")]})
+
+    built = _build(rig, again)
+
+    assert built.status_code == 201, built.text
+    facts = built.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    [(first,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["inputs"]["top"])
+    for warnings, name in ((first["warnings"], "aid"), (facts["warnings"], "top")):
+        [passed] = [w for w in warnings if w["code"] == "coverage_below_scope"]
+        assert (passed["params"], passed["inputs"]) == (caution["params"], [name])
+
+
+def test_a_total_names_the_recipient_its_input_has_no_figure_of_at_every_depth(rig):
+    asked = ("country/ETH", "country/GHA", "country/KEN", "country/SOM", "country/UGA")
+    absent = "country/SOM"
+    _, base = _recipients(rig, {ref: 1000 for ref in asked if ref != absent}, named=asked)
+    total = {"op": "aggregate", "by": [], "period": "all", "operation": "sum"}
+    first = _derived(
+        rig, {"inputs": {"aid": base}, "steps": [{**total, "as": "t", "input": "aid"}]}
+    )
+    second = _derived(
+        rig, {"inputs": {"sum": first}, "steps": [{**total, "as": "u", "input": "sum"}]}
+    )
+
+    built = _build(rig, second)
+
+    assert built.status_code == 201, built.text
+    facts = built.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    [(under,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["inputs"]["sum"])
+    for stated, name in ((under, "aid"), (facts, "sum")):
+        [caution] = [w for w in stated["warnings"] if w["code"] == "coverage_below_scope"]
+        assert caution["params"]["reasons"] == ["places_without_data"]
+        assert [place["id"] for place in caution["params"]["places"]] == [absent]
+        assert caution["inputs"] == [name]
+        assert caution["params"]["places"][0]["label"] in caution["detail"]
+
+
+def _recipients(
+    rig, values: dict[str, float], *, named: tuple[str, ...] | None = None
+) -> tuple[str, str]:
     """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016,
-    and its version 2 equivalent, both served by `rig`. Return their ids."""
+    and its version 2 equivalent, both served by `rig`. Return their ids. Their definitions name the
+    recipients `named`, of which those outside `values` have no row."""
     donor = "country/DEU"
     graph = FakeMintGraphReader(
         arcs={
@@ -280,7 +339,7 @@ def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
     )
     scope = Scope.model_validate(
         {
-            "entities": {"financingProvider": [donor], "financingRecipient": list(values)},
+            "entities": {"financingProvider": [donor], "financingRecipient": list(named or values)},
             "facets": {
                 "provenance": {"ref": "OECD_DAC2A"},
                 "measurementMethod": {"ref": "GrantEquivalent"},
@@ -296,12 +355,66 @@ def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
     public = public_definition(dict(base.identity))
-    public["roles"] = {"provider": [donor], "recipient": list(values)}
+    public["roles"] = {"provider": [donor], "recipient": list(named or values)}
     peer, canonical = prepare_definition(public, rules=enabled_rules())
     assert peer != base.spec_id
     # A definition row holds the canonical public definition its id hashes.
     _store_definition(rig.store, peer, json.loads(canonical))
     return base.spec_id, peer
+
+
+def test_a_calculation_leaves_out_the_group_totals_of_a_party_its_input_does_not_name(
+    rig, monkeypatch
+):
+    """Germany's aid, whose definition names no recipient: a sum of it adds the countries alone, and
+    a version computed over every row is built again and still repeats its own figure by its id."""
+    values = {"country/GHA": 1000, "country/KEN": 3000, "DACAfrica": 6000}
+    _, peer = _recipients(rig, values)
+    # A build registers the definition it builds.
+    assert _build(rig, peer).status_code == 201
+    with rig.store.transaction() as tx:
+        canonical = json.loads(read_stored_definitions(tx, [peer])[1][peer].identity_bytes)
+    canonical["roles"] = {"provider": canonical["roles"]["provider"]}
+    base, stated = prepare_definition(canonical, rules=enabled_rules())
+    _store_definition(rig.store, base, json.loads(stated))
+    assert _build(rig, base).json()["coverage"]["rows"] == 3
+
+    by_recipient = {"inputs": {"aid": base}, "steps": [_EACH_SHARE | {"of": "aid"}]}
+    refused = rig.client.post("/v2/datasets", json={"derive": by_recipient})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "derive_step_invalid"
+    # The definition names a variable, which can open no party.
+    assert "next" not in refused.json()
+
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+    with monkeypatch.context() as every_row:
+        every_row.setattr(derived_build, "unstated_parties", lambda *_args, **_kwargs: ())
+        old = _build(rig, derived).json()["id"]
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts - 'party_totals_left_out' WHERE id = %s", old
+    )
+    assert _values_of(rig, old) == [10000]
+    assert _stale(rig, derived)
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert _values_of(rig, facts["id"]) == [4000]
+    assert [party["id"] for party in facts["party_totals_left_out"]] == ["DACAfrica"]
+    [warning] = facts["warnings"]
+    assert warning["code"] == "members_left_out"
+    assert (warning["params"]["input"], warning["params"]["rows"]) == ("aid", 1)
+    assert not _stale(rig, derived)
+
+    [(lost,)] = _sql("SELECT files #>> '{csv,object}' FROM datasets.v2_version WHERE id = %s", old)
+    (rig.files.objects.root / lost).unlink()
+    rebuilt = _build(rig, derived, old)
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert (rebuilt.json()["id"], _values_of(rig, old)) == (old, [10000])
+    assert "party_totals_left_out" not in rebuilt.json()
+    assert _latest(rig, derived) == facts["id"]
 
 
 # `aid` less nothing, through its peer: the peer holds the same amounts, so their difference is 0.
@@ -749,6 +862,11 @@ def test_a_share_of_a_total_over_places_of_several_levels_is_refused_until_they_
             "2016",
         ),
         (
+            {"op": "rank", "by": "value", "period": {"from": 2010, "to": "latest"}},
+            [("2015/2016", 3000)],
+            "2016",
+        ),
+        (
             {
                 "op": "rank",
                 "by": "value",
@@ -769,7 +887,14 @@ def test_a_share_of_a_total_over_places_of_several_levels_is_refused_until_they_
             "2016",
         ),
     ],
-    ids=["sum", "largest", "rank-by-a-mean", "positions", "before-the-latest"],
+    ids=[
+        "sum",
+        "largest",
+        "rank-by-a-mean",
+        "years-with-no-figure",
+        "positions",
+        "before-the-latest",
+    ],
 )
 def test_a_step_over_several_years_builds_and_rebuilds(rig, step, rows, latest):
     derived = _derived(
@@ -783,6 +908,11 @@ def test_a_step_over_several_years_builds_and_rebuilds(rig, step, rows, latest):
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
     assert sorted((row["period"], row["value"]) for row in facts["preview"]) == rows
     assert (facts.get("resolved_periods") or {}).get("period") == latest
+    # The rank from 2010 has 2 of its 7 years. Every other step has each year it asks for.
+    missing = [warning["params"] for warning in facts.get("warnings", [])]
+    assert [(found["years"], found["years_present"], found["count"]) for found in missing] == (
+        [(7, 2, 1)] if (step.get("period") or {}) == {"from": 2010, "to": "latest"} else []
+    )
     rebuilt = _build(rig, derived, facts["id"])
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, facts["id"]), rebuilt.text
 
@@ -797,7 +927,10 @@ def test_a_rank_that_starts_after_the_latest_year_names_its_period(rig):
 
     assert failed.status_code == 422, failed.text
     problem = failed.json()
-    assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "stat_var_unresolved")
+    assert (problem["code"], problem["cause"]) == (
+        "derive_step_invalid",
+        "period_ends_before_it_starts",
+    )
     assert "Choose an earlier from" in problem["detail"]
 
 
@@ -1451,6 +1584,33 @@ def test_a_takedown_after_a_derived_build_withdraws_the_derived_version(rig):
     assert registered == [
         ("working", name, [base_cv]) for name in sorted(file["object"] for file in files.values())
     ]
+
+
+def test_a_derived_build_after_a_lift_issues_its_version_again_with_its_input(rig):
+    from dfo_apis.datasets.serving.builds.takedown import lift_block
+
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    derived_cv = _build(rig, following).json()["id"]
+    base_cv = _latest(rig, base)
+    paths = [
+        f"/v2/datasets/{dataset}/versions/{version}"
+        for dataset, version in ((base, base_cv), (following, derived_cv))
+    ]
+    _take_down(rig, base_cv)
+    lift = functools.partial(
+        lift_block, rig.store, base, lifted_by="test", reason="test", serving=None, apply=True
+    )
+    lift()
+    # The source gives the rows taken down, and no lift named them.
+    assert _build(rig, following).status_code == 410
+    assert [rig.client.get(path).status_code for path in paths] == [410, 410]
+    lift(reissue=[base_cv])
+
+    built = _build(rig, following)
+
+    assert (built.status_code, built.json()["id"]) == (201, derived_cv), built.text
+    assert [rig.client.get(path).status_code for path in paths] == [200, 200]
 
 
 def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):
