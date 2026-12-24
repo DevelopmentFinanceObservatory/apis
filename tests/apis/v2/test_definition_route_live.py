@@ -18,6 +18,7 @@ from dfo_spec_kit.identity import build_projection, mint_spec_id, spec_id_from_v
 from dfo_spec_kit.identity import canonicalize as jcs
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.analysis.builds.build import input_lines
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
@@ -1234,10 +1235,52 @@ def test_a_step_its_input_lines_rule_out_answers_422_at_its_member(
     assert _sql("SELECT count(*) FROM datasets.spec_registry") == registered
 
 
+def test_a_step_that_names_an_unstated_party_is_given_the_edit_that_opens_it(client: TestClient):
+    flow = _stored(client, {**_FLOW, "family": "test-flow"})
+    steps = [
+        {"as": "f", "op": "filter", "input": "a", "where": _POSITIVE},
+        {"as": "t", "op": "aggregate", "input": "f", "by": "recipient"},
+    ]
+    problem = _problem(
+        client.post("/v2/datasets", json=_derive({"a": flow}, steps)), 422, "derive_step_invalid"
+    )
+
+    [edit] = problem["next"]
+    opened = client.request(edit["method"], edit["href"], json=edit["body"])
+
+    assert opened.status_code == 201, opened.text
+    assert opened.json()["definition"]["open_roles"] == ["provider", "recipient"]
+    derived = client.post("/v2/datasets", json=_derive({"a": opened.json()["id"]}, steps))
+    assert derived.status_code == 201, derived.text
+
+
+def test_a_build_reads_the_lines_a_derive_was_posted_under(
+    client: TestClient, store: LiveDatasetStore
+):
+    """A variable between parties that names no role has no line for each place, at posting
+    and in the build, where every other variable has one."""
+    index = get_index()
+    between = index.statvars[0].dcid
+    inputs = {
+        name: _stored(client, {**_V2_DEFINITION, "roles": {}, "shape": {"variable": variable}})
+        for name, variable in {"v": between, "p": "Test_AtPlaces"}.items()
+    }
+    by_place = [{"as": "t", "op": "aggregate", "input": "INPUT", "by": "place"}]
+
+    with store.transaction() as tx:
+        lines = input_lines(tx, {"inputs": inputs}, code_index=index)
+
+    assert {name: set(held.keys) for name, held in lines.items()} == {"v": set(), "p": {"place"}}
+    for name, status in {"v": 422, "p": 201}.items():
+        steps = [{**by_place[0], "input": name}]
+        response = client.post("/v2/datasets", json=_derive({name: inputs[name]}, steps))
+        assert response.status_code == status
+
+
 @pytest.mark.parametrize(
     ("members", "member", "named"),
     [
-        ({"open_roles": ["place"]}, "open_roles", "holds every place"),
+        ({"open_roles": ["place"]}, "open_roles", "Leave place out"),
         ({"open_roles": ["provider", "sector"]}, "open_roles", "shape.slots.sector"),
         ({"facets": {"provenance": None}}, "facets/provenance", "provenance"),
     ],

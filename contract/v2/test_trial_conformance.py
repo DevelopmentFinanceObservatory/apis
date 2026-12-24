@@ -1811,6 +1811,10 @@ def test_a_warning_that_names_members_carries_them():
         bare = {"code": code, "severity": "warn"}
         assert schema_errors(bare, "Warning"), code
         assert schema_errors({**bare, "params": members}, "Warning") == [], code
+    left_out = {"code": "members_left_out", "severity": "warn"}
+    pairs = {"combinations": [[*members["members"], {"id": "country/FRA", "label": "France"}]]}
+    assert schema_errors({**left_out, "params": pairs}, "Warning") == []
+    assert schema_errors({**left_out, "params": {"kind": "unmatched"}}, "Warning")
     for code in ("sums_components", "splices_components"):
         bare = {"code": code, "severity": "info"}
         assert schema_errors(bare, "Warning") == [], code
@@ -1850,6 +1854,17 @@ def test_an_amounts_overlap_names_its_series_or_carries_no_params():
         {"members": [aid, grants, aid]},
         {"members": [aid, "dc/grants"]},
     ):
+        assert schema_errors({**bare, "params": wrong}, "Warning"), wrong
+
+
+def test_mixed_measures_name_each_measure_and_count_their_spans():
+    bare = {"code": "measures_mixed", "severity": "warn"}
+    measures = [{"label": "net disbursements", "to": 2017}, {"label": "grants", "from": 2018}]
+    spans = {"spans": [{"from": 2017, "to": 2018}], "count": 1}
+    assert schema_errors({**bare, "params": {"measures": measures}}, "Warning") == []
+    assert schema_errors({**bare, "params": {"measures": measures, **spans}}, "Warning") == []
+    assert schema_errors(bare, "Warning")
+    for wrong in (spans, {"measures": measures[:1]}, {"measures": measures, "count": 1}):
         assert schema_errors({**bare, "params": wrong}, "Warning"), wrong
 
 

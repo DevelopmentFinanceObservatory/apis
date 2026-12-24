@@ -126,6 +126,20 @@
       },
       "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"inputs\":{\"aid\":\"cv_11111111111111111111111111111111\",\"total\":\"cv_22222222222222222222222222222222\"},\"resolved_periods\":{\"from\":{\"grown\":\"2015\"},\"period\":\"2023\",\"rule\":\"half1\"},\"rows_sha256\":\"bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e\"}",
       "id": "cv_1ac4e669790d0c6fe623d77b3b2b5304"
+    },
+    {
+      "name": "derived-party-totals-left-out",
+      "description": "A version whose inputs were read without the group totals of a party their definitions leave unstated hashes party_totals as left_out.",
+      "dataset": "spec_dddddddddddddddddddddddddddddddd",
+      "rows_sha256": "bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e",
+      "inputs": {
+        "aid": "cv_11111111111111111111111111111111",
+        "total": "cv_22222222222222222222222222222222"
+      },
+      "resolved_periods": null,
+      "party_totals": "left_out",
+      "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"inputs\":{\"aid\":\"cv_11111111111111111111111111111111\",\"total\":\"cv_22222222222222222222222222222222\"},\"party_totals\":\"left_out\",\"resolved_periods\":null,\"rows_sha256\":\"bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e\"}",
+      "id": "cv_9a8418796dabf157835721ae620f8866"
     }
   ]
 }

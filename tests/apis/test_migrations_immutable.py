@@ -196,6 +196,7 @@ _DATASET_STORE = {
     "1029_v2_dataset_block.sql": "8867e91bebdf21cf0f0a37f5026fc93c0bc945f3eaa7e6f9ed7ba8507219f441",
     "1030_v2_head_scope.sql": "3766e6c23023e5b95dd574f8618185bbf57ff924c9e122c63e7a33a13ccb36d3",
     "1031_capped_place_list.sql": "4b33c31449ca0594708a9a08848c04f47b30e8bf4bb98fa168f0702d3ba4f645",
+    "1032_v2_takedown_cause.sql": "9cd59e571a0f3a536ae771fb83b8104df17d7284660f3202517a22957271bb61",
 }
 
 _PRESENTATION_STORE = {

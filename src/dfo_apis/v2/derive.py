@@ -27,7 +27,14 @@ in this order:
    refuses a step of the wrong form, a step whose `input` or `of` names neither an input nor an
    earlier step, and a name used twice, with `400 request_invalid` at the step. A `by` of a
    `share`, `compare` or `join` that repeats a column of a side or names `period` answers it at
-   the `by`, and a `share` by a map that states `match: "pooled"` at the `match`.
+   the `by`, and a `share` by a map that states `match: "pooled"` at the `match`. Members of one
+   step that contradict one another answer it at the member (`derived.StepInvalid`): a `rank`
+   whose `from` is after its `to`, one with `per_period` over one year, one with `operation`
+   over one year or beside `per_period`, one with `output: "position"` without both
+   `per_period` and `limit: "all"`, one with those two and no `output`, a `partition_by` that
+   repeats a column or names `period`, an `aggregate` with `period: "all"` whose `by` names
+   `period`, one with an empty `by` and no `period: "all"`, and a `filter` that compares
+   anything but `period` with a value counted from the latest period.
 5. Lines. Each input's lines come from its stored definition, and each step's from its inputs'
    (`lines.tree_lines`). An input whose tree has a base definition no version of which can build
    (`runtime.unread_members`) answers `422 requested_option_unavailable` at the input. A step the lines rule out answers `422` at its member, as
@@ -37,15 +44,25 @@ in this order:
      by a role with no code hierarchy whose codes add up to their ancestors (`level_axes` of
      the code index's declarations), or by an `operation` other than `sum`:
      `rollup_not_summable`.
-   - a `growth` over a span of periods (a `growth`, or a `rank` over `{"last": n}` with n of 2
-     or more, through any `filter`), and a `rank` over a span at any period but `latest`, since
-     it ranks each line by its one whole span: cause `derived_input_unusable`.
-   - an `aggregate` by or a `filter` on a column its input lacks, a `join` or `compare` by a
+   - a `growth` over a span of periods (a `growth`, or a `rank` or `aggregate` that makes one
+     value of several years, through any `filter`), and a `rank` over a span at any period but
+     `latest`, since it ranks each line by its one whole span: cause `derived_input_unusable`.
+   - a `rank`, a `share`, a relative `growth`, or an `aggregate` or `compare` that adds, over
+     positions in a ranking (`Lines.positions`), which are no amounts: cause `derived_input_ordinal`.
+   - a `rank` whose `partition_by` names a column its input lacks: cause `role_ambiguous`. One
+     that names every key column leaves none to rank, as an input of one line does, and answers `400 request_invalid`.
+   - an `aggregate` by or a `filter` on a column its input lacks (an `aggregate` directly over a
+     base dataset may name a code column the dataset leaves out whose codes add up to its total,
+     `lines.Lines.codes`), a `join` or `compare` by a
      column a side lacks, a `compare` that states no `by` whose sides have different key
      columns, and one whose `by` leaves out a key column of a side: cause `role_ambiguous`.
    - a `share` by a column its input lacks, a keyed one over an `of` with no such column, and
      one that states no `match` where its lines leave two readings (`lines.share_match`): cause
      `share_of_key_unknown`.
+
+   Where the column is a party of a flow that the input's definition neither binds nor opens
+   (`Lines.unstated`), the refusal offers the edit that opens it as `next`, if the definition can
+   take that edit.
 
    A `compare` whose `by` is every key column of both sides, each under one name, is stored
    with no `by`, the form that says the same.
@@ -91,9 +108,9 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any
 
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
@@ -104,21 +121,27 @@ from dfo_apis.datasets.analysis.builds.tree import StepRefused, check_steps
 from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.specs.derived import DERIVED, PAIRED, canonical_pairing, column_name
+from dfo_apis.stores.specs.derived import (
+    DERIVED,
+    PAIRED,
+    StepInvalid,
+    bound_offset,
+    canonical_pairing,
+    column_name,
+)
 from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
-from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
+from dfo_apis.stores.specs.runtime import codes_overlap, enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.codes import v2_code
 from dfo_apis.v2.contract import input_bounds
 from dfo_apis.v2.datasets import stored_definition
 from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
-from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.problems import ProblemError, next_request
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import withdrawal_problem
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -216,16 +239,11 @@ class _Tree:
                         ),
                     )
                 aliases = enabled_rules().aliases
-                lines = line_rules.base_lines(
-                    definition, name=lambda word: column_name(word, aliases)
+                self.lines[target] = line_rules.base_lines(
+                    definition,
+                    between_parties=self.between_parties,
+                    name=lambda word: column_name(word, aliases),
                 )
-                named = definition.get("roles") or definition.get("entities")
-                if lines.keys == {"place"} and not named:
-                    shape = cast("Mapping[str, Any]", definition["shape"])
-                    variable = shape.get("variable") or shape.get("id")
-                    if variable and self.between_parties(variable):
-                        lines = Lines(keys=frozenset(), base=True)
-                self.lines[target] = lines
         return self.lines[target]
 
 
@@ -234,8 +252,8 @@ def _tree(runtime: DatasetsRuntime) -> _Tree:
 
     def between_parties(variable: str) -> bool:
         with runtime.request_scope():
-            row = runtime.definition_deps().code_index.statvar_by_dcid(variable)
-        return row is not None and any(map(role_key_axis, row.observation_properties))
+            code_index = runtime.definition_deps().code_index
+            return line_rules.variables_between_parties(code_index)(variable)
 
     return _Tree(between_parties=between_parties)
 
@@ -497,9 +515,17 @@ def _canonical(definition: Mapping[str, Any], *, pointer: str) -> tuple[str, byt
     try:
         DERIVED.validate_python(definition, strict=True)
     except ValidationError as error:
+        at = _schema_pointer(error, pointer=pointer)
+        years = any(
+            at.startswith(f"{pointer}/steps/{index}/period") and step["op"] == "aggregate"
+            for index, step in enumerate(definition["steps"])
+        )
         raise _invalid(
-            "The derive does not match the derived definition schema.",
-            pointer=_schema_pointer(error, pointer=pointer),
+            "The derive does not match the derived definition schema."
+            if not years
+            else "An aggregate's period is all alone. To aggregate some of the years, add a "
+            "filter step on period before it.",
+            pointer=at,
         ) from None
     rules = enabled_rules()
     for index, step in enumerate(definition["steps"]):
@@ -518,6 +544,8 @@ def _canonical(definition: Mapping[str, Any], *, pointer: str) -> tuple[str, byt
             )
     try:
         return prepare_definition(definition, rules=rules)
+    except StepInvalid as exc:
+        raise _invalid(f"{exc}.", pointer=f"{pointer}/steps/{exc.step}/{exc.member}") from None
     except IdentityError as exc:
         raise _invalid(str(exc), pointer=pointer) from None
 
@@ -594,13 +622,41 @@ def _check_lines(
         with runtime.request_scope():
             return frozenset(level_axes(runtime.definition_deps().code_index.declarations))
 
-    _check_steps(
-        document,
-        lines,
-        posted=posted,
-        pointer=pointer,
-        restored=restored,
-        rollup_roles=rollup_roles,
+    try:
+        _check_steps(
+            document,
+            lines,
+            posted=posted,
+            pointer=pointer,
+            restored=restored,
+            rollup_roles=rollup_roles,
+        )
+    except _PartyUnstated as refused:
+        if (request := _opened(refused, document, tree=tree)) is not None:
+            refused.detail = f"{refused.detail} The request in next opens it."
+            refused.next_requests = [request]
+        raise
+
+
+def _opened(
+    refused: _PartyUnstated, document: Mapping[str, Any], *, tree: _Tree
+) -> dict[str, Any] | None:
+    """The request that stores the base input `refused` reads, by itself or through the steps over
+    it, with the party opened. `None` where its definition can open no party, such as one that
+    names a statistical variable."""
+    inputs = {step["as"]: step["input"] for step in document["steps"]}
+    name = refused.name
+    while name in inputs:
+        name = inputs[name]
+    dataset_id = _dataset_of(document["inputs"][name])
+    definition = tree.definitions.get(dataset_id) or {}
+    opened = sorted({*definition.get("open_roles", ()), refused.word})
+    try:
+        prepare_definition({**definition, "open_roles": opened}, rules=enabled_rules())
+    except IdentityError:
+        return None
+    return next_request(
+        "POST", "/v2/datasets", body={"base": dataset_id, "set": {"open_roles": opened}}
     )
 
 
@@ -627,9 +683,13 @@ def _check_steps(
         at = f"{pointer}/steps/{index}"
         source = lines[step["input"]]
         posted_step = posted[index]
+        _check_amounts(step, lines, at=at)
         match step["op"]:
-            case "rank" | "growth":
+            case "growth":
                 _check_periods(step, source, at=at)
+            case "rank":
+                _check_periods(step, source, at=at)
+                _check_partition(step, source, at=at)
             case "aggregate":
                 _check_aggregate(
                     step, posted_step, source, at=at, aliases=aliases, rollup_roles=rollup_roles
@@ -664,6 +724,48 @@ def _check_steps(
         ) from None
 
 
+def _check_amounts(step: Mapping[str, Any], lines: Mapping[str, Lines], *, at: str) -> None:
+    """Refuse a `rank`, a `share`, a relative `growth` or a sum over positions in a ranking."""
+    if step["op"] not in ("rank", "share") and (step["op"], step.get("operation")) not in (
+        ("growth", "relative"),
+        ("aggregate", "sum"),
+        ("compare", "sum"),
+    ):
+        return
+    for side in ("input", "of"):
+        if side in step and lines[step[side]].positions:
+            raise ProblemError(
+                "derive_step_invalid",
+                cause="derived_input_ordinal",
+                detail=(
+                    f"The values of {step[side]} are positions in a ranking, which can be "
+                    "subtracted and not added, ranked, divided or read as a relative change. Read the "
+                    "input of the rank step, or give the rank step a limit for amounts."
+                ),
+                pointer=f"{at}/{side}",
+            )
+
+
+def _check_partition(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
+    """Refuse a `rank` of a single line, one within a column its input lacks, and one that
+    leaves no key to rank."""
+    if not source.names:
+        raise _invalid(
+            f"{step['input']} has one line, so there is nothing to rank. Rank a step that keeps a "
+            "column besides period.",
+            pointer=f"{at}/input",
+        )
+    within = frozenset(step.get("partition_by", ()))
+    for word in sorted(within):
+        _check_column(word, source, name=step["input"], pointer=f"{at}/partition_by")
+    if within and source.keys <= within:
+        raise _invalid(
+            f"partition_by names every key column of {step['input']}, {_listed(source.keys)}, so "
+            "each group has one line and nothing to rank. Leave out the column to rank.",
+            pointer=f"{at}/partition_by",
+        )
+
+
 def _check_periods(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
     """Refuse a `growth` over a span of periods, a `rank` over one at any period but `latest`,
     and a `growth` whose `from` is not before its `to`. A `rank` over a span ranks each line by
@@ -694,7 +796,7 @@ def _check_periods(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
     if isinstance(start, int) and isinstance(end, int):
         ordered = start < end
     else:
-        first, last = line_rules.offset(start), line_rules.offset(end)
+        first, last = bound_offset(start), bound_offset(end)
         ordered = first is None or last is None or first < last
     if not ordered:
         raise _invalid("A growth's from comes before its to.", pointer=f"{at}/period")
@@ -714,7 +816,7 @@ def _check_aggregate(
     for item in step["by"]:
         word = item["role"] if line_rules.is_level(item) else item
         item_at = _by_pointer(posted, word, at=at, aliases=aliases)
-        if word != PERIOD:
+        if word != PERIOD and not source.groups_by(word):
             _check_column(word, source, name=step["input"], pointer=item_at)
         if not line_rules.is_level(item):
             continue
@@ -769,8 +871,7 @@ def _check_compare(
             detail=(
                 f"{step['input']} has the key columns {_listed(source.keys)} and "
                 f"{step['of']} has {_listed(of.keys)}. A compare matches every key column of "
-                "both sides. Send a by that maps each key column of the input to the column of "
-                "of with the same members."
+                f"both sides. {_compare_edit(step, lines)}"
             ),
             pointer=f"{at}/by" if stated else f"{at}/of",
         )
@@ -783,6 +884,32 @@ def _check_compare(
                 pointer=f"{at}/by",
             )
         del step["by"]
+
+
+def _compare_edit(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> str:
+    """The edit that lets `step`, a compare that leaves a key column unmatched, match every one."""
+    sides = sorted((step["input"], step["of"]), key=lambda side: len(lines[side].keys))
+    fewer, more = (lines[side].keys for side in sides)
+    if len(fewer) == len(more):
+        return (
+            "Send a by that maps each key column of the input to the column of of with the same "
+            "members."
+        )
+    if not fewer:
+        return (
+            f"Add an aggregate step over {sides[1]} by period alone, and compare that step with "
+            "no by."
+        )
+    if fewer < more:
+        return (
+            f"Add an aggregate step over {sides[1]} by {_listed(fewer)}, and compare that step "
+            "with no by."
+        )
+    return (
+        f"Add an aggregate step over {sides[1]} that keeps {len(fewer)} of its key columns, and "
+        "compare that step by a map of each key column of the input to the column of of with the "
+        "same members."
+    )
 
 
 def _check_share(
@@ -800,13 +927,17 @@ def _check_share(
             raise _invalid("A share with no by states no match.", pointer=f"{at}/match")
         return
     source, of = lines[step["input"]], lines[step["of"]]
+    for word in sorted(pairs.keys() & source.unstated):
+        raise _PartyUnstated(
+            word, name=step["input"], pointer=f"{at}/by", cause="share_of_key_unknown"
+        )
     if unknown := pairs.keys() - source.names:
         raise ProblemError(
             "derive_step_invalid",
             cause="share_of_key_unknown",
             detail=(
                 f"{step['input']} has no column {_listed(frozenset(unknown))}. Its columns: "
-                f"{_listed(source.names)}."
+                f"{_listed(source.names)}.{_edit_for(unknown, source, name=step['input'])}"
             ),
             pointer=f"{at}/by",
         )
@@ -820,33 +951,90 @@ def _check_share(
             cause="share_of_key_unknown",
             detail=(
                 f"{step['of']} has no column {_listed(lacking)}. Its columns: {_listed(of.names)}."
+                f"{_edit_for(lacking, of, name=step['of'])}"
             ),
             pointer=f"{at}/by",
         )
     if match is None or (match == "keyed" and lacking):
         unkeyed = _listed(frozenset(pairs.values()) - of.keys)
+        # A map needs a column of `of` for each of `by`, one of them under another name.
+        mapped = (
+            f"a by that maps each column of the input to the column of {step['of']} with the same "
+            "members, "
+            if len(of.names) >= len(pairs) and of.names - pairs.keys()
+            else ""
+        )
         raise ProblemError(
             "derive_step_invalid",
             cause="share_of_key_unknown",
             detail=(
                 f"{step['of']} has no key column {unkeyed}. Its key columns: {_listed(of.keys)}. "
                 f'Its other columns: {_listed(of.columns)}. Send match "pooled" to divide every '
-                f"line by the total of {step['of']}, a by that maps each column of the input to "
-                f"the column of of with the same members, or an of with a line for each {unkeyed}."
+                f"line by the total of {step['of']}, {mapped}or an of with a line for each "
+                f"{unkeyed}."
             ),
             pointer=f"{at}/of",
         )
     step["match"] = match
 
 
+class _PartyUnstated(ProblemError):
+    """A step names the party `word` of `name`, whose base definition neither binds nor opens
+    it."""
+
+    def __init__(
+        self, word: str, *, name: str, pointer: str, cause: str = "role_ambiguous"
+    ) -> None:
+        super().__init__(
+            "derive_step_invalid",
+            cause=cause,
+            detail=(
+                f"The definition of {name} says nothing of its {word}, so no step can name it. "
+                f"Derive from a dataset whose definition opens or names the {word}."
+            ),
+            pointer=pointer,
+        )
+        self.word = word
+        self.name = name
+
+
 def _check_column(word: str, lines: Lines, *, name: str, pointer: str) -> None:
+    if word in lines.unstated:
+        raise _PartyUnstated(word, name=name, pointer=pointer)
     if word not in lines.names:
         raise ProblemError(
             "derive_step_invalid",
             cause="role_ambiguous",
-            detail=f"{name} has no column {word}. Its columns: {_listed(lines.names)}.",
+            detail=(
+                f"{name} has no column {word}. Its columns: {_listed(lines.names)}."
+                f"{_edit_for({word}, lines, name=name)}"
+            ),
             pointer=pointer,
         )
+
+
+def _edit_for(words: Collection[str], lines: Lines, *, name: str) -> str:
+    """The edit that gives `name` a line for each code of the first of `words` that is a code column
+    the base dataset under it leaves out, empty where none is."""
+    for word in sorted(words):
+        if word in lines.codes:
+            return (
+                f" The dataset under {name} leaves {word} out. Add an aggregate step directly over "
+                f"that dataset by {word} and each other column to keep, and read that step here."
+            )
+        if word in lines.overlapping and codes_overlap(word):
+            return (
+                f" The dataset under {name} leaves {word} out, and its codes overlap, so they do "
+                "not add up. Make one dataset for each code to read, with "
+                f"shape.slots.{word} set to that code, and leave {word} out of the steps."
+            )
+        if word in lines.overlapping:
+            return (
+                f" The dataset under {name} leaves {word} out, and its codes do not add up to the "
+                f"dataset's total. Set shape.slots.{word} of that dataset to a set of codes for a "
+                "line for each."
+            )
+    return ""
 
 
 def _check_tree(steps: Sequence[Mapping[str, Any]], *, pointer: str) -> None:

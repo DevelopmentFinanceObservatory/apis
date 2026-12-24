@@ -82,15 +82,18 @@ def test_the_keys_that_match_in_no_period_are_named_under_their_sides_columns() 
         [
             {"stat_var": "dcid:Y", "place": code, "time_period": "2020", "value": 1.0}
             for code in ("KEN", "GHA")
-        ],
+        ]
+        + [{"stat_var": "dcid:Y", "place": "UGA", "time_period": "2018", "value": 1.0}],
         role_keys=["place"],
     )
 
     result = run_join(left, right, join_keys=("reporter",), right_keys={"reporter": "place"})
 
     assert result.left_dropped_key_count == 3
-    assert result.left_unmatched_keys == ((("reporter", "TZA"),), (("reporter", "UGA"),))
+    assert result.left_unmatched_keys == ((("reporter", "TZA"),),)
     assert result.right_unmatched_keys == ((("place", "GHA"),),)
+    assert result.keys_without_shared_period == ((("reporter", "UGA"),),)
+    assert (result.left_unmatched_entity_count, result.right_unmatched_entity_count) == (2, 2)
 
 
 def test_policy_unmatched_keys_are_dropped_and_counted_on_both_sides() -> None:

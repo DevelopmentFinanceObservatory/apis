@@ -67,8 +67,8 @@ def series_counted_twice(
         edit += "."
     return SharedAmountsRefusal(
         SharedAmountsCause.SERIES_COUNTED_TWICE,
-        f"{_related(labels, relation, both=_both(labels))}, so adding the two counts the same "
-        f"amounts twice. {edit}",
+        f"{_opening(_related(labels, relation, both=_both(labels)))}, so adding the two counts "
+        f"the same amounts twice. {edit}",
     )
 
 
@@ -78,7 +78,7 @@ def stock_added_over_years(label: str, *, part: str = "") -> SharedAmountsRefusa
     has = f" that includes {part}" if part and part != label else ""
     return SharedAmountsRefusal(
         SharedAmountsCause.STOCK_ADDED_OVER_YEARS,
-        f"{label} is an amount at one date{has}, so adding years counts the same money again. "
+        f"{_opening(label)} is an amount at one date{has}, so adding years counts the same money again. "
         'Use the latest year, or send operation "mean".',
     )
 
@@ -95,17 +95,17 @@ def share_part_outside(
     is under that of the whole, whose rows are those coded to it alone."""
     if whole_inside_part:
         fault = (
-            f"{part} includes {whole}, so the total of this share is inside its part. Swap the "
+            f"{_opening(part)} includes {whole}, so the total of this share is inside its part. Swap the "
             "two to get the share."
         )
     elif coded_under_whole:
         fault = (
-            f"{whole} has only the amounts coded to it directly, which leave out those of {part}, "
+            f"{_opening(whole)} has only the amounts coded to it directly, which leave out those of {part}, "
             "so it cannot be the total of this share. Divide by the sum of the two and of the "
             "other codes under it."
         )
     else:
-        fault = f"{part} is not part of {whole}, so it cannot be a share of that total."
+        fault = f"{_opening(part)} is not part of {whole}, so it cannot be a share of that total."
     return SharedAmountsRefusal(SharedAmountsCause.SHARE_PART_OUTSIDE, f"{fault} {_AS_A_RATIO}")
 
 
@@ -131,7 +131,7 @@ def series_overlap_message(
     if relation is SeriesRelation.NOT_KNOWN:
         known = "It could not be checked whether they include the same amounts"
     else:
-        known = _related(labels, relation, both="The two")
+        known = _opening(_related(labels, relation, both="The two"))
     return f"A figure here {does} {both}{when}. {known}, so the figure {counts}."
 
 
@@ -172,7 +172,7 @@ def added_over_years_message(label: str, counted: AddedOverYears, *, certain: bo
     known = (
         f"It could not be checked whether {label} is an amount at one date"
         if counted == "not_known"
-        else f"{label} is {'a count' if counted == 'people' else 'an amount'} at one date"
+        else f"{_opening(label)} is {'a count' if counted == 'people' else 'an amount'} at one date"
     )
     return (
         f"A figure here adds up {label} over several years. {known}, so the figure "
@@ -200,15 +200,22 @@ def share_unsettled_message(
     parties tell the sides apart, the labels are those of `amount_of`."""
     when = f" for {period}" if period else ""
     known = (
-        f"{whole} has no amount {_OF_ROLE.get(role, 'in')} {lacking}{when}, which {part} includes, "
+        f"{_opening(whole)} has no amount {_OF_ROLE.get(role, 'in')} {lacking}{when}, which {part} includes, "
         "so the figure may not be a true share"
         if lacking
-        else f"{whole} includes only some of {part}, so the figure may not be a true share"
+        else f"{_opening(whole)} includes only some of {part}, so the figure may not be a true share"
         if partly
         else f"It could not be checked whether {whole} includes all of {part}, so the figure may "
         "not be a true share"
     )
     return f"A figure here gives {part} as a share of {whole}. {known}. {_AS_A_RATIO}"
+
+
+def _opening(text: str) -> str:
+    """`text` as the start of a sentence, with a capital where its first word is a plain one in
+    lower case. An id stays as it is."""
+    first = text.partition(" ")[0].replace("-", "")
+    return text[:1].upper() + text[1:] if first.isalpha() and first.islower() else text
 
 
 def _told_apart(labels: Labels) -> bool:

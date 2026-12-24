@@ -4,7 +4,7 @@ import gzip
 import hashlib
 import json
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from functools import cache
 from pathlib import Path
 from typing import Any, Literal
@@ -33,13 +33,24 @@ from dfo_apis.stores.specs.v2 import (
     select_family,
     unpublished_sources,
 )
-from dfo_data_tools.indexes.code_index.model.declarations import DATASETS, IDS
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    CODE_SYSTEMS,
+    COMPOSITES,
+    DATASETS,
+    IDS,
+)
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 logger = logging.getLogger(__name__)
 
 _PARTY_DATASETS = frozenset({*(dataset.id for dataset in DATASETS), IDS})
 """The datasets whose every variable is observed between parties and none at a place."""
+_CODE_SYSTEMS = {system.code_system: system for system in CODE_SYSTEMS}
+_COMPOSED_OF = {
+    composite.provenance: frozenset(component.dataset for component in composite.components)
+    for composite in COMPOSITES
+}
+"""The datasets each composite provenance reads, which its family does not all name."""
 
 
 class IdentitySettings(BaseSettings):
@@ -140,24 +151,81 @@ def unread_members(document: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(unread)
 
 
-def holds_every_place(document: Mapping[str, Any]) -> bool:
+def holds_every_place(
+    document: Mapping[str, Any], *, between_parties: Callable[[str], bool]
+) -> bool:
     """Whether the public base definition `document` reads every place its data covers: it
-    names no role, bound or open, and its measure is observed at places. A measure whose
-    families are all published by datasets of flows between parties (`_PARTY_DATASETS`) is
-    not. A definition naming a variable states no measure, and counts as observed at places."""
+    names no role, bound or open, and what it measures is observed at places. A measure is not
+    where a family of it is published by datasets of flows between parties alone
+    (`_PARTY_DATASETS`), or by those alone among the provenances the definition names. A
+    definition naming a variable states no measure, so `between_parties` answers for it.
+
+    The build of such a definition reads the countries with data alone where the full list of
+    places is too large or cannot be read (`dfo_data_tools.materialise.reads.place_scope`), and
+    its version says so in a `coverage_below_scope` warning."""
     shape = document.get("shape")
     if not shape or document.get("roles") or document.get("open_roles"):
         return False
     if "variable" in shape:
-        return True
+        return not between_parties(shape["variable"])
     measure = {key: shape[name] for key, name in SHAPE_FIELDS.items() if name in shape}
     families = enabled_rules().working.families_for({"kind": "statvar_schema", **measure})
     stated = document.get("family")
+    provenance = document.get("facets", {}).get("provenance")
+    named = frozenset(provenance["set"] if isinstance(provenance, dict) else [provenance])
     return not any(
-        family.datasets and family.datasets <= _PARTY_DATASETS
+        family.datasets and (family.datasets & named or family.datasets) <= _PARTY_DATASETS
         for family in families
         if stated is None or family.id == stated
     )
+
+
+def codes_overlap(column: str) -> bool:
+    """Whether an amount may stand under several codes of the code column `column`, so a sum over
+    them counts it more than once."""
+    system = _CODE_SYSTEMS.get(column)
+    return system is not None and not system.summable
+
+
+def left_out_codes(document: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:
+    """The code columns the public base definition `document` leaves out, whose every code its rows
+    therefore hold: those whose codes add up to its total, and the rest.
+
+    The codes of a column add up to the total where its code system is `summable` and every dataset
+    read states the column on every variable (`declared_by_every_statvar_of`). A variable with no
+    code would be a part of the total that no code shows. A definition naming a variable leaves
+    nothing out. Where it names no family, a column must pass in each family of its measure that has
+    the slots it states."""
+    shape = document.get("shape")
+    if not shape or "variable" in shape:
+        return frozenset(), frozenset()
+    measure = {key: shape[name] for key, name in SHAPE_FIELDS.items() if name in shape}
+    stated = document.get("family")
+    slots = shape.get("slots", {})
+    families = [
+        family
+        for family in enabled_rules().working.families_for({"kind": "statvar_schema", **measure})
+        if (family.id == stated if stated else slots.keys() <= {*family.properties})
+    ]
+    if not families:
+        return frozenset(), frozenset()
+    provenance = document.get("facets", {}).get("provenance")
+    named = provenance["set"] if isinstance(provenance, dict) else [provenance]
+    datasets = frozenset().union(
+        *(family.datasets for family in families), *(_COMPOSED_OF.get(ref, ()) for ref in named)
+    )
+    bound = {slot for slot, binding in slots.items() if binding is not None}
+    columns = frozenset.union(*(frozenset(family.properties) for family in families)) - bound
+    systems = {column: _CODE_SYSTEMS[column] for column in columns & _CODE_SYSTEMS.keys()}
+    adding_up = frozenset(
+        column
+        for column, system in systems.items()
+        if datasets
+        and system.summable
+        and datasets <= {*system.declared_by_every_statvar_of}
+        and all(column in family.properties for family in families)
+    )
+    return adding_up, frozenset(systems) - adding_up
 
 
 def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:

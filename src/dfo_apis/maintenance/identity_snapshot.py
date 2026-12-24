@@ -476,6 +476,10 @@ _PROOF = "a proof that a recipe computes an identity version 2 dataset"
 _DATASET = "the id of a spec_registry row, which is read"
 _VERSION = "it names a version without its dataset. The v2_version row that states both is read"
 _OPERATOR = "who withdrew or checked a version, and why"
+_CLOSED = (
+    "a version a takedown closed or named, whose version_record, version_revocation or v2_version "
+    "row is read"
+)
 _LOAD = "an identity load wrote it"
 _PIN = "admin migrate-pins and the cited-frame backfill write it from pins and citations"
 _COMPONENT = "it names components, shares or people, whose own rows are read"
@@ -645,8 +649,15 @@ UNREAD = _declared(
     ),
     ("datasets.version_write", "version_id object_name inputs", _VERSION),
     ("datasets.version_write", "tier", _OWN),
+    ("datasets.takedown_cause", "closed root", _CLOSED),
+    ("datasets.takedown_cause", "why", _OWN),
+    ("datasets.takedown_cause", "set_by freed_by free_reason", _OPERATOR),
     ("datasets.withdrawal", "version_id replaced_by", _VERSION),
     ("datasets.withdrawal", "withdrawn_by reason", _OPERATOR),
+    ("datasets.withdrawal_ended", "closed", _CLOSED),
+    ("datasets.withdrawal_ended", "replaced_by", _VERSION),
+    ("datasets.withdrawal_ended", "withdrawn_by reason verified_by", _OPERATOR),
+    ("datasets.withdrawal_ended", "trace_id ended_by", _OWN),
     ("datasets.withdrawal_purge", "version_id", _VERSION),
     ("datasets.withdrawal_purge", "verified_by", _OPERATOR),
     ("presentation.component", "component_id composition_id", _COMPONENT),

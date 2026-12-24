@@ -150,6 +150,7 @@ def call_verb(
     memberships: Memberships | None = None,
     with_amounts: bool = False,
     most_amounts: int | None = None,
+    states_coverage: bool = False,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
     `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
@@ -159,11 +160,15 @@ def call_verb(
     `total_members` gives each party total's members, which a rank's step counts where it
     leaves totals out of a role it ranks (`call_steps.call_step`).
     `memberships` gives the parties inside each total, by which a sum over a flow role keeps its
-    totals or leaves them out (`kernel.party_totals`), and places of any level are added up.
+    totals or leaves them out (`kernel.party_totals`), and places of any level are added up. With
+    them a sum of rank positions is refused.
     `None` reads the frame's party and place-type columns alone, and refuses what they do not
     tell apart (`kernel.common`). `with_amounts` states what each value of the result adds up,
     for the check of the last step's values (`run.amounts.counted_twice`), where that takes no
     more than `most_amounts` rows.
+    `states_coverage` says that the caller states what a call lacks (`evaluate.Policy`): the
+    coverage floor then holds only for an `aggregate` that can add rows and does not set
+    `allow_sparse_breakdowns`, no `stat_var_<axis>` column is in the grid of any call, and `VerbCall.cells_short` has the grid of a call below it.
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -171,12 +176,18 @@ def call_verb(
     """
     check_slots(op_spec, inputs)
     first = inputs["frame_ref"]
+    if memberships is not None and (
+        isinstance(op_spec, SumOfOpSpec)
+        or (isinstance(op_spec, AggregateOpSpec) and op_spec.aggregation == "sum")
+    ):
+        require_measured([(f"the {slot}", frame) for slot, frame in inputs.items()])
     match op_spec:
         case AggregateOpSpec():
             outcome = _aggregate(
                 op_spec,
                 first,
                 coverage_floor=coverage_floor,
+                states_coverage=states_coverage,
                 overlapping=overlapping_reporters,
                 memberships=memberships,
             )
@@ -187,6 +198,7 @@ def call_verb(
                 op_spec,
                 first,
                 coverage_floor=coverage_floor,
+                states_coverage=states_coverage,
                 overlapping=overlapping_reporters,
                 memberships=memberships,
             )
@@ -307,6 +319,7 @@ def _finished(
         reporters_summed=outcome.reporters_summed,
         summed_reporters=outcome.summed_reporters,
         reporter_cells=outcome.result.reporter_cells,
+        cells_short=outcome.cells_short,
         framed_reporters=framed_reporters(
             frame,
             cells=outcome.result.reporter_cells,
@@ -592,6 +605,7 @@ def _rank_code(
             op_spec,
             frame,
             coverage_floor=coverage_floor,
+            states_coverage=False,
             overlapping=frozenset(),
             memberships=None,
         )
@@ -679,6 +693,11 @@ class _CoverageCheck:
     coverage_floor: float
     allow_sparse_breakdowns: bool
 
+    @property
+    def cells_short(self) -> FloorGrid | None:
+        """The call's grid where it is below the floor."""
+        return self.floor if self.floor.fraction < self.coverage_floor else None
+
     def check_coverage(self) -> None:
         """Refuse `coverage_insufficient` when the call's grid is below the floor.
         `call_verb` runs it after the reduction, so a refusal that names the fault in the
@@ -707,6 +726,17 @@ class CheckedAggregateCall(_CoverageCheck):
     checked: CheckedAggregateInput
     grid: AggregateGrid
 
+    @property
+    def adds_nothing(self) -> bool:
+        """Whether the input has one member of each role the call pools, and one period where it
+        pools periods, so that no group can have more rows than one of its members has. What the
+        rows happen to fill is no sign: two members that never meet in a group could."""
+        pooled = [*self.checked.pooled]
+        if TIME_PERIOD_COLUMN not in self.group_by:
+            pooled.append(TIME_PERIOD_COLUMN)
+        table = self.checked.table
+        return all(len(array_kernel("unique", table.column(name))) <= 1 for name in pooled)
+
 
 @dataclass(frozen=True, kw_only=True)
 class CheckedRankCall(_CoverageCheck):
@@ -725,6 +755,7 @@ def checked_call(
     *,
     coverage_floor: float = ...,
     memberships: Memberships | None = ...,
+    states_coverage: bool = ...,
 ) -> CheckedAggregateCall: ...
 
 
@@ -735,6 +766,7 @@ def checked_call(
     *,
     coverage_floor: float = ...,
     memberships: Memberships | None = ...,
+    states_coverage: bool = ...,
 ) -> CheckedRankCall: ...
 
 
@@ -745,6 +777,7 @@ def checked_call(
     *,
     coverage_floor: float = ...,
     memberships: Memberships | None = ...,
+    states_coverage: bool = ...,
 ) -> CheckedAggregateCall | CheckedRankCall: ...
 
 
@@ -754,12 +787,14 @@ def checked_call(
     *,
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
     memberships: Memberships | None = None,
+    states_coverage: bool = False,
 ) -> CheckedAggregateCall | CheckedRankCall:
     """Every refusal `call_verb` gives an `aggregate` or `rank` call of `op_spec` over
     `frame` before it reduces, in the order it gives them, and what the call then reduces,
     with the coverage floor `coverage_floor` it checks once the reduction passes
     (`CheckedAggregateCall.check_coverage`). `call_verb` runs this, the reduction, then the
-    floor. `move_facts` runs this and the floor to state whether a call would refuse.
+    floor. With `states_coverage` the grid has no `stat_var_<axis>` column (`call_verb`).
+    `move_facts` runs this and the floor to state whether a call would refuse.
 
     For `aggregate`: a duplicate `group_by` entry (`op_spec_invalid`) and the engine's
     checks (`engine.aggregate.checked_aggregate_input`: aggregation, columns, `StatVar`,
@@ -775,6 +810,9 @@ def checked_call(
     Raises:
         AnalysisRefused: The call is refused.
     """
+    # A breakdown a member has nothing in is no gap, and a caller that states coverage says so for
+    # every call.
+    no_breakdowns = states_coverage or op_spec.allow_sparse_breakdowns
     match op_spec:
         case AggregateOpSpec():
             group_by = canonical_columns(op_spec.group_by, description="group_by")
@@ -794,20 +832,17 @@ def checked_call(
                 checked,
                 group_by=group_by,
                 pinned_unit=op_spec.unit,
-                allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
+                allow_sparse_breakdowns=no_breakdowns,
             )
             return CheckedAggregateCall(
                 group_by=group_by,
                 checked=checked,
                 grid=grid,
                 floor=grid.floor_grid
-                or FloorGrid(
-                    fraction=grid.realised_coverage_fraction,
-                    skipped_cell_count=grid.skipped_cell_count,
-                ),
+                or FloorGrid(present=grid.present_cell_count, expected=grid.expected_cell_count),
                 floor_columns=group_by,
                 coverage_floor=coverage_floor,
-                allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
+                allow_sparse_breakdowns=no_breakdowns,
             )
         case RankOpSpec():
             rank_by = canonical_columns(op_spec.rank_by, description="rank_by")
@@ -832,7 +867,7 @@ def checked_call(
                     window_start=op_spec.window_start,
                     window_end=op_spec.window_end,
                     pinned_unit=op_spec.unit,
-                    allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
+                    allow_sparse_breakdowns=no_breakdowns,
                 ),
                 [frame],
             )
@@ -846,12 +881,11 @@ def checked_call(
                 window=window,
                 floor=window.floor_grid
                 or FloorGrid(
-                    fraction=window.overall_coverage_fraction,
-                    skipped_cell_count=window.expected_cell_count - window.present_cell_count,
+                    present=window.present_cell_count, expected=window.expected_cell_count
                 ),
                 floor_columns=(*partition_by, *rank_by),
                 coverage_floor=coverage_floor,
-                allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
+                allow_sparse_breakdowns=no_breakdowns,
             )
         case _:
             assert_never(op_spec)
@@ -862,10 +896,17 @@ def _aggregate(
     frame: Input,
     *,
     coverage_floor: float,
+    states_coverage: bool,
     overlapping: frozenset[str],
     memberships: Memberships | None,
 ) -> Outcome:
-    call = checked_call(op_spec, frame, coverage_floor=coverage_floor, memberships=memberships)
+    call = checked_call(
+        op_spec,
+        frame,
+        coverage_floor=coverage_floor,
+        memberships=memberships,
+        states_coverage=states_coverage,
+    )
     result = run_with_refusals(
         "aggregate",
         lambda: reduce_aggregate(
@@ -877,7 +918,9 @@ def _aggregate(
         ),
         [frame],
     )
-    call.check_coverage()
+    sparse = states_coverage and op_spec.allow_sparse_breakdowns
+    if not sparse and not (states_coverage and call.adds_nothing):
+        call.check_coverage()
     collapses = result.period_label is not None and len(result.collapsed_periods) > 1
     return Outcome(
         result=result,
@@ -901,6 +944,7 @@ def _aggregate(
         else None,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
+        cells_short=call.cells_short if sparse and not call.adds_nothing else None,
     )
 
 
@@ -993,10 +1037,17 @@ def _rank(
     frame: Input,
     *,
     coverage_floor: float,
+    states_coverage: bool,
     overlapping: frozenset[str],
     memberships: Memberships | None,
 ) -> Outcome:
-    call = checked_call(op_spec, frame, coverage_floor=coverage_floor, memberships=memberships)
+    call = checked_call(
+        op_spec,
+        frame,
+        coverage_floor=coverage_floor,
+        memberships=memberships,
+        states_coverage=states_coverage,
+    )
     result = run_with_refusals(
         "rank",
         lambda: reduce_rank(
@@ -1011,9 +1062,10 @@ def _rank(
         ),
         [frame],
     )
-    call.check_coverage()
     window = result.periods_in_window
     collapses = not result.per_period and len(window) > 1
+    if not states_coverage:
+        call.check_coverage()
     by = (*call.checked.partition_by, *call.checked.rank_by)
     if result.per_period:
         by = (*by, TIME_PERIOD_COLUMN)
@@ -1036,6 +1088,8 @@ def _rank(
         ranked_before_limit=len(result.entity_ranks) if result.limit is not None else None,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
+        # What one value of several periods lacks is in `RankResult.years_held`.
+        cells_short=call.cells_short if states_coverage and not collapses else None,
     )
 
 

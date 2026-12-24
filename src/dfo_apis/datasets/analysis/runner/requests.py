@@ -184,7 +184,7 @@ import logging
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from types import MappingProxyType
-from typing import Annotated, Any, Literal, Protocol, Self, cast
+from typing import Annotated, Any, Literal, Protocol, Self, cast, runtime_checkable
 
 import pyarrow as pa
 from dfo_client_contract.analysis_summary import (
@@ -213,6 +213,7 @@ from dfo_analysis_engine.kernel.columnar import (
     no_sets,
 )
 from dfo_analysis_engine.kernel.memberships import CountedTwice
+from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
 from dfo_analysis_engine.run.anchor import ResolvedPeriods
 from dfo_analysis_engine.run.calls import (
@@ -1129,6 +1130,13 @@ class ResolvedRoot:
     # refuses a root whose file is another (`PinnedFileReplaced`), and the pin keys the answer
     # (`request_key`), so a pinned and an unpinned root never share one.
     pinned: RootPin | None = None
+    # Whether a rolling period taken over another root of this one's dataset
+    # (`AnalysisRequest.anchor_roots`) is counted without the code columns that root lacks
+    # (`planning.uncounted_columns`). A version 1 root leaves it off, and its run refuses.
+    counted_without_codes: bool = field(default=False, compare=False)
+    # Whether only a rolling period reads the root, which counts the lines that have a row in each
+    # period and none of their values, so its source may read a sum as those lines alone.
+    counted_alone: bool = field(default=False, compare=False)
     # The stored head the root resolved to under `latest: "stored"`, else `None`. Not part of
     # the root's identity, so it never reaches a key.
     head: StoredHead | None = field(default=None, compare=False)
@@ -1235,6 +1243,15 @@ class RootSource(Protocol):
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
         """The stored recipe of a derived frame, or `None`."""
+        ...
+
+
+@runtime_checkable
+class RefusesInputs(Protocol):
+    """A root source that says which rows no step may put under one key."""
+
+    def input_refused(self, frame: Frame) -> EngineRefusal | None:
+        """The refusal of a step that reads `frame`, `None` where it may (`evaluate.Policy`)."""
         ...
 
 

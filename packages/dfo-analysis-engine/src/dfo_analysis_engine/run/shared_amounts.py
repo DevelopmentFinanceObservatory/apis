@@ -2256,6 +2256,8 @@ class SeriesCheck:
                     if found is not None and (best is None or found.doubt < best.doubt):
                         self._steps = max(self._steps, _MOST_STEPS - _STEPS_AFTER)
                         best = found
+                        if found.donors:
+                            best = self._of_funder(found, one, other, boxes)
                     if best is not None and (
                         not best.doubt or not (self._kin.sure or self._kin.bilateral)
                     ):
@@ -2517,6 +2519,33 @@ class SeriesCheck:
             donors = (ours, theirs) if ours and theirs else ()
             return replace(found, dimension=_DONOR_ROLE, donors=donors)
         return None
+
+    def _of_funder(
+        self, found: CountedTwice, one: _Box, other: _Box, boxes: Sequence[_Box]
+    ) -> CountedTwice:
+        """`found`, of money that one of two donors may pass on, for a donor of the `boxes` that is
+        known to pay for what one of the two gives, `found` itself where there is none."""
+        at = self._donor_at
+        if at is None:
+            return found
+
+        def funds(giver: _Box, passer: _Box, at: int = at) -> bool:
+            donor, through = (
+                self._search.text(_DONOR_ROLE, box.key[at]) or "" for box in (giver, passer)
+            )
+            period = self._search.text(TIME_PERIOD_COLUMN, giver.period) or ""
+            return self._facts.funds(donor, through, period)
+
+        try:
+            for passer, box in product((one, other), boxes):
+                self._step()
+                if funds(box, passer) and (link := self._link(box, passer)) is not None:
+                    better = self._counted_again(box, passer, link)
+                    if better is not None and better.donors:
+                        return better
+        except _OutOfTime:
+            pass
+        return found
 
     def _of_series(self, kin: _Kinship, period: int, *, certain: bool) -> CountedTwice:
         return CountedTwice(

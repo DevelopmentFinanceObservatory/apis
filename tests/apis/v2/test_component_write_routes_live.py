@@ -11,6 +11,7 @@ from threading import Barrier
 from types import SimpleNamespace
 
 import pytest
+from dfo_spec_kit.identity import IdentityError
 from fastapi import FastAPI
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
@@ -20,15 +21,16 @@ from dfo_apis.presentation.components import chart, component_pass, row_projecti
 from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
-from dfo_apis.stores.database import provider
+from dfo_apis.stores.database import provider, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.stores.database.v2_versions import (
     RecordedFile,
     get_version,
     insert_version,
     insert_withdrawal,
 )
-from dfo_apis.v2 import component_render
+from dfo_apis.v2 import component_render, components
 from dfo_apis.v2.components import (
     DRAWING_PATH,
     LEGACY_PATH,
@@ -173,6 +175,99 @@ def _component_count():
     return _sql(
         "SELECT COALESCE(sum(count), 0) FROM datasets.daily_count WHERE class = 'component'"
     )[0][0]
+
+
+def test_a_current_read_states_freshness_on_what_follows_its_dataset(
+    store, presentation, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+
+    def create(name, body):
+        made = client.post(
+            _PATH,
+            json={**body, "published": True},
+            headers=headers | {"Idempotency-Key": name * 16},
+        )
+        assert made.status_code == 201, made.text
+        assert "stale" not in made.json().get("drawn_on", {})
+        return made.headers["location"], made.json()["id"]
+
+    following = {"kind": "table", "source": {"dataset": rig.dataset}}
+    live, first = create("a", following)
+    _, second = create("b", {**following, "title": "Second"})
+    pinned, fixed = create(
+        "c", {**following, "source": {"dataset": rig.dataset, "version": version}}
+    )
+    note, words = create("d", {"kind": "note", "text": "Words"})
+    page, _ = create("e", {"kind": "page", "items": [first, second, fixed, words]})
+
+    made = client.get(live, headers=headers)
+    revised = _patch(client, live, {"title": "Revised"}, headers, etag=made.headers["etag"])
+    assert revised.status_code == 200, revised.text
+    assert revised.json()["drawn_on"]["version"] == version
+    assert "stale" not in revised.json()["drawn_on"]
+
+    fresh = client.get(live)
+    assert fresh.json()["drawn_on"]["stale"] is False
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", rig.dataset)
+    read_heads = []
+    get_head = v2_versions.get_head
+    monkeypatch.setattr(
+        v2_versions, "get_head", lambda tx, key: read_heads.append(key) or get_head(tx, key)
+    )
+
+    behind = client.get(live)
+    assert behind.json()["drawn_on"]["stale"] is True
+    assert behind.headers["etag"] != fresh.headers["etag"]
+    assert schema_errors("Component", behind.json()) == []
+    assert "stale" not in client.get(pinned).json()["drawn_on"]
+    assert "drawn_on" not in client.get(note).json()
+
+    # A walk that outlasts its limit costs the reader the member alone.
+    walk = components.dataset_stale_reasons
+    with monkeypatch.context() as slow:
+        slow.setattr(components, "_FRESHNESS_SECONDS", 0.3)
+        slow.setattr(
+            components,
+            "dataset_stale_reasons",
+            lambda tx, *args, **kwargs: (
+                tx.execute("SELECT pg_sleep(2)") or walk(tx, *args, **kwargs)
+            ),
+        )
+        late = client.get(live)
+    assert late.status_code == 200, late.text
+    assert late.json()["payload"] == behind.json()["payload"]
+    assert "stale" not in late.json()["drawn_on"]
+
+    def unreadable(*args: object, **kwargs: object) -> None:
+        raise IdentityError("schema_violation", "a stored definition that no longer reads")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(components, "dataset_stale_reasons", unreadable)
+        unread = client.get(live)
+    assert unread.status_code == 200, unread.text
+    assert "stale" not in unread.json()["drawn_on"]
+
+    read_heads.clear()
+    expanded = client.get(page + "?expand=items").json()
+    assert "drawn_on" not in expanded
+    stated = [item.get("drawn_on", {}).get("stale") for item in expanded["items"]]
+    assert stated == [True, True, None, None]
+    assert read_heads == [rig.dataset]
+
+    # A newer head that is fresh: the drawing is behind it until the pinned map names the drawn
+    # version as that head.
+    _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", rig.dataset)
+    newer = "cv_" + "6" * 32
+    _publish_countries(store, rig, version, newer, ("country/KEN",))
+    assert client.get(live).json()["drawn_on"]["stale"] is True
+    with store.transaction() as tx:
+        assert insert_pinned_mapping(
+            tx, PinnedMapping(rig.dataset, version, rig.dataset, newer, support="rows_equal")
+        )
+    assert client.get(live).json()["drawn_on"]["stale"] is False
 
 
 def test_a_create_replays_by_caller_and_key_and_can_be_read_while_writes_are_off(
@@ -474,7 +569,8 @@ def test_relayed_tokenless_create_is_published_ownerless_and_counted_by_address(
     forwarded = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
     first = client.post(_PATH, json={"kind": "note", "title": "Relay"}, headers=forwarded)
     assert first.status_code == 201, first.text
-    assert first.json()["published"] and first.json()["warnings"][0]["code"] == "not_kept"
+    # A note draws no version, so it has none to keep.
+    assert first.json()["published"] and "warnings" not in first.json()
     # The relay's ETag is the public digest, so the curator's first write meets the conflict
     # and takes the validator from it.
     first_try = _patch(
@@ -890,7 +986,6 @@ def test_a_stored_change_answers_while_its_label_read_hangs(
 ):
     """A label read that hangs costs a stored title edit its drawing and never its answer,
     even when the read outlasts the request, and the log names the component."""
-    from dfo_apis.v2 import components
 
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
@@ -920,7 +1015,6 @@ def test_an_owners_read_that_times_out_has_the_validator_a_takedown_needs(
 ):
     """Every form of an owner's read whose label read hangs answers 503 with the withdrawal
     validator, whichever of the read and the request gives up first."""
-    from dfo_apis.v2 import components
 
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
@@ -1390,6 +1484,183 @@ def test_a_view_a_component_cannot_have_is_refused(
             "/view",
         )
     assert _components(presentation) == {created.json()["id"]}
+
+
+_LAYOUT = [
+    {"place": "new_line", "width": 22, "plot_ratio": 1.6},
+    {"place": "beside", "width": 14, "height": 6, "spare_height": 2},
+    {"place": "below", "width": 16, "height": 31, "rows_shown": 20, "bar_pitch": 1.25},
+]
+"""A line of a chart beside a stack of two cards, each entry of another size."""
+
+
+def _notes(client, owner, count):
+    made = [
+        client.post(_PATH, json={"kind": "note", "text": f"Note {n}"}, headers=owner)
+        for n in range(count)
+    ]
+    assert {note.status_code for note in made} == {201}
+    return made
+
+
+def test_a_page_keeps_its_layout_until_its_items_change(store, presentation, tmp_path, monkeypatch):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _unused = _writer_client(store, presentation, tmp_path)
+    first, second, third = (note.json()["id"] for note in _notes(client, owner, 3))
+    items = [first, second, third]
+    page = client.post(
+        _PATH, json={"kind": "page", "items": items, "layout": _LAYOUT}, headers=owner
+    )
+    assert page.status_code == 201 and page.json()["layout"] == _LAYOUT, page.text
+    assert not schema_errors("Component", page.json())
+    path, etag = page.headers["location"], page.headers["etag"]
+
+    def edit(patch):
+        nonlocal etag
+        answer = _patch(client, path, patch, owner, etag=etag)
+        assert answer.status_code == 200, answer.text
+        etag = answer.headers["etag"]
+        return answer.json()
+
+    assert edit({"title": "Renamed"})["layout"] == _LAYOUT
+    assert edit({"items": items})["layout"] == _LAYOUT
+    turned = [third, first, second]
+    assert "layout" not in edit({"items": turned})
+    assert "layout" not in edit({"items": items})
+    edit({"items": turned})
+    assert edit({"layout": _LAYOUT})["items"] == turned
+    # A patch of an older revision's members brings that revision's layout back.
+    older = client.get(f"{path}?revision=1").json()
+    assert (older["items"], older["layout"]) == (items, _LAYOUT)
+    back = edit({"items": older["items"], "layout": older["layout"]})
+    assert (back["items"], back["layout"]) == (items, _LAYOUT)
+    assert edit({"items": [first], "layout": _LAYOUT[:1]})["layout"] == _LAYOUT[:1]
+    assert "layout" not in edit({"layout": None})
+    assert "layout" not in _current_state(presentation, page.json()["id"])
+
+
+def test_a_live_page_made_a_snapshot_keeps_its_layout_and_a_withdrawn_cards_place(
+    store, presentation, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version_fixtures._built(rig)
+    chart = client.post(
+        _PATH, json={"kind": "line", "source": {"dataset": rig.dataset}}, headers=owner
+    )
+    assert chart.status_code == 201, chart.text
+    notes = _notes(client, owner, 2)
+    items = [made.json()["id"] for made in (chart, *notes)]
+    page = client.post(
+        _PATH, json={"kind": "page", "items": items, "layout": _LAYOUT}, headers=owner
+    )
+    path = page.headers["location"]
+    assert page.json()["live"] is True, page.text
+    gone = client.delete(
+        notes[0].headers["location"], headers={**owner, "If-Match": notes[0].headers["etag"]}
+    )
+    assert gone.status_code == 204, gone.text
+    live = client.get(path + "?expand=items").json()
+    assert (live["items"][1], live["layout"]) == (items[1], _LAYOUT)
+
+    fixed = _patch(client, path, {"fix": True}, owner, etag=page.headers["etag"])
+    assert fixed.status_code == 200, fixed.text
+    saved = client.get(path + "?expand=items").json()
+    assert (saved["revision"], saved["items"][1], saved["layout"]) == (2, items[1], _LAYOUT)
+    assert saved["items"][0]["source"]["version"] == chart.json()["drawn_on"]["version"]
+
+
+def test_a_page_inside_a_page_keeps_a_layout_of_its_own(store, presentation, tmp_path, monkeypatch):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _unused = _writer_client(store, presentation, tmp_path)
+    notes = [note.json()["id"] for note in _notes(client, owner, 3)]
+    inner = client.post(
+        _PATH, json={"kind": "page", "items": notes, "layout": _LAYOUT}, headers=owner
+    )
+    outer = client.post(
+        _PATH,
+        json={"kind": "page", "items": [inner.json()["id"], notes[0]], "layout": _LAYOUT[1:]},
+        headers=owner,
+    )
+    assert outer.status_code == 201, outer.text
+    path = outer.headers["location"]
+
+    def layouts():
+        page = client.get(path + "?expand=items").json()
+        return page["layout"], page["items"][0]["layout"]
+
+    assert layouts() == (_LAYOUT[1:], _LAYOUT)
+    fixed = _patch(client, path, {"fix": True}, owner, etag=outer.headers["etag"])
+    assert fixed.status_code == 200, fixed.text
+    # The fixed page holds the inner page at the revision it was fixed on.
+    current = client.get(inner.headers["location"], headers=owner)
+    turned = _patch(
+        client,
+        inner.headers["location"],
+        {"layout": _LAYOUT[::-1]},
+        owner,
+        etag=current.headers["etag"],
+    )
+    assert turned.json()["layout"] == _LAYOUT[::-1], turned.text
+    assert layouts() == (_LAYOUT[1:], _LAYOUT)
+
+
+def test_a_layout_carried_over_changed_items_by_a_writer_that_does_not_know_it_is_not_served(
+    store, presentation, tmp_path, monkeypatch
+):
+    """Such a writer copies the members of the revision before, so the stored layout names the
+    items it was made for beside another order."""
+    from dfo_apis.v2 import component_writes
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _unused = _writer_client(store, presentation, tmp_path)
+    items = [note.json()["id"] for note in _notes(client, owner, 3)]
+    page = client.post(
+        _PATH, json={"kind": "page", "items": items, "layout": _LAYOUT}, headers=owner
+    )
+    path = page.headers["location"]
+    with monkeypatch.context() as unknowing:
+        unknowing.setattr(component_writes, "_tie_layout", lambda *_: None)
+        turned = _patch(client, path, {"items": items[::-1]}, owner, etag=page.headers["etag"])
+    assert turned.status_code == 200 and turned.json()["items"] == items[::-1], turned.text
+    assert _current_state(presentation, page.json()["id"])["layout"]["items"] == items
+    assert "layout" not in turned.json()
+
+
+@pytest.mark.parametrize(
+    ("kind", "layout", "pointer"),
+    [
+        ("page", _LAYOUT[:2], "/layout"),
+        ("page", [*_LAYOUT, _LAYOUT[0]], "/layout"),
+        ("note", _LAYOUT, "/layout"),
+        ("page", [*_LAYOUT[:2], {**_LAYOUT[2], "colour": "red"}], "/layout/2"),
+        ("page", [{**_LAYOUT[0], "width": 101}, *_LAYOUT[1:]], "/layout/0/width"),
+        ("page", [{**_LAYOUT[0], "place": "above"}, *_LAYOUT[1:]], "/layout/0/place"),
+    ],
+    ids=["fewer", "more", "other_kind", "unknown_member", "too_wide", "unknown_place"],
+)
+def test_a_layout_that_does_not_fit_its_page_is_refused(
+    store, presentation, tmp_path, monkeypatch, kind, layout, pointer
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _unused = _writer_client(store, presentation, tmp_path)
+    body = {"kind": kind}
+    if kind == "page":
+        body["items"] = [note.json()["id"] for note in _notes(client, owner, 3)]
+    made = client.post(_PATH, json=body, headers=owner)
+    stored = _components(presentation)
+    path, etag = made.headers["location"], made.headers["etag"]
+    for refused in (
+        client.post(_PATH, json={**body, "layout": layout}, headers=owner),
+        _patch(client, path, {"layout": layout}, owner, etag=etag),
+    ):
+        assert (refused.status_code, refused.json()["code"], refused.json()["pointer"]) == (
+            400,
+            "request_invalid",
+            pointer,
+        )
+    assert _components(presentation) == stored
+    assert client.get(path, headers=owner).headers["etag"] == etag
 
 
 def _current_state(presentation, component_id: str) -> dict:
@@ -2751,6 +3022,9 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     live = client.post(_PATH, json=card, headers=guest).json()["id"]
     *of_version, not_kept = warnings(live)
     assert (of_version, not_kept["code"]) == ([overlap, unlisted], "not_kept")
+    note = client.post(_PATH, json={"kind": "note", "text": "Aid"}, headers=guest).json()["id"]
+    notes = client.post(_PATH, json={"kind": "page", "items": [note]}, headers=guest).json()["id"]
+    assert (warnings(note), warnings(notes)) == (None, None)
     fixed = {**card, "source": {"dataset": rig.dataset, "version": first}}
     kept = client.post(_PATH, json=fixed, headers=mint()).json()["id"]
     page = client.post(_PATH, json={"kind": "page", "items": [kept]}, headers=mint()).json()["id"]
@@ -2957,7 +3231,6 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     from dfo_apis.presentation.components.mapping import mapped_component_id
     from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.store.revisions import LivePresentationStore
-    from dfo_apis.v2 import components
     from dfo_apis.v2.component_render import LegacyFrames
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
     from dfo_data_tools.assembler.core.ports import FrameRef

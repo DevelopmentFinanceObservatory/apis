@@ -201,6 +201,11 @@ one, so that money given to it may be counted again as what the donor named last
 type GivesBilaterally = Callable[[str], bool]
 """Whether the donor named is a country, or a group of countries alone. It is asked once of each."""
 
+type Funds = Callable[[str, str, str], bool]
+"""Whether the donor named first is known to pay for what the donor named next gives, in the period
+named last, as a member state does for the European Union's aid. It decides which two donors a
+finding names, and never whether there is one."""
+
 
 @dataclass(frozen=True, slots=True)
 class CountedRows:
@@ -337,7 +342,11 @@ class CountedTwice:
     `groups` are all the group totals of `dimension` that a value counts beside another party that
     each may include, in order, where the two `refs` are of a party's role: the two are the surest
     of what may be many. Each of the `refs` that is a group total is among them, and where the time of
-    the check is over no other is."""
+    the check is over no other is.
+
+    `node` is the step whose values are the first to have the fault
+    (`run.evaluate.EvaluatedStep.node`). Only a finding that is `certain` has one, and `None` says
+    that it is not known."""
 
     refs: tuple[str, str] | tuple[()] = ()
     member: str | None = None
@@ -351,6 +360,7 @@ class CountedTwice:
     certain: bool = False
     donors: tuple[str, str] | tuple[()] = ()
     groups: tuple[str, ...] = ()
+    node: int | None = None
 
     @property
     def doubt(self) -> int:
@@ -368,7 +378,11 @@ class AddedOverYears:
     added. Where the amounts of one of the two are of a variable that `series` includes, `part` is that
     one: total debt of one year and the long-term debt of the next. `series` is empty where the check could not be made. `taken_away` says that the value
     takes them away. `certain` says that the value surely adds money again, on a fact that may
-    refuse it."""
+    refuse it.
+
+    `node` is the step whose values are the first to have the fault
+    (`run.evaluate.EvaluatedStep.node`). Only a finding that is `certain` has one, and `None` says
+    that it is not known."""
 
     series: str = ""
     at_one_date: AtOneDate = AtOneDate.NOT_KNOWN
@@ -376,6 +390,7 @@ class AddedOverYears:
     taken_away: bool = False
     certain: bool = False
     part: str = ""
+    node: int | None = None
 
 
 class ShareFault(StrEnum):
@@ -398,7 +413,11 @@ class PartOfNoWhole:
     check could not be made. `refs` are their places or parties where those tell the two apart, or
     that of the part alone where the whole has several. With `lacking` the whole has no amount of
     that one in the `period`. `dimension` is the role of `refs`, the `stat_var` column where the
-    series tell the two apart, and empty where neither is known to. `period` is that of the part."""
+    series tell the two apart, and empty where neither is known to. `period` is that of the part.
+
+    `node` is the step whose values are the first to have the fault
+    (`run.evaluate.EvaluatedStep.node`). Only a finding that is `certain` has one, and `None` says
+    that it is not known."""
 
     fault: ShareFault
     series: tuple[str, str] | tuple[()] = ()
@@ -406,6 +425,7 @@ class PartOfNoWhole:
     dimension: str = ""
     period: str = ""
     lacking: bool = False
+    node: int | None = None
 
     @property
     def certain(self) -> bool:
@@ -420,7 +440,8 @@ class SeriesFacts:
     donors for which the relation of one donor's amounts does not hold (`SeriesRelated.gives`),
     `receives_core` the recipients for which it does not (`SeriesRelated.core`), and
     `gives_bilaterally` the donors for which a fact of bilateral aid refuses
-    (`SeriesRelated.bilateral`). `at_one_date` tells the variables whose years do not add up.
+    (`SeriesRelated.bilateral`). `funds` tells the donors that surely pay for what another gives.
+    `at_one_date` tells the variables whose years do not add up.
 
     None has a default, since a check without one of them would find less and say nothing of it."""
 
@@ -429,6 +450,7 @@ class SeriesFacts:
     passes_on: DonorPassesOn
     receives_core: ReceivesCore
     gives_bilaterally: GivesBilaterally
+    funds: Funds
     at_one_date: HeldAtOneDate
 
 
@@ -446,7 +468,7 @@ class Memberships:
     starts when it is first asked, is over. `stored` gives what the values of a root add up.
     `with_result` asks an evaluation to state what its result adds up
     (`dfo_analysis_engine.run.evaluate.Evaluation.amounts`) in place of the check, for a caller that
-    reads the result as a root of another tree. With `check` false an evaluation does neither, for
+    reads the result as a root of another tree, and `states_result` beside it. With `check` false an evaluation does neither, for
     a caller that reads the figures alone. `most_rows` is the most amounts of one sum the check may
     hold (`Amounts.sum_rows`), and a result with a larger one could not be checked, `None` for a
     caller that bounds none."""
@@ -468,6 +490,7 @@ class Memberships:
     spent: Callable[[], bool] = lambda: False
     stored: StoredAmounts = _own_amounts
     with_result: bool = False
+    states_result: bool = False
     check: bool = True
     most_rows: int | None = None
 

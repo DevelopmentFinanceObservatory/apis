@@ -303,7 +303,9 @@ def test_the_params_sweep_fails_on_a_way_of_adding_a_key_it_cannot_read(body: st
 def test_the_contract_lists_exactly_the_params_the_engine_sends_with_each_declared_code() -> None:
     emitted = _emitted_params()
     assert emitted["whole_total_available"], "the sweep found no params"
-    codes = WARNING_CODES & warning_codes()
+    # A code a build writes too has the params of a version's warning, which no answer sends.
+    built = {code for code in _codes_of_built_warnings() if not emitted[code]}
+    codes = (WARNING_CODES & warning_codes()) - built
     assert {c: sorted(emitted[c]) for c in codes if emitted[c]} == {
         c: sorted(warning_params()[c]) for c in codes if warning_params()[c]
     }

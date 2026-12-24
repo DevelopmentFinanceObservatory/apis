@@ -239,3 +239,37 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
 )
 def test_a_caution_names_the_series_and_what_is_known_of_them(message: str, text: str) -> None:
     assert message == text
+
+
+@pytest.mark.parametrize(
+    ("label", "opening"),
+    [
+        ("total ODA", "Total ODA"),
+        ("long-term debt", "Long-term debt"),
+        ("ODA", "ODA"),
+        ("worldBank/DT_DOD", "worldBank/DT_DOD"),
+        ("country/KEN", "country/KEN"),
+        ("eThekwini", "eThekwini"),
+    ],
+)
+def test_a_sentence_starts_with_a_capital_and_an_id_stays_as_it_is(
+    label: str, opening: str
+) -> None:
+    pair = (label, "grants")
+    starts = [
+        series_counted_twice(pair, INCLUDES).detail,
+        stock_added_over_years(label).detail,
+        share_part_outside(label, "grants").detail,
+        share_part_outside(label, "grants", whole_inside_part=True).detail,
+        share_part_outside("grants", label, coded_under_whole=True).detail,
+        *(
+            message.partition(". ")[2]
+            for message in (
+                series_overlap_message(pair, INCLUDES),
+                added_over_years_message(label, "money"),
+                share_unsettled_message("grants", label, partly=True),
+                share_unsettled_message("grants", label, lacking="Germany"),
+            )
+        ),
+    ]
+    assert [text for text in starts if not text.startswith(f"{opening} ")] == []

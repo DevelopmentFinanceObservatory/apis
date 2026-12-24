@@ -49,7 +49,10 @@ from dfo_apis.datasets.analysis.place_overlaps import (
 )
 from dfo_apis.datasets.wire.warnings import places_or_donors_overlap_message
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
-from dfo_data_tools.indexes.code_index.model.declarations import PARTIES_COUNTED_IN_TOTALS
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    MEMBERS_FUND,
+    PARTIES_COUNTED_IN_TOTALS,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.series_relations import (
     SeriesDefinition,
@@ -239,7 +242,21 @@ def series_facts(codes: CodeIndex, *, unlisted: Mapping[str, SeriesDefinition]) 
         passes_on=functools.partial(passes_on, index=codes),
         receives_core=functools.partial(receives_core, index=codes),
         gives_bilaterally=functools.partial(gives_bilaterally, index=codes),
+        funds=funds,
         at_one_date=functools.partial(at_one_date, unlisted=unlisted, index=codes),
+    )
+
+
+def funds(donor: str, passer: str, period: str) -> bool:
+    """`dfo_analysis_engine.kernel.memberships.Funds` by the groups whose members pay for a donor
+    (`MEMBERS_FUND`), given those that are members today and had joined when `period` began."""
+    from dfo_data_tools.indexes.entity_resolution.pack.place_members import join_days
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
+    if (group := MEMBERS_FUND.get(passer)) is None:
+        return False
+    return bool(
+        in_all_from(first_day(period), [donor], join_days(shared_membership_policy(), group))
     )
 
 
@@ -259,13 +276,14 @@ def named_overlaps(evaluation: Evaluation, *, codes: CodeIndex, reads: OverlapRe
     return replace(evaluation, counted_twice=replace(found, names=names)) if names else evaluation
 
 
-def counted_twice_message(found: CountedTwice) -> str:
+def counted_twice_message(found: CountedTwice, *, with_refs: bool = True) -> str:
     """The words of the `places_or_donors_overlap` warning for `found`, each place or donor by its
-    name with its ref, or its ref alone where `found` has no name for it."""
+    name with its ref, or without where not `with_refs`, and by its ref alone where `found` has no
+    name for it."""
 
     def shown(ref: str) -> str:
         name = found.names.get(ref, ref)
-        return ref if name == ref else f"{name} ({ref})"
+        return f"{name} ({ref})" if with_refs and name != ref else name
 
     return places_or_donors_overlap_message(
         [shown(ref) for ref in found.refs],

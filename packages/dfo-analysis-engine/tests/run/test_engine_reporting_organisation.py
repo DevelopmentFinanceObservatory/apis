@@ -21,9 +21,10 @@ from dfo_analysis_engine.kernel.columnar import reporter_sets
 from dfo_analysis_engine.paired_verbs.paired import run_paired_sum_of
 from dfo_analysis_engine.paired_verbs.quotient_of import run_quotient_of
 from dfo_analysis_engine.paired_verbs.share_of import run_share_of
+from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.anchor import latest_period
 from dfo_analysis_engine.run.calls import admit
-from dfo_analysis_engine.spec.op_spec import RootPopulation
+from dfo_analysis_engine.spec.op_spec import PairingPopulation, RootPopulation
 from dfo_analysis_engine.verbs.aggregate import UnknownGroupByColumnError, run_aggregate
 from dfo_analysis_engine.verbs.compare import run_compare
 from dfo_analysis_engine.verbs.filter import run_filter
@@ -253,6 +254,84 @@ def test_a_series_two_members_report_in_turn_is_one_series_to_the_rolling_anchor
 
     assert anchor.period == "2022"
     assert anchor.left_out == ()
+
+
+@pytest.mark.parametrize(
+    ("first", "latest"),
+    [("2023", {"keys": {"donor": "donor"}, "latest_periods": ["2024", "2022"]}), ("2022", {})],
+    ids=["no-common-year", "one-of-three-donors-shares-a-year"],
+)
+def test_a_pair_with_no_latest_period_states_the_latest_of_each_side_where_they_share_none(
+    first: str, latest: dict[str, Any]
+) -> None:
+    def root(*years: tuple[str, str]) -> Any:
+        table = pa.table(
+            {
+                "stat_var": ["dcid:X"] * len(years),
+                "donor": [donor for donor, _ in years],
+                "time_period": [year for _, year in years],
+                "value": [1.0] * len(years),
+                "unit": ["dcid:USDollar"] * len(years),
+            }
+        )
+        return admit(build_frame_from_arrow(table, role_keys=["donor"]), content_version="v1")
+
+    left, right = ("spec_" + digit * 32 for digit in "01")
+    donors = ("dcid:A", "dcid:B", "dcid:C")
+    roots = [
+        (left, root(("dcid:A", first), *((donor, "2024") for donor in donors))),
+        (right, root(*((donor, year) for donor in donors for year in ("2021", "2022")))),
+    ]
+    sides = tuple((RootPopulation(spec_id=spec),) for spec in (left, right))
+
+    with pytest.raises(AnalysisRefused) as refused:
+        latest_period([PairingPopulation(pair=sides, keys={"donor": "donor"})], roots)
+
+    # A client of version 1 reads this detail to tell that the data cannot meet the request.
+    assert refused.value.refusal.fix == {"detail": "no_qualifying_period", **latest}
+    assert "no period is held by at least 1/2 of the series" in refused.value.refusal.message
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "states"),
+    [
+        (
+            [("A", "2024", "X"), ("B", "2022", "X")],
+            [("A", "2022", "X"), ("B", "2024", "X")],
+            {
+                "keys": {"donor": "donor"},
+                "latest_periods": ["2024", "2024"],
+                "latest_shared_period": "2024",
+            },
+        ),
+        # The donor has 2022 on both sides, though under half of its variables on the left do.
+        ([("A", "2024", "X"), ("A", "2024", "Y"), ("A", "2022", "Z")], [("A", "2022", "X")], {}),
+    ],
+    ids=["unlike-donors", "under-half-of-one-donor"],
+)
+def test_a_pair_whose_sides_have_a_year_in_common_is_not_said_to_have_none(
+    left: list[tuple[str, str, str]], right: list[tuple[str, str, str]], states: dict[str, Any]
+) -> None:
+    specs = ("spec_" + "0" * 32, "spec_" + "1" * 32)
+    roots = []
+    for spec, rows in zip(specs, (left, right), strict=True):
+        table = pa.table(
+            {
+                "stat_var": [f"dcid:{variable}" for *_, variable in rows],
+                "donor": [f"dcid:{donor}" for donor, *_ in rows],
+                "time_period": [year for _, year, _ in rows],
+                "value": [1.0] * len(rows),
+                "unit": ["dcid:USDollar"] * len(rows),
+            }
+        )
+        frame = build_frame_from_arrow(table, role_keys=["donor"])
+        roots.append((spec, admit(frame, content_version="v1")))
+    sides = tuple((RootPopulation(spec_id=spec),) for spec in specs)
+
+    with pytest.raises(AnalysisRefused) as refused:
+        latest_period([PairingPopulation(pair=sides, keys={"donor": "donor"})], roots)
+
+    assert refused.value.refusal.fix == {"detail": "no_qualifying_period", **states}
 
 
 # `reporters_summed`: the most overlapping reporters one output value adds together. Provider A's

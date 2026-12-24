@@ -8,8 +8,9 @@ Where a property cannot be compared the relation is not known, unless another ke
 Two series that are apart refuse a share of the one in the other by the same rule. Two of
 different subjects, such as aid and the national income, are compared as a `ratio`: neither is a
 part of the other, and dividing them is no share. So is anything divided by the gross domestic
-product, the gross national income or the population (`SCALES`). Of a variable that the index does not list, the
-definition that the graph gives says what it can (`SeriesRelations`).
+product, the gross national income, the population or the exports of goods and services (`SCALES`).
+Of a variable that the index does not list, the definition that the graph gives says what it can
+(`SeriesRelations`).
 
 The facts are data: the partitions, nestings, separate values and flow forms of
 `dfo_data_tools.indexes.code_index.model.declarations`, the `nested_within` pairs and `summable` flags
@@ -216,8 +217,8 @@ class SeriesRelations:
     refuses nothing. That the two are of different subjects is known of any two, and all else of an
     unlisted variable is not known.
 
-    What is divided by the size of a country (`SCALES`) is a `ratio` where it is not known to lie in
-    that, whatever it is. The reverse, the national income divided by the exports, is not."""
+    What is divided by a scale (`SCALES`) is a `ratio` where it is not known to lie in that,
+    whatever it is. The reverse, the national income divided by the imports, is not."""
 
     def __init__(
         self, index: CodeIndex, unlisted: Mapping[str, SeriesDefinition] = MappingProxyType({})
@@ -285,7 +286,7 @@ class SeriesRelations:
         return self._sums[stat_vars]
 
     def _is_scale(self, stat_var: str) -> bool:
-        """Whether a variable is the size of a country that others are divided by (`SCALES`)."""
+        """Whether a variable is one that any other is divided by (`SCALES`)."""
         dcid = stat_var.removeprefix(_STAT_VAR_PREFIX)
         if dcid not in self._scales:
             prepared = self._of(dcid)
@@ -495,7 +496,8 @@ def at_one_date(
 def _coded_scale(code: str) -> bool:
     segments = set(code.split("_"))
     return not segments & WORLD_BANK_RATES and any(
-        f"{code}_".startswith(f"{scale.code}_") and (not scale.units or segments & scale.units)
+        f"{code}_".startswith(tuple(f"{each}_" for each in scale.codes))
+        and (not scale.units or segments & scale.units)
         for scale in SCALES
     )
 
@@ -507,8 +509,7 @@ def _defined_scale(definition: SeriesDefinition) -> bool:
         and measure.measurement_denominator is None
         and not measure.denominator_unresolved
         and any(
-            (scale.population_type, scale.measured)
-            == (measure.population_type, measure.measured_property)
+            scale.measure == (measure.population_type, measure.measured_property)
             and definition.values
             == {prop: frozenset({value}) for prop, value in scale.stating.items()}
             for scale in SCALES

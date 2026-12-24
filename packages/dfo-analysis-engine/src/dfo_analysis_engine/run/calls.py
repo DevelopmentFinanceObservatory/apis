@@ -109,6 +109,7 @@ from dfo_analysis_engine.kernel.common import (
     ExclusionReason,
     ExclusionSide,
     FacetHeterogeneousError,
+    FloorGrid,
     Units,
     breakdown_columns,
     resolve_facets,
@@ -804,7 +805,8 @@ class Outcome:
     """What one verb's engine gave, and what the call adds to it. `feeds` are the rows whose
     amounts the result's values count (`run.amounts.fed`), and `names_rows` says that a row may name
     its one amount itself, as a verb that keeps the variable's rows gives. `divisor` are the
-    rows of the sums the values are divided by."""
+    rows of the sums the values are divided by. `cells_short` is the grid of a call served below the
+    coverage floor."""
 
     result: Any
     input_content_versions: list[str]
@@ -819,6 +821,7 @@ class Outcome:
     feeds: tuple[Feed, ...] = ()
     names_rows: bool = False
     divisor: Feed | None = None
+    cells_short: FloorGrid | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -862,7 +865,8 @@ class VerbCall:
     counts the reporters that earlier sum read. `framed_reporters` are the overlapping
     reporters the result counts (`framed_reporters`): its rows', with, for a two-sided verb, the
     matched row of the other side behind each, and, for a result with no reporter column, every
-    input row's. `amounts` is what each row of the result adds up, where `call_verb` was asked."""
+    input row's. `amounts` is what each row of the result adds up, where `call_verb` was asked.
+    `cells_short` is the grid of a call served below the coverage floor, `None` for any other."""
 
     ref: FrameRef
     frame: Frame
@@ -886,6 +890,7 @@ class VerbCall:
     reporter_cells: pa.Array | None = field(default=None, repr=False)
     framed_reporters: frozenset[str] = frozenset()
     amounts: Amounts | None = field(default=None, repr=False)
+    cells_short: FloorGrid | None = None
 
     def summary(self) -> dict[str, Any]:
         """The call's summary in its normal envelope (see the module docstring), built when

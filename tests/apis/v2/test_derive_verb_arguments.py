@@ -88,6 +88,10 @@ def _total(name: str, source: str) -> dict:
     return {"as": name, "op": "aggregate", "input": source, "by": "period"}
 
 
+def _rank(source: str, **step: object) -> dict:
+    return {"as": "s", "op": "rank", "input": source, "by": "value", **step}
+
+
 def _renamed(verb: str, arguments: dict, left: str, right: str, name: str, **step: str) -> object:
     """A call whose inputs name the matched column `left` and `right`, and its one step."""
     by = {_WORDS[left]: _WORDS[right]}
@@ -103,6 +107,44 @@ def _renamed(verb: str, arguments: dict, left: str, right: str, name: str, **ste
 # The role columns of each input, the verb, its recorded arguments, and the steps.
 _CALLS = [
     pytest.param(
+        {"a": ("financingProvider", "financingRecipient")},
+        "rank",
+        {
+            "rank_by": ["financingProvider", "financingRecipient"],
+            "window_start": "2020",
+            "window_end": "2020",
+            "per_period": True,
+            "limit": 1,
+        },
+        [
+            {
+                "as": "y",
+                "op": "filter",
+                "input": "a",
+                "where": {"column": "period", "comparison": "=", "value": 2020},
+            },
+            _rank("y", period="all", per_period=True, limit=1),
+        ],
+        id="rank-each-year-of-one",
+    ),
+    pytest.param(
+        {"a": ("financingProvider", "financingRecipient")},
+        "rank",
+        {"rank_by": ["financingProvider"], "aggregation": "mean", "limit": 1},
+        [
+            {
+                "as": "m",
+                "op": "aggregate",
+                "input": "a",
+                "by": "provider",
+                "operation": "mean",
+                "period": "all",
+            },
+            _rank("m", limit=1),
+        ],
+        id="rank-by-the-mean-of-one-column",
+    ),
+    pytest.param(
         {"a": ("reporter",)},
         "aggregate",
         {"aggregation": "sum", "group_by": ["time_period"]},
@@ -115,6 +157,109 @@ _CALLS = [
         {"aggregation": "sum", "group_by": ["observationAbout", "time_period"]},
         [{"as": "s", "op": "aggregate", "input": "a", "by": "place"}],
         id="aggregate-by-place-and-period",
+    ),
+    *(
+        pytest.param(
+            {"a": ("financingProvider", "financingRecipient")},
+            "aggregate",
+            {"aggregation": operation, "group_by": group_by},
+            [
+                {
+                    "as": "s",
+                    "op": "aggregate",
+                    "input": "a",
+                    "by": [_WORDS[column] for column in group_by],
+                    "operation": operation,
+                    "period": "all",
+                }
+            ],
+            id=f"aggregate-every-year-{operation}-by-{len(group_by)}",
+        )
+        for operation in ("sum", "mean", "max", "min")
+        for group_by in (["financingProvider"], [])
+    ),
+    *(
+        pytest.param(
+            {"a": ("financingProvider", "financingRecipient")},
+            "rank",
+            {"rank_by": ["financingProvider", "financingRecipient"], **arguments},
+            [_rank("a", **step)],
+            id=f"rank-{name}",
+        )
+        for name, arguments, step in (
+            ("every-year", {"aggregation": "sum"}, {"period": "all", "limit": "all"}),
+            (
+                "a-span",
+                {"aggregation": "mean", "window_start": "2015", "window_end": "2019"},
+                {"period": {"from": 2015, "to": 2019}, "operation": "mean", "limit": "all"},
+            ),
+            (
+                "the-largest-of-the-last-years",
+                {
+                    "aggregation": "max",
+                    "window_start": {"anchor": "latest", "offset": -2},
+                    "window_end": {"anchor": "latest", "offset": 0},
+                    "limit": 2,
+                    "ascending": True,
+                },
+                {"period": {"last": 3}, "operation": "max", "limit": 2, "order": "asc"},
+            ),
+            (
+                "positions-in-each-year",
+                {"per_period": True},
+                {"period": "all", "per_period": True, "limit": "all", "output": "position"},
+            ),
+            (
+                "amounts-in-each-year",
+                {
+                    "per_period": True,
+                    "limit": 2,
+                    "window_start": "2015",
+                    "window_end": {"anchor": "latest", "offset": -1},
+                },
+                {
+                    "period": {"from": 2015, "to": {"latest": -1}},
+                    "per_period": True,
+                    "limit": 2,
+                },
+            ),
+        )
+    ),
+    pytest.param(
+        {"a": ("financingProvider", "financingRecipient")},
+        "rank",
+        {
+            "rank_by": ["financingProvider"],
+            "partition_by": ["financingRecipient"],
+            "aggregation": "sum",
+            "allow_sparse_breakdowns": True,
+            "limit": 1,
+        },
+        [_rank("a", period="all", partition_by="recipient", allow_sparse=True, limit=1)],
+        id="rank-within-each-member",
+    ),
+    pytest.param(
+        {"a": ("financingProvider",)},
+        "filter",
+        {
+            "predicates": [
+                {
+                    "column": "time_period",
+                    "kind": "ordered_threshold",
+                    "op": "gte",
+                    "value": {"anchor": "latest", "offset": -4},
+                }
+            ]
+        },
+        [
+            {
+                "as": "s",
+                "op": "filter",
+                "input": "a",
+                "where": {"column": "period", "comparison": ">=", "value": {"latest": -4}},
+            }
+        ],
+        id="filter-the-last-years",
     ),
     pytest.param(
         {"a": ("financingProvider",)},

@@ -611,6 +611,7 @@ def anchor_populations(
     *,
     root_columns: Sequence[Collection[str]],
     selection: Mapping[str, Iterable[str]] | None = None,
+    uncounted: Sequence[Collection[str]] | None = None,
 ) -> list[dict[str, Any]]:
     """The canonical populations of the recipe `tree`. See the module docstring.
 
@@ -623,6 +624,10 @@ def anchor_populations(
         roots: The recipe's `roots`. Each is read for `dataset.spec_id`.
         root_columns: The column names of each root's frame, in `roots` order.
         selection: The card's selection, each dimension to the values it keeps.
+        uncounted: The columns of each root, in `roots` order, that the root its period is
+            taken over does not have (`anchor_roots_of`). No population binds one, and no
+            pairing has one as a key: a pairing with no other key passes its sides'
+            populations through flat, as one that states no keys does. None by default.
 
     Returns:
         One `{"spec_id", "bindings"}` for each distinct population, with `levels`
@@ -641,23 +646,33 @@ def anchor_populations(
         AnalysisRefused: `op_spec_invalid`, for a predicate that is no object.
     """
 
-    def population(path: _Counted) -> dict[str, Any]:
-        if isinstance(path, _Pair):
-            if not path.keys:
-                raise PairingKeysUnstatedError
-            return {
-                _PAIR: [
-                    [population(side) for side in path.left],
-                    [population(side) for side in path.right],
-                ],
-                "keys": path.keys,
-            }
+    def out(paths: Iterable[_Counted]) -> set[str]:
+        if not uncounted:
+            return set()
+        return {column for node in _roots_of(paths) for column in uncounted[node["root"]]}
+
+    def populations(path: _Counted) -> list[dict[str, Any]]:
+        if not isinstance(path, _Pair):
+            return [population(path)]
+        if not path.keys:
+            raise PairingKeysUnstatedError
+        left = [each for side in path.left for each in populations(side)]
+        right = [each for side in path.right for each in populations(side)]
+        one, other = out(path.left), out(path.right)
+        keys = {
+            key: paired
+            for key, paired in path.keys.items()
+            if key not in one and paired not in other
+        }
+        return [{_PAIR: [left, right], "keys": keys}] if keys else [*left, *right]
+
+    def population(path: tuple[Mapping[str, Any], _Narrowing]) -> dict[str, Any]:
         node, kept = path
         root = node["root"]
         for dimension, values in (selection or {}).items():
             kept.bind(dimension, values)
         spec_id = roots[root]["dataset"]["spec_id"]
-        carried = set(root_columns[root]) - UNBOUND_COLUMNS
+        carried = set(root_columns[root]) - UNBOUND_COLUMNS - out([path])
         bindings = {column: values for column, values in kept.bindings.items() if column in carried}
         for column, values in bindings.items():
             if not values:
@@ -679,4 +694,6 @@ def anchor_populations(
             "strict_levels": sorted(set(levels) & kept.strict_levels),
         }
 
-    return canonical_populations(population(path) for path in _counted(tree, _Narrowing()))
+    return canonical_populations(
+        each for path in _counted(tree, _Narrowing()) for each in populations(path)
+    )

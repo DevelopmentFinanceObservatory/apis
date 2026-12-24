@@ -2046,6 +2046,19 @@ def view_refusal(ctx: Ctx, kind: str, data: dict) -> Response | None:
     )
 
 
+def layout_refusal(ctx: Ctx, body: dict) -> Response | None:
+    """The refusal of a layout on another kind than a page, or that does not match its items."""
+    if (layout := body.get("layout")) is None:
+        return None
+    if body["kind"] != "page":
+        return ctx.problem("request_invalid", "Only a page has a layout.", pointer="/layout")
+    if len(layout) != len(body.get("items", [])):
+        return ctx.problem(
+            "request_invalid", "Give the layout one entry per page item.", pointer="/layout"
+        )
+    return None
+
+
 def post_components(ctx: Ctx) -> Response:
     data, bad = ctx.body_json()
     if bad:
@@ -2054,7 +2067,7 @@ def post_components(ctx: Ctx) -> Response:
         return ctx.problem(
             "request_invalid", "The body does not match the component schema.", pointer=pointer
         )
-    if bad := view_refusal(ctx, data["kind"], data):
+    if bad := view_refusal(ctx, data["kind"], data) or layout_refusal(ctx, data):
         return bad
     owner = ctx.subject
     if refused := listed_refusal(ctx, data):
@@ -2112,7 +2125,11 @@ def post_components(ctx: Ctx) -> Response:
         "id": cid,
         "kind": data["kind"],
         "revision": 1,
-        **{k: data[k] for k in ("view", "title", "text", "source", "select", "items") if k in data},
+        **{
+            k: data[k]
+            for k in ("view", "title", "text", "source", "select", "items", "layout")
+            if k in data
+        },
         **drawn,
         "published": data.get("published", True),
         "listed": data.get("listed", False),
@@ -2451,6 +2468,10 @@ def patch_component(ctx: Ctx, id: str) -> Response:
         else:
             body[k] = v
     prior = component["revs"][-1]
+    if "layout" not in data and body.get("items") != prior.get("items"):
+        body.pop("layout", None)
+    if bad := layout_refusal(ctx, body):
+        return bad
     changed = any(body.get(k) != prior.get(k) for k in ("source", "select"))
     if changed and ("source" in data or "select" in data):
         drawn, bad = draw(ctx, body)

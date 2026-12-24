@@ -32,8 +32,8 @@ output profile and the v1 manifest all describe the cut rows (`leave_party_total
 manifest's trace lists the totals left out under `party_totals_left_out`, the key a v1 cut
 version records, and the facts name each party left out (`party_totals_left_out`). A cut that
 leaves nothing out keeps the frame, so its rows are those a `kept` definition's frame gives. A
-build whose uncut rows make a withdrawn version of the `kept` definition is refused, as v1 refuses
-a cut of a withdrawn version (`BuiltVersion.uncut_version`).
+build whose uncut rows make a withdrawn version of the `kept` definition, or of its own dataset, is
+refused, as v1 refuses a cut of a withdrawn version (`BuiltVersion.uncut_versions`).
 
 The version records the release id and the instant the release read the graph
 (`release_read_time`). The activation of the pointer that named the release, with `read_at`,
@@ -88,6 +88,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     frame_refs,
     preview_rows,
     read_build_fields,
+    unserved_places,
     version_facts,
 )
 from dfo_apis.datasets.serving.builds.files import (
@@ -99,6 +100,7 @@ from dfo_apis.datasets.serving.builds.keeping import lost_files
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
+    began_reading_at,
     fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
@@ -115,8 +117,7 @@ from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.wire.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_versions, write_grants
-from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database import takedown_causes, v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
@@ -291,7 +292,7 @@ def build_and_publish(
     refuses with `OverCeilingError` before any fetch, and materialisation refusals propagate,
     as does `MaterialisationCancelled` once the attempt lost its job."""
     release = current_release()
-    read_at = job.claimed_at if job.claimed_at is not None else utc_now()
+    read_at = began_reading_at(services.store, job)
     snapshot = deps.coverage.snapshot()
     query = legacy_build_definition(stored)
     estimate = sync_estimate(
@@ -345,7 +346,7 @@ def build_and_publish(
             sources=built.sources,
             inputs=[
                 *_recorded_inputs(job).values(),
-                *([built.uncut_version] if built.uncut_version is not None else []),
+                *built.uncut_versions,
             ],
         )
     # Read after the last heartbeat, so a release that flips while it writes reaches the
@@ -385,12 +386,12 @@ def build_charge(
 @dataclass(frozen=True)
 class _Withdrawn:
     """A build whose `cv_` is withdrawn: it uploads nothing and publication refuses it.
-    `scope_unsettled` and `uncut_version` are `BuiltVersion`'s."""
+    `scope_unsettled` and `uncut_versions` are `BuiltVersion`'s."""
 
     version_id: str
     sources: tuple[VersionSource, ...]
     scope_unsettled: bool
-    uncut_version: str | None = None
+    uncut_versions: tuple[str, ...] = ()
 
 
 def _build_version(
@@ -422,12 +423,13 @@ def _build_version(
         progress=progress,
     )
     left_out: tuple[PartyTotalsLeftOutModel, ...] | None = None
-    uncut_version = None
+    uncut_rows = materialised.result.frame_sha256
+    uncut_versions: tuple[str, ...] = ()
     if stored.identity.get("party_totals") == "left_out":
         kept = other_party_totals(stored.identity_bytes)
         assert kept is not None
-        uncut_version = base_version_id(
-            dataset_id=kept, rows_sha256=materialised.result.frame_sha256
+        uncut_versions = tuple(
+            base_version_id(dataset_id=each, rows_sha256=uncut_rows) for each in (kept, job.dataset)
         )
         cut_result, left_out = leave_party_totals_out(
             materialised.result, identity=query.identity, parties=deps.code_index.parties
@@ -438,27 +440,34 @@ def _build_version(
         progress.raise_if_cancelled()
     version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
     sources = version_sources(result.dependencies, release=release)
+    # A cut that leaves nothing out makes the version of its uncut rows.
+    uncut_versions = tuple(each for each in uncut_versions if each != version_id)
+    cut = result.frame_sha256 != uncut_rows
     inputs = sorted(set(_recorded_inputs(job).values()))
+    build = takedown_causes.Build(read_at=read_at, knows_source=cut or bool(inputs))
     # A withdrawn cv_ is refused before its bytes reach the bucket again.
     with services.store.transaction(deadline=bounded_deadline(None)) as tx:
-        uncut = None if uncut_version is None else v2_versions.get_withdrawal(tx, uncut_version)
+        uncut = takedown_causes.uncut_withdrawal(tx, uncut_versions, read_at=read_at)
         grant = uncut or write_grants.register(
             tx,
             version_id,
             "working",
             attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count),
             inputs=inputs,
+            build=build,
         )
     if isinstance(grant, v2_versions.Withdrawal):
         return _Withdrawn(
             version_id=version_id,
             sources=sources,
             scope_unsettled=result.dependencies.scope_unsettled,
-            uncut_version=None if uncut is None else uncut_version,
+            uncut_versions=() if uncut is None else uncut_versions,
         )
     left_out_refs = _left_out_refs(left_out or ())
     fields = read_build_fields(
-        deps.enrichment, [*frame_refs(result.frame_chunks), *left_out_refs], deadline=deps.deadline
+        deps.enrichment,
+        [*frame_refs(result.frame_chunks), *left_out_refs, *unserved_places(result.warnings)],
+        deadline=deps.deadline,
     )
     price_basis = native_price_basis(
         deps.code_index,
@@ -479,7 +488,7 @@ def _build_version(
             progress=progress,
         )
     except ObjectNameTaken:
-        if fenced_withdrawal(services.store, version_id, inputs=inputs) is None:
+        if fenced_withdrawal(services.store, version_id, inputs=inputs, build=build) is None:
             raise
         return _Withdrawn(
             version_id=version_id,
@@ -536,7 +545,8 @@ def _build_version(
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
         scope_unsettled=dependencies.scope_unsettled,
-        uncut_version=uncut_version,
+        uncut_versions=uncut_versions,
+        cut=cut,
     )
 
 

@@ -49,6 +49,7 @@ def test_a_derived_vector_gives_its_id(vector):
             rows_sha256=vector["rows_sha256"],
             inputs=vector["inputs"],
             resolved_periods=vector["resolved_periods"],
+            party_totals_left_out="party_totals" in vector,
         )
         == vector["id"]
     )
@@ -61,3 +62,4 @@ def test_the_derived_vectors_separate_inputs_and_periods_and_ignore_left_out():
     assert ids["derived-other-period"] != ids["derived-half1"]
     assert ids["derived-left-out-not-hashed"] == ids["derived-half1"]
     assert ids["derived-growth-from"] != ids["derived-half1"]
+    assert ids["derived-party-totals-left-out"] != ids["derived-no-relative-period"]

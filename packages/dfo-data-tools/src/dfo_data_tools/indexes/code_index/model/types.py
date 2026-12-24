@@ -736,16 +736,16 @@ class CodedTiming:
 
 @dataclass(frozen=True, slots=True)
 class DeclaredScale:
-    """A measure of the size of a country that other figures are divided by, so that a share of it
-    is a ratio, whatever is divided: "as a percentage of GDP". It is that of the variables of
-    `population_type` and `measured` that state `stating` and no more, and of the World Bank series
-    whose codes start with `code`, in one of its `units` where it is an amount."""
+    """A measure that other figures are divided by, so that a share of it is a ratio, whatever is
+    divided: "as a percentage of GDP". It is that of the World Bank series whose codes start with
+    one of `codes`, in one of its `units` where it is an amount, and of the variables that have the
+    population type and measured property `measure` and state `stating` and no more. A scale no
+    variable defines so has no `measure`."""
 
-    population_type: str
-    measured: str
-    stating: Mapping[str, str]
-    code: str
+    codes: tuple[str, ...]
     units: frozenset[str] = frozenset()
+    measure: tuple[str, str] | None = None
+    stating: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

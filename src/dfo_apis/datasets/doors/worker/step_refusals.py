@@ -12,16 +12,21 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from dfo_analysis_engine.paired_verbs.paired import DATA_SIDE
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
-from dfo_apis.datasets.analysis.builds.lines import Lines
-from dfo_apis.datasets.analysis.builds.tree import step_at, steps_running
+from dfo_apis.datasets.analysis.builds.lines import Lines, relative_periods, stated_period
+from dfo_apis.datasets.analysis.builds.reader_words import period_word
+from dfo_apis.datasets.analysis.builds.tree import side_of, step_at, steps_running
+from dfo_apis.stores.specs.definition import SHAPE_FIELDS
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 _AXIS_WORDS = {"origin": "provider", "destination": "recipient"}
 
 # The verbs that name the column they group by in `by`.
 _AGGREGATE = "aggregate"
+# The verbs whose step has an `operation` that takes a mean.
+_REDUCING = frozenset({_AGGREGATE, "rank"})
 
 _NO_ROWS = (
     "{step} reads no rows: the step or input before it keeps none. Change that filter, or widen "
@@ -30,10 +35,15 @@ _NO_ROWS = (
 
 # What each refusal found and the change that settles it, by code. `{step}` names the step.
 _DETAILS: Mapping[RefusalCode, str] = {
+    # The one invalid argument a build meets (`tree.ends_before_it_starts`).
+    RefusalCode.OP_SPEC_INVALID: (
+        "The period of {step} ends before it starts, counted from the latest period of the "
+        "inputs. Choose an earlier from or a later to."
+    ),
     RefusalCode.STAT_VAR_UNRESOLVED: (
         "{step} reads rows of more than one variable, which it cannot put into one figure. Bind "
-        "the slots that tell the variables apart in the input's definition, or add variable to "
-        "the step's by."
+        "the slots that tell the variables apart in the input's definition, or read an input of "
+        "a join step in place of the join."
     ),
     RefusalCode.UNIT_HETEROGENEOUS: (
         "{step} reads values in more than one unit. State one unit in the input's definition."
@@ -68,11 +78,11 @@ _DETAILS: Mapping[RefusalCode, str] = {
     ),
     RefusalCode.SHARE_OF_KEY_UNMATCHED: (
         "No member {step} divides is on the side it divides by. Use inputs that have the same "
-        "members, or set match to pooled to divide by the total of the other side."
+        "members, or {pooled} to divide by the total of the other side."
     ),
     RefusalCode.QUOTIENT_OF_NO_KEY_MATCHED: (
         "No member {step} divides is on the side it divides by. Use inputs that have the same "
-        "members, or set match to pooled to divide by the total of the other side."
+        "members, or {pooled} to divide by the total of the other side."
     ),
     RefusalCode.SHARE_OF_ZERO_DENOMINATOR: (
         "The side {step} divides by adds up to zero in {period}. Add a filter step that leaves "
@@ -86,11 +96,12 @@ _DETAILS: Mapping[RefusalCode, str] = {
     ),
     RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED: (
         "{step} adds up ratios, and a sum of ratios is not a ratio. Add up each measure first, "
-        "then divide the sums with a share step."
+        "then divide the sums with a share step{mean}."
     ),
     RefusalCode.COVERAGE_INSUFFICIENT: (
-        "{step} would read too few of the values its members and periods should have. Add a "
-        "filter step that keeps the members or periods with data."
+        "{step} has figures for only {present:,} of the {expected:,} combinations of its members "
+        "and periods, fewer than half. Set its allow_sparse to true to compute it from those, or "
+        "add a filter step before it that keeps the members or periods with data."
     ),
     RefusalCode.GROWTH_GAP_YEAR: (
         "No member {step} reads has a value in both the first and the last period. Choose "
@@ -229,8 +240,15 @@ def _step_detail(
     step = _step_words(verb, definition) if name is None else f"the step {name}"
     if refusal.code is RefusalCode.PLACE_LEVELS_MIXED:
         return _levels_mixed(refusal, verb=verb, lines=lines)
+    if why := _two_measures(refusal, name, definition, lines=lines) or _why_unsummed(
+        refusal, name, definition
+    ):
+        return why
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
+    if (apart := _sides_apart(refusal)) is not None:
+        found = next((each for each in definition["steps"] if each["as"] == name), None)
+        return _sentence(_no_common_period(apart, found, definition, step=step, verb=verb))
     if refusal.code is RefusalCode.STAT_VAR_UNRESOLVED and not refusal.fix.get(
         "distinct_stat_vars"
     ):
@@ -240,8 +258,175 @@ def _step_detail(
             refusal.code,
             "{step} cannot use the rows it reads. Add a filter step before it that keeps fewer.",
         )
-    detail = words.format(step=step, period=refusal.fix.get("time_period", "one period"))
+    present, expected = _cells(refusal)
+    detail = words.format(
+        step=step,
+        present=present,
+        expected=expected,
+        period=refusal.fix.get("time_period", "one period"),
+        pooled=_pooled_edit(name, definition),
+        mean=", or set the step's operation to mean" if verb in _REDUCING else "",
+    )
     return detail[0].upper() + detail[1:]
+
+
+def _cells(refusal: Refusal) -> tuple[int, int]:
+    """The cells present and expected in the grid of a `coverage_insufficient` refusal, whose `fix`
+    states the share present, under half, and the count missing. Zeros for any other."""
+    if refusal.code is not RefusalCode.COVERAGE_INSUFFICIENT:
+        return 0, 0
+    missing = refusal.fix["skipped_cell_count"]
+    expected = round(missing / (1 - refusal.fix["realised_coverage_fraction"]))
+    return expected - missing, expected
+
+
+def _no_common_period(
+    apart: tuple[str, str, bool],
+    found: Mapping[str, Any] | None,
+    definition: Mapping[str, Any],
+    *,
+    step: str,
+    verb: str | None,
+) -> str:
+    """Why the sides of `step`, the step `found` of `definition`, match in no period, and the edit
+    that gives them one."""
+    *latest, shared = apart
+    word = period_word(latest)
+    if shared:
+        return (
+            f"no place or donor has a figure on both sides of {step} in the same {word}. Choose "
+            f"other members, or state one {word} on both sides in which the same members have "
+            "figures."
+        )
+    first, second = "one side", "the other"
+    if found is not None:
+        first, second = found["input"], found["of"]
+        if DATA_SIDE.get(verb or "") == "right":
+            first, second = second, first
+    why = (
+        f"the two sides of {step} have no {word} in common. The latest {word} of {first} is "
+        f"{latest[0]}, and of {second} {latest[1]}. "
+    )
+    sides = ([], []) if found is None else _periods_of_sides(definition, found)
+    if any(relative for relative, _ in sides[0]) != any(relative for relative, _ in sides[1]):
+        return why + f"Take the latest {word} on both sides, or state one {word} that both have."
+    if sides[0] != sides[1]:
+        return why + "State the same period on both sides, one that both have figures for."
+    return why + "Give their inputs windows that overlap."
+
+
+def _periods_of_sides(
+    definition: Mapping[str, Any], step: Mapping[str, Any]
+) -> tuple[list[tuple[bool, str]], list[tuple[bool, str]]]:
+    """The periods that the steps under each side of the two-sided `step` state, each with whether
+    it counts from the latest one."""
+    steps = {each["as"]: each for each in definition["steps"]}
+
+    def under(name: str) -> set[tuple[bool, str]]:
+        if (each := steps.get(name)) is None:
+            return set()
+        stated = stated_period(each)
+        own = set() if stated is None else {(relative_periods(each), str(stated))}
+        return own.union(*(under(each[side]) for side in ("input", "of") if side in each))
+
+    return sorted(under(step["input"])), sorted(under(step["of"]))
+
+
+def _sides_apart(refusal: Refusal) -> tuple[str, str, bool] | None:
+    """The latest period of each side of a pair that matches in none, and whether the sides share a
+    period all the same, for unlike members. `None` for any other refusal."""
+    fix = refusal.fix
+    match refusal.code:
+        case RefusalCode.ROLLING_ANCHOR_UNRESOLVED:
+            if (latest := fix.get("latest_periods")) is None:
+                return None
+            return latest[0], latest[1], "latest_shared_period" in fix
+        case RefusalCode.COMPARISON_PERIODS_DISJOINT | RefusalCode.SHARE_OF_GRAIN_MISMATCH:
+            sides = [periods for key, periods in fix.items() if key.endswith("_periods")]
+            if len(sides) != 2 or not all(sides):
+                return None
+            return max(sides[0]), max(sides[1]), bool({*sides[0]} & {*sides[1]})
+    return None
+
+
+def _why_unsummed(refusal: Refusal, name: str | None, definition: Mapping[str, Any]) -> str | None:
+    """Why the variables of an input that the step `name` reads do not add up, as the build found
+    (`build.StoredVersions.explains`), and the datasets to make in its place. With no `name`, the
+    build met it as it read the input, for the first step over it that is no filter."""
+    found: Mapping[str, Mapping[str, Any]] = refusal.fix.get("unsummed") or {}
+    if not found:
+        return None
+    inputs = {
+        key: value["dataset"] if isinstance(value, Mapping) else value
+        for key, value in definition["inputs"].items()
+    }
+    read: dict[str, set[str]] = {key: {key} for key in inputs}
+    for step in definition["steps"]:
+        read[step["as"]] = set().union(*(read[step[at]] for at in ("input", "of") if at in step))
+    over = [name] if name else [s["as"] for s in definition["steps"] if s["op"] != "filter"]
+    for step_name in over:
+        for source in sorted(read[step_name]):
+            if (why := found.get(inputs[source])) is None:
+                continue
+            column = why["column"]
+            return (
+                f"The step {step_name} reads several codes of {column} from {source}, and those "
+                "codes overlap, so they do not add up. Make one dataset for each code to read, "
+                f"with shape.slots.{column} set to that code."
+            )
+    return None
+
+
+def _two_measures(
+    refusal: Refusal,
+    name: str | None,
+    definition: Mapping[str, Any],
+    *,
+    lines: Mapping[str, Lines],
+) -> str | None:
+    """The two measures that the step `name` reads from one input, as the build found
+    (`build.StoredVersions.input_refused`), and the datasets to make in its place. `None` where the
+    two are the sides of a join under it, each a dataset of its own already."""
+    why: Mapping[str, Any] | None = refusal.fix.get("two_measures")
+    if why is None or name is None:
+        return None
+    steps = {str(step["as"]): step for step in definition["steps"]}
+    # Every step but a filter and a join gives rows of one variable.
+    source = str(steps[name][side_of(steps[name], str(refusal.fix["slot"]))])
+    while source in steps:
+        if steps[source]["op"] == "join":
+            return None
+        source = str(steps[source]["input"])
+    stated = " and ".join(
+        f"{value or 'not stated'} in {variable}"
+        for value, variable in zip(why["values"], why["variables"], strict=True)
+    )
+    member = SHAPE_FIELDS.get(why["property"], f"slots.{why['property']}")
+    # The two of a calculation can be of datasets that it was made from, as a join's are.
+    edit = (
+        f"Make one dataset for each measure, told apart by shape.{member}."
+        if lines[source].base
+        else f"Read one dataset for each measure in place of {source}."
+    )
+    return (
+        f"The step {name} reads two measures from {source}, which it cannot put into one figure: "
+        f"{why['property']} is {stated}. {edit}"
+    )
+
+
+def _pooled_edit(name: str | None, definition: Mapping[str, Any]) -> str:
+    """The edit that makes the share `name` of `definition`, or any where it names none, pooled.
+    A share by a map is keyed, so its `by` changes as well."""
+    mapped = any(
+        isinstance(step.get("by"), Mapping)
+        for step in definition["steps"]
+        if step["op"] == "share" and name in (None, step["as"])
+    )
+    return (
+        "set by to the input's columns alone, with no map, and match to pooled,"
+        if mapped
+        else "set match to pooled"
+    )
 
 
 def _step_words(verb: str | None, definition: Mapping[str, Any]) -> str:

@@ -122,6 +122,7 @@ def _knowing(**known: Any) -> Memberships:
         "passes_on": lambda donor: PassesOn.NO,
         "receives_core": lambda recipient, donor: False,
         "gives_bilaterally": lambda donor: False,
+        "funds": lambda donor, passer, period: False,
         "at_one_date": lambda ref: AtOneDate.NO,
     }
     given = {name: known.pop(name) for name in facts if name in known}
@@ -229,7 +230,12 @@ def _run(tree: Any, *frames: Frame, by_members: bool = False, **known: Any) -> E
         at: RootFrame(ref=ref, frame=frame)
         for at, (ref, frame) in enumerate(zip((_ONE, _OTHER), frames, strict=False))
     }
-    policy = Policy(memberships=memberships, sums_by_members=by_members, coverage_floor=0.0)
+    policy = Policy(
+        memberships=memberships,
+        sums_by_members=by_members,
+        input_refused=(lambda _: None) if by_members else None,
+        coverage_floor=0.0,
+    )
     return evaluate(tree, roots, policy=policy)
 
 
@@ -1162,6 +1168,24 @@ def test_money_that_a_donor_gives_through_another_may_be_counted_twice(tree, ser
         assert dict(zip(found.donors, found.series, strict=True))[_BANK] == "dcid:Outflows"
 
 
+@pytest.mark.parametrize("funder", [_F, _GERMANY])
+@pytest.mark.parametrize("year", ["2021", "2020"])
+def test_a_donor_that_pays_for_what_the_other_gives_is_named_before_the_rest(funder, year):
+    """Money of France, Germany and the bank, which one of the two is known to pay for in 2021."""
+
+    def named(**known: Any) -> frozenset[str]:
+        data = _by_donors(("WithCore",), years=(year,))
+        tree = _total(_kept(_ROOT, _DONORS, _F, _GERMANY, _BANK))
+        found = _run(
+            tree, data, relate=_related_of_donors, passes_on=_passes_on, **known
+        ).counted_twice
+        assert found is not None
+        return frozenset(found.donors)
+
+    told = named(funds=lambda *asked: asked == (funder, _BANK, "2021"))
+    assert told == ({funder, _BANK} if year == "2021" else named())
+
+
 def test_what_a_bank_passed_on_may_take_away_what_two_series_of_a_donor_share():
     """France's aid with its core contributions, and those again, less the bank's outflows."""
     both = _both(_by("WithCore", _F), _by("Core", _F))
@@ -1651,7 +1675,11 @@ def test_the_first_two_years_added_are_named():
     found = _run(_OWED, _HELD_YEARS, at_one_date=_at_one_date).added_over_years
 
     assert found == AddedOverYears(
-        series="dcid:Owed", at_one_date=AtOneDate.MONEY, periods=("2020", "2021"), certain=True
+        series="dcid:Owed",
+        at_one_date=AtOneDate.MONEY,
+        periods=("2020", "2021"),
+        certain=True,
+        node=0,
     )
 
 
@@ -2048,7 +2076,7 @@ def test_a_part_outside_its_whole_is_named():
     of_places = _run(_share(_of("Total", _K), _of("Total", _N)), _EVERY_SERIES, **known)
 
     assert of_series.part_of_no_whole == PartOfNoWhole(
-        _OUTSIDE, series=("dcid:Grants", "dcid:Loans"), dimension=_SERIES, period="2021"
+        _OUTSIDE, series=("dcid:Grants", "dcid:Loans"), dimension=_SERIES, period="2021", node=0
     )
     assert of_places.part_of_no_whole == PartOfNoWhole(
         _OUTSIDE,
@@ -2056,6 +2084,7 @@ def test_a_part_outside_its_whole_is_named():
         refs=(_K, _N),
         dimension=_PLACE,
         period="2021",
+        node=0,
     )
 
 
@@ -2402,3 +2431,60 @@ def test_a_code_of_a_sum_is_in_the_sum_of_every_code(part, whole, fault):
     found = _run(_share(_total(_ROOT), _total(_SECOND)), *frames, **known).part_of_no_whole
 
     assert (found and found.fault) == fault
+
+
+_TWICE = _both(_of("Grants", _K), _of("Total", _K))
+_ADDED_YEARS = _years("Owed", "2020", "2021")
+
+
+def _over(tree: dict[str, Any], steps: int) -> dict[str, Any]:
+    for _ in range(steps):
+        tree = _total(tree, "max", "time_period")
+    return tree
+
+
+@pytest.mark.parametrize("after", [0, 1, 2])
+@pytest.mark.parametrize(
+    ("name", "tree", "data", "verb"),
+    [
+        ("counted_twice", _TWICE, _EVERY_SERIES, "sum_of"),
+        ("counted_twice", _both(_TWICE, _of("Loans", _K)), _EVERY_SERIES, "sum_of"),
+        ("added_over_years", _ADDED_YEARS, _HELD_YEARS, "aggregate"),
+        (
+            "part_of_no_whole",
+            _share(_of("Loans", _K), _of("Grants", _K)),
+            _EVERY_SERIES,
+            "share_of",
+        ),
+    ],
+)
+def test_a_certain_fault_names_the_first_step_that_has_it(name, tree, data, verb, after):
+    known = {**_SINGLE, "relate": _related, "at_one_date": _at_one_date}
+    evaluation = _run(_over(tree, after), data, **known)
+    found = getattr(evaluation, name)
+    deepest = max(step.node for step in evaluation.steps if step.verb == verb)
+
+    assert found is not None and found.certain
+    assert found.node == deepest
+
+
+def test_of_two_faults_the_one_of_the_first_step_is_named():
+    """A sum of grants and all aid, above one of all aid and loans."""
+    below = _both(_of("Total", _K), _of("Loans", _K))
+    found = _run(_both(below, _of("Grants", _K)), _EVERY_SERIES, relate=_related).counted_twice
+
+    assert found is not None
+    assert (found.series, found.node) == (("dcid:Total", "dcid:Loans"), 1)
+
+
+def test_a_fault_whose_step_is_not_found_in_time_names_none():
+    """However many times the check may ask before its time is over."""
+    nodes = set[int | None]()
+    for most in range(40):
+        asked = iter(range(most))
+        known = {"relate": _related, "spent": lambda asked=asked: next(asked, None) is None}
+        found = _run(_over(_TWICE, 2), _EVERY_SERIES, **known).counted_twice
+        if found is not None and found.certain:
+            nodes.add(found.node)
+
+    assert nodes == {None, 2}

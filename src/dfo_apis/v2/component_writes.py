@@ -350,6 +350,36 @@ def _items(members: tuple[ComponentRevision, ...]) -> tuple[PageItem, ...]:
     return tuple(PageItem(id=member.id) for member in members)
 
 
+def _tie_layout(body: dict[str, Any], items: tuple[PageItem, ...]) -> None:
+    """Store the layout of `body` beside the ids of the items it lays out, as
+    `{"items": [...], "cards": [...]}`.
+
+    A layout a request sends is the contract's list, one entry per item. One carried over from
+    the revision before is in the stored form, and is dropped when `items` names other cards or
+    another order. A read serves a layout only while its ids are those of the page, so a writer
+    that does not know the member cannot put a size on the wrong card.
+
+    Raises:
+        ProblemError: `request_invalid` for a layout on another kind than a page, or with
+            another number of entries than `items`.
+    """
+    if (layout := body.get("layout")) is None:
+        return
+    if body["kind"] != "page":
+        raise ProblemError("request_invalid", detail="Only a page has a layout.", pointer="/layout")
+    ids = [item.id for item in items]
+    if isinstance(layout, list):
+        if len(layout) != len(ids):
+            raise ProblemError(
+                "request_invalid",
+                detail="Give the layout one entry per page item.",
+                pointer="/layout",
+            )
+        body["layout"] = {"items": ids, "cards": layout}
+    elif layout["items"] != ids:
+        del body["layout"]
+
+
 def _owner_model(owner: tuple[OwnerKind | None, str | None] | None) -> Owner | None:
     if owner is None:
         return None
@@ -383,6 +413,7 @@ def _candidate(
         raise ProblemError(
             "request_invalid", detail="Only a line or bar component takes a view.", pointer="/view"
         )
+    _tie_layout(body, items)
     published = body.get("published", True)
     listed = body.pop("listed", False)
     if listed and not published:
@@ -525,6 +556,8 @@ def _plain(
         runtime=runtime,
         legacy_frames=legacy_frames,
         access=access,
+        # A write response leaves `drawn_on.stale` out.
+        freshness=False,
     )
 
 

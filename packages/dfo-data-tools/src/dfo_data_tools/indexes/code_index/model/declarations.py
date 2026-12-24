@@ -851,22 +851,27 @@ CODED_TIMINGS: tuple[CodedTiming, ...] = (
 
 SCALES: tuple[DeclaredScale, ...] = (
     DeclaredScale(
-        "EconomicActivity",
-        "amount",
-        {"activitySource": "GrossDomesticProduction"},
-        "NY_GDP_MKTP",
+        ("NY_GDP_MKTP",),
         _WORLD_BANK_AMOUNTS,
+        ("EconomicActivity", "amount"),
+        {"activitySource": "GrossDomesticProduction"},
     ),
     DeclaredScale(
-        "EconomicActivity",
-        "amount",
-        {"activitySource": "GrossNationalIncome"},
-        "NY_GNP_MKTP",
+        ("NY_GNP_MKTP",),
         _WORLD_BANK_AMOUNTS,
+        ("EconomicActivity", "amount"),
+        {"activitySource": "GrossNationalIncome"},
     ),
-    DeclaredScale("Person", "count", {}, "SP_POP_TOTL"),
+    DeclaredScale(("SP_POP_TOTL",), measure=("Person", "count")),
+    DeclaredScale(("BX_GSR_GNFS", "BX_GSR_TOTL", "NE_EXP_GNFS"), _WORLD_BANK_AMOUNTS),
 )
-"""The gross domestic product, the gross national income and the population."""
+"""The gross domestic product, the gross national income, the population, and the exports of goods
+and services. The exports are those of the balance of payments, without and with the primary income
+that debt service is divided by, and those of the national accounts."""
+
+MEMBERS_FUND: Mapping[str, str] = {"EuropeanUnionInstitutions": "EuropeanUnion"}
+"""The group whose members pay for the aid of a donor, by the donor. The budget of the European Union
+is paid by its member states, whose payments for its aid are multilateral aid of their own."""
 
 _DEBT_PARTS = frozenset(
     {

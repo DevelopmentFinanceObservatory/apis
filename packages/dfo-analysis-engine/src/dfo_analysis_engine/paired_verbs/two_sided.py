@@ -294,8 +294,9 @@ def sum_side(
     frame has no grain for, and (`PlaceLevelsMixedError`) if `frame`'s
     places do not share any level, whether this side sums across them or keys by them,
     as the harness's `planner.shapes` refuses either side of a share over such a frame.
-    Given `memberships`, a side sums places of any level in place of that rule, and what its
-    sums count twice is found by `dfo_analysis_engine.run.amounts`.
+    Given `memberships`, a side keys by places of any level, and a numerator sums them, what its
+    sums count twice being found by `dfo_analysis_engine.run.amounts`. A denominator refuses to
+    sum them, since every ratio over it would divide by the same amounts several times.
     A flow party that totals other parties is left out of the side, whether
     the side sums across its role or keys by it, unless `entity` binds that
     role (`without_party_totals`). A whole total beside members of other
@@ -314,6 +315,9 @@ def sum_side(
     validate_entity_columns(frame, (*entity, *by))
     if memberships is None:
         require_one_place_level(frame, role_columns(frame))
+    elif side == "denominator":
+        pooled = [column for column in role_columns(frame) if column not in (*entity, *by)]
+        require_one_place_level(frame, pooled)
     frame, party_exclusions = without_party_totals(
         frame,
         (column for column in role_columns(frame) if column not in entity),
@@ -569,15 +573,35 @@ def totals_only_one_side_keeps(
 ) -> tuple[str, ...]:
     """The group totals among the parties of `keys`, grouped by `by`, that the other side left
     out of the role of `columns` in the same place, by the `exclusions` of that side."""
-    left_out = {
+    held = {pair for key in keys for pair in zip(columns, key, strict=True)}
+    return tuple(sorted({party for _, party in _totals_left_out(exclusions) & held}))
+
+
+def keys_of_totals_left_out(
+    keys: Iterable[Key], by: Sequence[str], exclusions: Exclusions, columns: Sequence[str]
+) -> tuple[KeyPairs, ...]:
+    """The keys among `keys`, under `by`, that name a group total the other side left out of the
+    role of `columns` in the same place (`exclusions`). None when that side is pooled, which has
+    no `columns`."""
+    left_out = _totals_left_out(exclusions)
+    if not (left_out and columns):
+        return ()
+    return tuple(
+        tuple(zip(by, key, strict=True))
+        for key in keys
+        if not left_out.isdisjoint(zip(columns, key, strict=True))
+    )
+
+
+def _totals_left_out(exclusions: Exclusions) -> set[tuple[str, str]]:
+    """Each group total `exclusions` names, with the role column it was left out of."""
+    return {
         (column, party)
         for record in exclusions.records
         if record.reason == "party_total"
         for column in record.entities
         for party in record.parties or ()
     }
-    held = {pair for key in keys for pair in zip(columns, key, strict=True)}
-    return tuple(sorted({party for _, party in left_out & held}))
 
 
 def key_sample(keys: Iterable[Key], columns: Sequence[str]) -> tuple[KeyPairs, ...]:

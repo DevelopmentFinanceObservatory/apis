@@ -757,6 +757,7 @@ def test_a_sum_of_two_donors_aid(
             passes_on=lambda donor: passes_on(donor, index=index),
             receives_core=lambda *pair: receives_core(*pair, index=index),
             gives_bilaterally=lambda donor: gives_bilaterally(donor, index=index),
+            funds=lambda donor, passer, period: False,
             at_one_date=lambda ref: at_one_date(ref, index=index),
         ),
         single=lambda role, ref: False,
@@ -1274,14 +1275,18 @@ def test_a_sum_with_a_variable_no_index_lists_is_not_known(index: CodeIndex):
         ("Exports", "GdpPerPerson", False),
         ("Exports", "worldBank/NY_GDP_MKTP_KD_ZG", False),
         ("Exports", "worldBank/NE_IMP_GNFS_CD", False),
+        (_DEBT_SERVICE, "worldBank/BX_GSR_GNFS_CD", True),
+        (_DEBT_SERVICE, "worldBank/BX_GSR_TOTL_CD", True),
+        (_DEBT_SERVICE, "worldBank/NE_EXP_GNFS_KD", True),
+        (_DEBT_SERVICE, "worldBank/NE_EXP_GNFS_ZS", False),
+        (_DEBT_SERVICE, "worldBank/NE_EXP_GNFS", False),
+        (_DEBT_SERVICE, "worldBank/BX_GSR_MRCH_CD", False),
         ("Women", "Urban", False),
         ("Women", "People", False),
         ("Gdp", "Gdp", False),
     ],
 )
-def test_anything_over_the_size_of_a_country_is_a_ratio(
-    index: CodeIndex, one: str, other: str, ratio: bool
-):
+def test_anything_over_a_scale_is_a_ratio(index: CodeIndex, one: str, other: str, ratio: bool):
     """Where it is a part of it, as the women of the population are, a share of it is one."""
     assert SeriesRelations(index, _UNLISTED)(one, f"dcid:{other}").ratio is ratio
 

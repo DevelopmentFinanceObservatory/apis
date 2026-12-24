@@ -1537,3 +1537,17 @@ def test_a_share_of_the_world_is_sound(place, whole, fault, series, every_series
     sides = [((series,), (each,), None) for each in (place, whole)]
 
     assert _fault_of(*sides, index=every_series, role="observationAbout") == fault
+
+
+@pytest.mark.parametrize(
+    ("donor", "passer", "period", "pays"),
+    [
+        ("country/DEU", "EuropeanUnionInstitutions", "2021", True),
+        ("country/HRV", "EuropeanUnionInstitutions", "2014", True),
+        ("country/HRV", "EuropeanUnionInstitutions", "2012", False),
+        ("country/ARE", "EuropeanUnionInstitutions", "2021", False),
+        ("country/DEU", "InternationalDevelopmentAssociation", "2021", False),
+    ],
+)
+def test_a_member_state_pays_for_the_aid_of_the_european_union(donor, passer, period, pays):
+    assert counted_twice.funds(donor, passer, period) is pays

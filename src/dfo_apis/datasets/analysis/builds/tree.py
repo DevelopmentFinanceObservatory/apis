@@ -5,19 +5,28 @@ over its inputs' lines (`lines`).
 node under each, and every input is a dataset root at the version the build recorded for it,
 its `groupby` stated by the build. A base input whose lines keep slot properties is read
 summed over every other statistical variable axis, keeping those slots as `stat_var_<slot>`
-columns, and an `aggregate` by a role at a level reads its input rolled up to that level
-(`{"by", "levels", "op": "sum"}`). Any other input states no `groupby`, and the steps name no
-column a planner's implied sum keeps (`analysis.implied_groupby`).
+columns. An `aggregate` by a role at a level reads its input rolled up to that level
+(`{"by", "levels", "op": "sum"}`), and one by a code column its base input leaves out
+(`Lines.codes`) reads it summed by that column too. Any other input states no `groupby`, and the
+build sums one with several statistical variables to one amount for each party and period under
+every step but a `filter` (`one_variable_inputs`, `compared_inputs`).
 
 The steps become these verbs, every column named in the engine's words (`engine_column`):
 
-- `rank`: `rank` by the input's role columns, `ascending` for `order: "asc"`, with `limit`.
-  `latest` and `{"latest": -k}` read one period, `{"last": n}` the n periods to the latest,
-  summed per member, and a year that year. Over a span (`Lines.kind`), whose lines each have
-  one row labelled with the whole span, it reads every row with no window, so each line ranks
-  by its span's value. Every member tied at the limit stays.
-- `aggregate`: `aggregate` grouped by the `by` columns and `time_period`, by `operation`. A
-  role at a level groups by the `stat_var_<role>` column its rolled-up root keeps.
+- `rank`: `rank` by the input's role columns outside `partition_by`, `ascending` for
+  `order: "asc"`, with `limit`, and with none for `"all"`. `latest` and `{"latest": -k}` read
+  one period, a year that year, `{"last": n}` the n periods to the latest, `{"from", "to"}`
+  the periods of that span, and `"all"` every period, with no window. The values of several
+  periods become one per line by `operation`, or rank apart with `per_period`, whose values
+  are positions where there is no limit. Over a span (`Lines.kind`), whose lines each have
+  one row, it reads every row with no window, so each line ranks by its span's value. Every
+  member tied at the limit stays.
+- `aggregate`: `aggregate` grouped by the `by` columns and `time_period`, by `operation`, and
+  by the `by` columns alone for `period: "all"`. A role at a level groups by the
+  `stat_var_<role>` column its rolled-up root keeps.
+- `allow_sparse` on either is `allow_sparse_breakdowns`, which in a derived build takes the whole
+  coverage floor from an `aggregate`. A `rank` has none there, and no step counts a code column
+  as coverage (`dfo_analysis_engine.run.evaluate.Policy.states_coverage`).
 - `share`: `share_of`, or `quotient_of` for `operation: "quotient"`, keyed on `by` per the
   step's `match`: `keyed` pairs each column on both sides, `pooled` divides by the total of `of`.
 - `growth`: `growth` per member of the input's role columns, `change` `absolute` for
@@ -27,15 +36,23 @@ The steps become these verbs, every column named in the engine's words (`engine_
   of `by`, else the key columns both sides share (`lines.compare_pairs`).
 - `join`: `join` on `by`.
 - `filter`: `category_match` for `in`, `ordered_threshold` for a comparison, a whole number
-  compared with `period` sent as the year it names.
+  compared with `period` sent as the year it names, and a value counted from the latest
+  period as a relative period.
 
 A relative period counts from one latest period over every input a step with a relative period
 reads, directly or through the steps under it (`anchor_roots`), as a `RelativeYear` the runner
 fills, unless `period` gives the latest period a version recorded, which a rebuild reads under,
 when each is that period moved by its offset. Those inputs are the roots the engine counts a
-rolling population over (`dfo_analysis_engine.spec.rolling.rolling_roots`). An input read
+rolling population over (`dfo_analysis_engine.spec.rolling.rolling_roots`). Where a step matches
+two of them by columns, the engine counts each pair once, with the periods both sides have
+(`dfo_analysis_engine.spec.rolling.anchor_populations`). An input read
 beside such a step, such as a span joined to a `growth` of an annual input, has no period the
-anchor counts and stays out of it.
+anchor counts and stays out of it. Each is counted without the code columns an `aggregate` over it
+names (`codes`), and without those a derived input was broken down by (`Lines.broken_down`), so a
+definition and the same steps stored apart count one year where the stored steps keep every line
+beside those codes. A stored `filter`, `rank` or sum over a party counts its latest year over the
+rows it has, which can be another year than over the rows of its input. A code with no row in a year is one with
+no amount, so the lines of a breakdown do not decide the latest year, and its total does.
 
 The compiler refuses a step whose every build the engine would refuse, whatever the data, by
 raising `StepRefused` with an engine refusal. Each verb's arguments must parse as the engine's
@@ -56,7 +73,7 @@ the build that meets such data.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -64,15 +81,15 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_frame_grammar.rolling import shift_period
 from pydantic import ValidationError
 
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines, engine_column
 from dfo_apis.datasets.analysis.runner.requests import (
     SLOTS,
-    STAT_VAR_PREFIX,
     AnalysisRequest,
 )
+from dfo_apis.stores.specs.derived import bound_offset
 
 _THRESHOLDS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
 # The frame pair each slot of an op-spec names while its arguments are checked, as a run names
@@ -84,6 +101,10 @@ _MEMBERS = {
     "window_end": "period",
     "rolling": "period",
     "limit": "limit",
+    "aggregation": "operation",
+    "per_period": "per_period",
+    "partition_by": "partition_by",
+    "allow_sparse_breakdowns": "allow_sparse",
     "predicates": "where",
     "group_by": "by",
     "join_keys": "by",
@@ -137,7 +158,7 @@ def derived_request(
     body: dict[str, Any] = {"tree": builder.node(last), "latest": False}
     if builder.rolling and period is None:
         anchored = set().union(*(builder.upstream(name) for name in builder.rolling))
-        body["anchor_roots"] = [builder.root(name) for name in sorted(anchored)]
+        body["anchor_roots"] = [builder.root(name, anchors=True) for name in sorted(anchored)]
     return AnalysisRequest.model_validate(body)
 
 
@@ -218,24 +239,43 @@ class _Builder:
     def steps(self) -> dict[str, Mapping[str, Any]]:
         return {step["as"]: step for step in self.definition["steps"]}
 
-    def root(self, name: str, *, levels: Mapping[str, int] | None = None) -> dict[str, Any]:
-        """The input `name` as a dataset root, its `groupby` stated."""
+    def root(
+        self,
+        name: str,
+        *,
+        levels: Mapping[str, int] | None = None,
+        codes: frozenset[str] = frozenset(),
+        anchors: bool = False,
+    ) -> dict[str, Any]:
+        """The input `name` as a dataset root, its `groupby` stated. `codes` are the columns it
+        leaves out that the step over it names. A derived input is read as it was computed, its
+        code columns included, but for the root that `anchors` a latest period, which has none of
+        the columns that a step under it broke a base down by (`Lines.broken_down`)."""
         version = self.versions[name]
         root: dict[str, Any] = {
             "spec_id": version.dataset_id,
             "content_version": version.version_id,
         }
-        kept = set(self.lines[name].slots) | set(levels or {})
-        if kept:
+        lines = self.lines[name]
+        kept = set(lines.slots) | set(levels or {}) | codes
+        if not lines.base:
+            kept -= lines.broken_down
+        if kept if lines.base else anchors and lines.broken_down:
             groupby: dict[str, Any] = {"by": sorted({TIME_PERIOD_COLUMN, *kept}), "op": "sum"}
             if levels:
                 groupby["levels"] = dict(levels)
             root["rendering"] = {"groupby": groupby}
         return root
 
-    def node(self, name: str, *, levels: Mapping[str, int] | None = None) -> dict[str, Any]:
+    def node(
+        self,
+        name: str,
+        *,
+        levels: Mapping[str, int] | None = None,
+        codes: frozenset[str] = frozenset(),
+    ) -> dict[str, Any]:
         if name in self.definition["inputs"]:
-            return self.root(name, levels=levels)
+            return self.root(name, levels=levels, codes=codes)
         step = self.steps[name]
         source = self.lines[step["input"]]
         match step["op"]:
@@ -304,7 +344,7 @@ class _Builder:
 
     def _bound(self, bound: object, *, step: str) -> object:
         """A period or bound of the step `step` as the engine reads it."""
-        offset = line_rules.offset(bound)
+        offset = bound_offset(bound)
         if offset is None:
             return str(bound)
         if self.period is not None:
@@ -313,21 +353,33 @@ class _Builder:
         return {"anchor": "latest", "offset": offset}
 
     def _rank(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
+        within = sorted(self._column(word, source) for word in step.get("partition_by", ()))
         arguments: dict[str, Any] = {
-            "rank_by": self._members(source),
+            "rank_by": [column for column in self._members(source) if column not in within],
             "ascending": step["order"] == "asc",
-            "limit": step["limit"],
         }
+        if step["limit"] != "all":
+            arguments["limit"] = step["limit"]
+        if within:
+            arguments["partition_by"] = within
+        if step.get("allow_sparse"):
+            arguments["allow_sparse_breakdowns"] = True
         period = step["period"]
         if source.kind == "span":
             return arguments
-        name = step["as"]
+        if step.get("per_period"):
+            arguments["per_period"] = True
+        if (operation := line_rules.years_operation(step)) is not None:
+            arguments["aggregation"] = operation
+        if period == "all":
+            return arguments
+        start = end = period
         if isinstance(period, dict) and "last" in period:
-            arguments["window_start"] = self._bound({"latest": 1 - period["last"]}, step=name)
-            arguments["window_end"] = self._bound("latest", step=name)
-            arguments["aggregation"] = "sum"
-        else:
-            arguments["window_start"] = arguments["window_end"] = self._bound(period, step=name)
+            start, end = {"latest": 1 - period["last"]}, "latest"
+        elif isinstance(period, dict) and "from" in period:
+            start, end = period["from"], period["to"]
+        arguments["window_start"] = self._bound(start, step=step["as"])
+        arguments["window_end"] = self._bound(end, step=step["as"])
         return arguments
 
     def _growth(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
@@ -347,19 +399,23 @@ class _Builder:
     def _aggregate(self, step: Mapping[str, Any]) -> dict[str, Any]:
         source = self.lines[step["input"]]
         levels = _levels(step)
+        words = line_rules.by_words(step)
+        codes = source.codes & {*words} if source.base else frozenset[str]()
         columns = [
-            f"{STAT_VAR_PREFIX}{word}" if word in levels else self._column(word, source)
-            for word in line_rules.by_words(step)
+            engine_column(word, slots=source.slots | codes | levels.keys()) for word in words
         ]
-        arguments = {
-            "group_by": sorted({*columns, TIME_PERIOD_COLUMN}),
+        kept = {TIME_PERIOD_COLUMN} if line_rules.years_operation(step) is None else set()
+        arguments: dict[str, Any] = {
+            "group_by": sorted({*columns} | kept),
             "aggregation": step["operation"],
         }
+        if step.get("allow_sparse"):
+            arguments["allow_sparse_breakdowns"] = True
         _check_arguments("aggregate", arguments, step=step["as"])
         return {
             "verb": "aggregate",
             "arguments": arguments,
-            "inputs": {"data": self.node(step["input"], levels=levels or None)},
+            "inputs": {"data": self.node(step["input"], levels=levels or None, codes=codes)},
         }
 
     def _share(self, step: Mapping[str, Any]) -> dict[str, Any]:
@@ -377,6 +433,8 @@ class _Builder:
         if "in" in where:
             return {"kind": "category_match", "column": column, "values": list(where["in"])}
         value = where["value"]
+        if where["column"] == PERIOD and bound_offset(value) is not None:
+            value = self._bound(value, step=step["as"])
         if where["column"] not in (PERIOD, VALUE):
             raise StepRefused(
                 Refusal.filter_predicate_type_mismatch(
@@ -445,10 +503,28 @@ def step_at(definition: Mapping[str, Any], path: Sequence[str]) -> Mapping[str, 
     steps = {step["as"]: step for step in definition["steps"]}
     step = definition["steps"][-1]
     for slot in path:
-        side = "input" if slot == SLOTS[_verb(step)][0] else "of"
-        if (step := steps.get(step.get(side, ""))) is None:
+        if (step := steps.get(step.get(side_of(step, slot), ""))) is None:
             return None
     return step
+
+
+def side_of(step: Mapping[str, Any], slot: str) -> str:
+    """The member of `step` that names what its verb reads in the engine's `slot`."""
+    return "input" if slot == SLOTS[_verb(step)][0] else "of"
+
+
+def ends_before_it_starts(definition: Mapping[str, Any], refused: AnalysisRefused) -> bool:
+    """Whether `refused` is the engine's refusal of a step whose period runs backwards once the
+    latest period is known, as one from 2030 to the latest does while that is 2024. Route 5
+    stores such a step, since only a build knows the latest period, and it refuses every other
+    invalid argument (`check_steps`)."""
+    if refused.code is not RefusalCode.OP_SPEC_INVALID or refused.path is None:
+        return False
+    step = step_at(definition, refused.path)
+    period = None if step is None else step.get("period")
+    if not isinstance(period, Mapping) or not {"from", "to"} <= period.keys():
+        return False
+    return (bound_offset(period["from"]) is None) != (bound_offset(period["to"]) is None)
 
 
 def step_names(definition: Mapping[str, Any], tree: Mapping[str, Any]) -> list[str]:
@@ -503,9 +579,11 @@ def is_difference(step: Mapping[str, Any]) -> bool:
 
 def reads_two_roots(definition: Mapping[str, Any]) -> bool:
     """Whether the steps of `definition` read two roots: two inputs, or one summed two ways, as an
-    `aggregate` by a role at a level reads its input beside a step that reads it plain."""
+    `aggregate` by a role at a level, or by a code column its input leaves out, reads it beside a
+    step that reads it plain. The definition alone does not tell a column its input leaves out from
+    one it keeps, so an `aggregate` by a kept one counts too."""
     read = {
-        (step[side], tuple(sorted(_levels(step).items())))
+        (step[side], tuple(sorted(_levels(step).items())), _code_words(step))
         for step in definition["steps"]
         for side in ("input", "of")
         if step.get(side) in definition["inputs"]
@@ -518,6 +596,64 @@ def _levels(step: Mapping[str, Any]) -> dict[str, int]:
     if step["op"] != "aggregate":
         return {}
     return {item["role"]: item["level"] for item in step["by"] if line_rules.is_level(item)}
+
+
+def one_variable_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
+    """The datasets of the inputs of `definition` that a step taking one statistical variable reads,
+    directly or through `filter` steps. A `filter` takes several and keeps the rows of each, and a
+    `compare` one for each member and period (`compared_inputs`)."""
+    others = {step["op"] for step in definition["steps"]} - {"filter", "compare"}
+    return _datasets(definition, _read_through_filters(definition, others))
+
+
+def value_filtered_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
+    """The datasets of the inputs of `definition` that a `filter` on `value` reads, directly or
+    through other `filter` steps. The rows it keeps are not those of a sum over the variables."""
+    return _datasets(definition, _read_by_value(definition))
+
+
+def _read_by_value(definition: Mapping[str, Any]) -> set[str]:
+    values = [
+        step
+        for step in definition["steps"]
+        if step["op"] == "filter" and step["where"]["column"] == VALUE
+    ]
+    return _read_through_filters(definition, (), of=values)
+
+
+def compared_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
+    """The datasets of the inputs of `definition` that a `compare` reads, directly or through `filter`
+    steps, and no step of `one_variable_inputs` does. An input a `filter` on `value` reads is left
+    out, since the rows of its variables are not those of their sum."""
+    chosen = _read_by_value(definition)
+    read = _datasets(definition, _read_through_filters(definition, {"compare"}) - chosen)
+    return read - one_variable_inputs(definition)
+
+
+def _read_through_filters(
+    definition: Mapping[str, Any], ops: Collection[str], *, of: Sequence[Mapping[str, Any]] = ()
+) -> set[str]:
+    """The names the steps of `ops`, and those `of` lists, read, directly or through `filter`s."""
+    read: set[str] = set()
+    for step in reversed(definition["steps"]):
+        if step["op"] in ops or step in of or (step["op"] == "filter" and step["as"] in read):
+            read |= {step[side] for side in ("input", "of") if side in step}
+    return read
+
+
+def _datasets(definition: Mapping[str, Any], names: Collection[str]) -> frozenset[str]:
+    return frozenset(
+        value["dataset"] if isinstance(value, Mapping) else value
+        for name, value in definition["inputs"].items()
+        if name in names
+    )
+
+
+def _code_words(step: Mapping[str, Any]) -> frozenset[str]:
+    """The columns of codes an `aggregate` groups by, none for any other step."""
+    if step["op"] != "aggregate":
+        return frozenset()
+    return frozenset(line_rules.by_words(step)) - line_rules.PARTY_WORDS
 
 
 def steps_running(definition: Mapping[str, Any], verb: str) -> list[str]:
@@ -550,6 +686,7 @@ __all__ = [
     "StepRefused",
     "check_steps",
     "derived_request",
+    "ends_before_it_starts",
     "growth_inputs",
     "input_root",
     "is_difference",
