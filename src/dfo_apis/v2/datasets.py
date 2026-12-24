@@ -440,6 +440,7 @@ def datasets_router(
                 rebuild=rebuild,
                 hold_wait=hold_wait,
                 wait_declined=not background and wait == 0,
+                disconnected=request.is_disconnected,
             )
         except BaseException:
             waiting.close()

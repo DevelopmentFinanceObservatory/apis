@@ -124,6 +124,11 @@ class ClassAdmission:
         """Take a seat without waiting. The caller owns its eventual release."""
         return self.executors[work].take_seat(class_for_work(work, tier))
 
+    def has_seat(self, work: WorkClass, tier: Tier | None = None) -> bool:
+        """Whether `take` would find a seat now. It takes none, so another request may have the
+        seat first."""
+        return self.executors[work].has_thread(class_for_work(work, tier))
+
     @contextmanager
     def waiting(self, key: str, tier: Tier) -> Generator[bool]:
         """Take one instance wait seat while the caller has fewer than three."""

@@ -1125,7 +1125,7 @@ def test_an_anonymous_build_meets_the_kept_slot_and_a_signed_in_one_takes_it(sto
     rig = _rig(store, tmp_path, slots=2)
     assert rig.runtime.slots.try_acquire(Tier.SIGNED_IN)
 
-    anonymous = rig.post()
+    anonymous = rig.post(headers={"Prefer": "wait=1"})
 
     assert anonymous.status_code == 503
     problem = anonymous.json()
