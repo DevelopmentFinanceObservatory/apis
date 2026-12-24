@@ -84,8 +84,8 @@ class Share(Step):
     of: Name
     by: NotRequired[ColumnName]
     operation: NotRequired[Literal["share", "quotient"]]
-    # How a share by `by` matches `of`: `keyed` on `by` when `of` has that column, `pooled`
-    # over the whole of `of` when it does not. Route 5 states it from the inputs' lines.
+    # How a share by `by` divides: `keyed` by the line of `of` with the same `by`, `pooled` by
+    # the total of `of`. Route 5 states it from the inputs' lines where the caller does not.
     match: NotRequired[Literal["keyed", "pooled"]]
 
 

@@ -1189,6 +1189,7 @@ def _levelled(level: str) -> dict:
             "/0/where/column",
         ),
         ([{"as": "c", "op": "compare", "input": "f", "of": "k"}], "role_ambiguous", "/0/of"),
+        ([_share("f", "k", by="provider")], "share_of_key_unknown", "/0/of"),
     ],
     ids=[
         "growth-of-growth",
@@ -1203,6 +1204,7 @@ def _levelled(level: str) -> dict:
         "join-by-a-column-one-side-lacks",
         "filter-on-a-missing-column",
         "compare-of-other-keys",
+        "share-of-a-total-that-may-hold-the-column",
     ],
 )
 def test_a_step_its_input_lines_rule_out_answers_422_at_its_member(
@@ -1233,15 +1235,22 @@ def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: T
     single = _stored(client, _V2_DEFINITION)
     steps = [
         _share("f", "f", by="provider", name="keyed"),
-        _share("f", "k", by="provider", name="pooled"),
+        {"as": "total", "op": "aggregate", "input": "f", "by": "period"},
+        _share("f", "total", by="provider", name="pooled"),
+        {**_share("f", "k", by="provider", name="stated"), "match": "pooled"},
         {"as": "both", "op": "join", "input": "keyed", "of": "pooled", "by": "provider"},
+        {"as": "all", "op": "join", "input": "both", "of": "stated", "by": "provider"},
     ]
 
     stored = client.post("/v2/datasets", json=_derive({"f": flow, "k": single}, steps))
 
     assert stored.status_code == 201, stored.text
     definition = stored.json()["definition"]
-    assert [step.get("match") for step in definition["steps"]] == ["keyed", "pooled", None]
+    assert [step.get("match") for step in definition["steps"] if step["op"] == "share"] == [
+        "keyed",
+        "pooled",
+        "pooled",
+    ]
     unstated = json.loads(json.dumps(definition))
     del unstated["steps"][0]["match"]
     restore = {"id": _canonical(unstated)[0], "definition": unstated}

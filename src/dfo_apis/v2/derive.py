@@ -39,11 +39,15 @@ in this order:
      it ranks each line by its one whole span: cause `derived_input_unusable`.
    - an `aggregate` by, a `join` by or a `filter` on a column its input lacks, and a
      `compare` whose sides have different key columns: cause `role_ambiguous`.
-   - a `share` by a column its input lacks: cause `share_of_key_unknown`.
+   - a `share` by a column its input lacks, one that states `match: "keyed"` over an `of` with
+     no such column, and one that states no `match` where its lines leave two readings
+     (`lines.share_match`): cause `share_of_key_unknown`.
 
-   A `share` by `by` states how it matches `of` (`match`): `keyed` when `of` has the `by`
-   column, else `pooled`. A posted `match` that differs, or one on a share with no `by`,
-   answers `400 request_invalid`.
+   A `share` by `by` states how it matches `of` (`match`): `keyed` divides each line by the
+   line of `of` with the same `by`, `pooled` by the total of `of`. A posted `match` stands. A
+   share that posts none gets the one its lines decide: `keyed` when `by` is a key column of
+   `of`, `pooled` when `of` can only be a total. A `match` on a share with no `by` answers
+   `400 request_invalid`.
 6. The tree. A `growth` whose `from` is not before its `to`, a step no later step reads other
    than the last, and a tree that expands past `max_nodes` analysis nodes, a step read twice
    counted twice (`lines.expanded_nodes`), answer `400 request_invalid`.
@@ -71,7 +75,7 @@ definition as written, with no input replaced, since its bytes must hash to its 
 of the bytes the registry holds under its id runs the input and depth checks alone
 (`check_held_inputs`). An old id
 among its inputs is checked as the dataset it moved to unless the original dataset still
-owns the fixed version. A `share` by `by` must state the `match` its lines give.
+owns the fixed version. A `share` by `by` must state its `match`.
 """
 
 from __future__ import annotations
@@ -554,7 +558,7 @@ def _check_steps(
     rollup_roles: Callable[[], frozenset[str]],
 ) -> None:
     """The checks of the module docstring's steps 5 to 7 over the input lines `inputs`, which
-    state each share's `match` in `document`. A `restored` definition must state the `match`
+    state each share's `match` in `document`. A `restored` definition states it
     already. `rollup_roles` gives the roles an `aggregate` may roll up by level.
 
     Raises:
@@ -575,7 +579,7 @@ def _check_steps(
                     step, posted_step, source, at=at, aliases=aliases, rollup_roles=rollup_roles
                 )
             case "share":
-                _check_share(step, posted_step, lines, at=at, restored=restored)
+                _check_share(step, lines, at=at, restored=restored)
             case "compare":
                 if source.keys != lines[step["of"]].keys:
                     raise ProblemError(
@@ -699,31 +703,41 @@ def _check_aggregate(
 
 def _check_share(
     step: dict[str, Any],
-    posted: Any,
     lines: Mapping[str, Lines],
     *,
     at: str,
     restored: bool,
 ) -> None:
-    """Refuse a `share` by a column its input lacks, and state its `match`."""
+    """Refuse a `share` by a column its input lacks or whose match with `of` is unknown, and
+    state its `match`."""
     by = step.get("by")
-    if by is not None and by not in lines[step["input"]].names:
+    if by is None:
+        if "match" in step:
+            raise _invalid("A share with no by states no match.", pointer=f"{at}/match")
+        return
+    source, of = lines[step["input"]], lines[step["of"]]
+    if by not in source.names:
+        raise ProblemError(
+            "derive_step_invalid",
+            cause="share_of_key_unknown",
+            detail=f"{step['input']} has no column {by}. Its columns: {_listed(source.names)}.",
+            pointer=f"{at}/by",
+        )
+    if restored and "match" not in step:
+        raise _invalid("A stored share by a column states its match.", pointer=f"{at}/match")
+    match = step.get("match") or line_rules.share_match(step, lines)
+    if match is None or (match == "keyed" and by not in of.names):
         raise ProblemError(
             "derive_step_invalid",
             cause="share_of_key_unknown",
             detail=(
-                f"{step['input']} has no column {by}. Its columns: "
-                f"{_listed(lines[step['input']].names)}."
+                f"{step['of']} has no key column {by}. Its key columns: {_listed(of.keys)}. Its "
+                f'other columns: {_listed(of.columns)}. Send match "pooled" to divide every '
+                f"line by the total of {step['of']}, or an of with a line for each {by}."
             ),
-            pointer=f"{at}/by",
+            pointer=f"{at}/of",
         )
-    match = line_rules.share_match(step, lines)
-    stated = posted.get("match") if isinstance(posted, dict) else None
-    if (stated is not None or restored) and stated != match:
-        expected = "no match" if match is None else f"match {match!r}"
-        raise _invalid(f"This share states {expected}.", pointer=f"{at}/match")
-    if match is not None:
-        step["match"] = match
+    step["match"] = match
 
 
 def _check_column(word: str, lines: Lines, *, name: str, pointer: str) -> None:

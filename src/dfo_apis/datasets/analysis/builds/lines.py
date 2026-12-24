@@ -186,12 +186,20 @@ def output_lines(definition: Mapping[str, Any], inputs: Mapping[str, Lines]) -> 
 
 
 def share_match(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> str | None:
-    """How a `share` by `by` matches its `of`: `keyed` when `of` has the `by` column, else
-    `pooled`. `None` for a share with no `by`."""
-    by = step.get("by")
-    if by is None:
-        return None
-    return "keyed" if by in lines[step["of"]].names else "pooled"
+    """How a `share` by `by` that states no `match` matches its `of`: `keyed` when `by` is a key
+    column of `of`, and `pooled` when a total is the only thing `of` can be. That is an `of`
+    whose every column is a column of the input other than `by`, or a single line under an
+    input with one member of `by`.
+
+    `None` when the lines leave two readings: `of` has one member of `by`, which may be a group
+    of the input's members or one of them, or a column the input lacks, which may be `by` under
+    another name."""
+    by, source, of = step["by"], lines[step["input"]], lines[step["of"]]
+    if by in of.keys:
+        return "keyed"
+    if of.names <= source.names - {by} or not (of.keys or by in source.keys):
+        return "pooled"
+    return None
 
 
 def expanded_nodes(steps: Sequence[Mapping[str, Any]]) -> int:

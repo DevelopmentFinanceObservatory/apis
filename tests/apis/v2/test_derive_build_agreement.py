@@ -23,7 +23,15 @@ from tests.apis.datasets.analysis.builds.test_tree import _Frames
 
 _VERSIONS = {
     name: InputVersion(dataset_id=f"spec_{letter * 32}", version_id=f"cv_{letter * 32}")
-    for name, letter in (("a", "a"), ("b", "b"), ("s", "c"), ("t", "d"))
+    for name, letter in (
+        ("a", "a"),
+        ("b", "b"),
+        ("s", "c"),
+        ("t", "d"),
+        ("g", "e"),
+        ("p", "f"),
+        ("h", "0"),
+    )
 }
 _BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
 _BY_RECIPIENT_AND_SECTOR = Lines(keys=frozenset({"recipient", "sector"}), base=True)
@@ -32,6 +40,9 @@ _LINES = {
     "b": _BY_RECIPIENT,
     "s": _BY_RECIPIENT_AND_SECTOR,
     "t": _BY_RECIPIENT_AND_SECTOR,
+    "g": Lines(keys=frozenset(), columns=frozenset({"recipient"}), base=True),
+    "h": Lines(keys=frozenset(), columns=frozenset({"place"}), base=True),
+    "p": Lines(keys=frozenset({"place"}), base=True),
 }
 _RECIPIENTS = ("country/KEN", "country/UGA")
 
@@ -55,11 +66,23 @@ def _by_sector(stat_var: str, sectors: tuple[str, ...]) -> object:
     )
 
 
+def _one_line(role: str, codes: tuple[str, ...]) -> object:
+    """One row of 5,000 in 2020 for each of `codes` in the column `role`."""
+    return frame_of_rows(
+        ("stat_var", role, "time_period", "value", "unit"),
+        [("dcid:G", code, "2020", 5000.0, "USD") for code in codes],
+    )
+
+
 _FRAMES = {
     _VERSIONS["a"].version_id: _flat("dcid:A", range(2016, 2024)),
     _VERSIONS["b"].version_id: _flat("dcid:B", range(2016, 2021)),
     _VERSIONS["s"].version_id: _by_sector("dcid:S", ("sector/110", "sector/120")),
     _VERSIONS["t"].version_id: _by_sector("dcid:T", ("sector/110",)),
+    # A group's total, whose one recipient is the group, and a measure of each place.
+    _VERSIONS["g"].version_id: _one_line("recipient", ("africa",)),
+    _VERSIONS["p"].version_id: _one_line("place", _RECIPIENTS),
+    _VERSIONS["h"].version_id: _one_line("place", _RECIPIENTS[:1]),
 }
 
 
@@ -81,6 +104,11 @@ def _filter(where: dict) -> dict:
 
 def _join(left: str, right: str) -> dict:
     return {"as": "j", "op": "join", "input": left, "of": right, "by": "recipient"}
+
+
+def _share(of: str, source: str = "a", by: str = "recipient", **stated: str) -> dict:
+    step = {"as": "q", "op": "share", "input": source, "of": of, "operation": "quotient"}
+    return {**step, "by": by, **stated}
 
 
 # Each shape: its steps, the pointer route 5 refuses them at (`None` where it stores them), and,
@@ -203,3 +231,50 @@ def test_route_5_refuses_a_derive_exactly_when_every_build_of_it_refuses(
         assert refused is not None
     else:
         assert (None if refused is None else refused.code.value) == build_refusal
+
+
+@pytest.mark.parametrize(
+    ("step", "match", "value"),
+    [
+        pytest.param(_share("a"), "keyed", 1.0, id="of-keyed-by-the-column"),
+        pytest.param(_share("a", match="pooled"), "pooled", 0.5, id="pooled-stated"),
+        pytest.param(
+            _share("g", match="pooled"), "pooled", 2020 / 5000, id="one-member-pooled-stated"
+        ),
+        pytest.param(_share("h", "g"), "pooled", 1.0, id="one-line-of-one-line"),
+        pytest.param(_share("a", "s", "sector"), "pooled", 2 / 4040, id="of-keys-the-input-has"),
+        pytest.param(
+            _share("p", match="pooled"), "pooled", 2020 / 10000, id="another-key-pooled-stated"
+        ),
+    ],
+)
+def test_a_share_divides_each_line_by_the_total_its_match_names(step, match, value):
+    problem, document = _route_5([step])
+
+    assert problem is None
+    assert document["steps"][0]["match"] == match
+    request = derived_request(document, versions=_VERSIONS, lines=_LINES)
+    rows = compute_analysis(request, source=_Frames(_FRAMES)).evaluation.frame.table.to_pylist()
+    in_2020 = [row["value"] for row in rows if row["time_period"] == "2020"]
+    assert in_2020
+    assert in_2020 == [pytest.approx(value)] * len(in_2020)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        pytest.param(_share("p"), id="of-keyed-by-another-column"),
+        pytest.param(_share("g"), id="of-one-member-of-the-column"),
+        pytest.param(_share("h"), id="of-one-member-of-another-column"),
+        pytest.param(_share("p", match="keyed"), id="keyed-without-the-column"),
+    ],
+)
+def test_a_share_whose_lines_leave_two_readings_is_refused(step):
+    problem, _ = _route_5([step])
+
+    assert problem is not None
+    assert (problem.code, problem.cause) == (
+        "derive_step_invalid",
+        "share_of_key_unknown",
+    )
+    assert problem.pointer == "/derive/steps/0/of"
