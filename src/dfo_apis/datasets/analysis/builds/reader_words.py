@@ -216,6 +216,16 @@ def years_text(params: Mapping[str, Any], *, sides: Sides) -> str:
     return text
 
 
+def cells_text(params: Mapping[str, Any], *, sides: Sides, years: bool) -> str:
+    """A step whose rows have few of the combinations of its members, and of its years if `years`."""
+    of = "its members and years" if years else "its members"
+    return sentence(
+        f"{sides.called(params['input'])} has figures for only {params['present']:,} of the "
+        f"{params['expected']:,} combinations of {of}. A missing figure is left out, and is not "
+        "counted as zero."
+    )
+
+
 def _members(params: Mapping[str, Any]) -> str:
     """The members or combinations that `params` names, in words, and how many more it counts."""
     keys = params.get("combinations") or [[member] for member in params.get("members", ())]
@@ -239,6 +249,7 @@ __all__ = [
     "DATA",
     "NAMED",
     "Sides",
+    "cells_text",
     "kept_input",
     "keys_text",
     "listed",

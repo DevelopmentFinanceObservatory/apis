@@ -1631,6 +1631,7 @@ def build_derived(
         left_out = parties_left_out(computed.evaluation.steps)
         dropped = keys_left_out(computed.evaluation, definition=definition)
         lacking = years_lacking(computed.evaluation, definition=definition, lines=lines)
+        short = cells_short(computed.evaluation, definition=definition)
         periods = computed.evaluation.resolved_periods
         resolved = resolution(
             periods,
@@ -1714,6 +1715,7 @@ def build_derived(
         warnings += left_out_warnings(left_out, definition=definition, fields=fields)
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
         warnings += years_warnings(lacking, sides=sides, fields=fields)
+        warnings += cells_warnings(short, sides=sides)
         if counted_twice is not None:
             warnings.append(overlap_warning(counted_twice, fields=fields))
         if source.adds_reporters or adds_reporters(computed.evaluation):
@@ -2175,6 +2177,36 @@ def years_lacking(
     return list(found.values())
 
 
+@dataclass(frozen=True)
+class CellsShort:
+    """The step `step` was served though its input `input` has a figure in only `present` of the
+    `expected` combinations of its members, and of its years where `years` is set."""
+
+    step: str
+    input: str
+    present: int
+    expected: int
+    years: bool
+
+
+def cells_short(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> list[CellsShort]:
+    """The steps of `evaluation` served below the coverage floor (`EvaluatedStep.cells_short`),
+    each once."""
+    return list(
+        {
+            step["as"]: CellsShort(
+                step=step["as"],
+                input=step["input"],
+                present=grid.present,
+                expected=grid.expected,
+                years=years_operation(step) is None,
+            )
+            for step, evaluated in _evaluated_steps(evaluation, definition)
+            if (grid := evaluated.cells_short) is not None
+        }.values()
+    )
+
+
 def _key_params(
     count: int,
     keys: Sequence[tuple[str, ...]],
@@ -2238,6 +2270,27 @@ def years_warnings(
                 "code": "date_coverage_partial",
                 "severity": "warn",
                 "detail": reader_words.years_text(params, sides=sides),
+                "params": params,
+            }
+        )
+    return warnings
+
+
+def cells_warnings(short: Iterable[CellsShort], *, sides: Sides) -> list[dict[str, object]]:
+    """A `combinations_missing` warning for each entry of `short`."""
+    warnings: list[dict[str, object]] = []
+    for entry in short:
+        params = {
+            "step": entry.step,
+            "input": entry.input,
+            "present": entry.present,
+            "expected": entry.expected,
+        }
+        warnings.append(
+            {
+                "code": "combinations_missing",
+                "severity": "warn",
+                "detail": reader_words.cells_text(params, sides=sides, years=entry.years),
                 "params": params,
             }
         )
@@ -2350,6 +2403,8 @@ __all__ = [
     "Recorded",
     "StoredVersions",
     "build_derived",
+    "cells_short",
+    "cells_warnings",
     "derived_definition",
     "derived_facts",
     "derived_permit",

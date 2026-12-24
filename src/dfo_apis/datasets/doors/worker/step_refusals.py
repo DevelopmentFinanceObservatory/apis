@@ -99,7 +99,8 @@ _DETAILS: Mapping[RefusalCode, str] = {
     ),
     RefusalCode.COVERAGE_INSUFFICIENT: (
         "{step} would read too few of the values its members and periods should have. Add a "
-        "filter step that keeps the members or periods with data{sparse}."
+        "filter step that keeps the members or periods with data, or set allow_sparse to true "
+        "where a missing value is no gap."
     ),
     RefusalCode.GROWTH_GAP_YEAR: (
         "No member {step} reads has a value in both the first and the last period. Choose "
@@ -272,11 +273,6 @@ def _step_detail(
         period=refusal.fix.get("time_period", "one period"),
         pooled=_pooled_edit(name, definition),
         mean=", or set the step's operation to mean" if verb in _REDUCING else "",
-        sparse=(
-            ", or set allow_sparse to true where a missing value is no gap"
-            if refusal.fix.get("allow_sparse_breakdowns")
-            else ""
-        ),
     )
     return detail[0].upper() + detail[1:]
 

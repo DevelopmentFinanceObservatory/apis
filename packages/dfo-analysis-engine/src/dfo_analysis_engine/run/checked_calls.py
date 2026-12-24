@@ -160,7 +160,9 @@ def call_verb(
     leaves totals out of a role it ranks (`call_steps.call_step`).
     `memberships` gives the parties inside each total, by which a sum over a flow role keeps its
     totals or leaves them out (`kernel.party_totals`), and places of any level are added up. With
-    them a sum of rank positions is refused, and a rank over several periods has no coverage floor.
+    them a sum of rank positions is refused, and the coverage floor holds for an `aggregate` alone
+    that adds rows and does not set `allow_sparse_breakdowns`. What a step below it lacks is in
+    `VerbCall.cells_short`.
     `None` reads the frame's party and place-type columns alone, and refuses what they do not
     tell apart (`kernel.common`). `with_amounts` states what each value of the result adds up,
     for the check of the last step's values (`run.amounts.counted_twice`), where that takes no
@@ -313,6 +315,7 @@ def _finished(
         reporters_summed=outcome.reporters_summed,
         summed_reporters=outcome.summed_reporters,
         reporter_cells=outcome.result.reporter_cells,
+        cells_short=outcome.cells_short,
         framed_reporters=framed_reporters(
             frame,
             cells=outcome.result.reporter_cells,
@@ -685,6 +688,11 @@ class _CoverageCheck:
     coverage_floor: float
     allow_sparse_breakdowns: bool
 
+    @property
+    def cells_short(self) -> FloorGrid | None:
+        """The call's grid where it is below the floor."""
+        return self.floor if self.floor.fraction < self.coverage_floor else None
+
     def check_coverage(self) -> None:
         """Refuse `coverage_insufficient` when the call's grid is below the floor.
         `call_verb` runs it after the reduction, so a refusal that names the fault in the
@@ -712,6 +720,11 @@ class CheckedAggregateCall(_CoverageCheck):
     group_by: tuple[str, ...]
     checked: CheckedAggregateInput
     grid: AggregateGrid
+
+    @property
+    def adds_nothing(self) -> bool:
+        """Whether every group has one row, so that a missing cell changes no value."""
+        return self.grid.groups.count == self.checked.table.num_rows
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -807,10 +820,7 @@ def checked_call(
                 checked=checked,
                 grid=grid,
                 floor=grid.floor_grid
-                or FloorGrid(
-                    fraction=grid.realised_coverage_fraction,
-                    skipped_cell_count=grid.skipped_cell_count,
-                ),
+                or FloorGrid(present=grid.present_cell_count, expected=grid.expected_cell_count),
                 floor_columns=group_by,
                 coverage_floor=coverage_floor,
                 allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
@@ -852,8 +862,7 @@ def checked_call(
                 window=window,
                 floor=window.floor_grid
                 or FloorGrid(
-                    fraction=window.overall_coverage_fraction,
-                    skipped_cell_count=window.expected_cell_count - window.present_cell_count,
+                    present=window.present_cell_count, expected=window.expected_cell_count
                 ),
                 floor_columns=(*partition_by, *rank_by),
                 coverage_floor=coverage_floor,
@@ -883,7 +892,11 @@ def _aggregate(
         ),
         [frame],
     )
-    call.check_coverage()
+    # A caller with memberships states the cells a step lacks (`Outcome.cells_short`), so
+    # `allow_sparse_breakdowns` takes the whole floor from its step.
+    sparse = memberships is not None and op_spec.allow_sparse_breakdowns
+    if not sparse and (memberships is None or not call.adds_nothing):
+        call.check_coverage()
     collapses = result.period_label is not None and len(result.collapsed_periods) > 1
     return Outcome(
         result=result,
@@ -907,6 +920,7 @@ def _aggregate(
         else None,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
+        cells_short=call.cells_short if sparse and not call.adds_nothing else None,
     )
 
 
@@ -1023,9 +1037,9 @@ def _rank(
     )
     window = result.periods_in_window
     collapses = not result.per_period and len(window) > 1
-    # A ranking whose caller states the years each value lacks (`RankResult.years_held`) is
-    # served whatever their share.
-    if memberships is None or not collapses:
+    # A caller with memberships states the years each value lacks (`RankResult.years_held`), or
+    # the cells a ranking of each period apart does, so its ranking has no floor.
+    if memberships is None:
         call.check_coverage()
     by = (*call.checked.partition_by, *call.checked.rank_by)
     if result.per_period:
@@ -1049,6 +1063,7 @@ def _rank(
         ranked_before_limit=len(result.entity_ranks) if result.limit is not None else None,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
+        cells_short=None if memberships is None or collapses else call.cells_short,
     )
 
 

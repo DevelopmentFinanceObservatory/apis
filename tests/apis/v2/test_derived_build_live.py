@@ -12,7 +12,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from datetime import timedelta
 from typing import cast
 
@@ -363,12 +363,17 @@ def test_a_sum_over_codes_two_organisations_file_is_refused_or_states_every_caut
 
 
 def _recipients(
-    rig, values: dict[str, float], *, named: tuple[str, ...] | None = None
+    rig,
+    values: dict[str, float],
+    *,
+    named: tuple[str, ...] | None = None,
+    years: Mapping[str, int] | None = None,
 ) -> tuple[str, str]:
-    """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016,
-    and its version 2 equivalent, both served by `rig`. Return their ids. Their definitions name the
+    """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016, or
+    in its year of `years`, and its version 2 equivalent, both served by `rig`. Return their ids. Their definitions name the
     recipients `named`, of which those outside `values` have no row."""
     donor = "country/DEU"
+    given = years or {}
     graph = FakeMintGraphReader(
         arcs={
             _STAT_VAR: {
@@ -385,7 +390,10 @@ def _recipients(
     # The fake's reverse subject pages have a different type, but this test only uses forward reads.
     reader = cast("GraphReader", graph)
     index = build_coverage_index(
-        [(_STAT_VAR, "facet1", donor, recipient, [2016]) for recipient in values],
+        [
+            (_STAT_VAR, "facet1", donor, recipient, [given.get(recipient, 2016)])
+            for recipient in values
+        ],
         role_names={
             _STAT_VAR: RoleNames(donor="financingProvider", recipient="financingRecipient")
         },
@@ -396,7 +404,11 @@ def _recipients(
         },
     )
     body = _CSV_HEADER.replace(",recipient,", ",financingProvider,financingRecipient,") + "".join(
-        _csv_row(recipient=f"{donor},{recipient}", year="2016", value=str(value))
+        _csv_row(
+            recipient=f"{donor},{recipient}",
+            year=str(given.get(recipient, 2016)),
+            value=str(value),
+        )
         for recipient, value in values.items()
     )
     sdmx = SdmxClient(
@@ -999,6 +1011,22 @@ def test_a_step_over_several_years_builds_and_rebuilds(rig, step, rows, latest):
     )
     rebuilt = _build(rig, derived, facts["id"])
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, facts["id"]), rebuilt.text
+
+
+def test_a_rank_of_each_year_apart_builds_over_few_years_and_says_how_few(rig):
+    years = {"country/GHA": 2014, "country/KEN": 2015, "country/NGA": 2016}
+    _, aid = _recipients(rig, dict.fromkeys(years, 1000.0), years=years)
+    step = {**_rank("aid"), "period": "all", "per_period": True}
+
+    created = _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": [step]}))
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert facts["coverage"]["rows"] == 3
+    [warning] = facts["warnings"]
+    assert warning["code"] == "combinations_missing"
+    assert warning["params"] == {"step": "top", "input": "aid", "present": 3, "expected": 9}
 
 
 def test_a_rank_that_starts_after_the_latest_year_names_its_period(rig):

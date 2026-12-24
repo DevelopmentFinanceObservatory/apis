@@ -1183,12 +1183,15 @@ def test_allow_sparse_breakdowns_leaves_the_breakdown_out_of_the_coverage_grid(v
     assert evaluation.frame.num_rows == 8
 
 
-def test_a_short_grid_without_a_breakdown_names_no_flag() -> None:
+@pytest.mark.parametrize("flag", [{}, {"allow_sparse_breakdowns": True}], ids=["unset", "set"])
+def test_a_short_grid_without_a_breakdown_names_no_flag(flag: dict[str, bool]) -> None:
+    """Without memberships the flag takes nothing but breakdown columns out of the grid."""
     tree = _node(
         "aggregate",
         {"frame_ref": _root(0)},
         aggregation="sum",
         group_by=["recipient", "time_period"],
+        **flag,
     )
     frame = Frame.build(
         role_keys=["recipient"],

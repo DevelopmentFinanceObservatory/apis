@@ -96,6 +96,14 @@ def _own(sides: Sides) -> list[dict[str, Any]]:
             sides=sides,
             fields=_FIELDS,
         )
+    warnings += build.cells_warnings(
+        [
+            build.CellsShort(step, "in0", 1_600, 16_000, years == 1)
+            for step in ("step0", "step1")
+            for years in (0, 1)
+        ],
+        sides=sides,
+    )
     warnings += [
         build.overlap_warning(found, fields=_FIELDS)
         for found in (CountedTwice(), CountedTwice(refs=_REFS[:2], member=_REFS[1]))

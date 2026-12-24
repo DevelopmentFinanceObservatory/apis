@@ -876,6 +876,69 @@ def test_a_value_of_several_years_is_served_and_says_which_years_are_missing(
     assert [node["id"] for node in params["members"]] == [f"country/{code}" for code in short]
 
 
+_SPARSE_YEARS = [
+    *_years("country/KEN", 2017),
+    *_years("country/GHA", 2018),
+    *_years("country/NGA", 2019),
+]
+
+
+@pytest.mark.parametrize(
+    ("step", "present"),
+    [
+        ({"op": "aggregate", "by": "recipient", "allow_sparse": True}, 3),
+        ({"op": "rank", "by": "value", "period": "all", "per_period": True}, 3),
+        # A grid that is half full or more needs no caution.
+        ({"op": "rank", "by": "value", "period": 2018}, None),
+        ({"op": "rank", "by": "value", "period": "all"}, None),
+    ],
+    ids=["aggregate", "each-year", "one-year", "value-of-years"],
+)
+def test_a_step_served_with_under_half_of_its_combinations_says_so(step, present):
+    # Each place has the figures of two providers for its one year of three.
+    flows = [
+        (provider, *row) for row in _SPARSE_YEARS for provider in ("country/FRA", "country/DEU")
+    ]
+    if step["op"] == "rank":
+        flows, roles = _SPARSE_YEARS, _RECIPIENT
+    else:
+        roles = _FLOW
+
+    evaluation, definition = _evaluated(roles, flows, {"as": "s", "input": "a", **step})
+    warnings = build.cells_warnings(
+        build.cells_short(evaluation, definition=definition), sides=_sides(definition)
+    )
+
+    if present is None:
+        assert warnings == []
+        return
+    [warning] = warnings
+    assert not schema_errors("Warning", warning)
+    assert warning["params"] == {"step": "s", "input": "a", "present": present, "expected": 9}
+    assert warning["params"].keys() <= warning_params()["combinations_missing"]
+
+
+def test_a_sum_of_few_of_its_combinations_is_refused_unless_it_allows_them():
+    flows = [
+        (provider, *row) for row in _SPARSE_YEARS for provider in ("country/FRA", "country/DEU")
+    ]
+    step = {"as": "s", "op": "aggregate", "input": "a", "by": "recipient"}
+
+    with pytest.raises(AnalysisRefused) as refused:
+        _evaluated(_FLOW, flows, step)
+
+    assert refused.value.code is RefusalCode.COVERAGE_INSUFFICIENT
+
+
+def test_an_aggregate_whose_every_line_has_one_row_has_no_floor_and_no_caution():
+    step = {"as": "s", "op": "aggregate", "input": "a", "by": "recipient"}
+
+    evaluation, definition = _evaluated(_RECIPIENT, _SPARSE_YEARS, step)
+
+    assert evaluation.frame.num_rows == 3
+    assert build.cells_short(evaluation, definition=definition) == []
+
+
 def test_data_of_every_second_year_names_only_the_member_that_missed_a_round():
     flows = [
         *_years("country/KEN", 2016, 2018, 2020),

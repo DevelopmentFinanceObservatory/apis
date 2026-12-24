@@ -50,7 +50,13 @@ from pydantic import TypeAdapter, ValidationError
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
-from dfo_analysis_engine.kernel.common import Exclusions, GapReason, KeyPairs, entity_roles
+from dfo_analysis_engine.kernel.common import (
+    Exclusions,
+    FloorGrid,
+    GapReason,
+    KeyPairs,
+    entity_roles,
+)
 from dfo_analysis_engine.kernel.keys import YearsHeld
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
@@ -139,7 +145,8 @@ class Policy:
 
     `latest` rewrites each rolling literal to the latest period of the roots,
     where `False` requires it to be that period already. `coverage_floor` is the
-    least share of the expected grid an `aggregate` or `rank` result covers, and
+    least share of the expected grid an `aggregate` or `rank` result covers
+    (`checked_calls.call_verb` says which steps it leaves out with `sums_by_members`), and
     `max_frame_rows` the most rows a `join` writes. `overlapping_reporters` names
     the member provenances, as `reporting_organisation` cells have them, whose
     accounts overlap, so that a value adding rows of two or more of them counts
@@ -391,7 +398,8 @@ class EvaluatedStep:
     its call left out, each record naming every flow party it left out. `dropped_keys` is what
     it left out of its inputs with nobody asking it to (`dropped_keys`). `years_held` states how
     much of the years behind its values its rows have, where it makes one value of several years
-    (`kernel.keys.YearsHeld`)."""
+    (`kernel.keys.YearsHeld`). `cells_short` is the grid of a step served below the coverage floor
+    (`calls.VerbCall.cells_short`)."""
 
     node: int
     verb: str
@@ -404,6 +412,7 @@ class EvaluatedStep:
     exclusions: Exclusions = field(default_factory=Exclusions, repr=False)
     dropped_keys: tuple[DroppedKeys, ...] = field(default=(), repr=False)
     years_held: YearsHeld | None = field(default=None, repr=False)
+    cells_short: FloorGrid | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -917,6 +926,7 @@ class _Walk:
                 years_held=call.result.years_held
                 if isinstance(call.result, AggregateResult | RankResult)
                 else None,
+                cells_short=call.cells_short,
             )
         )
         rule = call.carry_rule
