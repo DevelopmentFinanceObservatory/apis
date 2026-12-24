@@ -1,0 +1,216 @@
+"""What a figure says, or why it is refused, where it may count the same amounts twice.
+
+A step that surely counts amounts twice is refused with one of the `SharedAmountsCause`s, and one
+that may is served with the `AMOUNTS_OVERLAP` warning. Only `/v2` compares the series of a figure,
+so neither the causes nor the warning are among the `/api` catalogues. Two places or donors that
+overlap have a warning of their own
+(`dfo_apis.datasets.wire.warnings.places_or_donors_overlap_message`).
+
+A `SharedAmountsRefusal` is a cause with its sentence, and the functions here are what makes one,
+so a cause has a sentence wherever it is raised. The sentences name series by the labels given,
+which are the names a reader sees. Two series whose labels are the same or missing are told of
+without saying which is which.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Literal
+
+from dfo_analysis_engine.kernel.memberships import SeriesRelation
+
+AMOUNTS_OVERLAP = "amounts_overlap"
+"""The warning of a derived dataset whose values may count the same amounts twice, by their series
+or by their years, or whose share may not be of a whole that has its part."""
+
+AMOUNTS_OVERLAP_SEVERITY = "warn"
+
+type Labels = tuple[str, str]
+"""The labels of two series. The first includes the second where one includes the other."""
+
+type AddedOverYears = Literal["money", "people", "not_known"]
+"""What a series added over years counts at one date, or that it is not known to count anything at
+one date."""
+
+_AS_A_RATIO = 'To divide one by the other as a ratio, send operation "quotient".'
+
+
+class SharedAmountsCause(StrEnum):
+    """The causes of `derive_step_invalid` for a step that surely misstates what it counts."""
+
+    SERIES_COUNTED_TWICE = "series_counted_twice"
+    STOCK_ADDED_OVER_YEARS = "stock_added_over_years"
+    SHARE_PART_OUTSIDE = "share_part_outside"
+
+
+@dataclass(frozen=True, slots=True)
+class SharedAmountsRefusal:
+    """Why a step is refused: the `cause`, and the `detail` that says what to do instead."""
+
+    cause: SharedAmountsCause
+    detail: str
+
+
+def series_counted_twice(
+    labels: Labels,
+    relation: SeriesRelation,
+    *,
+    in_one_input: bool = False,
+    taken_away: bool = False,
+) -> SharedAmountsRefusal:
+    """The refusal of a step that adds two series with the same amounts, or with `taken_away`
+    takes both away. `in_one_input` says that one input has both, so that the edit is to that
+    input."""
+    told = _told_apart(labels)
+    joining = "taking both away" if taken_away else "adding the two"
+    counts = "takes the same amounts away twice" if taken_away else "counts the same amounts twice"
+    if in_one_input:
+        edit = "Pick one of the two in the input that has both."
+    else:
+        includes = told and relation is SeriesRelation.INCLUDES
+        edit = f"Take away {labels[0]} alone" if includes else "Take away one of the two"
+        if not taken_away:
+            edit = f"Use {labels[0]} alone" if includes else "Use one of the two"
+            if relation is not SeriesRelation.EQUAL:
+                edit += ', or send operation "difference" to compare them'
+        edit += "."
+    return SharedAmountsRefusal(
+        SharedAmountsCause.SERIES_COUNTED_TWICE,
+        f"{_related(labels, relation, both=_both(labels))}, so {joining} {counts}. {edit}",
+    )
+
+
+def stock_added_over_years(label: str) -> SharedAmountsRefusal:
+    """The refusal of a step that adds the years of an amount of money held or owed at one date."""
+    return SharedAmountsRefusal(
+        SharedAmountsCause.STOCK_ADDED_OVER_YEARS,
+        f"{label} is an amount at one date, so adding years counts the same money again. "
+        'Use the latest year, or send operation "mean".',
+    )
+
+
+def share_part_outside(
+    part: str, whole: str, *, whole_inside_part: bool = False
+) -> SharedAmountsRefusal:
+    """The refusal of a share whose `whole` has nothing of its `part`, or with `whole_inside_part`
+    one whose two sides are the wrong way round."""
+    if whole_inside_part:
+        fault = (
+            f"{part} includes {whole}, so the total of this share is inside its part. Swap the "
+            "two to get the share."
+        )
+    else:
+        fault = f"{part} is not part of {whole}, so it cannot be a share of that total."
+    return SharedAmountsRefusal(SharedAmountsCause.SHARE_PART_OUTSIDE, f"{fault} {_AS_A_RATIO}")
+
+
+def series_overlap_message(
+    labels: Labels,
+    relation: SeriesRelation,
+    *,
+    period: str = "",
+    taken_away: bool = False,
+    certain: bool = False,
+) -> str:
+    """The `AMOUNTS_OVERLAP` message for a value that adds up or averages two series, or with
+    `taken_away` takes both away. `certain` says that the value surely counts amounts twice, as one
+    stored before such a step was refused does."""
+    does = "takes away" if taken_away else "adds up or averages"
+    both = _both(labels) if _told_apart(labels) else f"t{_both(labels)[1:]}"
+    when = f" for {period}" if period else ""
+    counts = (
+        ("takes" if certain else "may take") + " the same amounts away twice"
+        if taken_away
+        else ("counts" if certain else "may count") + " the same amounts twice"
+    )
+    if relation is SeriesRelation.NOT_KNOWN:
+        known = "It could not be checked whether they include the same amounts"
+    else:
+        known = _related(labels, relation, both="The two")
+    return f"A figure here {does} {both}{when}. {known}, so the figure {counts}."
+
+
+def passed_on_message(
+    labels: Labels, donors: tuple[str, str], *, period: str = "", taken_away: bool = False
+) -> str:
+    """The `AMOUNTS_OVERLAP` message for amounts of two `donors`, one of which may give again money
+    that the other gave it, or of one group of donors where some may. `labels` are those of their
+    series, in the same order, and may be one label twice."""
+    named = [f"{label} from {donor}" for label, donor in zip(labels, donors, strict=True)]
+    does = "takes away" if taken_away else "adds up or averages"
+    counts = "take the same amounts away twice" if taken_away else "count the same amounts twice"
+    when = f" for {period}" if period else ""
+    passes = (
+        f"Some of the donors in {donors[0]} may pass on money that others in it gave them"
+        if donors[0] == donors[1]
+        else "One of the two donors may pass on money the other gave it"
+    )
+    return (
+        f"A figure here {does} {' and '.join(dict.fromkeys(named))}{when}. {passes}, so the figure "
+        f"may {counts}."
+    )
+
+
+def series_unchecked_message() -> str:
+    """The `AMOUNTS_OVERLAP` message where the check of the series could not be made."""
+    return (
+        "It could not be checked whether the series combined here include the same amounts, so the "
+        "figure may count some amounts twice."
+    )
+
+
+def added_over_years_message(label: str, counted: AddedOverYears, *, certain: bool = False) -> str:
+    """The `AMOUNTS_OVERLAP` message for a value that adds the years of one series. `certain` says
+    that it surely counts amounts more than once, as money at one date does in a version stored
+    before such a step was refused."""
+    again = "people" if counted == "people" else "money" if counted == "money" else "amounts"
+    known = (
+        f"It could not be checked whether {label} is an amount at one date"
+        if counted == "not_known"
+        else f"{label} is {'a count' if counted == 'people' else 'an amount'} at one date"
+    )
+    return (
+        f"A figure here adds up {label} over several years. {known}, so the figure "
+        f"{'counts' if certain else 'may count'} the same {again} more than once."
+    )
+
+
+def share_unsettled_message(part: str, whole: str, *, partly: bool = False) -> str:
+    """The `AMOUNTS_OVERLAP` message for a share whose `whole` is not known to have all of its
+    `part`, or with `partly` is known to have only some of it."""
+    known = (
+        f"{whole} includes only some of {part}, so the figure may not be a true share"
+        if partly
+        else f"It could not be checked whether {whole} includes all of {part}, so the figure may "
+        "not be a true share"
+    )
+    return f"A figure here gives {part} as a share of {whole}. {known}. {_AS_A_RATIO}"
+
+
+def _told_apart(labels: Labels) -> bool:
+    one, other = labels
+    return bool(one and other) and one != other
+
+
+def _both(labels: Labels) -> str:
+    """The two series at the start of a sentence, by name where their labels tell them apart."""
+    one, other = labels
+    if _told_apart(labels):
+        return f"{one} and {other}"
+    return f"Two series named {one}" if one and one == other else "Two series"
+
+
+def _related(labels: Labels, relation: SeriesRelation, *, both: str) -> str:
+    """How two series share amounts, as the start of a sentence that calls the pair `both`."""
+    one, other = labels
+    match relation:
+        case SeriesRelation.INCLUDES:
+            told = _told_apart(labels)
+            return f"{one} includes {other}" if told else f"{both} overlap, as one has the other"
+        case SeriesRelation.EQUAL:
+            return f"{both} are the same amounts"
+        case SeriesRelation.OVERLAPS:
+            return f"{both} count some of the same amounts"
+        case _:
+            raise ValueError(f"{relation} is no way for two series to share amounts")

@@ -83,6 +83,7 @@ WARNING_DESTINATIONS: Mapping[str, WarningRoute] = {
     "enrichment_unavailable": WarningRoute("warning", "warnings"),
     "official_donors_read": WarningRoute("warning", "warnings"),
     "places_or_donors_overlap": WarningRoute("warning", "warnings"),
+    "amounts_overlap": WarningRoute("warning", "warnings"),
     "observation_attributes_in_notes": WarningRoute("warning", "warnings"),
     "members_deduplicated": WarningRoute("retired", None),
 }

@@ -412,7 +412,7 @@ exhaustive = True
 layers =
     version
     schema | capabilities
-    models | records | warnings
+    models | records | shared_amounts | warnings
     codes | refusals
 
 [importlinter:contract:maintenance-layers]

@@ -1,0 +1,215 @@
+"""The sentences a reader gets where a figure may count the same amounts twice."""
+
+from __future__ import annotations
+
+import pytest
+
+from dfo_analysis_engine.kernel.memberships import SeriesRelation
+from dfo_apis.datasets.wire.shared_amounts import (
+    AMOUNTS_OVERLAP,
+    SharedAmountsCause,
+    SharedAmountsRefusal,
+    added_over_years_message,
+    passed_on_message,
+    series_counted_twice,
+    series_overlap_message,
+    series_unchecked_message,
+    share_part_outside,
+    share_unsettled_message,
+    stock_added_over_years,
+)
+from dfo_apis.v2.codes import error_body, stored_problem
+from dfo_apis.v2.contract import document, warning_codes
+
+EQUAL, INCLUDES, OVERLAPS, NOT_KNOWN = (
+    SeriesRelation.EQUAL,
+    SeriesRelation.INCLUDES,
+    SeriesRelation.OVERLAPS,
+    SeriesRelation.NOT_KNOWN,
+)
+AID = ("Total aid", "Grants")
+FORMS = ("Net aid", "Gross aid")
+SAME = ("Grants", "Grants")
+
+REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
+    (
+        series_counted_twice(AID, INCLUDES),
+        "series_counted_twice",
+        "Total aid includes Grants, so adding the two counts the same amounts twice. Use Total aid "
+        'alone, or send operation "difference" to compare them.',
+    ),
+    (
+        series_counted_twice(FORMS, OVERLAPS),
+        "series_counted_twice",
+        "Net aid and Gross aid count some of the same amounts, so adding the two counts the same "
+        'amounts twice. Use one of the two, or send operation "difference" to compare them.',
+    ),
+    (
+        series_counted_twice(("Aid", "ODA"), EQUAL),
+        "series_counted_twice",
+        "Aid and ODA are the same amounts, so adding the two counts the same amounts twice. Use "
+        "one of the two.",
+    ),
+    (
+        series_counted_twice(AID, INCLUDES, in_one_input=True),
+        "series_counted_twice",
+        "Total aid includes Grants, so adding the two counts the same amounts twice. Pick one of "
+        "the two in the input that has both.",
+    ),
+    (
+        series_counted_twice(AID, INCLUDES, taken_away=True),
+        "series_counted_twice",
+        "Total aid includes Grants, so taking both away takes the same amounts away twice. Take "
+        "away Total aid alone.",
+    ),
+    (
+        series_counted_twice(FORMS, OVERLAPS, taken_away=True),
+        "series_counted_twice",
+        "Net aid and Gross aid count some of the same amounts, so taking both away takes the same "
+        "amounts away twice. Take away one of the two.",
+    ),
+    (
+        series_counted_twice(SAME, INCLUDES),
+        "series_counted_twice",
+        "Two series named Grants overlap, as one has the other, so adding the two counts the same "
+        'amounts twice. Use one of the two, or send operation "difference" to compare them.',
+    ),
+    (
+        stock_added_over_years("Debt stock"),
+        "stock_added_over_years",
+        "Debt stock is an amount at one date, so adding years counts the same money again. Use "
+        'the latest year, or send operation "mean".',
+    ),
+    (
+        share_part_outside("Grants", "Loans"),
+        "share_part_outside",
+        "Grants is not part of Loans, so it cannot be a share of that total. To divide one by the "
+        'other as a ratio, send operation "quotient".',
+    ),
+    (
+        share_part_outside("Total aid", "Aid to health", whole_inside_part=True),
+        "share_part_outside",
+        "Total aid includes Aid to health, so the total of this share is inside its part. Swap the "
+        'two to get the share. To divide one by the other as a ratio, send operation "quotient".',
+    ),
+]
+
+
+@pytest.mark.parametrize(("refusal", "cause", "detail"), REFUSALS)
+def test_a_refusal_answers_its_cause_and_says_what_to_do_instead(
+    refusal: SharedAmountsRefusal, cause: str, detail: str
+) -> None:
+    body = error_body(stored_problem({"code": refusal.cause.value, "detail": refusal.detail}))
+    assert (body["code"], body["status"], body["cause"]) == ("derive_step_invalid", 422, cause)
+    assert body["detail"] == detail
+
+
+def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
+    declared = document()["x-problem-registry"]["derive_step_invalid"]["causes"]
+    assert {refusal.cause for refusal, _, _ in REFUSALS} == set(SharedAmountsCause)
+    assert set(SharedAmountsCause) <= set(declared)
+    assert AMOUNTS_OVERLAP in warning_codes()
+
+
+@pytest.mark.parametrize(
+    ("message", "text"),
+    [
+        (
+            series_overlap_message(AID, INCLUDES, period="2021"),
+            "A figure here adds up or averages Total aid and Grants for 2021. Total aid includes "
+            "Grants, so the figure may count the same amounts twice.",
+        ),
+        (
+            series_overlap_message(AID, INCLUDES, certain=True),
+            "A figure here adds up or averages Total aid and Grants. Total aid includes Grants, so "
+            "the figure counts the same amounts twice.",
+        ),
+        (
+            series_overlap_message(("Commitments", "Disbursements"), OVERLAPS),
+            "A figure here adds up or averages Commitments and Disbursements. The two count "
+            "some of the same amounts, so the figure may count the same amounts twice.",
+        ),
+        (
+            series_overlap_message(("Aid", "External debt"), NOT_KNOWN),
+            "A figure here adds up or averages Aid and External debt. It could not be checked "
+            "whether they include the same amounts, so the figure may count the same amounts "
+            "twice.",
+        ),
+        (
+            series_overlap_message(AID, INCLUDES, taken_away=True),
+            "A figure here takes away Total aid and Grants. Total aid includes Grants, so the "
+            "figure may take the same amounts away twice.",
+        ),
+        (
+            series_overlap_message(AID, INCLUDES, taken_away=True, certain=True),
+            "A figure here takes away Total aid and Grants. Total aid includes Grants, so the "
+            "figure takes the same amounts away twice.",
+        ),
+        (
+            series_overlap_message(SAME, NOT_KNOWN),
+            "A figure here adds up or averages two series named Grants. It could not be checked "
+            "whether they include the same amounts, so the figure may count the same amounts "
+            "twice.",
+        ),
+        (
+            series_overlap_message(("", "Grants"), OVERLAPS),
+            "A figure here adds up or averages two series. The two count some of the same "
+            "amounts, so the figure may count the same amounts twice.",
+        ),
+        (
+            passed_on_message(("Imputed aid", "Outflows"), ("France", "World Bank"), period="2021"),
+            "A figure here adds up or averages Imputed aid from France and Outflows from World "
+            "Bank for 2021. One of the two donors may pass on money the other gave it, so the "
+            "figure may count the same amounts twice.",
+        ),
+        (
+            passed_on_message(("Total ODA", "Total ODA"), ("France", "Multilaterals")),
+            "A figure here adds up or averages Total ODA from France and Total ODA from "
+            "Multilaterals. One of the two donors may pass on money the other gave it, so the "
+            "figure may count the same amounts twice.",
+        ),
+        (
+            passed_on_message(
+                ("Imputed aid", "Outflows"), ("All donors", "All donors"), taken_away=True
+            ),
+            "A figure here takes away Imputed aid from All donors and Outflows from All donors. "
+            "Some of the donors in All donors may pass on money that others in it gave them, so "
+            "the figure may take the same amounts away twice.",
+        ),
+        (
+            series_unchecked_message(),
+            "It could not be checked whether the series combined here include the same amounts, so "
+            "the figure may count some amounts twice.",
+        ),
+        (
+            added_over_years_message("Population", "people"),
+            "A figure here adds up Population over several years. Population is a count at one "
+            "date, so the figure may count the same people more than once.",
+        ),
+        (
+            added_over_years_message("Debt stock", "money", certain=True),
+            "A figure here adds up Debt stock over several years. Debt stock is an amount at one "
+            "date, so the figure counts the same money more than once.",
+        ),
+        (
+            added_over_years_message("Reserves", "not_known"),
+            "A figure here adds up Reserves over several years. It could not be checked whether "
+            "Reserves is an amount at one date, so the figure may count the same amounts more than "
+            "once.",
+        ),
+        (
+            share_unsettled_message("Commitments", "Disbursements", partly=True),
+            "A figure here gives Commitments as a share of Disbursements. Disbursements includes "
+            "only some of Commitments, so the figure may not be a true share. To divide one by the "
+            'other as a ratio, send operation "quotient".',
+        ),
+        (
+            share_unsettled_message("Saudi Arabia", "All donors"),
+            "A figure here gives Saudi Arabia as a share of All donors. It could not be checked "
+            "whether All donors includes all of Saudi Arabia, so the figure may not be a true "
+            'share. To divide one by the other as a ratio, send operation "quotient".',
+        ),
+    ],
+)
+def test_a_caution_names_the_series_and_what_is_known_of_them(message: str, text: str) -> None:
+    assert message == text
