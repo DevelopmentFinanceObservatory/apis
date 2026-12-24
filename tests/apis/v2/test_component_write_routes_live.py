@@ -11,6 +11,7 @@ from threading import Barrier
 from types import SimpleNamespace
 
 import pytest
+from dfo_spec_kit.identity import IdentityError
 from fastapi import FastAPI
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
@@ -239,6 +240,15 @@ def test_a_current_read_states_freshness_on_what_follows_its_dataset(
     assert late.status_code == 200, late.text
     assert late.json()["payload"] == behind.json()["payload"]
     assert "stale" not in late.json()["drawn_on"]
+
+    def unreadable(*args: object, **kwargs: object) -> None:
+        raise IdentityError("schema_violation", "a stored definition that no longer reads")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(components, "dataset_stale_reasons", unreadable)
+        unread = client.get(live)
+    assert unread.status_code == 200, unread.text
+    assert "stale" not in unread.json()["drawn_on"]
 
     read_heads.clear()
     expanded = client.get(page + "?expand=items").json()

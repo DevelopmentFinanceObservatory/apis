@@ -33,6 +33,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, cast
 
 import pg8000.exceptions
+from dfo_spec_kit.identity import IdentityError
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
@@ -469,7 +470,13 @@ def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntim
                 )
                 if (version if mapped is None else mapped.new_version) == latest_of[dataset]:
                     current.add((dataset, version))
-    except (DatasetStoreError, pg8000.exceptions.Error, OSError, StoredBytesMismatch) as exc:
+    except (
+        DatasetStoreError,
+        pg8000.exceptions.Error,
+        OSError,
+        StoredBytesMismatch,
+        IdentityError,
+    ) as exc:
         logger.warning(
             "component_freshness_unread datasets=%d cause=%s",
             len({dataset for _, dataset in following}),
