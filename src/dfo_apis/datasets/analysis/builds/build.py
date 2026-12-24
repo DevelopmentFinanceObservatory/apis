@@ -171,7 +171,7 @@ from dfo_apis.datasets.frames.groupby import (
     recorded_fold_groups,
     roll_up_levels,
 )
-from dfo_apis.datasets.frames.party_totals import cut_party_totals
+from dfo_apis.datasets.frames.party_totals import cut_party_totals, periods_without_rows
 from dfo_apis.datasets.render.collapse import KEPT_AXIS_PREFIX
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
 from dfo_apis.datasets.serving.builds.build import (
@@ -351,11 +351,13 @@ class Recorded:
 
 @dataclass(frozen=True, slots=True)
 class TotalsCut:
-    """The group totals a read of an input version left out: how many `rows`, and the `parties` they
-    name, sorted."""
+    """The group totals a read of an input version left out: how many `rows`, the `parties` they
+    name, sorted, and the `periods` in which a line had no other row
+    (`party_totals.periods_without_rows`)."""
 
     rows: int
     parties: tuple[str, ...]
+    periods: tuple[str, ...] = ()
 
 
 def resolution(
@@ -833,6 +835,7 @@ class StoredVersions:
             parties=tuple(
                 sorted({ref for entry in cut.trace_entries() for ref in entry["entities"]})
             ),
+            periods=periods_without_rows(frame, kept, roles=roles),
         )
         return kept
 
@@ -1163,7 +1166,7 @@ def build_derived(
         )
         left_out = parties_left_out(computed.evaluation.steps)
         dropped = keys_left_out(computed.evaluation, definition=definition)
-        lacking = years_lacking(computed.evaluation, definition=definition)
+        lacking = years_lacking(computed.evaluation, definition=definition, lines=lines)
         periods = computed.evaluation.resolved_periods
         resolved = resolution(
             periods,
@@ -1525,31 +1528,51 @@ def cut_warnings(
     fields: Mapping[str, Mapping[str, str]],
 ) -> list[dict[str, object]]:
     """A `members_left_out` warning for each input of `cuts`, by name: the group totals its read
-    left out, with their labels, and how many rows. Where a step adds the parties up, it says that
-    their sum can be below a published total."""
+    left out, with their labels, how many of the input's rows they are, and the periods in which
+    a line of the input had no other row. Where a step adds the parties up, it says that their sum
+    can be below a published total."""
     adds = any(map(_adds, definition["steps"]))
     warnings: list[dict[str, object]] = []
     for name, cut in cuts.items():
         members = [_labelled(party, fields) for party in cut.parties]
         detail = (
-            f"The calculation reads {name} without {cut.rows} row{'' if cut.rows == 1 else 's'} of "
-            f"group totals, such as {members[0]['label']}, because the rows beside them can "
-            "include the same amounts."
+            f"{name} lists group totals, such as {members[0]['label']}, among parties whose amounts "
+            f"they can include. The calculation reads {name} without them. They are "
+            f"{_counted(cut.rows, 'row')} of all that {name} holds, and one figure can read fewer."
         )
-        if adds:
+        if cut.periods:
             detail += (
-                " It covers the parties listed one by one, which can come to less than a published "
-                "total."
+                f" In {_listed(cut.periods)}, {name} has only such totals for some or all of its "
+                "series, so the calculation has no row of them there."
             )
+        if adds:
+            detail += " A sum of the other rows can come to less than a published total."
         warnings.append(
             {
                 "code": "members_left_out",
                 "severity": "warn",
                 "detail": detail,
-                "params": {"members": members, "kind": "total", "rows": cut.rows, "input": name},
+                "params": {
+                    "members": members,
+                    "kind": "total",
+                    "rows": cut.rows,
+                    "input": name,
+                    **({"periods_without_rows": list(cut.periods)} if cut.periods else {}),
+                },
             }
         )
     return warnings
+
+
+def _listed(names: Sequence[str]) -> str:
+    """`names` in words, with a count in place of those past the first `_LISTED`."""
+    if (more := len(names) - _LISTED) > 1:
+        return f"{', '.join(names[:_LISTED])} and {more} more periods"
+    return " and ".join(part for part in (", ".join(names[:-1]), names[-1]) if part)
+
+
+_LISTED = 10
+"""The most periods a warning's text names one by one. Its params name each."""
 
 
 def left_out_warnings(
@@ -1684,13 +1707,18 @@ def keys_left_out(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> l
     return list(found.values())
 
 
-def years_lacking(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> list[YearsLacking]:
+def years_lacking(
+    evaluation: Evaluation, *, definition: Mapping[str, Any], lines: Mapping[str, Lines]
+) -> list[YearsLacking]:
     """The steps of `evaluation` that make one value of several years (`lines.years_operation`)
-    and lack a figure in some of them (`EvaluatedStep.years_held`), each once."""
+    and lack a figure in some of them (`EvaluatedStep.years_held`), each once. `lines` are those of
+    each input. A step over values of several years each, such as a mean of every country's peak,
+    asks for no years (`Lines.spans`)."""
+    over = line_rules.tree_lines(definition["steps"], lines)
     found: dict[str, YearsLacking] = {}
     for step, evaluated in _evaluated_steps(evaluation, definition):
         held = evaluated.years_held
-        if held is None or years_operation(step) is None:
+        if held is None or years_operation(step) is None or over[step["input"]].spans:
             continue
         if not held.short and held.present == held.asked:
             continue

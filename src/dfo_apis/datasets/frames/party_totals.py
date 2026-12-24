@@ -24,10 +24,15 @@ no two rows share (every column but `value` and `status`, `dfo_frame_grammar.col
 `StatVar`, the frame's other role columns, bound or open, `unit` and `measurementMethod`. So Kenya's
 receipts and Ghana's form two observation groups of the provider role, and each keeps its totals.
 
-A cell in which the role has another party loses its totals. A cell in which it has only
-totals keeps the totals whose row reads as a whole total (`dfo_data_tools.materialise.reads.enrichment.row_party_cell`
-gives `party_whole` `true`, the cell the analysis engine reads as `{role}_party_whole`), since
-whole totals cover disjoint populations, and loses the rest. A totals-only cell with no whole total
+A cell in which the role has another party loses its totals, except a whole total that covers none
+of the cell's other parties. A total is whole where its row reads so
+(`dfo_data_tools.materialise.reads.enrichment.row_party_cell`
+gives `party_whole` `true`, the cell the analysis engine reads as `{role}_party_whole`), and it
+covers none of them where its class is known and each of them has another known class
+(`_party_classes`), as `Official Donors, Total` beside a private foundation. A residual such as
+`Other Multilaterals` belongs to no known class, since official donors can include it. A cell in
+which the role has only totals keeps its whole totals, since they cover disjoint populations, and
+loses the rest. A totals-only cell with no whole total
 loses its totals when the role has another party in the same group in any period or provenance,
 and keeps them all when it has none, since the totals are then the only parties the observation group has
 (the G7's flows to Kenya). DAC2B publishes India's 1968 receipts only as totals (DAC countries,
@@ -80,6 +85,7 @@ from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_kind_of
 from dfo_data_tools.materialise.frames.content_version import stream_frame_sha256
 from dfo_data_tools.materialise.reads.enrichment import (
+    PARTY_CLASS_FIELD,
     PARTY_WHOLE_FIELD,
     is_party_role,
     row_party_cell,
@@ -91,6 +97,7 @@ from dfo_data_tools.platform.vocabulary.columns import (
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 
 _TOTAL_KIND = "total"
+_RESIDUAL_CLASS = "residual"
 
 YEARS_DIMENSION = "years"
 """The coverage dimension counting a frame's distinct leading years
@@ -321,7 +328,9 @@ def _role_cells(
         if cells is None:
             if total is None:
                 continue
-            cells = _RoleCells(role=role, columns=_series_columns(chunk.columns, role))
+            cells = _RoleCells(
+                role=role, columns=_series_columns(chunk.columns, role), parties=parties
+            )
             for earlier in itertools.islice(frame_chunks(), at):
                 cells.read(_without(earlier, left_out), total=None)
         cells.read(kept, total=total)
@@ -331,6 +340,7 @@ def _role_cells(
 _PERIOD_KEY = "period"
 _DATASET_KEY = "dataset"
 _REF_KEY = "ref"
+_CLASS_KEY = "class"
 
 
 @dataclass
@@ -371,10 +381,11 @@ class _RoleCells:
     integer codes of their text (`cell_keys`, `_Coder`), one array per chunk with a column per
     key of `names`. `totals` lists the distinct cells of the total rows, with its total ref
     last, and `others` the distinct cells in which the role contains another party, a null
-    cell included."""
+    cell included, with that party's class last (`_party_classes`)."""
 
     role: str
     columns: tuple[str, ...]
+    parties: Mapping[str, PartyRow]
     coder: _Coder = field(default_factory=_Coder)
     totals: list[np.ndarray] = field(default_factory=list)
     others: list[np.ndarray] = field(default_factory=list)
@@ -390,11 +401,13 @@ class _RoleCells:
         keys = cell_keys(chunk.table, self.columns)
         names = self.names
         cells = np.column_stack([self.coder.encode(name, keys.column(name)) for name in names])
+        classes = _party_classes(chunk.table, self.role, parties=self.parties)
+        others = np.column_stack([cells, self.coder.encode(_CLASS_KEY, classes)])
         if total is None:
-            self.others.append(self._distinct(cells, names))
+            self.others.append(self._distinct(others, [*names, _CLASS_KEY]))
             return
         mask = np.asarray(total.to_numpy(zero_copy_only=False), dtype=bool)
-        self.others.append(self._distinct(cells[~mask], names))
+        self.others.append(self._distinct(others[~mask], [*names, _CLASS_KEY]))
         refs = self.coder.encode(_REF_KEY, _text(chunk.table.column(self.role)))
         rows = np.column_stack([cells[mask], refs[mask]])
         self.totals.append(self._distinct(rows, [*names, _REF_KEY]))
@@ -451,10 +464,8 @@ def _cell_cut(
     parties: Mapping[str, PartyRow],
 ) -> dict[_Provenance, dict[str, frozenset[_Cell]]]:
     """The refs `role` loses in each provenance and the cells each keeps there, from `cells`.
-    A cell with another party loses every total. Any other cell keeps its whole totals and
-    loses the rest; when it has no whole total, it loses every total if the role contains
-    another party in a different cell of the same group, and keeps them all if not. A ref no cell loses
-    is not named, so a cut that loses nothing is empty.
+    The rule is `_kept_period_masks`. A ref no cell loses is not named, so a cut that loses
+    nothing is empty.
 
     The cells are compared as integer codes (`_Coder`). Python reads every distinct (ref,
     `time_period`, provenance) that may be a whole total, the refs lost and the cells a lost
@@ -463,7 +474,9 @@ def _cell_cut(
     widths = [cells.coder.width(name) for name in [*names, _REF_KEY]]
     ref_at = len(names)
     totals = _distinct_codes(np.concatenate(cells.totals), widths)
-    others = np.concatenate(cells.others) if cells.others else np.empty((0, len(names)), np.int64)
+    others = (
+        np.concatenate(cells.others) if cells.others else np.empty((0, len(names) + 1), np.int64)
+    )
     periods = cells.coder.values[_PERIOD_KEY]
     datasets = cells.coder.values[_DATASET_KEY]
     refs = cells.coder.values[_REF_KEY]
@@ -504,9 +517,10 @@ def _staying_totals(
     role: str,
     parties: Mapping[str, PartyRow],
 ) -> np.ndarray:
-    """Whether every distinct total cell of `totals` keeps its row (`series_kept_masks`). The
-    cells are rows of one provenance, observation group and party, or of another party with
-    a null `role` cell. Every cell comes with a mask of the `time_period` values it has."""
+    """Whether every distinct total cell of `totals` keeps its row (`_role_kept_masks`). The
+    cells are rows of one provenance, observation group and party, or of the other parties of
+    one class with a null `role` cell. Every cell comes with a mask of the `time_period`
+    values it has."""
     names = cells.names
     ref_at = len(names)
     periods = cells.coder.values[_PERIOD_KEY]
@@ -515,7 +529,10 @@ def _staying_totals(
     words = int(bit.max()) // MASK_BITS + 1 if len(bit) else 1
     row_at = list(range(1, len(names)))
     total_ids = _row_ids(totals[:, [*row_at, ref_at]], [widths[at] for at in [*row_at, ref_at]])
-    other_ids = _row_ids(others[:, row_at], [widths[at] for at in row_at])
+    class_width = cells.coder.width(_CLASS_KEY)
+    other_ids = _row_ids(
+        others[:, [*row_at, ref_at]], [*(widths[at] for at in row_at), class_width]
+    )
     _distinct_total, total_first, total_row = np.unique(
         total_ids, return_index=True, return_inverse=True
     )
@@ -528,7 +545,7 @@ def _staying_totals(
     masks = np.zeros((len(_distinct_total) + len(_distinct_other), words), dtype=np.uint64)
     word, value = bit // MASK_BITS, np.left_shift(np.uint64(1), (bit % MASK_BITS).astype(np.uint64))
     np.bitwise_or.at(masks, (row, word), value)
-    firsts = np.concatenate([totals[total_first, :ref_at], others[other_first]])
+    firsts = np.concatenate([totals[total_first, :ref_at], others[other_first, :ref_at]])
     refs = np.concatenate(
         [totals[total_first, ref_at], np.full(len(other_first), -1, dtype=np.int64)]
     )
@@ -548,12 +565,19 @@ def _staying_totals(
             PROVENANCE_COLUMN: decoded(_DATASET_KEY, firsts[:, 1]),
         }
     )
-    kept = series_kept_masks(
+    # The class of a total's row is its party's, which its `role` cell names.
+    others_classes = np.concatenate(
+        [np.full(len(total_first), -1, dtype=np.int64), others[other_first, ref_at]]
+    )
+    kept = _role_kept_masks(
         series,
         masks,
         periods=[periods[code] for code in seen.tolist()],
-        roles=(role,),
+        role=role,
         parties=parties,
+        classes=pc.coalesce(
+            _party_classes(series, role, parties=parties), decoded(_CLASS_KEY, others_classes)
+        ),
     )
     at = np.arange(len(totals))
     return ((kept[total_row, word[at]] & value[at]) != 0).astype(bool)
@@ -581,6 +605,35 @@ def series_kept_masks(
     kept = masks.copy()
     if not series.num_rows:
         return kept
+    for role in roles:
+        if role in series.column_names:
+            kept = _role_kept_masks(
+                series,
+                kept,
+                periods=periods,
+                role=role,
+                parties=parties,
+                classes=_party_classes(series, role, parties=parties),
+            )
+    return kept
+
+
+def _role_kept_masks(
+    series: pa.Table,
+    masks: np.ndarray,
+    *,
+    periods: Sequence[str | None],
+    role: str,
+    parties: Mapping[str, PartyRow],
+    classes: pa.Array | pa.ChunkedArray,
+) -> np.ndarray:
+    """`series_kept_masks` for the one open party `role`, with the class of every row's party in
+    `classes`, null where it is unknown."""
+    if (axis := role_key_axis(role)) is None:
+        return masks
+    found = _total_rows(series, role, axis=axis, parties=parties, is_total={})
+    if found is None:
+        return masks
     coder = _Coder()
     datasets = coder.encode(
         _DATASET_KEY,
@@ -590,58 +643,90 @@ def series_kept_masks(
     )
     dataset_values = coder.values[_DATASET_KEY]
     dataset_width = coder.width(_DATASET_KEY)
-    for role in roles:
-        if role not in series.column_names or (axis := role_key_axis(role)) is None:
-            continue
-        found = _total_rows(series, role, axis=axis, parties=parties, is_total={})
-        if found is None:
-            continue
-        total = np.asarray(found.to_numpy(zero_copy_only=False), dtype=bool)
-        columns = _series_columns(series.column_names, role)
-        grouping = _Coder()
-        group = (
-            _row_ids(
-                np.column_stack(
-                    [grouping.encode(name, _group_text(series, name)) for name in columns]
-                ),
-                [grouping.width(name) for name in columns],
-            )
-            if columns
-            else np.zeros(series.num_rows, dtype=np.int64)
+    total = np.asarray(found.to_numpy(zero_copy_only=False), dtype=bool)
+    columns = _series_columns(series.column_names, role)
+    grouping = _Coder()
+    group = (
+        _row_ids(
+            np.column_stack([grouping.encode(name, _group_text(series, name)) for name in columns]),
+            [grouping.width(name) for name in columns],
         )
-        rows = np.flatnonzero(total)
-        refs = coder.encode(f"{_REF_KEY}:{role}", _text(series.column(role)))
-        ref_values = coder.values[f"{_REF_KEY}:{role}"]
-        pairs, at = np.unique(refs[rows] * dataset_width + datasets[rows], return_inverse=True)
-        at = at.reshape(-1)
-        held = np.zeros((len(pairs), kept.shape[1]), dtype=np.uint64)
-        np.bitwise_or.at(held, at, kept[rows])
-        whole_pair = np.zeros_like(held)
-        for index, pair in enumerate(pairs.tolist()):
-            ref, dataset = ref_values[pair // dataset_width], dataset_values[pair % dataset_width]
-            for word, bits in enumerate(held[index].tolist()):
-                while bits:
-                    low = bits & -bits
-                    bits ^= low
-                    period_at = MASK_BITS * word + low.bit_length() - 1
-                    period = periods[period_at] if period_at < len(periods) else None
-                    if (
-                        period is not None
-                        and row_party_cell(
-                            PARTY_WHOLE_FIELD,
-                            ref,
-                            role=role,
-                            parties=parties,
-                            period=period,
-                            provenance=dataset,
-                        )
-                        == "true"
-                    ):
-                        whole_pair[index, word] |= np.uint64(low)
-        whole = np.zeros_like(kept)
-        whole[rows] = whole_pair[at]
-        kept = _kept_period_masks(kept, total=total, whole=whole, group=group, dataset=datasets)
-    return kept
+        if columns
+        else np.zeros(series.num_rows, dtype=np.int64)
+    )
+    rows = np.flatnonzero(total)
+    refs = coder.encode(_REF_KEY, _text(series.column(role)))
+    ref_values = coder.values[_REF_KEY]
+    pairs, at = np.unique(refs[rows] * dataset_width + datasets[rows], return_inverse=True)
+    at = at.reshape(-1)
+    held = np.zeros((len(pairs), masks.shape[1]), dtype=np.uint64)
+    np.bitwise_or.at(held, at, masks[rows])
+    whole_pair = np.zeros_like(held)
+    for index, pair in enumerate(pairs.tolist()):
+        ref, dataset = ref_values[pair // dataset_width], dataset_values[pair % dataset_width]
+        for word, bits in enumerate(held[index].tolist()):
+            while bits:
+                low = bits & -bits
+                bits ^= low
+                period_at = MASK_BITS * word + low.bit_length() - 1
+                period = periods[period_at] if period_at < len(periods) else None
+                if (
+                    period is not None
+                    and row_party_cell(
+                        PARTY_WHOLE_FIELD,
+                        ref,
+                        role=role,
+                        parties=parties,
+                        period=period,
+                        provenance=dataset,
+                    )
+                    == "true"
+                ):
+                    whole_pair[index, word] |= np.uint64(low)
+    whole = np.zeros_like(masks)
+    whole[rows] = whole_pair[at]
+    class_codes = coder.encode(_CLASS_KEY, classes)
+    known = np.array([value is not None for value in coder.values[_CLASS_KEY]], dtype=bool)
+    return _kept_period_masks(
+        masks,
+        total=total,
+        whole=whole,
+        group=group,
+        dataset=datasets,
+        party_class=np.where(known[class_codes], class_codes, _NO_CLASS),
+    )
+
+
+def _party_classes(
+    table: pa.Table, role: str, *, parties: Mapping[str, PartyRow]
+) -> pa.Array | pa.ChunkedArray:
+    """The class of the `role` party of every row of `table` in the row's dataset
+    (`row_party_cell` of `PARTY_CLASS_FIELD`), null where the code index's `parties` give none and
+    for a residual. A residual is the unnamed rest of some group, and its class does not say which
+    group: `Other Multilaterals` is part of `Official Donors, Total`."""
+    with_provenance = PROVENANCE_COLUMN in table.column_names
+    names = [role, PROVENANCE_COLUMN] if with_provenance else [role]
+    coder = _Coder()
+    codes = [coder.encode(name, _text(table.column(name))) for name in names]
+    refs = coder.values[role]
+    datasets = coder.values[PROVENANCE_COLUMN] if with_provenance else [None]
+    dataset_codes = codes[1] if with_provenance else np.zeros(table.num_rows, dtype=np.int64)
+    pairs, at = np.unique(codes[0] * len(datasets) + dataset_codes, return_inverse=True)
+    found = [
+        row_party_cell(
+            PARTY_CLASS_FIELD,
+            refs[pair // len(datasets)],
+            role=role,
+            parties=parties,
+            period=None,
+            provenance=datasets[pair % len(datasets)],
+        )
+        for pair in pairs.tolist()
+    ]
+    classes = [
+        None if party_class in ("", _RESIDUAL_CLASS) else party_class for party_class in found
+    ]
+    return pa.array(classes, pa.string()).take(pa.array(at.reshape(-1), pa.int64()))
 
 
 def _group_text(table: pa.Table, name: str) -> pa.ChunkedArray | pa.Array:
@@ -664,15 +749,21 @@ def _kept_period_masks(
     whole: np.ndarray,
     group: np.ndarray,
     dataset: np.ndarray,
+    party_class: np.ndarray,
 ) -> np.ndarray:
     """The rule of the cut, for one open party role: `masks` with every total row's periods
     narrowed to those it keeps. A row is one party of one observation `group` of the role in
     one `dataset`. `masks` is its `(rows, words)` uint64 masks of the periods it has. `total`
     says whether its party is a declared total, and `whole` the periods in which a total reads as
-    a whole total. A cell is a group, a dataset and a period. A cell with another party
-    loses its totals. Any other cell keeps its whole totals and loses the rest. When it has
-    no whole total, it keeps its totals only where the group has no other party in any
-    period or dataset. `series_kept_masks` derives its inputs."""
+    a whole total. `party_class` codes the class of its party, `_NO_CLASS` where it is unknown.
+    A cell is a group, a dataset and a period.
+
+    A whole total stays in a cell where it and every other party have a known class and none
+    has the total's own, since it then covers none of them, as `Official Donors, Total` covers
+    no private foundation. A cell with no other party so keeps its whole totals. Every other
+    total of a cell with another party or with a whole total that stays is left out. A cell with
+    neither keeps its totals only where the group has no other party in any period or dataset.
+    `_role_kept_masks` derives its inputs."""
     out = masks.copy()
     rows = np.flatnonzero(total)
     if not len(rows):
@@ -691,7 +782,14 @@ def _kept_period_masks(
     np.bitwise_or.at(others_group, group_at[others], masks[others])
     in_series = others_group.any(axis=1)
     in_cell = others_cell[cell_at[rows]]
-    is_whole = whole[rows] & masks[rows] & ~in_cell
+    # The periods of each total's cell in which another party has its class or none.
+    classes = int(party_class.max()) + 1
+    of_class = np.zeros((cell_at.max() + 1, classes + 1, words), dtype=np.uint64)
+    np.bitwise_or.at(of_class, (cell_at[others], party_class[others]), masks[others])
+    own = party_class[rows]
+    may_cover = of_class[cell_at[rows], own] | of_class[cell_at[rows], _NO_CLASS]
+    may_cover = np.where((own == _NO_CLASS)[:, None], in_cell, may_cover)
+    is_whole = whole[rows] & masks[rows] & ~may_cover
     with_whole = np.zeros_like(others_cell)
     np.bitwise_or.at(with_whole, cell_at[rows], is_whole)
     cell_whole = with_whole[cell_at[rows]]
@@ -699,6 +797,9 @@ def _kept_period_masks(
     out[rows] &= (cell_whole & is_whole) | (~cell_whole & ~in_cell & alone)
     return out
 
+
+_NO_CLASS = -1
+"""The class code of a party whose class is unknown (`_kept_period_masks`)."""
 
 MASK_BITS = 64
 """The periods one uint64 word of a period mask holds (`_kept_period_masks`)."""
@@ -769,6 +870,27 @@ def _total_rows(
         if (match := _party_rows(table, role, dataset, total_refs)) is not None:
             mask = match if mask is None else cast("pa.ChunkedArray", pc.or_(mask, match))
     return mask
+
+
+def periods_without_rows(held: Frame, kept: Frame, *, roles: Sequence[str]) -> tuple[str, ...]:
+    """The periods in which some line of `held` has rows and none is in `kept`, a cut of it on the
+    party `roles`, sorted. A line is the rows that agree in every column but those of `roles`, the
+    period and the amount. A period has only group totals there, none of them whole."""
+    parties = {*roles, *_NOT_SERIES}
+    columns = [name for name in held.columns if name not in parties]
+    names = [_PERIOD_KEY, _DATASET_KEY, *(_series_key(at) for at in range(len(columns)))]
+    coder = _Coder()
+
+    def coded(frame: Frame) -> np.ndarray:
+        keys = cell_keys(frame.table, columns)
+        return np.column_stack([coder.encode(name, keys.column(name)) for name in names])
+
+    before, after = coded(held), coded(kept)
+    widths = [coder.width(name) for name in names]
+    gone = before[~_code_matched(before, after, range(len(names)), widths)]
+    periods = coder.values[_PERIOD_KEY]
+    found = (periods[code] for code in np.unique(gone[:, 0]).tolist())
+    return tuple(sorted(period for period in found if period is not None))
 
 
 def is_declared_total(
@@ -1031,5 +1153,6 @@ __all__ = [
     "cut_party_totals",
     "is_declared_total",
     "open_party_roles",
+    "periods_without_rows",
     "series_kept_masks",
 ]

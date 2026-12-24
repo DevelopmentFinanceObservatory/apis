@@ -5,8 +5,10 @@ for every provider, and the group totals are among them: DAC countries beside Ge
 serves those rows as published. A calculation adds, ranks or divides them, so it reads such an input
 as the definition that opens the provider is read by default, with `party_totals` `left_out`:
 `frames.party_totals.cut_party_totals` leaves the totals of each such party out
-(`analysis.builds.build.StoredVersions`). A definition that binds a party, or states `party_totals`,
-is read as it says.
+(`analysis.builds.build.StoredVersions`). A party the definition binds is read as it says, and so is
+one it opens: `party_totals` speaks of the parties in `open_roles` alone, so a definition that opens
+the recipient and keeps its totals still says nothing of the provider. A dataset that leaves party
+totals out was built without those of every unbound party, so nothing is left to cut.
 
 A derived version computed so states `party_totals_left_out` in its facts (`TOTALS_LEFT_OUT`),
 empty where nothing was left out, and hashes the reading into its id where an input had a party to
@@ -23,6 +25,7 @@ from typing import Any, cast
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY, open_party_roles
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.materialise.reads.enrichment import is_party_role
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 
 TOTALS_LEFT_OUT = TRACE_KEY
 """The member of a derived version's facts that names the group totals its inputs were read
@@ -33,9 +36,9 @@ def unstated_parties(
     version: Version, *, definition: Callable[[], Mapping[str, Any] | None]
 ) -> tuple[str, ...]:
     """The party roles of the base `version`'s frame that its dataset's `definition` leaves unbound
-    where it states no `party_totals`, and that have several parties, in column-name order. None for
-    a derived version, whose rows its own build computed. `definition` is called only where a party
-    role has several parties by the version's facts."""
+    and says nothing of, and that have several parties, in column-name order. None for a derived
+    version, whose rows its own build computed, and for a dataset built without party totals.
+    `definition` is called only where a party role has several parties by the version's facts."""
     if version.inputs:
         return ()
     dimensions = cast("list[Mapping[str, Any]]", version.facts.get("dimensions") or [])
@@ -44,11 +47,25 @@ def unstated_parties(
         for dimension in dimensions
         if is_party_role(str(dimension["name"])) and dimension.get("count", 0) > 1
     ]
-    if not several or (stated := definition()) is None or "party_totals" in stated:
+    if not several or (stated := definition()) is None or stated.get("party_totals") == "left_out":
         return ()
     # A public definition binds its parties in `roles`, a version 1 one in `entities`.
     bound = stated.get("roles") or stated.get("entities") or {}
-    return open_party_roles({"entities": bound}, several)
+    kept = parties_read_with_totals(stated)
+    return tuple(
+        role
+        for role in open_party_roles({"entities": bound}, several)
+        if role_key_axis(role) not in kept
+    )
+
+
+def parties_read_with_totals(definition: Mapping[str, Any]) -> frozenset[RoleAxis]:
+    """The flow axes of the parties the base `definition` opens and keeps the group totals of,
+    which a calculation reads with them."""
+    if definition.get("party_totals") != "kept":
+        return frozenset()
+    axes = map(role_key_axis, definition.get("open_roles") or ())
+    return frozenset(axis for axis in axes if axis is not None)
 
 
 def reads_without_totals(facts: Mapping[str, object]) -> bool:
@@ -57,4 +74,9 @@ def reads_without_totals(facts: Mapping[str, object]) -> bool:
     return TOTALS_LEFT_OUT in facts
 
 
-__all__ = ["TOTALS_LEFT_OUT", "reads_without_totals", "unstated_parties"]
+__all__ = [
+    "TOTALS_LEFT_OUT",
+    "parties_read_with_totals",
+    "reads_without_totals",
+    "unstated_parties",
+]
