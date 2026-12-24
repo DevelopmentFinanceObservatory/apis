@@ -362,11 +362,14 @@ def input_lines(
     tx: Transaction,
     definition: Mapping[str, Any],
     *,
+    code_index: CodeIndex | None,
     versions: Mapping[str, InputVersion] | None = None,
 ) -> dict[str, Lines]:
     """Read each input's lines from its owner's definition. A build follows the versions
-    it reads, including nested derives. A definition check has no versions yet."""
+    it reads, including nested derives. A definition check has no versions yet. `code_index`
+    says what a statistical variable is observed at (`lines.variables_between_parties`)."""
     aliases = enabled_rules().aliases
+    between_parties = line_rules.variables_between_parties(code_index)
     cache: dict[tuple[str, str | None], Lines] = {}
 
     def lines_of(dataset_id: str, version_id: str | None = None) -> Lines:
@@ -383,7 +386,9 @@ def input_lines(
                 cache[key] = line_rules.output_lines(document, inner)
             else:
                 cache[key] = line_rules.base_lines(
-                    document, name=lambda word: column_name(word, aliases)
+                    document,
+                    between_parties=between_parties,
+                    name=lambda word: column_name(word, aliases),
                 )
         return cache[key]
 
@@ -568,7 +573,9 @@ class StoredVersions:
             definition = derived_definition(stored.get(version.dataset_id))
             if definition is None:
                 raise InputUnreadable(f"{version.dataset_id} has no derived definition")
-            return definition, input_lines(tx, definition, versions=versions)
+            return definition, input_lines(
+                tx, definition, code_index=self.groupby_index, versions=versions
+            )
 
     def _computed_again(
         self, version: Version, *, permit: Permit, ledger: ByteLedger | None
@@ -1016,7 +1023,7 @@ def build_derived(
         deadline=deps.deadline,
     ).reading(definition)
     with services.store.transaction() as tx:
-        lines = input_lines(tx, definition, versions=versions)
+        lines = input_lines(tx, definition, code_index=deps.code_index, versions=versions)
     source.read_inputs_again(
         definition, versions, permit=derived_permit(deps), ledger=deps.materialise_ledger
     )

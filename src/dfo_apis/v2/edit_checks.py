@@ -271,7 +271,10 @@ def check_buildable(canonical: bytes, *, pointer: Callable[[str], str]) -> None:
 def _named_instead(role: str) -> str:
     """What a definition states in place of the open role `role`, no provider or recipient."""
     if role == "place":
-        return "Leave place out of open_roles: a definition that names no place holds every place."
+        return (
+            "Leave place out of open_roles. Without it, a measure observed at places holds every "
+            "place, and one of flows between a provider and a recipient has no place."
+        )
     return (
         f"open_roles takes provider and recipient, not {role}. For a line for each code, set "
         f"shape.slots.{role} to a set of codes."

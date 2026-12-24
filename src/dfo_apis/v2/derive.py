@@ -104,7 +104,7 @@ import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any
 
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
@@ -136,7 +136,6 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import withdrawal_problem
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -234,16 +233,11 @@ class _Tree:
                         ),
                     )
                 aliases = enabled_rules().aliases
-                lines = line_rules.base_lines(
-                    definition, name=lambda word: column_name(word, aliases)
+                self.lines[target] = line_rules.base_lines(
+                    definition,
+                    between_parties=self.between_parties,
+                    name=lambda word: column_name(word, aliases),
                 )
-                named = definition.get("roles") or definition.get("entities")
-                if lines.keys == {"place"} and not named:
-                    shape = cast("Mapping[str, Any]", definition["shape"])
-                    variable = shape.get("variable") or shape.get("id")
-                    if variable and self.between_parties(variable):
-                        lines = Lines(keys=frozenset(), base=True)
-                self.lines[target] = lines
         return self.lines[target]
 
 
@@ -252,8 +246,8 @@ def _tree(runtime: DatasetsRuntime) -> _Tree:
 
     def between_parties(variable: str) -> bool:
         with runtime.request_scope():
-            row = runtime.definition_deps().code_index.statvar_by_dcid(variable)
-        return row is not None and any(map(role_key_axis, row.observation_properties))
+            code_index = runtime.definition_deps().code_index
+            return line_rules.variables_between_parties(code_index)(variable)
 
     return _Tree(between_parties=between_parties)
 

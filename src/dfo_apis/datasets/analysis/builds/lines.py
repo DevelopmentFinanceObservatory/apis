@@ -41,6 +41,7 @@ from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.stores.specs.definition import ROLES, public_definition
 from dfo_apis.stores.specs.derived import bound_offset, several_periods
 from dfo_apis.stores.specs.runtime import holds_every_place
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 type Kind = Literal["points", "span", "ratio"]
@@ -75,8 +76,32 @@ class Lines:
         return self.keys | self.columns
 
 
-def base_lines(definition: Mapping[str, Any], *, name: Callable[[str], str] = str) -> Lines:
-    """The lines of a public or legacy base definition, with the deployment's column aliases."""
+def variables_between_parties(code_index: CodeIndex | None) -> Callable[[str], bool]:
+    """Whether `code_index` observes a statistical variable between parties, as `base_lines`
+    asks. A variable the index lacks is taken as observed at places.
+
+    Raises:
+        ValueError: from the answer, where there is no index to ask.
+    """
+
+    def between_parties(variable: str) -> bool:
+        if code_index is None:
+            raise ValueError(f"No code index says what {variable} is observed at")
+        row = code_index.statvar_by_dcid(variable)
+        return row is not None and any(map(role_key_axis, row.observation_properties))
+
+    return between_parties
+
+
+def base_lines(
+    definition: Mapping[str, Any],
+    *,
+    between_parties: Callable[[str], bool],
+    name: Callable[[str], str] = str,
+) -> Lines:
+    """The lines of a public or legacy base definition, with the deployment's column aliases.
+    `between_parties` says whether a statistical variable is observed between parties, so that
+    it has no `place` column (`variables_between_parties`)."""
     legacy = definition.get("identity_version") == SPEC1
     if legacy:
         definition = public_definition(dict(definition))
@@ -95,7 +120,7 @@ def base_lines(definition: Mapping[str, Any], *, name: Callable[[str], str] = st
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
         if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
             slots.add(name(slot))
-    if holds_every_place(definition):
+    if holds_every_place(definition, between_parties=between_parties):
         keys.add("place")
     return Lines(
         keys=frozenset(keys | slots),
@@ -308,5 +333,6 @@ __all__ = [
     "step_lines",
     "tree_lines",
     "unpaired_keys",
+    "variables_between_parties",
     "years_operation",
 ]
