@@ -153,21 +153,21 @@
   },
   "members_left_out": {
    "severity": "warn",
-   "params": [
-    "members"
-   ],
    "optional-params": [
+    "members",
+    "combinations",
     "kind",
     "rows",
     "step",
     "input",
     "count"
    ],
-   "x-members": "The members of the group the answer left out. On a derived dataset, the group totals or the unallocated amounts one of its steps left out, or the first 20 members of one side of a step that the other side has no match for.",
-   "x-kind": "total where a derived step left out group totals, because the rows beside them can include the same amounts, residual where it left out amounts that name no single member, or unmatched where a share, compare or join left out members one of its sides has and the other lacks in every period.",
-   "x-rows": "The number of rows the step left out. Absent where kind is unmatched.",
-   "x-input": "The input or step name of the side the members come from, where kind is unmatched.",
-   "x-count": "How many members that side has with no match, where kind is unmatched. A step that matches on several columns counts each combination of their members once, and members names the members of the combinations.",
+   "x-members": "The members of the group the answer left out. On a derived dataset, the group totals or the unallocated amounts one of its steps left out, or the first 20 members of one side of a step that the other side has no match for. Absent where the step matches on several columns and each member it left out of some rows is in others, which combinations then names.",
+   "x-combinations": "The first 20 combinations of members a step that matches on several columns left out, each one member of every column it matches on, where kind is unmatched or period_unmatched.",
+   "x-kind": "total where a derived step left out group totals, because the rows beside them can include the same amounts, residual where it left out amounts that name no single member, unmatched where a share, compare or join left out members one of its sides has and the other lacks in every period, or period_unmatched where it left out members both of its sides have values for, in no common period.",
+   "x-rows": "The number of rows the step left out. Absent where kind is unmatched or period_unmatched.",
+   "x-input": "The input or step name of the side the members come from, where kind is unmatched or period_unmatched. It is the step's input where kind is period_unmatched.",
+   "x-count": "How many members were left out of that side, where kind is unmatched or period_unmatched. A step that matches on several columns counts each combination of their members once.",
    "x-step": "The as of the step that left them out. Absent where more than one step runs the same operation."
   },
   "places_or_donors_overlap": {
@@ -1254,7 +1254,7 @@
      "datasets"
     ],
     "summary": "Store a definition, apply an edit, derive, or import a version 1 definition",
-    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A definition of a measure observed at places that names no role holds every place its data covers, and a derive over it has the column place. open_roles takes provider and recipient. Any other role there, place included, and a null provenance facet answer 422 requested_option_unavailable at the member, since no version of the definition could build; leave place out, and bind a code column to a set of codes. A derive over a stored definition with either answers the same at the input. A derive step its input's lines rule out answers 422 derive_step_invalid at its member, with the reason as cause. A rank over a span of periods, the output of a growth or of a rank whose period is the last n periods with n of 2 or more, through any filter, ranks each line's whole span and takes only period latest, the default; any other period answers 422 derive_step_invalid with cause derived_input_unusable at the rank's period, and a growth over a span answers it at the growth's input. The by of a share, compare or join is the columns it matches its two sides on, at most 8, stated as a column, a list of columns both sides call by the same name, or a map from each column of input to the column of of with the same members, such as {\"recipient\":\"place\"}. The rows name each column as input does, and every step also matches on period, which by does not name. A by that repeats a column of either side or names period answers 400 request_invalid at by. A column a side lacks answers 422 derive_step_invalid at by, with cause share_of_key_unknown for a share, whose of answers it at of unless by is a map, and role_ambiguous for a compare or a join. A compare matches every key column of both sides. It needs no by where both have the same key columns, and a by that says the same is stored as none; one that leaves a key column out answers 422 derive_step_invalid with cause role_ambiguous. Members of one side with no match on the other are left out of the rows, and the version's members_left_out warning of kind unmatched names and counts them. A share by columns has a match, which the stored step states. keyed divides each line by the line of the total, the input or step of names, with the same members of those columns, and pooled divides every line by the sum of the total's lines. A share by a map is keyed, and match pooled beside one answers 400 request_invalid at match. A share by a column or a list posted with no match is keyed where each column is a key column of the total. It is pooled where every column of the total is a column of the share's input outside by, or where the total is a single line and the input has one member of each column of by. Any other total leaves two readings, such as a total with some of the columns, one member of a column or the same column under another name, and answers 422 derive_step_invalid with cause share_of_key_unknown at the share's of until the share states its match. A share posted with match keyed over a total that lacks the column answers the same. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
+    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A definition of a measure observed at places that names no role holds every place its data covers, and a derive over it has the column place. open_roles takes provider and recipient. Any other role there, place included, and a null provenance facet answer 422 requested_option_unavailable at the member, since no version of the definition could build; leave place out, and bind a code column to a set of codes. A derive over a stored definition with either answers the same at the input. A derive step its input's lines rule out answers 422 derive_step_invalid at its member, with the reason as cause. A rank over a span of periods, the output of a growth or of a rank whose period is the last n periods with n of 2 or more, through any filter, ranks each line's whole span and takes only period latest, the default; any other period answers 422 derive_step_invalid with cause derived_input_unusable at the rank's period, and a growth over a span answers it at the growth's input. The by of a share, compare or join is the columns it matches its two sides on, at most 8, stated as a column, a list of columns both sides call by the same name, or a map from each column of input to the column of of with the same members, such as {\"recipient\":\"place\"}. The rows name each column as input does, and every step also matches on period, which by does not name. A by that repeats a column of either side or names period answers 400 request_invalid at by. A column a side lacks answers 422 derive_step_invalid at by, with cause share_of_key_unknown for a share, whose of answers it at of unless by is a map, and role_ambiguous for a compare or a join. A compare matches every key column of both sides. It needs no by where both have the same key columns, and a by that says the same is stored as none; one that leaves a key column out answers 422 derive_step_invalid with cause role_ambiguous. Members of one side with no match on the other are left out of the rows, and the version's members_left_out warning of kind unmatched names and counts them. Members both sides have, in no common period, are left out too, under kind period_unmatched. A share by columns has a match, which the stored step states. keyed divides each line by the line of the total, the input or step of names, with the same members of those columns, and pooled divides every line by the sum of the total's lines. A share by a map is keyed, and match pooled beside one answers 400 request_invalid at match. A share by a column or a list posted with no match is keyed where each column is a key column of the total. It is pooled where every column of the total is a column of the share's input outside by, or where the total is a single line and the input has one member of each column of by. Any other total leaves two readings, such as a total with some of the columns, one member of a column or the same column under another name, and answers 422 derive_step_invalid with cause share_of_key_unknown at the share's of until the share states its match. A share posted with match keyed over a total that lacks the column answers the same. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
     "x-route": 5,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -7232,7 +7232,6 @@
        "properties": {
         "code": {
          "enum": [
-          "members_left_out",
           "group_total_differs",
           "unit_per_series"
          ]
@@ -7280,16 +7279,51 @@
       },
       "then": {
        "description": "A derived dataset states what one step left out of its rows.",
+       "required": [
+        "params"
+       ],
        "properties": {
         "params": {
          "type": "object",
+         "anyOf": [
+          {
+           "required": [
+            "members"
+           ]
+          },
+          {
+           "required": [
+            "combinations"
+           ]
+          }
+         ],
          "properties": {
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "combinations": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 20,
+           "items": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+             "$ref": "#/components/schemas/LabelledNode"
+            }
+           }
+          },
           "kind": {
            "type": "string",
            "enum": [
             "total",
             "residual",
-            "unmatched"
+            "unmatched",
+            "period_unmatched"
            ]
           },
           "rows": {

@@ -47,7 +47,7 @@ narrowing declares its side's resolved unit (a ref, a converted
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -278,8 +278,10 @@ class JoinResult:
     `left_unmatched_entity_count` and `right_unmatched_entity_count` count
     each side's role-column values that matched in no period, the entities
     the output has no row for. 0 for a join on `time_period` alone.
-    `left_unmatched_keys` and `right_unmatched_keys` name them under that
-    side's columns, sorted.
+    `left_unmatched_keys` and `right_unmatched_keys` name those the other side
+    lacks in every period, under their own side's columns, and
+    `keys_without_shared_period` those both sides have, in no common period,
+    under the left side's columns. All three are sorted.
     `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
@@ -301,6 +303,9 @@ class JoinResult:
     exclusions: Exclusions = field(default_factory=Exclusions)
     left_unmatched_keys: tuple[KeyPairs, ...] = field(default=(), metadata={NOT_A_FACT: True})
     right_unmatched_keys: tuple[KeyPairs, ...] = field(default=(), metadata={NOT_A_FACT: True})
+    keys_without_shared_period: tuple[KeyPairs, ...] = field(
+        default=(), metadata={NOT_A_FACT: True}
+    )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
 
 
@@ -416,7 +421,7 @@ def _unmatched(table: pa.Table, matched_rows: pa.Array) -> pa.Table:
 
 def _unmatched_entities(
     table: pa.Table, columns: Sequence[str], matched: pa.Table
-) -> tuple[KeyPairs, ...]:
+) -> list[tuple[str, ...]]:
     """The distinct cells of `columns` in `table` that `matched`, whose match key columns hold the
     keys matched in any period, does not have, sorted."""
     names = _match_key_names(len(columns))
@@ -427,7 +432,11 @@ def _unmatched_entities(
         .join(matched.select(names), keys=names, join_type="left anti")
     )
     keys = zip(*(missing.column(name).to_pylist() for name in names), strict=True)
-    return tuple(tuple(zip(columns, key, strict=True)) for key in sorted(keys))
+    return sorted(keys)
+
+
+def _named(keys: Iterable[tuple[str, ...]], columns: Sequence[str]) -> tuple[KeyPairs, ...]:
+    return tuple(tuple(zip(columns, key, strict=True)) for key in keys)
 
 
 def run_join(
@@ -504,10 +513,13 @@ def run_join(
 
     left_dropped = _unmatched(left_table, left_rows)
     right_dropped = _unmatched(right_table, right_rows)
-    left_unmatched = right_unmatched = ()
+    left_unmatched: list[tuple[str, ...]] = []
+    right_unmatched: list[tuple[str, ...]] = []
     if key_columns:
         left_unmatched = _unmatched_entities(left_table, key_columns, matched)
         right_unmatched = _unmatched_entities(right_table, right_key_columns, matched)
+    # A key both sides have matched in no period, so both lists hold it.
+    in_both = frozenset(left_unmatched).intersection(right_unmatched)
     exclusions = combine_exclusions(left_exclusions, right_exclusions)
     exclusions = record_exclusion(
         exclusions, frame=left_frame, reason="unmatched_key", dropped=left_dropped, side="left"
@@ -595,8 +607,11 @@ def run_join(
         left_unmatched_entity_count=len(left_unmatched),
         right_unmatched_entity_count=len(right_unmatched),
         exclusions=exclusions,
-        left_unmatched_keys=left_unmatched,
-        right_unmatched_keys=right_unmatched,
+        left_unmatched_keys=_named((k for k in left_unmatched if k not in in_both), key_columns),
+        right_unmatched_keys=_named(
+            (k for k in right_unmatched if k not in in_both), right_key_columns
+        ),
+        keys_without_shared_period=_named(sorted(in_both), key_columns),
         reporter_cells=reporter_cells,
     )
 

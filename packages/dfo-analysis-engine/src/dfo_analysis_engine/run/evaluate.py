@@ -49,7 +49,7 @@ from pydantic import TypeAdapter, ValidationError
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
-from dfo_analysis_engine.kernel.common import Exclusions, KeyPairs
+from dfo_analysis_engine.kernel.common import Exclusions, KeyPairs, entity_roles
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
 from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
@@ -211,31 +211,65 @@ _EXACT = Policy()
 
 @dataclass(frozen=True, slots=True)
 class UnmatchedKeys:
-    """The sorted `keys` the input `slot` of a two-sided verb has and its other input lacks in every
-    period, each its `(column, value)` pairs under that input's column names."""
+    """The sorted `keys` of the input `slot` of a two-sided verb that its result has no row for,
+    each the members it names in the order of the columns the verb pairs. The other input has none
+    of them in any period or, where `in_other_periods`, both have them in no common period, which
+    the `data` slot alone states. `without_rows` are the members of `keys` no row of the result
+    names, in key order."""
 
     slot: Literal["data", "other"]
-    keys: tuple[KeyPairs, ...]
+    keys: tuple[tuple[str, ...], ...]
+    without_rows: tuple[str, ...]
+    in_other_periods: bool = False
 
 
 def unmatched_keys(result: object, *, sides: Mapping[str, str] | None) -> list[UnmatchedKeys]:
     """The unmatched keys of each input of a two-sided verb's `result`, an input with none left
     out. A ratio has those of its numerator alone, since a denominator no numerator asks for is
-    left out of nothing. `sides` maps `data` and `other` to the engine sides, `None` for a verb
-    whose `data` is its left side."""
+    left out of nothing, and none that names a group total its own call left out of the
+    denominator. `sides` maps `data` and `other` to the engine sides, `None` for a verb whose
+    `data` is its left side."""
+    totals: frozenset[KeyPairs] = frozenset()
     match result:
         case ShareOfResult() | QuotientOfResult():
-            found: dict[str, Sequence[KeyPairs]] = {"left": result.unmatched_keys}
+            by_side: dict[str, Sequence[KeyPairs]] = {"left": result.unmatched_keys}
+            totals = frozenset(result.keys_of_totals_left_out)
         case PairedResult() | JoinResult():
-            found = {"left": result.left_unmatched_keys, "right": result.right_unmatched_keys}
+            by_side = {"left": result.left_unmatched_keys, "right": result.right_unmatched_keys}
         case _:
             return []
     named = sides or {"data": "left", "other": "right"}
-    return [
-        UnmatchedKeys(slot=slot, keys=tuple(sorted(keys)))
-        for slot in ("data", "other")
-        if (keys := found.get(named[slot]))
+    found: list[tuple[Literal["data", "other"], Sequence[KeyPairs], bool]] = [
+        ("data", by_side.get(named["data"], ()), False),
+        ("other", by_side.get(named["other"], ()), False),
+        ("data", result.keys_without_shared_period, True),
     ]
+    held: set[object] | None = None
+    unmatched = []
+    for slot, pairs, in_other_periods in found:
+        keys = sorted(
+            tuple(member for _, member in key) for key in pairs if key and key not in totals
+        )
+        if not keys:
+            continue
+        if held is None:
+            table = result.frame.table
+            held = {
+                member
+                for column in entity_roles(result.frame)
+                for member in table.column(column).unique().to_pylist()
+            }
+        unmatched.append(
+            UnmatchedKeys(
+                slot=slot,
+                keys=tuple(keys),
+                without_rows=tuple(
+                    dict.fromkeys(member for key in keys for member in key if member not in held)
+                ),
+                in_other_periods=in_other_periods,
+            )
+        )
+    return unmatched
 
 
 @dataclass(frozen=True, kw_only=True)

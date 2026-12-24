@@ -520,6 +520,106 @@ def test_a_step_counts_the_members_one_side_alone_has(step, left_out):
         assert {found["kind"] for found in params} == {"unmatched"}
 
 
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"op": "share", "by": "recipient", "match": "keyed"},
+        {"op": "share", "by": "recipient", "match": "keyed", "operation": "quotient"},
+        {"op": "compare"},
+        {"op": "compare", "operation": "sum"},
+        {"op": "join", "by": "recipient"},
+    ],
+    ids=["share", "quotient", "compare", "sum", "join"],
+)
+def test_a_member_both_sides_have_in_no_common_year_is_told_from_one_with_no_match(step):
+    flows: list[_Row] = [
+        ("country/USA", "country/KEN", "2019", 1.0),
+        ("country/GBR", "country/KEN", "2020", 1.0),
+        ("country/USA", "country/TZA", "2020", 1.0),
+        ("country/USA", "country/UGA", "2020", 1.0),
+        ("country/GBR", "country/UGA", "2020", 1.0),
+    ]
+    steps = [
+        {
+            "as": name,
+            "op": "filter",
+            "input": "a",
+            "where": {"column": "provider", "in": [provider]},
+        }
+        for name, provider in (("us_rows", "country/USA"), ("uk_rows", "country/GBR"))
+    ]
+    steps += [_sum("recipient", name="us", source="us_rows")]
+    uk = _sum("recipient", name="uk", source="uk_rows", operation="max")
+    if step["op"] == "join":
+        # A join takes two variables, so its other side is a share.
+        uk = {**uk, "op": "share", "of": "uk_rows", "by": "recipient", "match": "keyed"}
+        del uk["operation"]
+    steps += [uk]
+    evaluation, definition = _evaluated(
+        _FLOW, flows, *steps, {"as": "s", "input": "us", "of": "uk", **step}
+    )
+
+    warnings = build.unmatched_warnings(
+        build.keys_left_out(evaluation, definition=definition), fields={}
+    )
+
+    assert [
+        (found["kind"], found["input"], found["count"], [m["id"] for m in found["members"]])
+        for found in (warning["params"] for warning in warnings)
+    ] == [
+        ("unmatched", "us", 1, ["country/TZA"]),
+        ("period_unmatched", "us", 1, ["country/KEN"]),
+    ]
+    assert warnings[0]["detail"].endswith("because uk has no match.")
+    assert "no match" not in warnings[1]["detail"]
+
+
+def test_a_combination_left_out_names_no_member_that_keeps_other_rows():
+    flows: list[_Row] = [
+        ("country/FRA", "country/KEN", "2020", 5.0),
+        ("country/FRA", "country/UGA", "2020", 1.0),
+        ("country/USA", "country/KEN", "2020", 1.0),
+        ("country/USA", "country/GHA", "2020", 5.0),
+    ]
+    where = {"column": "value", "comparison": "<", "value": 5}
+    part = {"as": "part", "op": "filter", "input": "a", "where": where}
+    both = {"as": "s", "op": "compare", "input": "a", "of": "part"}
+    evaluation, definition = _evaluated(_FLOW, flows, part, both)
+
+    [warning] = build.unmatched_warnings(
+        build.keys_left_out(evaluation, definition=definition), fields={}
+    )
+    params = warning["params"]
+
+    assert [{node["id"] for node in key} for key in params["combinations"]] == [
+        {"country/FRA", "country/KEN"},
+        {"country/USA", "country/GHA"},
+    ]
+    assert [member["id"] for member in params["members"]] == ["country/GHA"]
+    assert params["count"] == 2
+    assert params.keys() <= warning_params()["members_left_out"]
+
+
+@pytest.mark.parametrize("operation", ["share", "quotient"])
+def test_a_total_a_share_leaves_out_of_its_of_input_is_no_unmatched_member(operation):
+    flows: list[_Row] = [
+        ("DACCountriesTotal", "country/NGA", "2020", 10.0),
+        ("ArcusFoundation", "country/NGA", "2020", 2.0),
+        ("country/DEU", "country/NGA", "2020", 3.0),
+    ]
+    where = {"column": "provider", "in": ["DACCountriesTotal", "ArcusFoundation"]}
+    # Germany stands beside the total in `a` alone, so the share leaves it out of `a` alone.
+    kept = {"as": "kept", "op": "filter", "input": "a", "where": where}
+    share = {**_share_by_provider("kept", "keyed"), "operation": operation}
+    evaluation, definition = _evaluated(_FLOW, flows, kept, share)
+
+    assert evaluation.frame.table.num_rows == 1
+    assert [entry.parties for entry in build.parties_left_out(evaluation.steps)] == [
+        ("DACCountriesTotal",)
+    ]
+    assert build.keys_left_out(evaluation, definition=definition) == []
+
+
 def _in_2020(**amounts: float) -> list[_Row]:
     return [(party.replace("_", "/"), "2020", value) for party, value in amounts.items()]
 

@@ -769,8 +769,7 @@ def _check_compare(
             detail=(
                 f"{step['input']} has the key columns {_listed(source.keys)} and "
                 f"{step['of']} has {_listed(of.keys)}. A compare matches every key column of "
-                "both sides. Send a by that maps each key column of the input to the column of "
-                "of with the same members."
+                f"both sides. {_compare_edit(step, lines)}"
             ),
             pointer=f"{at}/by" if stated else f"{at}/of",
         )
@@ -783,6 +782,32 @@ def _check_compare(
                 pointer=f"{at}/by",
             )
         del step["by"]
+
+
+def _compare_edit(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> str:
+    """The edit that lets `step`, a compare that leaves a key column unmatched, match every one."""
+    sides = sorted((step["input"], step["of"]), key=lambda side: len(lines[side].keys))
+    fewer, more = (lines[side].keys for side in sides)
+    if len(fewer) == len(more):
+        return (
+            "Send a by that maps each key column of the input to the column of of with the same "
+            "members."
+        )
+    if not fewer:
+        return (
+            f"Add an aggregate step over {sides[1]} by period alone, and compare that step with "
+            "no by."
+        )
+    if fewer < more:
+        return (
+            f"Add an aggregate step over {sides[1]} by {_listed(fewer)}, and compare that step "
+            "with no by."
+        )
+    return (
+        f"Add an aggregate step over {sides[1]} that keeps {len(fewer)} of its key columns, and "
+        "compare that step by a map of each key column of the input to the column of of with the "
+        "same members."
+    )
 
 
 def _check_share(
@@ -825,14 +850,21 @@ def _check_share(
         )
     if match is None or (match == "keyed" and lacking):
         unkeyed = _listed(frozenset(pairs.values()) - of.keys)
+        # A map needs a column of `of` for each of `by`, one of them under another name.
+        mapped = (
+            f"a by that maps each column of the input to the column of {step['of']} with the same "
+            "members, "
+            if len(of.names) >= len(pairs) and of.names - pairs.keys()
+            else ""
+        )
         raise ProblemError(
             "derive_step_invalid",
             cause="share_of_key_unknown",
             detail=(
                 f"{step['of']} has no key column {unkeyed}. Its key columns: {_listed(of.keys)}. "
                 f'Its other columns: {_listed(of.columns)}. Send match "pooled" to divide every '
-                f"line by the total of {step['of']}, a by that maps each column of the input to "
-                f"the column of of with the same members, or an of with a line for each {unkeyed}."
+                f"line by the total of {step['of']}, {mapped}or an of with a line for each "
+                f"{unkeyed}."
             ),
             pointer=f"{at}/of",
         )

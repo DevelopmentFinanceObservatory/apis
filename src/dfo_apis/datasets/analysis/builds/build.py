@@ -57,7 +57,7 @@ A sum also needs the members of each total, to tell whether the parties beside i
 (`dfo_analysis_engine.kernel.party_totals`). `counted_twice.total_members` gives them from the code
 index and the membership policy. The facts name each party a step left out, with how many rows
 (`left_out_warnings`), and the members one side of a share, a compare or a join has and the other
-lacks (`unmatched_warnings`).
+lacks, or has in other periods only (`unmatched_warnings`).
 
 No column says which places include one another either, so the evaluation asks
 `counted_twice.run_memberships` for two places or parties a value of the result counts twice, such
@@ -1079,7 +1079,7 @@ def build_derived(
         if isinstance(grant, v2_versions.Withdrawal):
             return _Withdrawn(version_id=version_id, sources=sources)
         named = [party for entry in left_out for party in entry.parties]
-        named += [member for entry in unmatched for member in entry.members]
+        named += [ref for entry in unmatched for ref in entry.refs]
         if counted_twice is not None:
             named += [ref for ref in (*counted_twice.refs, counted_twice.member) if ref]
         fields = read_build_fields(
@@ -1430,42 +1430,49 @@ def left_out_warnings(
 
 
 MAX_UNMATCHED_MEMBERS = 20
-"""The most members an `unmatched` warning names. Its `count` counts every one."""
+"""The most members, and the most combinations of members, an `unmatched` or `period_unmatched`
+warning names. Its `count` counts every one."""
 
 
 @dataclass(frozen=True)
 class KeysLeftOut:
     """The keys of the side `input` of the step `step` that its other side, `other`, has in no
-    period: how many, the members of the first, and the first `MAX_UNMATCHED_MEMBERS` members
-    the keys name, in key order."""
+    period or, where `in_other_periods`, that both have in no common period: how many, the first
+    `MAX_UNMATCHED_MEMBERS`, and as many `members` of them that no row of the step names."""
 
     step: str
     input: str
     other: str
     count: int
-    first: tuple[str, ...]
+    keys: tuple[tuple[str, ...], ...]
     members: tuple[str, ...]
+    in_other_periods: bool
+
+    @property
+    def refs(self) -> list[str]:
+        """Every member a warning of these keys names."""
+        return [*self.members, *(member for key in self.keys for member in key)]
 
 
 def keys_left_out(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> list[KeysLeftOut]:
     """The keys each two-sided step of `evaluation` left out for want of a match
-    (`EvaluatedStep.unmatched`), once for each step and side: a step two others read is computed
-    twice."""
+    (`EvaluatedStep.unmatched`), once for each step, side and reason: a step two others read is
+    computed twice."""
     names = step_names(definition, evaluation.tree)
     steps = {step["as"]: step for step in definition["steps"]}
-    found: dict[tuple[str, str], KeysLeftOut] = {}
+    found: dict[tuple[str, str, bool], KeysLeftOut] = {}
     for evaluated in evaluation.steps:
         step = steps[names[evaluated.node]]
         for unmatched in evaluated.unmatched:
             side, other = ("input", "of") if unmatched.slot == "data" else ("of", "input")
-            members = (member for key in unmatched.keys for _, member in key)
-            found[step["as"], side] = KeysLeftOut(
+            found[step["as"], side, unmatched.in_other_periods] = KeysLeftOut(
                 step=step["as"],
                 input=step[side],
                 other=step[other],
                 count=len(unmatched.keys),
-                first=tuple(member for _, member in unmatched.keys[0]),
-                members=tuple(dict.fromkeys(members))[:MAX_UNMATCHED_MEMBERS],
+                keys=unmatched.keys[:MAX_UNMATCHED_MEMBERS],
+                members=unmatched.without_rows[:MAX_UNMATCHED_MEMBERS],
+                in_other_periods=unmatched.in_other_periods,
             )
     return list(found.values())
 
@@ -1473,28 +1480,41 @@ def keys_left_out(evaluation: Evaluation, *, definition: Mapping[str, Any]) -> l
 def unmatched_warnings(
     left_out: Iterable[KeysLeftOut], *, fields: Mapping[str, Mapping[str, str]]
 ) -> list[dict[str, object]]:
-    """A `members_left_out` warning of kind `unmatched` for each entry of `left_out`."""
+    """A `members_left_out` warning for each entry of `left_out`, of kind `unmatched`, or
+    `period_unmatched` where the two sides have the members in no common period. Keys of several
+    columns are stated as `combinations`, and `members` then names those with no row at all."""
 
     def label(member: str) -> str:
         return fields.get(member, {}).get("label") or member
 
+    def named(members: Iterable[str]) -> list[dict[str, str]]:
+        return [{"id": member, "label": label(member)} for member in members]
+
     warnings: list[dict[str, object]] = []
     for entry in left_out:
-        noun = "member" if len(entry.first) == 1 else "combination of members"
+        several = len(entry.keys[0]) > 1
+        noun = "combination of members" if several else "member"
         if entry.count > 1:
-            noun = "members" if len(entry.first) == 1 else "combinations of members"
-        example = " with ".join(map(label, entry.first))
+            noun = "combinations of members" if several else "members"
+        example = " with ".join(map(label, entry.keys[0]))
+        why = (
+            f"{entry.input} and {entry.other} have no period in common for "
+            f"{'it' if entry.count == 1 else 'them'}"
+            if entry.in_other_periods
+            else f"{entry.other} has no match"
+        )
         warnings.append(
             {
                 "code": "members_left_out",
                 "severity": "warn",
                 "detail": (
                     f"The step {entry.step} leaves out {entry.count} {noun} of {entry.input}, "
-                    f"such as {example}, because {entry.other} has no match."
+                    f"such as {example}, because {why}."
                 ),
                 "params": {
-                    "members": [{"id": member, "label": label(member)} for member in entry.members],
-                    "kind": "unmatched",
+                    **({"members": named(entry.members)} if entry.members else {}),
+                    **({"combinations": [named(key) for key in entry.keys]} if several else {}),
+                    "kind": "period_unmatched" if entry.in_other_periods else "unmatched",
                     "step": entry.step,
                     "input": entry.input,
                     "count": entry.count,
