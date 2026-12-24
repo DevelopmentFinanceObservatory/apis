@@ -9,18 +9,11 @@ build is bound."""
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from functools import cache
 from typing import cast
 
-from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import base_series_exclusions
 
 _DCID = "dcid:"
-
-
-@cache
-def registry_exclusions() -> Mapping[str, frozenset[str]]:
-    """Each variable the packaged registry excludes, with the provenances it is excluded under."""
-    return load_registry().excluded_series()
 
 
 def serves_excluded_series(trace: object) -> bool:
@@ -43,7 +36,7 @@ def excluded_pairs(trace: object) -> frozenset[tuple[str, str | None]]:
     if not isinstance(trace, Mapping):
         return frozenset()
     recorded = cast("Mapping[str, object]", trace)
-    excluded = registry_exclusions()
+    excluded = base_series_exclusions()
     served = {
         ref
         for entry in _entries(recorded, "resolved_stat_vars")
@@ -84,4 +77,4 @@ def _bare(ref: object) -> str | None:
     return ref.removeprefix(_DCID) if isinstance(ref, str) else None
 
 
-__all__ = ["excluded_pairs", "registry_exclusions", "serves_excluded_series"]
+__all__ = ["excluded_pairs", "serves_excluded_series"]

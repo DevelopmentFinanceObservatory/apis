@@ -51,7 +51,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[LiveDatasetStore]:
     """The command's store, read two versions at a time, under a registry that excludes one
     series."""
     monkeypatch.setattr(
-        excluded_series, "registry_exclusions", lambda: {_SERIES: frozenset({_SOURCE})}
+        excluded_series, "base_series_exclusions", lambda: {_SERIES: frozenset({_SOURCE})}
     )
     pool = ConnectionPool(connect=connect_live, size=2)
     monkeypatch.setattr(excluded_versions, "shared_pool", lambda: pool)

@@ -2789,7 +2789,6 @@ def test_a_build_of_a_series_excluded_under_its_provenance_is_refused(
             restrictive_catalogue(
                 provenances=[provenance_row(provenance, BASE)],
                 base_variables={variable: ([provenance], [])},
-                excluded_series={variable: [provenance]},
             )
         )
 
@@ -2823,7 +2822,7 @@ def test_a_version_built_before_its_series_was_excluded_is_not_the_latest_answer
     assert rig.post().status_code == 200
     monkeypatch.setattr(
         excluded_series,
-        "registry_exclusions",
+        "base_series_exclusions",
         lambda: {"MalariaGrantDisbursements": frozenset({"OECD_DAC2A"})},
     )
 

@@ -1406,7 +1406,7 @@ def test_a_head_stored_before_its_series_was_excluded_answers_no_current_read(
     assert isinstance(serve_stored_head(rig.stored, **kwargs), StoredHeadAnswer)
 
     monkeypatch.setattr(
-        excluded_series, "registry_exclusions", lambda: {_STAT_VAR: frozenset({_PROVENANCE})}
+        excluded_series, "base_series_exclusions", lambda: {_STAT_VAR: frozenset({_PROVENANCE})}
     )
 
     def refuse(**_kwargs):

@@ -42,7 +42,7 @@ def test_suite_binds_a_fake_catalogue_that_admits_everything() -> None:
     catalogue = current_catalogue()
     assert isinstance(catalogue, FakeCatalogue)
     assert catalogue.is_admitted("dc/base/UN_SDG")
-    assert catalogue.admit_series("Count_Person", ["a", "b", "a"]) == SeriesAdmission(
+    assert catalogue.admit_series(["a", "b", "a"]) == SeriesAdmission(
         admitted=("a", "b"), withheld=()
     )
     assert catalogue.admit_candidate("Count_Person") == BASE

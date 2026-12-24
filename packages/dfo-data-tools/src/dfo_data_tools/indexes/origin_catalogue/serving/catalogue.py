@@ -15,10 +15,10 @@ Admission works on provenance ids:
   origin is enabled.
 
 The registry may exclude single series of an admitted base provenance. An exclusion is a
-pair of a variable and a provenance (`CatalogueSnapshot.excluded_series`), so
-`Catalogue.admit_series`, which admits every facet a figure is read from, takes the variable
-with the provenances. `without_series` takes the same pairs out of a build's tables, which
-withholds a variable no other admitted provenance has.
+pair of a variable and a provenance, and `Catalogue.admit_series` judges provenances alone,
+so every facet a figure is read from is admitted by `admitted_provenances`, which takes the
+variable too. `without_series` takes the same pairs out of a build's tables, which withholds a
+variable no other admitted provenance has.
 
 A UN candidate is admitted when the UN tables have it: a variable of a
 registered agency whose indicator the registry does not exclude, or a topic
@@ -89,6 +89,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     UN_SYSTEM,
     DataCommons,
 )
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import base_series_exclusions
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import CatalogueManifest, ScanLevel
 from dfo_data_tools.indexes.origin_catalogue.tables.topic_walk import TOPIC_EXPAND_MAX_MEMBERS
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import (
@@ -627,24 +628,24 @@ class Catalogue(Protocol):
         ...
 
     def is_admitted(self, provenance_id: str) -> bool:
-        """Whether the provenance is admitted at all. A figure needs `admit_series`, which
-        also knows the series excluded under an admitted provenance."""
+        """Whether the provenance is admitted at all. A figure needs `admitted_provenances`,
+        which also knows the series excluded under an admitted provenance."""
         ...
 
     def admits_in_scope(self, provenance_id: str) -> bool:
         """Whether `provenance_id` lies in `scope` and is admitted (`is_admitted`). The answer
         is the provenance's alone, so it decides a figure only for DFO's provenances, which
-        have no excluded series, as the coverage index's rows are read. `admit_series` decides
-        any other."""
+        have no excluded series, as the coverage index's rows are read. `admitted_provenances`
+        decides any other."""
         ...
 
-    def admit_series(self, variable: str, provenance_ids: Iterable[str]) -> SeriesAdmission:
-        """Admission for the facets of `variable` at one place: every admitted provenance
-        (`is_admitted`) in `scope`, whichever origin it comes from, less those the registry
-        excludes `variable` under. The facet election chooses
+    def admit_series(self, provenance_ids: Iterable[str]) -> SeriesAdmission:
+        """Admission for the facets of one variable at one place: every admitted provenance
+        (`is_admitted`) in `scope`, whichever origin it comes from. The facet election chooses
         between DFO and base (`dfo_data_tools.materialise.facets.facets.dfo_precedence`). A provenance outside
-        `scope` is left out of both `admitted` and `withheld`. Each provenance is judged
-        alone."""
+        `scope` is left out of both `admitted` and `withheld`. `admitted` contains exactly the
+        provenances `admits_in_scope` admits, each judged alone, so it does not know the series
+        the registry excludes under one of them (`admitted_provenances`)."""
         ...
 
     def admit_candidate(self, dcid: str) -> DataCommons | None:
@@ -885,12 +886,11 @@ class CatalogueSnapshot:
             provenance_id
         )
 
-    def admit_series(self, variable: str, provenance_ids: Iterable[str]) -> SeriesAdmission:
+    def admit_series(self, provenance_ids: Iterable[str]) -> SeriesAdmission:
         present = tuple(dict.fromkeys(provenance_ids))
         if self.scope is not None:
             present = tuple(pid for pid in present if pid in self.scope)
-        excluded = self.excluded_series.get(variable, frozenset())
-        admitted = [pid for pid in present if pid not in excluded and self.admits_in_scope(pid)]
+        admitted = [pid for pid in present if self.admits_in_scope(pid)]
         kept = set(admitted)
         return SeriesAdmission(
             admitted=tuple(admitted), withheld=tuple(pid for pid in present if pid not in kept)
@@ -1057,6 +1057,16 @@ class CatalogueSnapshot:
         """A variable or topic the UN tables have. They have no variable of
         an excluded indicator and no dcid outside the registered agencies."""
         return self.un_system_enabled and self.un.is_candidate(dcid)
+
+
+def admitted_provenances(
+    catalogue: Catalogue, variable: str, provenance_ids: Iterable[str]
+) -> frozenset[str]:
+    """The provenances of `provenance_ids` a figure of `variable` may be read from: those
+    `catalogue` admits (`Catalogue.admit_series`), less those the packaged registry excludes
+    `variable` under (`base_series_exclusions`), whichever build is bound."""
+    excluded = base_series_exclusions().get(variable, frozenset())
+    return frozenset(catalogue.admit_series(provenance_ids).admitted) - excluded
 
 
 def without_series(
@@ -1226,6 +1236,7 @@ __all__ = [
     "SourceRef",
     "UnTables",
     "Undocumented",
+    "admitted_provenances",
     "entry_ref",
     "partial_period_of",
     "release_held_arcs",

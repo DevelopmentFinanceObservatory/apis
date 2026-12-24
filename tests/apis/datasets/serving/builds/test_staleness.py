@@ -214,7 +214,7 @@ def _version(version_id: str, *, trace: dict | None = None, inputs: dict | None 
 def test_a_head_with_rows_of_an_excluded_series_is_due_a_build_at_once(monkeypatch, derived):
     """Neither its window nor a build that kept it a minute ago holds back the next one."""
     monkeypatch.setattr(
-        excluded_series, "registry_exclusions", lambda: {"Series": frozenset({"dc/base/Source"})}
+        excluded_series, "base_series_exclusions", lambda: {"Series": frozenset({"dc/base/Source"})}
     )
     dataset = _dataset(kept_at=_READ)
     trace = {

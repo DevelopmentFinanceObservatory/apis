@@ -10,7 +10,10 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalo
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
     DEFAULT_MAX_RESIDENT_BYTES,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import entry_ref
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    admitted_provenances,
+    entry_ref,
+)
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, ORIGINS
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import CatalogueManifest
@@ -88,11 +91,11 @@ def test_a_build_listing_an_excluded_series_serves_it_nowhere(tmp_path: Path) ->
     for variable, provenances in excluded.items():
         assert provenances == {provenance}
         assert snapshot.admit_candidate(variable) is None, variable
-        assert snapshot.admit_series(variable, [provenance]).withheld == (provenance,), variable
+        assert admitted_provenances(snapshot, variable, [provenance]) == frozenset(), variable
     listed = snapshot.provenance_variables(provenance)
     assert kept in listed
     assert excluded.keys().isdisjoint(listed)
     assert snapshot.admit_candidate(kept) == BASE
-    assert snapshot.admit_series(kept, [provenance]).admitted == (provenance,)
+    assert admitted_provenances(snapshot, kept, [provenance]) == {provenance}
     members = {member for family in snapshot.base_families.values() for member in family.members}
     assert excluded.keys().isdisjoint(members)

@@ -61,6 +61,8 @@ import hashlib
 import importlib.resources
 import tomllib
 from collections import Counter
+from collections.abc import Mapping
+from functools import cache
 from importlib.resources.abc import Traversable
 from typing import Annotated, Final, Literal, Self
 
@@ -453,6 +455,13 @@ def load_registry() -> Registry:
     return parse_registry(packaged_registry().read_bytes())
 
 
+@cache
+def base_series_exclusions() -> Mapping[str, frozenset[str]]:
+    """Each variable the packaged registry excludes, with the provenances it is excluded under
+    (`Registry.excluded_series`)."""
+    return load_registry().excluded_series()
+
+
 __all__ = [
     "Alias",
     "BaseSeriesExclusion",
@@ -470,6 +479,7 @@ __all__ = [
     "SeriesSide",
     "UnAgency",
     "UnSupersededProvenance",
+    "base_series_exclusions",
     "load_registry",
     "packaged_registry",
     "parse_registry",

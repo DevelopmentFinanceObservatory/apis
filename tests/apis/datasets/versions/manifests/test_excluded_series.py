@@ -64,6 +64,6 @@ def _component(provenance: str, *stat_vars: str) -> dict:
 )
 def test_a_trace_is_judged_by_its_recorded_pairs(monkeypatch, trace, excluded):
     monkeypatch.setattr(
-        excluded_series, "registry_exclusions", lambda: {_SERIES: frozenset({_SOURCE})}
+        excluded_series, "base_series_exclusions", lambda: {_SERIES: frozenset({_SOURCE})}
     )
     assert serves_excluded_series(trace) is excluded

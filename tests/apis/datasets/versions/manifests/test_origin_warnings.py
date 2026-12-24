@@ -267,9 +267,8 @@ def test_an_unserved_entity_with_withheld_data_counts_the_places_and_the_provena
     assert warning.model_dump() == {
         "code": "withheld_by_registry",
         "severity": "warn",
-        "message": "A series came back empty because the origin registry does not admit the data "
-        "found for it. No observations were served for 1 entity, where 1 withheld provenance "
-        "holds data.",
+        "message": DATASETS_WARNING_CATALOGUE["withheld_by_registry"][1]
+        + " No observations were served for 1 entity, where 1 withheld provenance holds data.",
         "unserved_entities": {"count": 1, "refs": [f"dcid:{_NGA}"]},
         "withheld_members": {"count": 1, "refs": ["dcid:Count_Person"]},
         "withheld_provenances": {"count": 1, "refs": ["dcid:dc/base/UN_SDG"]},
@@ -1121,7 +1120,6 @@ def test_the_mint_door_refuses_a_superseded_or_excluded_variable(variable: str, 
         ],
         withheld_variables=[_BASE_SDG_VARIABLE],
         base_variables={_EXCLUDED_SERIES: ([_WORLD_BANK], []), _KEPT_SERIES: ([_WORLD_BANK], [])},
-        excluded_series={_EXCLUDED_SERIES: [_WORLD_BANK]},
         un_mirror=un_mirror(
             {_UN_VARIABLE: un_variable("undata/who/SERIES-MORT_U5_RATE", name="Mortality")},
             excluded={_UN_EXCLUDED_VARIABLE: "undata/who/SERIES-ODA_1_3"},

@@ -573,7 +573,7 @@ def withheld_by_registry_warning(
     them, and the provenances withheld there, in the order they first occur across those
     places. `unserved_entities`, `withheld_members` and `withheld_provenances` include the
     places, the bare dcid `variable` and the provenances."""
-    _title, _detail, severity = DATASETS_WARNING_CATALOGUE["withheld_by_registry"]
+    _title, detail, severity = DATASETS_WARNING_CATALOGUE["withheld_by_registry"]
     places = tuple(withheld)
     provenances = tuple(
         dict.fromkeys(provenance for held in withheld.values() for provenance in held)
@@ -583,8 +583,7 @@ def withheld_by_registry_warning(
         code="withheld_by_registry",
         severity=severity,
         message=(
-            "A series came back empty because the origin registry does not admit the data found "
-            f"for it. No observations were served for {len(places)} {_entities(len(places))}, "
+            f"{detail} No observations were served for {len(places)} {_entities(len(places))}, "
             f"where {len(provenances)} withheld "
             f"{'provenance' if len(provenances) == 1 else 'provenances'} {holds} data."
         ),

@@ -9,6 +9,7 @@ from dfo_apis.search.retrieval.graph_reads.topics import expand_topics
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
+from tests.data_tools.indexes.origin_catalogue.excluded_series import without_excluded
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -49,19 +50,21 @@ def _catalogue(
     unadmitted provenances hold, and `excluded_series`, which the registry excludes under
     `_BASE_PROVENANCE`; `successors` names the superseded ones among them. The UN
     tables hold `undata/who/U5MR` and exclude `undata/who/ODA`."""
-    return restrictive_catalogue(
+    catalogue = restrictive_catalogue(
         provenances=[
             provenance_row(_BASE_PROVENANCE, BASE, source="dc/s/WorldHealthOrganization"),
             provenance_row(_UN_PROVENANCE, UN_SYSTEM, segment="who"),
         ],
         base_variables={variable: ([_BASE_PROVENANCE], []) for variable in base_variables},
         withheld_variables=withheld,
-        excluded_series={variable: [_BASE_PROVENANCE] for variable in excluded_series},
         successors=successors,
         un_mirror=un_mirror(
             {"undata/who/U5MR": un_variable("undata/who/SERIES-U5MR", name="Under-five deaths")},
             excluded={"undata/who/ODA": "undata/who/SERIES-ODA"},
         ),
+    )
+    return without_excluded(
+        catalogue, {variable: [_BASE_PROVENANCE] for variable in excluded_series}
     )
 
 
