@@ -13,6 +13,7 @@ from dfo_frame_grammar import Frame, build_frame_from_arrow
 
 from dfo_analysis_engine.kernel.memberships import Amounts, CountedRows, Divisors
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
+from dfo_apis.datasets.analysis.builds import measure_changes
 from dfo_apis.datasets.analysis.builds.build import InputUnreadable, StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
 from dfo_apis.datasets.analysis.builds.measure_changes import (
@@ -24,6 +25,7 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.types import YearPeriod
 from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _dataset, _enrichment
 from tests.apis.datasets.analysis.builds.test_tree import _counts, _uk_headline_aid
@@ -269,6 +271,61 @@ def test_a_change_over_stored_yearly_sums_reads_the_years_of_each():
     assert _spans(_stated(source, "f", [_growth(2017, 2018, input="f")])) == [(2017, 2018)]
 
 
+def _tied(*years: str) -> Frame:
+    """The United Kingdom's headline aid, zero in `years`."""
+    table = _uk_headline_aid().table.drop(["status"])
+    rows = [
+        {**row, "value": 0.0} if row["time_period"] in years else row for row in table.to_pylist()
+    ]
+    zero = type(table).from_pylist(rows, schema=table.schema)
+    return build_frame_from_arrow(zero, role_keys=["financingProvider"])
+
+
+@pytest.mark.parametrize("years", [("2012", "2020"), ("2012", "2013")])
+def test_a_smallest_value_that_two_years_share_is_of_one_of_them(years):
+    source = _source(base=_tied(*years))
+
+    assert _stated(source, "a", [_over_years("a", "min")]) == []
+
+
+def test_a_shared_smallest_value_mixes_with_another_where_its_measure_is_known():
+    source = _uk_headline_aid().table
+    at = {row["time_period"]: number for number, row in enumerate(source.to_pylist())}
+
+    def counted(*years: str, in_doubt: bool = False) -> CountedRows:
+        rows = pa.array([at[year] for year in years], pa.int32())
+        values = pa.array([0] * len(years), pa.int32())
+        return CountedRows(source=source, rows=rows, values=values, sides=values, in_doubt=in_doubt)
+
+    later = counted("2018")
+    one = Amounts(parts=(counted("2012", "2013", in_doubt=True), later))
+    either = Amounts(parts=(counted("2012", "2020", in_doubt=True), later))
+
+    assert _spans(measure_warnings(_mixed(one))) == [(2012, 2018)]
+    assert _mixed(either) == []
+
+
+def test_components_that_declare_one_measure_are_not_two(monkeypatch):
+    """Those of the first composite differ in their years alone, and so do two of the second's."""
+    first, second = _HEADLINE.components
+    alike = replace(_HEADLINE, components=(first, replace(second, basis=first.basis)))
+    early = replace(first, periods=YearPeriod(first=None, last=2014))
+    late = replace(first, periods=YearPeriod(first=2015, last=2017))
+    three = replace(_HEADLINE, components=(early, late, second))
+
+    def declared(composite: Any) -> None:
+        held = {_HEADLINE.provenance: composite}
+        monkeypatch.setattr(measure_changes, "DECLARED_COMPOSITES", held)
+
+    declared(alike)
+    assert _stated(_source(), "a", [_growth(2017, 2018)]) == []
+
+    declared(three)
+    assert _stated(_source(), "a", [_growth(2014, 2015)]) == []
+    [warning] = _stated(_source(), "a", [_growth(2017, 2018)])
+    assert "mixes the two" in warning["detail"]
+
+
 def _mixed(amounts: Amounts) -> list[MeasuresMixed]:
     return measures_mixed(amounts, frame=_uk_headline_aid(), composites=[_HEADLINE])
 
@@ -298,7 +355,16 @@ def test_a_dataset_of_one_measure_says_nothing():
     assert _stated(source, "a", [_growth(2017, 2018)]) == []
 
 
-def test_what_an_input_says_stands_where_it_cannot_be_computed_again():
+@pytest.mark.parametrize(
+    "step",
+    [
+        {**_RANK, "input": "e", "period": 2018},
+        {"as": "t", "op": "aggregate", "input": "e", "by": ["period"], "operation": "sum"},
+    ],
+    ids=["no-step-adds", "a-step-adds"],
+)
+@pytest.mark.parametrize("named", [True, False], ids=["base-known", "base-gone"])
+def test_what_an_input_says_stands_where_it_cannot_be_computed_again(step, named):
     caution = {
         "code": "measures_mixed",
         "severity": "warn",
@@ -306,8 +372,10 @@ def test_what_an_input_says_stands_where_it_cannot_be_computed_again():
         "params": {"measures": []},
     }
     source = _source(stored={"e": ("a", None)}, warnings={"e": [caution]})
+    if not named:
+        source.composites = {_version(name).version_id: () for name in "ae"}
 
-    [warning] = _stated(source, "e", [{**_RANK, "input": "e", "period": 2018}])
+    *_, warning = _stated(source, "e", [step])
 
     assert (warning["detail"], warning["inputs"]) == ("Two measures.", ["e"])
 

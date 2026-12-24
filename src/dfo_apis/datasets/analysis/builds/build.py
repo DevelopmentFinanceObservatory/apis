@@ -712,13 +712,24 @@ class StoredVersions:
                 name: [
                     warning
                     for warning in cast("list[dict[str, Any]]", row.facts.get("warnings", ()))
-                    # The version states its own, by what its rows count.
-                    if warning["code"] != MEASURES_MIXED or row.version_id in self.not_read_again
+                    if warning["code"] != MEASURES_MIXED
+                    or not self._measures_known(row.version_id, own=own)
                 ]
                 for name, row in rows.items()
             },
             own=own,
             last_step=last_step,
+        )
+
+    def _measures_known(self, version_id: str, *, own: Sequence[Mapping[str, Any]]) -> bool:
+        """Whether the measures that a value over the input `version_id` counts are known, so
+        that the `own` cautions of the version name those it mixes."""
+        return (
+            version_id not in self.not_read_again
+            and bool(self.spliced(version_id))
+            and not any(
+                each["code"] == MEASURES_MIXED and "spans" not in each["params"] for each in own
+            )
         )
 
     def _recorded_inputs(self, version: Version) -> dict[str, InputVersion]:
