@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import logging
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -31,6 +32,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, cast
 
+import pg8000.exceptions
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
@@ -65,12 +67,13 @@ from dfo_apis.presentation.store.v2_component_reads import (
 )
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
 from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
 from dfo_apis.stores.database.pinned_map import (
     equivalent_frame_versions,
     pinned_version_under,
 )
-from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
+from dfo_apis.stores.specs.errors import StoredBytesMismatch
 from dfo_apis.v2.builds import serving_release
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
@@ -105,6 +108,10 @@ LEGACY_PATH = "/internal/presentation/components/{component_id}/legacy"
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
 _OLD_ID = re.compile(r"(?:cmp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})")
 _EDITING_MEMBERS = ("view", "title", "text", "source", "select")
+# The longest a read waits to state `drawn_on.stale`, inside its own deadline.
+_FRESHNESS_SECONDS = 1.0
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -417,7 +424,11 @@ def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntim
     (`staleness.dataset_stale_reasons`). A drawn version that the pinned map names as the latest
     one (`pinned_map.pinned_version_under`) is that version. One transaction answers every card,
     and reads each dataset once. A card whose dataset has no latest version, or a withdrawn
-    one, states nothing, as route 6 then has no `latest_version`."""
+    one, states nothing, as route 6 then has no `latest_version`.
+
+    The member is a note about a drawing that is already made, so the reads for it have
+    `_FRESHNESS_SECONDS`, and when the store cannot answer them in that time no card states
+    it."""
     following = [
         (card["drawn_on"], dataset)
         for card in cards
@@ -428,32 +439,44 @@ def _state_staleness(cards: Sequence[dict[str, Any]], *, runtime: DatasetsRuntim
     if not following:
         return
     serving = serving_release(runtime)
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-        heads = [
-            head
-            for dataset in dict.fromkeys(dataset for _, dataset in following)
-            if (head := v2_versions.get_head(tx, dataset)) is not None
-            and head.dataset.latest_version is not None
-        ]
-        latest = [cast(str, head.dataset.latest_version) for head in heads]
-        withdrawn = {each.version_id for each in v2_versions.withdrawals_of(tx, latest)}
-        heads = [head for head in heads if head.dataset.latest_version not in withdrawn]
-        reasons = dataset_stale_reasons(
-            tx, heads, serving=serving, now=v2_versions.database_now(tx)
-        )
-        latest_of = {head.dataset.dataset_id: head.dataset.latest_version for head in heads}
-        # The dataset and drawn version of each card that draws the latest version's data.
-        current = set()
-        for dataset, version in dict.fromkeys(
-            (dataset, drawn["version"]) for drawn, dataset in following if dataset in latest_of
-        ):
-            mapped = (
-                None
-                if version == latest_of[dataset]
-                else pinned_version_under(tx, dataset, version)
+    deadline = bounded_deadline(time.monotonic() + _FRESHNESS_SECONDS)
+    # Every store this service runs on takes `bound_io`, which cuts a statement at `deadline`.
+    store = cast(LiveDatasetStore, runtime.store)
+    try:
+        with store.transaction(deadline=deadline, bound_io=True) as tx:
+            heads = [
+                head
+                for dataset in dict.fromkeys(dataset for _, dataset in following)
+                if (head := v2_versions.get_head(tx, dataset)) is not None
+                and head.dataset.latest_version is not None
+            ]
+            latest = [cast(str, head.dataset.latest_version) for head in heads]
+            withdrawn = {each.version_id for each in v2_versions.withdrawals_of(tx, latest)}
+            heads = [head for head in heads if head.dataset.latest_version not in withdrawn]
+            reasons = dataset_stale_reasons(
+                tx, heads, serving=serving, now=v2_versions.database_now(tx)
             )
-            if (version if mapped is None else mapped.new_version) == latest_of[dataset]:
-                current.add((dataset, version))
+            latest_of = {head.dataset.dataset_id: head.dataset.latest_version for head in heads}
+            # The dataset and drawn version of each card that draws the latest version's data.
+            current = set()
+            for dataset, version in dict.fromkeys(
+                (dataset, drawn["version"]) for drawn, dataset in following if dataset in latest_of
+            ):
+                mapped = (
+                    None
+                    if version == latest_of[dataset]
+                    else pinned_version_under(tx, dataset, version)
+                )
+                if (version if mapped is None else mapped.new_version) == latest_of[dataset]:
+                    current.add((dataset, version))
+    except (DatasetStoreError, pg8000.exceptions.Error, OSError, StoredBytesMismatch) as exc:
+        logger.warning(
+            "component_freshness_unread datasets=%d cause=%s",
+            len({dataset for _, dataset in following}),
+            type(exc).__name__,
+            exc_info=True,
+        )
+        return
     for drawn, dataset in following:
         if dataset in reasons:
             behind = (dataset, drawn["version"]) not in current
@@ -475,6 +498,7 @@ def _get(
     legacy_frames: Callable[[], LegacyFrames | None],
     presentation_view: bool = False,
     access: ReadAccess | None = None,
+    freshness: bool = True,
 ) -> Response:
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         if _OLD_ID.fullmatch(component_id):
@@ -655,7 +679,7 @@ def _get(
                 attach_saved_history(item_body, timeline, start=start, versions=historical_versions)
                 tags.extend(drawing.slot_id for drawing in timeline if drawing.slot_id is not None)
         body["items"] = items
-    if format_ == "json" and not presentation_view:
+    if format_ == "json" and freshness and not presentation_view:
         _state_staleness(live_cards, runtime=runtime)
     if not presentation_view:
         mark_withdrawn_history(
