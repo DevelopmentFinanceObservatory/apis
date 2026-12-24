@@ -193,6 +193,32 @@ def summed_codes(
     return found, frozenset(missed)
 
 
+def rows_of_totals(computed: ComputedTree) -> dict[str, list[tuple[Mapping[str, Any], ...]]]:
+    """What the steps of `computed` leave of the rows of each version they read as totals, with no
+    code apart: the predicates of each way from the result down to one."""
+    found: dict[str, list[tuple[Mapping[str, Any], ...]]] = {}
+
+    def visit(node: Mapping[str, Any], read: _Read) -> None:
+        if "root" in node:
+            root = computed.roots[node["root"]]
+            by = (root.rendering.get("groupby") or {}).get("by", ())
+            if not {*by} - {TIME_PERIOD_COLUMN}:
+                found.setdefault(root.dataset.content_version, []).append(read.predicates)
+            return
+        op_spec = node["op_spec"]
+        if op_spec["verb"] == Verb.RANK:
+            # The rows a rank chose are of its years, whatever their values.
+            op_spec = {**op_spec, "parameters": {**op_spec["parameters"], "limit": None}}
+        years = tuple(each for each in read.predicates if each["column"] == TIME_PERIOD_COLUMN)
+        below = dict(_below({**node, "op_spec": op_spec}, read))
+        for slot, child in node["inputs"].items():
+            # Every step matches its two sides in one period.
+            visit(child, below.get(slot, _Read(kept=frozenset(), predicates=years)))
+
+    visit(computed.tree, _Read(kept=frozenset()))
+    return found
+
+
 def _versions(under: ComputedTree, node: Mapping[str, Any]) -> set[str]:
     """The versions that `node` of the tree `under` is computed from."""
     if "root" in node:
@@ -295,8 +321,10 @@ def _of_period(comparison: str, period: str) -> dict[str, Any]:
     }
 
 
-def _kept_rows(rows: pa.Table, predicates: Iterable[Mapping[str, Any]]) -> pa.Table:
-    """The `rows` that pass each of `predicates` on a column they have."""
+def passes(rows: pa.Table, predicates: Iterable[Mapping[str, Any]]) -> pa.ChunkedArray:
+    """Whether each of `rows` passes each of the engine's `predicates` on a column of text they
+    have."""
+    passed = pa.chunked_array([pa.repeat(pa.scalar(True), rows.num_rows)])
     for each in predicates:
         if each["column"] not in rows.column_names:
             continue
@@ -305,8 +333,9 @@ def _kept_rows(rows: pa.Table, predicates: Iterable[Mapping[str, Any]]) -> pa.Ta
             kept = pc.is_in(cells, value_set=pa.array(each["values"], pa.string()))
         else:
             kept = _COMPARISONS[each["op"]](cells, pa.scalar(str(each["value"])))
-        rows = rows.filter(cast("pa.ChunkedArray", kept))
-    return rows
+        passed = cast("pa.ChunkedArray", pc.and_(passed, cast("pa.ChunkedArray", kept)))
+    # A cell with no value passes nothing.
+    return cast("pa.ChunkedArray", pc.is_in(passed, value_set=pa.array([True])))
 
 
 def _selected(predicates: Iterable[Mapping[str, Any]]) -> dict[str, frozenset[str]]:
@@ -328,6 +357,14 @@ def differing_systems(refs: Iterable[str], code_index: CodeIndex) -> frozenset[s
         system
         for system in code_index.declarations
         if len({row.constraint_properties.get(system) for row in rows}) > 1
+    )
+
+
+def may_lack_a_code(index: CodeIndex, dataset: str | None) -> bool:
+    """Whether a total of `dataset`, or of one not known, can lack a code of unknown amount: unless
+    it counts every code with no row as zero."""
+    return not absent_member_reads_zero(index, dataset) or reports_overlapping_accounts(
+        index, dataset
     )
 
 
@@ -357,15 +394,16 @@ def check_added_codes(
         return absent
     provenances = [ref for ref in table.column(PROVENANCE_COLUMN).unique().to_pylist() if ref]
     dataset = next(iter(provenances), None)
+    if not may_lack_a_code(code_index, dataset):
+        return absent
     reads_zero = absent_member_reads_zero(code_index, dataset)
-    overlapping = reports_overlapping_accounts(code_index, dataset)
-    if reads_zero and not (overlapping and REPORTING_ORGANISATION_COLUMN in table.column_names):
+    if reads_zero and REPORTING_ORGANISATION_COLUMN not in table.column_names:
         return absent
     summable = summable_axes(code_index.declarations)
     composite = declared_frame_composite(code_index, provenances)
     cells = [*entity_roles(frame_entity_columns(table.column_names)), TIME_PERIOD_COLUMN]
     for each in sums:
-        rows = _kept_rows(table, each.predicates)
+        rows = table.filter(passes(table, each.predicates))
         selected = _selected(each.predicates)
         lookup = roll_up_levels(plan.lookup, index=code_index, levels=each.levels)
         if not each.added <= summable:
@@ -553,5 +591,9 @@ __all__ = [
     "LeftOut",
     "SummedCodes",
     "check_added_codes",
+    "differing_systems",
+    "may_lack_a_code",
+    "passes",
+    "rows_of_totals",
     "summed_codes",
 ]

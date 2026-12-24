@@ -157,8 +157,9 @@ class RootFrame:
     carried: CarriedFacts = field(default_factory=CarriedFacts)
 
 
-type InputRefused = Callable[[Frame], Refusal | None]
-"""The refusal of a step that puts the rows of a frame under one key, `None` where it may."""
+type InputRefused = Callable[[Frame, Mapping[str, Any]], Refusal | None]
+"""The refusal of a step that puts the rows of a frame under one key, `None` where it may. The frame
+is given with its node of the computed tree (`Evaluation.tree`), which says what made it."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1001,7 +1002,7 @@ class _Walk:
             built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
             if (refused_by := self.policy.input_refused) and not _keeps_variables(built):
                 for slot, each in inputs.items():
-                    if (refusal := refused_by(each.frame)) is not None:
+                    if (refusal := refused_by(each.frame, trees[slot])) is not None:
                         raise AnalysisRefused(replace(refusal, fix={**refusal.fix, "slot": slot}))
             call = call_verb(
                 built,

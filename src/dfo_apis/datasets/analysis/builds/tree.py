@@ -292,7 +292,7 @@ class _Builder:
                 arguments: dict[str, Any] = {}
                 if on:
                     arguments["on"] = on if _renames(on) else sorted(on)
-                return self._step(_verb(step), arguments, step["input"], step["of"], step=name)
+                return self._step(verb_of(step), arguments, step["input"], step["of"], step=name)
             case "join":
                 keys = self._pairs(step, line_rules.pairs_of(step["by"]))
                 arguments = {"join_keys": sorted(keys)}
@@ -425,7 +425,7 @@ class _Builder:
             arguments["numerator_by"] = sorted(keys)
             if step["match"] == "keyed":
                 arguments["denominator_by"] = keys
-        return self._step(_verb(step), arguments, step["input"], step["of"], step=step["as"])
+        return self._step(verb_of(step), arguments, step["input"], step["of"], step=step["as"])
 
     def _predicate(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
         where = step["where"]
@@ -510,7 +510,7 @@ def step_at(definition: Mapping[str, Any], path: Sequence[str]) -> Mapping[str, 
 
 def side_of(step: Mapping[str, Any], slot: str) -> str:
     """The member of `step` that names what its verb reads in the engine's `slot`."""
-    return "input" if slot == SLOTS[_verb(step)][0] else "of"
+    return "input" if slot == SLOTS[verb_of(step)][0] else "of"
 
 
 def ends_before_it_starts(definition: Mapping[str, Any], refused: AnalysisRefused) -> bool:
@@ -551,7 +551,7 @@ def path_to(definition: Mapping[str, Any], name: str) -> tuple[str, ...] | None:
     def below(step: Mapping[str, Any]) -> tuple[str, ...] | None:
         if step["as"] == name:
             return ()
-        for side, slot in zip(("input", "of"), SLOTS[_verb(step)], strict=True):
+        for side, slot in zip(("input", "of"), SLOTS[verb_of(step)], strict=True):
             child = steps.get(step.get(side, ""))
             if child is not None and slot is not None and (rest := below(child)) is not None:
                 return (slot, *rest)
@@ -630,6 +630,53 @@ def compared_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
     return read - one_variable_inputs(definition)
 
 
+def kept_by_filters(
+    definition: Mapping[str, Any],
+) -> dict[str, tuple[tuple[Mapping[str, Any], ...], ...]]:
+    """The rows that the `filter` steps of `definition` leave of the dataset of each input that every
+    step reads through one: the engine's predicates of each way to it, all of which a row passes to
+    be read that way. A dataset that a step reads whole is left out. The columns are in the engine's
+    words. A `filter` on `value`, on a code, or on a period counted from the latest leaves every
+    row, as it is not known before the rows are summed."""
+    ways: dict[str, list[tuple[Mapping[str, Any], ...]]] = {}
+
+    def follow(name: str, dataset_id: str, passed: tuple[Mapping[str, Any], ...]) -> None:
+        above = [
+            step for step in definition["steps"] if name in (step.get("input"), step.get("of"))
+        ]
+        for step in above:
+            if step["op"] != "filter":
+                ways[dataset_id].append(passed)
+                continue
+            where = step["where"]
+            known = where["column"] in {PERIOD, *line_rules.PARTY_WORDS} and (
+                "in" in where or bound_offset(where["value"]) is None
+            )
+            follow(step["as"], dataset_id, (*passed, _literal(where)) if known else passed)
+        if not above:
+            ways[dataset_id].append(passed)
+
+    for name, value in definition["inputs"].items():
+        dataset_id = value["dataset"] if isinstance(value, Mapping) else value
+        ways.setdefault(dataset_id, [])
+        follow(name, dataset_id, ())
+    return {dataset_id: tuple(found) for dataset_id, found in ways.items() if all(found)}
+
+
+def _literal(where: Mapping[str, Any]) -> dict[str, Any]:
+    """The engine's predicate of a `filter` on a party or a stated period (`_Builder._predicate`)."""
+    column = engine_column(where["column"])
+    if "in" in where:
+        return {"kind": "category_match", "column": column, "values": list(where["in"])}
+    value = where["value"]
+    return {
+        "kind": "ordered_threshold",
+        "column": column,
+        "op": _THRESHOLDS[where["comparison"]],
+        "value": str(int(value)) if isinstance(value, int | float) else value,
+    }
+
+
 def _read_through_filters(
     definition: Mapping[str, Any], ops: Collection[str], *, of: Sequence[Mapping[str, Any]] = ()
 ) -> set[str]:
@@ -658,10 +705,10 @@ def _code_words(step: Mapping[str, Any]) -> frozenset[str]:
 
 def steps_running(definition: Mapping[str, Any], verb: str) -> list[str]:
     """The names of the steps of `definition` that become the engine's `verb`, in step order."""
-    return [step["as"] for step in definition["steps"] if _verb(step) == verb]
+    return [step["as"] for step in definition["steps"] if verb_of(step) == verb]
 
 
-def _verb(step: Mapping[str, Any]) -> str:
+def verb_of(step: Mapping[str, Any]) -> str:
     """The engine's verb for `step`."""
     match step["op"]:
         case "share":
@@ -690,6 +737,7 @@ __all__ = [
     "growth_inputs",
     "input_root",
     "is_difference",
+    "kept_by_filters",
     "path_to",
     "reads_two_roots",
     "step_at",
@@ -697,4 +745,5 @@ __all__ = [
     "steps_running",
     "subtree_request",
     "takes_from_a_difference",
+    "verb_of",
 ]

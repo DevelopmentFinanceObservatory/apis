@@ -240,7 +240,7 @@ def _run(
     policy = Policy(
         memberships=memberships,
         sums_by_members=by_members,
-        input_refused=(lambda _: None) if by_members else None,
+        input_refused=(lambda *_: None) if by_members else None,
         coverage_floor=0.0,
     )
     result = evaluate(tree, roots, policy=policy)

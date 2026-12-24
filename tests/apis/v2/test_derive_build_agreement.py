@@ -339,7 +339,7 @@ _UNCHECKED = Memberships(
 class _Asked(_Frames):
     """The frames of a build whose variables are in no code index, so no two are two measures."""
 
-    def input_refused(self, _: object) -> None:
+    def input_refused(self, *_: object) -> None:
         return None
 
 

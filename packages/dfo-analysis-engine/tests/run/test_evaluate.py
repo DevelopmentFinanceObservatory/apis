@@ -1666,7 +1666,8 @@ def test_a_step_that_keeps_each_variable_apart_reads_what_the_policy_refuses() -
         ],
     )
 
-    def refused(_: Frame) -> Refusal:
+    def refused(_: Frame, tree: dict[str, Any]) -> Refusal:
+        assert tree == {"frame": _ROOT.model_dump(), "root": 0}
         return Refusal.stat_var_unresolved(reason="two measures", distinct_stat_vars=["a", "b"])
 
     def run(tree: dict[str, Any]) -> Frame:
