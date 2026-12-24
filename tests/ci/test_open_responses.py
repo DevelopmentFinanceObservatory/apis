@@ -67,6 +67,7 @@ def _is_closed(schema: dict[str, Any]) -> bool:
         "ComponentCreateRequest",
         "ComponentPatch",
         "ComponentSourceRequest",
+        "ComponentLayoutCardRequest",
     ],
 )
 def test_a_request_schema_refuses_unknown_members(name: str) -> None:

@@ -213,6 +213,9 @@ def _revision_body(read: _Read, *, private: bool, frozen: bool = False) -> dict[
     }
     if selected.kind == "page":
         body["items"] = [item.item_id for item in read.items]
+        layout = selected.editing_state.get("layout")
+        if layout is not None and layout["items"] == body["items"]:
+            body["layout"] = layout["cards"]
         body["live"] = read.live
     if selected.current and not frozen and selected.drawn_on and selected.drawn_since:
         drawn: dict[str, Any] = {
