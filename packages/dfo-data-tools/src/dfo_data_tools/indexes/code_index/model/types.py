@@ -686,16 +686,20 @@ class DeclaredPartition:
 @dataclass(frozen=True, slots=True)
 class DeclaredNesting:
     """The publisher's definition, `source`, that puts the line `part` of `property` inside the
-    line `total`. Two parts of one total may count the same amount, unlike those of a
-    `DeclaredPartition`. A sum of a line and its part is refused only where a row cites this, and
+    line `total`. With `summed` the definition gives the total as the sum of the parts it names, so
+    that two parts with one total and one `source` share no amount. Others may count the same. A sum
+    of a line and its part is refused only where a row cites this, and
     with `bilateral` only for the aid of a country or of a group of countries, as the definition
-    speaks of bilateral aid alone."""
+    speaks of bilateral aid alone. With `one_basis` a row holds only where the two are measured
+    alike, both net for example, as the definition adds up each column of its table."""
 
     property: str
     part: str
     total: str
     source: str = ""
     bilateral: bool = False
+    one_basis: bool = False
+    summed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

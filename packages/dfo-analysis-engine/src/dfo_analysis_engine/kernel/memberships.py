@@ -46,6 +46,11 @@ def overlap_doubt(shared: str | None, in_some_years: str | None) -> int:
     return 0 if in_some_years is None else 1
 
 
+class ReadFailed(Exception):
+    """Something that a check of `run.amounts` asks of its `Memberships` could not be read. A check
+    that meets one ends with `Cut.AGAIN`, unless what it finds is certain without it."""
+
+
 @dataclass(frozen=True, slots=True)
 class PlacesNotTold:
     """Two groups of places where any of `ones` may include the same amounts as any of `others`,
@@ -69,8 +74,8 @@ either later (`PlaceOverlap.in_some_years`). `None` where the days that would te
 type LeftOver = Callable[[str, str, str, Collection[str], str | None], str | None]
 """A country or a party, in the role column named first, that the next two places or parties both
 include, or are, in all of the period named last, and that none of the group taken away includes, in
-any year, or may include. `None` where there is none or it is not known. With no period named, one
-that both include today."""
+any year, or may include. `None` where there is none or it is not known, and `ReadFailed` where it
+could not be read. With no period named, one that both include today."""
 
 type MayMeet = Callable[[str, str, str], bool]
 """Whether two parties of the role column named first may ever have included the same amounts, by
@@ -78,7 +83,8 @@ their past members too."""
 
 type ReadAhead = Callable[[str, str, str, Collection[str]], None]
 """Reads at once what `LeftOver` would read for each member of two places or parties on its own,
-beside each of the group taken away. It takes the role column, the two and the group."""
+beside each of the group taken away, or raises `ReadFailed`. It takes the role column, the two and
+the group."""
 
 type PartyDescribed = Callable[[str, str, str, str | None], PartyCells]
 """What is known of a party, given its role column, its id, and the period and provenance of a row
@@ -207,11 +213,12 @@ named last, as a member state does for the European Union's aid. It decides whic
 finding names, and never whether there is one."""
 
 
-SHARED_AMOUNTS_RULES = 1
+SHARED_AMOUNTS_RULES = 3
 """The version of the rules by which a result is refused, or has a caution, for what its values add
-up: the checks of `run.amounts`, and the facts of series, places and parties that they are given. It
-rises with each change to what is refused or cautioned. A caller stores it with a result, so that
-one checked under earlier rules can be told."""
+up: the checks of `run.amounts`, and the facts of series, places and parties that they are given.
+Whoever changes a check, or a declared fact such as a row of `NESTINGS` in the code index, raises it
+in the same change where that alters what is refused or cautioned. A caller stores it with a result,
+so that one checked under earlier rules can be told."""
 
 
 class Cut(StrEnum):

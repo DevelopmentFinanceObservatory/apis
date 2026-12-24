@@ -772,9 +772,143 @@ PARTITIONS: tuple[DeclaredPartition, ...] = (
 )
 
 
-# The lines whose definition puts them in total ODA, though they may overlap one another. It speaks
-# of bilateral aid only, so for another donor they give a caution. Debt relief
-# (255) has no row: DAC2a publishes it net of offsetting entries, so it need not lie in gross ODA.
+# What the publisher puts under bilateral ODA (1015) in DAC1, by the code of the line that holds it.
+# The paragraphs are those of DCD/DAC(2026)14. The first field says that the definition gives the
+# line as the sum of the codes. It adds up each column, and a column of net amounts has recoveries,
+# repayments and offsetting entries as negative amounts, so a row holds on one basis alone.
+#
+# In the net figures the lines add up to 1015 in 346 of 423 cases of a donor and year for 2010 to
+# 2017, and 51 of the rest publish no line. From 2018 they nearly always do with private sector
+# instruments, as flows (11030) or, from 2023, as grant equivalents (11040). With the unassigned aid
+# (99999) the gross lines do in most cases for 1995 to 2009 and in few before, where the definitions
+# alone put a line inside the total. No gross line exceeds it. The committed cost of donor experts
+# (1301) does twice, and a net line can, since repayments on other lines lower the total.
+_DAC1_LINES: tuple[tuple[bool, int, tuple[int, ...], str], ...] = (
+    (
+        True,
+        1015,
+        (1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 1910, 1999, 11040),
+        "OECD Converged Directives, paragraph 276: DAC1 bilateral ODA (1015) is the sum of codes"
+        " 1100 to 1900 and 1999. OECD rules for compiling aggregates from CRS++ reporting, May 2024,"
+        " sheet DAC1b: it is the sum of items 1 to 12, which are those codes, in-kind donations of"
+        " goods (1910) and the grant equivalents of private sector instruments (11040).",
+    ),
+    (
+        False,
+        1015,
+        (1901, 1902, 1903, 1904, 1905, 1906),
+        "OECD Converged Directives, paragraph 329: the memo items for bilateral ODA give"
+        " information on items already included under its co-operation modalities.",
+    ),
+    (
+        True,
+        1015,
+        (11016, 11017, 1600, 11040),
+        "OECD Converged Directives, paragraph 254: DAC1a bilateral ODA is the sum of bilateral"
+        " grants (11016) and the grant equivalents of bilateral loans (11017), debt relief (1600)"
+        " and private sector instruments (11040).",
+    ),
+    (
+        True,
+        1100,
+        (1110, 1120),
+        "OECD Converged Directives, paragraph 277: budget support is the sum of general (1110) and"
+        " sector (1120) budget support.",
+    ),
+    (
+        True,
+        1200,
+        (1210, 1220, 1230),
+        "OECD Converged Directives, paragraph 281: bilateral core support and pooled programmes"
+        " and funds (1200) are the sum of codes 1210, 1220 and 1230.",
+    ),
+    (
+        True,
+        1210,
+        (1211, 1212, 1213, 1214),
+        "OECD Converged Directives, paragraph 282: core support to NGOs, partnerships and research"
+        " institutes (1210) is the sum of codes 1211, 1212, 1213 and 1214.",
+    ),
+    (
+        True,
+        1300,
+        (1310, 1320),
+        "OECD Converged Directives, paragraph 292: project-type interventions (1300) are the sum of"
+        " investment (1310) and other projects (1320).",
+    ),
+    (
+        False,
+        1300,
+        (1301, 1330),
+        "OECD Converged Directives, paragraphs 298 and 299: programme-based projects (1330) and the"
+        " cost of donor experts (1301) are identified within project-type interventions (1300).",
+    ),
+    (
+        True,
+        1400,
+        (1410, 1420),
+        "OECD Converged Directives, paragraph 300: experts and other technical assistance (1400)"
+        " are the sum of donor country personnel (1410) and other technical assistance (1420).",
+    ),
+    (
+        True,
+        1500,
+        (1510, 1520),
+        "OECD Converged Directives, paragraph 306: scholarships and student costs in donor"
+        " countries (1500) are the sum of codes 1510 and 1520.",
+    ),
+    (
+        True,
+        1600,
+        (1610, 1620, 1630),
+        "OECD Converged Directives, paragraph 309: debt relief (1600) is the sum of debt"
+        " forgiveness and rescheduling (1610), other action on debt (1620), and offsetting entries"
+        " (1630).",
+    ),
+    (
+        True,
+        1610,
+        (1611, 1615, 1616, 1617),
+        "OECD Converged Directives, paragraph 311: debt forgiveness and rescheduling (1610) is the"
+        " sum of ODA (1611), other official flow (1615), export credit (1616) and private (1617)"
+        " claims.",
+    ),
+    (
+        True,
+        1620,
+        (1621, 1622, 1623, 1624),
+        "OECD Converged Directives, paragraph 316: other action on debt (1620) is the sum of codes"
+        " 1621, 1622, 1623 and 1624.",
+    ),
+    (
+        True,
+        1800,
+        (1810, 1820),
+        "OECD Converged Directives, paragraph 320: other in-donor expenditures (1800) are the sum"
+        " of development awareness (1810) and refugees in donor countries (1820).",
+    ),
+    (
+        True,
+        11017,
+        (11019, 11020, 11021, 11022),
+        "OECD Converged Directives, paragraph 256: the grant equivalents of bilateral loans (11017)"
+        " are the sum of codes 11019, 11020, 11021 and 11022.",
+    ),
+    (
+        True,
+        11040,
+        (11041, 11042, 11044),
+        "OECD Converged Directives, paragraph 262: the grant equivalents of private sector"
+        " instruments (11040) are the sum of codes 11041, 11042 and 11044.",
+    ),
+)
+
+# The lines whose definition puts them in another line, though they may overlap one another. That of
+# the DAC2a lines speaks of bilateral aid only, so for another donor they give a caution. Net debt
+# relief (255) has no row, as no definition says where it lies: DAC2a publishes it net of offsetting
+# entries, so it need not lie in gross ODA. Nor have the DAC1 lines that no definition puts in a sum:
+# the memo items 1614, 1640 and 1826, private sector instruments as flows (11018, 11023, 11024 and
+# 11030), 11026, and the unassigned aid of earlier years (99999).
 NESTINGS: tuple[DeclaredNesting, ...] = (
     DeclaredNesting(
         property="dac2aAidType",
@@ -805,6 +939,18 @@ NESTINGS: tuple[DeclaredNesting, ...] = (
             " bilateral grants and gross loans."
         ),
         bilateral=True,
+    ),
+    *(
+        DeclaredNesting(
+            property="dac1AidType",
+            part=f"DAC1AidType{part}",
+            total=f"DAC1AidType{total}",
+            source=source,
+            one_basis=True,
+            summed=summed,
+        )
+        for summed, total, parts, source in _DAC1_LINES
+        for part in parts
     ),
 )
 

@@ -1028,7 +1028,11 @@ def _through_concepts(
         if prop not in readings[0] or prop not in readings[1]:
             continue
         found = _on_flow(prop, *(reading[prop] for reading in readings)) or _on_values(
-            prop, *(reading[prop] for reading in readings), datasets=frozenset(), index=index
+            prop,
+            *(reading[prop] for reading in readings),
+            datasets=frozenset(),
+            alike=_basis(one.definition) == _basis(other.definition),
+            index=index,
         )
         if not one_table or found.relation is _APART:
             yield replace(found, refuses=found.refuses and prop not in unsourced)
@@ -1128,7 +1132,14 @@ def _on_property(
 ) -> _Found:
     """The relation on a property both variables state."""
     first, second = one.values[prop], other.values[prop]
-    found = _on_values(prop, first, second, datasets=one.datasets & other.datasets, index=index)
+    found = _on_values(
+        prop,
+        first,
+        second,
+        datasets=one.datasets & other.datasets,
+        alike=_basis(one) == _basis(other),
+        index=index,
+    )
     if found.relation is _APART and not one_table:
         # A transaction whose publisher gives no code may be any that another table codes.
         both = (first or frozenset()) | (second or frozenset())
@@ -1139,7 +1150,13 @@ def _on_property(
 
 
 def _on_values(
-    prop: str, one: Values, other: Values, *, datasets: frozenset[str], index: CodeIndex
+    prop: str,
+    one: Values,
+    other: Values,
+    *,
+    datasets: frozenset[str],
+    alike: bool,
+    index: CodeIndex,
 ) -> _Found:
     """The relation of two sets of values of one property. In a `summable` system a row has one
     code and a parent's rows are apart from its children's, so the sets decide. Elsewhere a value
@@ -1155,7 +1172,7 @@ def _on_values(
             return _Found(_INSIDE, True, prop)
         return _Found(_INCLUDES if one > other else _OVERLAPS, True, prop)
     pairs = {
-        (first, second): _on_value(prop, first, second, datasets=datasets, index=index)
+        (first, second): _on_value(prop, first, second, datasets=datasets, alike=alike, index=index)
         for first in one
         for second in other
     }
@@ -1195,9 +1212,10 @@ def _all_held(
 
 
 def _on_value(
-    prop: str, one: str, other: str, *, datasets: frozenset[str], index: CodeIndex
+    prop: str, one: str, other: str, *, datasets: frozenset[str], alike: bool, index: CodeIndex
 ) -> _Found:
-    """The relation of two values of a property whose values may be totals of others."""
+    """The relation of two values of a property whose values may be totals of others. `alike` says
+    that the two series are measured on one basis."""
     if one == other:
         return _Found(_EQUAL, True, prop)
     forms = _FORMS.get(prop)
@@ -1217,9 +1235,11 @@ def _on_value(
     if (separate := _separate(prop, one, other, index=index)) is not None:
         return _Found(_APART, bool(separate.source), prop)
     if index.code_within(one, other) or other in index.value_ancestors(one):
-        return _nested(prop, one, other)
+        return _nested(prop, one, other, datasets=datasets, alike=alike)
     if index.code_within(other, one) or one in index.value_ancestors(other):
-        return _mirrored(_nested(prop, other, one))
+        return _mirrored(_nested(prop, other, one, datasets=datasets, alike=alike))
+    if _in_one_sum(prop, one, other, alike=alike):
+        return _Found(_APART, True, prop)
     return _Found(_NOT_KNOWN, False, prop)
 
 
@@ -1233,14 +1253,54 @@ def _separate(prop: str, one: str, other: str, *, index: CodeIndex) -> DeclaredS
     return None
 
 
-def _nested(prop: str, part: str, total: str) -> _Found:
-    """The line `part` inside `total`, which refuses where a publisher's definition says so."""
-    cited = [
-        nesting
-        for nesting in NESTINGS
-        if nesting.source and (nesting.property, nesting.part, nesting.total) == (prop, part, total)
+def _nested(prop: str, part: str, total: str, *, datasets: frozenset[str], alike: bool) -> _Found:
+    """The line `part` inside `total`, which refuses where the publisher's definitions lead from the
+    one to the other, by one line or by several that each hold the one before."""
+    above = _cited_lines(prop, part, alike=alike)
+    if total in above:
+        return _Found(_INSIDE, True, prop, bilateral=above[total])
+    for partition in PARTITIONS:
+        if (partition.property, partition.total) != (prop, total) or not partition.source:
+            continue
+        held = above.keys() & {each.value for each in partition.parts}
+        if held and datasets & set(partition.refuses_in):
+            return _Found(_INSIDE, True, prop, bilateral=above[min(held)])
+    return _Found(_INSIDE, False, prop)
+
+
+def _cited_lines(prop: str, line: str, *, alike: bool) -> dict[str, bool]:
+    """`line` and each line that `NESTINGS` with a citation puts it in, directly or through others,
+    with whether that is so of bilateral aid alone. Rows of one basis hold where the two series
+    compared are measured `alike`."""
+    held = {line: False}
+    ahead = [line]
+    while ahead:
+        at = ahead.pop()
+        for row in NESTINGS:
+            if (row.property, row.part) != (prop, at) or not row.source or row.total in held:
+                continue
+            if alike or not row.one_basis:
+                held[row.total] = held[at] or row.bilateral
+                ahead.append(row.total)
+    return held
+
+
+def _in_one_sum(prop: str, one: str, other: str, *, alike: bool) -> bool:
+    """Whether a publisher adds up the two, or lines that hold them, as two parts of one total."""
+    sums: dict[tuple[str, str], set[str]] = {}
+    for row in NESTINGS:
+        if row.property == prop and row.summed and row.source and (alike or not row.one_basis):
+            sums.setdefault((row.total, row.source), set()).add(row.part)
+    parted = [
+        {part.value for part in partition.parts}
+        for partition in PARTITIONS
+        if partition.property == prop and partition.source
     ]
-    return _Found(_INSIDE, bool(cited), prop, bilateral=any(row.bilateral for row in cited))
+    mine, theirs = (_cited_lines(prop, line, alike=alike).keys() for line in (one, other))
+    return any(
+        mine & parts and theirs & parts and not mine & theirs & parts
+        for parts in (*sums.values(), *parted)
+    )
 
 
 def _defined_in(value: str, code: str, prop: str, *, index: CodeIndex) -> bool:
