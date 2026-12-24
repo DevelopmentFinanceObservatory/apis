@@ -14,6 +14,9 @@ what is left of a series beside another is not solved, and a difference may set 
 beside each other. So total aid less bilateral aid, less bilateral grants, is a possible finding,
 as is all that is taken away twice.
 
+One amount that two sums both have, equal on all it states, is as certain where the two sums are
+added (`added_again`), as Kenya's debt is in that of Kenya and Nigeria plus that of Kenya.
+
 Two amounts of two donors are apart, but for money that one gives an organisation which passes it on
 as its own (`SeriesRelated.gives`, `SeriesFacts.passes_on`). France's imputed multilateral aid and
 the outflows of the World Bank may be the same money, and so may those of a group of donors and its
@@ -280,6 +283,48 @@ def shared_amount(
     return replace(found, taken_away=taken_away) if found is not None and found.refs else found
 
 
+def added_again(added: Sequence[Added], *, memberships: Memberships) -> CountedTwice | None:
+    """One amount that two sides of a cell of `added` both add in full, alike on all it states, with
+    the periods in which they do. It is certain: no difference is between the two, neither was
+    chosen by its value, nothing taken away may be of it, and it is no figure added to itself. A
+    period, and one place or party at least where the amounts have a role, are named."""
+    search = _named_once(_coded(added), memberships=memberships)
+    search = _settled(search.of(array_kernel("not_equal", search.column(TIME_PERIOD_COLUMN), 0)))
+    counted = array_kernel("equal", search.column(_TAKEN), 0)
+    rows, taken = search.of(counted), search.of(array_kernel("invert", counted))
+    plain = array_kernel("not_equal", rows.column(STAT_VAR_COLUMN), 0)
+    for mark in (_PART, _CHOSEN, _DOUBT, _AGAIN):
+        plain = array_kernel("and_", plain, array_kernel("equal", rows.column(mark), 0))
+    every, rows = rows, rows.of(plain)
+    rows = rows.of(_on_several(rows.key(_CELL, _DIFFERENCE, *rows.names), rows.column(_SIDE)))
+    if rows.codes.num_rows and taken.codes.num_rows:
+        rows = rows.of(array_kernel("invert", _may_be_taken(rows, taken, memberships=memberships)))
+    if not rows.codes.num_rows:
+        return None
+    others = [name for name in rows.names if name not in (STAT_VAR_COLUMN, TIME_PERIOD_COLUMN)]
+    alike = rows.key(STAT_VAR_COLUMN, _CELL, _DIFFERENCE, *others)
+    rows = rows.of(array_kernel("equal", alike, scalar_kernel("min", alike)))
+    every = every.of(array_kernel("equal", every.column(_CELL), rows.column(_CELL)[0]))
+    series, *_ = rows.held(STAT_VAR_COLUMN)
+    periods = tuple(rows.held(TIME_PERIOD_COLUMN))
+    # The role that tells the amount from others of its cell, or else the first it has.
+    roles = [
+        name for name in others if (name == PLACE_ROLE or name in PARTY_ROLES) and rows.held(name)
+    ]
+    role = next((name for name in roles if len(every.held(name)) > 1), next(iter(roles), ""))
+    refs = list(rows.held(role)) if role else []
+    return CountedTwice(
+        refs=(refs[0], refs[0]) if refs else (),
+        member=refs[0] if refs else None,
+        period=periods[0],
+        dimension=role or STAT_VAR_COLUMN,
+        series=(series, series),
+        relation=SeriesRelation.EQUAL,
+        certain=True,
+        periods=periods,
+    )
+
+
 def groups_beside(
     added: Sequence[Added],
     role: str,
@@ -517,7 +562,7 @@ def same_years(
     has `counted` and, by its number in `sums`, what the `whole` of each adds. The years cancel, as
     those of a debt and of the income of the country that owes it do, and the value is an average.
 
-    Every series of each place and recipient, on either side, has to have all of the years. Which
+    Every series of each place, recipient and breakdown, on either side, has to have all of the years. Which
     donors gave in a year is no matter, since one that did not is none of its sum."""
     parts = [*counted, *whole]
     if not all(TIME_PERIOD_COLUMN in part.source.column_names for part in parts):
@@ -543,8 +588,9 @@ def same_years(
     cells = search.column(_CELL)
     unlike = cells.filter(array_kernel("invert", plain)).unique()
     search = search.of(array_kernel("invert", array_kernel("is_in", cells, value_set=unlike)))
-    roles = (name for name in (PLACE_ROLE, _RECIPIENT_ROLE) if name in search.names)
-    line = search.key(_CELL, _TAKEN, STAT_VAR_COLUMN, *roles)
+    lines = [name for name in (PLACE_ROLE, _RECIPIENT_ROLE) if name in search.names]
+    lines += breakdown_columns(search.names)
+    line = search.key(_CELL, _TAKEN, STAT_VAR_COLUMN, *lines)
     held = pa.table(
         {
             "cell": search.column(_CELL),
@@ -2987,9 +3033,10 @@ class ShareCheck:
         """How two different codes of a column but that of the series lie to each other."""
         if name == REPORTING_ORGANISATION_COLUMN and not (one and other):
             return _Lie.INSIDE
-        if one and not other and (name in PARTY_ROLES or name.startswith(BREAKDOWN_PREFIX)):
+        if one and not other and (name == _RECIPIENT_ROLE or name.startswith(BREAKDOWN_PREFIX)):
             # A table with no recipients, as DAC1 has none, counts the aid to all of them, and a sum
-            # that is not broken down has every code.
+            # that is not broken down has every code. One with no donors may leave some out, as
+            # official aid does the private ones.
             return _Lie.INSIDE
         if not (one and other) or not (name == PLACE_ROLE or name in PARTY_ROLES):
             return _Lie.NOT_KNOWN

@@ -497,7 +497,9 @@ def _coded_scale(code: str) -> bool:
     segments = set(code.split("_"))
     return not segments & WORLD_BANK_RATES and any(
         f"{code}_".startswith(tuple(f"{each}_" for each in scale.codes))
-        and (not scale.units or segments & scale.units)
+        and bool(segments & scale.units)
+        if scale.units
+        else code in scale.codes
         for scale in SCALES
     )
 

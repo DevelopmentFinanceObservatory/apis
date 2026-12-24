@@ -14,6 +14,7 @@ without saying which is which.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
@@ -70,6 +71,31 @@ def series_counted_twice(
         f"{_opening(_related(labels, relation, both=_both(labels)))}, so adding the two counts "
         f"the same amounts twice. {edit}",
     )
+
+
+def amount_added_twice(
+    label: str, periods: Sequence[str], *, name: str = "", role: str = ""
+) -> SharedAmountsRefusal:
+    """The refusal of a step that adds one amount of the series `label` twice, in each of
+    `periods`, as part of two sums. `name` is that of its place or party, of a `role`."""
+    amount = amount_of(label, name, role=role) if name else label or "One amount"
+    return SharedAmountsRefusal(
+        SharedAmountsCause.SERIES_COUNTED_TWICE,
+        f"{_opening(amount)} for {_listed(periods)} is in two of the sums added here, so adding "
+        "them counts it twice. Leave it out of one of the two, so that it is read once.",
+    )
+
+
+_MOST_PERIODS_NAMED = 3
+
+
+def _listed(periods: Sequence[str]) -> str:
+    """`periods`, in order, as a sentence names them."""
+    if len(periods) > _MOST_PERIODS_NAMED:
+        return f"{len(periods)} periods from {periods[0]} to {periods[-1]}"
+    if len(periods) == _MOST_PERIODS_NAMED:
+        return f"{', '.join(periods[:-1])}, and {periods[-1]}"
+    return " and ".join(periods)
 
 
 def stock_added_over_years(label: str, *, part: str = "") -> SharedAmountsRefusal:
