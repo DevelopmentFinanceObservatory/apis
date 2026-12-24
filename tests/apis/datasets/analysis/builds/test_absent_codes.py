@@ -8,13 +8,16 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis.builds import build
+from dfo_apis.datasets.analysis.builds.absent_codes import passes
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request, kept_by_filters
 from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
 from dfo_apis.stores.specs import runtime
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -37,6 +40,7 @@ from tests.apis.datasets.render.test_render_groupby_declaration import (
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _SCHOOLS = replace(_PURPOSE_HEALTH, dcid="dcid:CRSPurposeCode113", code="113", label="Schools")
 _WATER = replace(_PURPOSE_HEALTH, dcid="dcid:CRSPurposeCode140", code="140", label="Water")
+_UGANDA = "country/UGA"
 _EARLY = ("2021", "2022", "2023")
 _LINES = {
     "a": Lines(
@@ -84,11 +88,13 @@ def _source(
     health: tuple[str, ...] = ("2021", "2023"),
     absent_zero: bool = True,
     net: Mapping[CodeRow, tuple[str, ...]] | None = None,
+    uganda: tuple[str, ...] = (),
 ) -> StoredVersions:
     """A build over the rows of Kenya that North files on health in the years `health` and South
     files on malaria from `first_year` to `last_year`. North has no data in 2024. The definition
     resolved to both, and `absent_zero` is whether the dataset counts a code with no row as zero.
-    South files the purposes `net` too in the years of each, under another measure."""
+    South files the purposes `net` too in the years of each, under another measure, and malaria in
+    Uganda in the years `uganda`."""
     years = range(first_year, last_year + 1)
     rows = [
         *(("SV_health", year, 10.0, _NORTH) for year in health),
@@ -130,6 +136,10 @@ def _source(
                 "USD",
             )
             for stat_var, year, value, by in rows
+        ]
+        + [
+            ("dcid:SV_malaria", "country/USA", _UGANDA, year, 7.0, None, _LEDGER, _SOUTH, "USD")
+            for year in uganda
         ],
     )
     monkeypatch.setattr(build, "read_version_frame", lambda version, *, reads: frame)
@@ -377,6 +387,8 @@ def test_the_total_of_a_measure_with_rows_of_one_code_misses_the_other(monkeypat
     assert missing.value.precondition == "missing_members"
 
 
+_LAST = ("2024",)
+_PLACES = ("country/KEN", _UGANDA)
 _UNNAMED = {"a": Lines(keys=frozenset(), columns=frozenset({"provider", "recipient"}), base=True)}
 _LESS = {"as": "t", "op": "compare", "input": "a", "of": "a", "operation": "difference"}
 
@@ -404,28 +416,50 @@ def test_a_total_over_unnamed_codes_lacks_none_in_a_year_its_reporter_has_no_dat
 
 
 @pytest.mark.parametrize(
-    ("last_year", "health", "refused"),
-    [(2023, ("2021", "2023"), False), (2024, ("2021", "2023"), True), (2024, (), True)],
-    ids=["known", "one-not-known", "one-with-no-row"],
+    ("base", "kept", "refused"),
+    [
+        ({"last_year": 2023}, _filter("recipient", "country/KEN"), False),
+        ({}, _filter("recipient", "country/KEN"), True),
+        ({"health": ()}, _filter("recipient", "country/KEN"), True),
+        # Uganda lacks health in 2024, the one year with no known amount of it.
+        ({"last_year": 2023, "uganda": _LAST}, _filter("recipient", "country/KEN"), False),
+        ({"last_year": 2023, "uganda": _LAST}, _filter("recipient", _UGANDA), True),
+        ({"last_year": 2023, "uganda": _LAST}, _filter("recipient", *_PLACES), True),
+        ({"uganda": _LAST}, _years(2023, name="kept"), False),
+        ({"uganda": _LAST}, _years(2024, name="kept"), True),
+        ({}, _years(2024, 2024, name="kept"), True),
+    ],
+    ids=[
+        *("known", "one-not-known", "one-with-no-row"),
+        *("dropped-place", "kept-place", "both-places"),
+        *("dropped-year", "every-year", "kept-year"),
+    ],
 )
 @pytest.mark.parametrize(
     "step",
     [
         {"as": "t", "op": "growth", "input": "a", "operation": "difference"}
         | {"period": {"from": 2022, "to": 2023}},
-        _sum("provider"),
+        _sum("recipient"),
         _LESS,
     ],
     ids=["growth", "aggregate", "compare"],
 )
 def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
-    monkeypatch, step, last_year, health, refused
+    monkeypatch, step, base, kept, refused
 ):
-    """The filter keeps the rows of Kenya, which are all the base has."""
-    kept = _filter("recipient", "country/KEN")
+    """Of the rows its filter keeps, whether it is stored or a step of the same definition."""
     filtered = _definition(kept)
     stored = InputVersion(dataset_id="spec_" + "b" * 32, version_id="cv_" + "b" * 32)
-    base = _source(monkeypatch, last_year=last_year, health=health)
+    base = _source(monkeypatch, **base)
+    whole = base.stored_frame(base.versions[_A.version_id])
+    [predicate] = kept_by_filters(filtered)[_A.dataset_id][0]
+    word = {"destination": "financingRecipient"}.get(predicate["column"], predicate["column"])
+    rows = whole.table.filter(passes(whole.table, [{**predicate, "column": word}]))
+    left = Frame.from_table(columns=whole.columns, table=rows)
+    monkeypatch.setattr(
+        build, "read_version_frame", lambda version, *, reads: left if version.inputs else whole
+    )
     base.definitions[stored.dataset_id] = filtered
     base.versions[stored.version_id] = cast(
         Any,
@@ -440,7 +474,6 @@ def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
     monkeypatch.setattr(
         StoredVersions, "recorded_definition", lambda *_: (filtered, _UNNAMED), raising=True
     )
-    # Its frame is that of the base, as every row is Kenya's.
     above = {side: "kept" for side in ("input", "of") if side in step}
 
     def answer(definition, version, lines):
@@ -454,7 +487,7 @@ def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
         except RollupNotSummableError as missing:
             return missing.precondition
         rows = computed.evaluation.frame.table.to_pylist()
-        return [(row["time_period"], row["value"]) for row in rows]
+        return sorted((row["time_period"], row["value"]) for row in rows)
 
     inline = answer(_definition(kept, {**step, **above}), _A, _UNNAMED)
     outer = canonical_definition(
@@ -516,3 +549,79 @@ def test_the_latest_year_of_a_breakdown_is_counted_where_its_total_lacks_a_code(
 
     [largest] = computed.evaluation.frame.table.to_pylist()
     assert (largest["time_period"], largest["value"]) == ("2024", 4.0)
+
+
+def test_the_variables_of_a_column_are_read_whatever_the_codes_of_each_chunk():
+    """Each chunk numbers its own words, so one code stands for two of them."""
+    chunks = [
+        pa.array(words, pa.string()).dictionary_encode()
+        for words in (["b", "a", "b"], ["c", "b", None], ["", "a"])
+    ]
+    column = pa.chunked_array(chunks)
+    assert len({tuple(chunk.dictionary.to_pylist()) for chunk in chunks}) == 3
+
+    assert build._distinct(pa.table({"stat_var": column}), "stat_var") == ("a", "b", "c")
+
+
+_KENYA, _IN_UGANDA = (
+    {**_filter("recipient", place), "as": name}
+    for name, place in (("ken", "country/KEN"), ("uga", _UGANDA))
+)
+_TWO_YEARS = {"as": "r", "op": "rank", "by": "value", "limit": 1, "period": {"last": 2}}
+_KENYA_LESS = {"as": "t", "op": "compare", "input": "ken", "operation": "difference"}
+
+
+@pytest.mark.parametrize(
+    ("steps", "totals"),
+    [
+        ([_KENYA, _sum("provider", source="ken")], [14.0, 4.0, 14.0]),
+        # Uganda's total lacks a code, and a step reads it.
+        ([_KENYA, {**_KENYA_LESS, "of": "a", "by": ["provider"]}], None),
+        ([_KENYA, _IN_UGANDA, {**_KENYA_LESS, "of": "uga", "by": ["provider"]}], None),
+        ([_IN_UGANDA, _KENYA, {**_KENYA_LESS, "of": "uga", "by": ["provider"]}], None),
+        # What a filter keeps is not known before the latest year is.
+        ([_years(2024, {"latest": 0}), _sum("provider", source="recent")], None),
+        # The latest year is counted over Kenya, which has 2022 and 2023.
+        ([_KENYA, {**_TWO_YEARS, "input": "ken"}], [18.0]),
+        # It is counted over every year, so of 2023 and 2024 the filter keeps one.
+        ([_years(2023), {**_TWO_YEARS, "input": "recent"}], [14.0]),
+    ],
+    ids=[
+        "one-place",
+        "every-place",
+        "each-place",
+        "places-in-turn",
+        "latest-year",
+        "latest-of-a-place",
+        "latest-of-every-year",
+    ],
+)
+def test_a_total_is_refused_for_a_code_missing_in_any_row_that_a_step_reads(
+    monkeypatch, steps, totals
+):
+    definition = _definition(*steps)
+    source = _source(monkeypatch, last_year=2023, uganda=_LAST).reading(definition)
+
+    def run():
+        request = derived_request(definition, versions={"a": _A}, lines=_UNNAMED)
+        return compute_analysis(request, source=source, memberships=source.memberships)
+
+    if totals is None:
+        with pytest.raises(RollupNotSummableError) as missing:
+            run()
+        assert missing.value.precondition == "missing_members"
+    else:
+        assert run().evaluation.frame.table.column("value").to_pylist() == totals
+
+
+def test_a_total_under_a_filter_is_priced_with_a_copy_of_the_rows_it_keeps(monkeypatch):
+    def priced(*steps):
+        source = _source(monkeypatch).reading(_definition(*steps))
+        version = source.version(_A.version_id)
+        return source.read_bytes(version, groupby=build._TOTAL, rows=1_000)
+
+    copied = priced(_KENYA, _sum("provider", source="ken"))
+    # A step that reads every row refuses a total that lacks a code, with no copy.
+    whole = priced(_KENYA, {**_KENYA_LESS, "of": "a", "by": ["provider"]})
+
+    assert copied - whole == 1_000 * pricing.MEASURE_COPY_BYTES_PER_ROW

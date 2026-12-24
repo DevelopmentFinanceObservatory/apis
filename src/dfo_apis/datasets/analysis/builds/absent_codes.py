@@ -214,8 +214,10 @@ def _of_period(comparison: str, period: str) -> dict[str, Any]:
     }
 
 
-def _kept_rows(rows: pa.Table, predicates: Iterable[Mapping[str, Any]]) -> pa.Table:
-    """The `rows` that pass each of `predicates` on a column they have."""
+def passes(rows: pa.Table, predicates: Iterable[Mapping[str, Any]]) -> pa.ChunkedArray:
+    """Whether each of `rows` passes each of the engine's `predicates` on a column of text they
+    have."""
+    passed = pa.chunked_array([pa.repeat(pa.scalar(True), rows.num_rows)])
     for each in predicates:
         if each["column"] not in rows.column_names:
             continue
@@ -224,8 +226,9 @@ def _kept_rows(rows: pa.Table, predicates: Iterable[Mapping[str, Any]]) -> pa.Ta
             kept = pc.is_in(cells, value_set=pa.array(each["values"], pa.string()))
         else:
             kept = _COMPARISONS[each["op"]](cells, pa.scalar(str(each["value"])))
-        rows = rows.filter(cast("pa.ChunkedArray", kept))
-    return rows
+        passed = cast("pa.ChunkedArray", pc.and_(passed, cast("pa.ChunkedArray", kept)))
+    # A cell with no value passes nothing.
+    return cast("pa.ChunkedArray", pc.is_in(passed, value_set=pa.array([True])))
 
 
 def _selected(predicates: Iterable[Mapping[str, Any]]) -> dict[str, frozenset[str]]:
@@ -267,7 +270,7 @@ def refuse_absent_codes(
         return
     cells = [*entity_roles(frame_entity_columns(table.column_names)), TIME_PERIOD_COLUMN]
     for each in sums:
-        rows = _kept_rows(table, each.predicates)
+        rows = table.filter(passes(table, each.predicates))
         selected = _selected(each.predicates)
         lookup = roll_up_levels(plan.lookup, index=code_index, levels=each.levels)
         if not reads_zero:
@@ -367,4 +370,4 @@ def _held_years(coverage: MemberCoverage) -> Any:
     return lambda provenance: coverage.index().provenance_years(provenance)
 
 
-__all__ = ["ComputedTree", "SummedCodes", "refuse_absent_codes", "summed_codes"]
+__all__ = ["ComputedTree", "SummedCodes", "passes", "refuse_absent_codes", "summed_codes"]

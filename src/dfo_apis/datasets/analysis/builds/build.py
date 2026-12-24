@@ -149,6 +149,7 @@ from dfo_apis.datasets.analysis.builds import reader_words
 from dfo_apis.datasets.analysis.builds.absent_codes import (
     ComputedTree,
     SummedCodes,
+    passes,
     refuse_absent_codes,
     summed_codes,
 )
@@ -178,6 +179,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     growth_inputs,
     input_root,
     is_difference,
+    kept_by_filters,
     one_variable_inputs,
     path_to,
     reads_two_roots,
@@ -601,6 +603,8 @@ class StoredVersions:
     compared: frozenset[str] = frozenset()
     # The dataset of each input a `filter` on `value` reads (`tree.value_filtered_inputs`).
     value_filtered: frozenset[str] = frozenset()
+    # What the `filter` steps leave of the rows of each dataset (`tree.kept_by_filters`).
+    filtered: Mapping[str, Sequence[Sequence[Mapping[str, Any]]]] = field(default_factory=dict)
     keeps_unstated_totals: bool = False
     coverage: Callable[[], CoverageIndex] | None = None
     checks_codes: bool = False
@@ -638,6 +642,7 @@ class StoredVersions:
             one_variable=one_variable_inputs(definition),
             compared=compared_inputs(definition),
             value_filtered=value_filtered_inputs(definition),
+            filtered=kept_by_filters(definition),
         )
 
     @property
@@ -1131,6 +1136,9 @@ class StoredVersions:
             )
         )
         cut = pricing.PARTY_TOTALS_CUT_BYTES_PER_ROW * rows if self.unstated_parties(version) else 0
+        # A total that lacks a code is made again over a copy of the rows a filter keeps (`_total`).
+        if groupby == _TOTAL and version.dataset_id in self.filtered:
+            cut += pricing.MEASURE_COPY_BYTES_PER_ROW * rows
         return held + cut
 
     def _may_sum_apart(self, version: Version) -> bool:
@@ -1153,21 +1161,23 @@ class StoredVersions:
     def fold_groups(self, version: Version, groupby: Mapping[str, Any], *, rows: int) -> int | None:
         """The most groups `groupby` keeps of `version`'s frame of `rows` rows, from the stored
         output profile and the trace its manifest records (`groupby.recorded_fold_groups`), as
-        v1's stored read bounds them. Only a base version's manifest describes the frame read:
+        v1's stored read bounds them. A version that has the rows of a base (`_rows_of`) has no
+        more groups than it. For the rest, only a base version's manifest describes the frame read:
         a derived version names the versions it read (`Version.inputs`, `{}` on every base
         version) and stores no manifest, and every manifest written is a base build's or a v1
         base version's kept as it was (`pin_migration.record_basis` refuses a rendering). `None`
-        for a derived version, without the code index, and for a version recording no profile
+        for any other derived version, without the code index, and for a version recording no profile
         or no traced statistical variables."""
-        manifest = version.manifest
-        if self.groupby_index is None or version.inputs or manifest is None:
+        base = self._rows_of(version)
+        manifest = None if base is None else base.manifest
+        if self.groupby_index is None or base is None or manifest is None:
             return None
         profile, trace = manifest.get("output_profile"), manifest.get("trace")
         if not isinstance(profile, Mapping) or not isinstance(trace, Mapping):
             return None
         if not isinstance(trace.get("resolved_stat_vars"), list):
             return None
-        refs = _resolved_variables(version)
+        refs = _resolved_variables(base)
         # A line has a row for each of its measures (`_summed`).
         measures = len(_measures(refs, self.groupby_index))
         groups = recorded_fold_groups(
@@ -1264,6 +1274,69 @@ class StoredVersions:
             role for part in summed for role in frame_entity_columns(part.columns)
         )
         return _stacked([part.table for part in summed], roles=roles)
+
+    def _total(self, frame: Frame, version: Version, *, groupby: Mapping[str, Any]) -> Frame:
+        """`_summed`, which refuses a total that lacks a code only where a step reads it. A line that
+        every `filter` over `version` drops then has a row that states no total: the first of its
+        rows, for a latest period to count."""
+        try:
+            return self._summed(frame, version, groupby=groupby)
+        except RollupNotSummableError as missing:
+            read = None if groupby != _TOTAL else self._rows_read(frame, version, missing)
+            if read is None:
+                raise
+        kept, dropped = read
+        lines = _lines_with_rows(dropped, groupby["by"], dataset_id=version.dataset_id)
+        del read, dropped
+        if not kept.num_rows:
+            return lines
+        summed = self._summed(kept, version, groupby=groupby)
+        roles = dict.fromkeys(
+            role for part in (summed, lines) for role in frame_entity_columns(part.columns)
+        )
+        return _stacked([summed.table, lines.table], roles=roles)
+
+    def _refuse_absent_totals(self, frame: Frame, version: Version) -> None:
+        """Refuse `frame`, whose every row is its line's total, where one that a step reads lacks a
+        code as a sum may."""
+
+        def check(rows: Frame) -> None:
+            for part in self._by_measure(rows, version):
+                self._refuse_absent(part, version)
+
+        try:
+            check(frame)
+        except RollupNotSummableError as missing:
+            read = self._rows_read(frame, version, missing)
+            if read is None:
+                raise
+            check(read[0])
+
+    def _rows_read(
+        self, frame: Frame, version: Version, missing: RollupNotSummableError
+    ) -> tuple[Frame, Frame] | None:
+        """The rows of `frame` that a step reads through the `filter` steps over `version`, and those
+        that none does, where the sum of all is refused as `missing` a code. `None` where it is
+        refused for anything else, or the filters are not known to drop a row."""
+        ways = self.filtered.get(version.dataset_id)
+        if missing.precondition != _ABSENT or not ways:
+            return None
+        table = frame.table
+        columns = frame.columns
+        read = pa.chunked_array([pa.repeat(pa.scalar(False), table.num_rows)])
+        for way in ways:
+            named = [
+                {**each, "column": column_for(each["column"], columns, parameter="predicates")}
+                for each in way
+            ]
+            read = cast("pa.ChunkedArray", pc.or_(read, passes(table, named)))
+        dropped = table.filter(cast("pa.ChunkedArray", pc.invert(read)))
+        if not dropped.num_rows:
+            return None
+        return (
+            Frame.from_table(columns=columns, table=table.filter(read)),
+            Frame.from_table(columns=columns, table=dropped),
+        )
 
     def _by_measure(self, frame: Frame, version: Version) -> Iterator[_OfAMeasure]:
         """The rows of `frame` of `version` for each measure they are of (`_measures`), with the
@@ -1470,12 +1543,10 @@ class StoredVersions:
             frame = _lines_with_rows(stored, groupby["by"], dataset_id=version.dataset_id)
         elif not stated and _one_row_a_line(stored):
             if self.groupby_index is not None:
-                # Each row is its line's total, which may lack a code as a sum may.
-                for part in self._by_measure(stored, version):
-                    self._refuse_absent(part, version)
+                self._refuse_absent_totals(stored, version)
             frame = stored
         else:
-            frame = self._summed(stored, version, groupby=groupby)
+            frame = self._total(stored, version, groupby=groupby)
             if self.compares:
                 self.summed[root.frame.content_version] = summed_amounts(
                     frame,

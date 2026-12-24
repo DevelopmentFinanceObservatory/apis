@@ -9,7 +9,9 @@ measures what the same steps in one definition do.
 
 The id of a step rests on the engine's version wherever the step reads another, so the id in a
 stored row cannot be made again from the definition. A stored row under such an id is of any of the
-steps of its version that make one.
+steps of its version that make one. So where a stored `join` has two such results, a `filter` that
+leaves the rows of one can still be refused beside a third, though the same steps in one definition
+are not.
 """
 
 from __future__ import annotations

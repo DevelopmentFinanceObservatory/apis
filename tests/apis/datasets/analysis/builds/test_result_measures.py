@@ -18,6 +18,7 @@ from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _enrichment
 from tests.apis.datasets.analysis.builds.test_tree import _counts, _measures_by_place
+from tests.apis.datasets.frames.test_groupby import _profile
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 type _Steps = Sequence[Mapping[str, Any]]
@@ -359,3 +360,19 @@ def test_a_step_over_a_stored_filter_of_a_base_that_keeps_its_codes_reads_each()
 
     assert len({row["stat_var_crsPurpose"] for row in inline}) == 2
     assert stored == inline
+
+
+def test_a_stored_filter_keeps_no_more_groups_than_its_base():
+    source = _source(z=[_of(*_BOTH, source="a")], x=[_growth("x", "a")])
+    base, kept, grown = (source.version(_version(name).version_id) for name in "azx")
+    base.manifest["output_profile"] = _profile(within=True).to_json()
+    groupby = {"by": ["time_period"], "op": "sum"}
+
+    bound = source.fold_groups(base, groupby, rows=100_000)
+
+    assert bound is not None
+    assert bound < 100_000
+    assert source.fold_groups(kept, groupby, rows=100_000) == bound
+    assert source.fold_groups(kept, groupby, rows=bound - 1) == bound - 1
+    # No record bounds the rows of any other result.
+    assert source.fold_groups(grown, groupby, rows=100_000) is None

@@ -630,6 +630,53 @@ def compared_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
     return read - one_variable_inputs(definition)
 
 
+def kept_by_filters(
+    definition: Mapping[str, Any],
+) -> dict[str, tuple[tuple[Mapping[str, Any], ...], ...]]:
+    """The rows that the `filter` steps of `definition` leave of the dataset of each input that every
+    step reads through one: the engine's predicates of each way to it, all of which a row passes to
+    be read that way. A dataset that a step reads whole is left out. The columns are in the engine's
+    words. A `filter` on `value`, on a code, or on a period counted from the latest leaves every
+    row, as it is not known before the rows are summed."""
+    ways: dict[str, list[tuple[Mapping[str, Any], ...]]] = {}
+
+    def follow(name: str, dataset_id: str, passed: tuple[Mapping[str, Any], ...]) -> None:
+        above = [
+            step for step in definition["steps"] if name in (step.get("input"), step.get("of"))
+        ]
+        for step in above:
+            if step["op"] != "filter":
+                ways[dataset_id].append(passed)
+                continue
+            where = step["where"]
+            known = where["column"] in {PERIOD, *line_rules.PARTY_WORDS} and (
+                "in" in where or bound_offset(where["value"]) is None
+            )
+            follow(step["as"], dataset_id, (*passed, _literal(where)) if known else passed)
+        if not above:
+            ways[dataset_id].append(passed)
+
+    for name, value in definition["inputs"].items():
+        dataset_id = value["dataset"] if isinstance(value, Mapping) else value
+        ways.setdefault(dataset_id, [])
+        follow(name, dataset_id, ())
+    return {dataset_id: tuple(found) for dataset_id, found in ways.items() if all(found)}
+
+
+def _literal(where: Mapping[str, Any]) -> dict[str, Any]:
+    """The engine's predicate of a `filter` on a party or a stated period (`_Builder._predicate`)."""
+    column = engine_column(where["column"])
+    if "in" in where:
+        return {"kind": "category_match", "column": column, "values": list(where["in"])}
+    value = where["value"]
+    return {
+        "kind": "ordered_threshold",
+        "column": column,
+        "op": _THRESHOLDS[where["comparison"]],
+        "value": str(int(value)) if isinstance(value, int | float) else value,
+    }
+
+
 def _read_through_filters(
     definition: Mapping[str, Any], ops: Collection[str], *, of: Sequence[Mapping[str, Any]] = ()
 ) -> set[str]:
@@ -690,6 +737,7 @@ __all__ = [
     "growth_inputs",
     "input_root",
     "is_difference",
+    "kept_by_filters",
     "path_to",
     "reads_two_roots",
     "step_at",
