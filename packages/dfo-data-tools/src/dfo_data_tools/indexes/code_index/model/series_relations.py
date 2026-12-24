@@ -1,0 +1,753 @@
+"""How the amounts of two series lie to each other, by what their definitions state.
+
+A sum of two series counts an amount twice where one series includes the other or the two overlap.
+`relate_definitions` compares two definitions one property at a time. Two series are apart where
+they are apart on any property, and one is inside the other where no property puts it outside.
+Where a property cannot be compared the relation is not known, unless another keeps the two apart.
+
+The facts are data: the partitions and flow forms of
+`dfo_data_tools.indexes.code_index.model.declarations`, the declared nestings and `summable` flags
+of the code systems, the quantities with their scopes, the composites and the `exact` concepts. A
+relation `refuses` where a publisher's definition states every step of it. A parent that only the
+graph gives, two datasets that report one flow each in its own way, and a commitment beside a
+disbursement give a caution at most. `Concept.absent` says that a table has no code for a concept.
+It proves nothing about amounts, and nothing here reads it.
+
+The places, parties, periods and reporters of the amounts are the caller's to compare.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass, field, replace
+
+from dfo_analysis_engine.kernel.memberships import SeriesRelated, SeriesRelation
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    COMPOSITES,
+    FLOW_FORMS,
+    PARTITIONS,
+)
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    BASIS_MEASURES,
+    ODA_FLOW,
+    ODA_FLOW_SYSTEM,
+)
+from dfo_data_tools.indexes.code_index.model.types import (
+    ComponentRole,
+    DeclaredPartition,
+    PartitionPart,
+    Quantity,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+
+type Values = frozenset[str] | None
+"""The values a series takes on one property, `None` for every value."""
+
+_APART = SeriesRelation.APART
+_EQUAL = SeriesRelation.EQUAL
+_INCLUDES = SeriesRelation.INCLUDES
+_INSIDE = SeriesRelation.INSIDE
+_OVERLAPS = SeriesRelation.OVERLAPS
+_NOT_KNOWN = SeriesRelation.NOT_KNOWN
+
+_MIRRORED = {_INSIDE: _INCLUDES, _INCLUDES: _INSIDE}
+_STAT_VAR_PREFIX = "dcid:"
+_PROVENANCE = "provenance"
+_MEASURED_PROPERTY = "measuredProperty"
+_POPULATION_TYPE = "populationType"
+
+_FORMS = {declared.property: declared for declared in FLOW_FORMS}
+_MEASURE_MARKERS = frozenset({*_FORMS, *(row.flow_type[0] for row in BASIS_MEASURES)})
+"""The properties that say how a flow is measured. Two measures of one quantity differ on them by
+what they are, so they are not compared again."""
+_ODA_FLOWS = frozenset(flow for row in BASIS_MEASURES for flow in row.oda_flows)
+"""The CRS types of flow a DAC table's ODA line may count (`BasisMeasure.oda_flows`)."""
+
+
+@dataclass(frozen=True, slots=True)
+class SeriesFact(SeriesRelated):
+    """A `SeriesRelated` with the `dimension` that decided it, a property of the two definitions,
+    and the `labels` a sentence names the two series by, in the order they were given."""
+
+    dimension: str = ""
+    labels: tuple[str, str] = ("", "")
+
+
+@dataclass(frozen=True, slots=True)
+class SeriesDefinition:
+    """What one series counts: a measure, the `values` it takes on each property its variable
+    states, and the ids of the `datasets` that publish it. `None` in `values` is every value, as an
+    open slot reads. A property with no entry is one the variable leaves out, which says nothing of
+    its value. `name` is what a sentence calls the series where no code names it."""
+
+    measure: FiveTuple
+    values: Mapping[str, Values]
+    datasets: frozenset[str] = frozenset()
+    name: str = ""
+
+
+def variable_definition(row: StatVarRow, *, index: CodeIndex) -> SeriesDefinition:
+    """The definition of one statistical variable. A variable coded to a parent holds the rows
+    coded to the parent alone, so its codes are not expanded."""
+    return SeriesDefinition(
+        measure=row_five_tuple(row),
+        values={prop: frozenset({value}) for prop, value in row.constraint_properties.items()},
+        datasets=frozenset(index.dataset_of(provenance) for provenance in row.datasets),
+        name=row.dcid,
+    )
+
+
+def codes_definition(
+    measure: FiveTuple,
+    bound: Mapping[str, Collection[str] | None],
+    *,
+    datasets: Collection[str],
+    index: CodeIndex,
+    name: str = "",
+) -> SeriesDefinition:
+    """The definition of what a dataset binding the codes `bound` reads: each code with the
+    descendants a read of it sums (`CodeIndex.expansion`), and `None` for an open slot."""
+    return SeriesDefinition(
+        measure=measure,
+        values={
+            prop: None
+            if codes is None
+            else frozenset(read for code in codes for read in index.expansion(code))
+            for prop, codes in bound.items()
+        },
+        datasets=frozenset(index.dataset_of(dataset) for dataset in datasets),
+        name=name,
+    )
+
+
+class SeriesRelations:
+    """Relates the statistical variables of one code index. It is the engine's `RelateSeries`
+    (`dfo_analysis_engine.kernel.memberships`). Each variable is prepared once, so an answer reads
+    memory alone. A variable the index does not list gives `NOT_KNOWN`."""
+
+    def __init__(self, index: CodeIndex) -> None:
+        self._index = index
+        self._prepared: dict[str, _Prepared | None] = {}
+
+    def __call__(self, one: str, other: str) -> SeriesFact:
+        first, second = self._of(one), self._of(other)
+        if first is None or second is None:
+            same = one.removeprefix(_STAT_VAR_PREFIX) == other.removeprefix(_STAT_VAR_PREFIX)
+            return SeriesFact(_EQUAL if same else _NOT_KNOWN, refuses=same, labels=(one, other))
+        return _related(first, second, index=self._index)
+
+    def _of(self, stat_var: str) -> _Prepared | None:
+        dcid = stat_var.removeprefix(_STAT_VAR_PREFIX)
+        if dcid not in self._prepared:
+            row = self._index.statvar_by_dcid(dcid)
+            self._prepared[dcid] = (
+                None
+                if row is None
+                else _prepare(variable_definition(row, index=self._index), index=self._index)
+            )
+        return self._prepared[dcid]
+
+
+def relate_definitions(
+    one: SeriesDefinition, other: SeriesDefinition, *, index: CodeIndex
+) -> SeriesFact:
+    """How the amounts of `one` lie to those of `other`, for one place, party and period."""
+    return _related(_prepare(one, index=index), _prepare(other, index=index), index=index)
+
+
+@dataclass(frozen=True, slots=True)
+class _Prepared:
+    """A definition with what is read from the index for it once.
+
+    `quantity` is the quantity its datasets publish it under. `role` is its side of a stacked
+    composite. `scope` is the concept its amounts all lie within. `total_codes` are its codes in the
+    systems whose rows are totals, such as the DAC aid types. `translated` has the codes other
+    systems state those by, through `exact` concepts."""
+
+    definition: SeriesDefinition
+    quantity: Quantity | None
+    role: ComponentRole | None
+    scope: str | None
+    total_codes: Mapping[str, str]
+    translated: Mapping[str, frozenset[str]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class _Found:
+    """The relation of two series on one `dimension`. `form` says that the two are forms of one
+    flow there, which decides only where nothing else does."""
+
+    relation: SeriesRelation
+    refuses: bool
+    dimension: str
+    form: bool = False
+
+
+def _prepare(definition: SeriesDefinition, *, index: CodeIndex) -> _Prepared:
+    quantity = _quantity(definition, index=index)
+    totals = {
+        prop: next(iter(values))
+        for prop, values in definition.values.items()
+        if values is not None
+        and len(values) == 1
+        and (system := index.declarations.get(prop)) is not None
+        and not system.summable
+    }
+    prepared = _Prepared(
+        definition=definition,
+        quantity=quantity,
+        role=_component_role(definition, quantity=quantity, index=index),
+        scope=None,
+        total_codes=totals,
+    )
+    if quantity is None:
+        return prepared
+    scope = _scope(definition, quantity=quantity, totals=totals, index=index)
+    return replace(prepared, scope=scope, translated=_translated(totals, scope=scope, index=index))
+
+
+def _quantity(definition: SeriesDefinition, *, index: CodeIndex) -> Quantity | None:
+    found = [index.quantity_of(dataset, definition.measure) for dataset in definition.datasets]
+    return found[0] if found and all(each == found[0] for each in found) else None
+
+
+def _component_role(
+    definition: SeriesDefinition, *, quantity: Quantity | None, index: CodeIndex
+) -> ComponentRole | None:
+    """The side of a provider's aid the series is on in a stacked composite that has both, its
+    bilateral flows or its imputed share of multilateral spending."""
+    for composite in COMPOSITES:
+        if composite.kind != "stacked" or len(composite.components) < 2:
+            continue
+        for recipe in composite.components:
+            measure = recipe.measured_property or (recipe.basis[0] if recipe.basis else None)
+            measured = (
+                definition.measure.measured_property == measure
+                if measure is not None
+                else quantity is not None
+            )
+            if (
+                measured
+                and definition.datasets == {recipe.dataset}
+                and all(
+                    (values := definition.values.get(prop)) is not None
+                    and all(_defined_in(value, code, prop, index=index) for value in values)
+                    for prop, code in recipe.bind.items()
+                )
+            ):
+                return recipe.role
+    return None
+
+
+def _scope(
+    definition: SeriesDefinition,
+    *,
+    quantity: Quantity,
+    totals: Mapping[str, str],
+    index: CodeIndex,
+) -> str | None:
+    """The concept of `Quantity.scopes` that every amount of the series lies within: that of its
+    whole table, or one its own codes state exactly."""
+    scopes = {quantity.scopes.get(dataset) for dataset in definition.datasets}
+    if len(scopes) == 1 and (whole := scopes.pop()) is not None:
+        return whole
+    for concept_id in sorted(set(quantity.scopes.values())):
+        concept = index.concept(concept_id)
+        for member in () if concept is None else concept.members:
+            if member.relation != "exact" or len(member.codes) != 1:
+                continue
+            ((prop, codes),) = member.bindings().items()
+            if prop in totals:
+                if any(_defined_in(totals[prop], code, prop, index=index) for code in codes):
+                    return concept_id
+            elif (values := definition.values.get(prop)) and values <= codes:
+                return concept_id
+    return None
+
+
+def _translated(
+    totals: Mapping[str, str], *, scope: str | None, index: CodeIndex
+) -> dict[str, frozenset[str]]:
+    """What other code systems call the total codes `totals`, by the concepts each states
+    exactly. Where one of them breaks the line down, the line's scope adds its own codes: DAC2a's humanitarian aid is the CRS's three purposes under ODA's type of flow."""
+    translated: dict[str, frozenset[str]] = {}
+    for prop, code in totals.items():
+        found = index.concept_of({prop: (code,)})
+        if found is None or found[1].relation != "exact":
+            continue
+        concept = found[0]
+        stated = _exact_codes(concept.id, beside=prop, index=index)
+        translated |= stated
+        detailed = any(_summable(system, index=index) for system in stated)
+        if detailed and scope is not None and scope != concept.id:
+            for system, codes in _exact_codes(scope, beside=prop, index=index).items():
+                if _summable(system, index=index):
+                    translated.setdefault(system, codes)
+    return translated
+
+
+def _exact_codes(concept_id: str, *, beside: str, index: CodeIndex) -> dict[str, frozenset[str]]:
+    """The codes of each code system but `beside` that states a concept exactly, each with the
+    descendants a read of it sums."""
+    concept = index.concept(concept_id)
+    return {
+        system: frozenset(read for code in codes for read in index.expansion(code))
+        for member in (() if concept is None else concept.members)
+        if member.relation == "exact" and len(member.codes) == 1
+        for system, codes in member.bindings().items()
+        if system != beside
+    }
+
+
+def _related(one: _Prepared, other: _Prepared, *, index: CodeIndex) -> SeriesFact:
+    first, second = one.definition, other.definition
+    if (first.measure, first.values, first.datasets) == (
+        second.measure,
+        second.values,
+        second.datasets,
+    ):
+        return SeriesFact(_EQUAL, refuses=True, labels=_labels(one, other, "", index=index))
+    founds = sorted(
+        _founds(one, other, index=index), key=lambda found: _place(found.dimension, index=index)
+    )
+    relation, dimension = _combined(founds)
+    refuses = (
+        relation not in (_APART, _NOT_KNOWN)
+        and all(found.refuses for found in founds)
+        and _one_account(one, other)
+    )
+    return SeriesFact(
+        relation,
+        refuses=refuses,
+        dimension=dimension,
+        labels=_labels(one, other, dimension, index=index),
+    )
+
+
+def _place(dimension: str, *, index: CodeIndex) -> tuple[int, str]:
+    """Where a dimension stands among those that may decide a relation: the table first, then the
+    code system a question names a series by, as the sector is (`house_case`), then the other
+    code systems, then the rest."""
+    declaration = index.declarations.get(dimension)
+    if dimension == _PROVENANCE:
+        return 0, dimension
+    if declaration is None:
+        return 3, dimension
+    return (2 if declaration.house_case is None else 1), dimension
+
+
+def _combined(founds: Collection[_Found]) -> tuple[SeriesRelation, str]:
+    """The relation of two series over all their dimensions, and the one that decides it. One that
+    keeps them apart settles it, and one that is not known leaves the rest unsettled."""
+    for settling in (_APART, _NOT_KNOWN):
+        for found in founds:
+            if found.relation is settling:
+                return settling, found.dimension
+    unequal = [found for found in founds if found.relation is not _EQUAL and not found.form]
+    if not unequal:
+        forms = next((found for found in founds if found.form), None)
+        return (_EQUAL, "") if forms is None else (_OVERLAPS, forms.dimension)
+    kinds = {found.relation for found in unequal}
+    if len(kinds) == 1:
+        return kinds.pop(), unequal[0].dimension
+    deciding = next((found for found in unequal if found.relation is _OVERLAPS), unequal[0])
+    return _OVERLAPS, deciding.dimension
+
+
+def _one_account(one: _Prepared, other: _Prepared) -> bool:
+    """Whether the two come from one table, or from two that report a quantity by the same
+    rules. IATI's publishers each file an account of their own (`Quantity.caveats`)."""
+    first, second = one.definition.datasets, other.definition.datasets
+    if first & second:
+        return True
+    quantity = _shared_quantity(one, other)
+    return quantity is not None and not (first | second) & quantity.caveats.keys()
+
+
+def _shared_quantity(one: _Prepared, other: _Prepared) -> Quantity | None:
+    return one.quantity if one.quantity is not None and one.quantity == other.quantity else None
+
+
+def _founds(one: _Prepared, other: _Prepared, *, index: CodeIndex) -> Iterator[_Found]:
+    """The relation of the two on each dimension they differ on."""
+    if {one.role, other.role} == {"bilateral", "imputed"}:
+        yield _Found(_APART, False, _MEASURED_PROPERTY)
+        return
+    quantity = _shared_quantity(one, other)
+    if quantity is not None and None not in (one.scope, other.scope) and one.scope != other.scope:
+        yield _Found(_APART, False, ODA_FLOW_SYSTEM)
+        return
+    first, second = one.definition, other.definition
+    one_table = bool(first.datasets & second.datasets)
+    if quantity is None and first.datasets and second.datasets and not one_table:
+        yield _Found(_NOT_KNOWN, False, _PROVENANCE)
+    measures = list(_measures_differ(first.measure, second.measure, quantity=quantity))
+    yield from measures
+    yield from _stated(
+        one, other, one_table=one_table, one_measure=not measures, quantity=quantity, index=index
+    )
+    yield from _through_concepts(one, other, one_table=one_table, quantity=quantity, index=index)
+
+
+def _measures_differ(
+    one: FiveTuple, other: FiveTuple, *, quantity: Quantity | None
+) -> Iterator[_Found]:
+    """The parts of the measure the two differ on. Two measures of one quantity, such as
+    commitments and disbursements or an amount and its grant equivalent, may count the same
+    money."""
+    for dimension, first, second in (
+        (_POPULATION_TYPE, one.population_type, other.population_type),
+        (_MEASURED_PROPERTY, one.measured_property, other.measured_property),
+    ):
+        if first != second:
+            yield _Found(_NOT_KNOWN if quantity is None else _OVERLAPS, False, dimension)
+    for dimension, first, second in (
+        ("statType", one.stat_type, other.stat_type),
+        ("measurementQualifier", one.measurement_qualifier, other.measurement_qualifier),
+        (
+            "measurementDenominator",
+            (one.measurement_denominator, one.denominator_unresolved),
+            (other.measurement_denominator, other.denominator_unresolved),
+        ),
+    ):
+        if first != second:
+            yield _Found(_NOT_KNOWN, False, dimension)
+
+
+def _stated(
+    one: _Prepared,
+    other: _Prepared,
+    *,
+    one_table: bool,
+    one_measure: bool,
+    quantity: Quantity | None,
+    index: CodeIndex,
+) -> Iterator[_Found]:
+    """The relation on each property that either variable states. A code system that one of two
+    tables does not use is left to `_through_concepts`."""
+    first, second = one.definition, other.definition
+    for prop in sorted(first.values.keys() | second.values.keys()):
+        if not one_measure and (prop in _MEASURE_MARKERS or index.is_table_local(prop)):
+            continue
+        if prop in first.values and prop in second.values:
+            yield _on_property(prop, first, second, one_table=one_table, index=index)
+            continue
+        stating, lacking = (first, second) if prop in first.values else (second, first)
+        if found := _inside_unstated(prop, stating, lacking, one_table=one_table):
+            yield found if stating is first else _mirrored(found)
+        elif quantity is None or one_table or not _unused(prop, lacking, index=index):
+            yield _Found(_NOT_KNOWN, False, prop)
+
+
+def _unused(prop: str, definition: SeriesDefinition, *, index: CodeIndex) -> bool:
+    """Whether `prop` is a code system that no dataset of the definition uses."""
+    return prop in index.declarations and not any(
+        prop in index.code_systems_of(dataset) for dataset in definition.datasets
+    )
+
+
+def _inside_unstated(
+    prop: str, stating: SeriesDefinition, lacking: SeriesDefinition, *, one_table: bool
+) -> _Found | None:
+    """The series that states `prop` inside the one that leaves it out, where a partition declares
+    the series without the property as the total."""
+    values = stating.values[prop]
+    partition = _partition(prop, measure=stating.measure, total=None)
+    if partition is None or not values or not values <= {part.value for part in partition.parts}:
+        return None
+    if not one_table and (partition.population_type is None or stating.measure != lacking.measure):
+        return None
+    shared = stating.datasets & lacking.datasets
+    return _Found(_INSIDE, bool(shared) and shared <= set(partition.refuses_in), prop)
+
+
+def _through_concepts(
+    one: _Prepared,
+    other: _Prepared,
+    *,
+    one_table: bool,
+    quantity: Quantity | None,
+    index: CodeIndex,
+) -> Iterator[_Found]:
+    """What the concepts say of two series of one quantity whose tables code it differently, or
+    of two lines of one table that its own codes leave apart."""
+    if quantity is None:
+        return
+    readings = [{**each.translated, **each.definition.values} for each in (one, other)]
+    for prop in sorted(one.translated.keys() | other.translated.keys()):
+        if prop not in readings[0] or prop not in readings[1]:
+            continue
+        found = _on_flow(prop, *(reading[prop] for reading in readings)) or _on_values(
+            prop, *(reading[prop] for reading in readings), datasets=frozenset(), index=index
+        )
+        if not one_table or found.relation is _APART:
+            yield found
+    if one_table:
+        return
+    yield from _beyond_codes(one, other, quantity=quantity, index=index)
+    yield from map(_mirrored, _beyond_codes(other, one, quantity=quantity, index=index))
+
+
+def _on_flow(prop: str, one: Values, other: Values) -> _Found | None:
+    """Not known where one side is ODA and the other a flow that a DAC table may count in its ODA
+    line and the CRS records beside it, `None` for every other pair."""
+    if prop != ODA_FLOW_SYSTEM or one is None or other is None or one == other:
+        return None
+    oda = frozenset({ODA_FLOW})
+    beside = _ODA_FLOWS - oda
+    doubtful = (one == oda and other & beside) or (other == oda and one & beside)
+    return _Found(_NOT_KNOWN, False, prop) if doubtful else None
+
+
+def _beyond_codes(
+    coded: _Prepared, total: _Prepared, *, quantity: Quantity, index: CodeIndex
+) -> Iterator[_Found]:
+    """The code systems that `coded` states and the table of `total` does not use. `total` has
+    every value of them where its line is one the concepts translate, as total ODA has every
+    sector. A system that tells whole tables apart, the type of flow, is not known where nothing
+    states it."""
+    definition = coded.definition
+    unused = [prop for prop in definition.values if _unused(prop, total.definition, index=index)]
+    stated = [each.definition.values.keys() | each.translated.keys() for each in (coded, total)]
+    shared = (coded.translated.keys() | total.translated.keys()) & stated[0] & stated[1]
+    readable = total.translated.keys() & stated[0]
+    scope_systems = {
+        system
+        for concept_id in quantity.scopes.values()
+        if (concept := index.concept(concept_id)) is not None
+        for member in concept.members
+        for system in member.code_systems
+    }
+    for prop in sorted(unused):
+        if prop in total.translated or (prop in coded.total_codes and shared):
+            continue
+        whole = readable and prop not in scope_systems and _summable(prop, index=index)
+        if whole and not index.is_table_local(prop):
+            yield _Found(_INSIDE, True, prop)
+        else:
+            yield _Found(_NOT_KNOWN, False, prop)
+
+
+def _summable(system: str, *, index: CodeIndex) -> bool:
+    declaration = index.declarations.get(system)
+    return declaration is not None and declaration.summable
+
+
+def _on_property(
+    prop: str,
+    one: SeriesDefinition,
+    other: SeriesDefinition,
+    *,
+    one_table: bool,
+    index: CodeIndex,
+) -> _Found:
+    """The relation on a property both variables state."""
+    first, second = one.values[prop], other.values[prop]
+    found = _on_values(prop, first, second, datasets=one.datasets & other.datasets, index=index)
+    if found.relation is _APART and not one_table:
+        # A transaction whose publisher gives no code may be any that another table codes.
+        both = (first or frozenset()) | (second or frozenset())
+        codes = [index.code_by_dcid(value) for value in both]
+        if _summable(prop, index=index) and any(row and row.code is None for row in codes):
+            return _Found(_NOT_KNOWN, False, prop)
+    return found
+
+
+def _on_values(
+    prop: str, one: Values, other: Values, *, datasets: frozenset[str], index: CodeIndex
+) -> _Found:
+    """The relation of two sets of values of one property. In a `summable` system a row has one
+    code and a parent's rows are apart from its children's, so the sets decide. Elsewhere a value
+    may be the total of others, and each two are compared by what is declared of them."""
+    if one == other:
+        return _Found(_EQUAL, True, prop)
+    if one is None or other is None:
+        return _Found(_INCLUDES if one is None else _INSIDE, True, prop)
+    if _summable(prop, index=index):
+        if not one & other:
+            return _Found(_APART, False, prop)
+        if one < other:
+            return _Found(_INSIDE, True, prop)
+        return _Found(_INCLUDES if one > other else _OVERLAPS, True, prop)
+    pairs = {
+        (first, second): _on_value(prop, first, second, datasets=datasets, index=index)
+        for first in one
+        for second in other
+    }
+    if len(pairs) == 1:
+        return next(iter(pairs.values()))
+    if all(found.relation is _APART for found in pairs.values()):
+        return _Found(_APART, False, prop)
+    inside = _all_held(one, other, pairs)
+    if inside is not None:
+        return _Found(_INSIDE, inside, prop)
+    includes = _all_held(other, one, {(b, a): _mirrored(found) for (a, b), found in pairs.items()})
+    if includes is not None:
+        return _Found(_INCLUDES, includes, prop)
+    shared = [found for found in pairs.values() if found.relation not in (_APART, _NOT_KNOWN)]
+    if shared:
+        return _Found(_OVERLAPS, any(found.refuses for found in shared), prop)
+    return _Found(_NOT_KNOWN, False, prop)
+
+
+def _all_held(
+    held: frozenset[str], holders: frozenset[str], pairs: Mapping[tuple[str, str], _Found]
+) -> bool | None:
+    """Whether a refusal may rest on each of `held` being one of `holders` or inside one, `None`
+    where some is not."""
+    strong = True
+    for value in held:
+        found = [
+            pair.refuses
+            for holder in holders
+            if (pair := pairs[value, holder]).relation in (_EQUAL, _INSIDE)
+        ]
+        if not found:
+            return None
+        strong = strong and any(found)
+    return strong
+
+
+def _on_value(
+    prop: str, one: str, other: str, *, datasets: frozenset[str], index: CodeIndex
+) -> _Found:
+    """The relation of two values of a property whose values may be totals of others."""
+    if one == other:
+        return _Found(_EQUAL, True, prop)
+    forms = _FORMS.get(prop)
+    if forms is not None and {one, other} <= {form.value for form in forms.forms}:
+        return _Found(_OVERLAPS, True, prop, form=True)
+    if index.defined_within(one, other):
+        return _Found(_INSIDE, True, prop)
+    if index.defined_within(other, one):
+        return _Found(_INCLUDES, True, prop)
+    for partition in PARTITIONS:
+        if partition.property != prop:
+            continue
+        parts = {part.value for part in partition.parts}
+        if {one, other} <= parts:
+            return _Found(_APART, False, prop)
+        refuses = bool(datasets & set(partition.refuses_in))
+        if one in parts and other == partition.total:
+            return _Found(_INSIDE, refuses, prop)
+        if other in parts and one == partition.total:
+            return _Found(_INCLUDES, refuses, prop)
+    if index.code_within(one, other) or other in index.value_ancestors(one):
+        return _Found(_INSIDE, False, prop)
+    if index.code_within(other, one) or one in index.value_ancestors(other):
+        return _Found(_INCLUDES, False, prop)
+    return _Found(_NOT_KNOWN, False, prop)
+
+
+def _defined_in(value: str, code: str, prop: str, *, index: CodeIndex) -> bool:
+    """Whether a declaration makes `value` the code `code` or a part of it."""
+    return (
+        value == code
+        or index.defined_within(value, code)
+        or any(
+            partition.property == prop
+            and partition.total == code
+            and value in {part.value for part in partition.parts}
+            for partition in PARTITIONS
+        )
+    )
+
+
+def _mirrored(found: _Found) -> _Found:
+    return replace(found, relation=_MIRRORED.get(found.relation, found.relation))
+
+
+def _partition(prop: str, *, measure: FiveTuple, total: str | None) -> DeclaredPartition | None:
+    return next(
+        (
+            partition
+            for partition in PARTITIONS
+            if partition.property == prop
+            and partition.total == total
+            and partition.population_type in (None, measure.population_type)
+            and partition.measured_property in (None, measure.measured_property)
+        ),
+        None,
+    )
+
+
+def _labels(
+    one: _Prepared, other: _Prepared, dimension: str, *, index: CodeIndex
+) -> tuple[str, str]:
+    return _label(one, dimension, index=index), _label(other, dimension, index=index)
+
+
+def _label(prepared: _Prepared, dimension: str, *, index: CodeIndex) -> str:
+    """What a sentence calls the series where `dimension` tells it from another: the name of its
+    value there, else that of its line in its table or of its first code, else its own name."""
+    definition = prepared.definition
+    if name := _measure_name(definition, dimension) or _value_name(
+        dimension, definition.values.get(dimension), index=index
+    ):
+        return name
+    unstated = _partition(dimension, measure=definition.measure, total=None)
+    if (
+        unstated is not None
+        and unstated.population_type is not None
+        and dimension not in definition.values
+    ):
+        return unstated.total_name
+    naming = {*definition.values} - prepared.total_codes.keys() - _FORMS.keys()
+    for prop in (
+        *prepared.total_codes,
+        *sorted(naming, key=lambda prop: _place(prop, index=index)),
+    ):
+        if name := _value_name(prop, definition.values.get(prop), index=index):
+            return name
+    return definition.name
+
+
+def _measure_name(definition: SeriesDefinition, dimension: str) -> str | None:
+    """The words of the declared basis (`BasisMeasure.words`) where the measure decides."""
+    if dimension not in (_POPULATION_TYPE, _MEASURED_PROPERTY):
+        return None
+    measure = (definition.measure.population_type, definition.measure.measured_property)
+    netting = definition.values.get("nettingBasis")
+    return next(
+        (
+            row.words
+            for row in BASIS_MEASURES
+            if (row.population_type, row.measured_property) == measure
+            and (row.netting_basis is None or netting == {row.netting_basis})
+        ),
+        None,
+    )
+
+
+def _value_name(prop: str, values: Values, *, index: CodeIndex) -> str | None:
+    """The one name of `values`: that of a part, a total or a form declared for the property, or of
+    the one code all of them come under."""
+    if not values:
+        return None
+    named: list[PartitionPart] = [
+        part for forms in FLOW_FORMS if forms.property == prop for part in forms.forms
+    ]
+    for partition in PARTITIONS:
+        if partition.property == prop:
+            named.extend(partition.parts)
+            if partition.total is not None:
+                named.append(PartitionPart(partition.total, partition.total_name))
+    for part in named:
+        if values == {part.value}:
+            return part.name
+    heads = [value for value in values if not any(index.code_within(value, o) for o in values)]
+    row = index.code_by_dcid(heads[0]) if len(heads) == 1 else None
+    return None if row is None else row.short_name or row.label
+
+
+__all__ = [
+    "SeriesDefinition",
+    "SeriesFact",
+    "SeriesRelations",
+    "codes_definition",
+    "relate_definitions",
+    "variable_definition",
+]

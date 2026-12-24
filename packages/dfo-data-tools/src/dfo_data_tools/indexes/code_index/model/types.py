@@ -648,6 +648,53 @@ class Quantity:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class PartitionPart:
+    """One part of a `DeclaredPartition`: a value of its property and the name a sentence
+    gives it."""
+
+    value: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredPartition:
+    """A published total and parts of it that share no amount.
+
+    `total` is the total's value of `property`, or `None` where the total is the variable that
+    leaves the property out, as the population of a country states no gender. Each part is
+    inside the total. The parts need not add up to it: net ODA includes more than grants and
+    loans. `source` is the publisher's statement that the total includes the parts.
+
+    `refuses_in` lists the datasets whose published figures agree with that statement. There a
+    sum of the total and a part is refused. Elsewhere it is served with a caution. That two
+    parts are apart holds in every dataset.
+
+    `population_type` and `measured_property` limit the partition to one measure, `None` for
+    every measure that states the property. A partition whose `total` is `None` sets both, or
+    lists in `refuses_in` the only datasets it is read in."""
+
+    property: str
+    total: str | None
+    total_name: str
+    parts: tuple[PartitionPart, ...]
+    source: str
+    refuses_in: tuple[str, ...] = ()
+    population_type: str | None = None
+    measured_property: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredForms:
+    """Values of `property` that give one flow in several forms, each with the name a sentence
+    gives it. Two forms of one flow count the same money, and neither includes the other. `source`
+    is the publisher's statement of it."""
+
+    property: str
+    forms: tuple[PartitionPart, ...]
+    source: str
+
+
 ConceptRelation = Literal["exact", "narrower", "broader"]
 """How a `ConceptMember`'s codes compare with the concept: the same scope, a part of it, or
 a scope holding it and more."""

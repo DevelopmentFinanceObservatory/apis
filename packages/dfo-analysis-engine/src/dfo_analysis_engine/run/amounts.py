@@ -26,7 +26,7 @@ result read as a root those its definition reads when it is computed again (`ont
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 import pyarrow as pa
@@ -58,6 +58,7 @@ from dfo_analysis_engine.kernel.row_codes import (
 from dfo_analysis_engine.run.shared_amounts import (
     PROVENANCE,
     Added,
+    SeriesCheck,
     same_amounts,
     shared_amount,
 )
@@ -338,9 +339,9 @@ def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Count
     """What a value of a frame counts twice, the surest found, given what the frame's values add up:
     in its own sum, or in one it was divided by. A row that names its one amount counts none
     twice. What a value takes away twice is found as well, such as Kenya in World less Kenya, less
-    Kenya. Every sum is checked in the one time `Memberships.spent` allows, and what is left when it
-    is over could not be checked, nor can a result with a sum of more amounts than
-    `Memberships.most_rows`."""
+    Kenya. With `Memberships.series`, so are two series that share amounts. Every sum is checked in
+    the one time `Memberships.spent` allows, and what is left when it is over could not be checked,
+    nor can a result with a sum of more amounts than `Memberships.most_rows`."""
     if amounts is None:
         return None
     if amounts.parts is None:
@@ -348,32 +349,86 @@ def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Count
     most = memberships.most_rows
     if memberships.spent() or (most is not None and max(amounts.sum_rows) > most):
         return CountedTwice()
-    found = _both_ways(amounts.parts, memberships=memberships)
+    if memberships.series is not None:
+        return _with_series(amounts, memberships=memberships)
+    return _of_groups(amounts, memberships=memberships)
+
+
+def _with_series(amounts: Amounts, *, memberships: Memberships) -> CountedTwice | None:
+    """What a value counts twice of one series or of two. A certain finding of two series comes
+    before all others, and is looked for first, since it refuses the figure. One that is possible
+    comes after two places or parties known to overlap."""
+    checks = []
+    for parts in _sums(amounts):
+        added = _added(parts)
+        ways = (False, True) if any(part.taken for part in parts) else (False,)
+        held = {
+            taken_away: SeriesCheck(added, memberships=memberships, taken_away=taken_away)
+            for taken_away in ways
+        }
+        for check in held.values():
+            if (found := check.certain()) is not None:
+                return found
+        checks.append(held)
+    groups = _of_groups(amounts, memberships=memberships, checks=checks)
+    if groups is not None and not groups.doubt:
+        return groups
+    for held in checks:
+        for check in held.values():
+            found = check.possible()
+            if found is not None and (
+                groups is None
+                or found.doubt < groups.doubt
+                or (bool(found.dimension) and not groups.dimension)
+            ):
+                groups = found
+    return groups
+
+
+def _sums(amounts: Amounts) -> Iterator[Sequence[CountedRows]]:
+    """The parts of each sum: what the values count, then what they are divided by in each step."""
+    yield amounts.parts or ()
     for divisors in amounts.divisors:
-        if any(one is not None and not one.doubt for one in found):
-            break
-        if memberships.spent():
-            found.append(CountedTwice())
-            break
         read = divisors.sums.unique()
-        parts = [
+        yield [
             _of_rows(part, array_kernel("is_in", part.values, value_set=read))
             for part in divisors.parts
         ]
-        found += _both_ways(parts, memberships=memberships)
+
+
+type _Checks = Mapping[bool, SeriesCheck]
+"""The check of a sum by its series, of what it adds and, where it takes anything away, of that."""
+
+
+def _of_groups(
+    amounts: Amounts, *, memberships: Memberships, checks: Sequence[_Checks] = ()
+) -> CountedTwice | None:
+    """The surest two places or parties that a value counts twice. `checks` has those of each
+    sum."""
+    found: list[CountedTwice | None] = []
+    for at, parts in enumerate(_sums(amounts)):
+        if any(one is not None and not one.doubt for one in found):
+            break
+        if at and memberships.spent():
+            found.append(CountedTwice())
+            break
+        found += _both_ways(parts, memberships=memberships, checks=checks[at] if checks else {})
     return min((one for one in found if one is not None), key=lambda one: one.doubt, default=None)
 
 
 def _both_ways(
-    parts: Sequence[CountedRows], *, memberships: Memberships
+    parts: Sequence[CountedRows], *, memberships: Memberships, checks: _Checks
 ) -> list[CountedTwice | None]:
     """What a sum of `parts` adds twice, and unless that is sure what it takes away twice."""
-    found = [shared_amount(_added(parts), memberships=memberships)]
+    found = [shared_amount(_added(parts), memberships=memberships, beside=checks.get(False))]
     if (found[0] is not None and not found[0].doubt) or not any(part.taken for part in parts):
         return found
     if memberships.spent():
         return [*found, CountedTwice()]
-    return [*found, shared_amount(_added(parts), memberships=memberships, taken_away=True)]
+    taken = shared_amount(
+        _added(parts), memberships=memberships, taken_away=True, beside=checks.get(True)
+    )
+    return [*found, taken]
 
 
 def _added(parts: Sequence[CountedRows]) -> list[Added]:

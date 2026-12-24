@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame
@@ -86,6 +87,41 @@ that names it."""
 type VariablesRead = Callable[[str], frozenset[str]]
 """The statistical variables a `stat_var` cell of a root adds up: the cell itself, or those a read
 summed under the cell's name."""
+
+
+class SeriesRelation(StrEnum):
+    """How the amounts of a first series lie to those of a second, for one place, party and
+    period."""
+
+    APART = "apart"
+    EQUAL = "equal"
+    INCLUDES = "includes"
+    """The first has all the amounts of the second."""
+    INSIDE = "inside"
+    """The second has all the amounts of the first."""
+    OVERLAPS = "overlaps"
+    """The two share some, and neither has all of the other's."""
+    NOT_KNOWN = "not_known"
+
+
+@dataclass(frozen=True, slots=True)
+class SeriesRelated:
+    """How two series relate, and with `refuses` that the fact is strong enough to refuse a figure
+    that adds both. It says nothing beside `APART` and `NOT_KNOWN`."""
+
+    relation: SeriesRelation
+    refuses: bool = False
+
+
+type RelateSeries = Callable[[str, str], SeriesRelated]
+"""How the first of two statistical variables relates to the second: `relate(one, other)`.
+
+The two are never equal, and are written as the `stat_var` cells of the roots write them, or as
+`VariablesRead` gives them. The places, parties, periods and reporters of the amounts are no part
+of the question, since the check compares those itself. The answer to `relate(other, one)` is the
+same with `INCLUDES` and `INSIDE` exchanged, so a pair is asked once, in either order. A variable
+that is not known gives `NOT_KNOWN` and no error. A check of 300 series asks 44,850 times in the
+time it has (`Memberships.spent`), so an answer reads nothing."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,7 +210,7 @@ def _own_amounts(content_version: str, frame: Frame, most_rows: int | None) -> A
 
 @dataclass(frozen=True, slots=True)
 class CountedTwice:
-    """Two groups a value adds up although both include the same amounts.
+    """Two groups, or two series, a value adds up although both include the same amounts.
 
     `refs` are the two places or parties, one ref twice where the value adds one place's amounts
     twice, and empty where the check could not be made. `member` is a place or party inside both,
@@ -182,7 +218,16 @@ class CountedTwice:
     are not all known, so that they may or may not share any. `in_some_years` is the one of the two
     that `member` was in for some years only. `period` is the period of an amount both
     have, or empty. `taken_away` says that the value takes the amounts of both away, where else it
-    adds them. `names` maps each ref to the name the caller gives it, empty until it does."""
+    adds them. `names` maps each ref to the name the caller gives it, empty until it does.
+
+    `dimension` is the column the two are values of: a role column for two places or parties, the
+    `stat_var` column for two series, and empty where the check could not be made. A finding whose
+    amounts are of two series names them in `series`, with their `relation` (`EQUAL`, `INCLUDES`,
+    `OVERLAPS` or `NOT_KNOWN`), the first being the one that includes the other. One of two series
+    has no `refs`. One that has both is of two places or parties, and its series surely share
+    amounts. `certain` says that the value surely counts the amounts of two series twice, on a fact
+    that may refuse it. Every other finding is possible at most, that of two places or parties
+    too, as the weaker fact."""
 
     refs: tuple[str, str] | tuple[()] = ()
     member: str | None = None
@@ -190,10 +235,16 @@ class CountedTwice:
     period: str = ""
     taken_away: bool = False
     names: Mapping[str, str] = field(default_factory=dict)
+    dimension: str = ""
+    series: tuple[str, str] | tuple[()] = ()
+    relation: SeriesRelation | None = None
+    certain: bool = False
 
     @property
     def doubt(self) -> int:
         """How far the two are from being known to share an amount (`overlap_doubt`)."""
+        if self.certain:
+            return 0
         return overlap_doubt(self.member, self.in_some_years)
 
 
@@ -203,7 +254,8 @@ class Memberships:
     (`dfo_analysis_engine.kernel.party_totals`), which `places` overlap, what is known of one
     `party`, what two of them share in a period (`shared_in`) and what others leave of it
     (`left_over`, whose reads for many members `ahead` makes as one), which parties `may_meet`, and
-    the `variables` a root's `stat_var` cell adds up.
+    the `variables` a root's `stat_var` cell adds up. `series` relates two variables, and without it
+    two amounts of different variables share nothing.
     `failed` is called where a check cannot be made. `spent` says that the time of the check, which
     starts when it is first asked, is over. `stored` gives what the values of a root add up.
     `with_result` asks an evaluation to state what its result adds up
@@ -223,6 +275,7 @@ class Memberships:
     ahead: ReadAhead = lambda role, one, other, taken: None
     may_meet: MayMeet = lambda role, one, other: False
     variables: VariablesRead = lambda stat_var: frozenset({stat_var})
+    series: RelateSeries | None = None
     failed: Callable[[], None] = lambda: None
     spent: Callable[[], bool] = lambda: False
     stored: StoredAmounts = _own_amounts

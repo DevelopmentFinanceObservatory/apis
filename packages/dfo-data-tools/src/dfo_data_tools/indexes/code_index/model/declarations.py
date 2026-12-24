@@ -17,10 +17,13 @@ from dfo_data_tools.indexes.code_index.model.types import (
     CompositeDeclaration,
     DatasetDeclaration,
     DeclaredDefault,
+    DeclaredForms,
+    DeclaredPartition,
     HouseDefaultCase,
     MeasureAxis,
     NationalCurrency,
     NotedWord,
+    PartitionPart,
     PartyClass,
     PartyKind,
     PartyWord,
@@ -654,6 +657,123 @@ QUANTITIES: tuple[Quantity, ...] = (
         datasets=(CRS, DAC1, DAC2A, _DAC2B, IATI),
         caveats={IATI: ("overlapping_reporters",)},
         scopes={DAC2A: "oda", _DAC2B: "official_non_concessional_flows"},
+    ),
+)
+
+
+# The published totals and their parts (`DeclaredPartition`), which decide whether a sum of two
+# series counts an amount twice (`dfo_data_tools.indexes.code_index.model.series_relations`). A
+# `refuses_in` dataset is one whose published figures show each part inside its total. A new
+# partition is a row here.
+PARTITIONS: tuple[DeclaredPartition, ...] = (
+    # Net loans are negative where repayments exceed new lending, so a part may be larger in size
+    # than the total that includes it.
+    DeclaredPartition(
+        property="dac2aAidType",
+        total=DAC2A_TOTAL_ODA,
+        total_name="total ODA",
+        parts=(
+            PartitionPart("DAC2aAidType201", "ODA grants"),
+            PartitionPart("DAC2aAidType218", "ODA loans and other long-term capital"),
+        ),
+        source="OECD DAC2a: total ODA is grants plus loans and other long-term capital.",
+        refuses_in=(DAC2A,),
+    ),
+    DeclaredPartition(
+        property="dac1AidType",
+        total=DAC1_TOTAL_ODA,
+        total_name="total ODA",
+        parts=(
+            PartitionPart(DAC1_BILATERAL_ODA, "bilateral ODA"),
+            PartitionPart(DAC1_MULTILATERAL_ODA, "multilateral ODA"),
+        ),
+        source="OECD DAC1: ODA (I) is bilateral ODA (I.A) plus multilateral ODA (I.B).",
+        refuses_in=(DAC1,),
+    ),
+    # A DAC table's line that states no type of finance is the line's total. DAC2b's lines are
+    # unchecked, so they give a caution.
+    DeclaredPartition(
+        property="dacTypeOfFinance",
+        total=None,
+        total_name="grants and non-grants",
+        parts=(
+            PartitionPart("DACTypeOfFinanceGrants", "grants"),
+            PartitionPart("DACTypeOfFinanceNonGrants", "non-grants"),
+        ),
+        source="OECD DAC1 and DAC2a: a line's amount is its grants plus its non-grants.",
+        refuses_in=(DAC1, DAC2A),
+    ),
+    DeclaredPartition(
+        property="financialFlowType",
+        total="ServicingPayment",
+        total_name="debt service",
+        parts=(
+            PartitionPart("PrincipalRepayment", "principal repayments"),
+            PartitionPart("InterestPayment", "interest payments"),
+        ),
+        source=(
+            "World Bank IDS, DT.TDS.DLXF.CD: debt service is the sum of principal repayments and"
+            " interest payments actually made."
+        ),
+        refuses_in=(IDS,),
+    ),
+    # The OECD's climate-related development finance and the UNFCCC reports use the same
+    # objectives. Their figures are unchecked, so they give a caution.
+    DeclaredPartition(
+        property="climatePolicyObjective",
+        total=CLIMATE_FINANCE,
+        total_name="climate finance",
+        parts=(
+            PartitionPart("AdaptationOnlyClimateChangePolicyObjective", "adaptation finance"),
+            PartitionPart("MitigationOnlyClimateChangePolicyObjective", "mitigation finance"),
+            PartitionPart("CrossCuttingClimateChangePolicyObjective", "cross-cutting finance"),
+            PartitionPart(
+                "UnspecifiedClimateChangePolicyObjective",
+                "climate finance of an unspecified objective",
+            ),
+        ),
+        source=(
+            "ONE Data Climate Finance: the total is adaptation only, mitigation only,"
+            " cross-cutting and unspecified."
+        ),
+        refuses_in=(_ONE_CLIMATE_FINANCE,),
+    ),
+    # Several publishers give a figure for one population variable, and a read may take the
+    # total from one and a part from another, so no part of a population refuses.
+    DeclaredPartition(
+        property="gender",
+        total=None,
+        total_name="the whole population",
+        parts=(PartitionPart("Female", "women and girls"), PartitionPart("Male", "men and boys")),
+        source="World Bank WDI, SP.POP.TOTL.FE.IN and SP.POP.TOTL.MA.IN.",
+        population_type="Person",
+        measured_property="count",
+    ),
+    DeclaredPartition(
+        property="age",
+        total=None,
+        total_name="the whole population",
+        parts=(
+            PartitionPart("Years0To14", "people aged 0 to 14"),
+            PartitionPart("Years15To64", "people aged 15 to 64"),
+            PartitionPart("Years65Onwards", "people aged 65 and over"),
+        ),
+        source="World Bank WDI, SP.POP.0014.TO, SP.POP.1564.TO and SP.POP.65UP.TO.",
+        population_type="Person",
+        measured_property="count",
+    ),
+)
+
+
+# The properties whose values give one flow in several forms (`DeclaredForms`).
+FLOW_FORMS: tuple[DeclaredForms, ...] = (
+    DeclaredForms(
+        property="nettingBasis",
+        forms=(
+            PartitionPart("Gross", "gross disbursements"),
+            PartitionPart("Net", "net disbursements"),
+        ),
+        source="OECD DAC: net disbursements are gross disbursements less repayments received.",
     ),
 )
 

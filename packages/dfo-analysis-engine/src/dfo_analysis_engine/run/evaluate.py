@@ -284,9 +284,10 @@ class Evaluation:
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
     `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in `calls.call_verb`'s
-    order, `frame_ref` first, and each root node as `{"root": i}`. `counted_twice` is two places or
-    parties that a value of the frame adds up although both include the same amounts, or may
-    (`run.amounts.counted_twice`), and names none where that could not be checked. `amounts` is
+    order, `frame_ref` first, and each root node as `{"root": i}`. `counted_twice` is two places,
+    two parties or two series that a value of the frame adds up although both include the same
+    amounts, or may (`run.amounts.counted_twice`), and names none where that could not be checked.
+    One that is `certain` is for the caller to refuse the figure on. `amounts` is
     what each row of `frame` adds up, where the policy's `Memberships.with_result` asks and a row
     does not name it itself, and `counted_twice` is then `None`."""
 

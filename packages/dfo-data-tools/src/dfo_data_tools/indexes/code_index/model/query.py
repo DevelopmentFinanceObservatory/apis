@@ -1000,6 +1000,22 @@ class CodeIndex:
                     frontier.append(parent)
         return False
 
+    def defined_within(self, code: str, ancestor: str) -> bool:
+        """Whether a declaration alone puts `code` within `ancestor`
+        (`CodeSystemDeclaration.nested_within`), in one step or several. The parents the graph
+        gives are left out, so this is the narrower test of `code_within`. False where the two
+        are one code."""
+        seen: set[str] = set()
+        frontier = [code]
+        while frontier:
+            for above in self._nested_within.get(frontier.pop(), ()):
+                if above == ancestor:
+                    return True
+                if above not in seen:
+                    seen.add(above)
+                    frontier.append(above)
+        return False
+
     # --- Value parents ---
 
     def value_ancestors(self, dcid: str) -> tuple[str, ...]:
