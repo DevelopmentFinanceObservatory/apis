@@ -3,7 +3,7 @@ not known (`absent_codes`), and the caution of a value that adds two organisatio
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
@@ -16,6 +16,8 @@ from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
 from dfo_apis.stores.specs import runtime
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
@@ -32,6 +34,8 @@ from tests.apis.datasets.render.test_render_groupby_declaration import (
 )
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
+_SCHOOLS = replace(_PURPOSE_HEALTH, dcid="dcid:CRSPurposeCode113", code="113", label="Schools")
+_EARLY = ("2021", "2022", "2023")
 _LINES = {
     "a": Lines(
         keys=frozenset({"crsPurpose", "recipient"}),
@@ -77,14 +81,37 @@ def _source(
     first_year: int = 2021,
     health: tuple[str, ...] = ("2021", "2023"),
     absent_zero: bool = True,
+    net: Mapping[CodeRow, tuple[str, ...]] | None = None,
 ) -> StoredVersions:
     """A build over the rows of Kenya that North files on health in the years `health` and South
     files on malaria from `first_year` to `last_year`. North has no data in 2024. The definition
-    resolved to both, and `absent_zero` is whether the dataset counts a code with no row as zero."""
+    resolved to both, and `absent_zero` is whether the dataset counts a code with no row as zero.
+    South files the purposes `net` too in the years of each, under another measure."""
+    years = range(first_year, last_year + 1)
     rows = [
         *(("SV_health", year, 10.0, _NORTH) for year in health),
-        *(("SV_malaria", str(year), 4.0, _SOUTH) for year in range(first_year, last_year + 1)),
+        *(("SV_malaria", str(year), 4.0, _SOUTH) for year in years),
     ]
+    index = _ledger_index(absent_zero=absent_zero)
+    resolved = ["SV_health", "SV_malaria"]
+    for purpose, filed in (net or {}).items():
+        name = f"SV_net_{purpose.code}"
+        rows += [(name, year, 3.0, _SOUTH) for year in filed]
+        resolved.append(name)
+        variable = replace(
+            index.statvars[0],
+            dcid=name,
+            measurement_qualifier="Net",
+            constraint_properties={"crsPurpose": purpose.dcid},
+        )
+        index = CodeIndex(
+            stamp=index.stamp,
+            declarations=tuple(index.declarations.values()),
+            codes=(_PURPOSE_HEALTH, _PURPOSE_MALARIA, _SCHOOLS),
+            statvars=(*index.statvars, variable),
+            datasets=tuple(index.datasets.values()),
+            dataset_members={_LEDGER: (_NORTH, _SOUTH)},
+        )
     columns = ("financingProvider", "financingRecipient", "time_period", "value")
     frame = frame_of_rows(
         ("stat_var", *columns, "measurementMethod", "provenance", "reporting_organisation", "unit"),
@@ -109,7 +136,7 @@ def _source(
         store=cast(Any, None),
         reads={},
         enrichment=cast(Any, None),
-        groupby_index=_ledger_index(absent_zero=absent_zero),
+        groupby_index=index,
         coverage=lambda: _HELD_COVERAGE,
         checks_codes=True,
         definitions={
@@ -132,8 +159,7 @@ def _source(
             manifest={
                 "trace": {
                     "resolved_stat_vars": [
-                        {"ref": f"dcid:{ref}", "observation_count": 1}
-                        for ref in ("SV_health", "SV_malaria")
+                        {"ref": f"dcid:{ref}", "observation_count": 1} for ref in resolved
                     ]
                 }
             },
@@ -289,6 +315,50 @@ def test_a_read_that_adds_codes_misses_one_that_has_no_row_in_any_year(monkeypat
             groupby={"by": ["crsCooperationModality", "time_period"], "op": "sum"},
         )
 
+    assert missing.value.precondition == "missing_members"
+
+
+def test_a_code_missing_of_one_measure_is_missed_beside_rows_of_another(monkeypatch):
+    source = _source(monkeypatch, health=(), absent_zero=False, net={_SCHOOLS: _EARLY})
+    kept = _filter("crsPurpose", _PURPOSE_MALARIA.dcid, _PURPOSE_HEALTH.dcid)
+
+    with pytest.raises(RollupNotSummableError) as missing:
+        _computed(source, kept, _sum("recipient", source="kept"))
+
+    assert missing.value.precondition == "missing_members"
+
+
+@pytest.mark.parametrize("filed", [_EARLY, ()], ids=["with-rows", "with-none"])
+def test_a_code_that_one_measure_alone_has_is_not_missed_of_the_other(monkeypatch, filed):
+    source = _source(
+        monkeypatch, last_year=2023, health=_EARLY, absent_zero=False, net={_SCHOOLS: filed}
+    )
+
+    frame = source.root_frame(
+        source.version(_A.version_id),
+        groupby={"by": ["crsCooperationModality", "time_period"], "op": "sum"},
+    )
+
+    totals = sorted((row["time_period"], row["value"]) for row in frame.table.to_pylist())
+    assert totals == sorted((*((year, 14.0) for year in _EARLY), *((year, 3.0) for year in filed)))
+
+
+@pytest.mark.parametrize("health", [_EARLY, ()], ids=["both-codes", "one-code"])
+def test_the_total_of_a_measure_with_rows_of_one_code_misses_the_other(monkeypatch, health):
+    """Of net aid malaria alone has rows, so its total lacks health."""
+    net = {_PURPOSE_HEALTH: health, _PURPOSE_MALARIA: _EARLY}
+    source = _source(monkeypatch, last_year=2023, health=_EARLY, absent_zero=False, net=net)
+    version = source.version(_A.version_id)
+
+    def summed() -> list[float]:
+        frame = source.root_frame(version, groupby=build._TOTAL)
+        return sorted(row["value"] for row in frame.table.to_pylist())
+
+    if health:
+        assert summed() == [6.0] * 3 + [14.0] * 3
+        return
+    with pytest.raises(RollupNotSummableError) as missing:
+        summed()
     assert missing.value.precondition == "missing_members"
 
 

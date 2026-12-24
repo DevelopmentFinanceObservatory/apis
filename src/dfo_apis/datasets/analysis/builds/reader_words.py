@@ -16,6 +16,9 @@ from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains
 NAMED = 5
 """The most members a sentence names. The `params` beside it name more."""
 
+_NAMED_SPANS = 3
+"""The most spans of years a sentence names."""
+
 DATA = "the data"
 """What a sentence calls an input whose measure has no name, or that needs none."""
 
@@ -255,6 +258,33 @@ def cells_text(
     return f"{text}." if side == DATA else f"{text} in {side}."
 
 
+def measures_text(params: Mapping[str, Any], *, data: str, changes: bool) -> str:
+    """The figures that rest on two measures of `data`, each of which serves its own years.
+    `changes` says that every one is a change from one year to another."""
+    measures = params["measures"]
+    of = "" if data == DATA else f" of {data}"
+    both = "the two" if len({measure["label"] for measure in measures}) == 2 else "them"
+    named = listed([" ".join((each["label"], *_when(each))) for each in measures])
+    text = f"The figures{of} are {named}, which are different measures, so"
+    if not (spans := params.get("spans", ())):
+        return f"{text} a figure over years of each may mix {both}."
+    shown = [f"{span['from']} to {span['to']}" for span in spans[:_NAMED_SPANS]]
+    if more := params["count"] - len(shown):
+        shown.append(f"{_counted(more, 'other span')} of years")
+    noun, verb = ("change", "mix") if changes else ("figure", "mix")
+    if len(shown) == 1:
+        return f"{text} the {noun} from {shown[0]} {verb}es {both}."
+    return f"{text} the {noun}s from {listed(shown)} {verb} {both}."
+
+
+def _when(measure: Mapping[str, Any]) -> list[str]:
+    """The years that `measure` serves, in words."""
+    first, last = measure.get("from"), measure.get("to")
+    if first is None:
+        return [] if last is None else [f"up to {last}"]
+    return [f"from {first}" if last is None else f"from {first} to {last}"]
+
+
 def _members(params: Mapping[str, Any]) -> str:
     """The members or combinations that `params` names, in words, and how many more it counts."""
     keys = params.get("combinations") or [[member] for member in params.get("members", ())]
@@ -282,6 +312,7 @@ __all__ = [
     "kept_input",
     "keys_text",
     "listed",
+    "measures_text",
     "parties_text",
     "period_word",
     "sentence",

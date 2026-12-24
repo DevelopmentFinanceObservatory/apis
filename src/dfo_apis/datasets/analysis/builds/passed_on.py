@@ -18,6 +18,7 @@ from typing import Any
 
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PARTY_WORDS, Lines
+from dfo_apis.datasets.analysis.builds.measure_changes import MEASURES_MIXED
 from dfo_apis.datasets.analysis.builds.reader_words import DATA, Sides, listed, sentence
 from dfo_apis.datasets.serving.builds.facts import (
     COUNTRIES_WITH_DATA,
@@ -198,11 +199,12 @@ def _reads_others(step: Mapping[str, Any]) -> bool:
 
 def _what(warning: Caution) -> tuple[str, str] | None:
     """What `warning` is about, where a calculation and its input can state one and the same: that a
-    value adds reporters, or counts two places twice. Any other names steps of one definition."""
+    value adds reporters, counts two places twice, or mixes two measures. Any other names steps
+    of one definition."""
     match warning["code"]:
         case code if code == REPORTERS_SUMMED:
             return code, ""
-        case code if code == PLACES_OR_DONORS_OVERLAP:
+        case code if code in (PLACES_OR_DONORS_OVERLAP, MEASURES_MIXED):
             return code, json.dumps(warning.get("params"), sort_keys=True)
     return None
 

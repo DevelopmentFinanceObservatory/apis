@@ -18,6 +18,7 @@ from dfo_analysis_engine.refusal import RefusalCode as EngineRefusalCode
 from dfo_analysis_engine.run.calls import CarriedFacts, facts_stand
 from dfo_analysis_engine.run.evaluate import (
     Evaluation,
+    InputRefused,
     Policy,
     RootFrame,
     StepCall,
@@ -74,6 +75,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     HeadsUnsettled,
     Latest,
     LocatedRoot,
+    RefusesInputs,
     RenderNeeded,
     ResolvedRoot,
     RootSource,
@@ -570,6 +572,7 @@ def evaluated(
         memberships=memberships,
         overlapping=overlapping,
         enrichment=enrichment,
+        input_refused=source.input_refused if isinstance(source, RefusesInputs) else None,
     )
     if source.code_index is None:
         return computed
@@ -610,6 +613,7 @@ def evaluated_frames(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
+    input_refused: InputRefused | None,
     memberships: Memberships | None = None,
     overlapping: frozenset[str] | None = None,
     enrichment: EnrichmentLookup | None = None,
@@ -617,7 +621,7 @@ def evaluated_frames(
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
     (`Engine.matched`). `memberships`, `overlapping` and `enrichment` are as `evaluated` takes
-    them. Times under the `evaluate` phase.
+    them, and `input_refused` as `evaluate.Policy` does. Times under the `evaluate` phase.
 
     Raises:
         AnalysisTooLarge: The frame passes the rows the publish door stores
@@ -634,6 +638,7 @@ def evaluated_frames(
             memberships=memberships,
             overlapping=overlapping,
             enrichment=enrichment,
+            input_refused=input_refused,
         )
 
 
@@ -648,6 +653,7 @@ def _evaluated_tree(
     memberships: Memberships | None,
     overlapping: frozenset[str] | None,
     enrichment: EnrichmentLookup | None,
+    input_refused: InputRefused | None,
 ) -> Computed:
     """`evaluated_frames` outside its phase."""
     engine = Engine(frames=frames, resolved=resolved, codes=codes)
@@ -704,6 +710,7 @@ def _evaluated_tree(
                 total_members=party_total_members(codes, ordered),
                 memberships=memberships,
                 sums_by_members=sums_by_members,
+                input_refused=input_refused,
                 # A derived version states them as warnings (`builds.build.build_derived`).
                 states_coverage=sums_by_members,
             ),

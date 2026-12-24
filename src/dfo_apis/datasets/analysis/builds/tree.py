@@ -49,7 +49,9 @@ two of them by columns, the engine counts each pair once, with the periods both 
 beside such a step, such as a span joined to a `growth` of an annual input, has no period the
 anchor counts and stays out of it. Each is counted without the code columns an `aggregate` over it
 names (`codes`), and without those a derived input was broken down by (`Lines.broken_down`), so a
-definition and the same steps stored apart count one year. A code with no row in a year is one with
+definition and the same steps stored apart count one year where the stored steps keep every line
+beside those codes. A stored `filter`, `rank` or sum over a party counts its latest year over the
+rows it has, which can be another year than over the rows of its input. A code with no row in a year is one with
 no amount, so the lines of a breakdown do not decide the latest year, and its total does.
 
 The compiler refuses a step whose every build the engine would refuse, whatever the data, by
@@ -501,10 +503,14 @@ def step_at(definition: Mapping[str, Any], path: Sequence[str]) -> Mapping[str, 
     steps = {step["as"]: step for step in definition["steps"]}
     step = definition["steps"][-1]
     for slot in path:
-        side = "input" if slot == SLOTS[_verb(step)][0] else "of"
-        if (step := steps.get(step.get(side, ""))) is None:
+        if (step := steps.get(step.get(side_of(step, slot), ""))) is None:
             return None
     return step
+
+
+def side_of(step: Mapping[str, Any], slot: str) -> str:
+    """The member of `step` that names what its verb reads in the engine's `slot`."""
+    return "input" if slot == SLOTS[_verb(step)][0] else "of"
 
 
 def ends_before_it_starts(definition: Mapping[str, Any], refused: AnalysisRefused) -> bool:

@@ -17,7 +17,7 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, enrichment_role
 from dfo_apis.datasets.analysis.builds.lines import Lines, relative_periods, stated_period
 from dfo_apis.datasets.analysis.builds.reader_words import period_word
-from dfo_apis.datasets.analysis.builds.tree import step_at, steps_running
+from dfo_apis.datasets.analysis.builds.tree import side_of, step_at, steps_running
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
@@ -240,7 +240,9 @@ def _step_detail(
     step = _step_words(verb, definition) if name is None else f"the step {name}"
     if refusal.code is RefusalCode.PLACE_LEVELS_MIXED:
         return _levels_mixed(refusal, verb=verb, lines=lines)
-    if why := _why_unsummed(refusal, name, definition):
+    if why := _two_measures(refusal, name, definition, lines=lines) or _why_unsummed(
+        refusal, name, definition
+    ):
         return why
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
@@ -366,24 +368,50 @@ def _why_unsummed(refusal: Refusal, name: str | None, definition: Mapping[str, A
         for source in sorted(read[step_name]):
             if (why := found.get(inputs[source])) is None:
                 continue
-            step = f"The step {step_name}"
-            if column := why.get("column"):
-                return (
-                    f"{step} reads several codes of {column} from {source}, and those codes "
-                    "overlap, so they do not add up. Make one dataset for each code to read, with "
-                    f"shape.slots.{column} set to that code."
-                )
-            stated = " and ".join(
-                f"{value or 'not stated'} in {variable}"
-                for value, variable in zip(why["values"], why["variables"], strict=True)
-            )
-            member = SHAPE_FIELDS.get(why["property"], f"slots.{why['property']}")
+            column = why["column"]
             return (
-                f"{step} reads two measures from {source}, which it cannot put into one figure: "
-                f"{why['property']} is {stated}. Make one dataset for each measure, told apart by "
-                f"shape.{member}."
+                f"The step {step_name} reads several codes of {column} from {source}, and those "
+                "codes overlap, so they do not add up. Make one dataset for each code to read, "
+                f"with shape.slots.{column} set to that code."
             )
     return None
+
+
+def _two_measures(
+    refusal: Refusal,
+    name: str | None,
+    definition: Mapping[str, Any],
+    *,
+    lines: Mapping[str, Lines],
+) -> str | None:
+    """The two measures that the step `name` reads from one input, as the build found
+    (`build.StoredVersions.input_refused`), and the datasets to make in its place. `None` where the
+    two are the sides of a join under it, each a dataset of its own already."""
+    why: Mapping[str, Any] | None = refusal.fix.get("two_measures")
+    if why is None or name is None:
+        return None
+    steps = {str(step["as"]): step for step in definition["steps"]}
+    # Every step but a filter and a join gives rows of one variable.
+    source = str(steps[name][side_of(steps[name], str(refusal.fix["slot"]))])
+    while source in steps:
+        if steps[source]["op"] == "join":
+            return None
+        source = str(steps[source]["input"])
+    stated = " and ".join(
+        f"{value or 'not stated'} in {variable}"
+        for value, variable in zip(why["values"], why["variables"], strict=True)
+    )
+    member = SHAPE_FIELDS.get(why["property"], f"slots.{why['property']}")
+    # The two of a calculation can be of datasets that it was made from, as a join's are.
+    edit = (
+        f"Make one dataset for each measure, told apart by shape.{member}."
+        if lines[source].base
+        else f"Read one dataset for each measure in place of {source}."
+    )
+    return (
+        f"The step {name} reads two measures from {source}, which it cannot put into one figure: "
+        f"{why['property']} is {stated}. {edit}"
+    )
 
 
 def _pooled_edit(name: str | None, definition: Mapping[str, Any]) -> str:

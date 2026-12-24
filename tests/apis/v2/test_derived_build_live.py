@@ -28,6 +28,7 @@ from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.analysis import counted_twice
 from dfo_apis.datasets.analysis.builds import build as derived_build
 from dfo_apis.datasets.analysis.builds import lines as line_rules
+from dfo_apis.datasets.analysis.builds import measure_changes
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
@@ -67,6 +68,8 @@ from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.types import YearPeriod
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.formats import frame_entity_columns
@@ -1100,6 +1103,31 @@ def test_a_rank_of_a_growth_ranks_each_members_whole_span(rig):
     assert facts["coverage"]["rows"] == 1
     assert [(row["period"], row["value"]) for row in facts["preview"]] == [("2015/2016", 1000.0)]
     assert facts["resolved_periods"]["period"] == "2016"
+
+
+def test_a_change_between_two_measures_says_so_in_every_version_over_it(rig, monkeypatch):
+    """The rig's dataset is declared to change its measure between its two years."""
+    headline = next(composite for composite in COMPOSITES if composite.kind == "spliced")
+    components = [
+        dataclasses.replace(recipe, periods=YearPeriod(first=first, last=last))
+        for recipe, first, last in zip(headline.components, (None, 2016), (2015, None), strict=True)
+    ]
+    spliced = dataclasses.replace(headline, provenance="OECD_DAC2A", components=tuple(components))
+    monkeypatch.setattr(measure_changes, "DECLARED_COMPOSITES", {"OECD_DAC2A": spliced})
+    base = _base(rig)
+    grown = {"as": "grown", "op": "growth", "input": "aid"}
+
+    growth = _derived(rig, {"inputs": {"aid": base}, "steps": [grown]})
+    ranked = _derived(rig, {"inputs": {"change": growth}, "steps": [_rank("change")]})
+    one_year = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+
+    for dataset_id in (growth, ranked):
+        facts = _build(rig, dataset_id).json()
+        assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+        [warning] = [each for each in facts["warnings"] if each["code"] == "measures_mixed"]
+        assert warning["params"]["spans"] == [{"from": 2015, "to": 2016}]
+        assert "inputs" not in warning
+    assert "measures_mixed" not in str(_build(rig, one_year).json().get("warnings"))
 
 
 def test_a_growth_to_a_year_records_the_start_it_chose_and_rebuilds_from_it(rig):

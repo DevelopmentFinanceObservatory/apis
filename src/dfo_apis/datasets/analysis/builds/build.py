@@ -69,7 +69,8 @@ one side of a share, a compare, a sum or a join lacks, a growth's members with n
 year or no change to state, and a rank's with no figure in its period. A step that makes one value of
 several years states how many it asks for and which members have fewer (`years_warnings`), and is
 served whatever the share of years. A value that adds what two or more organisations of one register
-report says that money can be counted twice (`reporters_warning`), and a sum over codes one of them
+report says that money can be counted twice (`reporters_warning`), a value over years in which a
+dataset has two measures says that it mixes them (`measure_changes`), and a sum over codes one of them
 has no data for in a year is refused (`absent_codes`). The facts end with the cautions of the inputs
 that hold for the rows read (`passed_on`).
 
@@ -85,8 +86,9 @@ facts, so the build stores no doubt that another attempt can settle (`counted_tw
 
 Each step states what its values add up, by which the evaluation tells what the last one counts
 twice (`dfo_analysis_engine.run.amounts`). A derived version stores no such statement, so before a
-tree that adds values is priced, each derived input is computed once more from its own definition
-and recorded inputs, under a reservation of its own (`StoredVersions.read_inputs_again`). Where that
+tree that adds values, or reads a dataset of two measures, is priced, each derived input is computed
+once more from its own definition and recorded inputs, under a reservation of its own
+(`StoredVersions.read_inputs_again`). Where that
 cannot be done, what the input's values add up is not known, and the evaluation says that it could
 not be checked. A tree that adds nothing is not checked: a filter over an input that itself counts
 an amount twice gives a version with no warning, though the input's version has one.
@@ -151,6 +153,13 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
     summed_codes,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines, years_operation
+from dfo_apis.datasets.analysis.builds.measure_changes import (
+    MEASURES_MIXED,
+    MeasuresMixed,
+    measure_warnings,
+    measures_mixed,
+    spliced_composite,
+)
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.tree import (
@@ -272,6 +281,7 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.composites import component_of
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -383,6 +393,17 @@ class _CodeRows:
 
     frame: Frame
     coverage: MemberCoverage | None
+    resolved: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _OfAMeasure:
+    """The rows of a stored frame that are of one measure, the statistical `variables` they
+    are under, and those with the ones its definition `resolved` to of that measure, which can
+    have no row."""
+
+    frame: Frame
+    variables: tuple[str, ...]
     resolved: tuple[str, ...]
 
 
@@ -537,7 +558,8 @@ class StoredVersions:
     the source supplied it. `cuts` has, by version, the group totals its read left out of the
     parties its definition leaves unstated, unless `keeps_unstated_totals`. `coverage` gives the
     release's coverage, which says in what years a reporting organisation has data. `code_rows` has
-    each base version read with its codes apart, where `checks_codes` asks for them, by which
+    the rows of each measure of each base version read with its codes apart, by the name of
+    their sum, where `checks_codes` asks for them, by which
     `refuse_absent_codes` checks the steps that add the codes, and `adds_reporters` is the versions
     whose own sum adds the rows of two or more reporting organisations."""
 
@@ -550,6 +572,10 @@ class StoredVersions:
     ops: frozenset[str] = frozenset()
     # What the rows of each derived input add up, `None` where a row names its one amount.
     computed_again: dict[str, _ComputedAgain | None] = field(default_factory=dict)
+    # The derived inputs that could not be computed again although no step adds, by version.
+    not_read_again: set[str] = field(default_factory=set, init=False)
+    # The spliced composites each version is made from (`spliced`).
+    composites: dict[str, tuple[CompositeDeclaration, ...]] = field(default_factory=dict)
     # Whether a run may add up rows of two roots. A summed root's rows have a label of the
     # dataset's own and codes of one level, which say nothing of what another root's count.
     compares: bool = False
@@ -563,7 +589,7 @@ class StoredVersions:
     keeps_unstated_totals: bool = False
     coverage: Callable[[], CoverageIndex] | None = None
     checks_codes: bool = False
-    code_rows: dict[str, _CodeRows] = field(default_factory=dict)
+    code_rows: dict[str, dict[str, _CodeRows]] = field(default_factory=dict)
     adds_reporters: set[str] = field(default_factory=set, init=False)
     definitions: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     cuts: dict[str, TotalsCut] = field(default_factory=dict, init=False)
@@ -571,8 +597,9 @@ class StoredVersions:
     # How many roots of a run have yet to read each version, and the frames kept until the last does.
     unread: Counter[str] = field(default_factory=Counter, init=False)
     kept: dict[str, Frame] = field(default_factory=dict, init=False)
-    # Why the variables of a dataset a step reads do not add up (`_two_measures`,
-    # `_overlapping_codes`), by its id.
+    # The variables each name of a measure summed apart stands for (`_summed`).
+    summed_variables: dict[str, tuple[str, ...]] = field(default_factory=dict, init=False)
+    # Why the codes of a dataset a step reads do not add up (`_overlapping_codes`), by its id.
     unsummed: dict[str, dict[str, Any]] = field(default_factory=dict)
     # What the rows of each summed root read add up, by its content version.
     summed: dict[str, Amounts] = field(default_factory=dict, init=False)
@@ -595,7 +622,7 @@ class StoredVersions:
             again.frame.table.nbytes + (0 if again.amounts is None else again.amounts.nbytes)
             for again in self.computed_again.values()
             if again is not None
-        ) + sum(read.frame.table.nbytes for read in self.code_rows.values())
+        ) + sum(read.frame.table.nbytes for of in self.code_rows.values() for read in of.values())
 
     @functools.cached_property
     def overlap_reads(self) -> BuildReads:
@@ -660,9 +687,47 @@ class StoredVersions:
             self.compares = self.compares or reads_two_roots(definition)
             self._read_again(versions, permit=permit, ledger=ledger)
             return
-        # No step adds, and what one takes away holds no difference, so nothing is checked.
+        # No step adds, and what one takes away holds no difference, so nothing is checked. A value
+        # can still rest on two measures of a dataset that its input was made from.
+        spliced = {name: each for name, each in versions.items() if self.spliced(each.version_id)}
+        if spliced:
+            self._read_again(spliced, permit=permit, ledger=ledger)
         for version in versions.values():
-            self.computed_again.setdefault(version.version_id, None)
+            if version.version_id not in self.computed_again:
+                self.computed_again[version.version_id] = None
+                self.not_read_again.add(version.version_id)
+
+    def spliced(self, version_id: str) -> tuple[CompositeDeclaration, ...]:
+        """The spliced composites the version `version_id` is made from, its inputs' included
+        (`measure_changes`). A base whose definition is gone names none."""
+        if version_id not in self.composites:
+            version = self.version(version_id)
+            if version.inputs:
+                found = [each for below in version.inputs.values() for each in self.spliced(below)]
+            else:
+                try:
+                    composite = spliced_composite(self._definition(version.dataset_id))
+                except InputUnreadable:
+                    composite = None
+                found = [] if composite is None else [composite]
+            self.composites[version_id] = tuple({each.provenance: each for each in found}.values())
+        return self.composites[version_id]
+
+    def measures_mixed(
+        self, evaluation: Evaluation, versions: Mapping[str, InputVersion]
+    ) -> list[MeasuresMixed]:
+        """What the values of `evaluation`, over `versions`, mix of the measures of a spliced
+        composite (`measure_changes.measures_mixed`), with the names of the inputs made from it."""
+        composites: dict[str, CompositeDeclaration] = {}
+        inputs: dict[str, list[str]] = {}
+        for name, version in versions.items():
+            for each in self.spliced(version.version_id):
+                composites[each.provenance] = each
+                inputs.setdefault(each.provenance, []).append(name)
+        mixed = measures_mixed(
+            evaluation.amounts, frame=evaluation.frame, composites=composites.values()
+        )
+        return [replace(each, inputs=tuple(inputs[each.composite.provenance])) for each in mixed]
 
     def _subtracts(self, version: InputVersion) -> bool:
         """Whether `version` is computed through a difference or a growth, its inputs included, or
@@ -694,16 +759,15 @@ class StoredVersions:
 
         added = summed_codes(ComputedTree(computed.evaluation.tree, computed.roots), stored=stored)
         for version_id, sums in added.items():
-            if (read := self.code_rows.get(version_id)) is None:
-                continue
-            assert self.groupby_index is not None
-            refuse_absent_codes(
-                read.frame,
-                sums,
-                code_index=self.groupby_index,
-                coverage=read.coverage,
-                resolved=read.resolved,
-            )
+            for read in self.code_rows.get(version_id, {}).values():
+                assert self.groupby_index is not None
+                refuse_absent_codes(
+                    read.frame,
+                    sums,
+                    code_index=self.groupby_index,
+                    coverage=read.coverage,
+                    resolved=read.resolved,
+                )
 
     def measured(self, version: InputVersion) -> Measured:
         """What `version` measures: of a calculation, what the input it keeps the measure of does
@@ -749,12 +813,28 @@ class StoredVersions:
             definition,
             lines=lines,
             cautions={
-                name: cast("list[dict[str, Any]]", row.facts.get("warnings", ()))
+                name: [
+                    warning
+                    for warning in cast("list[dict[str, Any]]", row.facts.get("warnings", ()))
+                    if warning["code"] != MEASURES_MIXED
+                    or not self._measures_known(row.version_id, own=own)
+                ]
                 for name, row in rows.items()
             },
             own=own,
             steps_of=steps_of,
             sides=sides,
+        )
+
+    def _measures_known(self, version_id: str, *, own: Sequence[Mapping[str, Any]]) -> bool:
+        """Whether the measures that a value over the input `version_id` counts are known, so
+        that the `own` cautions of the version name those it mixes."""
+        return (
+            version_id not in self.not_read_again
+            and bool(self.spliced(version_id))
+            and not any(
+                each["code"] == MEASURES_MIXED and "spans" not in each["params"] for each in own
+            )
         )
 
     def _recorded_inputs(self, version: Version) -> dict[str, InputVersion]:
@@ -1005,14 +1085,18 @@ class StoredVersions:
             return None
         if not isinstance(trace.get("resolved_stat_vars"), list):
             return None
-        return recorded_fold_groups(
+        refs = _resolved_variables(version)
+        # A line has a row for each of its measures (`_summed`).
+        measures = len(_measures(refs, self.groupby_index))
+        groups = recorded_fold_groups(
             by=groupby["by"],
             levels=groupby.get("levels"),
             rows=rows,
             profile=OutputProfile.from_json(profile),
-            resolved_stat_var_refs=_resolved_variables(version),
+            resolved_stat_var_refs=refs,
             index=self.groupby_index,
         )
+        return min(rows, groups * measures)
 
     def unstated_parties(self, version: Version) -> tuple[str, ...]:
         """The party roles whose group totals a read of `version` leaves out
@@ -1068,32 +1152,105 @@ class StoredVersions:
         return frame if groupby is None else self._summed(frame, version, groupby=groupby)
 
     def _summed(self, frame: Frame, version: Version, *, groupby: Mapping[str, Any]) -> Frame:
-        """`frame` of `version` summed by `groupby`. Where its variables do not add up to one total
-        (`_TOTAL`), such as two measures or codes that overlap, it is `frame` itself, whose rows
-        the step that reads them refuses, as v1 reads such a root."""
+        """`frame` of `version` summed by `groupby`, each of its measures apart (`_measures`), so
+        that no row adds two. The rows of each are under a variable of their own, and
+        `summed_variables` keeps those it stands for, by which `input_refused` knows it."""
         if self.groupby_index is None:
             raise InputUnreadable("a summed root needs the code index")
-        if (measures := _two_measures(frame, self.groupby_index)) is not None:
-            self.unsummed[version.dataset_id] = measures
-            if groupby == _TOTAL:
-                # A filter may leave one of the measures. A step that reads both refuses them.
-                return frame
-            raise AnalysisRefused(
-                Refusal.stat_var_unresolved(
-                    reason="its variables are of two measures",
-                    distinct_stat_vars=measures["variables"],
-                )
+        summed = []
+        for part in self._by_measure(frame, version):
+            held = part.frame
+            if part.frame is frame or len(part.variables) > 1 or groupby != _TOTAL:
+                name = version.dataset_id
+                if part.frame is not frame:
+                    name = f"{name}.{bare_dcid(part.variables[0])}"
+                self.summed_variables[name] = part.variables
+                held = self._summed_as(name, part, version, groupby=groupby)
+            else:
+                self._refuse_absent(part, version)
+            summed.append(held)
+        if len(summed) == 1:
+            return summed[0]
+        roles = dict.fromkeys(
+            role for part in summed for role in frame_entity_columns(part.columns)
+        )
+        return _stacked([part.table for part in summed], roles=roles)
+
+    def _by_measure(self, frame: Frame, version: Version) -> list[_OfAMeasure]:
+        """The rows of `frame` of `version` for each measure they are of (`_measures`), with the
+        variables its definition resolved to of that measure, which can have no row. The rows are
+        `frame` itself where they are of one."""
+        assert self.groupby_index is not None
+        present = _distinct(frame.table, STAT_VAR_WORD)
+        absent = set(_resolved_variables(version)).difference(present)
+        told = {
+            ref: (part, measure)
+            for ref, part, measure in _measured(
+                absent.union(present), self.groupby_index, parts_of=frame
             )
+        }
+        measures = _measures(present, self.groupby_index, parts_of=frame)
+        found = []
+        for number, refs in enumerate(measures):
+            own = [told[ref] for ref in refs]
+            # The first has those the index lacks, as `_measures` places them.
+            also = [
+                ref
+                for ref in sorted(absent)
+                if told[ref] in own or (told[ref][1] is None and number == 0)
+            ]
+            rows = frame if len(measures) == 1 else _rows_of(frame, refs)
+            found.append(_OfAMeasure(rows, tuple(refs), (*refs, *also)))
+        return found
+
+    def _refuse_absent(self, part: _OfAMeasure, version: Version) -> None:
+        """Refuse `part`, whose every row is the total of its line, where one lacks a code as a
+        sum may (`absent_codes.refuse_absent_codes`)."""
+        assert self.groupby_index is not None
+        refuse_absent_codes(
+            part.frame,
+            [SummedCodes(kept=frozenset())],
+            code_index=self.groupby_index,
+            coverage=self._coverage(version),
+            resolved=part.resolved,
+        )
+
+    def input_refused(self, frame: Frame) -> Refusal | None:
+        """The refusal of a step that puts the rows of `frame` under one key though they are of two
+        measures, which names both, `None` where they are of one. The name of a result says
+        nothing of what it measures, so each counts as a measure of its own."""
+        named = _distinct(frame.table, STAT_VAR_WORD)
+        if len(named) < 2 or self.groupby_index is None:
+            return None
+        reason = "its variables are of two measures"
+        stands_for = [self.summed_variables.get(bare_dcid(name), (name,)) for name in named]
+        if measures := _two_measures(stands_for, self.groupby_index, parts_of=frame):
+            refusal = Refusal.stat_var_unresolved(
+                reason=reason, distinct_stat_vars=measures["variables"]
+            )
+            return replace(refusal, fix={**refusal.fix, "two_measures": measures})
+        if any(_names_a_result(ref) for refs in stands_for for ref in refs):
+            return Refusal.stat_var_unresolved(reason=reason, distinct_stat_vars=[*named])
+        return None
+
+    def _summed_as(
+        self, name: str, part: _OfAMeasure, version: Version, *, groupby: Mapping[str, Any]
+    ) -> Frame:
+        """The rows of `part` of `version` summed by `groupby` under the variable `name`. Where
+        their codes overlap and `groupby` is `_TOTAL`, they are as stored, and the step that reads
+        them refuses them, as v1 reads such a root."""
+        assert self.groupby_index is not None
+        frame, resolved = part.frame, part.resolved
         coverage = self._coverage(version)
-        resolved = _resolved_variables(version)
         if self.checks_codes and not version.inputs:
-            self.code_rows[version.version_id] = _CodeRows(frame, coverage, resolved)
+            of_version = self.code_rows.setdefault(version.version_id, {})
+            of_version[name] = _CodeRows(frame, coverage, resolved)
         try:
             collapse = _grouped(
                 frame,
                 groupby=groupby,
                 code_index=self.groupby_index,
-                subject_id=version.dataset_id,
+                subject_id=name,
                 coverage=coverage,
                 resolved=resolved,
             )
@@ -1175,19 +1332,18 @@ class StoredVersions:
         elif not stated and _one_row_a_line(stored):
             if self.groupby_index is not None:
                 # Each row is its line's total, which may lack a code as a sum may.
-                refuse_absent_codes(
-                    stored,
-                    [SummedCodes(kept=frozenset())],
-                    code_index=self.groupby_index,
-                    coverage=self._coverage(version),
-                    resolved=_resolved_variables(version),
-                )
+                for part in self._by_measure(stored, version):
+                    self._refuse_absent(part, version)
             frame = stored
         else:
             frame = self._summed(stored, version, groupby=groupby)
             if self.compares:
                 self.summed[root.frame.content_version] = summed_amounts(
-                    frame, stored, groupby=groupby, code_index=self.groupby_index
+                    frame,
+                    stored,
+                    groupby=groupby,
+                    code_index=self.groupby_index,
+                    apart=self.summed_variables,
                 )
         columns = {name for name, _ in _PARTY_COLUMNS} if self.ops & _PARTY_OPS else set()
         if self.ops & _LEVEL_OPS:
@@ -1323,41 +1479,120 @@ def _several_variables(version: Version) -> bool:
     return isinstance(trace, Mapping) and len(recorded_contributors(trace) or ()) > 1
 
 
-def _two_measures(frame: Frame, index: CodeIndex) -> dict[str, Any] | None:
-    """The first `property` that two statistical variables of `frame` differ in beside their codes,
-    with the two `variables` and the `values` they state of it, `None` for one that states none.
-    Two such, as gross and net, are two measures, which no sum may add. The parts of a composite are
-    of unlike measures by its declaration, so each part is held to this apart."""
-    composites = [
-        composite
-        for composite in COMPOSITES
-        if composite.provenance in _distinct(frame.table, PROVENANCE_COLUMN)
-    ]
-    codes = index.declarations.keys()
-    first: dict[object, tuple[str, dict[str, str | None]]] = {}
-    for ref in sorted(map(bare_dcid, _distinct(frame.table, STAT_VAR_WORD))):
-        row = index.statvar_by_dcid(ref)
-        if row is None:
-            # The sum refuses it, and `_summed` names it.
+def _measures(
+    refs: Iterable[str], index: CodeIndex, *, parts_of: Frame | None = None
+) -> list[list[str]]:
+    """The statistical variables `refs` that may be added, a list for each measure. The parts of a
+    composite that `parts_of` has rows of are of unlike measures by its declaration and serve cells
+    of their own, so the first measure of each is in the first list, and so on."""
+    found: dict[object, list[dict[str, str | None]]] = {}
+    lists: list[list[str]] = [[]]
+    for ref, part, measure in _measured(refs, index, parts_of=parts_of):
+        held = found.setdefault(part, [])
+        if measure is None:
+            # The sum refuses it, and `_summed_as` names it.
+            lists[0].append(ref)
             continue
-        measure = {
-            "population_type": row.population_type,
-            "measured_property": row.measured_property,
-            "stat_type": row.stat_type,
-            "measurement_qualifier": row.measurement_qualifier,
-            "measurement_denominator": row.measurement_denominator,
-            **{key: code for key, code in row.constraint_properties.items() if key not in codes},
-        }
-        part = tuple(component_of(composite, row) for composite in composites)
-        other, held = first.setdefault(part, (ref, measure))
-        for key in dict.fromkeys([*held, *measure]):
-            if held.get(key) != measure.get(key):
-                return {
-                    "property": key,
-                    "variables": [other, ref],
-                    "values": [held.get(key), measure.get(key)],
-                }
+        if measure not in held:
+            held.append(measure)
+        number = held.index(measure)
+        lists += [[] for _ in range(number + 1 - len(lists))]
+        lists[number].append(ref)
+    return lists
+
+
+def _two_measures(
+    stands_for: Iterable[Iterable[str]], index: CodeIndex, *, parts_of: Frame
+) -> dict[str, Any] | None:
+    """The first `property` that the statistical variables of two names of `parts_of` differ in
+    beside their codes, with the two `variables` and the `values` they state of it, `None` for one
+    that states none. Two such, as gross and net, are two measures, which no sum may add.
+    `stands_for` gives the variables of each name, which a sum has added already. Each part of a
+    composite is held to this apart."""
+    first: dict[object, _Measured] = {}
+    for refs in stands_for:
+        held: dict[object, _Measured] = {}
+        for ref, part, measure in _measured(refs, index, parts_of=parts_of):
+            if measure is not None:
+                held.setdefault(part, []).append((ref, measure))
+        for part, mine in held.items():
+            if found := _unlike(first.setdefault(part, mine), mine):
+                return found
     return None
+
+
+type _Measured = list[tuple[str, dict[str, str | None]]]
+
+
+def _unlike(ones: _Measured, others: _Measured) -> dict[str, Any] | None:
+    """What `_two_measures` states of `ones` and `others`, `None` where they have the same
+    measures."""
+    for mine, theirs, swapped in ((others, ones, False), (ones, others, True)):
+        for ref, measure in mine:
+            if any(measure == other for _, other in theirs):
+                continue
+            other, held = theirs[0]
+            pair = [(other, held), (ref, measure)]
+            (one, its), (two, twos) = reversed(pair) if swapped else pair
+            key = next(key for key in {**its, **twos} if its.get(key) != twos.get(key))
+            return {
+                "property": key,
+                "variables": [bare_dcid(one), bare_dcid(two)],
+                "values": [its.get(key), twos.get(key)],
+            }
+    return None
+
+
+# What the name of a result starts with, where the name of a statistical variable does not: that of
+# a dataset, of a step, and of a stored step (`output_digest.minted_variable_names`).
+_RESULTS = ("spec_", "ops_", "mv_")
+
+
+def _names_a_result(ref: str) -> bool:
+    return bare_dcid(ref).startswith(_RESULTS)
+
+
+def _measured(
+    refs: Iterable[str], index: CodeIndex, *, parts_of: Frame | None
+) -> Iterator[tuple[str, object, dict[str, str | None] | None]]:
+    """Each of the statistical variables `refs` in order, the part it serves of a composite that
+    `parts_of` has rows of, and what it measures beside its codes, `None` for one `index` has no row
+    for."""
+    provenances = () if parts_of is None else _distinct(parts_of.table, PROVENANCE_COLUMN)
+    composites = [each for each in COMPOSITES if each.provenance in provenances]
+    codes = index.declarations.keys()
+    for ref in sorted(refs):
+        if (row := index.statvar_by_dcid(bare_dcid(ref))) is None:
+            yield ref, None, None
+            continue
+        stated = {key: code for key, code in row.constraint_properties.items() if key not in codes}
+        yield (
+            ref,
+            tuple(component_of(composite, row) for composite in composites),
+            {
+                "population_type": row.population_type,
+                "measured_property": row.measured_property,
+                "stat_type": row.stat_type,
+                "measurement_qualifier": row.measurement_qualifier,
+                "measurement_denominator": row.measurement_denominator,
+                **stated,
+            },
+        )
+
+
+def _rows_of(frame: Frame, refs: Collection[str]) -> Frame:
+    """The rows of `frame` under the statistical variables `refs`."""
+    named = frame.table.column(STAT_VAR_WORD).cast(pa.string())
+    table = frame.table.filter(pc.is_in(named, value_set=pa.array(refs, pa.string())))
+    return _stacked([table], roles=frame_entity_columns(frame.columns))
+
+
+def _stacked(tables: Sequence[pa.Table], *, roles: Collection[str]) -> Frame:
+    """One frame of the rows of `tables`, a column that one lacks null in its rows."""
+    table = pa.concat_tables(
+        [table.drop([STATUS_COLUMN]) for table in tables], promote_options="permissive"
+    )
+    return build_frame_from_arrow(table, role_keys=list(roles))
 
 
 def _overlapping_codes(frame: Frame, index: CodeIndex) -> str | None:
@@ -1471,12 +1706,22 @@ def _grouped(
     return result.collapse
 
 
+# The column of the variable a sum gives each row it adds, beside the row's own (`summed_amounts`).
+_SUMMED_AS = "summed_as"
+
+
 def summed_amounts(
-    summed: Frame, stored: Frame, *, groupby: Mapping[str, Any], code_index: CodeIndex | None
+    summed: Frame,
+    stored: Frame,
+    *,
+    groupby: Mapping[str, Any],
+    code_index: CodeIndex | None,
+    apart: Mapping[str, Collection[str]],
 ) -> Amounts:
     """What each row of `summed`, the `grouped_frame` of `stored`, adds up: the rows of `stored`
     with its codes, each under its own statistical variable. The summed rows are under a variable
-    named for the dataset, so the same data in two datasets compares equal by these alone."""
+    named for the dataset, so the same data in two datasets compares equal by these alone. `apart`
+    gives the variables that each name of a measure summed apart stands for."""
     if code_index is None:
         return NOT_KNOWN
     table = stored.table
@@ -1493,7 +1738,15 @@ def summed_amounts(
             table = table.append_column(
                 f"{KEPT_AXIS_PREFIX}{system}", pa.array(codes, pa.string()).take(refs.indices)
             )
-    return summed_from(summed, stored, coded=table)
+    names = _distinct(summed.table, STAT_VAR_WORD)
+    if len(names) < 2:
+        return summed_from(summed, stored, coded=table)
+    named = {ref: name for name in names for ref in apart.get(bare_dcid(name), ())}
+    refs = table.column(STAT_VAR_WORD).cast(pa.string()).combine_chunks().dictionary_encode()
+    labels = [named.get(ref, ref) for ref in refs.dictionary.to_pylist()]
+    label = pa.array(labels, pa.string()).take(refs.indices)
+    table = table.append_column(_SUMMED_AS, label)
+    return summed_from(summed, stored, coded=table, named=_SUMMED_AS)
 
 
 def _resolved_variables(version: Version) -> tuple[str, ...]:
@@ -1721,6 +1974,9 @@ def build_derived(
         warnings += keys_left_out_warnings(dropped, sides=sides, fields=fields)
         warnings += years_warnings(lacking, sides=sides, fields=fields)
         warnings += cells_warnings(short, sides=sides)
+        warnings += measure_warnings(
+            source.measures_mixed(computed.evaluation, versions), sides=sides
+        )
         if counted_twice is not None:
             warnings.append(overlap_warning(counted_twice, fields=fields))
         if source.adds_reporters or adds_reporters(computed.evaluation):
@@ -1752,7 +2008,7 @@ def build_derived(
             source=source,
             permit=derived_permit(deps),
             ledger=deps.materialise_ledger,
-            memberships=source.memberships,
+            memberships=replace(source.memberships, states_result=True),
             overlapping=overlapping_reporters(deps.code_index),
             beside=source.held_bytes,
             then=written,

@@ -184,7 +184,7 @@ import logging
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from types import MappingProxyType
-from typing import Annotated, Any, Literal, Protocol, Self, cast
+from typing import Annotated, Any, Literal, Protocol, Self, cast, runtime_checkable
 
 import pyarrow as pa
 from dfo_client_contract.analysis_summary import (
@@ -213,6 +213,7 @@ from dfo_analysis_engine.kernel.columnar import (
     no_sets,
 )
 from dfo_analysis_engine.kernel.memberships import CountedTwice
+from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
 from dfo_analysis_engine.run.anchor import ResolvedPeriods
 from dfo_analysis_engine.run.calls import (
@@ -1242,6 +1243,15 @@ class RootSource(Protocol):
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
         """The stored recipe of a derived frame, or `None`."""
+        ...
+
+
+@runtime_checkable
+class RefusesInputs(Protocol):
+    """A root source that says which rows no step may put under one key."""
+
+    def input_refused(self, frame: Frame) -> EngineRefusal | None:
+        """The refusal of a step that reads `frame`, `None` where it may (`evaluate.Policy`)."""
         ...
 
 

@@ -192,6 +192,9 @@ class _Places(StoredVersions):
             facts={},
         )
 
+    def _definition(self, dataset_id: str) -> Any:
+        return {}
+
     def rows(self, version: Any) -> int:
         return len(self.held.get(version.dataset_id, ()))
 
