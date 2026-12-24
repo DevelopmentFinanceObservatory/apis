@@ -113,12 +113,21 @@ class SeriesRelated:
 
     `relation` is of amounts of one donor. Money a donor gives an organisation that passes it on is
     counted again as what that organisation gives, so `gives` says that the first of the two counts
-    money given so which the second may count again, and that the second does of the first."""
+    money given so which the second may count again, and that the second does of the first. `core`
+    says the same of the amounts alone whose recipient is such an organisation or a total with some
+    (`Memberships.receives_core`), whatever recipient the other names. `imputes` says of those that
+    the other may count them again as their own donor's share of what the organisation gives.
+
+    `bilateral` says that the fact is strong enough to refuse a figure only where the donor's aid is
+    all bilateral (`Memberships.gives_bilaterally`), and `refuses` is then false."""
 
     relation: SeriesRelation
     refuses: bool = False
     gives: tuple[bool, bool] = (False, False)
     forms: bool = False
+    core: tuple[bool, bool] = (False, False)
+    imputes: tuple[bool, bool] = (False, False)
+    bilateral: bool = False
 
 
 type RelateSeries = Callable[[str, str], SeriesRelated]
@@ -127,8 +136,8 @@ type RelateSeries = Callable[[str, str], SeriesRelated]
 The two may be equal, for their `gives` alone. They are written as the `stat_var` cells of the roots write them, or as
 `VariablesRead` gives them. The places, parties, periods and reporters of the amounts are no part
 of the question, since the check compares those itself. The answer to `relate(other, one)` is the
-same with `INCLUDES` and `INSIDE` exchanged, and the two of `gives`, so a pair is asked once, in either order. A variable
-that is not known gives `NOT_KNOWN` and no error. A check of 300 series asks 44,850 times in the
+same with `INCLUDES` and `INSIDE` exchanged, and the two of `gives`, `core` and `imputes`, so a pair
+is asked once, in either order. A variable that is not known gives `NOT_KNOWN` and no error. A check of 300 series asks 44,850 times in the
 time it has (`Memberships.spent`), so an answer reads nothing."""
 
 
@@ -165,6 +174,13 @@ class PassesOn(StrEnum):
 type DonorPassesOn = Callable[[str], PassesOn]
 """Whether the donor named passes on what others gave it. It is asked of what a donor's role column
 names, once each."""
+
+type ReceivesCore = Callable[[str], bool]
+"""Whether the recipient named is an organisation that passes on what it is given, or may have one,
+so that money given to it may be counted again as what it gives. It is asked once of each."""
+
+type GivesBilaterally = Callable[[str], bool]
+"""Whether the donor named is a country, or a group of countries alone. It is asked once of each."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -297,12 +313,13 @@ class CountedTwice:
     too, as the weaker fact.
 
     `donors` are the donors of the two `series`, in their order, where money that one gave may be
-    counted again as what the other passed on (`SeriesRelated.gives`). `dimension` is then the
+    counted again as what the other passed on (`SeriesRelated.gives` and `core`). `dimension` is then the
     donor's role column, the relation is `NOT_KNOWN`, and the two series may be one.
 
     `groups` are all the group totals of `dimension` that a value counts beside another party that
     each may include, in order, where the two `refs` are of a party's role: the two are the surest
-    of what may be many. It is empty where the time of the check is over."""
+    of what may be many. Each of the `refs` that is a group total is among them, and where the time of
+    the check is over no other is."""
 
     refs: tuple[str, str] | tuple[()] = ()
     member: str | None = None
@@ -382,7 +399,9 @@ class Memberships:
     (`left_over`, whose reads for many members `ahead` makes as one), which parties `may_meet`, and
     the `variables` a root's `stat_var` cell adds up. `series` relates two variables, and without it
     two amounts of different variables share nothing. `passes_on` tells the donors for which the
-    relation of one donor's amounts does not hold (`SeriesRelated.gives`). `at_one_date` tells the
+    relation of one donor's amounts does not hold (`SeriesRelated.gives`), `receives_core` the
+    recipients for which it does not (`SeriesRelated.core`), and `gives_bilaterally` the donors for
+    which a fact of bilateral aid refuses (`SeriesRelated.bilateral`). `at_one_date` tells the
     variables whose years do not add up, and without it all do. A share is compared with its whole
     where `series` is there, and two places or parties refuse one only where each is `single`.
     `failed` is called where a check cannot be made. `spent` says that the time of the check, which
@@ -406,6 +425,8 @@ class Memberships:
     variables: VariablesRead = lambda stat_var: frozenset({stat_var})
     series: RelateSeries | None = None
     passes_on: DonorPassesOn = lambda donor: PassesOn.NO
+    receives_core: ReceivesCore = lambda recipient: False
+    gives_bilaterally: GivesBilaterally = lambda donor: False
     at_one_date: HeldAtOneDate | None = None
     single: IsSingle = lambda role, ref: False
     failed: Callable[[], None] = lambda: None

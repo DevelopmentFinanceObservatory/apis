@@ -687,12 +687,15 @@ class DeclaredPartition:
 class DeclaredNesting:
     """The publisher's definition, `source`, that puts the line `part` of `property` inside the
     line `total`. Two parts of one total may count the same amount, unlike those of a
-    `DeclaredPartition`. A sum of a line and its part is refused only where a row cites this."""
+    `DeclaredPartition`. A sum of a line and its part is refused only where a row cites this, and
+    with `bilateral` only for the aid of a country or of a group of countries, as the definition
+    speaks of bilateral aid alone."""
 
     property: str
     part: str
     total: str
     source: str = ""
+    bilateral: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -799,6 +802,21 @@ class ConceptMember:
 
 
 @dataclass(frozen=True, slots=True)
+class LimitedCodes:
+    """The code `parent` of one code system and those under it, which a concept counts by rules of
+    their own, as total ODA counts debt relief.
+
+    `counted` gives the bases (`BasisMeasure.basis`) on which a publisher's definition puts all of a
+    code's amounts in the concept, and `left_out` those on which one says that the concept has none
+    of them. On any other basis, and for a code with neither, it is not known how much it has."""
+
+    code_system: str
+    parent: str
+    counted: tuple[tuple[str, tuple[str, ...]], ...]
+    left_out: tuple[tuple[str, tuple[str, ...]], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Concept:
     """One concept stated in several tables' codes, each code system stated once.
 
@@ -812,9 +830,8 @@ class Concept:
 
     `source` is the publisher's definition that makes the `exact` members one concept. A sum of
     two tables' series is refused only through a concept that has one, and gives a caution through
-    any other. `gross_only` has the codes whose amounts the concept includes gross and may leave out
-    net: net ODA takes forgiven principal out of loans. `not_counted` has those that a table files
-    under the concept and the concept counts on no basis. `figures_differ` lists the code systems
+    any other. `limited` has the codes that a table files under the concept and that the concept
+    counts by rules of their own. `figures_differ` lists the code systems
     whose tables name one concept and publish different figures for it, so that no relation of the
     amounts is declared between them."""
 
@@ -822,8 +839,7 @@ class Concept:
     members: tuple[ConceptMember, ...]
     absent: tuple[str, ...] = ()
     source: str = ""
-    gross_only: tuple[MemberCodes, ...] = ()
-    not_counted: tuple[MemberCodes, ...] = ()
+    limited: tuple[LimitedCodes, ...] = ()
     figures_differ: tuple[str, ...] = ()
 
 

@@ -41,7 +41,12 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.series_relations import SeriesRelations, passes_on
+from dfo_data_tools.indexes.code_index.model.series_relations import (
+    SeriesRelations,
+    gives_bilaterally,
+    passes_on,
+    receives_core,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.pack.place_members import place_members
 from dfo_data_tools.materialise.frames.frame_build import build_frame
@@ -1442,6 +1447,8 @@ def _fault_of(part: _Side, whole: _Side, *, index: CodeIndex, role: str) -> Shar
         ),
         series=SeriesRelations(index),
         passes_on=lambda donor: passes_on(donor, index=index),
+        receives_core=lambda recipient: receives_core(recipient, index=index),
+        gives_bilaterally=lambda donor: gives_bilaterally(donor, index=index),
     )
     divisor = dataclasses.replace(_side(whole, role=role), whole=True)
     counted = fed(pa.table({"time_period": ["2021"]}), [_side(part, role=role)], divisor=divisor)

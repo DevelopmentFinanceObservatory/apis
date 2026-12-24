@@ -57,18 +57,6 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str]] = [
         "the two in the input that has both.",
     ),
     (
-        series_counted_twice(AID, INCLUDES, taken_away=True),
-        "series_counted_twice",
-        "Total aid includes Grants, so taking both away takes the same amounts away twice. Take "
-        "away Total aid alone.",
-    ),
-    (
-        series_counted_twice(FORMS, OVERLAPS, taken_away=True),
-        "series_counted_twice",
-        "Net aid and Gross aid count some of the same amounts, so taking both away takes the same "
-        "amounts away twice. Take away one of the two.",
-    ),
-    (
         series_counted_twice(SAME, INCLUDES),
         "series_counted_twice",
         "Two series named Grants overlap, as one has the other, so adding the two counts the same "

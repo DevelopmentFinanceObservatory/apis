@@ -35,8 +35,10 @@ from dfo_data_tools.indexes.code_index.model.series_relations import (
     SeriesRelations,
     at_one_date,
     codes_definition,
+    gives_bilaterally,
     held_at_one_date,
     passes_on,
+    receives_core,
     relate_definitions,
 )
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -44,6 +46,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     DeclaredForms,
     DeclaredNesting,
     DeclaredPartition,
+    DeclaredSeparate,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, PRODUCTION_CODES, load_index
@@ -146,7 +149,7 @@ def relations(index: CodeIndex) -> SeriesRelations:
             pytest.param(
                 f"{_GROSS}_DAC2aAidType{line}_Nominal",
                 total,
-                INSIDE,
+                INSIDE_CAUTION,
                 "dac2aAidType",
                 id=f"line-{line}-in-{total[21:24]}-oda",
             )
@@ -159,13 +162,13 @@ def relations(index: CodeIndex) -> SeriesRelations:
                 _crs(purpose, measure=measure, finance=finance),
                 total,
                 expected,
-                "crsTypeOfFinance" if expected is NOT_KNOWN else "crsPurpose",
+                "crsTypeOfFinance" if expected is APART_CAUTION else "crsPurpose",
                 id=f"debt-relief-{finance}-{measure[21:24]}-in-{name}-oda",
             )
             for purpose, finance, beside_net, beside_gross in (
                 ("12240", "610", INSIDE_CAUTION, INSIDE),
                 ("60061", "611", INSIDE, INSIDE),
-                ("60040", "620", NOT_KNOWN, NOT_KNOWN),
+                ("60040", "620", APART_CAUTION, APART_CAUTION),
                 ("99810", "621", INSIDE, INSIDE),
             )
             for measure in (_GROSS, _NET)
@@ -388,6 +391,48 @@ def test_two_variables(
     assert (mirrored.refuses, mirrored.dimension) == (found.refuses, found.dimension)
 
 
+def test_debt_relief_refuses_only_on_the_bases_its_citation_covers(
+    index: CodeIndex, relations: SeriesRelations
+):
+    """Every CRS series of a debt relief type beside total ODA on its own basis."""
+    totals = {
+        "gross": _ODA_GROSS,
+        "net": _ODA_NET,
+        "grant_equivalent": "GrantEquivalent_FinancialFlow_Disbursement_DAC1AidType1010_Nominal",
+        "commitments": f"{_COMMITTED}_DAC1AidType1010_Nominal",
+    }
+    prefix = {
+        "gross": _GROSS,
+        "net": _NET,
+        "grant_equivalent": "GrantEquivalent_",
+        "commitments": _COMMITTED,
+    }
+    found: dict[tuple[str, str], set[tuple[SeriesRelation, bool]]] = {}
+    for row in index.statvars:
+        codes = row.constraint_properties
+        finance = codes.get("crsTypeOfFinance", "").removeprefix("CRSTypeOfFinance")
+        if row.datasets != (_CRS,) or codes.get("crsTypeOfFlow") != "CRSTypeOfFlow10":
+            continue
+        if finance[:2] not in ("61", "62", "63"):
+            continue
+        basis = next(name for name, start in prefix.items() if row.dcid.startswith(start))
+        fact = relations(row.dcid, totals[basis])
+        found.setdefault((finance, basis), set()).add((fact.relation, fact.refuses))
+    refused = {
+        ("610", "gross"),
+        *((code, on) for code in ("611", "621") for on in ("gross", "net")),
+    }
+    silent = {("620", "gross"), ("620", "net")}
+
+    assert {basis for _, basis in found} == totals.keys()
+    assert {("636", "net"), ("610", "grant_equivalent"), ("620", "commitments")} < found.keys()
+    assert {pair for pair, facts in found.items() if facts == {INSIDE}} == refused
+    assert {pair for pair, facts in found.items() if facts == {APART_CAUTION}} == silent
+    rest = {fact for pair, facts in found.items() if pair not in refused | silent for fact in facts}
+    assert found["620", "commitments"] == {NOT_KNOWN}
+    assert rest == {INSIDE_CAUTION, NOT_KNOWN}
+
+
 _IMPUTED_ODA = f"{_IMPUTED}_DAC2aAidType106_Nominal"
 _IMPUTED_HEALTH = f"{_IMPUTED}_CRSTypeOfFlow10_DAC2aAidType106_CRSPurposeCode12220_Nominal"
 
@@ -440,6 +485,54 @@ def test_a_series_that_counts_money_given_to_a_multilateral_says_so(
 
 
 @pytest.mark.parametrize(
+    ("one", "other", "core", "imputes"),
+    [
+        (_ODA_NET, _ODA_NET, (True, True), (False, False)),
+        (_ODA_NET, _GRANTS, (True, True), (False, False)),
+        (_ODA_NET, _IMPUTED_ODA, (True, False), (True, False)),
+        (_ODA_NET, _IMPUTED_HEALTH, (True, False), (True, False)),
+        (_ODA_NET, _crs("12220"), (True, False), (False, False)),
+        (_ODA_NET, f"{_NET}_DAC2bAidType296_Nominal", (False, False), (False, False)),
+        (_ODA_NET, _DEBT_STOCK, (False, False), (False, False)),
+        (_crs("12220"), _IMPUTED_ODA, (False, False), (False, False)),
+    ],
+)
+def test_a_dac2a_line_counts_core_contributions_where_an_organisation_is_its_recipient(
+    relations: SeriesRelations,
+    one: str,
+    other: str,
+    core: tuple[bool, bool],
+    imputes: tuple[bool, bool],
+):
+    found, mirrored = relations(one, other), relations(other, one)
+
+    assert (found.core, found.imputes) == (core, imputes)
+    assert (mirrored.core, mirrored.imputes) == (core[::-1], imputes[::-1])
+
+
+@pytest.mark.parametrize(
+    ("recipient", "expected"),
+    [
+        ("InternationalDevelopmentAssociation", True),
+        ("EuropeanCommission", True),
+        ("DACOtherUnitedNations", True),
+        ("DACAllMultilateralRecipients", True),
+        ("DACAllRecipients", True),
+        ("DACDevelopingCountries", False),
+        ("DACAfrica", False),
+        ("DACBilateralUnallocated", False),
+        ("country/KEN", False),
+        ("country/ZZZ", False),
+        ("NoSuchRecipient", True),
+    ],
+)
+def test_a_recipient_that_may_pass_on_what_it_is_given(
+    index: CodeIndex, recipient: str, expected: bool
+):
+    assert receives_core(recipient, index=index) is expected
+
+
+@pytest.mark.parametrize(
     ("donor", "expected"),
     [
         ("InternationalDevelopmentAssociation", PassesOn.ITSELF),
@@ -471,8 +564,12 @@ def test_an_agency_of_a_country_passes_nothing_on(monkeypatch: pytest.MonkeyPatc
     assert passes_on(office, index=index) is PassesOn.NO
 
 
-def _added(*amounts: tuple[str, str]) -> Amounts:
-    """One value that adds up amounts of aid to Kenya in 2021, each a variable and a donor."""
+type _Aid = tuple[str, str] | tuple[str, str, str]
+"""A variable, a donor and a recipient, Kenya where none is given."""
+
+
+def _added(*amounts: _Aid) -> Amounts:
+    """One value that adds up amounts of aid in 2021."""
     zero = pa.array([0], pa.int32())
     return Amounts(
         parts=tuple(
@@ -482,14 +579,14 @@ def _added(*amounts: tuple[str, str]) -> Amounts:
                         "stat_var": [f"dcid:{stat_var}"],
                         "time_period": ["2021"],
                         "financingProvider": [donor],
-                        "financingRecipient": ["country/KEN"],
+                        "financingRecipient": [recipient[0] if recipient else "country/KEN"],
                     }
                 ),
                 rows=zero,
                 values=zero,
                 sides=zero,
             )
-            for stat_var, donor in amounts
+            for stat_var, donor, *recipient in amounts
         )
     )
 
@@ -545,13 +642,60 @@ def _added(*amounts: tuple[str, str]) -> Amounts:
             (SeriesRelation.NOT_KNOWN, False),
             id="both-of-a-group-that-has-multilaterals",
         ),
+        *(
+            pytest.param(
+                (_ODA_NET, "country/FRA", recipient),
+                other,
+                expected,
+                id=f"aid-to-{recipient}-and-{name}",
+            )
+            for recipient, expected in (
+                ("DACAllRecipients", (SeriesRelation.NOT_KNOWN, False)),
+                ("DACAllMultilateralRecipients", (SeriesRelation.NOT_KNOWN, False)),
+                ("InternationalDevelopmentAssociation", (SeriesRelation.NOT_KNOWN, False)),
+                ("country/KEN", None),
+                ("DACDevelopingCountries", None),
+            )
+            for name, other in (
+                ("its-imputed-aid", (_IMPUTED_ODA, "country/FRA")),
+                ("the-banks-own", (_ODA_NET, "InternationalDevelopmentAssociation")),
+            )
+        ),
+        pytest.param(
+            (_ODA_NET, "country/FRA", "DACAllRecipients"),
+            (_IMPUTED_ODA, "country/DEU"),
+            None,
+            id="aid-to-all-and-the-imputed-aid-of-another",
+        ),
+        pytest.param(
+            (_ODA_NET, "country/FRA", "InternationalDevelopmentAssociation"),
+            (_ODA_NET, "country/FRA"),
+            None,
+            id="aid-of-one-country-to-the-bank-and-to-a-country",
+        ),
+        *(
+            pytest.param(
+                (f"{_GROSS}_DAC2aAidType{line}_Nominal", donor),
+                (_ODA_NET, donor),
+                (SeriesRelation.INCLUDES, refused),
+                id=f"line-{line}-of-{donor}",
+            )
+            for line in ("207", "213", "216")
+            for donor, refused in (
+                ("country/FRA", True),
+                ("DACCountriesTotal", True),
+                ("EuropeanUnionInstitutions", False),
+                ("InternationalDevelopmentAssociation", False),
+                ("GatesFoundation", False),
+            )
+        ),
     ],
 )
 def test_a_sum_of_two_donors_aid(
     index: CodeIndex,
     relations: SeriesRelations,
-    one: tuple[str, str],
-    other: tuple[str, str],
+    one: _Aid,
+    other: _Aid,
     expected: tuple[SeriesRelation, bool] | None,
 ):
     totals = {"DACOfficialDonors", "DACCountriesTotal", "DACMultilaterals"}
@@ -563,13 +707,15 @@ def test_a_sum_of_two_donors_aid(
         ),
         series=relations,
         passes_on=lambda donor: passes_on(donor, index=index),
+        receives_core=lambda recipient: receives_core(recipient, index=index),
+        gives_bilaterally=lambda donor: gives_bilaterally(donor, index=index),
     )
     found = counted_twice(_added(one, other), memberships=memberships)
 
     assert (found and (found.relation, found.certain)) == expected
 
 
-def _uncited[Row: (DeclaredPartition, DeclaredNesting, DeclaredForms, Concept)](
+def _uncited[Row: (DeclaredPartition, DeclaredNesting, DeclaredForms, DeclaredSeparate, Concept)](
     rows: Collection[Row],
 ) -> tuple[Row, ...]:
     return tuple(dataclasses.replace(row, source="") for row in rows)
@@ -612,8 +758,8 @@ def test_a_refusal_rests_on_the_publishers_definition(
     index = parse_index(payload, concepts=_uncited(CONCEPTS))
     uncited = [SeriesRelations(index)(*pair) for pair in pairs]
 
-    assert [fact.refuses for fact in cited] == [True] * len(pairs)
-    assert [fact.refuses for fact in uncited] == [False] * len(pairs)
+    assert [fact.refuses or fact.bilateral for fact in cited] == [True] * len(pairs)
+    assert [fact.refuses or fact.bilateral for fact in uncited] == [False] * len(pairs)
     assert [fact.relation for fact in uncited] == [fact.relation for fact in cited]
 
 
@@ -693,8 +839,14 @@ def _climate(objective: str, dataset: str = _CLIMATE) -> SeriesDefinition:
         pytest.param(
             _climate("CrossCutting", _CRDF),
             _climate("", _CRDF),
+            INSIDE,
+            id="climate-total-of-the-oecd",
+        ),
+        pytest.param(
+            _climate("CrossCutting", _CRS),
+            _climate("", _CRS),
             INSIDE_CAUTION,
-            id="climate-total-of-an-unchecked-table",
+            id="climate-total-of-an-uncited-table",
         ),
         pytest.param(_line("1010", "Grants"), _line("1010"), INSIDE, id="gross-grants"),
         pytest.param(
@@ -832,8 +984,8 @@ def test_every_declared_code_is_one_a_graph_has(index: CodeIndex):
     declared |= {
         (entry.code_system, code)
         for concept in index.concepts
-        for entry in concept.gross_only
-        for code in entry.codes
+        for entry in concept.limited
+        for code in (entry.parent, *(code for code, _ in (*entry.counted, *entry.left_out)))
     }
 
     assert declared <= stated

@@ -53,31 +53,22 @@ class SharedAmountsRefusal:
 
 
 def series_counted_twice(
-    labels: Labels,
-    relation: SeriesRelation,
-    *,
-    in_one_input: bool = False,
-    taken_away: bool = False,
+    labels: Labels, relation: SeriesRelation, *, in_one_input: bool = False
 ) -> SharedAmountsRefusal:
-    """The refusal of a step that adds two series with the same amounts, or with `taken_away`
-    takes both away. `in_one_input` says that one input has both, so that the edit is to that
-    input."""
-    told = _told_apart(labels)
-    joining = "taking both away" if taken_away else "adding the two"
-    counts = "takes the same amounts away twice" if taken_away else "counts the same amounts twice"
+    """The refusal of a step that adds two series with the same amounts. `in_one_input` says that
+    one input has both, so that the edit is to that input."""
     if in_one_input:
         edit = "Pick one of the two in the input that has both."
     else:
-        includes = told and relation is SeriesRelation.INCLUDES
-        edit = f"Take away {labels[0]} alone" if includes else "Take away one of the two"
-        if not taken_away:
-            edit = f"Use {labels[0]} alone" if includes else "Use one of the two"
-            if relation is not SeriesRelation.EQUAL:
-                edit += ', or send operation "difference" to compare them'
+        includes = _told_apart(labels) and relation is SeriesRelation.INCLUDES
+        edit = f"Use {labels[0]} alone" if includes else "Use one of the two"
+        if relation is not SeriesRelation.EQUAL:
+            edit += ', or send operation "difference" to compare them'
         edit += "."
     return SharedAmountsRefusal(
         SharedAmountsCause.SERIES_COUNTED_TWICE,
-        f"{_related(labels, relation, both=_both(labels))}, so {joining} {counts}. {edit}",
+        f"{_related(labels, relation, both=_both(labels))}, so adding the two counts the same "
+        f"amounts twice. {edit}",
     )
 
 

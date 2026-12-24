@@ -18,6 +18,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     ConceptMember,
     ConceptRelation,
     ImpliedValue,
+    LimitedCodes,
     MeasureClassDeclaration,
     MeasurePartitionLabel,
     MemberCodes,
@@ -253,11 +254,21 @@ CONCEPTS: tuple[Concept, ...] = (
             " development as its main objective, reported as DAC1 line 1010, DAC2a aid type 206"
             " and CRS type of flow 10."
         ),
-        # OECD Converged Directives, paragraphs 312, 317 and 318: forgiven principal (610) is a grant
-        # that net ODA offsets, and forgiven interest (611) and capitalised interest (621) are
-        # not offset. Rescheduled principal (620) is no ODA on either basis.
-        gross_only=(MemberCodes(code_system="crsTypeOfFinance", codes=("CRSTypeOfFinance610",)),),
-        not_counted=(MemberCodes(code_system="crsTypeOfFinance", codes=("CRSTypeOfFinance620",)),),
+        # OECD Converged Directives, paragraphs 312, 317, 318 and 548, on disbursements: forgiven
+        # principal (610) is a grant that net ODA offsets, and forgiven interest (611) and
+        # capitalised interest (621) are not offset. Rescheduled principal (620) is no ODA.
+        limited=(
+            LimitedCodes(
+                code_system="crsTypeOfFinance",
+                parent="CRSTypeOfFinance600",
+                counted=(
+                    ("CRSTypeOfFinance610", ("gross",)),
+                    ("CRSTypeOfFinance611", ("gross", "net")),
+                    ("CRSTypeOfFinance621", ("gross", "net")),
+                ),
+                left_out=(("CRSTypeOfFinance620", ("gross", "net")),),
+            ),
+        ),
     ),
     # DAC2a's grants (201) have its debt forgiveness grants (212), which the CRS files under
     # the debt-relief finance types, so the CRS's ODA grants are narrower. Its loans and other

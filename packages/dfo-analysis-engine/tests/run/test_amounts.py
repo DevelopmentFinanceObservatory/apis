@@ -542,7 +542,7 @@ def test_a_group_beside_none_of_the_parties_it_may_include_is_not_named():
     assert (found and found.groups) == (_DAC,)
 
 
-def test_no_group_is_named_once_the_time_is_over(monkeypatch):
+def test_only_the_group_found_is_named_once_the_time_is_over(monkeypatch):
     """The time ends when the sets of parties are read, before any is compared."""
     over = False
     read = shared_amounts._masks
@@ -556,12 +556,29 @@ def test_no_group_is_named_once_the_time_is_over(monkeypatch):
     monkeypatch.setattr(shared_amounts, "_masks", last)
     result = _run(_total(_ROOT), _flows(*_AID), by_members=True, spent=lambda: over)
 
-    assert result.counted_twice is not None
-    assert (over, result.counted_twice.dimension, result.counted_twice.groups) == (
-        True,
-        _DONORS,
-        (),
-    )
+    found = result.counted_twice
+    assert found is not None
+    assert (over, found.dimension) == (True, _DONORS)
+    assert found.groups == tuple(ref for ref in found.refs if ref in (_DAC, _OFFICIAL)) != ()
+
+
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside-another-group"])
+def test_the_group_of_two_series_is_named(beside):
+    """Outflows of the DAC countries and grants of France share no amount of one series. The
+    members of the official donors are not known, so they may include Germany."""
+
+    def members(total: str) -> frozenset[str] | None:
+        return None if total == _OFFICIAL else _KNOWN.parties(total)
+
+    tree = _both(_by("Outflows", _DAC), _by("Grants", _F))
+    if beside:
+        tree = _both(tree, _both(_by("Core", _OFFICIAL), _by("Core", _GERMANY)))
+    known = {"series": _related_of_donors, "parties": members}
+    found = _run(tree, _by_donors(_DONOR_SERIES), **known).counted_twice
+
+    assert found is not None
+    assert (set(found.refs), len(found.series)) == ({_DAC, _F}, 2)
+    assert found.groups == ((_DAC, _OFFICIAL) if beside else (_DAC,))
 
 
 def test_two_places_that_overlap_name_no_group():
@@ -1129,6 +1146,124 @@ def test_what_a_bank_passed_on_may_take_away_what_two_series_of_a_donor_share():
     assert alone is not None
     assert less is not None
     assert (alone.certain, less.certain, less.series) == (True, False, alone.series)
+
+
+def _aid(series: str, donor: str, recipient: str, tree: dict[str, Any] = _ROOT) -> dict[str, Any]:
+    kept = _kept(_kept(tree, "stat_var", f"dcid:{series}"), _DONORS, donor)
+    return _kept(kept, "financingRecipient", recipient)
+
+
+def _aid_related(one: str, other: str) -> SeriesRelated:
+    """Aid, the relief in it by a definition of bilateral aid, and imputed aid."""
+    names = tuple(each.removeprefix("dcid:") for each in (one, other))
+    first, second = (name == "Imputed" for name in names)
+    known: dict[str, Any] = {
+        "gives": (first, second),
+        "core": (not first, not second),
+        "imputes": (second and not first, first and not second),
+    }
+    if one == other:
+        return SeriesRelated(SeriesRelation.EQUAL, True, **known)
+    if first or second:
+        return SeriesRelated(_APART, True, **known)
+    relation = SeriesRelation.INSIDE if names[0] == "Relief" else _INCLUDES
+    return SeriesRelated(relation, bilateral=True, **known)
+
+
+_AID_KNOWN: dict[str, Any] = {
+    "series": _aid_related,
+    "passes_on": _passes_on,
+    "receives_core": lambda recipient: recipient in (_BANK, "Everyone"),
+    "gives_bilaterally": lambda donor: donor in (_F, _GERMANY, _DAC),
+}
+_AID_ROWS = _frame(
+    [
+        {
+            "stat_var": f"dcid:{series}",
+            _DONORS: donor,
+            f"{_DONORS}_party_kind": "total" if donor in _GROUPS else "party",
+            "financingRecipient": recipient,
+            "financingRecipient_party_kind": "total" if recipient == "Everyone" else "party",
+            "time_period": "2021",
+            "value": 1.0,
+        }
+        for series in ("Aid", "Relief", "Imputed")
+        for donor in (_F, _GERMANY, _DAC, _BANK, _OFFICIAL)
+        for recipient in (_K, _N, _BANK, "Everyone")
+    ]
+)
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "dimension"),
+    [
+        (("Aid", _F, "Everyone"), ("Imputed", _F, _K), "stat_var"),
+        (("Imputed", _F, _K), ("Aid", _F, _BANK), "stat_var"),
+        (("Aid", _DAC, _BANK), ("Imputed", _F, _K), "stat_var"),
+        (("Aid", _F, _BANK), ("Aid", _BANK, _K), _DONORS),
+        (("Aid", _BANK, _K), ("Aid", _F, "Everyone"), _DONORS),
+        (("Aid", _OFFICIAL, _BANK), ("Aid", _OFFICIAL, _K), _DONORS),
+        (("Aid", _F, _K), ("Imputed", _F, _K), None),
+        (("Aid", _F, _BANK), ("Imputed", _GERMANY, _K), None),
+        (("Aid", _F, _BANK), ("Aid", _F, _K), None),
+        (("Aid", _F, _BANK), ("Aid", _GERMANY, _K), None),
+        (("Aid", _F, _K), ("Aid", _BANK, _N), None),
+        (("Aid", _BANK, _BANK), ("Aid", _BANK, _K), None),
+    ],
+)
+def test_money_given_to_an_organisation_may_be_counted_again(one, other, dimension):
+    """As its donor's imputed aid, or as what the organisation gives, to whatever recipient."""
+    tree = _both(_total(_aid(*one)), _total(_aid(*other)))
+    found = _run(tree, _AID_ROWS, by_members=True, **_AID_KNOWN).counted_twice
+
+    if dimension is None:
+        assert found is None
+        return
+    assert found is not None
+    assert (found.dimension, found.relation, found.certain) == (dimension, _NOT_KNOWN, False)
+    assert {each.removeprefix("dcid:") for each in found.series} == {one[0], other[0]}
+    assert set(found.donors) == ({one[1], other[1]} if dimension == _DONORS else set())
+
+
+def test_one_figure_of_aid_to_all_recipients_counts_nothing_twice():
+    tree = _total(_aid("Aid", _OFFICIAL, "Everyone"))
+
+    assert _run(tree, _AID_ROWS, by_members=True, **_AID_KNOWN).counted_twice is None
+
+
+@pytest.mark.parametrize(
+    ("donor", "certain"), [(_F, True), (_DAC, True), (_BANK, False), (_OFFICIAL, False)]
+)
+def test_a_definition_of_bilateral_aid_refuses_only_that(donor, certain):
+    both = _both(_total(_aid("Aid", donor, _K)), _total(_aid("Relief", donor, _K)))
+    share = _share(_aid("Aid", donor, _K), _aid("Relief", donor, _K))
+    found = _run(both, _AID_ROWS, by_members=True, **_AID_KNOWN).counted_twice
+    fault = _run(share, _AID_ROWS, by_members=True, **_AID_KNOWN).part_of_no_whole
+
+    assert found is not None
+    assert (found.certain, found.relation) == (certain, _INCLUDES)
+    assert fault is not None
+    assert fault.certain is certain
+
+
+@pytest.mark.parametrize(
+    ("part", "whole", "refused"),
+    [
+        (("Imputed", _F, _K), ("Aid", _F, "Everyone"), False),
+        (("Aid", _BANK, _K), ("Aid", _F, "Everyone"), False),
+        (("Aid", _BANK, _K), ("Aid", _F, _BANK), False),
+        (("Imputed", _F, _K), ("Aid", _F, _K), True),
+        (("Imputed", _F, _K), ("Aid", _GERMANY, _BANK), True),
+        (("Aid", _BANK, _K), ("Aid", _F, _N), True),
+    ],
+)
+def test_a_share_of_money_given_to_an_organisation_is_not_refused(part, whole, refused):
+    known = {**_AID_KNOWN, "single": lambda role, ref: ref not in (*_GROUPS, "Everyone")}
+    tree = _share(_aid(*part), _aid(*whole))
+    found = _run(tree, _AID_ROWS, by_members=True, **known).part_of_no_whole
+
+    assert found is not None
+    assert found.certain is refused
 
 
 type _Boxes = dict[str, list[tuple[tuple[object, ...], int, str, str, str]]]

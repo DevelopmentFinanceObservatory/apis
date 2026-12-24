@@ -391,10 +391,15 @@ def counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> Count
     )
     if found is None or not found.refs or found.dimension not in PARTY_ROLES:
         return found
+    role = found.dimension
     groups: set[str] = set()
     for parts in _sums(amounts):
         groups |= groups_beside(
-            _added(parts), found.dimension, memberships=memberships, taken_away=found.taken_away
+            _added(parts),
+            role,
+            refs=found.refs,
+            memberships=memberships,
+            taken_away=found.taken_away,
         )
     return replace(found, groups=tuple(sorted(groups)))
 

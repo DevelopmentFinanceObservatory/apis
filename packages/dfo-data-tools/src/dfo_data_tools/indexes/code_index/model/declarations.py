@@ -740,8 +740,8 @@ PARTITIONS: tuple[DeclaredPartition, ...] = (
         ),
         refuses_in=(IDS,),
     ),
-    # The OECD's climate-related development finance and the UNFCCC reports use the same
-    # objectives. Their figures are unchecked, so they give a caution.
+    # The OECD's climate-related development finance publishes the total and the first three parts.
+    # The figures of the UNFCCC reports have no split by objective.
     DeclaredPartition(
         property="climatePolicyObjective",
         total=CLIMATE_FINANCE,
@@ -760,13 +760,17 @@ PARTITIONS: tuple[DeclaredPartition, ...] = (
             " docs/one/climate_finance/one_climate_finance/transformations.md: each figure is"
             " published as a total and in four parts that add up to it, adaptation only,"
             " mitigation only, cross-cutting and unspecified."
+            " docs/one/climate_finance/oecd_crdf/transformations.md: each figure is published as a"
+            " total and in three parts that add up to it, adaptation only, mitigation only and"
+            " cross-cutting."
         ),
-        refuses_in=(_ONE_CLIMATE_FINANCE,),
+        refuses_in=(_ONE_CLIMATE_FINANCE, _OECD_CRDF),
     ),
 )
 
 
-# The lines whose definition puts them in total ODA, though they may overlap one another. Debt relief
+# The lines whose definition puts them in total ODA, though they may overlap one another. It speaks
+# of bilateral aid only, so for another donor they give a caution. Debt relief
 # (255) has no row: DAC2a publishes it net of offsetting entries, so it need not lie in gross ODA.
 NESTINGS: tuple[DeclaredNesting, ...] = (
     DeclaredNesting(
@@ -777,6 +781,7 @@ NESTINGS: tuple[DeclaredNesting, ...] = (
             "OECD Converged Directives, paragraph 551: DAC2a free-standing technical co-operation"
             " is included in bilateral grants and gross loans."
         ),
+        bilateral=True,
     ),
     DeclaredNesting(
         property="dac2aAidType",
@@ -786,6 +791,7 @@ NESTINGS: tuple[DeclaredNesting, ...] = (
             "OECD Converged Directives, paragraph 552: DAC2a developmental food aid is included in"
             " bilateral grants and gross loans."
         ),
+        bilateral=True,
     ),
     DeclaredNesting(
         property="dac2aAidType",
@@ -795,6 +801,7 @@ NESTINGS: tuple[DeclaredNesting, ...] = (
             "OECD Converged Directives, paragraph 553: DAC2a humanitarian aid is included in"
             " bilateral grants and gross loans."
         ),
+        bilateral=True,
     ),
 )
 
