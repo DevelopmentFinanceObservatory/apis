@@ -26,6 +26,7 @@ from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.build import (
+    InputUnreadable,
     StoredVersions,
     grouped_frame,
     parties_left_out,
@@ -710,6 +711,8 @@ class _Stored(StoredVersions):
         # A stored version's facts record its rows, which price its read: the frame's, or
         # those `rows` states. Its manifest, `None` as a derived version's, may bound the
         # groups a sum of it keeps.
+        if version_id not in self.frames:
+            raise InputUnreadable(f"version {version_id} has no row")
         rows = self.recorded.get(version_id, self.frames[version_id].num_rows)
         return SimpleNamespace(
             dataset_id=(_B if version_id == _B.version_id else _A).dataset_id,
@@ -721,6 +724,14 @@ class _Stored(StoredVersions):
 
     def stored_frame(self, version) -> Frame:
         return self.frames[version.version_id]
+
+    def _definition(self, dataset_id: str):
+        if dataset_id not in self.definitions:
+            raise InputUnreadable(f"dataset {dataset_id} has no stored definition")
+        return self.definitions[dataset_id]
+
+    def recorded_definition(self, version, versions):
+        raise InputUnreadable("no store")
 
 
 class _Counted(_Stored):
@@ -1451,7 +1462,10 @@ def test_a_result_counts_as_a_measure_of_its_own(names, refused):
     ]
     frame = Frame.build(role_keys=["financingRecipient"], rows=rows)
 
-    refusal = _Stored({}, load_index(INDEX_FIXTURE)).input_refused(frame)
+    source = _Stored({_A.version_id: frame}, load_index(INDEX_FIXTURE))
+    root = {"spec_id": _A.dataset_id, "content_version": _A.version_id}
+
+    refusal = source.input_refused(frame, {"frame": root, "root": 0})
 
     assert (refusal is not None) is refused
 

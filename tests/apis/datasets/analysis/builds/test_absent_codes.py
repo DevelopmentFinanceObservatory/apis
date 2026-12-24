@@ -9,10 +9,11 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
-from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.lines import Lines, output_lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
 from dfo_apis.stores.specs import runtime
@@ -400,6 +401,85 @@ def test_a_total_over_unnamed_codes_lacks_none_in_a_year_its_reporter_has_no_dat
         )
 
     assert missing.value.precondition == "missing_members"
+
+
+@pytest.mark.parametrize(
+    ("last_year", "health", "refused"),
+    [(2023, ("2021", "2023"), False), (2024, ("2021", "2023"), True), (2024, (), True)],
+    ids=["known", "one-not-known", "one-with-no-row"],
+)
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"as": "t", "op": "growth", "input": "a", "operation": "difference"}
+        | {"period": {"from": 2022, "to": 2023}},
+        _sum("provider"),
+        _LESS,
+    ],
+    ids=["growth", "aggregate", "compare"],
+)
+def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
+    monkeypatch, step, last_year, health, refused
+):
+    """The filter keeps the rows of Kenya, which are all the base has."""
+    kept = _filter("recipient", "country/KEN")
+    filtered = _definition(kept)
+    stored = InputVersion(dataset_id="spec_" + "b" * 32, version_id="cv_" + "b" * 32)
+    base = _source(monkeypatch, last_year=last_year, health=health)
+    base.definitions[stored.dataset_id] = filtered
+    base.versions[stored.version_id] = cast(
+        Any,
+        SimpleNamespace(
+            dataset_id=stored.dataset_id,
+            version_id=stored.version_id,
+            inputs={"a": _A.version_id},
+            facts={"coverage": {"rows": base.rows(base.versions[_A.version_id])}},
+            manifest=None,
+        ),
+    )
+    monkeypatch.setattr(
+        StoredVersions, "recorded_definition", lambda *_: (filtered, _UNNAMED), raising=True
+    )
+    # Its frame is that of the base, as every row is Kenya's.
+    above = {side: "kept" for side in ("input", "of") if side in step}
+
+    def answer(definition, version, lines):
+        source = base.reading(definition)
+        try:
+            computed = compute_analysis(
+                derived_request(definition, versions={"a": version}, lines=lines),
+                source=source,
+                memberships=source.memberships,
+            )
+        except RollupNotSummableError as missing:
+            return missing.precondition
+        rows = computed.evaluation.frame.table.to_pylist()
+        return [(row["time_period"], row["value"]) for row in rows]
+
+    inline = answer(_definition(kept, {**step, **above}), _A, _UNNAMED)
+    outer = canonical_definition(
+        {"identity_version": 2, "inputs": {"a": stored.dataset_id}, "steps": [step]}
+    )
+
+    assert (inline == "missing_members") is refused
+    assert answer(outer, stored, {"a": output_lines(filtered, _UNNAMED)}) == inline
+
+
+def test_the_rows_held_for_the_check_of_codes_are_counted_once_a_frame(monkeypatch):
+    """Both measures of the base are read from the one frame of the version."""
+    source = _source(monkeypatch, net={_SCHOOLS: ("2021",)})
+    version = source.version(_A.version_id)
+    frame = source.stored_frame(version)
+
+    source.root_frame(version, groupby={"by": ["crsPurpose", "time_period"], "op": "sum"})
+
+    assert len(source.code_rows[_A.version_id]) == 2
+    assert source.held_bytes == frame.table.nbytes
+    reads = source.code_rows[_A.version_id]
+    [first, *_] = reads
+    copied = Frame.from_table(columns=frame.columns, table=frame.table.slice(0))
+    reads[first] = replace(reads[first], frame=copied)
+    assert source.held_bytes == 2 * frame.table.nbytes
 
 
 def test_a_total_over_unnamed_codes_that_adds_two_reporting_organisations_is_known(monkeypatch):

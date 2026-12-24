@@ -162,6 +162,15 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
 )
 from dfo_apis.datasets.analysis.builds.passed_on import passed_on
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
+from dfo_apis.datasets.analysis.builds.result_measures import (
+    Measure,
+    NotKnown,
+    Stated,
+    alike,
+    computed_node,
+    measures,
+    stored_node,
+)
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     compared_inputs,
@@ -605,6 +614,16 @@ class StoredVersions:
     kept: dict[str, Frame] = field(default_factory=dict, init=False)
     # The variables each name of a measure summed apart stands for (`_summed`).
     summed_variables: dict[str, tuple[str, ...]] = field(default_factory=dict, init=False)
+    # The version each root of a run reads, by the content version of its frame.
+    root_versions: dict[str, str] = field(default_factory=dict, init=False)
+    # The base each derived version is the rows of (`_rows_of`), `None` where of none.
+    bases: dict[str, Version | None] = field(default_factory=dict, init=False)
+    # The variables each base version has data for (`_contributors`), by version.
+    contributors: dict[str, Mapping[str, None]] = field(default_factory=dict, init=False)
+    # What the rows of a stored result measure (`_measures_of`), by its version and a name.
+    result_measures: dict[tuple[str, str | None], frozenset[Measure]] = field(
+        default_factory=dict, init=False
+    )
     # Why the codes of a dataset a step reads do not add up (`_overlapping_codes`), by its id.
     unsummed: dict[str, dict[str, Any]] = field(default_factory=dict)
     # What the rows of each summed root read add up, by its content version.
@@ -628,7 +647,12 @@ class StoredVersions:
             again.frame.table.nbytes + (0 if again.amounts is None else again.amounts.nbytes)
             for again in self.computed_again.values()
             if again is not None
-        ) + sum(next(iter(of.values())).frame.table.nbytes for of in self.code_rows.values())
+        ) + sum(
+            frame.table.nbytes
+            for frame in {
+                id(read.frame): read.frame for of in self.code_rows.values() for read in of.values()
+            }.values()
+        )
 
     @functools.cached_property
     def overlap_reads(self) -> BuildReads:
@@ -658,8 +682,7 @@ class StoredVersions:
     ) -> Amounts | None:
         """What the rows of the root `version_id` add up, not known for a derived version
         `read_inputs_again` did not compute, nor for one whose rows add up more than `most_rows`. A
-        summed root is named by a pair of its own, and
-        only a base version is read summed (`summed`)."""
+        summed root is named by a pair of its own (`summed`)."""
         if version_id in self.summed:
             return self.summed[version_id]
         version = self.versions.get(version_id)
@@ -996,6 +1019,7 @@ class StoredVersions:
                 enrichment_stamp=None,
             )
         )
+        self.root_versions[frame.content_version] = version.version_id
         record = {
             "schema_version": 1,
             "frame": frame.model_dump(),
@@ -1015,7 +1039,48 @@ class StoredVersions:
     def _reads_total(self, version: Version) -> bool:
         """Whether a step that takes one statistical variable reads the several of `version` as
         their sum."""
-        return version.dataset_id in self.one_variable and _several_variables(version)
+        return version.dataset_id in self.one_variable and self._several_variables(version)
+
+    def _several_variables(self, version: Version) -> bool:
+        """Whether `version` has the rows of a base with data for two or more statistical
+        variables."""
+        base = self._rows_of(version)
+        return base is not None and len(self._contributors(base)) > 1
+
+    def _contributors(self, version: Version) -> Mapping[str, None]:
+        """The bare statistical variables the records of the base `version` count data for."""
+        if version.version_id not in self.contributors:
+            trace = (version.manifest or {}).get("trace")
+            refs = recorded_contributors(trace) if isinstance(trace, Mapping) else None
+            self.contributors[version.version_id] = dict.fromkeys(map(bare_dcid, refs or ()))
+        return self.contributors[version.version_id]
+
+    def _rows_of(self, version: Version) -> Version | None:
+        """The base whose rows `version` has, each as stored: itself, or the one its `filter` steps
+        read. `None` for any other result, and for a `filter` on `value`, whose rows are not those
+        of a sum over the variables (`tree.value_filtered_inputs`)."""
+        if not version.inputs:
+            return version
+        if version.version_id not in self.bases:
+            self.bases[version.version_id] = self._filtered(version)
+        return self.bases[version.version_id]
+
+    def _filtered(self, version: Version) -> Version | None:
+        try:
+            inputs = self._recorded_inputs(version)
+            definition, lines = self.recorded_definition(version, inputs)
+        except InputUnreadable:
+            return None
+        steps = definition["steps"]
+        if len(inputs) > 1 or any(
+            step["op"] != "filter" or step["where"]["column"] == line_rules.VALUE for step in steps
+        ):
+            return None
+        [name] = inputs
+        # A base whose lines keep a code is read summed, under a name of its own.
+        if "rendering" in input_root(definition, name, versions=inputs, lines=lines):
+            return None
+        return self._rows_of(self.version(inputs[name].version_id))
 
     def _groupby(self, root: ResolvedRoot, version: Version) -> Mapping[str, Any] | None:
         """The `groupby` `root` is read with: the one it was resolved with, else the total of an
@@ -1023,7 +1088,7 @@ class StoredVersions:
         state that total: it names the rows a compare gives, and a version is named by them."""
         if stated := root.rendering.get("groupby"):
             return stated
-        if version.dataset_id in self.compared and _several_variables(version):
+        if version.dataset_id in self.compared and self._several_variables(version):
             return _TOTAL
         return None
 
@@ -1071,7 +1136,7 @@ class StoredVersions:
     def _may_sum_apart(self, version: Version) -> bool:
         """Whether a summed read of `version` may have two measures to keep apart (`_summed`):
         unless its trace names statistical variables of one alone."""
-        refs = _resolved_variables(version)
+        refs = _resolved_variables(self._rows_of(version) or version)
         return (
             self.groupby_index is None or not refs or len(_measures(refs, self.groupby_index)) > 1
         )
@@ -1206,7 +1271,7 @@ class StoredVersions:
         `frame` itself where they are of one, and a copy made as each is read where they are not."""
         assert self.groupby_index is not None
         present = _distinct(frame.table, STAT_VAR_WORD)
-        absent = set(_resolved_variables(version)).difference(present)
+        absent = set(_resolved_variables(self._rows_of(version) or version)).difference(present)
         told = {
             ref: (part, measure)
             for ref, part, measure in _measured(
@@ -1238,23 +1303,75 @@ class StoredVersions:
             resolved=part.resolved,
         )
 
-    def input_refused(self, frame: Frame) -> Refusal | None:
-        """The refusal of a step that puts the rows of `frame` under one key though they are of two
-        measures, which names both, `None` where they are of one. The name of a result says
-        nothing of what it measures, so each counts as a measure of its own."""
+    def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> Refusal | None:
+        """The refusal of a step that puts the rows of `frame`, which `tree` computed, under one key
+        though they are of two measures, which names both, `None` where they are of one. The name of
+        a result says nothing of what it measures, so its steps do (`result_measures`)."""
         named = _distinct(frame.table, STAT_VAR_WORD)
         if len(named) < 2 or self.groupby_index is None:
             return None
         reason = "its variables are of two measures"
-        stands_for = [self.summed_variables.get(bare_dcid(name), (name,)) for name in named]
-        if measures := _two_measures(stands_for, self.groupby_index, parts_of=frame):
-            refusal = Refusal.stat_var_unresolved(
-                reason=reason, distinct_stat_vars=measures["variables"]
+        node = computed_node(tree, lambda content: self.root_versions.get(content, content))
+        found: dict[Measure, None] = {}
+        for name in map(bare_dcid, named):
+            held = measures(node, name, of_version=self._measures_of)
+            found |= dict.fromkeys(
+                held or [NotKnown() if _names_a_result(name) else Stated((name,))]
             )
-            return replace(refusal, fix={**refusal.fix, "two_measures": measures})
-        if any(_names_a_result(ref) for refs in stands_for for ref in refs):
-            return Refusal.stat_var_unresolved(reason=reason, distinct_stat_vars=[*named])
-        return None
+        stated = [each.variables for each in found if isinstance(each, Stated)]
+        if differ := _two_measures(stated, self.groupby_index, parts_of=frame):
+            refusal = Refusal.stat_var_unresolved(
+                reason=reason, distinct_stat_vars=differ["variables"]
+            )
+            return replace(refusal, fix={**refusal.fix, "two_measures": differ})
+        if len(stated) == len(found) or alike(frozenset(found), one=self._of_one_measure):
+            return None
+        return Refusal.stat_var_unresolved(reason=reason, distinct_stat_vars=[*named])
+
+    def _measures_of(self, version_id: str, name: str | None) -> frozenset[Measure]:
+        """What the rows of `version_id` under the variable `name`, or all its rows, measure
+        (`result_measures.measures`)."""
+        key = version_id, name
+        if key not in self.result_measures:
+            try:
+                self.result_measures[key] = self._measures_read(self.version(version_id), name)
+            except InputUnreadable:
+                told = name is None or _names_a_result(name)
+                self.result_measures[key] = frozenset({NotKnown()} if told else ())
+        return self.result_measures[key]
+
+    def _measures_read(self, version: Version, name: str | None) -> frozenset[Measure]:
+        assert self.groupby_index is not None
+        base = self._rows_of(version)
+        if name is not None and name.partition(".")[0] == version.dataset_id:
+            # The rows a step reads summed.
+            if name in self.summed_variables:
+                return frozenset({Stated(tuple(map(bare_dcid, self.summed_variables[name])))})
+            refs = {} if base is None else self._contributors(base)
+            _, _, variable = name.partition(".")
+            of = [each for each in _measures(refs, self.groupby_index) if variable in each]
+            return frozenset(
+                {Stated(tuple(of[0] if variable and of else refs)) if refs else NotKnown()}
+            )
+        if base is None:
+            steps = self._definition(version.dataset_id)["steps"]
+            node = stored_node(steps, version.inputs)
+            return measures(node, name, of_version=self._measures_of)
+        refs = self._contributors(base)
+        if name is not None:
+            return frozenset({Stated((name,))} if name in refs else ())
+        if not refs:
+            return frozenset({NotKnown()})
+        return frozenset(Stated(tuple(each)) for each in _measures(refs, self.groupby_index))
+
+    def _of_one_measure(self, stated: Sequence[Stated]) -> bool:
+        """Whether the variables of `stated` are of one measure, which the index states of each."""
+        assert self.groupby_index is not None
+        refs = {ref for each in stated for ref in each.variables}
+        return len(refs) == 1 or (
+            all(self.groupby_index.statvar_by_dcid(ref) is not None for ref in refs)
+            and len(_measures(refs, self.groupby_index)) == 1
+        )
 
     def _summed_as(
         self, name: str, part: _OfAMeasure, version: Version, *, groupby: Mapping[str, Any]
@@ -1318,10 +1435,12 @@ class StoredVersions:
             raise
 
     def _coverage(self, version: Version) -> MemberCoverage | None:
-        """What the release holds of the codes the definition of the base `version` selects."""
-        if self.coverage is None or self.groupby_index is None or version.inputs:
+        """What the release holds of the codes the definition of `version` selects, or of the base
+        it has the rows of (`_rows_of`)."""
+        base = self._rows_of(version)
+        if self.coverage is None or self.groupby_index is None or base is None:
             return None
-        definition = dict(self._definition(version.dataset_id))
+        definition = dict(self._definition(base.dataset_id))
         return member_coverage(
             self.coverage,
             identity=registry_projection(definition, str(definition["identity_version"])),
@@ -1491,12 +1610,6 @@ def _place_type_cells(
         fields = read_entity_fields(enrichment, batch, deadline=deadline)
         batches.append(pa.array([fields.get(ref, {}).get("type") or UNTYPED for ref in batch]))
     return pa.chunked_array(batches, type=pa.string()).take(pc.index_in(places, value_set=refs))
-
-
-def _several_variables(version: Version) -> bool:
-    """Whether the records of `version` count data for two or more statistical variables."""
-    trace = (version.manifest or {}).get("trace")
-    return isinstance(trace, Mapping) and len(recorded_contributors(trace) or ()) > 1
 
 
 def _measures(
@@ -1782,7 +1895,7 @@ def _resolved_variables(version: Version) -> tuple[str, ...]:
 def _distinct(table: Any, column: str) -> tuple[str, ...]:
     if column not in table.column_names:
         return ()
-    return tuple(sorted({cell for cell in table.column(column).to_pylist() if cell}))
+    return tuple(sorted(filter(None, pc.unique(table.column(column)).to_pylist())))
 
 
 def read_version_frame(version: Version, *, reads: Mapping[Tier, NamedReads]) -> Frame:

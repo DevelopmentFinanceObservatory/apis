@@ -292,7 +292,7 @@ class _Builder:
                 arguments: dict[str, Any] = {}
                 if on:
                     arguments["on"] = on if _renames(on) else sorted(on)
-                return self._step(_verb(step), arguments, step["input"], step["of"], step=name)
+                return self._step(verb_of(step), arguments, step["input"], step["of"], step=name)
             case "join":
                 keys = self._pairs(step, line_rules.pairs_of(step["by"]))
                 arguments = {"join_keys": sorted(keys)}
@@ -425,7 +425,7 @@ class _Builder:
             arguments["numerator_by"] = sorted(keys)
             if step["match"] == "keyed":
                 arguments["denominator_by"] = keys
-        return self._step(_verb(step), arguments, step["input"], step["of"], step=step["as"])
+        return self._step(verb_of(step), arguments, step["input"], step["of"], step=step["as"])
 
     def _predicate(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
         where = step["where"]
@@ -510,7 +510,7 @@ def step_at(definition: Mapping[str, Any], path: Sequence[str]) -> Mapping[str, 
 
 def side_of(step: Mapping[str, Any], slot: str) -> str:
     """The member of `step` that names what its verb reads in the engine's `slot`."""
-    return "input" if slot == SLOTS[_verb(step)][0] else "of"
+    return "input" if slot == SLOTS[verb_of(step)][0] else "of"
 
 
 def ends_before_it_starts(definition: Mapping[str, Any], refused: AnalysisRefused) -> bool:
@@ -551,7 +551,7 @@ def path_to(definition: Mapping[str, Any], name: str) -> tuple[str, ...] | None:
     def below(step: Mapping[str, Any]) -> tuple[str, ...] | None:
         if step["as"] == name:
             return ()
-        for side, slot in zip(("input", "of"), SLOTS[_verb(step)], strict=True):
+        for side, slot in zip(("input", "of"), SLOTS[verb_of(step)], strict=True):
             child = steps.get(step.get(side, ""))
             if child is not None and slot is not None and (rest := below(child)) is not None:
                 return (slot, *rest)
@@ -658,10 +658,10 @@ def _code_words(step: Mapping[str, Any]) -> frozenset[str]:
 
 def steps_running(definition: Mapping[str, Any], verb: str) -> list[str]:
     """The names of the steps of `definition` that become the engine's `verb`, in step order."""
-    return [step["as"] for step in definition["steps"] if _verb(step) == verb]
+    return [step["as"] for step in definition["steps"] if verb_of(step) == verb]
 
 
-def _verb(step: Mapping[str, Any]) -> str:
+def verb_of(step: Mapping[str, Any]) -> str:
     """The engine's verb for `step`."""
     match step["op"]:
         case "share":
@@ -697,4 +697,5 @@ __all__ = [
     "steps_running",
     "subtree_request",
     "takes_from_a_difference",
+    "verb_of",
 ]

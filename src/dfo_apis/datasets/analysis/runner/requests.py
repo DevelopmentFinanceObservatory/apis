@@ -1250,8 +1250,9 @@ class RootSource(Protocol):
 class RefusesInputs(Protocol):
     """A root source that says which rows no step may put under one key."""
 
-    def input_refused(self, frame: Frame) -> EngineRefusal | None:
-        """The refusal of a step that reads `frame`, `None` where it may (`evaluate.Policy`)."""
+    def input_refused(self, frame: Frame, tree: Mapping[str, Any]) -> EngineRefusal | None:
+        """The refusal of a step that reads `frame`, which `tree` computed, `None` where it may
+        (`evaluate.Policy`)."""
         ...
 
 
