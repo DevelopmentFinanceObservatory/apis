@@ -163,7 +163,9 @@ _RECORDED = {
 
 
 def test_a_rebuild_under_a_recorded_period_keeps_its_resolution_and_its_version_id():
-    recorded = Recorded.of(_RECORDED)
+    recorded = Recorded.of(
+        cast(Any, SimpleNamespace(facts={"party_totals_left_out": []}, resolved_periods=_RECORDED))
+    )
     # A rebuild reads under the recorded period, so its run resolves no latest period.
     rebuilt = resolution(None, recorded=recorded, growth_from=recorded.growth_from, left_out=[])
 
@@ -265,6 +267,9 @@ class _StoredFrame:
     def rows(self, version):
         return self.frame.table.num_rows
 
+    def read_bytes(self, version, *, groupby, rows):
+        return 0
+
     def stored_frame(self, version):
         return self.frame
 
@@ -361,7 +366,9 @@ class _Flows(StoredVersions):
     dataset_id: str
 
     def version(self, version_id: str) -> Any:
-        return SimpleNamespace(dataset_id=self.dataset_id, version_id=version_id, inputs={})
+        return SimpleNamespace(
+            dataset_id=self.dataset_id, version_id=version_id, inputs={}, facts={}
+        )
 
     def rows(self, version: Any) -> int:
         return len(self.flows)
@@ -1161,3 +1168,137 @@ def test_a_step_over_a_filter_that_keeps_nothing_is_told_so():
     assert "reads no rows" in step_refusal_detail(
         refused.value, {"steps": steps}, lines=_lines(_PROVIDER)
     )
+
+
+_TOTALS = {"financingProvider": "DACCountriesTotal", "financingRecipient": "DACAfrica"}
+
+
+def _donors_source(
+    monkeypatch: pytest.MonkeyPatch,
+    stated: dict[str, Any],
+    *,
+    role: str = "financingProvider",
+    **fields: Any,
+) -> StoredVersions:
+    """The versions of a derived build whose input, of the base definition `stated`, stores the 10
+    and 15 of two countries and a group total of 30 in the column `role`."""
+    parties = [(_TOTALS[role], 30.0), ("country/DEU", 10.0), ("country/KEN", 15.0)]
+    frame = frame_of_rows(
+        ("stat_var", role, "time_period", "value", "measurementMethod", "provenance", "unit"),
+        [
+            ("dcid:SV", party, "2020", value, None, "provenance/OECDDAC2A", "USD")
+            for party, value in parties
+        ],
+    )
+    monkeypatch.setattr(build, "read_version_frame", lambda version, *, reads: frame)
+    source = StoredVersions(
+        store=cast(Any, None),
+        reads={},
+        enrichment=cast(Any, None),
+        groupby_index=current_release().views.code_index,
+        definitions={_A.dataset_id: stated},
+        **fields,
+    )
+    source.versions[_A.version_id] = cast(
+        Any,
+        SimpleNamespace(
+            dataset_id=_A.dataset_id,
+            version_id=_A.version_id,
+            inputs={},
+            facts={"dimensions": [{"name": role, "count": len(parties)}]},
+        ),
+    )
+    return source
+
+
+_TO_KENYA = {"roles": {"recipient": ["country/KEN"]}}
+
+
+@pytest.mark.parametrize(
+    ("stated", "role", "fields", "total"),
+    [
+        pytest.param(_TO_KENYA, "financingProvider", {}, 25.0, id="provider-unstated"),
+        pytest.param(
+            {"roles": {"provider": ["country/DEU"]}},
+            "financingRecipient",
+            {},
+            25.0,
+            id="recipient-unstated",
+        ),
+        pytest.param(
+            {"entities": {"financingRecipient": ["country/KEN"]}},
+            "financingProvider",
+            {},
+            25.0,
+            id="version-1-definition",
+        ),
+        pytest.param(
+            {"roles": {"provider": ["DACCountriesTotal", "country/DEU", "country/FRA"]}},
+            "financingProvider",
+            {},
+            55.0,
+            id="bound",
+        ),
+        pytest.param(
+            {**_TO_KENYA, "open_roles": ["provider"], "party_totals": "kept"},
+            "financingProvider",
+            {},
+            55.0,
+            id="kept",
+        ),
+        pytest.param(
+            _TO_KENYA,
+            "financingProvider",
+            {"keeps_unstated_totals": True},
+            55.0,
+            id="rebuild-of-a-version-computed-over-every-row",
+        ),
+    ],
+)
+def test_an_input_is_read_without_the_group_totals_of_a_party_it_leaves_unstated(
+    monkeypatch, stated, role, fields, total
+):
+    source = _donors_source(monkeypatch, stated, role=role, **fields)
+    version = source.version(_A.version_id)
+
+    frame = source.stored_frame(version)
+
+    assert sum(frame.table.column("value").to_pylist()) == total
+    left_out = total < 55
+    assert source.cuts == (
+        {_A.version_id: build.TotalsCut(rows=1, parties=(_TOTALS[role],))} if left_out else {}
+    )
+    plain = build.pricing.root_read_bytes(None, rows=3)
+    assert (source.read_bytes(version, groupby=None, rows=3) > plain) == left_out
+
+
+@pytest.mark.parametrize("without", [False, True])
+def test_a_version_1_recipe_reads_the_group_totals_unless_its_root_left_them_out(
+    monkeypatch, without
+):
+    source = _donors_source(monkeypatch, _TO_KENYA)
+    root = cast(Any, SimpleNamespace(source=_A.version_id, rendering={}))
+
+    frame = source.asked_for(root, (), without_party_totals=without)
+
+    assert sum(frame.table.column("value").to_pylist()) == (25.0 if without else 55.0)
+
+
+@pytest.mark.parametrize("adds", [False, True])
+def test_the_warning_of_a_cut_names_its_totals_and_what_a_sum_covers(adds):
+    step = _sum("period") if adds else _top()
+
+    [warning] = build.cut_warnings(
+        {"a": build.TotalsCut(rows=2, parties=("DACCountriesTotal",))},
+        definition={"steps": [step]},
+        fields={"DACCountriesTotal": {"label": "DAC countries"}},
+    )
+
+    assert warning["code"] == "members_left_out"
+    assert warning["params"] == {
+        "members": [{"id": "DACCountriesTotal", "label": "DAC countries"}],
+        "kind": "total",
+        "rows": 2,
+        "input": "a",
+    }
+    assert ("published total" in str(warning["detail"])) == adds

@@ -778,7 +778,7 @@ def _derived_outcome(
             job=job,
             definition=definition,
             versions=versions,
-            recorded=Recorded.of(None if recorded is None else recorded.resolved_periods),
+            recorded=Recorded.of(recorded),
             deps=deps,
             services=services,
             progress=progress,

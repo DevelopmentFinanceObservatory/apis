@@ -18,7 +18,7 @@ other than `category_match` and `ordered_threshold` (`place_level` among them), 
 the compiler does not write, a join that states no keys, a period that is no four-digit year or
 relative window the compiler writes, a rank of each period that also states an aggregation or
 reads one year, which takes a filter step before it, a root read with a rendering other
-than the `groupby` sum it writes, and two root records that name one dataset at two versions, an anchor root the
+than the `groupby` sum it writes and `without_party_totals`, and two root records that name one dataset at two versions, an anchor root the
 tree does not reach among them, since a definition names each input by its dataset alone and
 reads it at one version. Each such recipe stays on the v1 path.
 `structural_proof` also holds a recipe two of whose distinct legacy datasets map to one version
@@ -35,10 +35,11 @@ decompiles to `["period"]`, the canonical form.
 decompiled definition, its inputs re-pointed to their mapped version 2 datasets and
 canonicalised (`stores.specs.v2.prepare_definition`), is compiled again (`tree.derived_request`)
 and its engine normal form (`dfo_analysis_engine.spec.recipe.normal_form`) must equal the
-legacy tree's with each root re-pointed. Two parts of the normal form are read by the data and
+legacy tree's with each root re-pointed. Three parts of the normal form are read by the data and
 not by the tree, so both sides leave them out of the comparison: a root rendering's `columns`
-and `enrichment`, which the read resolves from the version's coverage, and the order of the top
-node's `anchor_roots`, compared as a set. The rows check (`out_` digests) covers both.
+and `enrichment`, which the read resolves from the version's coverage, its `without_party_totals`,
+which holds a recipe whose mapped dataset a derived build reads with its group totals, and the order
+of the top node's `anchor_roots`, compared as a set. The rows check (`out_` digests) covers both.
 
 Each rolling overlay's `population` decides which observation groups the latest period is
 counted over on every later release, so it is compared in its canonical spelling
@@ -155,13 +156,16 @@ class MappedRoot:
     """The version 2 dataset a legacy root's dataset maps to, its lines, the role columns of
     its frame as the build reads it (`planning.role_columns`), which name each column a step
     states, every column of that frame, which a rolling population binds, and whether its values
-    are of one measure per another, which have no sum."""
+    are of one measure per another, which have no sum. `without_party_totals` says that a derived
+    build reads the dataset without the group totals of each party it leaves unbound, as a legacy
+    root with that option does."""
 
     dataset_id: str
     lines: Lines
     columns: tuple[str, ...] = ()
     frame_columns: tuple[str, ...] = ()
     rate: bool = False
+    without_party_totals: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,8 +327,6 @@ class _Decompiler:
         if options is None:
             raise _Hold(HeldReason.ROOT_RENDERING, f"{where}.options")
         rendering = RootRendering.of_options(options)
-        if rendering.without_party_totals:
-            raise _Hold(HeldReason.ROOT_RENDERING, f"{where}.options.without_party_totals")
         stated: dict[str, Any] = {}
         if rendering.groupby is not None:
             stated = rendering.groupby.model_dump(mode="json", exclude_none=True)
@@ -829,6 +831,14 @@ def structural_proof(
     for index, record in enumerate(roots):
         if record["dataset"]["spec_id"] not in root_map:
             return Held(reason=HeldReason.ROOT_UNMAPPED, at=f"roots.{index}")
+        options = canonical_options(record.get("options") or {}) or {}
+        if (
+            RootRendering.of_options(options).without_party_totals
+            and not root_map[record["dataset"]["spec_id"]].without_party_totals
+        ):
+            return Held(
+                reason=HeldReason.ROOT_RENDERING, at=f"roots.{index}.options.without_party_totals"
+            )
     names = decompiled["inputs"]
     to = {old: mapped.dataset_id for old, mapped in root_map.items()}
     if len({to[spec_id] for spec_id in names.values()}) < len(names):
@@ -980,7 +990,8 @@ def _reads_one_value(parameters: Mapping[str, Any]) -> bool:
 
 def _comparable(normal: Mapping[str, Any], *, populations: bool) -> dict[str, Any]:
     """The normal form `normal` without what the roots' data gives: a root rendering's `columns`
-    and `enrichment`, and the order of `anchor_roots`. Each rolling `population` is kept in
+    and `enrichment`, its `without_party_totals`, which the mapped dataset's definition decides
+    (`MappedRoot.without_party_totals`), and the order of `anchor_roots`. Each rolling `population` is kept in
     its canonical spelling with `populations`, and left out without."""
     if "verb" not in normal:
         rendering = stated_options(normal.get("rendering") or {})
@@ -989,7 +1000,7 @@ def _comparable(normal: Mapping[str, Any], *, populations: bool) -> dict[str, An
             "rendering": {
                 key: value
                 for key, value in rendering.items()
-                if key not in ("columns", "enrichment")
+                if key not in ("columns", "enrichment", "without_party_totals")
             },
         }
     parameters = dict(normal["parameters"])

@@ -331,6 +331,24 @@ def test_check_1_proves_a_compiled_tree_against_its_mapped_datasets(definition):
     assert outcome == Proven(definition=_canonical({**canonical, "inputs": mapped}))
 
 
+@pytest.mark.parametrize("read_without", [False, True])
+def test_a_root_read_without_group_totals_maps_to_a_dataset_read_so(read_without):
+    canonical = _canonical(_AGGREGATE)
+    recipe = _compiled(canonical)
+    _root_options(without_party_totals=True)(recipe)
+    root_map = {
+        A: MappedRoot(dataset_id=A2, lines=SECTORS, without_party_totals=read_without),
+    }
+
+    outcome = structural_proof(recipe, root_map, rules=RULES)
+
+    if read_without:
+        assert outcome == Proven(definition=_canonical({**canonical, "inputs": {"in0": A2}}))
+    else:
+        assert isinstance(outcome, Held)
+        assert outcome.reason is HeldReason.ROOT_RENDERING
+
+
 def _params(recipe: dict) -> dict:
     return recipe["tree"]["op_spec"]["parameters"]
 
@@ -418,7 +436,6 @@ _PLACE_LEVEL = {"kind": "place_level", "column": "observationAbout", "level": "C
             ),
             HeldReason.PERIOD,
         ),
-        (_AGGREGATE, _root_options(without_party_totals=True), HeldReason.ROOT_RENDERING),
         (_AGGREGATE, _root_options(format="csv"), HeldReason.ROOT_RENDERING),
         (
             _AGGREGATE,

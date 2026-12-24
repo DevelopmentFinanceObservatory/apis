@@ -65,25 +65,31 @@ the revisions it read (`v2_versions.observe_head`).
 
 A derived dataset's head, one that recorded input versions, is judged by its recorded inputs in
 place of rules 3 and 4, since its rows depend on those versions alone (`dataset_stale_reason`). It
-is stale when it is marked or unobserved, or when an input its definition names by dataset id,
-which follows that dataset's latest version, has moved on or is stale itself: the input dataset's
-latest version is not the `cv_` the head recorded for it, or its head is stale by these rules, its
-inputs included. A derived head whose only stale inputs are stale by rule 5 is stale by rule 5 too,
-and a build is due by the same walk over the inputs' due builds. An input fixed to a version never
-makes the head stale. The walk judges each dataset it reaches once, so its reads grow with the
-number of distinct datasets under the head, whatever the number of input names that follow each
-one.
-"""
+is stale when it is marked or unobserved, or when an input its definition names by dataset id, which
+follows that dataset's latest version, has moved on or is stale itself: the input dataset's latest
+version is not the `cv_` the head recorded for it, or its head is stale by these rules, its inputs
+included. It is stale as well (`StaleReason.PARTY_TOTALS`) when an input it recorded, fixed or not,
+leaves a party unstated (`unstated_parties.unstated_parties`) and its facts do not say that it read
+that input without the party's group totals. Every build states so, so the inputs of a version built
+before are the only ones read for this rule. A derived head whose only stale inputs are stale by
+rule 5 is stale by rule 5 too, and a build is due by the same walk over the inputs' due builds. An
+input fixed to a version makes the head stale by that rule on parties alone. The walk judges each dataset it reaches once,
+so its reads grow with the number of distinct datasets under the head, whatever the number of input
+names that follow each one."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from dfo_apis.datasets.serving.builds.unstated_parties import (
+    reads_without_totals,
+    unstated_parties,
+)
 from dfo_apis.datasets.versions.manifests.excluded_series import serves_excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -113,6 +119,7 @@ class StaleReason(StrEnum):
     BASE_WINDOW = "base_window"
     SCOPE_UNSETTLED = "scope_unsettled"
     INPUT = "input"
+    PARTY_TOTALS = "party_totals"
 
 
 @dataclass(frozen=True)
@@ -217,11 +224,11 @@ def dataset_stale_reason(
     now: datetime,
 ) -> StaleReason | None:
     """Why `head` is stale, or `None` while it is fresh: `EXCLUDED_SERIES` when its version has
-    rows of a series the origin registry excludes, else `stale_reason` over the source
-    revisions its observation read (`Head.sources`), or for a derived head its mark, its
-    observation, then `INPUT` when an input its definition names by dataset id has another
-    latest version than the head recorded, or a stale head, and `SCOPE_UNSETTLED` when that is
-    why each stale input is, as the module docstring describes.
+    rows of a series the origin registry excludes, else `stale_reason` over the source revisions its
+    observation read (`Head.sources`), or for a derived head its mark, its observation,
+    `PARTY_TOTALS`, then `INPUT` when an input its definition names by dataset id has another latest
+    version than the head recorded, or a stale head, and `SCOPE_UNSETTLED` when that is why each
+    stale input is, as the module docstring describes.
 
     Reads inside `tx` each dataset the walk reaches once, whatever the number of input names
     that follow it or the depth at which they do: its head, its latest version and its
@@ -267,6 +274,8 @@ def _walk(
             return StaleReason.MARKED
         if dataset.observed_activation is None or dataset.head_read_at is None:
             return StaleReason.UNOBSERVED
+        if versions.adds_unstated_totals(version):
+            return StaleReason.PARTY_TOTALS
         followed = versions.followed(dataset.dataset_id)
         for name, input_id in followed.items():
             input_head = head_of(input_id)
@@ -305,6 +314,23 @@ class _VersionReads:
         if dataset_id not in self._followed:
             self._followed[dataset_id] = _followed_inputs(self._tx, dataset_id)
         return self._followed[dataset_id]
+
+    def adds_unstated_totals(self, version: Version) -> bool:
+        """Whether the derived `version` read the group totals of a party that one of its inputs
+        leaves unstated (`unstated_parties`)."""
+        if reads_without_totals(version.facts):
+            return False
+        inputs = [self.get(input_id) for input_id in dict.fromkeys(version.inputs.values())]
+        return any(
+            unstated_parties(read, definition=lambda read=read: self._definition(read.dataset_id))
+            for read in inputs
+            if read is not None
+        )
+
+    def _definition(self, dataset_id: str) -> Mapping[str, Any] | None:
+        _, stored = read_stored_definitions(self._tx, [dataset_id])
+        found = stored.get(dataset_id)
+        return None if found is None else json.loads(found.identity_bytes)
 
     def serves_excluded(self, version: Version | None) -> bool:
         """Whether `version` has rows of a series the origin registry excludes: by its trace, or
