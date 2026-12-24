@@ -846,10 +846,11 @@ def test_a_step_over_several_years_builds_and_rebuilds(rig, step, rows, latest):
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
     assert sorted((row["period"], row["value"]) for row in facts["preview"]) == rows
     assert (facts.get("resolved_periods") or {}).get("period") == latest
-    # The rank from 2010 has 2 of its 7 years. Every other step has each year it asks for.
+    # The rank from 2010 has 2 of its 7 years, and its one series lacks no year that another has.
+    # Every other step has each year it asks for.
     missing = [warning["params"] for warning in facts.get("warnings", [])]
-    assert [(found["years"], found["years_present"], found["count"]) for found in missing] == (
-        [(7, 2, 1)] if (step.get("period") or {}) == {"from": 2010, "to": "latest"} else []
+    assert [(found["years"], found["years_present"], "count" in found) for found in missing] == (
+        [(7, 2, False)] if (step.get("period") or {}) == {"from": 2010, "to": "latest"} else []
     )
     rebuilt = _build(rig, derived, facts["id"])
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, facts["id"]), rebuilt.text
