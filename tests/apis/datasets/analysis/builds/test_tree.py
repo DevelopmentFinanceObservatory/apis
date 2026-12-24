@@ -477,8 +477,10 @@ def _over_bases(
     *,
     lines: Mapping[str, Lines],
     counted: bool = True,
+    inputs_of: Mapping[str, str] | None = None,
 ) -> list[dict]:
-    """`_over_base` over a dataset for each of `frames`, two at most, by input name."""
+    """`_over_base` over a dataset for each of `frames`, two at most, by input name. `inputs_of`
+    are the versions they were computed from, where they are stored calculations."""
     canonical = {"operation": "sum", "allow_sparse": True}
     stated = [{**canonical, **step} if step["op"] == "aggregate" else step for step in steps]
     versions = dict(zip(frames, (_A, _B), strict=False))
@@ -487,7 +489,7 @@ def _over_bases(
     request = derived_request(definition, versions=versions, lines=lines)
     manifest = {"trace": _counts(frames.values())} if counted else None
     stored = {versions[name].version_id: frame for name, frame in frames.items()}
-    source = _Stored(stored, index, manifest=manifest)
+    source = _Stored(stored, index, manifest=manifest, inputs=inputs_of)
     source.ops = frozenset(step["op"] for step in steps)
     source.one_variable = one_variable_inputs(definition)
     source.compared = compared_inputs(definition)
@@ -879,6 +881,148 @@ def test_variables_that_do_not_add_up_are_refused_and_one_dataset_for_each_build
         assert built["value"] == (0.0 if op == "compare" else 5.0)
 
 
+def _measures_by_place(purposes: Sequence[str], places: Mapping[str, Sequence[str]]) -> Frame:
+    """Aid of France in 2019 and 2020, for each of `purposes` in the netting bases `places` gives
+    each recipient."""
+    return Frame.build(
+        role_keys=["financingProvider", "financingRecipient"],
+        rows=[
+            {
+                "stat_var": f"dcid:Amount_FinancialFlow_{basis}_Disbursement_"
+                f"{_GRANT}A01_CRSPurposeCode{purpose}_Nominal",
+                "financingProvider": "country/FRA",
+                "financingRecipient": f"country/{place}",
+                "time_period": year,
+                "value": amount,
+                "unit": "CurrencyUSD",
+                "provenance": "provenance/OECDCreditorReportingSystem",
+            }
+            for place, bases in places.items()
+            for basis in bases
+            for purpose in purposes
+            for year, amount in (("2019", 2.0), ("2020", 3.0))
+        ],
+    )
+
+
+_PLACES = {"KEN": ["Gross"], "UGA": ["Net"]}
+_COMPARED = {"as": "t", "op": "compare", "input": "a", "of": "b"}
+_DIVIDED = {"as": "t", "op": "share", "input": "a", "of": "b", "by": "recipient", "match": "keyed"}
+_EVERY_STEP = {
+    "sum": _by("period"),
+    "sum-by-place": _by("recipient"),
+    "mean": _by("recipient", operation="mean", period="all"),
+    "rank": {"as": "t", "op": "rank", "input": "a", "order": "desc", "limit": 5, "period": 2020},
+    "growth": {
+        "as": "t",
+        "op": "growth",
+        "input": "a",
+        "operation": "difference",
+        "period": {"from": 2019, "to": 2020},
+    },
+    "compare": {**_COMPARED, "operation": "difference"},
+    "compare-of": {**_COMPARED, "input": "b", "of": "a", "operation": "difference"},
+    "compare-sum": {**_COMPARED, "operation": "sum"},
+    "share": {**_DIVIDED, "operation": "share"},
+    "quotient": {**_DIVIDED, "operation": "quotient"},
+    "share-of": {**_DIVIDED, "input": "b", "of": "a", "operation": "share"},
+    "join": {"as": "t", "op": "join", "input": "a", "of": "b", "by": ["provider", "recipient"]},
+}
+_TWO_PLACES = {"column": "recipient", "in": ["country/KEN", "country/UGA"]}
+
+
+@pytest.mark.parametrize("step", _EVERY_STEP.values(), ids=_EVERY_STEP)
+@pytest.mark.parametrize(
+    ("purposes", "where", "stored"),
+    [
+        (["15110"], None, False),
+        (["15110", "15130"], None, False),
+        (["15110"], None, True),
+        (["15110"], _TWO_PLACES, False),
+        (["15110"], {"column": "value", "comparison": ">", "value": 1}, False),
+    ],
+    ids=["one-row-a-line", "two-codes-a-line", "stored-filter", "filter", "filter-on-value"],
+)
+def test_no_step_puts_places_of_two_measures_under_one_key(purposes, where, stored, step):
+    """Kenya's aid is gross alone and Uganda's net alone, so no line has rows of both."""
+    index = load_index(INDEX_FIXTURE)
+    frames = {
+        "a": _measures_by_place(purposes, _PLACES),
+        "b": _measures_by_place(purposes, {place: ["Net"] for place in _PLACES}),
+    }
+    keys = frozenset({"provider", "recipient"})
+    lines = Lines(keys=keys, base=not stored)
+
+    def built(chosen):
+        steps = [step]
+        if chosen is not None:
+            read = {
+                at: "f" if step[at] == "a" else step[at] for at in ("input", "of") if at in step
+            }
+            steps = [{"as": "f", "op": "filter", "input": "a", "where": chosen}, {**step, **read}]
+        inputs_of = {"x": _A.version_id} if stored else None
+        rows = _over_bases(
+            frames, index, steps, lines=dict.fromkeys(frames, lines), inputs_of=inputs_of
+        )
+        return steps, rows
+
+    with pytest.raises(AnalysisRefused) as refused:
+        built(where)
+
+    detail = str(_answered(refused.value, step).detail)
+    first, second = (
+        f"Amount_FinancialFlow_{basis}_Disbursement_{_GRANT}A01_CRSPurposeCode15110_Nominal"
+        for basis in ("Gross", "Net")
+    )
+    assert detail.startswith("The step t reads two measures from a, ")
+    assert f"nettingBasis is Gross in {first} and Net in {second}" in detail
+
+    # A filter keeps each variable apart, and one that leaves one measure is read by any step.
+    _, rows = built({"column": "recipient", "in": ["country/KEN"]})
+    assert rows
+
+
+def test_a_filter_and_a_join_of_two_datasets_keep_gross_and_net_side_by_side():
+    index = load_index(INDEX_FIXTURE)
+    both = _measures_by_place(["15110"], {"KEN": ["Gross", "Net"]})
+    kept = {"as": "f", "op": "filter", "input": "a", "where": _TWO_PLACES}
+    frames = {
+        name: _measures_by_place(["15110"], {"KEN": [basis]})
+        for name, basis in (("a", "Gross"), ("b", "Net"))
+    }
+
+    filtered = _over_base(both, index, kept)
+    joined = _over_bases(
+        frames, index, [_EVERY_STEP["join"]], lines=dict.fromkeys(frames, _LEFT_OUT)
+    )
+
+    for rows in (filtered, joined):
+        assert len({row["stat_var"] for row in rows}) == 2
+        assert len(rows) == 4
+
+
+def test_the_amounts_of_a_sum_of_two_measures_are_those_of_its_own_measure():
+    """A filter may leave one of them, whose figures count no row of the other."""
+    index = load_index(INDEX_FIXTURE)
+    frame = _measures_by_place(["15110", "15130"], {"KEN": ["Gross", "Net"]})
+    source = _Stored({_A.version_id: frame}, index, manifest={"trace": _counts([frame])})
+    source.one_variable, source.compares = frozenset({_A.dataset_id}), True
+    asked = DatasetRoot(spec_id=_A.dataset_id, content_version=_A.version_id)
+    root = LocatedRoot.of(source.resolve(asked, path_words=frozenset()))
+
+    summed = source.read(root)
+
+    amounts = source.summed[root.frame.content_version]
+    assert amounts.parts is not None
+    assert summed.num_rows == 4
+    [part] = amounts.parts
+    names = summed.table.column("stat_var").take(part.values).to_pylist()
+    refs = part.source.column("stat_var").take(part.rows).to_pylist()
+    counted = list(zip(names, refs, strict=True))
+    assert len(counted) == 8
+    assert all(("_Net_" in str(name)) == ("_Net_" in str(ref)) for name, ref in counted)
+
+
 def test_a_variable_the_code_index_lacks_is_named_in_the_refusal_of_a_total():
     """The total cannot tell whether the variable is a part of another."""
     index = load_index(INDEX_FIXTURE)
@@ -1203,8 +1347,8 @@ def test_a_sum_whose_stored_rows_do_not_match_adds_up_what_is_not_known():
     stored = _sectors("201", "202")
     summed = grouped_frame(stored, groupby=groupby, code_index=index, subject_id=_A.dataset_id)
 
-    known = summed_amounts(summed, stored, groupby=groupby, code_index=index)
-    unknown = summed_amounts(summed, _sectors("201"), groupby=groupby, code_index=index)
+    known = summed_amounts(summed, stored, groupby=groupby, code_index=index, apart={})
+    unknown = summed_amounts(summed, _sectors("201"), groupby=groupby, code_index=index, apart={})
 
     assert known.parts is not None
     assert known.counted_rows == stored.num_rows == _FINANCES * summed.num_rows

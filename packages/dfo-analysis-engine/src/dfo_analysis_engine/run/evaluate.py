@@ -80,6 +80,7 @@ from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (
     WINDOW_BOUNDS,
+    AggregateOpSpec,
     OpSpecRequestVariant,
     OrderedThresholdPredicateRequest,
     ParameterInvalid,
@@ -104,6 +105,7 @@ __all__ = [
     "DroppedKeys",
     "EvaluatedStep",
     "Evaluation",
+    "InputRefused",
     "Policy",
     "RootFrame",
     "carried_through",
@@ -133,6 +135,10 @@ class RootFrame:
     carried: CarriedFacts = field(default_factory=CarriedFacts)
 
 
+type InputRefused = Callable[[Frame], Refusal | None]
+"""The refusal of a step that puts the rows of a frame under one key, `None` where it may."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class Policy:
     """How a tree is evaluated.
@@ -152,7 +158,10 @@ class Policy:
     (`Evaluation.counted_twice`). `None` checks nothing. With `sums_by_members`, every sum over a
     flow role leaves out the totals its members add up to, by the `memberships`, and adds places of
     any level (`checked_calls.call_verb`). Without it, the party and place-type columns of a frame
-    say what a sum leaves out or refuses."""
+    say what a sum leaves out or refuses. `input_refused` gives the refusal of a frame whose rows no
+    step may put under one key, as those of two measures. It is asked of every input of every step,
+    a stored result's as a step's, except one that keeps each variable apart (`_keeps_variables`).
+    `None` refuses none."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
@@ -161,6 +170,7 @@ class Policy:
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
     memberships: Memberships | None = None
     sums_by_members: bool = False
+    input_refused: InputRefused | None = None
 
 
 logger = logging.getLogger(__name__)
@@ -700,6 +710,13 @@ def _anchor(
     )
 
 
+def _keeps_variables(op_spec: OpSpecVariant) -> bool:
+    """Whether every row of the step's result is of one statistical variable of its input."""
+    return op_spec.verb == Verb.FILTER or (
+        isinstance(op_spec, AggregateOpSpec) and STAT_VAR_COLUMN in op_spec.group_by
+    )
+
+
 def node_op_spec(
     op_spec: Mapping[str, Any], pairs: Mapping[str, Mapping[str, str]]
 ) -> OpSpecVariant:
@@ -871,6 +888,10 @@ class _Walk:
             )
         try:
             built = node_op_spec({**op_spec, "parameters": parameters}, pairs)
+            if (refused_by := self.policy.input_refused) and not _keeps_variables(built):
+                for slot, each in inputs.items():
+                    if (refusal := refused_by(each.frame)) is not None:
+                        raise AnalysisRefused(replace(refusal, fix={**refusal.fix, "slot": slot}))
             call = call_verb(
                 built,
                 inputs,

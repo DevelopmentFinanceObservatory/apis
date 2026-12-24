@@ -26,7 +26,7 @@ from dfo_analysis_engine.identity.identity import (
 )
 from dfo_analysis_engine.kernel.columnar import reporter_sets
 from dfo_analysis_engine.paired_verbs.paired import run_paired_compare
-from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run import calls, checked_calls
 from dfo_analysis_engine.run.calls import derive_frame_content_version
 from dfo_analysis_engine.run.evaluate import (
@@ -1646,3 +1646,33 @@ def test_a_model_level_error_takes_the_parameters_location_alone() -> None:
     assert isinstance(invalid, ParameterInvalid) and invalid.at == "predicates.0"
     assert isinstance(invalid.error, ValidationError)
     assert [error["loc"] for error in invalid.error.errors()] == [()]
+
+
+def test_a_step_that_keeps_each_variable_apart_reads_what_the_policy_refuses() -> None:
+    frame = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": f"dcid:{measure}",
+                "reporter": reporter,
+                "time_period": "2020",
+                "value": 1.0,
+                "unit": "USDollar",
+            }
+            for measure, reporter in (("Gross", "dcid:USA"), ("Net", "dcid:GBR"))
+        ],
+    )
+
+    def refused(_: Frame) -> Refusal:
+        return Refusal.stat_var_unresolved(reason="two measures", distinct_stat_vars=["a", "b"])
+
+    def run(tree: dict[str, Any]) -> Frame:
+        roots = {0: RootFrame(ref=_ROOT, frame=frame)}
+        return evaluate(tree, roots, policy=Policy(input_refused=refused)).frame
+
+    apart = _node("aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=["stat_var"])
+
+    assert set(run(apart).table.column("stat_var").to_pylist()) == {"dcid:Gross", "dcid:Net"}
+    with pytest.raises(AnalysisRefused) as caught:
+        run(_TOTAL)
+    assert caught.value.refusal.fix["slot"] == "frame_ref"
