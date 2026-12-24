@@ -5,7 +5,7 @@ Two readers supply the facets, each admitted per facet by the request's catalogu
 
 - A role-bearing DFO variable, one with coverage role names, reads the coverage index's facet
   summary (`CoverageIndex.facet_summary`). The summary covers every row of the build, so a facet
-  whose provenance the catalogue does not admit (`Catalogue.admit_series`) is left out. Its
+  whose provenance the catalogue does not admit (`admitted_provenances`) is left out. Its
   entities are parties per graph role, split into parties, totals and residual entries
   (`VariableSummary.party_counts`).
 - Every other variable, base, UN and the roleless DFO variables, reads its facet profile
@@ -42,7 +42,10 @@ from pydantic import ConfigDict, Field
 
 from dfo_apis.graph.wire.refs import DOCUMENTATION_PATH, NodeRef
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    admitted_provenances,
+)
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis, price_basis_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
@@ -444,7 +447,7 @@ def held_facets(
     *, stat_var: str, profile: FacetProfile, coverage: CoverageIndex, catalogue: Catalogue
 ) -> HeldFacets:
     """`stat_var`'s admitted facets: a role-bearing variable's from `coverage`'s facet summary,
-    each admitted by `catalogue` (`Catalogue.admit_series`), any other's from `profile`.
+    each admitted by `catalogue` (`admitted_provenances`), any other's from `profile`.
     `coverage` is the index the profile was read from and `catalogue` the one it was keyed on."""
     role_names = coverage.role_names.get(stat_var)
     if role_names is None:
@@ -452,7 +455,7 @@ def held_facets(
     summary = coverage.facet_summary.variable(stat_var)
     return HeldFacets(
         profile=profile,
-        facets=_coverage_facets(summary, catalogue) if summary is not None else (),
+        facets=_coverage_facets(stat_var, summary, catalogue) if summary is not None else (),
         role_names=role_names,
         summary=summary,
     )
@@ -480,8 +483,10 @@ def _profile_facets(profile: FacetProfile) -> tuple[_Held, ...]:
     return tuple(sorted(held, key=lambda h: h.facet_id))
 
 
-def _coverage_facets(summary: VariableSummary, catalogue: Catalogue) -> tuple[_Held, ...]:
-    """The summary's facets whose provenance `catalogue` admits, in facet id order."""
+def _coverage_facets(
+    stat_var: str, summary: VariableSummary, catalogue: Catalogue
+) -> tuple[_Held, ...]:
+    """The facets of `stat_var`'s summary that `catalogue` admits, in facet id order."""
     return tuple(
         _Held(
             facet_id=facet.facet_id,
@@ -497,7 +502,7 @@ def _coverage_facets(summary: VariableSummary, catalogue: Catalogue) -> tuple[_H
         )
         for facet in summary.facets
         if (provenance := facet.metadata.provenance_id) is not None
-        and provenance in catalogue.admit_series([provenance]).admitted
+        and provenance in admitted_provenances(catalogue, stat_var, [provenance])
     )
 
 

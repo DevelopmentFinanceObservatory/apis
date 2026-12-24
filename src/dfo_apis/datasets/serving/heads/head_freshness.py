@@ -124,8 +124,8 @@ def keeps_place_over_fallback(head: SubjectHead | None) -> bool:
     """Whether `head` stays in place of a rebuild that took the countries with data because a
     read of the full list of places timed out or failed, when it can answer the call: its own
     run read the full list, and its version may still be served, so it is not revoked, is keyed
-    on no replaced import, serves its `latest` members at one period and was read under the
-    current provider membership."""
+    on no replaced import, serves its `latest` members at one period, was read under the current
+    provider membership and has no row of a series the registry excludes."""
     return (
         head is not None
         and not head.revoked
@@ -133,6 +133,7 @@ def keeps_place_over_fallback(head: SubjectHead | None) -> bool:
         and not _import_replaced(head)
         and not _serves_mixed_latest_years(head)
         and not _donor_membership_moved(head)
+        and not head.serves_excluded_series
     )
 
 
@@ -187,12 +188,14 @@ def _labels_repair_due(head: SubjectHead, *, now: datetime, deps: DefinitionDeps
 
 def head_serves_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
     """Whether `head` serves by its recheck window alone (`head_is_fresh`) with no label
-    repair (`_labels_repair_due`) due and its provider membership current
-    (`_donor_membership_moved`)."""
+    repair (`_labels_repair_due`) due, its provider membership current
+    (`_donor_membership_moved`) and no row of a series the origin registry excludes
+    (`SubjectHead.serves_excluded_series`)."""
     return (
         head_is_fresh(head, now=now, deps=deps)
         and not _labels_repair_due(head, now=now, deps=deps)
         and not _donor_membership_moved(head)
+        and not head.serves_excluded_series
     )
 
 
@@ -208,8 +211,9 @@ def stored_head_servable(
     includes, confirmed inside `recheck_interval` or materialised less than
     `serve_stale_max_age` (`head_serve_stale_max_age_seconds`) ago. No head, a replaced import,
     a version serving its `latest` members at different years (`_serves_mixed_latest_years`),
-    a run read under another provider membership (`_donor_membership_moved`) and a head past that
-    ceiling do not serve.
+    a run read under another provider membership (`_donor_membership_moved`), a version with
+    rows of a series the origin registry excludes (`SubjectHead.serves_excluded_series`) and a
+    head past that ceiling do not serve.
 
     `serve_stored_head`, `stored_head_version` and the stored-head check
     (`stored_heads.dataset_heads`) judge a head by this one rule, so the check answers the
@@ -219,6 +223,7 @@ def stored_head_servable(
         or _import_replaced(head)
         or _serves_mixed_latest_years(head)
         or _donor_membership_moved(head)
+        or head.serves_excluded_series
     ):
         return False
     return (
@@ -269,6 +274,11 @@ _LATEST_YEARS = "latest_years"
 # A head whose run read DAC2a or the CRS under another provider membership rebuilds under the
 # fingerprint member that records it.
 _DONOR_MEMBERSHIP = "donor_membership"
+
+
+# A head whose version has rows of a series the origin registry excludes under the provenance
+# it was read from.
+_EXCLUDED_SERIES = "excluded_series"
 
 
 def _fingerprint_changes(
@@ -403,8 +413,9 @@ def judge_head(
     """Whether `head`, the head of the served definition `stored`, is current (`serve_current`'s
     head rule). A head whose version serves its `latest` members at different years
     (`_serves_mixed_latest_years`) rebuilds under `latest_years`, and one read under another
-    provider membership (`_donor_membership_moved`) under `donor_membership`, fresh or not, as
-    `stored_head_servable` refuses both. A head keyed on an import the bound release does not include rebuilds, and so
+    provider membership (`_donor_membership_moved`) under `donor_membership`, and one with rows
+    of a series the origin registry excludes (`SubjectHead.serves_excluded_series`) under
+    `excluded_series`, fresh or not, as `stored_head_servable` refuses all three. A head keyed on an import the bound release does not include rebuilds, and so
     does one the bound catalogue would key on none now (`_catalogue_unkeys`). A head past the
     recheck window and younger than its maximum age (`max_age`) whose fingerprint matches is
     confirmed, and the verdict serves the head the confirmation wrote,
@@ -439,6 +450,8 @@ def judge_head(
         return Freshness(head=None, rebuild_reason=_LATEST_YEARS)
     if _donor_membership_moved(head):
         return Freshness(head=None, rebuild_reason=_DONOR_MEMBERSHIP)
+    if head.serves_excluded_series:
+        return Freshness(head=None, rebuild_reason=_EXCLUDED_SERIES)
     if head_serves_fresh(head, now=now, deps=deps):
         return Freshness(head=head)
     if _import_replaced(head):

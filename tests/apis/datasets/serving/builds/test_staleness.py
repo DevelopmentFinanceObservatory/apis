@@ -5,6 +5,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.datasets.serving.builds import staleness
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     StaleReason,
@@ -12,9 +13,10 @@ from dfo_apis.datasets.serving.builds.staleness import (
     dataset_stale_reason,
     stale_reason,
 )
+from dfo_apis.datasets.versions.manifests import excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import Dataset, Head, VersionSource
+from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
 
 _READ = datetime(2026, 12, 1, tzinfo=UTC)
 _RELEASE = _READ - timedelta(hours=1)
@@ -191,3 +193,48 @@ def test_a_kept_head_stays_stale_while_its_next_build_waits(monkeypatch, dataset
 
     assert reasons(_RETRY - _SECOND) == (stale, None)
     assert reasons(_RETRY) == (stale, stale)
+
+
+def _version(version_id: str, *, trace: dict | None = None, inputs: dict | None = None) -> Version:
+    return Version(
+        version_id=version_id,
+        dataset_id="spec_" + "a" * 32,
+        built_at=_READ,
+        read_at=_READ,
+        release=None,
+        release_read_at=_READ,
+        facts={},
+        files={},
+        inputs=inputs or {},
+        manifest=None if trace is None else {"trace": trace},
+    )
+
+
+@pytest.mark.parametrize("derived", [False, True], ids=["read", "derived"])
+def test_a_head_with_rows_of_an_excluded_series_is_due_a_build_at_once(monkeypatch, derived):
+    """Neither its window nor a build that kept it a minute ago holds back the next one."""
+    monkeypatch.setattr(
+        excluded_series, "base_series_exclusions", lambda: {"Series": frozenset({"dc/base/Source"})}
+    )
+    dataset = _dataset(kept_at=_READ)
+    trace = {
+        "resolved_stat_vars": [{"ref": "Series", "observation_count": 1}],
+        "facets": [{"axis": "provenance", "ref": "dc/base/Source"}],
+    }
+    latest = dataset.latest_version
+    assert latest is not None
+    versions = {latest: _version(latest, trace=trace)}
+    if derived:
+        versions = {
+            latest: _version(latest, inputs={"a": "cv_input"}),
+            "cv_input": _version("cv_input", trace=trace),
+        }
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
+    monkeypatch.setattr(staleness, "_followed_inputs", lambda _tx, _dataset_id: {"a": "spec_in"})
+    tx = cast(Transaction, None)
+    head = Head(dataset=dataset, sources=(_DFO,))
+    now = _READ + _SECOND
+
+    assert dataset_stale_reason(tx, head, serving=None, now=now) is StaleReason.EXCLUDED_SERIES
+    assert dataset_build_reason(tx, head, serving=None, now=now) is StaleReason.EXCLUDED_SERIES
+    assert staleness.serves_excluded_head(tx, dataset)

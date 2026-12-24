@@ -124,6 +124,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     StaleReason,
     dataset_stale_reason,
     release_moved,
+    serves_excluded_head,
 )
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
@@ -616,12 +617,18 @@ def _keep_full_head(
 ) -> Published | None:
     """Keep the head of `job`'s dataset and complete the job with its version, when the build
     `observation` describes took the countries with data for the full list of places and the
-    head has that list. `None` when the build publishes as any other does."""
+    head has that list and no row of a series the origin registry excludes. `None` when the
+    build publishes as any other does."""
     if job.mode != "latest" or not observation.scope_unsettled:
         return None
     v2_versions.lock_dataset(tx, job.dataset)
     head = v2_versions.get_head(tx, job.dataset)
-    if head is None or head.sources is None or head.dataset.scope_unsettled:
+    if (
+        head is None
+        or head.sources is None
+        or head.dataset.scope_unsettled
+        or serves_excluded_head(tx, head.dataset)
+    ):
         return None
     return _keep(tx, job=job, head=head, serving=serving)
 

@@ -17,7 +17,8 @@ the observation data. It chooses scan places, then makes two passes over them.
    filters.
 3. Pass 2 reads, per scan place, the variables pass 1 found there by name,
    selecting `facet` with no domain filter, and splits each variable's
-   facets by provenance into admitted base, DFO's and the rest. A variable
+   facets by provenance into admitted base, DFO's and the rest. A facet of a
+   series the registry excludes under its provenance is one of the rest. A variable
    is kept under each admitted base provenance whose facet appears, and its
    bit for the place is set, as is the place's bit of each such provenance.
    A variable with a facet under one of the rest
@@ -181,7 +182,10 @@ def build_base_tables(
     deadline: float | None = None,
 ) -> BaseTables:
     """Builds the base variable, withheld variable and topic tables, and
-    emits `EnumerationStats` as the `origin_catalogue_enumerated` event.
+    emits `EnumerationStats` as the `origin_catalogue_enumerated` event. Emits the warning
+    `origin_catalogue_excluded_series_not_held` naming each pair of the registry's
+    `series_exclusions` no scan place has data for: a misspelt id excludes nothing, and a series
+    its publisher dropped needs no entry.
 
     `admitted_base_provenances` are the provenance table's base rows, the
     provenances pass 2 admits facets under. `dfo_provenances` are DFO's
@@ -201,8 +205,13 @@ def build_base_tables(
     scan_places = tuple(p for p in candidates if p in always or variables_at.get(p))
 
     started = time.monotonic()
-    base_variables, provenance_places, withheld_variables = run.pass2(
-        scan_places, variables_at, admitted=admitted, dfo=dfo_provenances
+    excluded = registry.excluded_series()
+    base_variables, provenance_places, withheld_variables, excluded_held = run.pass2(
+        scan_places,
+        variables_at,
+        admitted=admitted,
+        dfo=dfo_provenances,
+        excluded=excluded,
     )
     pass2 = run.close_pass(started, pairs=sum(len(variables_at.get(p, ())) for p in scan_places))
     del variables_at
@@ -221,6 +230,18 @@ def build_base_tables(
         topic_seconds=time.monotonic() - started,
     )
     emit("origin_catalogue_enumerated", **asdict(stats))
+    not_held = {
+        (variable, provenance) for variable, held in excluded.items() for provenance in held
+    } - excluded_held
+    if not_held:
+        emit(
+            "origin_catalogue_excluded_series_not_held",
+            severity="WARNING",
+            series=[
+                {"series": variable, "provenance": provenance}
+                for variable, provenance in sorted(not_held)
+            ],
+        )
     return BaseTables(
         base_variables=base_variables,
         provenance_places=provenance_places,
@@ -278,9 +299,11 @@ def _topic_table(run: _Run) -> tuple[int, dict[str, tuple[str, ...]]]:
     return len(roots), {topic: tuple(leaves) for topic, leaves in walked.items() if leaves}
 
 
-type _Facets = tuple[set[str], bool]
+type _Facets = tuple[set[str], bool, set[str]]
 """One variable's facets at one place: the admitted base provenances among
-them, and whether any is under a provenance neither admitted nor DFO's."""
+them less those the registry excludes the variable under, whether any is
+under another provenance that is not DFO's, and the provenances among them
+the registry excludes the variable under."""
 
 
 class _SplitBatch(Exception):
@@ -369,10 +392,13 @@ class _Run:
         *,
         admitted: frozenset[str],
         dfo: frozenset[str],
-    ) -> tuple[dict[str, BaseVariable], dict[str, int], frozenset[str]]:
+        excluded: Mapping[str, frozenset[str]],
+    ) -> tuple[dict[str, BaseVariable], dict[str, int], frozenset[str], frozenset[tuple[str, str]]]:
         """The base variable table, admitted provenances and place bits per
-        variable. The place bits of each admitted provenance with one.
-        and the withheld variables."""
+        variable. The place bits of each admitted provenance with one,
+        the withheld variables, and the pairs of `excluded` with data at a
+        scan place. `excluded` maps a variable to the admitted provenances
+        the registry excludes it under."""
         size = self.settings.variables_per_request
         tasks = [
             (bit, place, variables[i : i + size])
@@ -384,18 +410,23 @@ class _Run:
         places: dict[str, int] = {}
         provenance_places: dict[str, int] = {}
         unadmitted: set[str] = set()
+        excluded_held: set[tuple[str, str]] = set()
 
         def read(task: tuple[int, str, Sequence[str]]) -> tuple[int, dict[str, _Facets]]:
             bit, place, variables = task
             merged: dict[str, _Facets] = {}
             for found in self._split_reads(
-                variables, lambda chunk: self._pass2(place, chunk, admitted=admitted, dfo=dfo)
+                variables,
+                lambda chunk: self._pass2(
+                    place, chunk, admitted=admitted, dfo=dfo, excluded=excluded
+                ),
             ):
                 merged.update(found)
             return bit, merged
 
         for bit, found in self._run_all(tasks, read):
-            for variable, (held, other) in found.items():
+            for variable, (held, other, refused) in found.items():
+                excluded_held.update((variable, provenance) for provenance in refused)
                 if other:
                     unadmitted.add(variable)
                 if held:
@@ -417,6 +448,7 @@ class _Run:
             table,
             dict(sorted(provenance_places.items())),
             frozenset(unadmitted.difference(table)),
+            frozenset(excluded_held),
         )
 
     def _pass2(
@@ -426,10 +458,12 @@ class _Run:
         *,
         admitted: frozenset[str],
         dfo: frozenset[str],
+        excluded: Mapping[str, frozenset[str]],
     ) -> dict[str, _Facets]:
         """Each variable with a facet at `place`, mapped to the admitted
-        provenances among its facets', which may be none, and whether one of
-        its facets is under a provenance neither admitted nor DFO's."""
+        provenances among its facets', which may be none, whether one of its
+        facets is under a provenance neither admitted nor DFO's, or one
+        `excluded` maps the variable to, and those of the last kind."""
         body = self._read(
             {
                 "select": ["variable", "entity", "facet"],
@@ -448,7 +482,9 @@ class _Run:
                 if (provenance := facets.get(block.get("facetId"), {}).get("provenanceId"))
             }
             if present:
-                found[variable] = (present & admitted, not present <= admitted | dfo)
+                refused = present & excluded.get(variable, frozenset())
+                held = (present & admitted) - refused
+                found[variable] = (held, not present <= held | dfo, refused)
         return found
 
     # --- Reads ---------------------------------------------------------------

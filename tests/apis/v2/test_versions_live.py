@@ -13,7 +13,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
@@ -36,7 +36,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.builds import later_files
+from dfo_apis.datasets.serving.builds import build, later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
@@ -52,6 +52,8 @@ from dfo_apis.datasets.serving.operations.task_client import (
     FakeTaskClient,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.versions.manifests import excluded_series
+from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
@@ -83,6 +85,9 @@ from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
@@ -94,6 +99,7 @@ from tests.apis.datasets.serving.builds._support import (
     build_deps,
     register_definition,
 )
+from tests.apis.datasets.test_un_doors import _sidecar
 from tests.apis.search.test_definition_rows_v2 import run_at_identity_version_2
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -103,6 +109,10 @@ from tests.apis.stores.database.live_database import (
 )
 from tests.apis.v2.support import schema_errors
 from tests.apis.v2.token_support import install_signer
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.data_tools.release.support import release_with
 
 pytestmark = [
@@ -235,9 +245,12 @@ def _rig(
     sync_budget_rows: int = 100_000,
     slots: int = 4,
     dataset: str | None = None,
+    graph: OriginGraphClient | None = None,
 ) -> _Rig:
     objects = DirectoryObjects(tmp_path / "bucket")
     deps = build_deps(store)
+    if graph is not None:
+        deps = replace(deps, graph=graph, enrichment=EnrichmentLookup(graph))
     settings = DatasetsBuildSettings().model_copy(
         update={
             "sync_budget_rows": sync_budget_rows,
@@ -2731,6 +2744,95 @@ def test_a_refused_inline_build_answers_route_8_and_route_12_with_one_problem(
     job = rig.client.get(f"/v2/jobs/{job_id}").json()
     assert job["status"] == "failed"
     assert {**job["problem"], "trace_id": None} == {**problem, "trace_id": None}
+
+
+def test_a_build_of_a_series_excluded_under_its_provenance_is_refused(
+    store, tmp_path, bind_catalogue
+):
+    """The graph has the series only under an admitted provenance the registry excludes it
+    under, and the catalogue build still lists it."""
+    provenance, variable = "dc/base/WorldBankDatasets", "worldBank/GE_EST"
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if request.url.path.endswith("/v2/node"):
+            arcs = {"typeOf": "StatisticalVariable", "measuredProperty": "value"}
+            node = {"arcs": {arc: {"nodes": [{"dcid": value}]} for arc, value in arcs.items()}}
+            return httpx.Response(
+                200, json={"data": {n: node if n == variable else {} for n in body["nodes"]}}
+            )
+        held = {"orderedFacets": [{"facetId": "f", "obsCount": 1}]}
+        by_entity = dict.fromkeys(body["entity"]["dcids"], held)
+        return httpx.Response(
+            200,
+            json={
+                "byVariable": {v: {"byEntity": by_entity} for v in body["variable"]["dcids"]},
+                "facets": {"f": {"provenanceId": provenance}},
+            },
+        )
+
+    graph = build_graph_client(
+        base_url="https://ours.example.org/core/api",
+        token=None,
+        transport=httpx.MockTransport(answer),
+        max_attempts=1,
+    )
+    with graph:
+        rig = _rig(store, tmp_path, dataset="unset", graph=graph)
+        sidecar = _sidecar(graph, variable, ("country/KEN",))
+        rig.deps.registry.register_definition(
+            identity_definition=sidecar["identity"],
+            schema_version=1,
+            supplied_spec_id=sidecar["spec_id"],
+        )
+        bind_catalogue(
+            restrictive_catalogue(
+                provenances=[provenance_row(provenance, BASE)],
+                base_variables={variable: ([provenance], [])},
+            )
+        )
+
+        refused = rig.client.post(
+            f"/v2/datasets/{sidecar['spec_id']}/versions", content="{}", headers=_JSON
+        )
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "excluded_by_registry"
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+
+
+def test_a_version_built_before_its_series_was_excluded_is_not_the_latest_answer(
+    store, tmp_path, monkeypatch
+):
+    """The version recorded its variable and provenance. Once the registry excludes the pair, a
+    version request inside its freshness window builds, and gets the build's refusal, while the
+    version still answers at its own id."""
+    rig = _rig(store, tmp_path)
+    built = rig.post()
+    assert built.status_code == 201, built.text
+    assert rig.post().status_code == 200
+    version = built.json()["id"]
+
+    def refuse(**_kwargs):
+        raise ExcludedByRegistry(
+            variables=("MalariaGrantDisbursements",), provenances=("OECD_DAC2A",)
+        )
+
+    monkeypatch.setattr(build, "materialise_definition", refuse)
+    assert rig.post().status_code == 200
+    monkeypatch.setattr(
+        excluded_series,
+        "base_series_exclusions",
+        lambda: {"MalariaGrantDisbursements": frozenset({"OECD_DAC2A"})},
+    )
+
+    refused = rig.post()
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "excluded_by_registry"
+    dataset = rig.client.get(f"/v2/datasets/{rig.dataset}").json()
+    assert (dataset["latest_version"]["id"], dataset["latest_version"]["stale"]) == (version, True)
+    assert rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{version}").status_code == 200
 
 
 def test_an_unknown_or_old_job_is_not_found(store, tmp_path):

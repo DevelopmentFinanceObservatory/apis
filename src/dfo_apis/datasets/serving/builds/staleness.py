@@ -12,7 +12,13 @@ clock. It reads no request, so a scheduled task can ask it too. A caller judges 
 read and serves the version that head names, so freshness is always judged on the sources read
 in the same snapshot as the head they belong to.
 
-A head is stale, checked in this order, when:
+A head whose version has rows of a series the origin registry excludes under the provenance it
+read (`excluded_series.serves_excluded_series`) is stale before any rule below is read, and a
+build of it is due whatever `Dataset.head_kept_at` says, so the first request after an exclusion
+is deployed gets a new build or its refusal. A derived head is such a head when a recorded version
+of an input it follows is one. A version read by its id is not judged here.
+
+A head is otherwise stale, checked in this order, when:
 
 1. The dataset has a stale mark (`stale_at`), which a takedown, a publication whose source the
    serving release moved and an operator's `admin mark-stale` write.
@@ -37,9 +43,9 @@ A head is stale, checked in this order, when:
    or failed (`Dataset.scope_unsettled`), so its rows can lack places, and `SCOPE_RETRY` has
    passed since that build began reading.
 
-No build of a head is due for `SCOPE_RETRY` after one left it in place, or after route 8 queued
-the repair rule 5 asks for (`Dataset.head_kept_at`), whatever these rules say, and the head stays
-stale by them meanwhile. So a repair that can never succeed is tried once each `SCOPE_RETRY`. Publication keeps a head
+No build of any other head is due for `SCOPE_RETRY` after one left it in place, or after route 8
+queued the repair rule 5 asks for (`Dataset.head_kept_at`), whatever these rules say, and the head
+stays stale by them meanwhile. So a repair that can never succeed is tried once each `SCOPE_RETRY`. Publication keeps a head
 when a build takes the countries for a head that has the full list of places, and when the
 build rule 5 asked for fails (`publication.keep_after_failure`). A later stale mark ends it.
 
@@ -78,9 +84,10 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
+from dfo_apis.datasets.versions.manifests.excluded_series import serves_excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import Dataset, Head, VersionSource
+from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
 from dfo_apis.stores.specs.inputs import resolved_datasets
 from dfo_apis.stores.specs.reader import read_stored_definitions
 
@@ -98,6 +105,7 @@ queued, the next one is due."""
 class StaleReason(StrEnum):
     """Why a dataset's head is stale, one per rule of the module docstring."""
 
+    EXCLUDED_SERIES = "excluded_series"
     MARKED = "marked"
     UNOBSERVED = "unobserved"
     RELEASE = "release"
@@ -197,7 +205,7 @@ def dataset_build_reason(
 ) -> StaleReason | None:
     """Why a build of `head`'s dataset is due, or `None` while none is: `dataset_stale_reason`,
     with every dataset the walk reaches whose `Dataset.head_kept_at` is less than
-    `SCOPE_RETRY` ago counted as fresh."""
+    `SCOPE_RETRY` ago counted as fresh, unless its version has rows of an excluded series."""
     return _walk(tx, head, serving=serving, now=now, settled=lambda d: _kept_lately(d, now))
 
 
@@ -208,7 +216,8 @@ def dataset_stale_reason(
     serving: ServingRelease | None,
     now: datetime,
 ) -> StaleReason | None:
-    """Why `head` is stale, or `None` while it is fresh: `stale_reason` over the source
+    """Why `head` is stale, or `None` while it is fresh: `EXCLUDED_SERIES` when its version has
+    rows of a series the origin registry excludes, else `stale_reason` over the source
     revisions its observation read (`Head.sources`), or for a derived head its mark, its
     observation, then `INPUT` when an input its definition names by dataset id has another
     latest version than the head recorded, or a stale head, and `SCOPE_UNSETTLED` when that is
@@ -228,9 +237,11 @@ def _walk(
     now: datetime,
     settled: Callable[[Dataset], bool],
 ) -> StaleReason | None:
-    """The walk of `dataset_stale_reason`, with each dataset `settled` accepts fresh."""
+    """The walk of `dataset_stale_reason`, with each dataset `settled` accepts fresh unless its
+    version has rows of an excluded series."""
     heads: dict[str, Head | None] = {head.dataset.dataset_id: head}
     reasons: dict[str, StaleReason | None] = {}
+    versions = _VersionReads(tx)
 
     def head_of(dataset_id: str) -> Head | None:
         if dataset_id not in heads:
@@ -245,20 +256,18 @@ def _walk(
 
     def judge(current: Head) -> StaleReason | None:
         dataset = current.dataset
+        version = versions.get(dataset.latest_version)
+        if versions.serves_excluded(version):
+            return StaleReason.EXCLUDED_SERIES
         if settled(dataset):
             return None
-        version = (
-            None
-            if dataset.latest_version is None
-            else v2_versions.get_version(tx, dataset.latest_version)
-        )
         if version is None or not version.inputs:
             return stale_reason(dataset, current.sources, serving=serving, now=now)
         if dataset.stale_at is not None:
             return StaleReason.MARKED
         if dataset.observed_activation is None or dataset.head_read_at is None:
             return StaleReason.UNOBSERVED
-        followed = _followed_inputs(tx, dataset.dataset_id)
+        followed = versions.followed(dataset.dataset_id)
         for name, input_id in followed.items():
             input_head = head_of(input_id)
             if input_head is None or input_head.dataset.latest_version != version.inputs.get(name):
@@ -274,6 +283,50 @@ def _walk(
         return reason
 
     return judged(head)
+
+
+class _VersionReads:
+    """The versions one walk reads, and the inputs their datasets follow, each read once."""
+
+    def __init__(self, tx: Transaction) -> None:
+        self._tx = tx
+        self._versions: dict[str, Version | None] = {}
+        self._followed: dict[str, dict[str, str]] = {}
+        self._excluded: dict[str, bool] = {}
+
+    def get(self, version_id: str | None) -> Version | None:
+        if version_id is None:
+            return None
+        if version_id not in self._versions:
+            self._versions[version_id] = v2_versions.get_version(self._tx, version_id)
+        return self._versions[version_id]
+
+    def followed(self, dataset_id: str) -> dict[str, str]:
+        if dataset_id not in self._followed:
+            self._followed[dataset_id] = _followed_inputs(self._tx, dataset_id)
+        return self._followed[dataset_id]
+
+    def serves_excluded(self, version: Version | None) -> bool:
+        """Whether `version` has rows of a series the origin registry excludes: by its trace, or
+        for a derived version by the recorded version of an input its dataset follows. An input
+        fixed to a version is one a reader named by its id."""
+        if version is None:
+            return False
+        if version.version_id not in self._excluded:
+            if version.inputs:
+                read = {version.inputs.get(name) for name in self.followed(version.dataset_id)}
+                found = any(self.serves_excluded(self.get(input_id)) for input_id in read)
+            else:
+                found = serves_excluded_series((version.manifest or {}).get("trace"))
+            self._excluded[version.version_id] = found
+        return self._excluded[version.version_id]
+
+
+def serves_excluded_head(tx: Transaction, dataset: Dataset) -> bool:
+    """Whether the latest version of `dataset` has rows of a series the origin registry
+    excludes, which no build may keep as the head."""
+    reads = _VersionReads(tx)
+    return reads.serves_excluded(reads.get(dataset.latest_version))
 
 
 def _followed_inputs(tx: Transaction, dataset_id: str) -> dict[str, str]:
@@ -300,6 +353,7 @@ __all__ = [
     "dataset_build_reason",
     "dataset_stale_reason",
     "release_moved",
+    "serves_excluded_head",
     "stale_reason",
     "withdrawn_head_due",
 ]

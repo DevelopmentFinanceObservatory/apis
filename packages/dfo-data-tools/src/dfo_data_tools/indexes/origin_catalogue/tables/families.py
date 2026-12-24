@@ -135,9 +135,10 @@ def base_without(
 ) -> dict[FamilyKey, FamilySummary | None]:
     """The summary of each family of `summaries`, `summarise_table(variables)`, that a
     `dropped` variable belongs to, summarised again from its other members in table order,
-    or None when it has none. Families no dropped variable belongs to are left out."""
+    or None when it has none. Families no dropped variable belongs to are left out, and so is one
+    `summaries` lacks, whose every variable in `variables` is withheld from the build."""
     gone = {dcid for dcid in dropped if variables.get(dcid)}
-    keys = {_VariableFacts.read(dcid, variables[dcid]).key for dcid in gone}
+    keys = {_VariableFacts.read(dcid, variables[dcid]).key for dcid in gone} & summaries.keys()
     resummarised: dict[FamilyKey, FamilySummary | None] = {}
     for key in keys:
         kept = [dcid for dcid in summaries[key].members if dcid not in gone]

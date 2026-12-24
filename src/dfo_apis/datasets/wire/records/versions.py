@@ -832,8 +832,9 @@ class SubjectHead:
     labels were not read (`ManifestFacts.labels_incomplete`). `mixed_latest_window` says
     whether that record stores a `latest` applied window (`coverage.window`) whose start and
     end years differ. `revoked` says whether the head's version is revoked under `subject_id`.
-    A head a write returns is read back in the write's transaction, so it states what a later
-    head read states.
+    `serves_excluded_series` says whether that record has rows of a series the origin registry
+    excludes (`excluded_series.serves_excluded_series`). A head a write returns is read back in
+    the write's transaction, so it states what a later head read states.
     """
 
     subject_id: str
@@ -845,6 +846,7 @@ class SubjectHead:
     family: RecordedFamily | None = None
     labels_incomplete: bool | None = None
     mixed_latest_window: bool = False
+    serves_excluded_series: bool = False
     revoked: bool = False
 
 

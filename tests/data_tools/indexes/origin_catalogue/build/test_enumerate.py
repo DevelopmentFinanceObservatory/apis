@@ -39,8 +39,7 @@ EUROSTAT = "dc/base/EurostatData"
 UN_SDG = "dc/base/UN_SDG"  # not admitted, and shares a hostname with WDI
 CRS = "provenance/OECDCreditorReportingSystem"
 
-REGISTRY = parse_registry(
-    b"""
+_REGISTRY_TOML = b"""
 [[base]]
 source = "dc/s/WorldBank"
 label = "World Bank"
@@ -61,7 +60,7 @@ provenance = "undata/p/WHO"
 segment = "who"
 label = "WHO"
 """
-)
+REGISTRY = parse_registry(_REGISTRY_TOML)
 
 
 def _row(provenance_id: str, url: str) -> ProvenanceRow:
@@ -302,6 +301,36 @@ def test_pass2_keeps_admitted_provenances_and_sets_place_bits() -> None:
             provenances=(EUROSTAT, WDI), places=bit["country/USA"] | bit["nuts/DE11"]
         ),
     }
+
+
+def test_pass2_leaves_out_a_series_the_registry_excludes_under_its_provenance(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    entry = b"""source = "dc/s/WorldBank"
+label = "World Bank"
+"""
+    exclusion = b"""
+[[base.series_exclusions]]
+provenance = "dc/base/WorldDevelopmentIndicators"
+reason = "archive_copies_summed"
+series = ["Count_Person", "GDP", "Count_Persn"]
+"""
+    assert entry in _REGISTRY_TOML
+    registry = parse_registry(_REGISTRY_TOML.replace(entry, entry + exclusion))
+
+    tables = _build(_graph(), registry=registry)
+
+    # Eurostat also holds GDP, so GDP stays under it. WDI alone holds Count_Person.
+    bit = {place: 1 << i for i, place in enumerate(tables.scan_places)}
+    places = bit["country/USA"] | bit["nuts/DE11"]
+    assert tables.base_variables == {"GDP": BaseVariable(provenances=(EUROSTAT,), places=places)}
+    assert tables.provenance_places == {EUROSTAT: places}
+    assert tables.withheld_variables == {"Count_Person", "sdg/SH_DTH"}
+    # WDI has no data for the misspelt id, so the entry excludes nothing and the job says so.
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (warned,) = [e for e in events if e["event"] == "origin_catalogue_excluded_series_not_held"]
+    assert warned["severity"] == "WARNING"
+    assert warned["series"] == [{"series": "Count_Persn", "provenance": WDI}]
 
 
 def test_pass2_records_where_each_admitted_provenance_holds_data() -> None:

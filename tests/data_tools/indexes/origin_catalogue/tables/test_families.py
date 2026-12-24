@@ -8,6 +8,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.families import (
     FamilySummary,
     FamilyTables,
     ReleaseFamilies,
+    base_without,
     family_tables,
     merge_summaries,
     summarise,
@@ -263,3 +264,12 @@ def test_merge_summaries_matches_the_scanning_merge_over_hundreds_of_values() ->
     assert merged == _merge_summaries_oracle(first, second)
     assert list(merged.values) == list(_merge_summaries_oracle(first, second).values)
     assert merged.members == first.members + second.members
+
+
+def test_a_family_whose_variables_are_all_withheld_is_left_out():
+    """A release can list as DFO's a base variable the registry withholds: the build's arc table
+    has the variable, and its base summaries do not."""
+    arcs = {"Debt_Total": _variable(name="Debt")}
+
+    assert base_without(arcs, {}, dropped=["Debt_Total"]) == {}
+    assert base_without(arcs, summarise_table(arcs), dropped=["Debt_Total"]) == {_DEBT: None}

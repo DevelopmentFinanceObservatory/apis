@@ -187,6 +187,17 @@ revision the withdrawn version read, so a build makes that version again and is 
 gone, and `not_known` otherwise, as for a v1 version. `still_refused_by` names a block on a dataset it is derived from.
 The withdrawals stay. A dataset with no block exits 1.
 
+`admin list-excluded-versions` runs by hand, once an exclusion of the origin registry is deployed
+and before the takedowns (`dfo_apis.maintenance.excluded_versions`). It writes nothing to a store
+and reads no graph. It judges every stored version of `/v2` and `/api` and writes one
+`datasets_excluded_version_found` line for each with rows of an excluded series: its `version`, its
+`dataset`, the `pairs` of variable and provenance, `computed_from`, `newest` and `withdrawn`, with
+the `live_holds` of a `/v2` version by kind, or the `/v2` version a `/api` one is `kept_as`. Its
+`judgement` is `excluded`, or `provenance_unknown` when the version records no provenance and may
+be sound. A version it cannot judge has a `datasets_version_not_judged` line with the reasons. The
+last line, `datasets_excluded_versions_listed`, has the totals. It exits 1 when a read failed or a
+trace could not be read, and 0 otherwise.
+
 `admin mark-stale --before INSTANT (--all | [--source ID] [--variable ID] [--shape FIELD=VALUE]
 [--operation OP] [--empty]) [--apply COUNT]` runs by hand, once the rollout of a fix to the code that
 builds versions has finished. It marks stale the heads whose build began before `INSTANT` that
@@ -1239,6 +1250,7 @@ from dfo_apis.maintenance.descriptions import (
     backfill_within_sets,
     remint_card_descriptions,
 )
+from dfo_apis.maintenance.excluded_versions import list_excluded_versions_command
 from dfo_apis.maintenance.frame1_backfill import backfill_frame1
 from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_frame_summed,
@@ -1586,6 +1598,11 @@ def build_parser() -> argparse.ArgumentParser:
     withdraw.add_argument("--reason", required=True)
     withdraw.add_argument("--by", required=True)
     withdraw.set_defaults(run=withdraw_component_command)
+    admin_tasks.add_parser(
+        "list-excluded-versions",
+        help="list the stored versions with rows of a series the origin registry excludes; "
+        "writes nothing to a store",
+    ).set_defaults(run=list_excluded_versions_command)
     admin_tasks.add_parser(
         "delete-expired-pinned",
         help="delete the pinned objects of v2 versions marked a day ago that nothing keeps",

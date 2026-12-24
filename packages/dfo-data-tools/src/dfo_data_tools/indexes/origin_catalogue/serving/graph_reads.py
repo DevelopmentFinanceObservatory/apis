@@ -16,7 +16,10 @@ from dfo_data_tools.datacommons.graph.wire.facets import (
 )
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, note_unit_emptied
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    admitted_provenances,
+)
 from dfo_data_tools.indexes.origin_catalogue.serving.stat_type_units import (
     unit_for_stat_type,
     with_stated_unit,
@@ -510,10 +513,10 @@ def admit_facets(
     (`Catalogue.unit_hold`) only the facets that pass admission and the unit filter are, and a
     pair the unit filter leaves with none of the admitted ones is recorded
     (`context.note_unit_emptied`)."""
-    admitted = set(
-        catalogue.admit_series(
-            facet.provenance_id for facet in facets if facet.provenance_id is not None
-        ).admitted
+    admitted = admitted_provenances(
+        catalogue,
+        stat_var,
+        (facet.provenance_id for facet in facets if facet.provenance_id is not None),
     )
     kept = [facet for facet in facets if facet.provenance_id in admitted]
     if any(facet.unit is None for facet in kept):

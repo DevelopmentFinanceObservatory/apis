@@ -41,6 +41,7 @@ from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 from dfo_data_tools.materialise.run.dependencies import DONOR_MEMBERSHIP
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from dfo_data_tools.platform.telemetry.timings import count
@@ -153,6 +154,7 @@ class _Rig:
         fingerprint: bool = True,
         window: tuple[int, int] | None = None,
         dependencies: Mapping[str, object] | None = None,
+        trace: Mapping[str, object] | None = None,
     ) -> None:
         """Write `subject_id`'s head at `content_version`, materialised and confirmed `age`
         before `_NOW`, keyed on `imported_data` when given, with its version record unless
@@ -160,7 +162,8 @@ class _Rig:
         `latest` members served, each electing it, or with `served_periods` electing none
         and recording each member's period where it is not empty. A head with no
         `fingerprint` reads none, and `window` is the `latest` window its version record
-        stores. `dependencies` adds fields to its fingerprint."""
+        stores. `dependencies` adds fields to its fingerprint, and `trace` is its version
+        record's."""
         record = materialisation_record(subject_id=subject_id, content_version=content_version)
         if dependencies is not None:
             record = replace(record, dependencies={**record.dependencies, **dependencies})
@@ -214,9 +217,9 @@ class _Rig:
             with self.store.transaction() as tx:
                 tx.execute(
                     "INSERT INTO datasets.version_record (subject_id, subject_kind, "
-                    "content_version, schema_version, immutable_body, recorded_at, coverage) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                    (subject_id, "spec", content_version, 1, {}, _NOW - age, coverage),
+                    "content_version, schema_version, immutable_body, recorded_at, coverage, "
+                    "trace) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                    (subject_id, "spec", content_version, 1, {}, _NOW - age, coverage, trace),
                 )
 
     def revoke(self, subject_id: str, content_version: str) -> None:
@@ -300,6 +303,20 @@ def test_each_spec_answers_the_version_a_stored_read_serves_or_null(rig: _Rig) -
     rig.head(unstamped, _cv(17), dependencies=dac2a)
     stamped = rig.register()
     rig.head(stamped, _cv(18), dependencies={**dac2a, "donor_membership": DONOR_MEMBERSHIP})
+    # A version with rows of a series the packaged registry excludes under the provenance it was
+    # read from does not serve; one that read the variable elsewhere does.
+    variable, provenances = next(iter(load_registry().excluded_series().items()))
+
+    def trace_under(provenance: str) -> dict[str, object]:
+        return {
+            "resolved_stat_vars": [{"ref": variable, "observation_count": 1}],
+            "facets": [{"axis": "provenance", "ref": provenance}],
+        }
+
+    excluded = rig.register()
+    rig.head(excluded, _cv(19), trace=trace_under(next(iter(provenances))))
+    elsewhere = rig.register()
+    rig.head(elsewhere, _cv(20), trace=trace_under("dc/base/Elsewhere"))
     expected = {
         fresh: _cv(1),
         past_window: _cv(2),
@@ -321,6 +338,8 @@ def test_each_spec_answers_the_version_a_stored_read_serves_or_null(rig: _Rig) -
         year_only: None,
         unstamped: None,
         stamped: _cv(18),
+        excluded: None,
+        elsewhere: _cv(20),
     }
 
     resp = rig.get(list(expected))

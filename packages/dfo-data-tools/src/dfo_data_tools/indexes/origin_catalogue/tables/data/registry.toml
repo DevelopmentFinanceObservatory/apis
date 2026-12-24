@@ -16,6 +16,14 @@
 #                       and value joined by `value_delimiter`. Its successor
 #                       is the agency's variable of the same code and the
 #                       same pairs in any order
+#   series_exclusions series not admitted under a provenance that is, each
+#                     entry a `provenance` of the source, a `reason` and the
+#                     variables' dcids in `series`. The provenance's other
+#                     variables stay admitted, and so do the figures of these
+#                     variables under another admitted provenance
+#                       archive_copies_summed: the publisher's file for the
+#                       series adds up one copy of each figure for every
+#                       archived release that holds it
 #   country           a national source's country
 #   scan_type         the place type where the source's series sit, scanned
 #                     inside `country` at any depth, or everywhere when the
@@ -191,6 +199,76 @@ source = "dc/s/WorldBank"
 label = "World Bank"
 exclusions = [
   { provenance = "dc/base/WorldBank_IDS", reason = "superseded_by_dfo" },
+]
+
+# Series the World Bank keeps only in its WDI Database Archives (source 57).
+# The CSV download that Data Commons imports adds the archived copies up:
+# worldBank/VC_IDP_TOCV states 22,816,000 displaced people in Ethiopia in 2023,
+# eight copies of 2,852,000.
+[[base.series_exclusions]]
+provenance = "dc/base/WorldBankDatasets"
+reason = "archive_copies_summed"
+series = [
+  "worldBank/AG_AGR_TRAC_NO",
+  "worldBank/AG_LND_TRAC_ZS",
+  "worldBank/CC_EST",
+  "worldBank/CC_NO_SRC",
+  "worldBank/CC_PER_RNK",
+  "worldBank/CC_PER_RNK_LOWER",
+  "worldBank/CC_PER_RNK_UPPER",
+  "worldBank/CC_STD_ERR",
+  "worldBank/EA_PRD_AGRI_KD",
+  "worldBank/EN_ATM_CO2E_EG_ZS",
+  "worldBank/EN_ATM_CO2E_GF_KT",
+  "worldBank/EN_ATM_CO2E_GF_ZS",
+  "worldBank/EN_ATM_CO2E_LF_KT",
+  "worldBank/EN_ATM_CO2E_LF_ZS",
+  "worldBank/EN_ATM_CO2E_SF_KT",
+  "worldBank/EN_ATM_CO2E_SF_ZS",
+  "worldBank/EN_ATM_GHGO_KT_CE",
+  "worldBank/EN_ATM_GHGO_ZG",
+  "worldBank/EN_ATM_GHGT_ZG",
+  "worldBank/EN_ATM_HFCG_KT_CE",
+  "worldBank/EN_ATM_METH_AG_ZS",
+  "worldBank/EN_ATM_METH_EG_ZS",
+  "worldBank/EN_ATM_METH_ZG",
+  "worldBank/EN_ATM_NOXE_AG_ZS",
+  "worldBank/EN_ATM_NOXE_EG_ZS",
+  "worldBank/EN_ATM_NOXE_ZG",
+  "worldBank/EN_ATM_PFCG_KT_CE",
+  "worldBank/EN_ATM_SF6G_KT_CE",
+  "worldBank/EN_CLC_GHGR_MT_CE",
+  "worldBank/EP_PMP_DESL_CD",
+  "worldBank/EP_PMP_SGAS_CD",
+  "worldBank/GE_EST",
+  "worldBank/GE_NO_SRC",
+  "worldBank/GE_PER_RNK",
+  "worldBank/GE_PER_RNK_LOWER",
+  "worldBank/GE_PER_RNK_UPPER",
+  "worldBank/GE_STD_ERR",
+  "worldBank/IC_IMP_CSBC_CD",
+  "worldBank/IC_IMP_CSDC_CD",
+  "worldBank/IC_REG_COST_PC_FE_ZS",
+  "worldBank/IC_REG_COST_PC_MA_ZS",
+  "worldBank/IC_REG_COST_PC_ZS",
+  "worldBank/IC_REG_DURS",
+  "worldBank/IC_REG_DURS_FE",
+  "worldBank/IC_REG_DURS_MA",
+  "worldBank/IC_TAX_PAYM",
+  "worldBank/IC_TAX_PRFT_CP_ZS",
+  "worldBank/IC_TAX_TOTL_CP_ZS",
+  "worldBank/IE_PPI_TELE_CD",
+  "worldBank/IT_NET_USER_P2",
+  "worldBank/PA_NUS_PPPC_RF",
+  "worldBank/SL_ISV_IFRM_FE_ZS",
+  "worldBank/SL_ISV_IFRM_MA_ZS",
+  "worldBank/VA_EST",
+  "worldBank/VA_NO_SRC",
+  "worldBank/VA_PER_RNK",
+  "worldBank/VA_PER_RNK_LOWER",
+  "worldBank/VA_PER_RNK_UPPER",
+  "worldBank/VA_STD_ERR",
+  "worldBank/VC_IDP_TOCV",
 ]
 
 [[base]]

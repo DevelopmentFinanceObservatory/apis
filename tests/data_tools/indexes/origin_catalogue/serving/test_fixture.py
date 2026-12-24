@@ -10,8 +10,12 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalo
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
     DEFAULT_MAX_RESIDENT_BYTES,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import entry_ref
-from dfo_data_tools.indexes.origin_catalogue.tables.origins import ORIGINS
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    admitted_provenances,
+    entry_ref,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, ORIGINS
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import CatalogueManifest
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from tests.data_tools.indexes.origin_catalogue.support import (
@@ -71,3 +75,27 @@ def test_committed_eval_build_documents_every_listed_provenance(tmp_path: Path) 
         or row.id not in documentation.provenances
     ]
     assert unlisted == []
+
+
+def test_a_build_listing_an_excluded_series_serves_it_nowhere(tmp_path: Path) -> None:
+    """The build lists every excluded World Bank series as a base variable, so its refusal
+    comes from the packaged registry alone."""
+    provenance = "dc/base/WorldBankDatasets"
+    kept = "worldBank/NY_GDP_MKTP_CD"
+    excluded = load_registry().excluded_series()
+
+    snapshot = load_catalogue(stage_fixture(_EVAL_FIXTURE_DIR, tmp_path))
+
+    assert excluded
+    assert excluded.keys() <= snapshot.arcs.base.keys(), "the build no longer lists them"
+    for variable, provenances in excluded.items():
+        assert provenances == {provenance}
+        assert snapshot.admit_candidate(variable) is None, variable
+        assert admitted_provenances(snapshot, variable, [provenance]) == frozenset(), variable
+    listed = snapshot.provenance_variables(provenance)
+    assert kept in listed
+    assert excluded.keys().isdisjoint(listed)
+    assert snapshot.admit_candidate(kept) == BASE
+    assert admitted_provenances(snapshot, kept, [provenance]) == {provenance}
+    members = {member for family in snapshot.base_families.values() for member in family.members}
+    assert excluded.keys().isdisjoint(members)
