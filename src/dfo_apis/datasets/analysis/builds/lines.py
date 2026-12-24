@@ -16,7 +16,9 @@ each slot bound to a set of more than one node, since each member has a line. A 
 to one member is a column of the frame and identifies no line. A definition that names no role
 of a measure observed at places reads every place (`stores.specs.runtime.holds_every_place`),
 and its key column is `place`. A party role a definition leaves unnamed is no column, since it
-asks for the total over that role, and neither is a slot it leaves unbound. An open role that is no party
+asks for the total over that role, and neither is a slot it leaves unbound. Its rows still hold
+every code of such a slot, so an `aggregate` directly over the definition may name one whose codes
+add up to the total (`Lines.codes`), and its root is then summed by that slot too. An open role that is no party
 (`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties
 of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).
 Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
@@ -40,7 +42,7 @@ from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
 from dfo_apis.stores.specs.definition import ROLES, public_definition
 from dfo_apis.stores.specs.derived import bound_offset, several_periods
-from dfo_apis.stores.specs.runtime import holds_every_place
+from dfo_apis.stores.specs.runtime import holds_every_place, left_out_codes
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
@@ -52,7 +54,7 @@ VALUE = "value"
 # by its flow axis (`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), which the
 # analysis planner reads as the one column on that axis.
 _ENGINE_WORDS = {"provider": "origin", "recipient": "destination", PERIOD: TIME_PERIOD_COLUMN}
-_PARTY_WORDS = frozenset({"provider", "recipient", "place"})
+PARTY_WORDS = frozenset({"provider", "recipient", "place"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +63,10 @@ class Lines:
     the key columns that are open slots of a base definition, which the build keeps as
     `stat_var_<slot>` columns. `base` is whether the frame is a base dataset's version as
     built, which a root rendering can roll up by level. `positions` is whether the values are
-    positions in a ranking, which are no amounts."""
+    positions in a ranking, which are no amounts. `codes` are the code columns a base definition
+    under this frame leaves out whose codes add up to its total, which an `aggregate` directly over
+    the base may name, and `overlapping` those whose codes do not
+    (`stores.specs.runtime.left_out_codes`). Neither is a column of this frame."""
 
     keys: frozenset[str]
     columns: frozenset[str] = frozenset()
@@ -69,11 +74,17 @@ class Lines:
     slots: frozenset[str] = frozenset()
     base: bool = False
     positions: bool = False
+    codes: frozenset[str] = frozenset()
+    overlapping: frozenset[str] = frozenset()
 
     @property
     def names(self) -> frozenset[str]:
         """Every role column a step may name: the keys and the other role columns."""
         return self.keys | self.columns
+
+    def groups_by(self, word: str) -> bool:
+        """Whether an `aggregate` over this frame may name `word`."""
+        return word in self.names or (self.base and word in self.codes)
 
 
 def variables_between_parties(code_index: CodeIndex | None) -> Callable[[str], bool]:
@@ -116,17 +127,22 @@ def base_lines(
     columns: set[str] = set()
     for role, members in definition.get("roles", {}).items():
         (keys if isinstance(members, list) and len(members) > 1 else columns).add(role_name(role))
-    slots = opened - _PARTY_WORDS
+    slots = opened - PARTY_WORDS
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
         if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
             slots.add(name(slot))
     if holds_every_place(definition, between_parties=between_parties):
         keys.add("place")
+    codes, overlapping = (
+        frozenset(map(name, left_out)) - keys - slots for left_out in left_out_codes(definition)
+    )
     return Lines(
         keys=frozenset(keys | slots),
         columns=frozenset(columns),
         slots=frozenset(slots),
         base=True,
+        codes=codes,
+        overlapping=overlapping,
     )
 
 
@@ -186,6 +202,15 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
     """The lines of the canonical step `step`, over the lines of every input and earlier
     step by name."""
     source = inputs[step["input"]]
+    lines = _step_lines(step, source, inputs)
+    return replace(
+        lines,
+        codes=source.codes - lines.names,
+        overlapping=source.overlapping - lines.names,
+    )
+
+
+def _step_lines(step: Mapping[str, Any], source: Lines, inputs: Mapping[str, Lines]) -> Lines:
     match step["op"]:
         case "rank":
             return replace(
@@ -203,7 +228,7 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
             return Lines(
                 keys=keys,
                 kind=source.kind if years_operation(step) is None else "span",
-                slots=source.slots & keys,
+                slots=(source.slots | source.codes) & keys,
                 positions=source.positions,
             )
         case "share":
@@ -243,7 +268,12 @@ def output_lines(definition: Mapping[str, Any], inputs: Mapping[str, Lines]) -> 
     """The lines of the last step of the canonical derived `definition`, which are the
     dataset's. A derived dataset read as an input is no base frame."""
     steps = definition["steps"]
-    return replace(tree_lines(steps, inputs)[steps[-1]["as"]], base=False)
+    return replace(
+        tree_lines(steps, inputs)[steps[-1]["as"]],
+        base=False,
+        codes=frozenset(),
+        overlapping=frozenset(),
+    )
 
 
 def pairs_of(by: str | Sequence[str] | Mapping[str, str] | None) -> dict[str, str]:
@@ -315,6 +345,7 @@ def engine_column(word: str, *, slots: frozenset[str] = frozenset()) -> str:
 
 
 __all__ = [
+    "PARTY_WORDS",
     "PERIOD",
     "VALUE",
     "Kind",

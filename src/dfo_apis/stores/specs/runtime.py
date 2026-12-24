@@ -33,13 +33,24 @@ from dfo_apis.stores.specs.v2 import (
     select_family,
     unpublished_sources,
 )
-from dfo_data_tools.indexes.code_index.model.declarations import DATASETS, IDS
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    CODE_SYSTEMS,
+    COMPOSITES,
+    DATASETS,
+    IDS,
+)
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 logger = logging.getLogger(__name__)
 
 _PARTY_DATASETS = frozenset({*(dataset.id for dataset in DATASETS), IDS})
 """The datasets whose every variable is observed between parties and none at a place."""
+_CODE_SYSTEMS = {system.code_system: system for system in CODE_SYSTEMS}
+_COMPOSED_OF = {
+    composite.provenance: frozenset(component.dataset for component in composite.components)
+    for composite in COMPOSITES
+}
+"""The datasets each composite provenance reads, which its family does not all name."""
 
 
 class IdentitySettings(BaseSettings):
@@ -167,6 +178,46 @@ def holds_every_place(
         for family in families
         if stated is None or family.id == stated
     )
+
+
+def left_out_codes(document: Mapping[str, Any]) -> tuple[frozenset[str], frozenset[str]]:
+    """The code columns the public base definition `document` leaves out, whose every code its rows
+    therefore hold: those whose codes add up to its total, and the rest.
+
+    The codes of a column add up to the total where its code system is `summable` and every dataset
+    read states the column on every variable (`declared_by_every_statvar_of`). A variable with no
+    code would be a part of the total that no code shows. A definition naming a variable leaves
+    nothing out. Where it names no family, a column must pass in each family of its measure."""
+    shape = document.get("shape")
+    if not shape or "variable" in shape:
+        return frozenset(), frozenset()
+    measure = {key: shape[name] for key, name in SHAPE_FIELDS.items() if name in shape}
+    stated = document.get("family")
+    families = [
+        family
+        for family in enabled_rules().working.families_for({"kind": "statvar_schema", **measure})
+        if stated is None or family.id == stated
+    ]
+    if not families:
+        return frozenset(), frozenset()
+    provenance = document.get("facets", {}).get("provenance")
+    named = provenance["set"] if isinstance(provenance, dict) else [provenance]
+    datasets = frozenset().union(
+        *(family.datasets for family in families), *(_COMPOSED_OF.get(ref, ()) for ref in named)
+    )
+    columns = frozenset.union(*(family.properties for family in families)) - {
+        *shape.get("slots", {})
+    }
+    systems = {column: _CODE_SYSTEMS[column] for column in columns & _CODE_SYSTEMS.keys()}
+    adding_up = frozenset(
+        column
+        for column, system in systems.items()
+        if datasets
+        and system.summable
+        and datasets <= {*system.declared_by_every_statvar_of}
+        and all(column in family.properties for family in families)
+    )
+    return adding_up, frozenset(systems) - adding_up
 
 
 def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:

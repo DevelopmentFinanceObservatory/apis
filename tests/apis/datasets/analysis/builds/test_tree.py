@@ -3,13 +3,17 @@ frames stated by hand."""
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import SimpleNamespace
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, build_frame_from_arrow
 
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
 from dfo_analysis_engine.run.evaluate import Evaluation
@@ -22,7 +26,12 @@ from dfo_apis.datasets.analysis.builds.build import (
     summed_amounts,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request, reads_two_roots
+from dfo_apis.datasets.analysis.builds.tree import (
+    InputVersion,
+    derived_request,
+    one_variable_inputs,
+    reads_two_roots,
+)
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
@@ -37,6 +46,7 @@ from dfo_apis.datasets.runtime.config import (
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.frames.test_groupby import _profile
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit")
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
@@ -361,8 +371,18 @@ class _Stored(StoredVersions):
         return self.frames[version.version_id]
 
 
+_SECTOR = frozenset({"crsPurpose"})
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        pytest.param(Lines(keys=_SECTOR, slots=_SECTOR, base=True), id="a-set-of-codes"),
+        pytest.param(Lines(keys=frozenset(), codes=_SECTOR, base=True), id="a-column-left-out"),
+    ],
+)
 @pytest.mark.parametrize("level", [0, 1, None], ids=["level-0", "level-1", "slot"])
-def test_an_aggregate_by_level_gives_the_rows_of_v1s_groupby_with_that_level(level):
+def test_an_aggregate_by_level_gives_the_rows_of_v1s_groupby_with_that_level(level, base):
     from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
 
     index = fixture._index(extra=(), bare=False, absent_zero=False)
@@ -385,15 +405,142 @@ def test_an_aggregate_by_level_gives_the_rows_of_v1s_groupby_with_that_level(lev
         "operation": "sum",
     }
     definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [step]}
-    lines = {"a": Lines(keys=frozenset({"crsPurpose"}), slots=frozenset({"crsPurpose"}), base=True)}
 
-    request = derived_request(definition, versions={"a": _A}, lines=lines)
+    request = derived_request(definition, versions={"a": _A}, lines={"a": base})
     derived = compute_analysis(request, source=_Stored({_A.version_id: frame}, index))
 
     wanted = ("stat_var_crsPurpose", "time_period", "value")
     v1_rows = _cells(v1.table.to_pylist(), *wanted)
     assert len(v1_rows) > 1
     assert _cells(derived.evaluation.frame.table.to_pylist(), *wanted) == v1_rows
+
+
+_RECORDED = (
+    Path(__file__).resolve().parents[5]
+    / "contract/client/scenarios/answer-several-readings-folded.parquet"
+)
+_LEFT_OUT = Lines(
+    keys=frozenset(), columns=frozenset({"provider", "recipient"}), codes=_SECTOR, base=True
+)
+
+
+def _recorded() -> Frame:
+    """Germany's aid to Kenya for health and education as version 1 served it: 593 rows of 123
+    statistical variables."""
+    roles = ["financingProvider", "financingRecipient"]
+    kept = ["stat_var", *roles, "time_period", "value", "unit", "measurementMethod", "provenance"]
+    table = pq.read_table(_RECORDED, columns=kept).replace_schema_metadata(None)
+    period = table.column("time_period").cast(pa.string())
+    table = table.set_column(kept.index("time_period"), "time_period", period)
+    return build_frame_from_arrow(table, role_keys=roles)
+
+
+def _over_base(
+    frame: Frame, index, *steps: dict, lines: Lines = _LEFT_OUT, counted: bool = True
+) -> list[dict]:
+    """The rows the last of `steps` gives over `frame`, a dataset of `lines`, whose
+    version records the rows of each statistical variable where `counted`."""
+    canonical = {"operation": "sum", "allow_sparse": True}
+    stated = [{**canonical, **step} if step["op"] == "aggregate" else step for step in steps]
+    definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": stated}
+    request = derived_request(definition, versions={"a": _A}, lines={"a": lines})
+    rows = Counter(frame.table.column("stat_var").to_pylist())
+    refs = [{"ref": ref, "observation_count": count} for ref, count in rows.items()]
+    manifest = {"trace": {"resolved_stat_vars": refs}} if counted else None
+    source = _Stored({_A.version_id: frame}, index, manifest=manifest)
+    source.one_variable = one_variable_inputs(definition)
+    return compute_analysis(request, source=source).evaluation.frame.table.to_pylist()
+
+
+def _built(row: Mapping) -> dict:
+    """`row` of a frame as `Frame.build` takes it."""
+    return {**{k: v for k, v in row.items() if k != "status"}, "unit": row["unit"]["ref"]}
+
+
+def _by(*by: object, name: str = "t", **stated: object) -> dict:
+    return {"as": name, "op": "aggregate", "input": "a", "by": list(by), **stated}
+
+
+def _yearly(rows: Sequence[Mapping]) -> dict[str, float]:
+    years: dict[str, float] = {}
+    for row in rows:
+        years[row["time_period"]] = years.get(row["time_period"], 0.0) + row["value"]
+    return years
+
+
+@pytest.mark.parametrize(
+    ("sector", "lines"),
+    [("crsPurpose", 34), ({"role": "crsPurpose", "level": 1}, 3)],
+    ids=["each-code", "level-1"],
+)
+def test_the_lines_of_a_column_left_out_add_up_to_the_total(sector, lines):
+    """The dataset names no code, so every one in its rows is one nobody listed, and is a line."""
+    frame, index = _recorded(), load_index(INDEX_FIXTURE)
+    stored = _yearly(frame.table.to_pylist())
+
+    parts = _over_base(frame, index, _by(sector))
+    total = _over_base(frame, index, _by("period"))
+
+    assert len({row["stat_var_crsPurpose"] for row in parts}) == lines
+    assert len(stored) == 28
+    assert _yearly(parts) == pytest.approx(stored)
+    assert _yearly(total) == pytest.approx(stored)
+
+
+def test_a_rank_and_a_share_read_the_lines_of_a_column_left_out():
+    frame, index = _recorded(), load_index(INDEX_FIXTURE)
+    sectors = _by({"role": "crsPurpose", "level": 1}, name="s", period="all")
+    rank = {"as": "r", "op": "rank", "input": "s", "order": "desc", "limit": 1, "period": "latest"}
+    total = _by(name="all", period="all")
+    share = {
+        "as": "p",
+        "op": "share",
+        "input": "s",
+        "of": "all",
+        "by": "crsPurpose",
+        "match": "pooled",
+        "operation": "share",
+    }
+
+    lines = _over_base(frame, index, sectors)
+    [largest] = _over_base(frame, index, sectors, rank)
+    shares = _over_base(frame, index, sectors, total, share)
+
+    assert largest["value"] == max(row["value"] for row in lines)
+    assert len(shares) == len(lines) == 3
+    assert sum(row["value"] for row in shares) == pytest.approx(100.0)
+
+
+def test_a_total_added_to_its_own_sectors_is_counted_twice():
+    """One dataset read by a column it leaves out and without it is two roots."""
+    both = {"as": "t", "op": "compare", "input": "s", "of": "all", "operation": "sum"}
+    steps = [_by("crsPurpose", name="s"), _by("period", name="all"), both]
+    definition = {"inputs": {"a": _A.dataset_id}, "steps": steps}
+
+    assert reads_two_roots(definition)
+    assert not reads_two_roots({**definition, "steps": [steps[0]]})
+
+
+def test_a_filter_and_a_compare_read_every_variables_rows():
+    """Both take rows of several statistical variables, so versions computed from them are stored,
+    and a version is named by its rows."""
+    index = load_index(INDEX_FIXTURE)
+    first, *rest = _recorded().table.to_pylist()
+    second = next(
+        row
+        for row in rest
+        if row["stat_var"] != first["stat_var"] and row["time_period"] != first["time_period"]
+    )
+    rows = [_built(row) for row in (first, second)]
+    frame = Frame.build(role_keys=["financingProvider", "financingRecipient"], rows=rows)
+    germany = {"column": "provider", "in": [first["financingProvider"]]}
+    kept = {"as": "f", "op": "filter", "input": "a", "where": germany}
+    less = {"as": "c", "op": "compare", "input": "a", "of": "f", "operation": "difference"}
+
+    for steps in ([kept], [kept, less]):
+        summed = _over_base(frame, index, *steps)
+        assert summed == _over_base(frame, index, *steps, counted=False)
+        assert len(summed) == 2
 
 
 _FINANCES = 5

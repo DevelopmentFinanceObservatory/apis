@@ -5,9 +5,11 @@ over its inputs' lines (`lines`).
 node under each, and every input is a dataset root at the version the build recorded for it,
 its `groupby` stated by the build. A base input whose lines keep slot properties is read
 summed over every other statistical variable axis, keeping those slots as `stat_var_<slot>`
-columns, and an `aggregate` by a role at a level reads its input rolled up to that level
-(`{"by", "levels", "op": "sum"}`). Any other input states no `groupby`, and the steps name no
-column a planner's implied sum keeps (`analysis.implied_groupby`).
+columns. An `aggregate` by a role at a level reads its input rolled up to that level
+(`{"by", "levels", "op": "sum"}`), and one by a code column its base input leaves out
+(`Lines.codes`) reads it summed by that column too. Any other input states no `groupby`, and the
+build sums one with several statistical variables to one amount for each party and period under a
+step that takes one (`one_variable_inputs`).
 
 The steps become these verbs, every column named in the engine's words (`engine_column`):
 
@@ -76,7 +78,6 @@ from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines, engine_column
 from dfo_apis.datasets.analysis.runner.requests import (
     SLOTS,
-    STAT_VAR_PREFIX,
     AnalysisRequest,
 )
 from dfo_apis.stores.specs.derived import bound_offset
@@ -229,14 +230,21 @@ class _Builder:
     def steps(self) -> dict[str, Mapping[str, Any]]:
         return {step["as"]: step for step in self.definition["steps"]}
 
-    def root(self, name: str, *, levels: Mapping[str, int] | None = None) -> dict[str, Any]:
-        """The input `name` as a dataset root, its `groupby` stated."""
+    def root(
+        self,
+        name: str,
+        *,
+        levels: Mapping[str, int] | None = None,
+        codes: frozenset[str] = frozenset(),
+    ) -> dict[str, Any]:
+        """The input `name` as a dataset root, its `groupby` stated. `codes` are the columns it
+        leaves out that the step over it names."""
         version = self.versions[name]
         root: dict[str, Any] = {
             "spec_id": version.dataset_id,
             "content_version": version.version_id,
         }
-        kept = set(self.lines[name].slots) | set(levels or {})
+        kept = set(self.lines[name].slots) | set(levels or {}) | codes
         if kept:
             groupby: dict[str, Any] = {"by": sorted({TIME_PERIOD_COLUMN, *kept}), "op": "sum"}
             if levels:
@@ -244,9 +252,15 @@ class _Builder:
             root["rendering"] = {"groupby": groupby}
         return root
 
-    def node(self, name: str, *, levels: Mapping[str, int] | None = None) -> dict[str, Any]:
+    def node(
+        self,
+        name: str,
+        *,
+        levels: Mapping[str, int] | None = None,
+        codes: frozenset[str] = frozenset(),
+    ) -> dict[str, Any]:
         if name in self.definition["inputs"]:
-            return self.root(name, levels=levels)
+            return self.root(name, levels=levels, codes=codes)
         step = self.steps[name]
         source = self.lines[step["input"]]
         match step["op"]:
@@ -370,9 +384,10 @@ class _Builder:
     def _aggregate(self, step: Mapping[str, Any]) -> dict[str, Any]:
         source = self.lines[step["input"]]
         levels = _levels(step)
+        words = line_rules.by_words(step)
+        codes = source.codes & {*words} if source.base else frozenset[str]()
         columns = [
-            f"{STAT_VAR_PREFIX}{word}" if word in levels else self._column(word, source)
-            for word in line_rules.by_words(step)
+            engine_column(word, slots=source.slots | codes | levels.keys()) for word in words
         ]
         kept = {TIME_PERIOD_COLUMN} if line_rules.years_operation(step) is None else set()
         arguments: dict[str, Any] = {
@@ -385,7 +400,7 @@ class _Builder:
         return {
             "verb": "aggregate",
             "arguments": arguments,
-            "inputs": {"data": self.node(step["input"], levels=levels or None)},
+            "inputs": {"data": self.node(step["input"], levels=levels or None, codes=codes)},
         }
 
     def _share(self, step: Mapping[str, Any]) -> dict[str, Any]:
@@ -545,9 +560,11 @@ def is_difference(step: Mapping[str, Any]) -> bool:
 
 def reads_two_roots(definition: Mapping[str, Any]) -> bool:
     """Whether the steps of `definition` read two roots: two inputs, or one summed two ways, as an
-    `aggregate` by a role at a level reads its input beside a step that reads it plain."""
+    `aggregate` by a role at a level, or by a code column its input leaves out, reads it beside a
+    step that reads it plain. The definition alone does not tell a column its input leaves out from
+    one it keeps, so an `aggregate` by a kept one counts too."""
     read = {
-        (step[side], tuple(sorted(_levels(step).items())))
+        (step[side], tuple(sorted(_levels(step).items())), _code_words(step))
         for step in definition["steps"]
         for side in ("input", "of")
         if step.get(side) in definition["inputs"]
@@ -560,6 +577,32 @@ def _levels(step: Mapping[str, Any]) -> dict[str, int]:
     if step["op"] != "aggregate":
         return {}
     return {item["role"]: item["level"] for item in step["by"] if line_rules.is_level(item)}
+
+
+def one_variable_inputs(definition: Mapping[str, Any]) -> frozenset[str]:
+    """The datasets of the inputs of `definition` that a step taking one statistical variable reads,
+    directly or through `filter` steps. A `filter` takes several and keeps the rows of each, and so
+    does a `compare`, which refuses a member with several rows in one period. A version computed by
+    these two alone is named by those rows, so neither has its input summed."""
+    read: set[str] = set()
+    for step in reversed(definition["steps"]):
+        sides = {step[side] for side in ("input", "of") if side in step}
+        if step["op"] not in ("filter", "compare") or (
+            step["op"] == "filter" and step["as"] in read
+        ):
+            read |= sides
+    return frozenset(
+        value["dataset"] if isinstance(value, Mapping) else value
+        for name, value in definition["inputs"].items()
+        if name in read
+    )
+
+
+def _code_words(step: Mapping[str, Any]) -> frozenset[str]:
+    """The columns of codes an `aggregate` groups by, none for any other step."""
+    if step["op"] != "aggregate":
+        return frozenset()
+    return frozenset(line_rules.by_words(step)) - line_rules.PARTY_WORDS
 
 
 def steps_running(definition: Mapping[str, Any], verb: str) -> list[str]:

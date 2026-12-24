@@ -77,8 +77,9 @@ cannot be done, what the input's values add up is not known, and the evaluation 
 not be checked. A tree that adds nothing is not checked: a filter over an input that itself counts
 an amount twice gives a version with no warning, though the input's version has one.
 
-A root read summed over statistical variables, an input whose lines keep a slot or an
-`aggregate` by a role at a level, is its version's canonical frame summed as v1 renders the
+A root read summed over statistical variables, an input whose lines keep a slot, an `aggregate` by
+a role at a level or by a code column the input leaves out, or an input with several statistical
+variables under a step that takes one (`StoredVersions._implied`), is its version's canonical frame summed as v1 renders the
 same `groupby` (`grouped_frame`), so each kept axis is a `stat_var_<axis>` column rolled up
 to its level.
 """
@@ -126,6 +127,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     growth_inputs,
     input_root,
     is_difference,
+    one_variable_inputs,
     path_to,
     reads_two_roots,
     step_names,
@@ -196,6 +198,7 @@ from dfo_apis.datasets.serving.builds.publication import (
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.warnings import (
     DATASETS_WARNING_CATALOGUE,
@@ -427,6 +430,9 @@ class StoredVersions:
     # Whether a run may add up rows of two roots. A summed root's rows have a label of the
     # dataset's own and codes of one level, which say nothing of what another root's count.
     compares: bool = False
+    # The dataset of each input a step that takes one statistical variable reads
+    # (`tree.one_variable_inputs`).
+    one_variable: frozenset[str] = frozenset()
     temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
     # What the rows of each summed root read add up, by its content version.
     summed: dict[str, Amounts] = field(default_factory=dict, init=False)
@@ -437,6 +443,7 @@ class StoredVersions:
             self,
             ops=frozenset(step["op"] for step in definition["steps"]),
             compares=reads_two_roots(definition) and _checks_amounts(definition["steps"]),
+            one_variable=one_variable_inputs(definition),
         )
 
     @property
@@ -647,6 +654,8 @@ class StoredVersions:
             if root.rendering.groupby is None
             else root.rendering.groupby.model_dump(exclude_none=True)
         )
+        if groupby is None and path_words is not None:
+            groupby = self._implied(version)
         options: dict[str, Any] = {} if groupby is None else {"groupby": groupby}
         frame = (
             dataset
@@ -672,6 +681,18 @@ class StoredVersions:
             rendering=options,
             source=version.version_id,
         )
+
+    def _implied(self, version: Version) -> dict[str, Any] | None:
+        """The `groupby` a step that takes one statistical variable reads `version` with when the
+        tree states none: the sum over every one, as v1 reads such a root
+        (`analysis_roots.implied_groupby`), or `None` where the version has data for fewer than two
+        or its records do not count them (`recorded_contributors`)."""
+        trace = (version.manifest or {}).get("trace")
+        if version.dataset_id not in self.one_variable or not isinstance(trace, Mapping):
+            return None
+        if len(recorded_contributors(trace) or ()) < 2:
+            return None
+        return {"by": [TIME_PERIOD_COLUMN], "op": "sum"}
 
     def rows(self, version: Version) -> int:
         """The rows of `version` (`version_rows`), which price its read."""

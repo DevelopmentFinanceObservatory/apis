@@ -361,7 +361,9 @@ class _Flows(StoredVersions):
     dataset_id: str
 
     def version(self, version_id: str) -> Any:
-        return SimpleNamespace(dataset_id=self.dataset_id, version_id=version_id, inputs={})
+        return SimpleNamespace(
+            dataset_id=self.dataset_id, version_id=version_id, inputs={}, manifest=None
+        )
 
     def rows(self, version: Any) -> int:
         return len(self.flows)

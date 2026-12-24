@@ -45,6 +45,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JOB_MAX_ATTEMPTS,
     rebuild_mode,
 )
+from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.maintenance import mark_stale
 from dfo_apis.maintenance.mark_stale import Selection, run_mark_stale
@@ -198,6 +199,10 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
             input_cv,
         )
     ) == [(False, True), (True, False)]
+    # The manifest counts the rows of each statistical variable, which tells whether a step reads
+    # the version summed (`StoredVersions._implied`).
+    [(trace,)] = _sql("SELECT manifest -> 'trace' FROM datasets.v2_version WHERE id = %s", input_cv)
+    assert recorded_contributors(trace) == [_STAT_VAR]
     assert facts["id"] == derived_version_id(
         dataset_id=derived,
         rows_sha256=facts["rows_sha256"],
