@@ -9,7 +9,7 @@ import io
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pyarrow.parquet as pq
@@ -404,7 +404,6 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
 
     row = SimpleNamespace(dataset_id="ds_input", version_id="cv_1")
     store = SimpleNamespace(transaction=lambda **_: nullcontext(None))
-    monkeypatch.setattr(v2_jobs, "_estimated_inputs", lambda *_: {})
     monkeypatch.setattr(
         v2_jobs, "_inputs_estimate", lambda *_args, **_kwargs: SimpleNamespace(estimate=None)
     )
@@ -449,6 +448,7 @@ def test_a_derived_job_ends_the_input_period_refusal_with_no_next_naming_the_inp
     assert "'a'" in str(problem["detail"])
 
 
+@pytest.mark.parametrize("stored", ["expired", "unexpired"])
 @pytest.mark.parametrize(
     ("inputs", "recorded", "mode", "named"),
     [
@@ -486,14 +486,23 @@ def test_a_derived_job_ends_the_input_period_refusal_with_no_next_naming_the_inp
     ],
 )
 def test_a_deferred_failure_names_the_alias_of_the_failed_version(
-    inputs, recorded, mode, named
+    monkeypatch, inputs, recorded, mode, named, stored
 ) -> None:
     """The input's job, which the derived job waited on, failed with the input's own problem
     (`next` naming the input dataset); the resumed derived job stores it with no `next`,
     naming the input whose version that job built, by dataset and version where two inputs
-    bind one dataset."""
+    bind one dataset. A rebuild that was to check the amounts of an unexpired version again fails
+    nothing: the job goes on with that version."""
+    from contextlib import nullcontext
+
     from dfo_apis.datasets.doors.worker import v2_jobs
 
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    expires_at = now + timedelta(days=1 if stored == "unexpired" else -1)
+    row = SimpleNamespace(expires_at=expires_at)
+    monkeypatch.setattr(v2_jobs.v2_versions, "get_version", lambda *_: row)
+    monkeypatch.setattr(v2_jobs.v2_versions, "database_now", lambda _tx: now)
+    services = SimpleNamespace(store=SimpleNamespace(transaction=lambda: nullcontext(None)))
     waited = SimpleNamespace(
         status="failed",
         dataset="ds_input",
@@ -515,10 +524,13 @@ def test_a_deferred_failure_names_the_alias_of_the_failed_version(
         recorded=None if recorded is None else SimpleNamespace(inputs=recorded),  # ty: ignore[invalid-argument-type]
         job_store=jobs,  # ty: ignore[invalid-argument-type]
         deps=None,  # ty: ignore[invalid-argument-type]
-        services=None,  # ty: ignore[invalid-argument-type]
+        services=services,  # ty: ignore[invalid-argument-type]
         stop=None,
     )
 
+    if stored == "unexpired" and mode != "latest":
+        assert (settled, jobs.problems) == (True, [])
+        return
     (problem,) = jobs.problems
     assert settled is False
     assert (problem["code"], "next" in problem) == ("version_replaced", False)

@@ -256,11 +256,12 @@ def _open(tries: int) -> dict[str, Any]:
     ("facts", "kept", "after", "stale", "due"),
     [
         (_open(1), None, _RETRY - _SECOND, None, None),
-        (_open(1), None, _RETRY, StaleReason.SCOPE_UNSETTLED, StaleReason.SCOPE_UNSETTLED),
-        (_open(2), None, _RETRY, StaleReason.SCOPE_UNSETTLED, StaleReason.SCOPE_UNSETTLED),
-        (_open(1), _READ + _RETRY, _RETRY + _SECOND, StaleReason.SCOPE_UNSETTLED, None),
+        (_open(1), None, _RETRY, StaleReason.AMOUNTS_OPEN, StaleReason.AMOUNTS_OPEN),
+        (_open(2), None, _RETRY, StaleReason.AMOUNTS_OPEN, StaleReason.AMOUNTS_OPEN),
+        (_open(1), _READ + _RETRY, _RETRY + _SECOND, None, None),
         (_open(3), None, _DAY - _SECOND, None, None),
-        (_open(3), None, _DAY, StaleReason.SCOPE_UNSETTLED, StaleReason.SCOPE_UNSETTLED),
+        (_open(3), None, _DAY, StaleReason.AMOUNTS_OPEN, StaleReason.AMOUNTS_OPEN),
+        (_open(3), _READ + _DAY, _DAY + _RETRY, None, None),
         (_RULES, None, _DAY, None, None),
         ({}, None, _SECOND, StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_RULES),
         (
@@ -278,6 +279,7 @@ def _open(tries: int) -> dict[str, Any]:
         "tried-a-second-ago",
         "tried-enough",
         "tried-enough-a-day-ago",
+        "tried-again-lately",
         "settled",
         "no-rules",
         "earlier-rules",
@@ -298,6 +300,51 @@ def test_a_calculation_is_due_a_build_by_how_its_amounts_were_checked(
 
     assert dataset_stale_reason(tx, head, serving=None, now=now) is stale
     assert dataset_build_reason(tx, head, serving=None, now=now) is due
+
+
+@pytest.mark.parametrize(
+    ("facts", "of_input", "moved", "reason", "mode"),
+    [
+        (_RULES, {}, False, StaleReason.AMOUNTS_RULES, "rebuild:"),
+        (_RULES, _open(1), False, StaleReason.AMOUNTS_OPEN, "rebuild:"),
+        ({}, _RULES, False, StaleReason.AMOUNTS_RULES, "rebuild:"),
+        ({}, _RULES, True, StaleReason.INPUT, "latest"),
+    ],
+    ids=["input-of-earlier-rules", "input-left-open", "its-own-rules", "its-own-and-input-moved"],
+)
+def test_a_check_due_of_a_calculation_or_its_input_rebuilds_a_version_with_current_inputs(
+    monkeypatch, facts, of_input, moved, reason, mode
+):
+    dataset = _dataset()
+    latest = dataset.latest_version
+    assert latest is not None
+    input_dataset = replace(dataset, dataset_id="spec_in", latest_version="cv_input")
+    versions = {
+        latest: replace(_version(latest, inputs={"a": "cv_input"}), facts=facts),
+        "cv_input": replace(
+            _version("cv_input", inputs={"b": "cv_base"}), dataset_id="spec_in", facts=of_input
+        ),
+        "cv_base": _version("cv_base"),
+        "cv_newer": replace(_version("cv_newer"), facts=_RULES),
+    }
+    if moved:
+        input_dataset = replace(input_dataset, latest_version="cv_newer")
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, version_id: versions[version_id])
+    monkeypatch.setattr(
+        v2_versions, "get_head", lambda _tx, _id: Head(dataset=input_dataset, sources=(_DFO,))
+    )
+    monkeypatch.setattr(
+        staleness,
+        "_followed_inputs",
+        lambda _tx, dataset_id: {} if dataset_id == "spec_in" else {"a": "spec_in"},
+    )
+    monkeypatch.setattr(staleness, "read_stored_definitions", lambda _tx, _ids: (None, {}))
+    head = Head(dataset=dataset, sources=())
+
+    found = dataset_stale_reason(cast(Any, None), head, serving=None, now=_READ + _RETRY)
+
+    assert found is reason
+    assert staleness.due_mode(found, dataset).startswith(mode)
 
 
 @pytest.mark.parametrize(

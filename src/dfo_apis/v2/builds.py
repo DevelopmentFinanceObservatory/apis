@@ -34,8 +34,10 @@
    stale mark costs one build, and a withdrawn version one build in 15 minutes at most.
 
    A version whose build could not read the full list of places is served the same way
-   15 minutes after that build, and the request queues its repair for the worker
-   (`_queue_repair`): a background job under no caller, so no sign-in, limit or wait of the
+   15 minutes after that build, and so is a calculation whose amounts are to be checked again for a
+   double count (`staleness.ANSWERING_REASONS`). The request queues its repair for the worker
+   (`_queue_repair`): a build of the latest version, or for such a calculation a rebuild of the
+   version served (`staleness.due_mode`). It is a background job under no caller, so no sign-in, limit or wait of the
    caller applies to it. Under a block it is served with no repair. The next repair is due
    15 minutes after one was queued or failed, whatever ended it, and one that cannot be queued
    is logged and left to the next request. A repair that fails leaves the stored version
@@ -171,9 +173,10 @@ from dfo_apis.datasets.serving.builds.engine_query import (
 )
 from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
 from dfo_apis.datasets.serving.builds.staleness import (
+    ANSWERING_REASONS,
     ServingRelease,
-    StaleReason,
     dataset_build_reason,
+    due_mode,
     withdrawn_head_due,
 )
 from dfo_apis.datasets.serving.operations.dispatch import (
@@ -893,7 +896,7 @@ def _stored_state(
             return None
         now = v2_versions.database_now(tx)
         due = dataset_build_reason(tx, head, serving=serving, now=now)
-        if due is not None and due is not StaleReason.SCOPE_UNSETTLED:
+        if due is not None and due not in ANSWERING_REASONS:
             return None
         problem = version_problem(
             tx, dataset_id=dataset_id, version_id=latest.version_id, version=latest
@@ -907,15 +910,16 @@ def _stored_state(
                 # `_admitted_job` answers for the block, whatever the withdrawn version's own code.
                 return None
             raise problem
-        repairs = due is not None and dataset_blocks.refusing_block(tx, dataset_id) is None
-    if repairs:
-        _queue_repair(runtime, dataset_id)
+        if due is not None and dataset_blocks.refusing_block(tx, dataset_id) is not None:
+            due = None
+    if due is not None:
+        _queue_repair(runtime, dataset_id, mode=due_mode(due, head.dataset))
     return Served(latest)
 
 
-def _queue_repair(runtime: DatasetsRuntime, dataset_id: str) -> None:
-    """Join or queue the background build that repairs the place scope of the served latest
-    version, and dispatch it to the worker. The job names no caller and no estimate, which the
+def _queue_repair(runtime: DatasetsRuntime, dataset_id: str, *, mode: str) -> None:
+    """Join or queue the background build in `mode` that repairs the place scope of the served latest
+    version or checks its amounts again, and dispatch it to the worker. The job names no caller and no estimate, which the
     worker reads itself, so nothing of the request is checked or charged for it. Queueing one
     records the head as kept (`v2_versions.keep_head`), so none is due again for
     `staleness.SCOPE_RETRY` however this one ends, a refusal no retry clears and a worker that
@@ -925,7 +929,7 @@ def _queue_repair(runtime: DatasetsRuntime, dataset_id: str) -> None:
         job, inserted = runtime.job_store.create_or_join(
             kind="build",
             dataset=dataset_id,
-            mode="latest",
+            mode=mode,
             build_rule=runtime.build_rule,
             estimate=Estimate(rows=0, requests=0),
             inline=False,

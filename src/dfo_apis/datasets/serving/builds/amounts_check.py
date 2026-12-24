@@ -5,9 +5,9 @@ A build of a derived version checks whether its values count the same amounts tw
 (`AMOUNTS_CHECK`). No route serves this member. It has two uses.
 
 `rules` is the engine's `SHARED_AMOUNTS_RULES` at the build. A version that states an earlier one, or
-none, was checked by rules that may have let a double count through (`checked_before`). A build of
-its dataset is due (`staleness.StaleReason.AMOUNTS_RULES`), and one that a definition fixes as an
-input is built again under its own `cv_` before a calculation reads it, as an expired one is
+none, was checked by rules that may have let a double count through (`checked_before`). It is built
+again under its own `cv_`: in the background where it is its dataset's latest
+(`staleness.StaleReason.AMOUNTS_RULES`), and before a calculation reads it as an input
 (`doors.worker.v2_jobs`).
 
 `tries` is how many builds left the check open for a cause that a later one may not meet, such as a

@@ -71,13 +71,20 @@ version is not the `cv_` the head recorded for it, or its head is stale by these
 included. It is stale as well (`StaleReason.PARTY_TOTALS`) when an input it recorded, fixed or not,
 leaves a party unstated (`unstated_parties.unstated_parties`) and its facts do not say that it read
 that input without the party's group totals. Every build states so, so the inputs of a version built
-before are the only ones read for this rule. And it is stale (`StaleReason.AMOUNTS_RULES`) when its
-amounts were checked for a double count under earlier rules than today's
-(`amounts_check.checked_before`). A derived head whose only stale inputs are stale by
-rule 5 is stale by rule 5 too, as is one whose build left that check open for a cause a later one
-may not meet: `SCOPE_RETRY` after it, and once `amounts_check.MOST_TRIES` builds did,
-`BASE_WINDOW` after the last. A build is due by the same walk over the inputs' due builds. An
-input fixed to a version makes the head stale by the rule on parties alone. The walk judges each dataset it reaches once,
+before are the only ones read for this rule. A derived head whose only stale inputs are stale by
+rule 5 is stale by rule 5 too. A build is due by the same walk over the inputs' due builds. An
+input fixed to a version makes the head stale by the rule on parties alone.
+
+A derived head that nothing else makes stale is stale while the check of its amounts for a double
+count is to be made again, or that of a calculation it follows. That check was made under earlier
+rules than today's (`StaleReason.AMOUNTS_RULES`, `amounts_check.checked_before`), or a build left it
+open for a cause that a later one may not meet (`StaleReason.AMOUNTS_OPEN`): `SCOPE_RETRY` after it,
+and once `amounts_check.MOST_TRIES` builds did, `BASE_WINDOW` after the last (`open_check_due`). The
+figures of such a head hold, so it still answers, and what is due is a rebuild of its version by its
+id (`due_mode`), which no fault refuses and which states what it finds in that version. Where the
+rebuild cannot give the version again, the worker marks the dataset stale
+(`doors.worker.v2_jobs`), and its next version is due.
+ The walk judges each dataset it reaches once,
 so its reads grow with the number of distinct datasets under the head, whatever the number of input
 names that follow each one."""
 
@@ -99,6 +106,7 @@ from dfo_apis.datasets.serving.builds.unstated_parties import (
     reads_without_totals,
     unstated_parties,
 )
+from dfo_apis.datasets.serving.operations.jobs import rebuild_mode
 from dfo_apis.datasets.versions.manifests.excluded_series import serves_excluded_series
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -130,6 +138,14 @@ class StaleReason(StrEnum):
     INPUT = "input"
     PARTY_TOTALS = "party_totals"
     AMOUNTS_RULES = "amounts_rules"
+    AMOUNTS_OPEN = "amounts_open"
+
+
+AMOUNTS_REASONS = frozenset({StaleReason.AMOUNTS_RULES, StaleReason.AMOUNTS_OPEN})
+"""The reasons that ask for another check of the head's own version, whose figures hold."""
+
+ANSWERING_REASONS = AMOUNTS_REASONS | {StaleReason.SCOPE_UNSETTLED}
+"""The reasons for which route 8 serves the head and queues the build that is due."""
 
 
 @dataclass(frozen=True)
@@ -204,6 +220,23 @@ def _kept_lately(dataset: Dataset, now: datetime) -> bool:
     return dataset.head_kept_at is not None and now < dataset.head_kept_at + SCOPE_RETRY
 
 
+def open_check_due(dataset: Dataset, version: Version, *, now: datetime) -> bool:
+    """Whether the check that builds of `version`, the latest of `dataset`, left open is to be made
+    again. The wait counts from the last build of it, or from when one was queued."""
+    tries = AmountsCheck.of(version.facts).tries
+    if not tries or dataset.head_read_at is None:
+        return False
+    last = max(dataset.head_read_at, dataset.head_kept_at or dataset.head_read_at)
+    return now >= last + (SCOPE_RETRY if tries < MOST_TRIES else BASE_WINDOW)
+
+
+def due_mode(reason: StaleReason, dataset: Dataset) -> str:
+    """The mode of the build that `reason` makes due for `dataset`."""
+    if reason in AMOUNTS_REASONS and dataset.latest_version is not None:
+        return rebuild_mode(dataset.latest_version)
+    return "latest"
+
+
 def withdrawn_head_due(dataset: Dataset, *, now: datetime) -> bool:
     """Whether a build of `dataset`, whose latest version is withdrawn and which no block
     refuses, is due: `SCOPE_RETRY` has passed since the build that established the head
@@ -237,9 +270,10 @@ def dataset_stale_reason(
     """Why `head` is stale, or `None` while it is fresh: `EXCLUDED_SERIES` when its version has
     rows of a series the origin registry excludes, else `stale_reason` over the source revisions its
     observation read (`Head.sources`), or for a derived head its mark, its observation,
-    `PARTY_TOTALS`, `AMOUNTS_RULES`, then `INPUT` when an input its definition names by dataset id has another latest
-    version than the head recorded, or a stale head, and `SCOPE_UNSETTLED` when that is why each
-    stale input is, as the module docstring describes.
+    `PARTY_TOTALS`, then `INPUT` when an input its definition names by dataset id has another latest
+    version than the head recorded, or a stale head. Where each stale input still answers
+    (`ANSWERING_REASONS`), it is `AMOUNTS_RULES`, `SCOPE_UNSETTLED` or `AMOUNTS_OPEN`, the first that
+    holds of the head or of such an input, as the module docstring describes.
 
     Reads inside `tx` each dataset the walk reaches once, whatever the number of input names
     that follow it or the depth at which they do: its head, its latest version and its
@@ -301,26 +335,26 @@ def _walk(
             return StaleReason.UNOBSERVED
         if versions.adds_unstated_totals(version):
             return StaleReason.PARTY_TOTALS
-        if checked_before(version):
-            return StaleReason.AMOUNTS_RULES
         followed = versions.followed(dataset.dataset_id)
         for name, input_id in followed.items():
             input_head = head_of(input_id)
             if input_head is None or input_head.dataset.latest_version != version.inputs.get(name):
                 return StaleReason.INPUT
-        reason = None
-        if tries := AmountsCheck.of(version.facts).tries:
-            wait = SCOPE_RETRY if tries < MOST_TRIES else BASE_WINDOW
-            if now >= dataset.head_read_at + wait:
-                reason = StaleReason.SCOPE_UNSETTLED
+        found: set[StaleReason] = set()
+        if checked_before(version):
+            found.add(StaleReason.AMOUNTS_RULES)
+        if open_check_due(dataset, version, now=now):
+            found.add(StaleReason.AMOUNTS_OPEN)
         for input_id in dict.fromkeys(followed.values()):
             input_head = head_of(input_id)
             of_input = None if input_head is None else judged(input_head)
-            if of_input is StaleReason.SCOPE_UNSETTLED:
-                reason = of_input
-            elif of_input is not None:
+            if of_input is None:
+                continue
+            if of_input not in ANSWERING_REASONS:
                 return StaleReason.INPUT
-        return reason
+            found.add(of_input)
+        order = (StaleReason.AMOUNTS_RULES, StaleReason.SCOPE_UNSETTLED, StaleReason.AMOUNTS_OPEN)
+        return next((reason for reason in order if reason in found), None)
 
     return judged
 
@@ -402,6 +436,8 @@ def _followed_inputs(tx: Transaction, dataset_id: str) -> dict[str, str]:
 
 
 __all__ = [
+    "AMOUNTS_REASONS",
+    "ANSWERING_REASONS",
     "BASE_WINDOW",
     "DFO_WINDOW",
     "SCOPE_RETRY",
@@ -410,6 +446,8 @@ __all__ = [
     "dataset_build_reason",
     "dataset_stale_reason",
     "dataset_stale_reasons",
+    "due_mode",
+    "open_check_due",
     "release_moved",
     "serves_excluded_head",
     "stale_reason",

@@ -256,9 +256,19 @@ _GHANA = {**_KENYA, "where": {"column": "place", "in": ["country/GHA"]}}
         # Some of the parties are not named.
         (_GHANA, None, {"place"}, 6, True),
         (_GHANA, _pair_of("a", "b"), {"place"}, 1, True),
+        # Ghana's position was taken among the others.
+        (_GHANA, _rank(), {"place"}, 1, True),
         (_rank(), None, {"place"}, 1, True),
     ],
-    ids=["another", "the-one", "one-party", "not-all-named", "of-two-sides", "not-filtered"],
+    ids=[
+        "another",
+        "the-one",
+        "one-party",
+        "not-all-named",
+        "of-two-sides",
+        "of-a-rank",
+        "not-filtered",
+    ],
 )
 def test_a_filter_clears_the_codes_a_sum_lacks_for_the_parties_it_leaves_out(
     step, last_step, several, count, holds
@@ -279,6 +289,16 @@ def test_a_filter_clears_the_codes_a_sum_lacks_for_the_parties_it_leaves_out(
     found = _passed({"a": [lacking]}, step, last_step=last_step, several=several)
 
     assert len(found) == holds
+
+
+def test_two_faults_of_the_same_two_series_are_both_stated():
+    members = [{"id": "Aid", "label": "Aid"}, {"id": "Grants", "label": "Grants"}]
+    base = {"code": "amounts_overlap", "severity": "warn"}
+    adds = {**base, "detail": "Adds.", "params": {"members": members, "check": "series"}}
+    divides = {**base, "detail": "Divides.", "params": {"members": members, "check": "share"}}
+
+    assert len(_passed({"a": [divides]}, _rank(), own=(adds,))) == 1
+    assert _passed({"a": [divides]}, _rank(), own=(divides,)) == []
 
 
 def test_a_caution_of_shared_amounts_is_stated_once_and_without_the_names_an_input_gave_its_own():
