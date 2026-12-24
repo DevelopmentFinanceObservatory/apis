@@ -877,7 +877,7 @@ class StoredVersions:
             for version_id, again in self.computed_again.items()
             if again is not None and version_id not in missed
         )
-        left_out = self._totals_left_out(computed.evaluation)
+        left_out = None if chooses else self._totals_left_out(computed.evaluation)
         absent = self.absent_in_totals
         for version_id, sums in added.items():
             reads = self.code_rows.get(version_id, {})

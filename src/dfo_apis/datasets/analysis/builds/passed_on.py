@@ -243,7 +243,7 @@ def _what(warning: Caution) -> tuple[str, str] | None:
             # a fault in the figures, the years and the share.
             params = warning.get("params", {})
             members = sorted(each["id"] for each in params.get("members", ()))
-            return code, json.dumps([None, members or warning.get("detail")])
+            return code, json.dumps([params.get("check"), members or warning.get("detail")])
         case code if code == MEASURES_MIXED or lacks_codes(warning):
             return code, json.dumps(warning.get("params"), sort_keys=True)
     return None
