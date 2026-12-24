@@ -5,7 +5,10 @@ from __future__ import annotations
 import dataclasses
 import gzip
 import json
+import random
+from collections import Counter
 from collections.abc import Collection, Mapping
+from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -750,6 +753,7 @@ def test_a_sum_of_two_donors_aid(
         ),
         series=SeriesFacts(
             relate=relations,
+            relate_sums=relations.of_sums,
             passes_on=lambda donor: passes_on(donor, index=index),
             receives_core=lambda *pair: receives_core(*pair, index=index),
             gives_bilaterally=lambda donor: gives_bilaterally(donor, index=index),
@@ -1180,6 +1184,15 @@ def _defined(population_type: str, measured: str = "amount", **stated: str) -> S
 
 _UNLISTED = {
     "Gdp": _defined("EconomicActivity", activitySource="GrossDomesticProduction"),
+    "Gni": _defined("EconomicActivity", activitySource="GrossNationalIncome"),
+    "GdpOfFarming": _defined(
+        "EconomicActivity", activitySource="GrossDomesticProduction", naics="Farming"
+    ),
+    "GdpPerPerson": SeriesDefinition(
+        measure=FiveTuple("EconomicActivity", "amount", "measuredValue", None, "PerCapita"),
+        values={"activitySource": frozenset({"GrossDomesticProduction"})},
+    ),
+    "Exports": _defined("EconomicActivity", activitySource="Exports"),
     "People": _defined("Person", "count"),
     "Urban": _defined("Person", "count", placeOfResidenceClassification="Urban"),
     "Women": _defined("Person", "count", gender="Female"),
@@ -1208,6 +1221,69 @@ def test_two_series_of_different_subjects_make_a_ratio(
     relate = SeriesRelations(index, _UNLISTED)
 
     assert (relate(one, other).ratio, relate(other, one).ratio) == (ratio, ratio)
+
+
+def test_two_sums_are_apart_only_where_each_two_of_their_variables_are(index: CodeIndex):
+    relations = SeriesRelations(index)
+    pools: dict[Any, list[str]] = {}
+    for row in index.statvars:
+        pools.setdefault((*sorted(row.datasets), row.measured_property), []).append(row.dcid)
+    told, rng = Counter[str](), random.Random(4)
+    for _ in range(400):
+        ones, others = (
+            frozenset(rng.sample(pool, min(len(pool), rng.randint(1, 5))))
+            for pool in rng.choices(list(pools.values()), k=2)
+        )
+        sums = relations.of_sums(ones, others)
+        each = [relations(one, other) for one in ones for other in others]
+        if sums.relation is SeriesRelation.APART:
+            told["apart"] += 1
+            assert {fact.relation for fact in each} == {SeriesRelation.APART}
+            assert not sums.refuses or all(fact.refuses for fact in each)
+        for way in ("gives", "core", "imputes"):
+            for held, *facts in zip(
+                getattr(sums, way), *(getattr(fact, way) for fact in each), strict=True
+            ):
+                told["closed"] += not held
+                assert held or not any(facts)
+
+    assert told["apart"] > 20 and told["closed"] > 200
+
+
+def test_a_sum_with_a_variable_no_index_lists_is_not_known(index: CodeIndex):
+    listed = frozenset({index.statvars[0].dcid})
+    found = SeriesRelations(index).of_sums(listed | {"NoSuchVariable"}, listed)
+
+    assert found.relation is SeriesRelation.NOT_KNOWN
+    assert found.gives == found.core == found.imputes == (True, True)
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "ratio"),
+    [
+        ("Exports", "Gdp", True),
+        ("Exports", "Gni", True),
+        ("Exports", "worldBank/NY_GDP_MKTP_CD", True),
+        ("worldBank/NE_EXP_GNFS_CD", "worldBank/NY_GNP_MKTP_CD", True),
+        ("NoSuchVariable", "Gdp", True),
+        ("LifeOfWomen", "People", True),
+        ("worldBank/SP_POP_TOTL_FE_IN", "worldBank/SP_POP_TOTL", True),
+        ("Gdp", "Gni", True),
+        ("Gdp", "Exports", False),
+        ("Exports", "GdpOfFarming", False),
+        ("Exports", "GdpPerPerson", False),
+        ("Exports", "worldBank/NY_GDP_MKTP_KD_ZG", False),
+        ("Exports", "worldBank/NE_IMP_GNFS_CD", False),
+        ("Women", "Urban", False),
+        ("Women", "People", False),
+        ("Gdp", "Gdp", False),
+    ],
+)
+def test_anything_over_the_size_of_a_country_is_a_ratio(
+    index: CodeIndex, one: str, other: str, ratio: bool
+):
+    """Where it is a part of it, as the women of the population are, a share of it is one."""
+    assert SeriesRelations(index, _UNLISTED)(one, f"dcid:{other}").ratio is ratio
 
 
 def test_a_series_the_index_does_not_list_is_inside_one_that_states_less(index: CodeIndex):

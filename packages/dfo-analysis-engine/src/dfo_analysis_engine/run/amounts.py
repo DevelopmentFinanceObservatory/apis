@@ -66,6 +66,7 @@ from dfo_analysis_engine.run.shared_amounts import (
     ShareCheck,
     groups_beside,
     same_amounts,
+    same_years,
     shared_amount,
     years_added,
 )
@@ -257,9 +258,41 @@ def fed(
             room -= len(counted)
     if divisor is not None:
         # The first is the sum that this step divides by.
-        divisors[0] = replace(divisors[0], counted=tuple(parts))
+        first = divisors[0]
+        # A row of either side that names its one amount is of the one period of its quotient.
+        cancel = (
+            row_numbers(0)
+            if all(feed.amounts is None for feed in (divisor, *feeds))
+            else same_years(parts, first.parts, sums=first.sums)
+        )
+        parts = _averaging(parts, cancel)
+        kept = array_kernel("invert", array_kernel("is_in", first.values, value_set=cancel))
+        summed_so = array_kernel(
+            "invert",
+            array_kernel("is_in", first.sums.unique(), value_set=first.sums.filter(kept)),
+        )
+        divisors[0] = replace(
+            first,
+            parts=tuple(_averaging(first.parts, first.sums.unique().filter(summed_so))),
+            counted=tuple(parts),
+        )
         parts = [replace(part, in_part=True) for part in parts]
     return Amounts(parts=tuple(parts), divisors=tuple(divisors))
+
+
+def _averaging(parts: Sequence[CountedRows], values: pa.Array) -> list[CountedRows]:
+    """`parts` with the amounts that `values` count as those of one average over their years."""
+    if not len(values):
+        return list(parts)
+    above = max((part.averaged for part in parts), default=0) + 1
+    split: list[CountedRows] = []
+    for part in parts:
+        among = array_kernel("is_in", part.values, value_set=values)
+        for each, averaged in ((among, above), (array_kernel("invert", among), part.averaged)):
+            held = _of_rows(part, each)
+            if len(held.rows):
+                split.append(replace(held, averaged=averaged))
+    return split
 
 
 def _differing(number: int, *, above: int, takes: bool) -> int:

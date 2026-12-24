@@ -83,6 +83,10 @@ def stock_added_over_years(label: str, *, part: str = "") -> SharedAmountsRefusa
     )
 
 
+_OF_ROLE = {"financingProvider": "from", "financingRecipient": "to"}
+"""The word between an amount and its donor or recipient. A place has `in`."""
+
+
 def share_part_outside(
     part: str, whole: str, *, whole_inside_part: bool = False, coded_under_whole: bool = False
 ) -> SharedAmountsRefusal:
@@ -176,11 +180,30 @@ def added_over_years_message(label: str, counted: AddedOverYears, *, certain: bo
     )
 
 
-def share_unsettled_message(part: str, whole: str, *, partly: bool = False) -> str:
+def amount_of(label: str, name: str, *, role: str) -> str:
+    """The series `label` of the place or party `name`, as a sentence says it."""
+    return f"{label} {_OF_ROLE.get(role, 'in')} {name}"
+
+
+def share_unsettled_message(
+    part: str,
+    whole: str,
+    *,
+    partly: bool = False,
+    lacking: str = "",
+    role: str = "",
+    period: str = "",
+) -> str:
     """The `AMOUNTS_OVERLAP` message for a share whose `whole` is not known to have all of its
-    `part`, or with `partly` is known to have only some of it."""
+    `part`, or with `partly` is known to have only some of it. `lacking` names a place or party of
+    the part, of a `role`, that the whole has no amount of in the `period`. Where two places or
+    parties tell the sides apart, the labels are those of `amount_of`."""
+    when = f" for {period}" if period else ""
     known = (
-        f"{whole} includes only some of {part}, so the figure may not be a true share"
+        f"{whole} has no amount {_OF_ROLE.get(role, 'in')} {lacking}{when}, which {part} includes, "
+        "so the figure may not be a true share"
+        if lacking
+        else f"{whole} includes only some of {part}, so the figure may not be a true share"
         if partly
         else f"It could not be checked whether {whole} includes all of {part}, so the figure may "
         "not be a true share"

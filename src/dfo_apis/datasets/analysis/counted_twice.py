@@ -232,8 +232,10 @@ def series_facts(codes: CodeIndex, *, unlisted: Mapping[str, SeriesDefinition]) 
     """What `codes` and the declared definitions tell of the series of a run, with those of the
     variables it does not list, by the bare dcid of each, from the graph. One in neither is not
     known to be a flow, a stock or a part of any other."""
+    relations = SeriesRelations(codes, unlisted)
     return SeriesFacts(
-        relate=SeriesRelations(codes, unlisted),
+        relate=relations,
+        relate_sums=relations.of_sums,
         passes_on=functools.partial(passes_on, index=codes),
         receives_core=functools.partial(receives_core, index=codes),
         gives_bilaterally=functools.partial(gives_bilaterally, index=codes),
@@ -364,7 +366,8 @@ class _Parties:
 
     def _join_days(self, ref: str) -> JoinDays:
         """The day each member of `ref` joined it. What a total counts beside its group's members
-        is in it in every year. A member of a donor total whose day no source gives has
+        is in it in every year, and so are those that began the group, since a total with a figure
+        from before that has them or nobody. A member of a donor total whose day no source gives has
         `_DAY_NOT_KNOWN`, since a total such as non-DAC countries may lack it in any year."""
         from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
             countries_of,
@@ -381,7 +384,9 @@ class _Parties:
                 of_group = countries_of(policy, group) or frozenset()
                 more = {*(total_members(self.codes, ref) or ()), ref} - of_group
                 unknown = dict.fromkeys(of_group if of_donors else (), _DAY_NOT_KNOWN)
-                days = {**unknown, **(days or {}), **dict.fromkeys(more, "")}
+                began = min((days or {}).values(), default="")
+                joined = {each: "" if day == began else day for each, day in (days or {}).items()}
+                days = {**unknown, **joined, **dict.fromkeys(more, "")}
             self._days[ref] = days
         return self._days[ref]
 

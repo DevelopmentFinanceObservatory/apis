@@ -60,7 +60,7 @@ from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from collections.abc import Callable, Collection, Hashable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from functools import cached_property
@@ -77,6 +77,7 @@ from dfo_frame_grammar.grammar import (
     parse_time_period,
 )
 
+from dfo_analysis_engine.kernel.common import BREAKDOWN_PREFIX, breakdown_columns
 from dfo_analysis_engine.kernel.memberships import (
     AddedOverYears,
     AtOneDate,
@@ -342,7 +343,7 @@ def years_added(
     which a value counts one. It is certain for money that a plain sum adds with no difference
     between the two, where nothing taken away may be of it. Money of one period and a part of it
     in another, by a relation of their series that refuses, are one series here."""
-    search = _ranked(_coded(added, turned=taken_away))
+    search = _named_once(_ranked(_coded(added, turned=taken_away)), memberships=memberships)
     held = {
         code: _at_one_date(ref, memberships=memberships)
         for ref, code in search.held(STAT_VAR_COLUMN).items()
@@ -509,6 +510,86 @@ def _may_be_taken(search: _Search, taken: _Search, *, memberships: Memberships) 
     return array_kernel("is_in", key.slice(0, count), value_set=key.slice(count))
 
 
+def same_years(
+    counted: Sequence[CountedRows], whole: Sequence[CountedRows], *, sums: pa.Array
+) -> pa.Array:
+    """The values that divide one sum over several years by another over the same, given what each
+    has `counted` and, by its number in `sums`, what the `whole` of each adds. The years cancel, as
+    those of a debt and of the income of the country that owes it do, and the value is an average.
+
+    Every series of each place and recipient, on either side, has to have all of the years. Which
+    donors gave in a year is no matter, since one that did not is none of its sum."""
+    parts = [*counted, *whole]
+    if not all(TIME_PERIOD_COLUMN in part.source.column_names for part in parts):
+        return pa.array([], pa.int32())
+    # The sums are numbered after the values, so that one search has both.
+    above = pa.scalar(len(sums), pa.int32())
+    search = _coded(
+        [
+            *(Added(counted=part, cells=part.values, sides=part.sides) for part in counted),
+            *(
+                Added(
+                    counted=part,
+                    cells=array_kernel("add", part.values, above).cast(pa.int32()),
+                    sides=part.sides,
+                )
+                for part in whole
+            ),
+        ]
+    )
+    plain = array_kernel("not_equal", search.column(TIME_PERIOD_COLUMN), 0)
+    for mark in (_PART, _CHOSEN, _DOUBT, _AVERAGED):
+        plain = array_kernel("and_", plain, array_kernel("equal", search.column(mark), 0))
+    cells = search.column(_CELL)
+    unlike = cells.filter(array_kernel("invert", plain)).unique()
+    search = search.of(array_kernel("invert", array_kernel("is_in", cells, value_set=unlike)))
+    roles = (name for name in (PLACE_ROLE, _RECIPIENT_ROLE) if name in search.names)
+    line = search.key(_CELL, _TAKEN, STAT_VAR_COLUMN, *roles)
+    held = pa.table(
+        {
+            "cell": search.column(_CELL),
+            "period": search.column(TIME_PERIOD_COLUMN),
+            "line": line,
+        }
+    )
+    held = held.group_by(["cell", "period", "line"]).aggregate([])
+    # The lines of a cell all have its years where there are as many as of each with each.
+    ends = held.group_by("cell").aggregate(
+        [("period", "count_distinct"), ("line", "count_distinct"), ("line", "count")]
+    )
+    years = _whole(ends, "period_count_distinct")
+    full = array_kernel(
+        "equal",
+        array_kernel("multiply", years, _whole(ends, "line_count_distinct")),
+        _whole(ends, "line_count"),
+    )
+    several = array_kernel("and_", full, array_kernel("greater", years, 1))
+    ends = ends.filter(several).combine_chunks()
+    many, cells = _whole(ends, "period_count_distinct"), _whole(ends, "cell")
+    values = row_numbers(len(sums))
+    mine = array_kernel("index_in", values, value_set=cells)
+    theirs = array_kernel(
+        "index_in", array_kernel("add", sums, above).cast(pa.int32()), value_set=cells
+    )
+    alike = array_kernel("equal", many.take(mine), many.take(theirs))
+    values = values.filter(array_kernel("fill_null", alike, False))
+    if not len(values):
+        return values
+    # Of as many years, they are the same where the sum has each of the value's.
+    held = held.filter(array_kernel("is_in", _whole(held, "cell"), value_set=values))
+    held = held.select(["cell", "period"]).group_by(["cell", "period"]).aggregate([])
+    cells, periods = _whole(held, "cell"), _whole(held, "period")
+    beside = array_kernel("add", sums.take(cells), above).cast(pa.int32())
+    pairs = [
+        ([beside, search.column(_CELL)], 2 * len(sums) + len(search.codes) + 1),
+        ([periods, search.column(TIME_PERIOD_COLUMN)], len(search.texts[TIME_PERIOD_COLUMN]) + 1),
+    ]
+    codes, known = combined(pairs, counts=(len(cells), len(search.codes)))
+    lacking = array_kernel("invert", array_kernel("is_in", codes, value_set=known))
+    other = cells.filter(lacking)
+    return values.filter(array_kernel("invert", array_kernel("is_in", values, value_set=other)))
+
+
 def same_amounts(ones: Sequence[CountedRows], others: Sequence[CountedRows]) -> pa.Array:
     """The values that count exactly the same amounts in `ones` and in `others`."""
     search = _coded(
@@ -558,6 +639,22 @@ def _coded(added: Sequence[Added], *, turned: bool = False) -> _Search:
         names=tuple(name for name in names if name != PROVENANCE),
         texts=texts,
     )
+
+
+def _named_once(search: _Search, *, memberships: Memberships) -> _Search:
+    """`search` with no `stat_var_<axis>` cell beside a variable that is one alone. The variable has
+    that code already, and one of another table, or read without the column, states it in none."""
+    names = breakdown_columns(search.names)
+    if not names:
+        return search
+    held = search.held(STAT_VAR_COLUMN)
+    alone = [code for ref, code in held.items() if len(memberships.variables(ref)) == 1]
+    series = search.column(STAT_VAR_COLUMN)
+    named = array_kernel("is_in", series, value_set=pa.array(alone, series.type))
+    for name in names:
+        cells = array_kernel("if_else", named, pa.scalar(0, pa.int32()), search.column(name))
+        search = search.with_column(name, cells)
+    return search
 
 
 def _any_marked(search: _Search, mark: str) -> bool:
@@ -1632,6 +1729,78 @@ def _allowed(related: SeriesRelated, turned: _Turned) -> bool:
     return first if on else second
 
 
+_PAIRS_PER_CLOCK = 64
+"""The pairs of series related between two looks at the clock."""
+_PAIRS_AFTER = 1_000
+"""The most pairs of two sums related for a known relation once one that is not known is found."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Relating:
+    """How the series that two `stat_var` cells add up relate, each of the one with each of the
+    other. A cell may add up thousands, so no answer relates every two where the two sums as wholes
+    (`SeriesFacts.relate_sums`) or the first pairs give it."""
+
+    facts: SeriesFacts
+    spent: Callable[[], bool]
+
+    def each(
+        self, ones: Iterable[str], others: Collection[str]
+    ) -> Iterator[tuple[tuple[str, str], SeriesRelated]]:
+        """Each two with their relation.
+
+        Raises:
+            _OutOfTime: The time of the check is over.
+        """
+        held = sorted(others)
+        for at, pair in enumerate(product(sorted(ones), held)):
+            if at % _PAIRS_PER_CLOCK == _PAIRS_PER_CLOCK - 1 and self.spent():
+                raise _OutOfTime
+            yield pair, self.facts.relate(*pair)
+
+    def widest(self, ones: frozenset[str], others: frozenset[str]) -> SeriesRelated:
+        if len(ones) == len(others) == 1:
+            return self.facts.relate(*ones, *others)
+        return self.facts.relate_sums(ones, others)
+
+    def ways(
+        self,
+        ones: frozenset[str],
+        others: frozenset[str],
+        *,
+        widest: SeriesRelated,
+        among: Collection[_Way] = tuple(_Way),
+    ) -> frozenset[_Turned]:
+        """The ways of `among` by which some two may share amounts."""
+        left = {turned for turned in _TURNED if turned[0] in among and _allowed(widest, turned)}
+        found = set[_Turned]()
+        for _, related in self.each(ones, others) if left else ():
+            found |= {turned for turned in left if _allowed(related, turned)}
+            left -= found
+            if not left:
+                break
+        return frozenset(found)
+
+    def nearest(
+        self, ones: frozenset[str], others: frozenset[str]
+    ) -> tuple[tuple[str, str], SeriesRelated] | None:
+        """The first two that are not apart, one of a known relation before the rest, `None` where
+        every two are apart."""
+        if both := ones & others:
+            shared = min(both)
+            return (shared, shared), self.facts.relate(shared, shared)
+        first, after = None, 0
+        for pair, related in self.each(ones, others):
+            if related.relation not in (SeriesRelation.APART, SeriesRelation.NOT_KNOWN):
+                return pair, related
+            if first is None and related.relation is SeriesRelation.NOT_KNOWN:
+                first = pair, related
+            after += first is not None
+            if after > _PAIRS_AFTER:
+                break
+        return first
+
+
 @dataclass(kw_only=True)
 class _Passing:
     """Which donors of a search pass money on (`SeriesFacts.passes_on`), and which recipients are
@@ -1772,28 +1941,25 @@ class _Kin:
 
     def _relate(self, one: int, other: int) -> None:
         ones, others = (self._added_up(code) for code in (one, other))
-        relate = self.facts.relate
+        widest = self._relating.widest(ones, others)
         if self.ways:
-            found = [relate(*pair) for pair in product(sorted(ones), sorted(others))]
-            for way, on in _TURNED:
-                if way in self.ways and any(_allowed(each, (way, on)) for each in found):
-                    for held, code, beside in (
-                        (self.again[way, on], one, other),
-                        (self.again[way, not on], other, one),
-                    ):
-                        held[code] = held.get(code, 0) | 1 << beside
+            for way, on in self._relating.ways(ones, others, widest=widest, among=self.ways):
+                for held, code, beside in (
+                    (self.again[way, on], one, other),
+                    (self.again[way, not on], other, one),
+                ):
+                    held[code] = held.get(code, 0) | 1 << beside
         if one == other:
             return
         if ones & others:
             self._mark(self.same, one, other)
             return
+        if widest.relation is SeriesRelation.APART:
+            return
         # Of a cell that adds up several variables, it is not known which its amount has.
         alone = len(ones) == len(others) == 1
-        best: _Kinship | None = None
-        for first, second in product(sorted(ones), sorted(others)):
-            found = self._kinship(first, second, alone=alone)
-            if found is not None and (best is None or best.relation is SeriesRelation.NOT_KNOWN):
-                best = found
+        nearest = self._relating.nearest(ones, others)
+        best = None if nearest is None else self._kinship(*nearest, alone=alone)
         if best is None:
             return
         self._found[one, other] = best
@@ -1803,14 +1969,15 @@ class _Kin:
         if best.bilateral:
             self._mark(self.bilateral, one, other)
 
-    def _kinship(self, one: str, other: str, *, alone: bool) -> _Kinship | None:
-        relate = self.facts.relate
-        found = relate(one, other)
-        relation, series = found.relation, (one, other)
-        if relation is SeriesRelation.APART:
-            return None
+    @cached_property
+    def _relating(self) -> _Relating:
+        return _Relating(facts=self.facts, spent=self.memberships.spent)
+
+    @staticmethod
+    def _kinship(series: tuple[str, str], found: SeriesRelated, *, alone: bool) -> _Kinship:
+        relation = found.relation
         if relation is SeriesRelation.INSIDE:
-            relation, series = SeriesRelation.INCLUDES, (other, one)
+            relation, series = SeriesRelation.INCLUDES, (series[1], series[0])
         known = relation is not SeriesRelation.NOT_KNOWN
         return _Kinship(
             series,
@@ -1891,7 +2058,7 @@ class SeriesCheck:
         self._cut = False
         self._last: tuple[int, list[_Box]] | None = None
         self._reached: dict[tuple[int, int, _Key], list[tuple[_Box, _Link]]] = {}
-        search = _ranked(_coded(added, turned=taken_away))
+        search = _named_once(_ranked(_coded(added, turned=taken_away)), memberships=memberships)
         # The rows of the cells the check needs come back in `_read`, and no others are held.
         self._search = replace(search, codes=search.codes.schema.empty_table())
         self._names = [
@@ -2480,7 +2647,8 @@ class ShareCheck:
             replace(each, cells=array_kernel("add", each.cells, above).cast(pa.int32()))
             for each in whole
         ]
-        self._search = _settled(_ranked(_coded([*counted, *beside])))
+        search = _named_once(_ranked(_coded([*counted, *beside])), memberships=memberships)
+        self._search = _settled(search)
         self._names = self._search.names
         self._series_at = self._names.index(STAT_VAR_COLUMN)
         self._period_at = self._names.index(TIME_PERIOD_COLUMN)
@@ -2630,12 +2798,56 @@ class ShareCheck:
         if outside is None and unsure is None:
             return None
         if outside is not None and unsure is None and not within:
-            return self._finding(ShareFault.OUTSIDE, *outside)
+            return self._finding(ShareFault.OUTSIDE, *outside, every)
         if not (whole.taken or whole.in_doubt) and (pair := self._reversed(part, whole.added)):
-            return self._finding(ShareFault.REVERSED, *pair)
+            return self._finding(ShareFault.REVERSED, *pair, every)
+        partly = within or outside is not None
+        for one in part if partly else ():
+            for at, name in enumerate(self._names):
+                if self._lacks(name, one, every, at=at):
+                    found = self._finding(ShareFault.PARTLY, one, every[0], every)
+                    ref = self._search.text(name, one[at]) or ""
+                    return replace(found, dimension=name, refs=(ref,), lacking=True)
         one, other = unsure or outside or (part[0], every[0])
-        partly = within or outside is not None or self._lie(one, other) is _Lie.SOME
-        return self._finding(ShareFault.PARTLY if partly else ShareFault.NOT_KNOWN, one, other)
+        partly = partly or (
+            self._lie(one, other) is _Lie.SOME and not self._made_up(one, whole.added)
+        )
+        return self._finding(
+            ShareFault.PARTLY if partly else ShareFault.NOT_KNOWN, one, other, every
+        )
+
+    def _lacks(self, name: str, one: _Codes, whole: Sequence[_Codes], *, at: int) -> bool:
+        """Whether no amount of `whole` in the period of `one` is of its place or party `name`, or
+        of any that may include it."""
+        if not one[at] or not (name == PLACE_ROLE or name in PARTY_ROLES):
+            return False
+        for each in whole:
+            self._step()
+            if each[self._period_at] == one[self._period_at] and (
+                each[at] == one[at]
+                or self._on_column(name, one[at], each[at], one[self._period_at]) is not _Lie.APART
+            ):
+                return False
+        return True
+
+    def _made_up(self, one: _Codes, whole: Sequence[_Codes]) -> bool:
+        """Whether several amounts of `whole` lie inside the total `one` is of, alike in all but
+        their series, and so may make it up."""
+        inside = 0
+        for each in whole:
+            self._step()
+            differ = [
+                at for at, code in enumerate(each) if code != one[at] and at != self._series_at
+            ]
+            inside += (
+                len(differ) == 1
+                and (name := self._names[differ[0]]) in PARTY_ROLES
+                and self._on_column(name, each[differ[0]], one[differ[0]], one[self._period_at])
+                is _Lie.INSIDE
+            )
+            if inside > 1:
+                return True
+        return False
 
     def _inside(self, one: _Codes, whole: Sequence[_Codes]) -> _Codes | None:
         """An amount of `whole` that has all of `one`."""
@@ -2718,29 +2930,37 @@ class ShareCheck:
             self._memberships.variables(self._search.text(STAT_VAR_COLUMN, code) or "")
             for code in (one, other)
         )
-        relate = self._facts.relate
-        found = {(a, b): relate(a, b) for a in sorted(ones) for b in sorted(others)}
-        ways = frozenset(
-            turned for turned in _TURNED if any(_allowed(each, turned) for each in found.values())
-        )
-        if all(each.ratio for each in found.values()):
+        relating = _Relating(facts=self._facts, spent=self._memberships.spent)
+        widest = relating.widest(ones, others)
+        ways = relating.ways(ones, others, widest=widest)
+        if all(related.ratio for _, related in relating.each(ones, others)):
             return _SeriesLie(_Lie.NOT_KNOWN, False, ways=ways, ratio=True)
-        lies = {pair: _on_relation(pair, each) for pair, each in found.items()}
-        if all(any(lies[a, b] is _Lie.INSIDE for b in others) for a in ones):
+        if all(
+            one in others
+            or any(_on_relation(*each) is _Lie.INSIDE for each in relating.each((one,), others))
+            for one in ones
+        ):
             return _SeriesLie(_Lie.INSIDE, True, ways=ways)
-        if len(lies) == 1:
-            ((pair, lie),) = lies.items()
-            related = found[pair]
-            return _SeriesLie(lie, related.refuses, bilateral=related.bilateral, ways=ways)
-        if all(lie is _Lie.APART for lie in lies.values()):
-            refuses = all(each.refuses for each in found.values())
+        if len(ones) == len(others) == 1:
+            lie = _on_relation((min(ones), min(others)), widest)
+            return _SeriesLie(lie, widest.refuses, bilateral=widest.bilateral, ways=ways)
+        apart = widest.relation is SeriesRelation.APART
+        nearest = None if apart else relating.nearest(ones, others)
+        if nearest is None:
+            refuses = (apart and widest.refuses) or all(
+                related.refuses for _, related in relating.each(ones, others)
+            )
             return _SeriesLie(_Lie.APART, refuses, ways=ways)
-        some = any(lie not in (_Lie.APART, _Lie.NOT_KNOWN) for lie in lies.values())
-        return _SeriesLie(_Lie.SOME if some else _Lie.NOT_KNOWN, False, ways=ways)
+        known = nearest[1].relation is not SeriesRelation.NOT_KNOWN
+        return _SeriesLie(_Lie.SOME if known else _Lie.NOT_KNOWN, False, ways=ways)
 
     def _on_column(self, name: str, one: int, other: int, period: int) -> _Lie:
         """How two different codes of a column but that of the series lie to each other."""
         if name == REPORTING_ORGANISATION_COLUMN and not (one and other):
+            return _Lie.INSIDE
+        if one and not other and (name in PARTY_ROLES or name.startswith(BREAKDOWN_PREFIX)):
+            # A table with no recipients, as DAC1 has none, counts the aid to all of them, and a sum
+            # that is not broken down has every code.
             return _Lie.INSIDE
         if not (one and other) or not (name == PLACE_ROLE or name in PARTY_ROLES):
             return _Lie.NOT_KNOWN
@@ -2779,13 +2999,17 @@ class ShareCheck:
         inside, holding = (self._memberships.parties(ref) for ref in (one, other))
         return inside is not None and holding is not None and inside <= holding
 
-    def _finding(self, fault: ShareFault, one: _Codes, other: _Codes) -> PartOfNoWhole:
+    def _finding(
+        self, fault: ShareFault, one: _Codes, other: _Codes, whole: Sequence[_Codes]
+    ) -> PartOfNoWhole:
         """`fault` as an amount of the part and one of the whole tell it, by their series where
-        those do, and else by the first role on which one is not inside the other."""
+        those do, and else by the first role on which one is not inside the other. One place or
+        party of several in the `whole` is not named, since it is not what the part is divided by."""
         text = self._search.text
         series = self._on_series(one[self._series_at], other[self._series_at])
         lie = series.lie
-        dimension, refs = "", ()
+        dimension = ""
+        refs: tuple[str, str] | tuple[str] | tuple[()] = ()
         if lie is _Lie.INSIDE or (lie is _Lie.APART and not series.sure):
             for at, name in enumerate(self._names):
                 if at == self._series_at or one[at] == other[at] or not (one[at] and other[at]):
@@ -2794,7 +3018,9 @@ class ShareCheck:
                     name, one[at], other[at], one[self._period_at]
                 ) is not _Lie.INSIDE:
                     dimension = name
-                    refs = (text(name, one[at]) or "", text(name, other[at]) or "")
+                    mine, theirs = text(name, one[at]) or "", text(name, other[at]) or ""
+                    several = any(each[at] != other[at] for each in whole)
+                    refs = (mine,) if several else (mine, theirs)
                     break
         if not dimension and lie is not _Lie.INSIDE:
             dimension = STAT_VAR_COLUMN

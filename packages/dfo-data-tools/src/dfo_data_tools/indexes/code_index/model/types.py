@@ -735,6 +735,20 @@ class CodedTiming:
 
 
 @dataclass(frozen=True, slots=True)
+class DeclaredScale:
+    """A measure of the size of a country that other figures are divided by, so that a share of it
+    is a ratio, whatever is divided: "as a percentage of GDP". It is that of the variables of
+    `population_type` and `measured` that state `stating` and no more, and of the World Bank series
+    whose codes start with `code`, in one of its `units` where it is an amount."""
+
+    population_type: str
+    measured: str
+    stating: Mapping[str, str]
+    code: str
+    units: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
 class DeclaredWhole:
     """The variable of a dataset that is the total of others which add only properties among
     `parts` to its own, `stated`, by the publisher's definition `source`. One that states any

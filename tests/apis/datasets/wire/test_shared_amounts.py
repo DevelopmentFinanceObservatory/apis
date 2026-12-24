@@ -10,6 +10,7 @@ from dfo_apis.datasets.wire.shared_amounts import (
     SharedAmountsCause,
     SharedAmountsRefusal,
     added_over_years_message,
+    amount_of,
     passed_on_message,
     series_counted_twice,
     series_overlap_message,
@@ -204,6 +205,29 @@ def test_every_cause_has_a_sentence_and_is_in_the_contract() -> None:
             "A figure here gives Commitments as a share of Disbursements. Disbursements includes "
             "only some of Commitments, so the figure may not be a true share. To divide one by the "
             'other as a ratio, send operation "quotient".',
+        ),
+        (
+            share_unsettled_message(
+                "Education aid",
+                "Total ODA",
+                partly=True,
+                lacking="Saudi Arabia",
+                role="financingProvider",
+                period="2018",
+            ),
+            "A figure here gives Education aid as a share of Total ODA. Total ODA has no amount from "
+            "Saudi Arabia for 2018, which Education aid includes, so the figure may not be a true "
+            'share. To divide one by the other as a ratio, send operation "quotient".',
+        ),
+        (
+            share_unsettled_message(
+                amount_of("Total ODA", "Gates Foundation", role="financingProvider"),
+                amount_of("Total ODA", "official donors", role="financingProvider"),
+            ),
+            "A figure here gives Total ODA from Gates Foundation as a share of Total ODA from "
+            "official donors. It could not be checked whether Total ODA from official donors "
+            "includes all of Total ODA from Gates Foundation, so the figure may not be a true "
+            'share. To divide one by the other as a ratio, send operation "quotient".',
         ),
         (
             share_unsettled_message("Saudi Arabia", "All donors"),

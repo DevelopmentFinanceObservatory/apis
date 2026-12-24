@@ -21,6 +21,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     DeclaredForms,
     DeclaredNesting,
     DeclaredPartition,
+    DeclaredScale,
     DeclaredSeparate,
     DeclaredTiming,
     DeclaredWhole,
@@ -847,6 +848,25 @@ CODED_TIMINGS: tuple[CodedTiming, ...] = (
     CodedTiming(("DT_DOD", "FI_RES_TOTL", "FI_RES_XGLD", "GC_DOD"), "money", _WORLD_BANK_AMOUNTS),
     CodedTiming(("SL_TLF_TOTL", "SM_POP_REFG", "SP_POP_TOTL", "VC_IDP_TOCV"), "people"),
 )
+
+SCALES: tuple[DeclaredScale, ...] = (
+    DeclaredScale(
+        "EconomicActivity",
+        "amount",
+        {"activitySource": "GrossDomesticProduction"},
+        "NY_GDP_MKTP",
+        _WORLD_BANK_AMOUNTS,
+    ),
+    DeclaredScale(
+        "EconomicActivity",
+        "amount",
+        {"activitySource": "GrossNationalIncome"},
+        "NY_GNP_MKTP",
+        _WORLD_BANK_AMOUNTS,
+    ),
+    DeclaredScale("Person", "count", {}, "SP_POP_TOTL"),
+)
+"""The gross domestic product, the gross national income and the population."""
 
 _DEBT_PARTS = frozenset(
     {

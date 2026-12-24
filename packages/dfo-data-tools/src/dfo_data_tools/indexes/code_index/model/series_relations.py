@@ -7,7 +7,8 @@ Where a property cannot be compared the relation is not known, unless another ke
 
 Two series that are apart refuse a share of the one in the other by the same rule. Two of
 different subjects, such as aid and the national income, are compared as a `ratio`: neither is a
-part of the other, and dividing them is no share. Of a variable that the index does not list, the
+part of the other, and dividing them is no share. So is anything divided by the gross domestic
+product, the gross national income or the population (`SCALES`). Of a variable that the index does not list, the
 definition that the graph gives says what it can (`SeriesRelations`).
 
 The facts are data: the partitions, nestings, separate values and flow forms of
@@ -30,7 +31,7 @@ recipient is one of those organisations or a total that has them (`receives_core
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TypedDict
@@ -52,6 +53,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     FLOW_FORMS,
     NESTINGS,
     PARTITIONS,
+    SCALES,
     SEPARATES,
     TIMINGS,
     WHOLES,
@@ -212,7 +214,10 @@ class SeriesRelations:
     gives them. Of one, the relation to another variable is known where the other is unlisted too
     and has the same measure and all it states, as the population has the urban population. It
     refuses nothing. That the two are of different subjects is known of any two, and all else of an
-    unlisted variable is not known."""
+    unlisted variable is not known.
+
+    What is divided by the size of a country (`SCALES`) is a `ratio` where it is not known to lie in
+    that, whatever it is. The reverse, the national income divided by the exports, is not."""
 
     def __init__(
         self, index: CodeIndex, unlisted: Mapping[str, SeriesDefinition] = MappingProxyType({})
@@ -220,8 +225,79 @@ class SeriesRelations:
         self._index = index
         self._unlisted = unlisted
         self._prepared: dict[str, _Prepared | None] = {}
+        self._scales: dict[str, bool] = {}
+        self._sums: dict[frozenset[str], tuple[_Prepared, ...] | None] = {}
 
     def __call__(self, one: str, other: str) -> SeriesFact:
+        fact = self._relate(one, other)
+        if fact.relation is _NOT_KNOWN and not fact.ratio and self._is_scale(other):
+            return replace(fact, ratio=True)
+        return fact
+
+    def of_sums(self, ones: frozenset[str], others: frozenset[str]) -> SeriesRelated:
+        """How the sum of some variables may at most relate to that of others: the engine's
+        `RelateSums`. Variables that differ only in the codes of `summable` systems are read as one
+        definition with the codes of them all, so two of those are apart on a property only where
+        every two of their variables are."""
+        first, second = self._sum_of(ones), self._sum_of(others)
+        if first is None or second is None:
+            either = (True, True)
+            return SeriesRelated(_NOT_KNOWN, gives=either, core=either, imputes=either)
+        facts = [_related(one, other, index=self._index) for one in first for other in second]
+
+        def either_way(ways: Iterable[tuple[bool, bool]]) -> tuple[bool, bool]:
+            forth, back = zip(*ways, strict=True)
+            return any(forth), any(back)
+
+        apart = all(fact.relation is _APART for fact in facts)
+        return SeriesRelated(
+            _APART if apart else _NOT_KNOWN,
+            refuses=apart and all(fact.refuses for fact in facts),
+            gives=either_way(fact.gives for fact in facts),
+            core=either_way(fact.core for fact in facts),
+            imputes=either_way(fact.imputes for fact in facts),
+        )
+
+    def _sum_of(self, stat_vars: frozenset[str]) -> tuple[_Prepared, ...] | None:
+        """The definitions that a sum of variables is read as, `None` where the index does not list
+        one of them."""
+        if stat_vars not in self._sums:
+            alike: dict[Hashable, list[SeriesDefinition]] = {}
+            held = [self._of(stat_var) for stat_var in stat_vars]
+            for prepared in held:
+                if prepared is None:
+                    break
+                definition = prepared.definition
+                kept = frozenset(
+                    (prop, None if _summable(prop, index=self._index) else values)
+                    for prop, values in definition.values.items()
+                )
+                key = definition.measure, definition.datasets, kept
+                alike.setdefault(key, []).append(definition)
+            self._sums[stat_vars] = (
+                None
+                if None in held or not held
+                else tuple(
+                    _prepare(_together(definitions), index=self._index)
+                    for definitions in alike.values()
+                )
+            )
+        return self._sums[stat_vars]
+
+    def _is_scale(self, stat_var: str) -> bool:
+        """Whether a variable is the size of a country that others are divided by (`SCALES`)."""
+        dcid = stat_var.removeprefix(_STAT_VAR_PREFIX)
+        if dcid not in self._scales:
+            prepared = self._of(dcid)
+            definition = self._unlisted.get(dcid) if prepared is None else prepared.definition
+            self._scales[dcid] = (
+                _coded_scale(dcid.removeprefix(_WORLD_BANK_PREFIX))
+                if dcid.startswith(_WORLD_BANK_PREFIX)
+                else definition is not None and _defined_scale(definition)
+            )
+        return self._scales[dcid]
+
+    def _relate(self, one: str, other: str) -> SeriesFact:
         first, second = self._of(one), self._of(other)
         if first is None or second is None:
             same = one.removeprefix(_STAT_VAR_PREFIX) == other.removeprefix(_STAT_VAR_PREFIX)
@@ -260,6 +336,15 @@ class SeriesRelations:
                 else _prepare(variable_definition(row, index=self._index), index=self._index)
             )
         return self._prepared[dcid]
+
+
+def _together(definitions: Sequence[SeriesDefinition]) -> SeriesDefinition:
+    """One definition with the values of several that state the same properties."""
+    values = {
+        prop: frozenset[str]().union(*(each.values[prop] or () for each in definitions))
+        for prop in definitions[0].values
+    }
+    return replace(definitions[0], values=values)
 
 
 def relate_definitions(
@@ -405,6 +490,30 @@ def at_one_date(
         if values is not None and len(values) == 1
     }
     return held_at_one_date(definition.measure, stated)
+
+
+def _coded_scale(code: str) -> bool:
+    segments = set(code.split("_"))
+    return not segments & WORLD_BANK_RATES and any(
+        f"{code}_".startswith(f"{scale.code}_") and (not scale.units or segments & scale.units)
+        for scale in SCALES
+    )
+
+
+def _defined_scale(definition: SeriesDefinition) -> bool:
+    measure = definition.measure
+    return (
+        measure.stat_type == _MEASURED_VALUE
+        and measure.measurement_denominator is None
+        and not measure.denominator_unresolved
+        and any(
+            (scale.population_type, scale.measured)
+            == (measure.population_type, measure.measured_property)
+            and definition.values
+            == {prop: frozenset({value}) for prop, value in scale.stating.items()}
+            for scale in SCALES
+        )
+    )
 
 
 def _coded_at_one_date(code: str) -> AtOneDate:

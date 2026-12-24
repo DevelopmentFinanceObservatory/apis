@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from datetime import timedelta
+from itertools import product
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -61,6 +62,7 @@ _ONE, _OTHER = "spec_" + "1" * 32, "spec_" + "2" * 32
 _V1 = "cv_" + "1" * 32
 _KENYA, _UGANDA, _WORLD = "country/KEN", "country/UGA", "Earth"
 _GERMANY, _DAC, _G7 = "country/DEU", "DACCountriesTotal", "GroupOfSeven"
+_CANADA = "country/CAN"
 _LOW_INCOME, _NIGERIA = "WorldBankLowIncome", "country/NGA"
 _NAMES = {_KENYA: "Kenya", _UGANDA: "Uganda", _WORLD: "World", _NIGERIA: "Nigeria"}
 # A region no list declares.
@@ -1313,15 +1315,19 @@ def test_a_member_whose_day_is_not_known_is_no_overlap(days, expected):
     )
 
 
-@pytest.mark.parametrize(("year", "sure"), [("1965", False), ("2021", True)])
-def test_a_party_is_in_a_total_from_the_year_it_joined(year, sure):
+@pytest.mark.parametrize(
+    ("member", "year", "sure"),
+    [(_CANADA, "1965", False), (_CANADA, "2021", True), (_GERMANY, "1965", True)],
+    ids=["before-it-joined", "since", "of-those-that-began-it"],
+)
+def test_a_party_is_in_a_total_from_the_year_it_joined(member, year, sure):
     parties = counted_twice._Parties(codes=get_index())
-    found = parties.shared_in(_GERMANY, _G7, _GERMANY, year)
+    found = parties.shared_in(member, _G7, member, year)
 
-    assert found is not None and found.shared == _GERMANY
+    assert found is not None and found.shared == member
     assert found.in_some_years == (None if sure else _G7)
-    assert (parties.left_over(_GERMANY, _G7, (_KENYA,), year) == _GERMANY) is sure
-    assert parties.left_over(_GERMANY, _G7, (_KENYA,), None) == _GERMANY
+    assert (parties.left_over(member, _G7, (_KENYA,), year) == member) is sure
+    assert parties.left_over(member, _G7, (_KENYA,), None) == member
 
 
 _KOREA, _POLAND, _TURKEY = "country/KOR", "country/POL", "country/TUR"
@@ -1404,8 +1410,8 @@ _GATES, _DAC, _G7 = "GatesFoundation", "DACCountriesTotal", "GroupOfSeven"
 _OFFICIAL, _AFRICA, _DEVELOPING = "DACOfficialDonors", "DACAfrica", "DACDevelopingCountries"
 _EVERY_DONOR = (_US, _UK, _FRANCE, _GERMANY, _SAUDI, _GATES)
 
-type _Side = tuple[tuple[str, ...], tuple[str, ...], str | None]
-"""The series, the donors and the recipient that one side of a share adds. A side with no recipient
+type _Side = tuple[tuple[str, ...], tuple[str, ...], str | tuple[str, ...] | None]
+"""The series, the donors and the recipient, or each of several, that one side of a share adds. A side with no recipient
 is of a table that names none."""
 
 
@@ -1415,15 +1421,16 @@ def every_series() -> CodeIndex:
 
 
 def _side(side: _Side, *, role: str) -> Feed:
-    series, givers, recipient = side
-    cells = [(name, giver) for name in series for giver in givers]
+    series, givers, given = side
+    recipients = given if isinstance(given, tuple) else (given,)
+    cells = list(product(series, givers, recipients))
     columns = {
-        "stat_var": [f"dcid:{name}" for name, _ in cells],
-        role: [giver for _, giver in cells],
+        "stat_var": [f"dcid:{name}" for name, *_ in cells],
+        role: [giver for _, giver, _ in cells],
         "time_period": ["2021"] * len(cells),
     }
-    if recipient is not None:
-        columns["financingRecipient"] = [recipient] * len(cells)
+    if given is not None:
+        columns["financingRecipient"] = [recipient for *_, recipient in cells]
     table = pa.table(columns)
     roles = [name for name in columns if name not in ("stat_var", "time_period")]
     frame = SimpleNamespace(
@@ -1471,7 +1478,13 @@ _NONE_KNOWN, _SOME = ShareFault.NOT_KNOWN, ShareFault.PARTLY
         (((_EDUCATION,), _EVERY_DONOR, _KENYA), ((_NET_ODA,), (_US, _UK), _KENYA), _SOME),
         (((_GRANT_EQUIVALENT,), (_SAUDI,), None), ((_GRANT_EQUIVALENT,), _EVERY_DONOR, None), None),
         (((_DAC1_ODA,), (_UK,), None), ((_DAC1_ODA,), (_DAC,), None), None),
-        (((_NET_ODA,), (_US,), _KENYA), ((_DAC1_ODA,), (_US,), None), _NONE_KNOWN),
+        (((_NET_ODA,), (_US,), _KENYA), ((_DAC1_ODA,), (_US,), None), None),
+        (
+            ((_NET_ODA,), (_US,), _AFRICA),
+            ((_NET_ODA,), (_US,), (_KENYA, _NIGERIA)),
+            _NONE_KNOWN,
+        ),
+        (((_NET_ODA,), (_US,), _AFRICA), ((_NET_ODA,), (_US,), _KENYA), _SOME),
         (((_GROSS_ODA,), (_US,), _KENYA), ((_GROSS_ODA,), _EVERY_DONOR, _KENYA), None),
         (((_NET_ODA,), (_US,), _NIGERIA), ((_NET_ODA,), (_OFFICIAL,), _NIGERIA), None),
         (((_EDUCATION,), (_US,), _KENYA), ((_HEALTH,), (_US,), _KENYA), ShareFault.OUTSIDE),
@@ -1491,6 +1504,8 @@ _NONE_KNOWN, _SOME = ShareFault.NOT_KNOWN, ShareFault.PARTLY
         "saudi-arabia-of-all-listed",
         "a-donor-of-the-dac-in-dac1",
         "aid-to-a-country-of-all-a-donor-gives",
+        "a-region-of-its-countries",
+        "a-region-of-one-of-its-countries",
         "a-donor-of-gross-aid",
         "a-donor-of-official-aid-to-another",
         "a-sector-of-another",

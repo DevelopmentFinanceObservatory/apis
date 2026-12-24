@@ -118,8 +118,9 @@ class SeriesRelated:
     (`SeriesFacts.receives_core`), whatever recipient the other names. `imputes` says of those that
     the other may count them again as their own donor's share of what the organisation gives.
 
-    `ratio` says that the two count different subjects, such as aid and the population, so that one
-    over the other is a ratio and no share of a whole.
+    `ratio` says that the first over the second is a ratio and no share of a whole: the two count
+    different subjects, such as aid and the population, or the second is a scale, as the national
+    income is of exports.
 
     `bilateral` says that the fact is strong enough to refuse a figure only where the donor's aid is
     all bilateral (`SeriesFacts.gives_bilaterally`), and `refuses` is then false."""
@@ -143,6 +144,13 @@ of the question, since the check compares those itself. The answer to `relate(ot
 same with `INCLUDES` and `INSIDE` exchanged, and the two of `gives`, `core` and `imputes`, so a pair
 is asked once, in either order. A variable that is not known gives `NOT_KNOWN` and no error. A check of 300 series asks 44,850 times in the
 time it has (`Memberships.spent`), so an answer reads nothing."""
+
+type RelateSums = Callable[[frozenset[str], frozenset[str]], SeriesRelated]
+"""How the sum of some variables may at most relate to the sum of others. It is `APART` only where
+each of the first is apart from each of the second, with `refuses` only where all those facts have
+it, and `gives`, `core` and `imputes` are false only where they are for every two. Any other answer
+says nothing: the caller asks of the variables two at a time (`RelateSeries`). A sum may have
+thousands, so an answer does not relate every two."""
 
 
 class AtOneDate(StrEnum):
@@ -387,15 +395,17 @@ class PartOfNoWhole:
     """A share whose whole does not have its part, or is not known to.
 
     `series` are the variables of an amount of the part and of one of the whole, and empty where the
-    check could not be made. `refs` are their places or parties where those tell the two apart, of
-    the role `dimension`, which is the `stat_var` column where the series do and empty where neither
-    is known to. `period` is that of the part."""
+    check could not be made. `refs` are their places or parties where those tell the two apart, or
+    that of the part alone where the whole has several. With `lacking` the whole has no amount of
+    that one in the `period`. `dimension` is the role of `refs`, the `stat_var` column where the
+    series tell the two apart, and empty where neither is known to. `period` is that of the part."""
 
     fault: ShareFault
     series: tuple[str, str] | tuple[()] = ()
-    refs: tuple[str, str] | tuple[()] = ()
+    refs: tuple[str, str] | tuple[str] | tuple[()] = ()
     dimension: str = ""
     period: str = ""
+    lacking: bool = False
 
     @property
     def certain(self) -> bool:
@@ -405,7 +415,8 @@ class PartOfNoWhole:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SeriesFacts:
-    """What is known of the series of a run. `relate` relates two variables. `passes_on` tells the
+    """What is known of the series of a run. `relate` relates two variables, and `relate_sums` two
+    sums of several, of which it knows less. `passes_on` tells the
     donors for which the relation of one donor's amounts does not hold (`SeriesRelated.gives`),
     `receives_core` the recipients for which it does not (`SeriesRelated.core`), and
     `gives_bilaterally` the donors for which a fact of bilateral aid refuses
@@ -414,6 +425,7 @@ class SeriesFacts:
     None has a default, since a check without one of them would find less and say nothing of it."""
 
     relate: RelateSeries
+    relate_sums: RelateSums
     passes_on: DonorPassesOn
     receives_core: ReceivesCore
     gives_bilaterally: GivesBilaterally
