@@ -147,11 +147,14 @@ def insert_purge(
     verified_by: str,
 ) -> bool:
     """Record that every name of the version was a tombstone, by a listing begun at
-    `listed_at`. Return whether this call wrote the row. An existing row stays as it was."""
+    `listed_at`. Return whether this call wrote the row. An existing row stays as it was, and a
+    withdrawal that a build ended meanwhile gets none."""
     row = tx.fetch_one(
         "INSERT INTO datasets.withdrawal_purge (version_id, withdrawn_at, listed_at, verified_by) "
-        "VALUES (%s, %s, %s, %s) ON CONFLICT (version_id) DO NOTHING RETURNING version_id",
-        (version_id, withdrawn_at, listed_at, verified_by),
+        "SELECT version_id, withdrawn_at, %s, %s FROM datasets.withdrawal "
+        "WHERE version_id = %s AND withdrawn_at = %s "
+        "ON CONFLICT (version_id) DO NOTHING RETURNING version_id",
+        (listed_at, verified_by, version_id, withdrawn_at),
     )
     return row is not None
 

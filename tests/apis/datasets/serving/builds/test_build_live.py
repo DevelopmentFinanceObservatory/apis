@@ -720,7 +720,7 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
     )
 
 
-@pytest.mark.parametrize("named_by", ["inputs", "uncut_version"])
+@pytest.mark.parametrize("named_by", ["inputs", "uncut_versions"])
 def test_a_withdrawn_input_refuses_a_derived_version(store, jobs, named_by):
     """The version that a definition without party totals cuts counts as an input."""
     dataset = register_definition(build_deps(store))
@@ -735,7 +735,7 @@ def test_a_withdrawn_input_refuses_a_derived_version(store, jobs, named_by):
         built=_built(
             dataset,
             read_at=datetime.now(UTC),
-            **{named_by: {"x": input_id} if named_by == "inputs" else input_id},
+            **{named_by: {"x": input_id} if named_by == "inputs" else (input_id,)},
         ),
         serving=None,
     )
