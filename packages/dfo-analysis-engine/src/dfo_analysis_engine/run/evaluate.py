@@ -40,7 +40,7 @@ import copy
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
@@ -50,12 +50,24 @@ from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
 from dfo_analysis_engine.kernel.common import Exclusions, KeyPairs
-from dfo_analysis_engine.kernel.memberships import Amounts, CountedTwice, Memberships
+from dfo_analysis_engine.kernel.memberships import (
+    AddedOverYears,
+    Amounts,
+    CountedTwice,
+    Memberships,
+    PartOfNoWhole,
+    ShareFault,
+)
 from dfo_analysis_engine.paired_verbs.paired import PairedResult
 from dfo_analysis_engine.paired_verbs.quotient_of import QuotientOfResult
 from dfo_analysis_engine.paired_verbs.share_of import ShareOfResult
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
-from dfo_analysis_engine.run.amounts import FAILED, counted_twice
+from dfo_analysis_engine.run.amounts import (
+    FAILED,
+    added_over_years,
+    counted_twice,
+    part_of_no_whole,
+)
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.run.artifact import Exclusion
 from dfo_analysis_engine.run.calls import (
@@ -287,7 +299,9 @@ class Evaluation:
     order, `frame_ref` first, and each root node as `{"root": i}`. `counted_twice` is two places,
     two parties or two series that a value of the frame adds up although both include the same
     amounts, or may (`run.amounts.counted_twice`), and names none where that could not be checked.
-    One that is `certain` is for the caller to refuse the figure on. `amounts` is
+    One that is `certain` is for the caller to refuse the figure on. `added_over_years` is a series
+    held at one date that a value adds over its periods, and `part_of_no_whole` a share whose whole
+    does not have its part, each a fault of its own (`run.amounts`). `amounts` is
     what each row of `frame` adds up, where the policy's `Memberships.with_result` asks and a row
     does not name it itself, and `counted_twice` is then `None`."""
 
@@ -302,6 +316,8 @@ class Evaluation:
     steps: tuple[EvaluatedStep, ...] = field(default=(), repr=False)
     carry: dict[str, Any] = field(default_factory=dict, repr=False)
     counted_twice: CountedTwice | None = None
+    added_over_years: AddedOverYears | None = None
+    part_of_no_whole: PartOfNoWhole | None = None
     amounts: Amounts | None = field(default=None, repr=False)
 
 
@@ -339,6 +355,14 @@ def evaluate(
     periods = _latest_period(recipe, roots)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
     call, tree, carried = walk.derived(recipe)
+    checking = (
+        memberships
+        if memberships is not None
+        and memberships.check
+        and not memberships.with_result
+        and may_add(recipe, root_adds=walk.root_adds)
+        else None
+    )
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -350,12 +374,18 @@ def evaluate(
         tree=tree,
         steps=tuple(sorted(walk.steps, key=lambda step: step.node)),
         carry=carried,
-        counted_twice=None
-        if memberships is None
-        or memberships.with_result
-        or not memberships.check
-        or not may_add(recipe, root_adds=walk.root_adds)
-        else _counted_twice(call.amounts, memberships=memberships),
+        counted_twice=_checked(
+            counted_twice, call.amounts, memberships=checking, unchecked=CountedTwice()
+        ),
+        added_over_years=_checked(
+            added_over_years, call.amounts, memberships=checking, unchecked=AddedOverYears()
+        ),
+        part_of_no_whole=_checked(
+            part_of_no_whole,
+            call.amounts,
+            memberships=checking,
+            unchecked=PartOfNoWhole(ShareFault.NOT_KNOWN),
+        ),
         amounts=call.amounts if memberships is not None and memberships.with_result else None,
     )
 
@@ -369,19 +399,31 @@ def _stated_amounts(root: _Root, *, memberships: Memberships) -> Amounts | None:
         return FAILED
 
 
-def _counted_twice(amounts: Amounts | None, *, memberships: Memberships) -> CountedTwice | None:
-    """`run.amounts.counted_twice`, or a finding that names nothing, logged, where it could not be
-    read. A caller may refuse a result for a finding that is certain, and for no error, so none
-    leaves here."""
+class _Check[T](Protocol):
+    def __call__(self, amounts: Amounts | None, *, memberships: Memberships) -> T | None: ...
+
+
+def _checked[T](
+    check: _Check[T],
+    amounts: Amounts | None,
+    *,
+    memberships: Memberships | None,
+    unchecked: T,
+) -> T | None:
+    """What a `check` of `run.amounts` finds, none without `memberships`, or `unchecked`, logged,
+    where the amounts could not be read. A caller may refuse a result for a finding that is certain,
+    and for no error, so none leaves here."""
+    if memberships is None:
+        return None
+    try:
+        found = check(amounts, memberships=memberships)
+    except Exception:
+        logger.warning("What a result adds up could not be checked", exc_info=True)
+        memberships.failed()
+        return unchecked
     if amounts is not None and amounts.failed:
         memberships.failed()
-        return CountedTwice()
-    try:
-        return counted_twice(amounts, memberships=memberships)
-    except Exception:
-        logger.warning("What a result counts twice could not be checked", exc_info=True)
-        memberships.failed()
-        return CountedTwice()
+    return found
 
 
 def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) -> CarriedFacts:

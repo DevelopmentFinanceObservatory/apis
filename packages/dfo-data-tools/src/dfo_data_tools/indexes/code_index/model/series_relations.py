@@ -5,6 +5,8 @@ A sum of two series counts an amount twice where one series includes the other o
 they are apart on any property, and one is inside the other where no property puts it outside.
 Where a property cannot be compared the relation is not known, unless another keeps the two apart.
 
+Two series that are apart refuse a share of the one in the other by the same rule.
+
 The facts are data: the partitions, nestings, separate values and flow forms of
 `dfo_data_tools.indexes.code_index.model.declarations`, the `nested_within` pairs and `summable` flags
 of the code systems, the quantities with their scopes, the composites and the `exact` concepts. A
@@ -26,7 +28,12 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 
-from dfo_analysis_engine.kernel.memberships import PassesOn, SeriesRelated, SeriesRelation
+from dfo_analysis_engine.kernel.memberships import (
+    AtOneDate,
+    PassesOn,
+    SeriesRelated,
+    SeriesRelation,
+)
 from dfo_data_tools.indexes.code_index.model.declarations import (
     COMPOSITES,
     DAC1_MULTILATERAL_ODA,
@@ -38,6 +45,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     NESTINGS,
     PARTITIONS,
     SEPARATES,
+    TIMINGS,
 )
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -49,6 +57,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 )
 from dfo_data_tools.indexes.code_index.model.types import (
     ComponentRole,
+    DeclaredSeparate,
     PartitionPart,
     Quantity,
     StatVarRow,
@@ -65,12 +74,15 @@ _INSIDE = SeriesRelation.INSIDE
 _OVERLAPS = SeriesRelation.OVERLAPS
 _NOT_KNOWN = SeriesRelation.NOT_KNOWN
 
+_HELD = {"money": AtOneDate.MONEY, "people": AtOneDate.PEOPLE, "nothing": AtOneDate.NO}
+
 _MIRRORED = {_INSIDE: _INCLUDES, _INCLUDES: _INSIDE}
 _STAT_VAR_PREFIX = "dcid:"
 _PROVENANCE = "provenance"
 _MEASURED_PROPERTY = "measuredProperty"
 _POPULATION_TYPE = "populationType"
 
+_MEASURED_VALUE = "measuredValue"
 _AMOUNT = "amount"
 _IMPUTED = "attributedAmount"
 _FLOWS = frozenset({"FinancialFlow", "FinancialObligation"})
@@ -237,6 +249,32 @@ def passes_on(donor: str, *, index: CodeIndex) -> PassesOn:
         return PassesOn.NO
     kinds = {row.kind, *(kind for _, kind in row.dataset_kinds)}
     return PassesOn.ITSELF if kinds == {"party"} else PassesOn.SOME
+
+
+def at_one_date(stat_var: str, *, index: CodeIndex) -> AtOneDate:
+    """What the amounts of a variable are at one date, not known for one the index does not
+    list."""
+    row = index.statvar_by_dcid(stat_var.removeprefix(_STAT_VAR_PREFIX))
+    if row is None:
+        return AtOneDate.NOT_KNOWN
+    return held_at_one_date(row_five_tuple(row), row.constraint_properties)
+
+
+def held_at_one_date(measure: FiveTuple, stated: Mapping[str, str]) -> AtOneDate:
+    """What a measure counts at one date (`TIMINGS`), given the values its variable states. It is
+    not known for a mean or a rate, whose years do not add up to anything."""
+    if (
+        measure.stat_type != _MEASURED_VALUE
+        or measure.measurement_denominator is not None
+        or measure.denominator_unresolved
+    ):
+        return AtOneDate.NOT_KNOWN
+    for timing in TIMINGS:
+        if timing.population_type == measure.population_type and (
+            timing.stating is None or stated.get(timing.stating[0]) == timing.stating[1]
+        ):
+            return _HELD[timing.held]
+    return AtOneDate.NOT_KNOWN
 
 
 def _prepare(definition: SeriesDefinition, *, index: CodeIndex) -> _Prepared:
@@ -429,16 +467,24 @@ def _related(one: _Prepared, other: _Prepared, *, index: CodeIndex) -> SeriesFac
         _founds(one, other, index=index), key=lambda found: _place(found.dimension, index=index)
     )
     relation, dimension = _combined(founds)
+    # One property that surely keeps two series apart settles it, whatever the others say.
+    settling = [found for found in founds if found.relation is _APART]
+    forms = relation is _OVERLAPS and not _crossing(founds)
     refuses = (
-        relation not in (_APART, _NOT_KNOWN)
-        and all(found.refuses for found in founds)
-        and not (relation is _OVERLAPS and _crossing(founds))
+        relation is not _NOT_KNOWN
+        and (
+            any(found.refuses for found in settling)
+            if settling
+            else all(found.refuses for found in founds)
+        )
+        and (relation is not _OVERLAPS or forms)
         and _one_account(one, other)
     )
     return SeriesFact(
         relation,
         refuses=refuses,
         gives=_gives(one, other, index=index),
+        forms=forms,
         dimension=dimension,
         labels=_labels(one, other, dimension, index=index),
     )
@@ -511,11 +557,11 @@ def _shared_quantity(one: _Prepared, other: _Prepared) -> Quantity | None:
 def _founds(one: _Prepared, other: _Prepared, *, index: CodeIndex) -> Iterator[_Found]:
     """The relation of the two on each dimension they differ on."""
     if {one.role, other.role} == {"bilateral", "imputed"}:
-        yield _Found(_APART, False, _MEASURED_PROPERTY)
+        yield _Found(_APART, True, _MEASURED_PROPERTY)
         return
     quantity = _shared_quantity(one, other)
     if quantity is not None and None not in (one.scope, other.scope) and one.scope != other.scope:
-        yield _Found(_APART, False, ODA_FLOW_SYSTEM)
+        yield _Found(_APART, True, ODA_FLOW_SYSTEM)
         return
     first, second = one.definition, other.definition
     one_table = bool(first.datasets & second.datasets)
@@ -772,7 +818,7 @@ def _on_values(
         return _Found(_INCLUDES if one is None else _INSIDE, True, prop)
     if _summable(prop, index=index):
         if not one & other:
-            return _Found(_APART, False, prop)
+            return _Found(_APART, True, prop)
         if one < other:
             return _Found(_INSIDE, True, prop)
         return _Found(_INCLUDES if one > other else _OVERLAPS, True, prop)
@@ -784,7 +830,7 @@ def _on_values(
     if len(pairs) == 1:
         return next(iter(pairs.values()))
     if all(found.relation is _APART for found in pairs.values()):
-        return _Found(_APART, False, prop)
+        return _Found(_APART, all(found.refuses for found in pairs.values()), prop)
     inside = _all_held(one, other, pairs)
     if inside is not None:
         return _Found(_INSIDE, inside, prop)
@@ -829,14 +875,14 @@ def _on_value(
             continue
         parts = {part.value for part in partition.parts}
         if {one, other} <= parts:
-            return _Found(_APART, False, prop)
+            return _Found(_APART, bool(partition.source), prop)
         refuses = bool(partition.source and datasets & set(partition.refuses_in))
         if one in parts and other == partition.total:
             return _Found(_INSIDE, refuses, prop)
         if other in parts and one == partition.total:
             return _Found(_INCLUDES, refuses, prop)
-    if _separate(prop, one, other, index=index):
-        return _Found(_APART, False, prop)
+    if (separate := _separate(prop, one, other, index=index)) is not None:
+        return _Found(_APART, bool(separate.source), prop)
     if index.code_within(one, other) or other in index.value_ancestors(one):
         return _Found(_INSIDE, _nested(prop, one, other), prop)
     if index.code_within(other, one) or one in index.value_ancestors(other):
@@ -844,14 +890,14 @@ def _on_value(
     return _Found(_NOT_KNOWN, False, prop)
 
 
-def _separate(prop: str, one: str, other: str, *, index: CodeIndex) -> bool:
-    """Whether the two are, or come under, different values declared to share no amount."""
+def _separate(prop: str, one: str, other: str, *, index: CodeIndex) -> DeclaredSeparate | None:
+    """The row that declares the two, or what they come under, to share no amount."""
     lineages = [{value, *index.value_ancestors(value)} for value in (one, other)]
     for separate in SEPARATES:
         first, second = (lineage & set(separate.values) for lineage in lineages)
         if separate.property == prop and first and second and not first & second:
-            return True
-    return False
+            return separate
+    return None
 
 
 def _nested(prop: str, part: str, total: str) -> bool:

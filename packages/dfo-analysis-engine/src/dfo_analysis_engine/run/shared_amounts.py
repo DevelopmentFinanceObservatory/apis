@@ -40,6 +40,10 @@ A member that joined one of two groups after the period of the amounts, or in it
 years only, and so is the overlap (`Memberships.shared_in`). Where something is taken away from the
 two, such a member is no witness. Two periods that meet share the days from the later start on.
 
+Two faults are no overlap of two amounts, and are found apart from the rest. A sum of the years of
+money owed counts the same debt again, though no two of its amounts are of one period
+(`years_added`). A share is no share where its whole does not have its part (`ShareCheck`).
+
 The amounts are compared as whole numbers (`kernel.row_codes`), and most sums end
 there: two amounts that differ on a dimension other than their variable, period, places, parties and
 reporter share nothing, so where all do nothing is asked of the memberships. What remains is read an
@@ -54,6 +58,7 @@ from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from enum import Enum, auto
 from functools import cached_property
 from itertools import groupby, product
 from math import prod
@@ -69,12 +74,17 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.kernel.memberships import (
+    AddedOverYears,
+    AtOneDate,
     CountedRows,
     CountedTwice,
     Memberships,
+    PartOfNoWhole,
     PassesOn,
     PlacesNotTold,
+    SeriesRelated,
     SeriesRelation,
+    ShareFault,
     VariablesRead,
     overlap_doubt,
 )
@@ -108,8 +118,8 @@ _ROWS_AHEAD = 20_000
 
 _CELL, _SIDE, _TAKEN, _PART, _ALIKE = "cell", "side", "taken", "part", "alike"
 _CHOSEN, _DOUBT, _AGAIN, _KIND, _OWN = "chosen", "doubt", "again", "kind", "own"
-_DIFFERENCE = "difference"
-_MARKS = (_TAKEN, _PART, _CHOSEN, _DOUBT, _AGAIN, _DIFFERENCE)
+_DIFFERENCE, _AVERAGED = "difference", "averaged"
+_MARKS = (_TAKEN, _PART, _CHOSEN, _DOUBT, _AGAIN, _DIFFERENCE, _AVERAGED)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -304,6 +314,112 @@ def groups_beside(
     return {totals[code] for code in found}
 
 
+def years_added(
+    added: Sequence[Added], *, memberships: Memberships, taken_away: bool = False
+) -> AddedOverYears | None:
+    """A series held at one date (`Memberships.at_one_date`) that a cell of `added` adds in two
+    periods for one place and party, the surest found, or with `taken_away` takes away so. The
+    periods that a mean reads together are not added (`CountedRows.averaged`), and nor are two of
+    which a value counts one. It is certain for money that a plain sum adds with no difference
+    between the two, where nothing taken away may be of it."""
+    search = _ranked(_coded(added, turned=taken_away))
+    held = {
+        code: _at_one_date(ref, memberships=memberships)
+        for ref, code in search.held(STAT_VAR_COLUMN).items()
+    }
+    held = {code: kind for code, kind in held.items() if kind is not AtOneDate.NO}
+    series = pa.array(list(held), pa.int32())
+    search = search.of(array_kernel("is_in", search.column(STAT_VAR_COLUMN), value_set=series))
+    search = _settled(search.of(array_kernel("not_equal", search.column(TIME_PERIOD_COLUMN), 0)))
+    counted = array_kernel("equal", search.column(_TAKEN), 0)
+    rows, taken = search.of(counted), search.of(array_kernel("invert", counted))
+    others = [name for name in search.names if name != TIME_PERIOD_COLUMN]
+    rows = _over_periods(rows, _CELL, *others)
+    if not rows.codes.num_rows:
+        return None
+    money = [code for code, kind in held.items() if kind is AtOneDate.MONEY]
+    plain = array_kernel(
+        "is_in", rows.column(STAT_VAR_COLUMN), value_set=pa.array(money, pa.int32())
+    )
+    for mark in (_PART, _DOUBT):
+        plain = array_kernel("and_", plain, array_kernel("equal", rows.column(mark), 0))
+    sure = rows.of(plain)
+    if sure.codes.num_rows and taken.codes.num_rows:
+        sure = sure.of(array_kernel("invert", _may_be_taken(sure, taken, memberships=memberships)))
+    sure = _over_periods(sure, _CELL, _DIFFERENCE, *others)
+    certain = bool(sure.codes.num_rows)
+    rows = sure if certain else rows
+    # The first series, and of it the first cell and place.
+    order = (STAT_VAR_COLUMN, *([_DIFFERENCE] if certain else []), _CELL)
+    alike = rows.key(*order, *(name for name in others if name != STAT_VAR_COLUMN))
+    at = scalar_kernel("index", alike, scalar_kernel("min", alike)).as_py()
+    periods = rows.of(array_kernel("equal", alike, alike[at])).column(TIME_PERIOD_COLUMN)
+    one, other = sorted(cast("list[int]", periods.unique().to_pylist()))[:2]
+    code = rows.column(STAT_VAR_COLUMN)[at].as_py()
+    return AddedOverYears(
+        series=rows.text(STAT_VAR_COLUMN, code) or "",
+        at_one_date=held[code],
+        periods=(
+            rows.text(TIME_PERIOD_COLUMN, one) or "",
+            rows.text(TIME_PERIOD_COLUMN, other) or "",
+        ),
+        taken_away=taken_away,
+        certain=certain,
+    )
+
+
+def _at_one_date(ref: str, *, memberships: Memberships) -> AtOneDate:
+    """What a `stat_var` cell counts at one date, not known where its variables differ."""
+    assert memberships.at_one_date is not None
+    kinds = {memberships.at_one_date(variable) for variable in memberships.variables(ref)}
+    return kinds.pop() if len(kinds) == 1 else AtOneDate.NOT_KNOWN
+
+
+def _over_periods(search: _Search, *names: str) -> _Search:
+    """The amounts of `search` that agree on `names` with one of another period that was added to
+    them: not by a mean of the two, nor as one of some of which a value counts one."""
+    if not search.codes.num_rows:
+        return search
+    zero = pa.scalar(0, pa.int32())
+    doubt = array_kernel("not_equal", search.column(_DOUBT), 0)
+    side = array_kernel("if_else", doubt, dense(search.column(_SIDE))[0], zero)
+    one_of = array_kernel("or_", doubt, array_kernel("not_equal", search.column(_AVERAGED), 0))
+    period = array_kernel("if_else", one_of, zero, search.column(TIME_PERIOD_COLUMN))
+    lots = search.key(
+        _DOUBT,
+        _SIDE,
+        _AVERAGED,
+        TIME_PERIOD_COLUMN,
+        instead={_SIDE: side, TIME_PERIOD_COLUMN: period},
+    )
+    alike = search.key(*names)
+    several = array_kernel(
+        "and_", _on_several(alike, lots), _on_several(alike, search.column(TIME_PERIOD_COLUMN))
+    )
+    return search.of(several)
+
+
+def _may_be_taken(search: _Search, taken: _Search, *, memberships: Memberships) -> pa.Array:
+    """Whether each amount of `search` may be one of its cell that is `taken` away, whatever its
+    series and period: on no role are the two of different single places or parties."""
+    apart = [
+        name
+        for name in search.names
+        if (name == PLACE_ROLE or name in PARTY_ROLES)
+        and all(
+            memberships.single(name, ref) for each in (search, taken) for ref in each.held(name)
+        )
+        and not any(
+            scalar_kernel("any", array_kernel("equal", each.column(name), 0)).as_py()
+            for each in (search, taken)
+        )
+    ]
+    both = replace(search, codes=pa.concat_tables([search.codes, taken.codes]))
+    key = both.key(_CELL, *apart)
+    count = search.codes.num_rows
+    return array_kernel("is_in", key.slice(0, count), value_set=key.slice(count))
+
+
 def same_amounts(ones: Sequence[CountedRows], others: Sequence[CountedRows]) -> pa.Array:
     """The values that count exactly the same amounts in `ones` and in `others`."""
     search = _coded(
@@ -331,6 +447,7 @@ def _coded(added: Sequence[Added], *, turned: bool = False) -> _Search:
             _DOUBT: _flag(each.counted.in_doubt, len(each.cells)),
             _AGAIN: _flag(each.counted.again, len(each.cells)),
             _DIFFERENCE: _number(each.counted.difference, len(each.cells)),
+            _AVERAGED: _number(each.counted.averaged, len(each.cells)),
         }
         for each in added
     ]
@@ -2013,3 +2130,401 @@ class SeriesCheck:
             return None
         kin = self._kin.of(first, second)
         return replace(found, taken_away=self._taken_away, series=kin.series, relation=kin.relation)
+
+
+class _Lie(Enum):
+    """How an amount of a part lies to one of its whole."""
+
+    INSIDE = auto()
+    APART = auto()
+    """The two share nothing, on a fact that may refuse the share."""
+    HOLDS = auto()
+    """The part's has all of the whole's, on such a fact, and the two differ in their series
+    alone."""
+    SOME = auto()
+    """The two share some, and the rest of the part's is not known to be in the whole's."""
+    NOT_KNOWN = auto()
+
+
+type _Codes = tuple[int, ...]
+"""The codes of an amount in the columns compared."""
+
+
+@dataclass(slots=True)
+class _Whole:
+    """The amounts of one sum that shares are of: those it adds, those of which a value counts one,
+    and those it takes away."""
+
+    added: list[_Codes] = field(default_factory=list)
+    in_doubt: list[_Codes] = field(default_factory=list)
+    taken: list[_Codes] = field(default_factory=list)
+
+
+class ShareCheck:
+    """Whether the `whole` of each share has what the share `counted`. `sums` gives the cell of
+    `whole` for each cell of `counted`. `Memberships.series` must be there.
+
+    A share is sound where every amount it adds is inside one that its whole adds, and no amount
+    the whole takes away may be of it. It is surely none where every amount of the part is apart
+    from every one of the whole, by their series or as those of two single places or parties, and
+    where every amount of the whole is inside one of the part that differs in its series alone. A
+    part of several series that together make up one of the whole, or the reverse, is not solved, so
+    those and all others are not known.
+
+    That a group lacks a place or a party refuses nothing, as the weaker fact: each donor as a share
+    of the official ones lists private donors too."""
+
+    def __init__(
+        self,
+        counted: Sequence[Added],
+        whole: Sequence[Added],
+        *,
+        sums: Mapping[int, int],
+        memberships: Memberships,
+    ) -> None:
+        self._memberships = memberships
+        self._steps = 0
+        self._sums = sums
+        # The cells of the whole are numbered after those of the part, so that one search has both.
+        self._above = max(sums, default=0) + 1
+        above = pa.scalar(self._above, pa.int32())
+        beside = [
+            replace(each, cells=array_kernel("add", each.cells, above).cast(pa.int32()))
+            for each in whole
+        ]
+        self._search = _settled(_ranked(_coded([*counted, *beside])))
+        self._names = self._search.names
+        self._series_at = self._names.index(STAT_VAR_COLUMN)
+        self._period_at = self._names.index(TIME_PERIOD_COLUMN)
+        self._donor_at = self._names.index(_DONOR_ROLE) if _DONOR_ROLE in self._names else None
+        self._read: dict[str, tuple[_Partners, bool]] = {}
+        self._related: dict[tuple[int, int], tuple[_Lie, bool, tuple[bool, bool]]] = {}
+        self._placed: dict[tuple[str, int, int, int], _Lie] = {}
+        self._passing: dict[int, PassesOn] = {}
+
+    def found(self) -> PartOfNoWhole | None:
+        """What is wrong with a share, the surest found. One that names nothing where the check
+        ended before it was sure of anything."""
+        best: PartOfNoWhole | None = None
+        try:
+            for part, whole, within in self._shares():
+                found = self._of_share(part, whole, within=within)
+                if found is not None and found.certain:
+                    return found
+                best = best or found
+        except _OutOfTime:
+            return best or PartOfNoWhole(ShareFault.NOT_KNOWN)
+        return best
+
+    def _step(self) -> None:
+        self._steps += 1
+        if self._steps > _MOST_STEPS or self._memberships.spent():
+            raise _OutOfTime
+
+    def _shares(self) -> Iterator[tuple[list[_Codes], _Whole, bool]]:
+        """The amounts that each share adds and that its whole is not seen to have at once, with the
+        whole, and whether it has some of the rest."""
+        search = self._search
+        of_whole = array_kernel("greater_equal", search.column(_CELL), self._above)
+        adds = array_kernel("equal", search.column(_TAKEN), 0)
+        part = search.of(array_kernel("and_not", adds, of_whole))
+        whole = search.of(of_whole)
+        cells = pa.array(list(self._sums), pa.int32())
+        sums = pa.array([each + self._above for each in self._sums.values()], pa.int32())
+        within = set[int]()
+        for held in self._held_at_once(part, whole, cells=cells, sums=sums):
+            within.update(cast("list[int]", part.column(_CELL).filter(held).unique().to_pylist()))
+            part = part.of(array_kernel("invert", held))
+        if not part.codes.num_rows:
+            return
+        read = array_kernel("is_in", cells, value_set=part.column(_CELL).unique())
+        read = array_kernel("is_in", whole.column(_CELL), value_set=sums.filter(read))
+        wholes = self._wholes(whole.of(read))
+        for cell, rows in groupby(self._amounts(part, _CELL), key=lambda row: row[0]):
+            yield (
+                [tuple(codes) for _, *codes in rows],
+                wholes.get(self._sums[cell] + self._above, _Whole()),
+                cell in within,
+            )
+
+    def _held_at_once(
+        self, part: _Search, whole: _Search, *, cells: pa.Array, sums: pa.Array
+    ) -> Iterator[pa.Array]:
+        """Which amounts of `part` their whole surely has, being one it adds or one of a series
+        inside that of one, alike in all else: a mask for each series of `whole` in turn, over the
+        amounts left by those before. A whole that takes anything away is left for `_of_share`."""
+        taken = array_kernel("not_equal", whole.column(_TAKEN), 0)
+        less = whole.column(_CELL).filter(taken)
+        sure = array_kernel("equal", whole.column(_DOUBT), 0)
+        kept = array_kernel("is_in", whole.column(_CELL), value_set=less)
+        whole = whole.of(array_kernel("and_not", sure, kept))
+        for code in sorted(whole.held(STAT_VAR_COLUMN).values()):
+            if not part.codes.num_rows:
+                return
+            if self._memberships.spent():
+                raise _OutOfTime
+            series = part.held(STAT_VAR_COLUMN).values()
+            inside = [each for each in series if self._on_series(each, code)[0] is _Lie.INSIDE]
+            rows = row_numbers(part.codes.num_rows).filter(
+                array_kernel(
+                    "is_in", part.column(STAT_VAR_COLUMN), value_set=pa.array(inside, pa.int32())
+                )
+            )
+            near = replace(part, codes=part.codes.take(rows))
+            count = near.codes.num_rows
+            summed = sums.take(array_kernel("index_in", near.column(_CELL), value_set=cells))
+            near = near.with_column(_CELL, summed).with_column(
+                STAT_VAR_COLUMN, _number(code, count)
+            )
+            beside = whole.of(array_kernel("equal", whole.column(STAT_VAR_COLUMN), code))
+            both = replace(whole, codes=pa.concat_tables([near.codes, beside.codes]))
+            key = both.key(_CELL, *self._names)
+            same = array_kernel("is_in", key.slice(0, count), value_set=key.slice(count))
+            held = array_kernel(
+                "is_in", row_numbers(part.codes.num_rows), value_set=rows.filter(same)
+            )
+            yield held
+            part = part.of(array_kernel("invert", held))
+
+    def _amounts(self, search: _Search, *marks: str) -> Iterator[tuple[int, ...]]:
+        """The distinct amounts of `search` by its `marks`, in the order of their codes."""
+        columns = [*marks, *self._names]
+        rows = search.codes.select(columns).group_by(columns).aggregate([])
+        rows = rows.sort_by([(name, "ascending") for name in columns])
+        for batch in rows.to_batches(max_chunksize=_ROWS_AHEAD):
+            if self._memberships.spent():
+                raise _OutOfTime
+            yield from zip(*(column.to_pylist() for column in batch.columns), strict=True)
+
+    def _wholes(self, search: _Search) -> dict[int, _Whole]:
+        found: dict[int, _Whole] = {}
+        for cell, taken, in_doubt, *codes in self._amounts(search, _CELL, _TAKEN, _DOUBT):
+            whole = found.setdefault(cell, _Whole())
+            held = whole.taken if taken else whole.in_doubt if in_doubt else whole.added
+            held.append(tuple(codes))
+        return found
+
+    def _of_share(
+        self, part: Sequence[_Codes], whole: _Whole, *, within: bool
+    ) -> PartOfNoWhole | None:
+        """What is wrong with one share, of the amounts `part` with `within` that others of it are
+        in the whole."""
+        outside: tuple[_Codes, _Codes] | None = None
+        unsure: tuple[_Codes, _Codes] | None = None
+        every = [*whole.added, *whole.in_doubt]
+        if not every:
+            return PartOfNoWhole(ShareFault.NOT_KNOWN)
+        for one in part:
+            inside = self._inside(one, whole.added)
+            if inside is not None:
+                if all(self._apart(one, each) for each in whole.taken):
+                    within = True
+                else:
+                    unsure = unsure or (one, inside)
+                continue
+            meets = next((each for each in every if not self._apart(one, each)), None)
+            if meets is not None:
+                unsure = unsure or (one, meets)
+            else:
+                outside = outside or (one, every[0])
+        if outside is None and unsure is None:
+            return None
+        if outside is not None and unsure is None and not within:
+            return self._finding(ShareFault.OUTSIDE, *outside)
+        if not (whole.taken or whole.in_doubt) and (pair := self._reversed(part, whole.added)):
+            return self._finding(ShareFault.REVERSED, *pair)
+        one, other = unsure or outside or (part[0], every[0])
+        partly = within or outside is not None or self._lie(one, other) is _Lie.SOME
+        return self._finding(ShareFault.PARTLY if partly else ShareFault.NOT_KNOWN, one, other)
+
+    def _inside(self, one: _Codes, whole: Sequence[_Codes]) -> _Codes | None:
+        """An amount of `whole` that has all of `one`."""
+        for each in whole:
+            self._step()
+            if self._lie(one, each) is _Lie.INSIDE:
+                return each
+        return None
+
+    def _apart(self, one: _Codes, other: _Codes) -> bool:
+        self._step()
+        return self._lie(one, other) is _Lie.APART
+
+    def _reversed(
+        self, part: Sequence[_Codes], whole: Sequence[_Codes]
+    ) -> tuple[_Codes, _Codes] | None:
+        """An amount of `part` and one of `whole` inside it, where each of `whole` is so and all are
+        of one series, which several of could make up the part."""
+        if len({each[self._series_at] for each in whole}) != 1:
+            return None
+        found = None
+        for each in whole:
+            holder = None
+            for one in part:
+                self._step()
+                if self._lie(one, each) is _Lie.HOLDS:
+                    holder = one
+                    break
+            if holder is None:
+                return None
+            found = found or (holder, each)
+        return found
+
+    def _lie(self, one: _Codes, other: _Codes) -> _Lie:
+        """How an amount of the part lies to one of the whole. The surest fact that keeps the two
+        apart decides, and else the least sure column."""
+        series, sure, gives = self._on_series(one[self._series_at], other[self._series_at])
+        again = self._passed_on(one, other, gives)
+        if series is _Lie.APART and sure and not again:
+            return _Lie.APART
+        found = {_Lie.NOT_KNOWN if series is _Lie.APART else series}
+        for at, name in enumerate(self._names):
+            if at == self._series_at or one[at] == other[at]:
+                continue
+            on = self._on_column(name, one[at], other[at], one[self._period_at])
+            if on is _Lie.APART:
+                if not (again and at == self._donor_at):
+                    return _Lie.APART
+                on = _Lie.NOT_KNOWN
+            found.add(on)
+            if series is _Lie.HOLDS:
+                # Of two that each have more on one column, neither has the other.
+                found.add(_Lie.SOME)
+        for lie in (_Lie.NOT_KNOWN, _Lie.SOME, _Lie.HOLDS):
+            if lie in found:
+                return lie if lie is not _Lie.HOLDS or sure else _Lie.SOME
+        return _Lie.INSIDE
+
+    def _on_series(self, one: int, other: int) -> tuple[_Lie, bool, tuple[bool, bool]]:
+        """How two series lie, whether that is sure, and whether either counts money that the other
+        may count again (`SeriesRelated.gives`)."""
+        if (one, other) not in self._related:
+            self._related[one, other] = self._relate(one, other)
+        return self._related[one, other]
+
+    def _relate(self, one: int, other: int) -> tuple[_Lie, bool, tuple[bool, bool]]:
+        ones, others = (
+            self._memberships.variables(self._search.text(STAT_VAR_COLUMN, code) or "")
+            for code in (one, other)
+        )
+        relate = self._memberships.series
+        assert relate is not None
+        found = {(a, b): relate(a, b) for a in sorted(ones) for b in sorted(others)}
+        gives = (
+            any(each.gives[0] for each in found.values()),
+            any(each.gives[1] for each in found.values()),
+        )
+        lies = {pair: _on_relation(pair, each) for pair, each in found.items()}
+        if all(any(lies[a, b] is _Lie.INSIDE for b in others) for a in ones):
+            return _Lie.INSIDE, True, gives
+        if len(lies) == 1:
+            ((pair, lie),) = lies.items()
+            return lie, found[pair].refuses, gives
+        if all(lie is _Lie.APART for lie in lies.values()):
+            return _Lie.APART, all(each.refuses for each in found.values()), gives
+        some = any(lie not in (_Lie.APART, _Lie.NOT_KNOWN) for lie in lies.values())
+        return _Lie.SOME if some else _Lie.NOT_KNOWN, False, gives
+
+    def _passed_on(self, one: _Codes, other: _Codes, gives: tuple[bool, bool]) -> bool:
+        """Whether money of either amount may be counted again in the other, as what its donor
+        passed on."""
+        if self._donor_at is None or not any(gives):
+            return False
+        donors = one[self._donor_at], other[self._donor_at]
+        for given, passer in zip(gives, reversed(donors), strict=True):
+            held = self._passes_on(passer) if given else PassesOn.NO
+            if held is PassesOn.SOME or (held is PassesOn.ITSELF and donors[0] != donors[1]):
+                return True
+        return False
+
+    def _passes_on(self, donor: int) -> PassesOn:
+        if donor not in self._passing:
+            ref = self._search.text(_DONOR_ROLE, donor)
+            self._passing[donor] = (
+                PassesOn.SOME if ref is None else self._memberships.passes_on(ref)
+            )
+        return self._passing[donor]
+
+    def _on_column(self, name: str, one: int, other: int, period: int) -> _Lie:
+        """How two different codes of a column but that of the series lie to each other."""
+        if name == REPORTING_ORGANISATION_COLUMN and not (one and other):
+            return _Lie.INSIDE
+        if not (one and other) or not (name == PLACE_ROLE or name in PARTY_ROLES):
+            return _Lie.NOT_KNOWN
+        key = name, one, other, period
+        if key not in self._placed:
+            self._placed[key] = self._on_role(*key)
+        return self._placed[key]
+
+    def _on_role(self, name: str, one: int, other: int, period: int) -> _Lie:
+        """How a place or a party of the part lies to one of the whole, in the period of the
+        part."""
+        if name not in self._read:
+            self._read[name] = _partners(self._search, name, memberships=self._memberships)
+        partners, read_all = self._read[name]
+        mine, theirs = (self._search.text(name, code) or "" for code in (one, other))
+        beside = partners.beside(one, other)
+        if beside is None:
+            single = read_all and all(self._memberships.single(name, ref) for ref in (mine, theirs))
+            met = name in PARTY_ROLES and self._memberships.may_meet(name, mine, theirs)
+            return _Lie.APART if single and not met else _Lie.NOT_KNOWN
+        if beside.member is None or beside.doubt:
+            return _Lie.NOT_KNOWN
+        if beside.member != mine and not self._all_in(name, mine, theirs):
+            return _Lie.SOME
+        when = self._search.text(TIME_PERIOD_COLUMN, period) or ""
+        first, second = sorted((mine, theirs))
+        shared = self._memberships.shared_in(name, first, second, beside.member, when)
+        return _Lie.NOT_KNOWN if shared is None or shared.doubt else _Lie.INSIDE
+
+    def _all_in(self, name: str, one: str, other: str) -> bool:
+        """Whether every declared member of the first of two parties is one of the second."""
+        if name not in PARTY_ROLES:
+            return False
+        inside, holding = (self._memberships.parties(ref) for ref in (one, other))
+        return inside is not None and holding is not None and inside <= holding
+
+    def _finding(self, fault: ShareFault, one: _Codes, other: _Codes) -> PartOfNoWhole:
+        """`fault` as an amount of the part and one of the whole tell it, by their series where
+        those do, and else by the first role on which one is not inside the other."""
+        text = self._search.text
+        lie, sure, _ = self._on_series(one[self._series_at], other[self._series_at])
+        dimension, refs = "", ()
+        if lie is _Lie.INSIDE or (lie is _Lie.APART and not sure):
+            for at, name in enumerate(self._names):
+                if at == self._series_at or one[at] == other[at] or not (one[at] and other[at]):
+                    continue
+                if (name == PLACE_ROLE or name in PARTY_ROLES) and self._on_column(
+                    name, one[at], other[at], one[self._period_at]
+                ) is not _Lie.INSIDE:
+                    dimension = name
+                    refs = (text(name, one[at]) or "", text(name, other[at]) or "")
+                    break
+        if not dimension and lie is not _Lie.INSIDE:
+            dimension = STAT_VAR_COLUMN
+        return PartOfNoWhole(
+            fault,
+            series=(
+                text(STAT_VAR_COLUMN, one[self._series_at]) or "",
+                text(STAT_VAR_COLUMN, other[self._series_at]) or "",
+            ),
+            refs=refs,
+            dimension=dimension,
+            period=text(TIME_PERIOD_COLUMN, one[self._period_at]) or "",
+        )
+
+
+def _on_relation(pair: tuple[str, str], related: SeriesRelated) -> _Lie:
+    """How the series of a part lies to that of its whole."""
+    if pair[0] == pair[1] or (related.relation is SeriesRelation.OVERLAPS and related.forms):
+        return _Lie.INSIDE
+    match related.relation:
+        case SeriesRelation.INSIDE | SeriesRelation.EQUAL:
+            return _Lie.INSIDE
+        case SeriesRelation.APART:
+            return _Lie.APART
+        case SeriesRelation.INCLUDES:
+            return _Lie.HOLDS
+        case SeriesRelation.OVERLAPS:
+            return _Lie.SOME
+        case _:
+            return _Lie.NOT_KNOWN

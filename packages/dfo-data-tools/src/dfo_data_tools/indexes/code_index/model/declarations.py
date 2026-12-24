@@ -21,6 +21,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     DeclaredNesting,
     DeclaredPartition,
     DeclaredSeparate,
+    DeclaredTiming,
     HouseDefaultCase,
     MeasureAxis,
     NationalCurrency,
@@ -795,6 +796,19 @@ NESTINGS: tuple[DeclaredNesting, ...] = (
             " bilateral grants and gross loans."
         ),
     ),
+)
+
+
+# What the years of a series add up to (`DeclaredTiming`). A measure with no row here is not known to
+# be a flow, so a sum of its years gives a caution, and money at one date refuses it.
+TIMINGS: tuple[DeclaredTiming, ...] = (
+    DeclaredTiming("FinancialFlow", "nothing"),
+    DeclaredTiming("FinancialObligation", "nothing", ("financialObligationType", "Commitment")),
+    DeclaredTiming("EconomicProduction", "nothing"),
+    DeclaredTiming("EconomicActivity", "nothing", ("activitySource", "GrossDomesticProduction")),
+    DeclaredTiming("FinancialPosition", "money"),
+    DeclaredTiming("Debt", "money"),
+    DeclaredTiming("Person", "people"),
 )
 
 

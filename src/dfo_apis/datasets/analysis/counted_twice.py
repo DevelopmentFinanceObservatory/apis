@@ -43,6 +43,7 @@ from dfo_apis.datasets.analysis.place_overlaps import (
     PlaceOverlaps,
     first_day,
     in_all_from,
+    is_country,
     overlap_from,
 )
 from dfo_apis.datasets.wire.warnings import places_or_donors_overlap_message
@@ -205,6 +206,7 @@ def run_memberships(
         may_meet=lambda _role, one, other: parties.may_meet(one, other),
         party=functools.partial(_party, codes),
         variables=lambda stat_var: summed.get(stat_var) or frozenset({stat_var}),
+        single=lambda role, ref: is_country(ref) if role == PLACE_ROLE else parties.is_party(ref),
         failed=reads.fail,
         spent=reads.spent,
     )
@@ -362,8 +364,8 @@ class _Parties:
     def _members(self, ref: str) -> frozenset[str]:
         """The parties in `ref` today, none of them a total."""
         if ref not in self._inside:
-            held = {ref} if self._is_party(ref) else total_members(self.codes, ref)
-            self._inside[ref] = frozenset(filter(self._is_party, held or ()))
+            held = {ref} if self.is_party(ref) else total_members(self.codes, ref)
+            self._inside[ref] = frozenset(filter(self.is_party, held or ()))
         return self._inside[ref]
 
     def _reach(self, ref: str) -> frozenset[str] | None:
@@ -380,7 +382,7 @@ class _Parties:
         )
         from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
-        if self._is_party(ref):
+        if self.is_party(ref):
             return frozenset({*self.codes.party_ancestors(ref), *self.codes.party_descendants(ref)})
         row, members = self.codes.parties.get(ref), total_members(self.codes, ref)
         if row is None or row.totals is None or members is None:
@@ -389,7 +391,7 @@ class _Parties:
             return None
         return members | past_countries(shared_membership_policy(), row.totals) | {ref}
 
-    def _is_party(self, ref: str) -> bool:
+    def is_party(self, ref: str) -> bool:
         """Whether `ref` is one party in every dataset."""
         row = self.codes.parties.get(ref)
         return row is not None and {row.kind, *(kind for _, kind in row.dataset_kinds)} == {"party"}

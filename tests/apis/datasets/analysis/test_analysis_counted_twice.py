@@ -13,7 +13,12 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_analysis_engine.kernel.memberships import CountedTwice, Memberships, PlaceOverlap
+from dfo_analysis_engine.kernel.memberships import (
+    CountedTwice,
+    Memberships,
+    PlaceOverlap,
+    ShareFault,
+)
 from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.run import amounts, shared_amounts
 from dfo_analysis_engine.run.amounts import Feed, fed
@@ -35,6 +40,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.series_relations import SeriesRelations, passes_on
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.pack.place_members import place_members
 from dfo_data_tools.materialise.frames.frame_build import build_frame
@@ -48,6 +55,7 @@ from tests.apis.datasets._analysis_doubles import (
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets.analysis.runner.test_analysis import _stored_frame_of
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _CODE = "places_or_donors_overlap"
 _ONE, _OTHER = "spec_" + "1" * 32, "spec_" + "2" * 32
@@ -1375,3 +1383,141 @@ def test_two_periods_share_the_days_from_the_later_start_on(period, in_some_year
     found = _added_up(frame, by=[], memberships=known)
 
     assert (found.member, found.in_some_years) == (_CROATIA, in_some_years)
+
+
+_NET_ODA = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+_GROSS_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+_DAC1_ODA = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType1010_Nominal"
+_GRANT_EQUIVALENT = "GrantEquivalent_FinancialFlow_Disbursement_DAC1AidType1010_Nominal"
+_IMPUTED = "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
+_CRS = (
+    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110"
+    "_CRSCooperationModalityB01_CRSPurposeCode"
+)
+_HEALTH, _EDUCATION = f"{_CRS}12220_Nominal", f"{_CRS}11220_Nominal"
+_US, _UK, _FRANCE, _GERMANY, _SAUDI = (
+    f"country/{code}" for code in ("USA", "GBR", "FRA", "DEU", "SAU")
+)
+_GATES, _DAC, _G7 = "GatesFoundation", "DACCountriesTotal", "GroupOfSeven"
+_OFFICIAL, _AFRICA, _DEVELOPING = "DACOfficialDonors", "DACAfrica", "DACDevelopingCountries"
+_EVERY_DONOR = (_US, _UK, _FRANCE, _GERMANY, _SAUDI, _GATES)
+
+type _Side = tuple[tuple[str, ...], tuple[str, ...], str | None]
+"""The series, the donors and the recipient that one side of a share adds. A side with no recipient
+is of a table that names none."""
+
+
+@pytest.fixture(scope="module")
+def every_series() -> CodeIndex:
+    return load_index(INDEX_FIXTURE)
+
+
+def _side(side: _Side, *, role: str) -> Feed:
+    series, givers, recipient = side
+    cells = [(name, giver) for name in series for giver in givers]
+    columns = {
+        "stat_var": [f"dcid:{name}" for name, _ in cells],
+        role: [giver for _, giver in cells],
+        "time_period": ["2021"] * len(cells),
+    }
+    if recipient is not None:
+        columns["financingRecipient"] = [recipient] * len(cells)
+    table = pa.table(columns)
+    roles = [name for name in columns if name not in ("stat_var", "time_period")]
+    frame = SimpleNamespace(
+        table=table, columns=table.column_names, metadata=SimpleNamespace(entity_roles=roles)
+    )
+    return Feed(
+        frame=cast("Any", frame), amounts=None, rows=table, on={"time_period": "time_period"}
+    )
+
+
+def _fault_of(part: _Side, whole: _Side, *, index: CodeIndex, role: str) -> ShareFault | None:
+    memberships = dataclasses.replace(
+        counted_twice.run_memberships(
+            codes=index,
+            reads=counted_twice.OverlapReads(enrichment=_reads()),
+            roots=[],
+            frames={},
+        ),
+        series=SeriesRelations(index),
+        passes_on=lambda donor: passes_on(donor, index=index),
+    )
+    divisor = dataclasses.replace(_side(whole, role=role), whole=True)
+    counted = fed(pa.table({"time_period": ["2021"]}), [_side(part, role=role)], divisor=divisor)
+    found = amounts.part_of_no_whole(counted, memberships=memberships)
+    return None if found is None else found.fault
+
+
+_NONE_KNOWN, _SOME = ShareFault.NOT_KNOWN, ShareFault.PARTLY
+
+
+@pytest.mark.parametrize(
+    ("part", "whole", "fault"),
+    [
+        (((_NET_ODA,), (_US,), _UGANDA), ((_NET_ODA,), (_OFFICIAL,), _UGANDA), _NONE_KNOWN),
+        (((_NET_ODA,), (_GATES,), _UGANDA), ((_NET_ODA,), (_OFFICIAL,), _UGANDA), _NONE_KNOWN),
+        (((_GRANT_EQUIVALENT,), (_FRANCE,), None), ((_GRANT_EQUIVALENT,), (_DAC,), None), None),
+        (
+            ((_NET_ODA, _IMPUTED), (_G7,), _AFRICA),
+            ((_NET_ODA, _IMPUTED), (_G7,), _DEVELOPING),
+            _NONE_KNOWN,
+        ),
+        (((_NET_ODA,), (_GERMANY,), _KENYA), ((_NET_ODA,), _EVERY_DONOR, _KENYA), None),
+        (((_NET_ODA,), (_US, _UK), _KENYA), ((_NET_ODA,), _EVERY_DONOR, _KENYA), None),
+        (((_HEALTH,), _EVERY_DONOR, _KENYA), ((_GROSS_ODA,), _EVERY_DONOR, _KENYA), None),
+        (((_HEALTH,), _EVERY_DONOR, _KENYA), ((_NET_ODA,), _EVERY_DONOR, _KENYA), None),
+        (((_EDUCATION,), _EVERY_DONOR, _KENYA), ((_NET_ODA,), (_US, _UK), _KENYA), _SOME),
+        (((_GRANT_EQUIVALENT,), (_SAUDI,), None), ((_GRANT_EQUIVALENT,), _EVERY_DONOR, None), None),
+        (((_DAC1_ODA,), (_UK,), None), ((_DAC1_ODA,), (_DAC,), None), None),
+        (((_NET_ODA,), (_US,), _KENYA), ((_DAC1_ODA,), (_US,), None), _NONE_KNOWN),
+        (((_GROSS_ODA,), (_US,), _KENYA), ((_GROSS_ODA,), _EVERY_DONOR, _KENYA), None),
+        (((_NET_ODA,), (_US,), _NIGERIA), ((_NET_ODA,), (_OFFICIAL,), _NIGERIA), _NONE_KNOWN),
+        (((_EDUCATION,), (_US,), _KENYA), ((_HEALTH,), (_US,), _KENYA), ShareFault.OUTSIDE),
+        (((_NET_ODA,), (_US,), _KENYA), ((_NET_ODA,), (_UK,), _KENYA), ShareFault.OUTSIDE),
+        (((_NET_ODA,), (_US,), _KENYA), ((_HEALTH,), (_US,), _KENYA), ShareFault.REVERSED),
+    ],
+    ids=[
+        "a-donor-of-official-aid",
+        "a-private-donor-of-official-aid",
+        "a-donor-of-the-dac",
+        "a-region-of-developing-countries",
+        "a-donor-of-all-listed",
+        "two-donors-of-all-listed",
+        "health-of-gross-aid",
+        "health-of-net-aid",
+        "education-of-fewer-donors-aid",
+        "saudi-arabia-of-all-listed",
+        "a-donor-of-the-dac-in-dac1",
+        "aid-to-a-country-of-all-a-donor-gives",
+        "a-donor-of-gross-aid",
+        "a-donor-of-official-aid-to-another",
+        "a-sector-of-another",
+        "a-donor-of-another",
+        "all-aid-of-health",
+    ],
+)
+def test_a_share_that_people_ask_for_is_not_refused(part, whole, fault, every_series):
+    """Aid as the shares people ask for take it, and three that divide by something else. The members
+    of the official donors and of the developing countries are not all declared, so a share of
+    either is not known to be sound."""
+    found = _fault_of(part, whole, index=every_series, role="financingProvider")
+
+    assert found == fault
+
+
+@pytest.mark.parametrize(
+    ("place", "whole", "fault"),
+    [
+        (_NIGERIA, _WORLD, None),
+        (_NIGERIA, _KENYA, ShareFault.OUTSIDE),
+    ],
+)
+@pytest.mark.parametrize(
+    "series", ["Count_Person", "Amount_EconomicActivity_GrossDomesticProduction_Nominal"]
+)
+def test_a_share_of_the_world_is_sound(place, whole, fault, series, every_series):
+    """Neither variable is one that the code index lists."""
+    sides = [((series,), (each,), None) for each in (place, whole)]
+
+    assert _fault_of(*sides, index=every_series, role="observationAbout") == fault

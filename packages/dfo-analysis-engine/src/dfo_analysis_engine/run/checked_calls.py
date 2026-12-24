@@ -936,7 +936,12 @@ def _reduced(
 ) -> tuple[Feed, ...]:
     """The `rows` of `frame` that the values of an aggregation `by` count, a largest or smallest
     value the row it is taken from (`picked`)."""
-    feed = _feed(frame, rows, on=on, in_part=by == "mean", totals_beside=totals_beside)
+    feed = replace(
+        _feed(frame, rows, on=on, in_part=by == "mean", totals_beside=totals_beside),
+        averages=by == "mean"
+        and TIME_PERIOD_COLUMN not in on
+        and len(distinct(rows, TIME_PERIOD_COLUMN)) > 1,
+    )
     return picked(feed, largest=by == "max") if by in ("max", "min") else (feed,)
 
 
@@ -1152,12 +1157,13 @@ def _refuse_ratio_sides(
 class _SummedSides:
     """The rows the two sides of a share or a quotient sum, as `run_share_of` or `run_quotient_of`
     reads them (`two_sided.SummedRows`): `feeds` has the numerator's, whose amounts the result's
-    values count, and `divisor` the denominator's."""
+    values count, and `divisor` the denominator's, the `whole` of a share."""
 
     numerator: Input
     denominator: Input
     by: Sequence[str]
     totals_beside: bool
+    whole: bool = False
     feeds: tuple[Feed, ...] = field(default=(), init=False)
     divisor: Feed | None = field(default=None, init=False)
 
@@ -1181,7 +1187,8 @@ class _SummedSides:
             if len(keys) > 1
             else _PERIOD
         )
-        self.divisor = _feed(self.denominator, rows, on=paired, totals_beside=self.totals_beside)
+        divisor = _feed(self.denominator, rows, on=paired, totals_beside=self.totals_beside)
+        self.divisor = replace(divisor, whole=self.whole)
 
 
 def _share_of(
@@ -1203,6 +1210,7 @@ def _share_of(
         denominator=denominator,
         by=numerator_by,
         totals_beside=memberships is not None,
+        whole=True,
     )
     result = run_with_refusals(
         "share_of",

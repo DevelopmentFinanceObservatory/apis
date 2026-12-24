@@ -189,7 +189,7 @@ class PlaceOverlaps:
                     if new(holder, ref):
                         yield PlaceOverlap(places=(holder, ref), shared=ref)
         # A country's own arcs can put it in a group no list has, or one whose list lacks it.
-        groups = [ref for ref in rest if not any(map(_is_country, containers[ref]))]
+        groups = [ref for ref in rest if not any(map(is_country, containers[ref]))]
         unsure = [
             ref
             for ref in sorted(lists.countries)
@@ -228,7 +228,7 @@ class PlaceOverlaps:
         above = shared, *_above(shared, self._arcs)
         if any(since > first_day(period) for since in _merged(above)):
             return None
-        country = next((ref for ref in above if _is_country(ref) and not _is_part(ref)), shared)
+        country = next((ref for ref in above if is_country(ref) and not _is_part(ref)), shared)
         overlap = found({country}, shared=country)
         return overlap and replace(overlap, shared=shared)
 
@@ -301,7 +301,7 @@ class PlaceOverlaps:
         except Exception:
             logger.warning("The country of a place could not be read", exc_info=True)
             return None
-        return frozenset(filter(_is_country, above)) or None
+        return frozenset(filter(is_country, above)) or None
 
     def _not_told(
         self,
@@ -317,12 +317,12 @@ class PlaceOverlaps:
         one type are not, since one can include the other. So is a place inside another place at
         the level of the second, such as a county of California and Texas. Places alike in all
         this are one class, and the classes are compared, however many places they have."""
-        above = sorted({one for ref in rest for one in containers[ref] if not _is_country(one)})
+        above = sorted({one for ref in rest for one in containers[ref] if not is_country(one)})
         types = {**self._types(above), **types}
 
         def alike(ref: str) -> tuple[Any, ...]:
             held = containers.get(ref, frozenset())
-            inside = frozenset(filter(_is_country, held))
+            inside = frozenset(filter(is_country, held))
             own = frozenset({types[ref]} if inside and types[ref] not in _NO_KIND else ())
             return (
                 levels_of(types[ref]) & PLACE_LEVELS or own,
@@ -379,7 +379,7 @@ class PlaceOverlaps:
                     for ref in missing
                     for container in self._arcs[ref]
                     if container != EARTH
-                    and not _is_country(container)
+                    and not is_country(container)
                     and container not in self._arcs
                 }
             )
@@ -484,7 +484,7 @@ def _countries_in(ref: str) -> frozenset[str]:
     countries = known.countries - known.regions.keys()
     if ref == EARTH:
         return countries
-    return countries & ({ref} if _is_country(ref) else _listed(ref))
+    return countries & ({ref} if is_country(ref) else _listed(ref))
 
 
 @functools.lru_cache(maxsize=_REFS_KEPT)
@@ -529,12 +529,12 @@ def _declared(refs: Collection[str]) -> _Lists:
     known = place_members()
     found = {ref: declared_countries(policy, ref) for ref in refs}
     regions = {
-        ref: countries | {ref} if _is_country(ref) else countries
+        ref: countries | {ref} if is_country(ref) else countries
         for ref, countries in found.items()
         if countries is not None
     }
     codes = {
-        ref for ref in refs if _is_country(ref) and ref not in regions and ref not in known.parts
+        ref for ref in refs if is_country(ref) and ref not in regions and ref not in known.parts
     }
     return _Lists(
         regions=regions,
@@ -569,7 +569,7 @@ def _above(ref: str, arcs: Mapping[str, tuple[str, ...]]) -> set[str]:
     return met
 
 
-def _is_country(ref: str) -> bool:
+def is_country(ref: str) -> bool:
     return ref.startswith(_COUNTRY_PREFIX)
 
 

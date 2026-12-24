@@ -707,6 +707,18 @@ class DeclaredSeparate:
 
 
 @dataclass(frozen=True, slots=True)
+class DeclaredTiming:
+    """What an amount or a count of `population_type` is at one date: `money` held or owed, or
+    `people`, so that a sum of its years counts them again, and `nothing` for what happens in a
+    period. `stating` is the property and value a variable must have for it, `None` where the
+    population type tells alone."""
+
+    population_type: str
+    held: Literal["money", "people", "nothing"]
+    stating: tuple[str, str] | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class DeclaredForms:
     """Values of `property` that give one flow in several forms, each with the name a sentence
     gives it. Two forms of one flow count the same money, and neither includes the other. `source`

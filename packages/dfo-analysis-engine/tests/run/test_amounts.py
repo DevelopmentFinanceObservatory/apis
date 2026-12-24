@@ -16,19 +16,31 @@ from dfo_frame_grammar import Frame, build_frame_from_arrow
 
 from dfo_analysis_engine.identity.identity import canonicalize_op_spec
 from dfo_analysis_engine.kernel.memberships import (
+    AddedOverYears,
     Amounts,
+    AtOneDate,
     CountedRows,
     CountedTwice,
     Memberships,
+    PartOfNoWhole,
     PassesOn,
     PlaceOverlap,
     SeriesRelated,
     SeriesRelation,
+    ShareFault,
 )
 from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_analysis_engine.run import checked_calls, shared_amounts
-from dfo_analysis_engine.run.amounts import NOT_KNOWN, Feed, counted_twice, fed, onto, summed_from
+from dfo_analysis_engine.run.amounts import (
+    NOT_KNOWN,
+    Feed,
+    added_over_years,
+    counted_twice,
+    fed,
+    onto,
+    summed_from,
+)
 from dfo_analysis_engine.run.evaluate import Evaluation, Policy, RootFrame, evaluate
 from dfo_analysis_engine.run.shared_amounts import Added, SeriesCheck
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -149,7 +161,7 @@ def _flows(*rows: tuple[str, float], **more: str) -> Frame:
 
 
 def _step(verb: str, *inputs: Any, **parameters: Any) -> dict[str, Any]:
-    second = "denominator_frame_ref" if verb == "share_of" else "right_frame_ref"
+    second = "denominator_frame_ref" if verb in ("share_of", "quotient_of") else "right_frame_ref"
     slots = dict(zip(("frame_ref", second), inputs, strict=False))
     pair = {"spec_id": _ONE.spec_id, "content_version": _ONE.content_version}
     op_spec = OpSpecRequestAdapter.validate_python(
@@ -530,6 +542,28 @@ def test_a_group_beside_none_of_the_parties_it_may_include_is_not_named():
     assert (found and found.groups) == (_DAC,)
 
 
+def test_no_group_is_named_once_the_time_is_over(monkeypatch):
+    """The time ends when the sets of parties are read, before any is compared."""
+    over = False
+    read = shared_amounts._masks
+
+    def last(*args: Any, **known: Any) -> Any:
+        nonlocal over
+        found = read(*args, **known)
+        over = True
+        return found
+
+    monkeypatch.setattr(shared_amounts, "_masks", last)
+    result = _run(_total(_ROOT), _flows(*_AID), by_members=True, spent=lambda: over)
+
+    assert result.counted_twice is not None
+    assert (over, result.counted_twice.dimension, result.counted_twice.groups) == (
+        True,
+        _DONORS,
+        (),
+    )
+
+
 def test_two_places_that_overlap_name_no_group():
     found = _run(_total(_ROOT), _places((_W, 9.0), (_K, 1.0))).counted_twice
 
@@ -689,7 +723,7 @@ def _related(one: str, other: str) -> SeriesRelated:
     if "Survey" in names and "Debt" not in names:
         return SeriesRelated(SeriesRelation.NOT_KNOWN)
     if not first & second:
-        return SeriesRelated(SeriesRelation.APART)
+        return SeriesRelated(SeriesRelation.APART, True)
     refuses = names not in _WEAK
     if first == second:
         return SeriesRelated(SeriesRelation.EQUAL, refuses)
@@ -992,9 +1026,9 @@ def _related_of_donors(one: str, other: str) -> SeriesRelated:
     if first == second:
         return SeriesRelated(SeriesRelation.EQUAL, True, gives)
     if "Imputed" in (first, second):
-        return SeriesRelated(_NOT_KNOWN if all(gives) else _APART, False, gives)
+        return SeriesRelated(_NOT_KNOWN if all(gives) else _APART, not all(gives), gives)
     if "Core" in (first, second) and "WithCore" not in (first, second):
-        return SeriesRelated(_APART, False, gives)
+        return SeriesRelated(_APART, True, gives)
     size = ("Grants", "Outflows", "Core", "WithCore")
     inside = size.index(first) < size.index(second)
     return SeriesRelated(SeriesRelation.INSIDE if inside else _INCLUDES, True, gives)
@@ -1325,3 +1359,488 @@ def _random_faults(world: _World, *, seed: int, trees: int) -> list[str]:
 @pytest.mark.parametrize("world", _WORLDS)
 def test_random_trees_name_a_double_where_a_count_of_every_atom_has_one(world):
     assert _random_faults(_WORLDS[world], seed=5, trees=60) == []
+
+
+_HELD = {
+    "Owed": AtOneDate.MONEY,
+    "People": AtOneDate.PEOPLE,
+    "Other": AtOneDate.NOT_KNOWN,
+    "Service": AtOneDate.NO,
+}
+
+
+def _at_one_date(stat_var: str) -> AtOneDate:
+    return _HELD[stat_var.removeprefix("dcid:")]
+
+
+_HELD_YEARS = _frame(
+    [
+        {
+            "stat_var": f"dcid:{series}",
+            "observationAbout": place,
+            "time_period": year,
+            "value": float(100 * at + 10 * beside + later + 1),
+        }
+        for at, series in enumerate(_HELD)
+        for beside, place in enumerate((_K, _N))
+        for later, year in enumerate(("2019", "2020", "2021"))
+    ]
+)
+
+
+def _years(
+    series: str, *years: str, places: Sequence[str] = (_K,), by: str = "sum", over: str = "stat_var"
+) -> dict[str, Any]:
+    """The figures of some years, reduced over them."""
+    return _total(_in_years(series, *years, places=places), by, over)
+
+
+def _in_years(series: str, *years: str, places: Sequence[str] = (_K,)) -> dict[str, Any]:
+    kept = _kept(_kept(_ROOT, "stat_var", f"dcid:{series}"), "observationAbout", *places)
+    return _kept(kept, "time_period", *years)
+
+
+def _ranked_over(series: str, by: str) -> dict[str, Any]:
+    data = _in_years(series, "2020", "2021", places=(_K, _N))
+    return _step("rank", data, rank_by=["observationAbout"], aggregation=by)
+
+
+_OWED = _years("Owed", "2020", "2021")
+
+
+@pytest.mark.parametrize(
+    ("tree", "series", "certain"),
+    [
+        (_OWED, "Owed", True),
+        (_ranked_over("Owed", "sum"), "Owed", True),
+        (_total(_ranked_over("Owed", "sum"), "sum", "stat_var"), "Owed", True),
+        (_years("Owed", "2020", "2021", by="mean"), None, False),
+        (_ranked_over("Owed", "mean"), None, False),
+        (
+            _both(
+                _years("Owed", "2019", "2021", by="mean"),
+                _years("Owed", "2019", "2020", "2021", by="mean"),
+            ),
+            "Owed",
+            False,
+        ),
+        (_years("Owed", "2020", "2021", by="max"), None, False),
+        (_years("Owed", "2020", "2021", places=(_K, _N), by="mean"), None, False),
+        (_total(_ranked_over("Owed", "sum"), "mean", "stat_var"), "Owed", False),
+        (_years("Owed", "2020", places=(_K, _N)), None, False),
+        (_total(_in_years("Owed", "2020", "2021")), None, False),
+        (_years("Service", "2020", "2021"), None, False),
+        (_years("People", "2020", "2021"), "People", False),
+        (_years("Other", "2020", "2021"), "Other", False),
+    ],
+    ids=[
+        "sum",
+        "rank-by-sum",
+        "a-sum-of-sums",
+        "mean",
+        "rank-by-mean",
+        "two-means",
+        "largest",
+        "mean-over-places-too",
+        "a-mean-of-sums",
+        "places-of-one-year",
+        "each-year-on-its-own",
+        "a-flow",
+        "people",
+        "not-known",
+    ],
+)
+def test_money_owed_at_one_date_is_not_added_over_years(tree, series, certain):
+    found = _run(tree, _HELD_YEARS, at_one_date=_at_one_date).added_over_years
+
+    if series is None:
+        assert found is None
+        return
+    assert found is not None
+    assert (found.series, found.at_one_date) == (f"dcid:{series}", _HELD[series])
+    assert found.certain is certain
+
+
+def test_the_first_two_years_added_are_named():
+    found = _run(_OWED, _HELD_YEARS, at_one_date=_at_one_date).added_over_years
+
+    assert found == AddedOverYears(
+        series="dcid:Owed", at_one_date=AtOneDate.MONEY, periods=("2020", "2021"), certain=True
+    )
+
+
+def _parts_over_years(*parts: tuple[str, str, Mapping[str, Any]]) -> AddedOverYears | None:
+    """What a value adds of debts, each `(place, year, marks)`."""
+    source = pa.table(
+        {
+            "stat_var": ["dcid:Owed"] * len(parts),
+            "observationAbout": [place for place, _, _ in parts],
+            "time_period": [year for _, year, _ in parts],
+        }
+    )
+    nought = pa.array([0], pa.int32())
+    amounts = Amounts(
+        parts=tuple(
+            CountedRows(
+                source=source, rows=pa.array([at], pa.int32()), values=nought, sides=nought, **marks
+            )
+            for at, (_, _, marks) in enumerate(parts)
+        )
+    )
+    known = dataclasses.replace(
+        _KNOWN, at_one_date=_at_one_date, single=lambda role, ref: ref not in _GROUPS
+    )
+    return added_over_years(amounts, memberships=known)
+
+
+_LESS: Mapping[str, Any] = {"taken": True}
+
+
+@pytest.mark.parametrize(
+    ("parts", "found"),
+    [
+        ([(_K, "2021", {}), (_K, "2020", _LESS)], None),
+        ([(_K, "2021", {}), (_K, "2020", {}), (_K, "2020", _LESS)], None),
+        ([(_K, "2021", {}), (_K, "2020", {}), (_K, "2019", _LESS)], (False, False)),
+        ([(_K, "2021", {}), (_K, "2020", {}), (_N, "2020", _LESS)], (True, False)),
+        ([(_K, "2021", {}), (_K, "2020", {}), (_A, "2020", _LESS)], (False, False)),
+        ([(_N, "2021", {}), (_K, "2021", _LESS), (_K, "2020", _LESS)], (True, True)),
+        ([(_K, "2021", {"difference": 1}), (_K, "2020", {"difference": 2})], (False, False)),
+        ([(_K, "2021", {}), (_N, "2020", {})], None),
+        (
+            [(_K, year, {"in_part": True, "averaged": 1}) for year in ("2021", "2020")],
+            None,
+        ),
+        (
+            [
+                (_K, "2021", {"in_part": True, "averaged": 1}),
+                (_K, "2020", {"in_part": True, "averaged": 2}),
+            ],
+            (False, False),
+        ),
+        ([(_K, "2021", {"in_doubt": True}), (_K, "2020", {"in_doubt": True})], (False, False)),
+    ],
+    ids=[
+        "a-change",
+        "one-taken-back",
+        "less-a-third-year",
+        "less-another-country",
+        "less-a-group",
+        "taken-away",
+        "on-two-sides-of-a-difference",
+        "of-two-countries",
+        "one-mean",
+        "two-means",
+        "in-doubt",
+    ],
+)
+def test_two_years_are_added_unless_something_takes_one_back(parts, found):
+    """Each `found` is whether it is certain, and whether the two are taken away."""
+    result = _parts_over_years(*parts)
+
+    assert (result and (result.certain, result.taken_away)) == found
+
+
+def test_years_of_which_a_value_counts_one_are_not_added():
+    """The largest of three equal debts is one of them, though not known which."""
+    data = _frame(
+        [
+            {
+                "stat_var": "dcid:Owed",
+                "observationAbout": _K,
+                "time_period": year,
+                "value": 5.0,
+            }
+            for year in ("2019", "2020", "2021")
+        ]
+    )
+    result = _run(_total(_ROOT, "max", "stat_var"), data, at_one_date=_at_one_date)
+
+    assert _values(result) == [5.0]
+    assert result.added_over_years is None
+
+
+def test_a_sum_that_a_share_is_of_adds_no_years_of_debt():
+    """Debt service as a ratio to debt, each summed over the same years."""
+    tree = _step("share_of", _years("Service", "2020", "2021"), _OWED)
+    found = _run(tree, _HELD_YEARS, at_one_date=_at_one_date).added_over_years
+
+    assert found is not None
+    assert (found.series, found.certain) == ("dcid:Owed", True)
+
+
+@pytest.mark.parametrize("check", ["added_over_years", "part_of_no_whole"])
+def test_a_check_with_no_time_left_says_so(check):
+    tree = _step("share_of", _of("Health", _K), _of("Total", _K))
+    known = {"series": _related, "at_one_date": lambda ref: AtOneDate.MONEY}
+    found = getattr(_run(tree, _EVERY_SERIES, **known, spent=lambda: True), check)
+
+    assert found == (
+        AddedOverYears() if check == "added_over_years" else PartOfNoWhole(ShareFault.NOT_KNOWN)
+    )
+
+
+def _same(one: str, other: str) -> SeriesRelated:
+    return SeriesRelated(SeriesRelation.EQUAL, True)
+
+
+def _share(one: Any, other: Any) -> dict[str, Any]:
+    return _step("share_of", one, other)
+
+
+def _given(data: Any, *donors: str) -> dict[str, Any]:
+    return _total(_kept(data, _DONORS, *donors))
+
+
+def _aid_from(series: Sequence[str], *donors: str) -> Frame:
+    """Each series of each donor to Kenya in 2021."""
+    tables = [
+        _flows(*((donor, float(10 * at + beside + 1)) for beside, donor in enumerate(donors)))
+        .table.drop_columns(["stat_var", "status"])
+        .append_column("stat_var", pa.array([f"dcid:{name}"] * len(donors)))
+        for at, name in enumerate(series)
+    ]
+    return _built(pa.concat_tables(tables))
+
+
+_SINGLE = {"single": lambda role, ref: ref not in _GROUPS}
+_OUTSIDE, _REVERSED = ShareFault.OUTSIDE, ShareFault.REVERSED
+_PARTLY, _UNKNOWN = ShareFault.PARTLY, ShareFault.NOT_KNOWN
+_SERIES, _PLACE = "stat_var", "observationAbout"
+
+
+@pytest.mark.parametrize(
+    ("part", "whole", "fault", "dimension"),
+    [
+        (_of("Health", _K), _of("Total", _K), None, None),
+        (_of("Total", _K), _of("Total", _W), None, None),
+        (_of("Health", _K), _of("Total", _W), None, None),
+        (_of("Total", _K), _of("Net", _K), None, None),
+        (_both(_of("Health", _K), _of("Grants", _K)), _of("Total", _K), None, None),
+        (_of("Total", _K, _N), _of("Total", _K, _N), None, None),
+        (_of("Grants", _K), _of("Loans", _K), _OUTSIDE, _SERIES),
+        (_of("Grants", _K), _of("Loans", _W), _OUTSIDE, _SERIES),
+        (_of("Total", _K), _of("Total", _N), _OUTSIDE, _PLACE),
+        (_of("Total", _K), _of("Health", _K), _REVERSED, _SERIES),
+        (_of("Total", _K, _N), _of("Health", _K, _N), _REVERSED, _SERIES),
+        (_of("Total", _K), _of("Health", _K, _N), _UNKNOWN, _SERIES),
+        (_of("Total", _K), _both(_of("Grants", _K), _of("Loans", _K)), _UNKNOWN, _SERIES),
+        (_of("Grants", _K), _of("HealthGrants", _K), _PARTLY, _SERIES),
+        (_of("Health", _K), _of("Grants", _K), _PARTLY, _SERIES),
+        (_both(_of("Grants", _K), _of("Loans", _K)), _of("Loans", _K), _PARTLY, _SERIES),
+        (_of("Total", _K, _N), _of("Total", _K), _PARTLY, _PLACE),
+        (_of("Total", _W), _of("Total", _K), _PARTLY, _PLACE),
+        (_of("Survey", _K), _of("Total", _K), _UNKNOWN, _SERIES),
+        (_both(_of("Loans", _K), _of("Survey", _K)), _of("Grants", _K), _PARTLY, _SERIES),
+        (_of("Total", _K), _of("Health", _W), _PARTLY, _SERIES),
+        (_of("Total", _K), _less(_of("Health", _K), _of("Survey", _K)), _UNKNOWN, _SERIES),
+        (_of("Health", _K), _TOTAL_LESS_GRANTS, _UNKNOWN, ""),
+        (_of("Loans", _K), _TOTAL_LESS_GRANTS, None, None),
+        (_TOTAL_LESS_GRANTS, _of("Total", _K), None, None),
+    ],
+)
+def test_a_share_is_of_a_whole_that_has_its_part(part, whole, fault, dimension):
+    known = {**_SINGLE, "series": _related}
+    found = _run(_share(part, whole), _EVERY_SERIES, **known).part_of_no_whole
+
+    assert (found and (found.fault, found.dimension)) == (fault and (fault, dimension))
+
+
+@pytest.mark.parametrize(
+    ("related", "fault"),
+    [
+        (SeriesRelated(_APART, True), _OUTSIDE),
+        (SeriesRelated(_APART), _UNKNOWN),
+        (SeriesRelated(_INCLUDES, True), _REVERSED),
+        (SeriesRelated(_INCLUDES), _PARTLY),
+        (SeriesRelated(SeriesRelation.INSIDE), None),
+        (SeriesRelated(SeriesRelation.OVERLAPS, True, forms=True), None),
+        (SeriesRelated(SeriesRelation.OVERLAPS, True), _PARTLY),
+    ],
+)
+def test_a_share_is_refused_on_a_fact_that_may_refuse(related, fault):
+    tree = _share(_of("Grants", _K), _of("Loans", _K))
+    found = _run(tree, _EVERY_SERIES, series=lambda one, other: related).part_of_no_whole
+
+    assert (found and found.fault) == fault
+
+
+def test_a_part_outside_its_whole_is_named():
+    known = {**_SINGLE, "series": _related}
+    of_series = _run(_share(_of("Grants", _K), _of("Loans", _K)), _EVERY_SERIES, **known)
+    of_places = _run(_share(_of("Total", _K), _of("Total", _N)), _EVERY_SERIES, **known)
+
+    assert of_series.part_of_no_whole == PartOfNoWhole(
+        _OUTSIDE, series=("dcid:Grants", "dcid:Loans"), dimension=_SERIES, period="2021"
+    )
+    assert of_places.part_of_no_whole == PartOfNoWhole(
+        _OUTSIDE,
+        series=("dcid:Total", "dcid:Total"),
+        refs=(_K, _N),
+        dimension=_PLACE,
+        period="2021",
+    )
+
+
+@pytest.mark.parametrize(("nigeria", "fault"), [(4.0, None), (5.0, _UNKNOWN)])
+def test_a_share_of_the_largest_of_two_is_known_where_one_is_larger(nigeria, fault):
+    data = _places((_K, 5.0), (_N, nigeria))
+    tree = _share(_only(_K), _total(_ROOT, "max"))
+    found = _run(tree, data, **_SINGLE, series=_same).part_of_no_whole
+
+    assert (found and found.fault) == fault
+
+
+def test_a_ratio_is_never_compared_with_its_whole():
+    tree = _step("quotient_of", _of("Grants", _K), _of("Loans", _K))
+    assert _run(tree, _EVERY_SERIES, **_SINGLE, series=_related).part_of_no_whole is None
+
+
+def test_a_share_is_not_compared_without_a_way_to_relate_series():
+    tree = _share(_of("Grants", _K), _of("Loans", _K))
+    assert _run(tree, _EVERY_SERIES, **_SINGLE).part_of_no_whole is None
+
+
+_LATER = _places((_K, 1.0, "2020"), (_N, 2.0, "2020"), (_K, 1.0, "2021"), (_W, 4.0, "2021"))
+_TWO_YEARS = _share(_only(_K), _only(_N, _W))
+
+
+@pytest.mark.parametrize(
+    ("tree", "fault"),
+    [
+        (_TWO_YEARS, _OUTSIDE),
+        (_kept(_TWO_YEARS, "time_period", "2020"), _OUTSIDE),
+        (_kept(_TWO_YEARS, "time_period", "2021"), None),
+    ],
+    ids=["both", "the-year-outside", "the-sound-year"],
+)
+def test_a_share_that_a_later_step_leaves_out_is_not_compared(tree, fault):
+    found = _run(tree, _LATER, **_SINGLE, series=_same).part_of_no_whole
+
+    assert (found and found.fault) == fault
+
+
+@pytest.mark.parametrize(
+    ("series", "part", "whole", "fault"),
+    [
+        ("Outflows", (_F,), (_DAC,), None),
+        ("Outflows", (_G7,), (_OFFICIAL,), None),
+        ("Outflows", (_F,), (_F, _GERMANY, _BANK), None),
+        ("Outflows", (_F,), (_GERMANY,), _OUTSIDE),
+        ("Outflows", (_BANK,), (_DAC,), _UNKNOWN),
+        ("Outflows", (_DAC,), (_F,), _PARTLY),
+        ("WithCore", (_F,), (_BANK,), _UNKNOWN),
+        ("WithCore", (_F,), (_GERMANY,), _OUTSIDE),
+    ],
+    ids=[
+        "a-donor-of-its-group",
+        "a-group-of-a-group",
+        "a-donor-of-all",
+        "a-donor-of-another",
+        "a-donor-its-group-lacks",
+        "a-group-of-its-donor",
+        "money-that-the-other-passes-on",
+        "money-that-the-other-does-not",
+    ],
+)
+def test_a_share_of_what_donors_give(series, part, whole, fault):
+    data = _aid_from((series,), _F, _GERMANY, _BANK, _DAC, _G7, _OFFICIAL)
+    known = {**_SINGLE, "series": _related_of_donors, "passes_on": _passes_on}
+    tree = _share(_given(_ROOT, *part), _given(_ROOT, *whole))
+    found = _run(tree, data, **known).part_of_no_whole
+
+    assert (found and found.fault) == fault
+
+
+def test_a_member_that_joined_later_is_not_known_to_be_in_the_whole():
+    def joined(role: str, one: str, other: str, shared: str, period: str) -> PlaceOverlap:
+        return PlaceOverlap(places=(one, other), shared=shared, in_some_years=_DAC)
+
+    known = {**_SINGLE, "series": _related_of_donors, "shared_in": joined}
+    tree = _share(_given(_ROOT, _F), _given(_ROOT, _DAC))
+    found = _run(tree, _aid_from(("Outflows",), _F, _DAC), **known).part_of_no_whole
+
+    assert found is not None
+    assert (found.fault, found.refs, found.dimension) == (_UNKNOWN, (_F, _DAC), _DONORS)
+
+
+def test_each_donor_as_a_share_of_a_group_refuses_nothing():
+    """The table lists a bank that is no DAC country beside France, which is one."""
+    known = {**_SINGLE, "series": _related_of_donors}
+    whole = _given(_ROOT, _DAC)
+    tree = _step(
+        "share_of",
+        _kept(_ROOT, _DONORS, _F, _BANK),
+        whole,
+        numerator_by=[_DONORS],
+    )
+    found = _run(tree, _aid_from(("Outflows",), _F, _BANK, _DAC), **known).part_of_no_whole
+
+    assert found is not None
+    assert (found.certain, found.refs) == (False, (_BANK, _DAC))
+
+
+def _atoms_of(boxes: Sequence[tuple[Any, ...]]) -> set[Hashable]:
+    return {
+        (atom, country)
+        for name, place, _ in boxes
+        for atom in _ATOMS[name]
+        for country in _inside(place)
+    }
+
+
+def _wrong_share(part: _Tree, whole: _Tree, found: PartOfNoWhole | None) -> str | None:
+    """What is wrong with `found` by the parts of every series in every country."""
+    refusable = set()
+    sound = True
+    for year in part.boxes:
+        counted, held, taken = (
+            [tuple(box) for box, count in counts.items() for _ in range(sign * count)]
+            for sign, counts in (
+                (sign, _settled_boxes(tree.boxes[year]))
+                for sign, tree in ((1, part), (1, whole), (-1, whole))
+            )
+        )
+        mine, theirs = _atoms_of(counted), _atoms_of(held)
+        sound = sound and mine <= theirs - _atoms_of(taken)
+        if not mine & theirs:
+            refusable.add(_OUTSIDE)
+        if theirs < mine:
+            refusable.add(_REVERSED)
+    if found is None:
+        return None if sound else "an unsound share in silence"
+    return "refused without cause" if found.certain and found.fault not in refusable else None
+
+
+def _settled_boxes(boxes: Sequence[tuple[Any, ...]]) -> Counter[tuple[Any, ...]]:
+    counts: Counter[tuple[Any, ...]] = Counter()
+    for _, sign, *box in boxes:
+        counts[tuple(box)] += sign
+    return counts
+
+
+def _random_share_faults(*, seed: int, trees: int) -> tuple[list[str], Counter[str]]:
+    rng, world = random.Random(seed), _WORLDS["places"]
+    data = world.data(_YEAR_PAIR)
+    faults: list[str] = []
+    seen: Counter[str] = Counter()
+    for _ in range(trees):
+        series = rng.sample(world.series, rng.choice((1, 2, 3)))
+        part, whole = (_random_tree(rng, world, series, rng.choice((1, 1, 2, 3))) for _ in "ab")
+        tree = _step("share_of", part.recipe, whole.recipe, numerator_by=[_BY_GENDER])
+        try:
+            found = _run(tree, data, **_SINGLE, series=_related, failed=_fails).part_of_no_whole
+        except AnalysisRefused:
+            # A whole that adds up to zero.
+            continue
+        seen[found.fault if found else "sound"] += 1
+        if (wrong := _wrong_share(part, whole, found)) is not None:
+            faults.append(f"{wrong}: {part.boxes} of {whole.boxes} gave {found}")
+    return faults, seen
+
+
+def test_random_shares_are_refused_only_where_a_count_of_every_atom_is():
+    faults, seen = _random_share_faults(seed=11, trees=80)
+
+    assert faults == []
+    assert seen.keys() == {"sound", *ShareFault}

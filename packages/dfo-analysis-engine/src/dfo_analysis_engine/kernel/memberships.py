@@ -10,7 +10,7 @@ share any (`dfo_analysis_engine.run.amounts`).
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
 import pyarrow as pa
@@ -107,7 +107,9 @@ class SeriesRelation(StrEnum):
 @dataclass(frozen=True, slots=True)
 class SeriesRelated:
     """How two series relate, and with `refuses` that the fact is strong enough to refuse a figure
-    that adds both. It says nothing beside `APART` and `NOT_KNOWN`.
+    that adds both, or beside `APART` a share of the one in the other. It says nothing beside
+    `NOT_KNOWN`. `forms` says that two that overlap are forms of one flow, such as its net and its
+    gross amount, so that either may be the whole of a share.
 
     `relation` is of amounts of one donor. Money a donor gives an organisation that passes it on is
     counted again as what that organisation gives, so `gives` says that the first of the two counts
@@ -116,6 +118,7 @@ class SeriesRelated:
     relation: SeriesRelation
     refuses: bool = False
     gives: tuple[bool, bool] = (False, False)
+    forms: bool = False
 
 
 type RelateSeries = Callable[[str, str], SeriesRelated]
@@ -127,6 +130,26 @@ of the question, since the check compares those itself. The answer to `relate(ot
 same with `INCLUDES` and `INSIDE` exchanged, and the two of `gives`, so a pair is asked once, in either order. A variable
 that is not known gives `NOT_KNOWN` and no error. A check of 300 series asks 44,850 times in the
 time it has (`Memberships.spent`), so an answer reads nothing."""
+
+
+class AtOneDate(StrEnum):
+    """What the amounts of a series are at one date, so that a sum of its years counts them again."""
+
+    NO = "no"
+    """Nothing: the series counts what happens in a period, and its years add up."""
+    MONEY = "money"
+    """Money held or owed, such as a debt."""
+    PEOPLE = "people"
+    NOT_KNOWN = "not_known"
+
+
+type HeldAtOneDate = Callable[[str], AtOneDate]
+"""What the amounts of a statistical variable are at one date. It is asked once for each variable
+of a sum, and an answer reads nothing."""
+
+type IsSingle = Callable[[str, str], bool]
+"""Whether the place or party named last, in the role column named first, is one country or one
+party. A group is none, nor is one of which that is not known."""
 
 
 class PassesOn(StrEnum):
@@ -159,7 +182,9 @@ class CountedRows:
 
     `difference` tells apart the amounts that a step took from one another, whatever adds them
     later: two parts have one number where every difference on the way to the frame has both on one
-    side of it, and 0 is that of the parts no difference has read."""
+    side of it, and 0 is that of the parts no difference has read. `averaged` does so for the amounts
+    of several periods that a mean read together: those of one number, but for 0, were never added
+    to one another."""
 
     source: pa.Table
     rows: pa.Array
@@ -171,16 +196,28 @@ class CountedRows:
     in_doubt: bool = False
     again: bool = False
     difference: int = 0
+    averaged: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class Divisors:
     """The sums that values of a frame are divided by. The `values` of `parts` number the sums, and
-    `sums`, beside each of `values`, is the one a value of the frame is divided by."""
+    `sums`, beside each of `values`, is the one a value of the frame is divided by.
+
+    Where the step gave shares of a whole, `counted` is what each share counts of it. Its `values`
+    number the shares, and `shares`, beside each of `values`, is the one a value of the frame reads.
+    A ratio of two quantities has neither."""
 
     parts: tuple[CountedRows, ...]
     sums: pa.Array
     values: pa.Array
+    counted: tuple[CountedRows, ...] = ()
+    shares: pa.Array | None = None
+
+    def read_by(self, rows: pa.Array, values: pa.Array) -> Divisors:
+        """The sums and shares of the numbered `rows` of these, read by the `values` of a frame."""
+        shares = None if self.shares is None else self.shares.take(rows)
+        return replace(self, sums=self.sums.take(rows), values=values, shares=shares)
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,11 +246,16 @@ class Amounts:
     @property
     def nbytes(self) -> int:
         """The bytes of the row numbers and of the columns they number, each table once."""
-        numbers = [
-            array for part in self._all_parts() for array in (part.rows, part.values, part.sides)
+        parts = [*self._all_parts(), *(part for each in self.divisors for part in each.counted)]
+        numbers = [array for part in parts for array in (part.rows, part.values, part.sides)]
+        numbers += [
+            array
+            for each in self.divisors
+            for array in (each.sums, each.values, each.shares)
+            if array is not None
         ]
-        numbers += [array for each in self.divisors for array in (each.sums, each.values)]
-        sources = {id(part.source): part.source for part in self._all_parts()}
+        numbers = list({id(array): array for array in numbers}.values())
+        sources = {id(part.source): part.source for part in parts}
         return sum(held.nbytes for held in (*numbers, *sources.values()))
 
     def _all_parts(self) -> Iterator[CountedRows]:
@@ -283,6 +325,55 @@ class CountedTwice:
         return overlap_doubt(self.member, self.in_some_years)
 
 
+@dataclass(frozen=True, slots=True)
+class AddedOverYears:
+    """A series held at one date that a value adds over several periods, for one place and party.
+
+    `series` is its variable, `at_one_date` what it counts and `periods` the first two of those
+    added. `series` is empty where the check could not be made. `taken_away` says that the value
+    takes them away. `certain` says that the value surely adds money again, on a fact that may
+    refuse it."""
+
+    series: str = ""
+    at_one_date: AtOneDate = AtOneDate.NOT_KNOWN
+    periods: tuple[str, str] | tuple[()] = ()
+    taken_away: bool = False
+    certain: bool = False
+
+
+class ShareFault(StrEnum):
+    """What keeps a value from being a share of the whole it is divided by."""
+
+    OUTSIDE = "outside"
+    """The whole has nothing of the part."""
+    REVERSED = "reversed"
+    """The part has all of the whole, and more."""
+    PARTLY = "partly"
+    """The whole is known to have some of the part, and not known to have the rest."""
+    NOT_KNOWN = "not_known"
+
+
+@dataclass(frozen=True, slots=True)
+class PartOfNoWhole:
+    """A share whose whole does not have its part, or is not known to.
+
+    `series` are the variables of an amount of the part and of one of the whole, and empty where the
+    check could not be made. `refs` are their places or parties where those tell the two apart, of
+    the role `dimension`, which is the `stat_var` column where the series do and empty where neither
+    is known to. `period` is that of the part."""
+
+    fault: ShareFault
+    series: tuple[str, str] | tuple[()] = ()
+    refs: tuple[str, str] | tuple[()] = ()
+    dimension: str = ""
+    period: str = ""
+
+    @property
+    def certain(self) -> bool:
+        """Whether the figure is surely no share, on a fact that may refuse it."""
+        return self.fault in (ShareFault.OUTSIDE, ShareFault.REVERSED)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Memberships:
     """What lies inside the groups of a frame: the `parties` of each group total
@@ -291,7 +382,9 @@ class Memberships:
     (`left_over`, whose reads for many members `ahead` makes as one), which parties `may_meet`, and
     the `variables` a root's `stat_var` cell adds up. `series` relates two variables, and without it
     two amounts of different variables share nothing. `passes_on` tells the donors for which the
-    relation of one donor's amounts does not hold (`SeriesRelated.gives`).
+    relation of one donor's amounts does not hold (`SeriesRelated.gives`). `at_one_date` tells the
+    variables whose years do not add up, and without it all do. A share is compared with its whole
+    where `series` is there, and two places or parties refuse one only where each is `single`.
     `failed` is called where a check cannot be made. `spent` says that the time of the check, which
     starts when it is first asked, is over. `stored` gives what the values of a root add up.
     `with_result` asks an evaluation to state what its result adds up
@@ -313,6 +406,8 @@ class Memberships:
     variables: VariablesRead = lambda stat_var: frozenset({stat_var})
     series: RelateSeries | None = None
     passes_on: DonorPassesOn = lambda donor: PassesOn.NO
+    at_one_date: HeldAtOneDate | None = None
+    single: IsSingle = lambda role, ref: False
     failed: Callable[[], None] = lambda: None
     spent: Callable[[], bool] = lambda: False
     stored: StoredAmounts = _own_amounts

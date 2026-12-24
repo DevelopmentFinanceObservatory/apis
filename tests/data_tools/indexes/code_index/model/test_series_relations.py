@@ -12,6 +12,7 @@ import pytest
 
 from dfo_analysis_engine.kernel.memberships import (
     Amounts,
+    AtOneDate,
     CountedRows,
     Memberships,
     PassesOn,
@@ -32,7 +33,9 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.series_relations import (
     SeriesDefinition,
     SeriesRelations,
+    at_one_date,
     codes_definition,
+    held_at_one_date,
     passes_on,
     relate_definitions,
 )
@@ -45,7 +48,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, PRODUCTION_CODES, load_index
 
-APART = (SeriesRelation.APART, False)
+APART = (SeriesRelation.APART, True)
+APART_CAUTION = (SeriesRelation.APART, False)
 EQUAL = (SeriesRelation.EQUAL, True)
 EQUAL_CAUTION = (SeriesRelation.EQUAL, False)
 INSIDE = (SeriesRelation.INSIDE, True)
@@ -341,7 +345,7 @@ def relations(index: CodeIndex) -> SeriesRelations:
         pytest.param(
             _crs("12220"),
             f"{_IMPUTED}_DAC2aAidType106_Nominal",
-            APART,
+            APART_CAUTION,
             "measuredProperty",
             id="bilateral-and-imputed-of-two-tables",
         ),
@@ -355,7 +359,7 @@ def relations(index: CodeIndex) -> SeriesRelations:
         pytest.param(
             f"{_NET}_DAC1AidType1010_Nominal",
             f"{_NET}_DAC1AidType200_Nominal",
-            APART,
+            APART_CAUTION,
             "crsTypeOfFlow",
             id="oda-and-other-official-flows-of-one-table",
         ),
@@ -579,16 +583,29 @@ _BY_ABSENT_VALUE = (
 _BY_NESTING = (f"{_GROSS}_DAC2aAidType216_Nominal", _ODA_GROSS)
 _BY_FORMS = (_ODA_NET, _ODA_GROSS)
 _BY_CONCEPT = (_crs("12220"), _ODA_NET)
+_BY_SEPARATE = (
+    f"{_INTEREST_ON}_IDSCreditorTypeBLAT_Nominal",
+    f"{_INTEREST_ON}_IDSCreditorTypeMLAT_Nominal",
+)
 
 
 def test_a_refusal_rests_on_the_publishers_definition(
     relations: SeriesRelations, monkeypatch: pytest.MonkeyPatch
 ):
     """Without its `source`, each kind of declared relation gives a caution."""
-    pairs = (_BY_PARTITION, _BY_ABSENT_VALUE, _BY_NESTING, _BY_FORMS, _BY_CONCEPT)
+    pairs = (
+        _BY_PARTITION,
+        _BY_ABSENT_VALUE,
+        _BY_NESTING,
+        _BY_FORMS,
+        _BY_CONCEPT,
+        (_GRANTS, _LOANS),
+        _BY_SEPARATE,
+    )
     cited = [relations(*pair) for pair in pairs]
     monkeypatch.setattr(series_relations, "PARTITIONS", _uncited(PARTITIONS))
     monkeypatch.setattr(series_relations, "NESTINGS", _uncited(NESTINGS))
+    monkeypatch.setattr(series_relations, "SEPARATES", _uncited(SEPARATES))
     forms = {row.property: row for row in _uncited(FLOW_FORMS)}
     monkeypatch.setattr(series_relations, "_FORMS", forms)
     payload = json.loads(gzip.decompress(INDEX_FIXTURE.read_bytes()))
@@ -820,3 +837,48 @@ def test_every_declared_code_is_one_a_graph_has(index: CodeIndex):
     }
 
     assert declared <= stated
+
+
+def test_only_two_forms_of_one_flow_are_told_as_forms(relations: SeriesRelations):
+    committed = f"{_COMMITTED}_DAC1AidType1010_Nominal"
+
+    assert relations(_ODA_NET, _ODA_GROSS).forms
+    assert not relations(committed, _ODA_NET).forms
+    assert not relations(_GRANTS, _ODA_NET).forms
+
+
+@pytest.mark.parametrize(
+    ("stat_var", "held"),
+    [
+        (_DEBT_STOCK, AtOneDate.MONEY),
+        (_SERVICE, AtOneDate.NO),
+        (_ODA_NET, AtOneDate.NO),
+        (f"{_COMMITTED}_DAC1AidType1010_Nominal", AtOneDate.NO),
+        (f"{_ODA_NET}_AsAFractionOf_Count_Person", AtOneDate.NOT_KNOWN),
+        (
+            "Mean_InterestRate_FinancialObligation_Commitment_IDSCreditorTypeOFFT",
+            AtOneDate.NOT_KNOWN,
+        ),
+        ("NoSuchVariable", AtOneDate.NOT_KNOWN),
+    ],
+)
+def test_what_a_variable_counts_at_one_date(index: CodeIndex, stat_var: str, held: AtOneDate):
+    assert index.statvar_by_dcid(stat_var) or stat_var == "NoSuchVariable"
+    assert at_one_date(f"dcid:{stat_var}", index=index) is held
+
+
+@pytest.mark.parametrize(
+    ("population_type", "stated", "held"),
+    [
+        ("Person", {}, AtOneDate.PEOPLE),
+        ("EconomicActivity", {"activitySource": "GrossDomesticProduction"}, AtOneDate.NO),
+        ("EconomicActivity", {}, AtOneDate.NOT_KNOWN),
+        ("Debt", {}, AtOneDate.MONEY),
+    ],
+)
+def test_what_a_measure_the_index_does_not_list_counts_at_one_date(
+    population_type: str, stated: Mapping[str, str], held: AtOneDate
+):
+    measure = FiveTuple(population_type, "amount", "measuredValue", None, None)
+
+    assert held_at_one_date(measure, stated) is held

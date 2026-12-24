@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from typing import cast
 
 import pyarrow as pa
 from dfo_frame_grammar import Frame, array_kernel, scalar_kernel
@@ -41,11 +42,14 @@ from dfo_frame_grammar.grammar import (
 from dfo_analysis_engine.kernel.columnar import distinct
 from dfo_analysis_engine.kernel.common import entity_roles
 from dfo_analysis_engine.kernel.memberships import (
+    AddedOverYears,
     Amounts,
     CountedRows,
     CountedTwice,
     Divisors,
     Memberships,
+    PartOfNoWhole,
+    ShareFault,
 )
 from dfo_analysis_engine.kernel.row_codes import (
     combined,
@@ -59,9 +63,11 @@ from dfo_analysis_engine.run.shared_amounts import (
     PROVENANCE,
     Added,
     SeriesCheck,
+    ShareCheck,
     groups_beside,
     same_amounts,
     shared_amount,
+    years_added,
 )
 from dfo_analysis_engine.vocabulary.place_type import (
     COUNTRY_LEVEL,
@@ -88,7 +94,9 @@ and what its values add up is then not known. A row takes twelve bytes."""
 class Feed:
     """Rows a step reads: the `rows` it uses of `frame`, whose values add up `amounts`, and the
     column of `rows` that each column of the result in `on` was read from. `in_part`, `taken`,
-    `chosen` and `in_doubt` say how the step counts them (`CountedRows`). `adds` says that the step
+    `chosen` and `in_doubt` say how the step counts them (`CountedRows`), and `averages` that it
+    takes the mean of several periods. `whole` says that the rows are the whole the values are a
+    share of (`Divisors.counted`). `adds` says that the step
     adds them to those of the feed before, which may be the same (`CountedRows.again`).
     `totals_beside` says that a group total may be among them beside parties inside it, as one that
     its members do not settle is (`kernel.party_totals`)."""
@@ -101,6 +109,8 @@ class Feed:
     taken: bool = False
     chosen: bool = False
     in_doubt: bool = False
+    averages: bool = False
+    whole: bool = False
     adds: bool = False
     totals_beside: bool = False
 
@@ -156,7 +166,7 @@ def fed(
             joined = _paired(at, each.values, most=max(_MOST_ANYWHERE, len(at)))
             if joined is None:
                 return NOT_KNOWN
-            divisors.append(replace(each, sums=each.sums.take(joined[1]), values=joined[0]))
+            divisors.append(each.read_by(joined[1], joined[0]))
     read = 0
     for feed in feeds:
         if feed.amounts is not None and feed.amounts.parts is None:
@@ -169,6 +179,7 @@ def fed(
     takes = any(feed.taken for feed in feeds)
     for feed in feeds:
         above = max((part.difference for part in parts), default=0)
+        lots = max((part.averaged for part in parts), default=0)
         mine, theirs = row_codes(
             [(result.column(name), feed.rows.column(held)) for name, held in feed.on.items()],
             counts=(result.num_rows, feed.rows.num_rows),
@@ -191,6 +202,7 @@ def fed(
                     chosen=feed.chosen,
                     in_doubt=feed.in_doubt,
                     difference=_differing(0, above=above, takes=takes),
+                    averaged=_differing(0, above=lots, takes=feed.averages),
                 )
             )
             room -= len(rows)
@@ -215,6 +227,10 @@ def fed(
                     chosen=part.chosen or feed.chosen,
                     in_doubt=part.in_doubt or feed.in_doubt,
                     difference=_differing(part.difference, above=above, takes=takes),
+                    # Amounts that a mean reads together are of one lot, whatever they were of.
+                    averaged=_differing(
+                        0 if feed.averages else part.averaged, above=lots, takes=feed.averages
+                    ),
                 )
             )
             room -= len(counted)
@@ -227,15 +243,21 @@ def fed(
             if joined is None:
                 return NOT_KNOWN
             counted, at = joined
-            divisors.append(replace(each, sums=each.sums.take(counted), values=values.take(at)))
+            divisors.append(each.read_by(counted, values.take(at)))
             room -= len(counted)
+    if divisor is not None and divisor.whole:
+        # The first is the sum that this step divides by.
+        divisors[0] = replace(
+            divisors[0], counted=tuple(parts), shares=row_numbers(result.num_rows)
+        )
     return Amounts(parts=tuple(parts), divisors=tuple(divisors))
 
 
 def _differing(number: int, *, above: int, takes: bool) -> int:
     """The `CountedRows.difference` of a part a step reads that had `number` in its input: apart
     from those of the feeds before, `above` at most, and where the step `takes` one of its feeds
-    from another, from 0 as well."""
+    from another, from 0 as well. `CountedRows.averaged` is numbered so too, by the steps that
+    average."""
     return number + above + 1 if takes else number and number + above
 
 
@@ -406,6 +428,62 @@ def _with_series(amounts: Amounts, *, memberships: Memberships) -> CountedTwice 
             ):
                 groups = found
     return groups
+
+
+def added_over_years(amounts: Amounts | None, *, memberships: Memberships) -> AddedOverYears | None:
+    """A series held at one date that a value of a frame adds over its periods, the surest found, in
+    its own sum or in one it was divided by, or takes away so. It is a fault of its own beside
+    `counted_twice`, which takes two periods for apart."""
+    if amounts is None or memberships.at_one_date is None:
+        return None
+    if amounts.parts is None or memberships.spent():
+        return AddedOverYears()
+    best: AddedOverYears | None = None
+    for parts in _sums(amounts):
+        for taken_away in (False, True) if any(part.taken for part in parts) else (False,):
+            if memberships.spent():
+                return best or AddedOverYears()
+            found = years_added(_added(parts), memberships=memberships, taken_away=taken_away)
+            if found is not None and found.certain:
+                return found
+            best = best or found
+    return best
+
+
+def part_of_no_whole(amounts: Amounts | None, *, memberships: Memberships) -> PartOfNoWhole | None:
+    """A share among what the values of a frame are read from whose whole does not have its part,
+    the surest found."""
+    if amounts is None or memberships.series is None:
+        return None
+    if amounts.parts is None:
+        return PartOfNoWhole(ShareFault.NOT_KNOWN)
+    best: PartOfNoWhole | None = None
+    for each in amounts.divisors:
+        if each.shares is None:
+            continue
+        read = array_kernel("is_valid", each.sums)
+        pairs = pa.table({"share": each.shares.filter(read), "sum": each.sums.filter(read)})
+        pairs = pairs.group_by(["share", "sum"]).aggregate([])
+        shares, sums = (pairs.column(name).combine_chunks() for name in ("share", "sum"))
+        counted, whole = (
+            [_of_rows(part, array_kernel("is_in", part.values, value_set=held)) for part in parts]
+            for parts, held in ((each.counted, shares), (each.parts, sums))
+        )
+        found = ShareCheck(
+            _added(counted),
+            _added(whole),
+            sums=dict(
+                cast(
+                    "Iterable[tuple[int, int]]",
+                    zip(shares.to_pylist(), sums.to_pylist(), strict=True),
+                )
+            ),
+            memberships=memberships,
+        ).found()
+        if found is not None and found.certain:
+            return found
+        best = best or found
+    return best
 
 
 def _sums(amounts: Amounts) -> Iterator[Sequence[CountedRows]]:
