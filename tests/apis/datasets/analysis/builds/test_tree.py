@@ -18,7 +18,7 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 
-from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import NOT_KNOWN
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_analysis_engine.spec.frame_ref import FrameRef
@@ -446,6 +446,139 @@ def test_a_pair_that_matches_in_no_year_names_the_cause_and_an_edit_that_helps(
     detail = step_refusal_detail(refused.value, definition, lines=lines)
     assert says in detail
     assert advises in detail
+    # No year has the same members on both sides, so none can be stated.
+    assert "state one year" not in detail
+
+
+def _over_years(operation: str) -> dict:
+    return {
+        "op": "aggregate",
+        "by": ["recipient"],
+        "operation": operation,
+        "period": "all",
+        "allow_sparse": True,
+    }
+
+
+_SUM, _MAX = _over_years("sum"), _over_years("max")
+_GROWTH = {"op": "growth", "operation": "difference"}
+_FIRST_YEARS, _LAST_YEARS = {"from": 2010, "to": 2011}, {"from": 2012, "to": 2013}
+
+
+@pytest.mark.parametrize("swapped", [False, True], ids=["", "swapped"])
+@pytest.mark.parametrize("verb", ["compare", "sum_of", "share", "quotient"])
+@pytest.mark.parametrize(
+    ("steps", "held", "says"),
+    [
+        ((None, None), (("2010",), ("2012",)), ["year in common", "windows that overlap"]),
+        ((None, None), (("2010-01",), ("2010-03",)), ["month in common", "windows that overlap"]),
+        ((None, None), (("2010",), ("2010-03",)), ["different lengths", "years", "months"]),
+        (
+            (_SUM, _SUM),
+            (("2010", "2020"), ("2012", "2020")),
+            ["cover different years", "2010 to 2020", "2012 to 2020", "same filters on period"],
+        ),
+        (
+            (_SUM, _SUM),
+            (("2010-01", "2010-05"), ("2010-03", "2010-05")),
+            ["cover different months", "2010-01 to 2010-05", "same filters on period"],
+        ),
+        # A total whose data has one year covers that year.
+        (
+            (_SUM, _SUM),
+            (("2010", "2020"), ("2020",)),
+            ["cover different years", "2010 to 2020", "covers|and \\w+ 2020", "same filters"],
+        ),
+        (
+            (_SUM, None),
+            (("2010", "2020"), ("2019", "2020")),
+            ["a1 covers 2010 to 2020", "each year"],
+        ),
+        ((_SUM, _SUM), (("2010", "2020"), ("2010-01", "2020-05")), ["different lengths"]),
+        (
+            ({**_GROWTH, "period": _FIRST_YEARS}, {**_GROWTH, "period": _LAST_YEARS}),
+            (("2010", "2011"), ("2012", "2013")),
+            ["cover different years", "2010 to 2011", "State the same period on both sides"],
+        ),
+        (
+            ({**_GROWTH, "period": _FIRST_YEARS}, None),
+            (("2010", "2011"), ("2010", "2011")),
+            ["a1 covers 2010 to 2011", "each year"],
+        ),
+        ((_MAX, _MAX), (("2010",), ("2012",)), ["a1 and b1|b1 and a1", "highest or lowest"]),
+        ((_MAX, None), (("2010",), ("2012",)), ["a1 keeps", "highest or lowest"]),
+        ((_MAX, _SUM), (("2010",), ("2010", "2012")), ["a1 keeps", "highest or lowest"]),
+    ],
+    ids=[
+        "years",
+        "months",
+        "year-month",
+        "spans",
+        "month-spans",
+        "span-of-one-year",
+        "span-years",
+        "span-month-span",
+        "growths",
+        "growth-years",
+        "peaks",
+        "peak-years",
+        "peak-span",
+    ],
+)
+def test_a_pair_that_matches_in_no_period_is_worded_by_the_kinds_of_period(
+    steps, held, says, verb, swapped
+):
+    each = {
+        name: ({"as": f"{name}1", "input": name, **step} if step else None)
+        for name, step in zip("ab", steps, strict=True)
+    }
+    sides = [f"{name}1" if step else name for name, step in each.items()]
+    if swapped:
+        sides.reverse()
+    pair = {"as": "p", "input": sides[0], "of": sides[1], **_PAIRED[verb]}
+    definition = {
+        "inputs": {"a": _A.dataset_id, "b": _B.dataset_id},
+        "steps": [*filter(None, each.values()), pair],
+    }
+    lines = {"a": _BY_RECIPIENT, "b": _BY_RECIPIENT}
+    request = derived_request(definition, versions={"a": _A, "b": _B}, lines=lines)
+    frames = {
+        version.version_id: _frame(
+            [("country/KEN", period, 1.0 + at) for at, period in enumerate(periods)],
+            variable=variable,
+        )
+        for version, periods, variable in zip((_A, _B), held, ("dcid:SV", "dcid:O"), strict=True)
+    }
+
+    with pytest.raises(AnalysisRefused) as refused:
+        compute_analysis(request, source=_Frames(frames))
+
+    detail = step_refusal_detail(refused.value, definition, lines=lines)
+    for words in says:
+        assert re.search(words, detail), detail
+    assert ("in common" in detail) == (steps == (None, None) and "different lengths" not in says)
+
+
+@pytest.mark.parametrize(
+    ("periods", "says"),
+    [
+        ((["2010/2020"], ["2012/2020"]), "Read calculations that cover the same years"),
+        ((["2020"], ["2012/2020"]), "a covers 2020, and b 2012 to 2020"),
+        ((["2015", "2019"], ["2018"]), "a keeps the year of each member's highest"),
+        (([], ["2018"]), "One side of the step p has no rows"),
+    ],
+    ids=["spans", "one-year", "peaks", "empty"],
+)
+def test_a_pair_of_stored_values_over_years_is_worded_by_what_they_cover(periods, says):
+    pair = {"as": "p", "input": "a", "of": "b", **_PAIRED["sum_of"]}
+    definition = {"inputs": {"a": _A.dataset_id, "b": _B.dataset_id}, "steps": [pair]}
+    spans = replace(_BY_RECIPIENT, base=False, spans=True)
+    refusal = Refusal.comparison_periods_disjoint(left_periods=periods[0], right_periods=periods[1])
+    refused = AnalysisRefused(refusal, verb="sum_of", path=())
+
+    detail = step_refusal_detail(refused, definition, lines={"a": spans, "b": spans})
+
+    assert says in detail
 
 
 def _kept(name: str, *places: str) -> dict:

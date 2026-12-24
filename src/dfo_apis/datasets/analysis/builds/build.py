@@ -2457,9 +2457,9 @@ def _counted_columns(step: Mapping[str, Any], source: Lines) -> tuple[str, ...]:
     column, the engine's `stat_var_<axis>`, is none of them."""
     if step["op"] == "rank":
         return tuple(sorted(source.names - source.slots))
-    codes = source.slots | (source.codes if source.base else frozenset())
+    left_out = {line_rules.PERIOD} | source.slots | (source.codes if source.base else frozenset())
     items = line_rules.by_items(step)
-    return tuple(sorted(item for item in items if isinstance(item, str) and item not in codes))
+    return tuple(sorted(item for item in items if isinstance(item, str) and item not in left_out))
 
 
 def cells_short(
