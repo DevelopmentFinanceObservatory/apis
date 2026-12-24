@@ -59,6 +59,12 @@ takedown`), and proving a version's objects are tombstones (`recover`).
    the `410` with no build. `lift_block` ends it. With `source_corrected` the row is written
    lifted, and refuses only a build that began reading before it. A replacement sends readers
    on and says nothing of the source, so it changes neither.
+
+   It records why it closed each id (`takedown_closure.causes`, `takedown_causes.record`), which
+   `lift_block` reads to free the ids that a build may issue again. A repeated takedown closes
+   nothing that a lift freed or a build issued again since. It refuses a version named that was
+   freed or issued again, unless `again` says to take that one down too: the run then closes and
+   blocks as a first one does.
 2. The objects (`reconcile_withdrawn`). For every version in the closure, each name
    registered for it, or for a derived build that named it as an input
    (`write_grants.registered_writes`), and each name a listing of those versions' `{cv}/`
@@ -76,7 +82,7 @@ takedown`), and proving a version's objects are tombstones (`recover`).
 
 Purge needs both buckets: `take_down` and `reconcile_withdrawn` refuse a bucket map without
 every tier. A second takedown of the same `cv_` and `replaced_by` writes no row, marks nothing
-stale and tombstones only what landed under its versions' prefixes since the first.
+stale and tombstones only what landed under its versions' prefixes since the first, except with `again`.
 Components, pages and shares drawn on a withdrawn version, and cached copies at the edge, are
 outside this takedown. `planned_closure` runs the first part's checks and names its closure,
 writing nothing.
@@ -91,8 +97,8 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -107,6 +113,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import (
     dataset_blocks,
     pinned_map,
+    takedown_causes,
     takedown_closure,
     v2_versions,
     withdrawals,
@@ -114,6 +121,7 @@ from dfo_apis.stores.database import (
 )
 from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.takedown_causes import Cause, IdState, pair_name
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
@@ -192,7 +200,9 @@ class Takedown:
     `refused_in_v2`, that have no purge row. The rest are `purged`. `blocks` has the block of each version
     of the closure as it stands after the run, one from an earlier run or one lifted since
     included, and `blocked_datasets` those of their datasets that a standing block refuses, under
-    whichever of the dataset's ids it was set."""
+    whichever of the dataset's ids it was set. `ids` are all that the takedown closes, and `left`
+    those of them that a repeated one leaves public (`left_public`). `takedown_causes.takedown_ids`
+    says where each stands."""
 
     version_id: str
     replaced_by: str | None = None
@@ -209,6 +219,69 @@ class Takedown:
     withdrawing: list[str] = field(default_factory=list)
     blocks: list[DatasetBlock] = field(default_factory=list)
     blocked_datasets: frozenset[str] = frozenset()
+    ids: Set[str] = frozenset()
+    left: Set[str] = frozenset()
+
+
+def _refuse_repeat(ids: Mapping[str, IdState], names: Iterable[str], *, again: bool) -> None:
+    """Refuse the takedown of a version of `names` that a lift freed or a build issued again since
+    an earlier one, unless `again`. `ids` has the state of each.
+
+    Raises:
+        TakedownRefused: One was, and `again` is false.
+    """
+    if again:
+        return
+    if issued := sorted({n for n in names if ids[n].state == "public" and ids[n].reissued}):
+        raise TakedownRefused(
+            f"{', '.join(issued)} was taken down before and issued again after a lift, so "
+            "this can be a repeat of the earlier command: run it with --again to take down the "
+            "version that stands now"
+        )
+    if freed := sorted({n for n in names if ids[n].state == "freed"}):
+        raise TakedownRefused(
+            f"a lift freed {', '.join(freed)}, so the next build can issue it again: run "
+            "the command with --again to close it and block its dataset again"
+        )
+
+
+def left_public(ids: Mapping[str, IdState], root: str, *, again: bool) -> set[str]:
+    """Those of `ids` (`takedown_causes.takedown_ids`) that a repeat of the takedown of `root`, which
+    still stands, does not close again unless `again`: those a build issued again. One can have come
+    back by mistake or rightly, and the run cannot tell which, so its caller names each one."""
+    if again or ids[root].state == "public":
+        return set()
+    return {each for each, it in ids.items() if it.state == "public" and it.reissued}
+
+
+def planned_ids(
+    tx: Transaction,
+    root: str,
+    names: Collection[str],
+    causes: Set[Cause],
+    *,
+    again: bool,
+    source_corrected: bool,
+) -> dict[str, IdState]:
+    """What `takedown_causes.takedown_ids` would give after a takedown of `root` that closes `names`
+    for `causes`. A cut or a derived version is free as soon as it is closed when no block of the
+    root stands after the run (`_record_causes`)."""
+    ids = takedown_causes.takedown_ids(tx, root, names)
+    left = left_public(ids, root, again=again)
+    repeat = not again and ids[root].state != "public"
+    unblocked = (source_corrected or repeat) and not takedown_causes.root_blocked(tx, root)
+    for_rows = {cause.closed for cause in causes if cause.why == "rows"}
+    for each in {root, *names} - left:
+        now = ids[each]
+        if now.state == "closed" or (now.state == "freed" and now.recorded and not again):
+            continue
+        freed = unblocked and each not in for_rows
+        # An id that was closed keeps the causes it has, which a lift can have freed.
+        ids[each] = now._replace(
+            state="freed" if freed else "closed",
+            corrected=freed and (now.state == "public" or now.corrected),
+        )
+    return ids
 
 
 def take_down(
@@ -220,6 +293,7 @@ def take_down(
     withdrawn_by: str,
     replaced_by: str | None = None,
     source_corrected: bool = False,
+    again: bool = False,
     before_files: Callable[[Sequence[str]], None] | None = None,
     time_limit: timedelta = TAKEDOWN_TIME_LIMIT,
 ) -> Takedown:
@@ -229,7 +303,8 @@ def take_down(
     builds that begin after it. `before_files` gets the closure once its withdrawal and blocks
     are committed and before any file is overwritten, the last time a run can read those files.
     An error it raises is logged, and the files are overwritten all the same. `time_limit`
-    bounds the withdrawing transaction as a whole, and no later step.
+    bounds the withdrawing transaction as a whole, and no later step. `again` takes down a version
+    that was freed or issued again since an earlier takedown.
 
     Raises:
         ValueError: `version_id` or `replaced_by` is not a `cv_` id, they are the same id,
@@ -254,6 +329,7 @@ def take_down(
                 reason=reason,
                 withdrawn_by=withdrawn_by,
                 source_corrected=source_corrected,
+                again=again,
                 waits=waits,
             )
     except Exception as exc:
@@ -297,8 +373,7 @@ class ApiTakedown:
     """What a takedown of a v1 version did. `revoked` are the pairs of the `family` this run
     revoked, `already` those revoked before, `withdrawn` the v2 ids of the rows it withdrew,
     `withdrawing` those of the family's with no purge row yet, `failed` each listing or write
-    of theirs that failed, and `blocks` and `blocked_datasets` are
-    `Takedown`'s."""
+    of theirs that failed, and `blocks` and `blocked_datasets` are `Takedown`'s."""
 
     family: takedown_closure.ApiFamily
     revoked: Sequence[tuple[str, str]]
@@ -310,7 +385,9 @@ class ApiTakedown:
     blocked_datasets: frozenset[str]
 
 
-def _api_family(tx: Transaction, pair: tuple[str, str]) -> takedown_closure.ApiFamily:
+def _api_family(
+    tx: Transaction, pair: tuple[str, str], *, again: bool
+) -> takedown_closure.ApiFamily:
     family = takedown_closure.api_family(tx, *pair, linked=dataset_ids)
     if family is None:
         raise TakedownRefused(f"no version behind /api is recorded as {'@'.join(pair)}")
@@ -322,10 +399,20 @@ def _api_family(tx: Transaction, pair: tuple[str, str]) -> takedown_closure.ApiF
     ]
     if held:
         raise HeldByV2(pair, held)
-    return family
+    root = pair_name(family.root)
+    ids = takedown_causes.takedown_ids(tx, root, family.ids)
+    _refuse_repeat(ids, [pair_name(family.named), root], again=again)
+    left = left_public(ids, root, again=again) & family.ids
+    return replace(
+        family,
+        refused_in_v2=[each for each in family.refused_in_v2 if each not in left],
+        left=left,
+    )
 
 
-def planned_api_takedown(store: DatasetStore, pair: tuple[str, str]) -> takedown_closure.ApiFamily:
+def planned_api_takedown(
+    store: DatasetStore, pair: tuple[str, str], *, again: bool = False
+) -> takedown_closure.ApiFamily:
     """What `take_down_api` of the v1 (dataset, version) `pair` would revoke now. It takes no lock
     and writes nothing.
 
@@ -333,7 +420,7 @@ def planned_api_takedown(store: DatasetStore, pair: tuple[str, str]) -> takedown
         TakedownRefused: `take_down_api` would refuse the run.
     """
     with store.transaction(deadline=bounded_deadline(None)) as tx:
-        return _api_family(tx, pair)
+        return _api_family(tx, pair, again=again)
 
 
 def take_down_api(
@@ -344,6 +431,7 @@ def take_down_api(
     reason: str,
     withdrawn_by: str,
     source_corrected: bool = False,
+    again: bool = False,
     time_limit: timedelta = TAKEDOWN_TIME_LIMIT,
 ) -> ApiTakedown:
     """Revoke the v1 (dataset, version) `pair` and what `takedown_closure.api_family` ties to it, and
@@ -356,7 +444,7 @@ def take_down_api(
     a takedown of its own. A v2 build that is
     writing files at that moment has them tombstoned (`reconcile_withdrawn`), and is refused.
     The v1 files stay: a v1 file is named by the digest of its bytes, so another version can
-    have the same one. `source_corrected` and `time_limit` are `take_down`'s.
+    have the same one. `source_corrected`, `again` and `time_limit` are `take_down`'s.
 
     Raises:
         ValueError: `reason` or `withdrawn_by` is empty, `withdrawn_by` starts with
@@ -376,16 +464,31 @@ def take_down_api(
             tx = v2_versions.TimeLimited(raw, time_limit)
             v2_versions.lock_retention(tx, exclusive=True)
             waited_on = "the v1 version rows of the dataset, or the write locks of its rows' v2 ids"
-            family = _api_family(tx, pair)
+            family = _api_family(tx, pair, again=again)
             write_grants.lock_version_writes(tx, family.refused_in_v2)
             withdrawn = _refuse_rows(
                 tx, family.refused_in_v2, withdrawn_by=withdrawn_by, reason=reason
             )
-            revoked = pinned_map.revoke_pairs(
-                tx, [(*each, reason) for each in family.reached.pairs]
-            )
+            pairs = {each for each in family.reached.pairs if pair_name(each) not in family.left}
+            revoked = pinned_map.revoke_pairs(tx, [(*each, reason) for each in pairs])
+            closed_now = {*withdrawn, *(version for _, version in pairs if again)}
+            closed_now |= {version for _, version in revoked}
+            if again:
+                closed_now |= set(family.refused_in_v2)
             blocks = dataset_blocks.set_blocks(
-                tx, family.blocked, set_by=withdrawn_by, source_corrected=source_corrected
+                tx,
+                family.blocked,
+                set_by=withdrawn_by,
+                source_corrected=source_corrected,
+                closed_now=closed_now,
+            )
+            _record_causes(
+                tx,
+                family.causes,
+                root=pair_name(family.root),
+                set_by=withdrawn_by,
+                closed_now={*withdrawn, *map(pair_name, revoked)},
+                again=again,
             )
             blocked = dataset_blocks.blocked_datasets(tx, [block.dataset_id for block in blocks])
     except Exception as exc:
@@ -403,9 +506,27 @@ def take_down_api(
         withdrawing=withdrawing,
         failed=reconciled.failed,
         revoked=sorted(revoked),
-        already=sorted(family.reached.pairs - revoked),
+        already=sorted(pairs - revoked),
         blocks=blocks,
         blocked_datasets=blocked,
+    )
+
+
+def _record_causes(
+    tx: Transaction,
+    causes: Set[Cause],
+    *,
+    root: str,
+    set_by: str,
+    closed_now: Collection[str],
+    again: bool,
+) -> None:
+    """Record why the takedown of `root` closed each id (`takedown_causes.record`), once it wrote its
+    blocks. What is made from a root whose blocks are all lifted is free at once, as after
+    `source_corrected`: no lift comes later to free it."""
+    takedown_causes.record(tx, causes, set_by=set_by, closed_now=closed_now, again=again)
+    takedown_causes.free_made_from(
+        tx, [root], freed_by=set_by, reason=dataset_blocks.SOURCE_CORRECTED
     )
 
 
@@ -454,7 +575,7 @@ def _check_ids(version_id: str, replaced_by: str | None) -> None:
 
 
 def planned_closure(
-    store: DatasetStore, *, version_id: str, replaced_by: str | None = None
+    store: DatasetStore, *, version_id: str, replaced_by: str | None = None, again: bool = False
 ) -> list[str]:
     """The versions `take_down` would withdraw now, the named version first. It takes no lock
     and writes nothing, so a version derived afterwards is not in it.
@@ -465,6 +586,8 @@ def planned_closure(
     """
     _check_ids(version_id, replaced_by)
     with store.transaction(deadline=bounded_deadline(None)) as tx:
+        ids = takedown_causes.takedown_ids(tx, version_id, [])
+        _refuse_repeat(ids, [version_id], again=again)
         derived = v2_versions.derived_closure(tx, version_id)
         named = [version_id, *([replaced_by] if replaced_by else [])]
         rows = [named_id for named_id in named if v2_versions.get_version(tx, named_id)]
@@ -489,6 +612,7 @@ def _withdraw_closure(
     reason: str,
     withdrawn_by: str,
     source_corrected: bool,
+    again: bool,
     waits: list[str],
 ) -> list[str]:
     """Run the module docstring's first part in `tx`, recording into `outcome`, and return the
@@ -502,9 +626,13 @@ def _withdraw_closure(
     found = takedown_closure.api_versions(tx, closure, linked=dataset_ids)
     for each in found.values():
         outcome.uncovered_in_v2 |= each.uncovered
-    outcome.refused_in_v2, outcome.standing = takedown_closure.standing_versions(
-        tx, found, linked=dataset_ids
-    )
+    refused, standing = takedown_closure.standing_versions(tx, found, linked=dataset_ids)
+    names = set().union(*(api.recorded for api in found.values()))
+    outcome.ids = {*closure, *refused, *names}
+    ids = takedown_causes.takedown_ids(tx, root, outcome.ids)
+    left = outcome.left = left_public(ids, root, again=again) & {*refused, *names}
+    outcome.refused_in_v2 = [each for each in refused if each not in left]
+    outcome.standing = standing
     writes = sorted([*closure, *outcome.refused_in_v2])
     waits.append(f"the write locks of {', '.join(writes)}")
     write_grants.lock_version_writes(tx, writes)
@@ -514,6 +642,7 @@ def _withdraw_closure(
     rows = v2_versions.lock_versions(tx, locked)
     if root not in rows and v2_versions.get_withdrawal(tx, root) is None:
         raise TakedownRefused(f"{root} has no version row and no withdrawal")
+    _refuse_repeat(ids, [root], again=again)
     inserted = v2_versions.insert_withdrawal(
         tx,
         version_id=root,
@@ -524,7 +653,7 @@ def _withdraw_closure(
     stored = v2_versions.get_withdrawal(tx, root)
     assert stored is not None
     _decide(tx, outcome, stored=stored, inserted=inserted, derived=derived, rows=rows)
-    _refuse_rows(
+    refused_now = _refuse_rows(
         tx,
         outcome.refused_in_v2,
         withdrawn_by=withdrawn_by,
@@ -542,11 +671,13 @@ def _withdraw_closure(
     v2_versions.drop_figures(tx, closure)
     outcome.withdrawn = [version_id for version_id in closure if inserted_by_version[version_id]]
     outcome.already = [version_id for version_id in closure if not inserted_by_version[version_id]]
+    closed_now = closure if again else outcome.withdrawn
     outcome.blocks = dataset_blocks.set_blocks(
         tx,
-        blocked_pairs(tx, closure, found),
+        blocked_pairs(tx, closure, found, closed_now=closed_now),
         set_by=withdrawn_by,
         source_corrected=source_corrected,
+        closed_now=closed_now,
     )
     outcome.blocked_datasets = dataset_blocks.blocked_datasets(
         tx, [block.dataset_id for block in outcome.blocks]
@@ -556,7 +687,19 @@ def _withdraw_closure(
         outcome.stale = v2_versions.mark_stale_where_latest(tx, outcome.withdrawn)
     waits.append("the hold, v1 version and file job rows of the closure")
     reasons = {row.version_id: row.reason for row in v2_versions.withdrawals_of(tx, closure)}
-    outcome.revoked = _revoke_api_versions(tx, reasons, found=found)
+    outcome.revoked = _revoke_api_versions(tx, reasons, found=found, left=left)
+    _record_causes(
+        tx,
+        takedown_closure.causes(found, root, name=root),
+        root=root,
+        set_by=withdrawn_by,
+        closed_now={
+            *outcome.withdrawn,
+            *refused_now,
+            *(pair_name(pair[:2]) for pair in outcome.revoked),
+        },
+        again=again,
+    )
     for version_id in closure:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         assert withdrawal is not None
@@ -574,13 +717,17 @@ def _revoke_api_versions(
     reasons: Mapping[str, str],
     *,
     found: Mapping[str, takedown_closure.ApiVersions],
+    left: Set[str],
 ) -> list[pinned_map.PinnedPair]:
-    """Write the v1 revocation of every pair of `found` (`takedown_closure.api_versions`), with the
-    reason `reasons` gives for the v2 version it belongs to, and return the pairs this call revoked. A pair
+    """Write the v1 revocation of every pair of `found` (`takedown_closure.api_versions`) but those
+    of `left`, by name, with the reason `reasons` gives for the v2 version it belongs to, and return the pairs this call revoked. A pair
     revoked before keeps its row."""
     # Two versions can close one pair, which goes to the first.
     owner = {
-        pair: withdrawn for withdrawn in sorted(found)[::-1] for pair in found[withdrawn].pairs
+        pair: withdrawn
+        for withdrawn in sorted(found)[::-1]
+        for pair in found[withdrawn].pairs
+        if pair_name(pair) not in left
     }
     pairs = sorted(pinned_map.PinnedPair(*pair, withdrawn) for pair, withdrawn in owner.items())
     new = pinned_map.revoke_pairs(tx, [(*pair[:2], reasons[pair.version_id]) for pair in pairs])
@@ -588,14 +735,19 @@ def _revoke_api_versions(
 
 
 def blocked_pairs(
-    tx: Transaction, closure: Sequence[str], found: Mapping[str, takedown_closure.ApiVersions]
+    tx: Transaction,
+    closure: Sequence[str],
+    found: Mapping[str, takedown_closure.ApiVersions],
+    *,
+    closed_now: Collection[str] = (),
 ) -> list[tuple[str, str]]:
     """The (dataset, version) pairs a takedown of `closure` blocks: the dataset of each version, and
     each v1 dataset that imports to it with no row that binds the two (`ApiVersions.unbound`),
     which Search leaves the figures out of by its own block alone. A lift of either dataset lifts
-    both (`_ids_to_lift`). A run repeated after the lift blocks no v1 dataset it finds since."""
+    both (`_ids_to_lift`). A run repeated after the lift blocks no v1 dataset it finds since, unless
+    the version is one of `closed_now` (`dataset_blocks.set_blocks`)."""
     pairs = dataset_blocks.v2_pairs(tx, closure)
-    lifted = dataset_blocks.lifted_among(tx, pairs)
+    lifted = dataset_blocks.lifted_among(tx, pairs).difference(closed_now)
     unbound = {
         (each, version)
         for version, api in found.items()
@@ -643,6 +795,10 @@ class NotBlocked(ValueError):
     """The dataset has no block to lift."""
 
 
+class NotClosed(ValueError):
+    """A version named to be issued again is not closed, or no takedown of the dataset closed it."""
+
+
 type NextBuild = Literal["same_withdrawn_version", "source_changed", "not_known"]
 """What the recorded sources say of a build after the lift. `same_withdrawn_version`: the served
 release gives every source the revision the withdrawn version read, so a build makes that
@@ -656,12 +812,18 @@ class LiftedBlock:
     """What a lift ended, or would end: the dataset's own `blocks`, the blocks of `derived`
     datasets that a takedown of one of its versions set, and `next_build` by withdrawn version
     of its own. `still_refused_by` is a block that refuses the dataset's builds all the same,
-    on a dataset it is derived from."""
+    on a dataset it is derived from. Of the ids that the dataset's takedowns closed, `freed` are
+    those a build may issue again, which answer `410` until one does, and `stays_closed` has the
+    causes that keep each of the others. `blocked_by` has, for each freed id that a block still
+    keeps closed, the datasets blocked, such as that of another version that closed it."""
 
     blocks: list[DatasetBlock]
     derived: list[DatasetBlock]
     next_build: Mapping[str, NextBuild]
     still_refused_by: DatasetBlock | None
+    freed: list[str]
+    stays_closed: Mapping[str, list[Cause]]
+    blocked_by: Mapping[str, list[str]]
 
 
 class _DryRun(Exception):
@@ -676,36 +838,60 @@ def lift_block(
     reason: str,
     serving: ServingRelease | None,
     apply: bool,
+    reissue: Collection[str] = (),
 ) -> LiftedBlock:
     """Lift the block of `dataset_id` and those its takedowns put on datasets derived from it
     (`dataset_blocks.lift`), so their next request builds: each one whose latest version is
     withdrawn is marked stale. The blocks of a v1 dataset and of the v2 ids its definition imports
-    to are lifted together, whichever of them is `dataset_id` (`_ids_to_lift`). Without `apply` the same statements run and are rolled back. The
-    withdrawals stay. `serving` is the release `next_build` compares with, `None` when it could
-    not be read.
+    to are lifted together, whichever of them is `dataset_id` (`_ids_to_lift`). Without `apply` the same statements run and are rolled back.
+    `serving` is the release `next_build` compares with, `None` when it could not be read.
+
+    The withdrawals stay, and the lift frees ids that the next build may issue again. An id made
+    from a version taken down is free once every block of that version is lifted. One that was
+    named in a takedown, or that holds the same rows, is freed only when `reissue` names it, by its
+    `cv_` or as `DATASET@VERSION`, which works after the blocks are lifted too. It takes the
+    retention lock shared, so it commits wholly before a takedown or after it.
 
     Raises:
         ValueError: `lifted_by` or `reason` is empty.
-        NotBlocked: the dataset has no block, or its blocks were lifted before.
+        NotClosed: an id of `reissue` is not closed, or no takedown of the dataset closed it.
+        NotBlocked: the dataset has no block, or its blocks were lifted before and nothing is left
+            to free.
     """
     if not lifted_by.strip() or not reason.strip():
         raise ValueError("a lift needs a reason and who lifts the block")
     lifted: LiftedBlock | None = None
     try:
         with store.transaction(deadline=bounded_deadline(None)) as tx:
+            v2_versions.lock_retention(tx)
             also = _ids_to_lift(tx, dataset_id)
             own, derived = dataset_blocks.lift(
                 tx, dataset_id, lifted_by=lifted_by, reason=reason, also=also
             )
-            if not own:
-                earlier = dataset_blocks.blocks_of(tx, dataset_id, also=also)
+            every = dataset_blocks.blocks_of(tx, dataset_id, also=also)
+            roots = _root_names(every)
+            closed = takedown_causes.closed_with(
+                tx, roots, {dataset_id, *also, *(block.dataset_id for block in every)}
+            )
+            if unknown := sorted(set(reissue) - closed):
+                raise NotClosed(
+                    f"no takedown of {dataset_id} keeps {', '.join(unknown)} closed: name a version "
+                    "as `stays_closed` gives it, with the dataset it was taken down in"
+                )
+            before = takedown_causes.freed_at(tx, closed)
+            takedown_causes.free_made_from(
+                tx, roots | _root_names(derived), freed_by=lifted_by, reason=reason
+            )
+            takedown_causes.free_rows(tx, reissue, roots, freed_by=lifted_by, reason=reason)
+            freed = takedown_causes.freed_at(tx, closed)
+            if not own and not reissue and freed.keys() == before.keys():
                 raise NotBlocked(
                     f"{dataset_id} has no block"
-                    if not earlier
-                    else f"the block of {dataset_id} was lifted at {earlier[-1].lifted_at}"
+                    if not every
+                    else f"the block of {dataset_id} was lifted at {every[-1].lifted_at}"
                 )
-            versions = [block.version_id for block in (*own, *derived)]
-            v2_versions.mark_stale_where_latest(tx, versions)
+            versions = {*(block.version_id for block in (*own, *derived)), *reissue}
+            v2_versions.mark_stale_where_latest(tx, sorted(versions))
             lifted = LiftedBlock(
                 blocks=own,
                 derived=derived,
@@ -713,6 +899,9 @@ def lift_block(
                     block.version_id: _next_build(tx, block.version_id, serving) for block in own
                 },
                 still_refused_by=dataset_blocks.refusing_block(tx, dataset_id, also=also),
+                freed=sorted(freed),
+                stays_closed=takedown_causes.standing(tx, closed),
+                blocked_by=takedown_causes.blocked_by(tx, freed),
             )
             if not apply:
                 raise _DryRun
@@ -720,6 +909,15 @@ def lift_block(
         pass
     assert lifted is not None
     return lifted
+
+
+def _root_names(blocks: Iterable[DatasetBlock]) -> set[str]:
+    """The names a cause can give the version each block was set for: a `cv_`, or the v1 pair."""
+    return {
+        name
+        for block in blocks
+        for name in (block.version_id, pair_name((block.dataset_id, block.version_id)))
+    }
 
 
 def _ids_to_lift(tx: Transaction, dataset_id: str) -> frozenset[str]:
@@ -822,26 +1020,36 @@ def _pass(
     """One pass over the version's names: those registered for it or for a build derived from
     it, and those a listing of those versions' prefixes finds, in each bucket. With
     `tombstone` set, write a tombstone under each name that is not one; without, add each
-    listed object that is not a tombstone to `live`. Return the database clock read before the
-    first listing, and whether every listing and read succeeded and every name was a
-    tombstone."""
+    listed object that is not a tombstone to `live`. A name that a build registered after a lift
+    freed the version is that build's and is left alone, as is every name once a build issued the
+    version again. Return the database clock read before the first listing, and whether every
+    listing and read succeeded and every name was a tombstone."""
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         listed_at = withdrawals.database_clock(tx)
         registered = write_grants.registered_writes(tx, version_id)
     prefixes = sorted({version_id, *(write.version_id for write in registered)})
     clean = True
-    for tier in Tier:
-        bucket = buckets[tier]
-        names = {write.object_name for write in registered if write.tier == tier.value}
-        listed: set[str] = set()
+    listings: dict[Tier, set[str]] = {tier: set() for tier in Tier}
+    for tier, listed in listings.items():
         for prefix in prefixes:
             try:
-                listed.update(bucket.names(f"{prefix}/"))
+                listed.update(buckets[tier].names(f"{prefix}/"))
             except GoogleAPICallError:
                 logger.exception("listing %s objects of %s failed", tier.value, prefix)
                 into.failed.append(f"{tier.value}:{prefix}/")
                 clean = False
-        for name in sorted(names | listed):
+    # Read after the listings: a build registers a name before it writes the object, so each object
+    # listed that a build of the freed version wrote is registered by now.
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
+        if not takedown_causes.closed(tx, [version_id]):
+            return listed_at, False
+        freed = takedown_causes.freed_at(tx, [version_id]).get(version_id)
+        rebuilt = set() if freed is None else write_grants.registered_since(tx, version_id, freed)
+    for tier, listed in listings.items():
+        bucket = buckets[tier]
+        names = {write.object_name for write in registered if write.tier == tier.value}
+        names = {name for name in names | listed if (tier.value, name) not in rebuilt}
+        for name in sorted(names):
             entry = f"{tier.value}:{name}"
             try:
                 if bucket.is_tombstone(name):
@@ -880,13 +1088,16 @@ __all__ = [
     "LiftedBlock",
     "NextBuild",
     "NotBlocked",
+    "NotClosed",
     "Reconciled",
     "Takedown",
     "TakedownLockTimeout",
     "TakedownRefused",
+    "left_public",
     "lift_block",
     "planned_api_takedown",
     "planned_closure",
+    "planned_ids",
     "reconcile_withdrawn",
     "take_down",
     "take_down_api",

@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextvars
 import csv
 import dataclasses
+import functools
 import io
 import json
 import os
@@ -1549,6 +1550,33 @@ def test_a_takedown_after_a_derived_build_withdraws_the_derived_version(rig):
     assert registered == [
         ("working", name, [base_cv]) for name in sorted(file["object"] for file in files.values())
     ]
+
+
+def test_a_derived_build_after_a_lift_issues_its_version_again_with_its_input(rig):
+    from dfo_apis.datasets.serving.builds.takedown import lift_block
+
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    derived_cv = _build(rig, following).json()["id"]
+    base_cv = _latest(rig, base)
+    paths = [
+        f"/v2/datasets/{dataset}/versions/{version}"
+        for dataset, version in ((base, base_cv), (following, derived_cv))
+    ]
+    _take_down(rig, base_cv)
+    lift = functools.partial(
+        lift_block, rig.store, base, lifted_by="test", reason="test", serving=None, apply=True
+    )
+    lift()
+    # The source gives the rows taken down, and no lift named them.
+    assert _build(rig, following).status_code == 410
+    assert [rig.client.get(path).status_code for path in paths] == [410, 410]
+    lift(reissue=[base_cv])
+
+    built = _build(rig, following)
+
+    assert (built.status_code, built.json()["id"]) == (201, derived_cv), built.text
+    assert [rig.client.get(path).status_code for path in paths] == [200, 200]
 
 
 def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):

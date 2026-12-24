@@ -326,7 +326,7 @@ class RankResult:
     None when no cell names any beside the member it shows.
     `keys_left_out` names the entities of the input with no row in the window (`no_figure_in_period`).
     `years_held` states, for a ranking that makes one value of each entity's years, which
-    entities have a row in fewer years than the window asks for. None under `per_period`.
+    entities have a row in only some of the years any entity has one in. None under `per_period`.
     `entities_summable` is whether the ranked values add up to a total, within each
     partition and across a block's partitions (`entities_summable`): the measure is
     additive across entities and no two ranked entities overlap. The partitions keep

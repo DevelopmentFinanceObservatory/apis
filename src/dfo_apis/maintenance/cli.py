@@ -52,11 +52,12 @@ replacement was withdrawn since, and is refused naming the stored one otherwise.
 `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn before, the
 datasets it marked stale and the v1 pairs it revoked, with the count of tombstones written, the
 listings and writes that failed, the pinned objects a tombstone replaced, whose old generation
-stays in soft delete until the operator removes it, and the run's `state`: `purged` once every
-version it reached has a purge row, else `withdrawing`, naming those versions. A version is
-`purged` once a check after the tombstones finds every registered and listed name a tombstone in
-both buckets. It exits 1 when a listing or a write failed, which a second run retries, 3 while a
-version is `withdrawing`, 4 once all are `purged` while anything else is left, and 0 when nothing
+stays in soft delete until the operator removes it, and the run's `state`: `purged` only when it
+exits 0 and every id of the takedown is closed, `withdrawing`, naming the versions with no purge
+row, `public` or `freed` for an id that is not closed, `unfinished`, or `accepted` when it exits 0
+with such an id accepted. A version has a purge row once a check after the tombstones finds every
+registered and listed name a tombstone in both buckets. It exits 1 when a listing or a write failed, which a second run retries, 3 while a
+version is `withdrawing`, 4 once all have one while anything else is left, and 0 when nothing
 is. What is left can be a component, page or old card not withdrawn, copies at the edge not purged,
 as in every run while `DFO_TAKEDOWN_COMPONENTS` is off, shares for a person to settle, a search cut
 short, a version of either store that can hold the figures (`standing_versions`), which needs its
@@ -143,7 +144,8 @@ version already named (`dfo_apis.maintenance.overlaps`). It names each on a
 `other_versions_searched` says what both searches cover, and `other_versions_result` reads
 `the searches found nothing` only when both ran to their end and named nothing, every withdrawn row
 was read and every share names its versions. It then also counts the public versions left out
-because their records name other variables. It always says which version no run finds. No command reverses a takedown, as `undo` on the line says.
+because their records name other variables. It always says which version no run finds. `undo` on the line says how a version comes back: a lift
+that names it, then a build that finds the same rows.
 
 A takedown also blocks the dataset of each version it withdraws
 (`dfo_apis.stores.database.dataset_blocks`), in the same transaction, since the source's next
@@ -158,7 +160,14 @@ line is a `WARNING`, and says in `block_limits` what a block does not cover. The
 datasets it `would_block`, and in `would_revoke` the v1 versions of the same datasets that hold the
 withdrawn rows, which the run revokes with their groupings (`takedown_closure.api_versions`) and names in
 `revoked_pairs`. `versions_not_compared` counts those of `standing_versions` that could not be
-compared. A rerun leaves every block as it is, a lifted one included. `/api` quotes
+compared. A rerun leaves every block as it is, a lifted one included, and every id that a lift
+freed or a build issued again since. It names each with its state on a `datasets_takedown_not_closed`
+line, with the commands that close them, and exits 4 until `--accept-standing` names each.
+`--source-corrected` frees what is made from the version in the same run and accepts it, but no id
+that is public already, that holds the rows of the version, or that a lift freed.
+`not_closed_accepted` gives the option that accepted each. A run that names a version freed by a lift or
+issued again is refused unless `--again` is given, and then closes it and blocks its dataset as a
+first run does. `/api` quotes
 the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in
 `reason_is_public`.
 
@@ -173,7 +182,7 @@ writes a `datasets_blocked_import_accepted` `WARNING` line with the reason and t
 `blocked_by`, and refuses a block set after that line. An entry whose pair no block refused in the
 run gets a `datasets_blocked_import_accept_unmatched` `WARNING` line. Both lines have `dry_run`.
 
-`admin lift-block spec_... --reason TEXT [--by NAME] [--apply]` runs by hand, once the source is
+`admin lift-block spec_... --reason TEXT [--by NAME] [--reissue VERSION] [--apply]` runs by hand, once the source is
 corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
 it, with those of the v2 ids its v1 definition imports to, or of the v1 dataset that imports to it,
 and marks stale each of them whose latest version is withdrawn, so the next request builds.
@@ -185,7 +194,20 @@ and `next_build`: `same_withdrawn_version` when the release the job reads gives 
 revision the withdrawn version read, so a build makes that version again and is refused,
 `source_changed` when a source has another revision, which does not prove that the figures are
 gone, and `not_known` otherwise, as for a v1 version. `still_refused_by` names a block on a dataset it is derived from.
-The withdrawals stay. A dataset with no block exits 1.
+The withdrawals stay. The lift frees each id that a takedown closed because it was made from a
+version whose blocks are now all lifted, such as a cut of it. A version that was named, or an id
+that holds the same rows, stays closed unless `--reissue` names it, as `cv_...` or
+`DATASET@VERSION`, repeated for each. That also works once the blocks are lifted. `freed` lists the
+ids free now, which answer `410` until a build issues them again, `blocked_by` those of them that a
+block on the dataset it gives still refuses, and `stays_closed` the others with
+why. A build issues a freed id again when it began reading after the lift and no version that its
+rows were made from or cut from is withdrawn. One that cannot tell what they were made from is
+refused, unless `--reissue` named the id. A lift that names the uncut rows
+of a cut frees the cut with them. Cards in shares show a version issued again, and `take-down-share`
+removes a share for good. Charts stay withdrawn when the takedown ran with
+DFO_TAKEDOWN_COMPONENTS on. An id closed for its rows by the takedown of a version of another
+dataset is freed by a lift of that dataset. A dataset with nothing to lift or free exits 1, as does a `--reissue` of a version that no
+takedown of the dataset keeps closed.
 
 `admin list-excluded-versions` runs by hand, once an exclusion of the origin registry is deployed
 and before the takedowns (`dfo_apis.maintenance.excluded_versions`). It writes nothing to a store
@@ -1515,6 +1537,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="the source no longer has the withdrawn figures, so block no dataset",
     )
     takedown.add_argument(
+        "--again",
+        action="store_true",
+        help="take down a version that a lift freed or a build issued again since an earlier "
+        "takedown; without this the run refuses one",
+    )
+    takedown.add_argument(
         "--time-limit",
         type=_seconds,
         default=int(TAKEDOWN_TIME_LIMIT.total_seconds()),
@@ -1531,7 +1559,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="a version of `standing_versions` that you have read and leave up, by the id the run "
         "prints, or a dataset id for every such version of it, without the entry that is "
         "`not_searched:digest`; repeat it for each. One that holds the figures for certain is not "
-        "accepted",
+        "accepted. An id of `not_closed` is accepted by its own name alone",
     )
     takedown.add_argument(
         "--accept-uncovered",
@@ -1591,6 +1619,15 @@ def build_parser() -> argparse.ArgumentParser:
     lift.add_argument("dataset", type=_dataset_id, metavar="spec_...")
     lift.add_argument("--reason", required=True, type=_words, help="why; stored, not served")
     lift.add_argument("--by", default="datasets-maintenance", type=_words)
+    lift.add_argument(
+        "--reissue",
+        action="append",
+        default=[],
+        type=_taken_version,
+        metavar="cv_... | DATASET@VERSION",
+        help="a version taken down, or one closed because it holds the same rows, that a build may "
+        "issue again; repeat it for each",
+    )
     lift.add_argument("--apply", action="store_true", help="lift it; without this, a dry run")
     lift.set_defaults(run=lift_block_command)
     withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")

@@ -1392,6 +1392,183 @@ def test_a_view_a_component_cannot_have_is_refused(
     assert _components(presentation) == {created.json()["id"]}
 
 
+_LAYOUT = [
+    {"place": "new_line", "width": 22, "plot_ratio": 1.6},
+    {"place": "beside", "width": 14, "height": 6, "spare_height": 2},
+    {"place": "below", "width": 16, "height": 31, "rows_shown": 20, "bar_pitch": 1.25},
+]
+"""A line of a chart beside a stack of two cards, each entry of another size."""
+
+
+def _notes(client, owner, count):
+    made = [
+        client.post(_PATH, json={"kind": "note", "text": f"Note {n}"}, headers=owner)
+        for n in range(count)
+    ]
+    assert {note.status_code for note in made} == {201}
+    return made
+
+
+def test_a_page_keeps_its_layout_until_its_items_change(store, presentation, tmp_path, monkeypatch):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _unused = _writer_client(store, presentation, tmp_path)
+    first, second, third = (note.json()["id"] for note in _notes(client, owner, 3))
+    items = [first, second, third]
+    page = client.post(
+        _PATH, json={"kind": "page", "items": items, "layout": _LAYOUT}, headers=owner
+    )
+    assert page.status_code == 201 and page.json()["layout"] == _LAYOUT, page.text
+    assert not schema_errors("Component", page.json())
+    path, etag = page.headers["location"], page.headers["etag"]
+
+    def edit(patch):
+        nonlocal etag
+        answer = _patch(client, path, patch, owner, etag=etag)
+        assert answer.status_code == 200, answer.text
+        etag = answer.headers["etag"]
+        return answer.json()
+
+    assert edit({"title": "Renamed"})["layout"] == _LAYOUT
+    assert edit({"items": items})["layout"] == _LAYOUT
+    turned = [third, first, second]
+    assert "layout" not in edit({"items": turned})
+    assert "layout" not in edit({"items": items})
+    edit({"items": turned})
+    assert edit({"layout": _LAYOUT})["items"] == turned
+    # A patch of an older revision's members brings that revision's layout back.
+    older = client.get(f"{path}?revision=1").json()
+    assert (older["items"], older["layout"]) == (items, _LAYOUT)
+    back = edit({"items": older["items"], "layout": older["layout"]})
+    assert (back["items"], back["layout"]) == (items, _LAYOUT)
+    assert edit({"items": [first], "layout": _LAYOUT[:1]})["layout"] == _LAYOUT[:1]
+    assert "layout" not in edit({"layout": None})
+    assert "layout" not in _current_state(presentation, page.json()["id"])
+
+
+def test_a_live_page_made_a_snapshot_keeps_its_layout_and_a_withdrawn_cards_place(
+    store, presentation, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version_fixtures._built(rig)
+    chart = client.post(
+        _PATH, json={"kind": "line", "source": {"dataset": rig.dataset}}, headers=owner
+    )
+    assert chart.status_code == 201, chart.text
+    notes = _notes(client, owner, 2)
+    items = [made.json()["id"] for made in (chart, *notes)]
+    page = client.post(
+        _PATH, json={"kind": "page", "items": items, "layout": _LAYOUT}, headers=owner
+    )
+    path = page.headers["location"]
+    assert page.json()["live"] is True, page.text
+    gone = client.delete(
+        notes[0].headers["location"], headers={**owner, "If-Match": notes[0].headers["etag"]}
+    )
+    assert gone.status_code == 204, gone.text
+    live = client.get(path + "?expand=items").json()
+    assert (live["items"][1], live["layout"]) == (items[1], _LAYOUT)
+
+    fixed = _patch(client, path, {"fix": True}, owner, etag=page.headers["etag"])
+    assert fixed.status_code == 200, fixed.text
+    saved = client.get(path + "?expand=items").json()
+    assert (saved["revision"], saved["items"][1], saved["layout"]) == (2, items[1], _LAYOUT)
+    assert saved["items"][0]["source"]["version"] == chart.json()["drawn_on"]["version"]
+
+
+def test_a_page_inside_a_page_keeps_a_layout_of_its_own(store, presentation, tmp_path, monkeypatch):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _unused = _writer_client(store, presentation, tmp_path)
+    notes = [note.json()["id"] for note in _notes(client, owner, 3)]
+    inner = client.post(
+        _PATH, json={"kind": "page", "items": notes, "layout": _LAYOUT}, headers=owner
+    )
+    outer = client.post(
+        _PATH,
+        json={"kind": "page", "items": [inner.json()["id"], notes[0]], "layout": _LAYOUT[1:]},
+        headers=owner,
+    )
+    assert outer.status_code == 201, outer.text
+    path = outer.headers["location"]
+
+    def layouts():
+        page = client.get(path + "?expand=items").json()
+        return page["layout"], page["items"][0]["layout"]
+
+    assert layouts() == (_LAYOUT[1:], _LAYOUT)
+    fixed = _patch(client, path, {"fix": True}, owner, etag=outer.headers["etag"])
+    assert fixed.status_code == 200, fixed.text
+    # The fixed page holds the inner page at the revision it was fixed on.
+    current = client.get(inner.headers["location"], headers=owner)
+    turned = _patch(
+        client,
+        inner.headers["location"],
+        {"layout": _LAYOUT[::-1]},
+        owner,
+        etag=current.headers["etag"],
+    )
+    assert turned.json()["layout"] == _LAYOUT[::-1], turned.text
+    assert layouts() == (_LAYOUT[1:], _LAYOUT)
+
+
+def test_a_layout_carried_over_changed_items_by_a_writer_that_does_not_know_it_is_not_served(
+    store, presentation, tmp_path, monkeypatch
+):
+    """Such a writer copies the members of the revision before, so the stored layout names the
+    items it was made for beside another order."""
+    from dfo_apis.v2 import component_writes
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _unused = _writer_client(store, presentation, tmp_path)
+    items = [note.json()["id"] for note in _notes(client, owner, 3)]
+    page = client.post(
+        _PATH, json={"kind": "page", "items": items, "layout": _LAYOUT}, headers=owner
+    )
+    path = page.headers["location"]
+    with monkeypatch.context() as unknowing:
+        unknowing.setattr(component_writes, "_tie_layout", lambda *_: None)
+        turned = _patch(client, path, {"items": items[::-1]}, owner, etag=page.headers["etag"])
+    assert turned.status_code == 200 and turned.json()["items"] == items[::-1], turned.text
+    assert _current_state(presentation, page.json()["id"])["layout"]["items"] == items
+    assert "layout" not in turned.json()
+
+
+@pytest.mark.parametrize(
+    ("kind", "layout", "pointer"),
+    [
+        ("page", _LAYOUT[:2], "/layout"),
+        ("page", [*_LAYOUT, _LAYOUT[0]], "/layout"),
+        ("note", _LAYOUT, "/layout"),
+        ("page", [*_LAYOUT[:2], {**_LAYOUT[2], "colour": "red"}], "/layout/2"),
+        ("page", [{**_LAYOUT[0], "width": 101}, *_LAYOUT[1:]], "/layout/0/width"),
+        ("page", [{**_LAYOUT[0], "place": "above"}, *_LAYOUT[1:]], "/layout/0/place"),
+    ],
+    ids=["fewer", "more", "other_kind", "unknown_member", "too_wide", "unknown_place"],
+)
+def test_a_layout_that_does_not_fit_its_page_is_refused(
+    store, presentation, tmp_path, monkeypatch, kind, layout, pointer
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _unused = _writer_client(store, presentation, tmp_path)
+    body = {"kind": kind}
+    if kind == "page":
+        body["items"] = [note.json()["id"] for note in _notes(client, owner, 3)]
+    made = client.post(_PATH, json=body, headers=owner)
+    stored = _components(presentation)
+    path, etag = made.headers["location"], made.headers["etag"]
+    for refused in (
+        client.post(_PATH, json={**body, "layout": layout}, headers=owner),
+        _patch(client, path, {"layout": layout}, owner, etag=etag),
+    ):
+        assert (refused.status_code, refused.json()["code"], refused.json()["pointer"]) == (
+            400,
+            "request_invalid",
+            pointer,
+        )
+    assert _components(presentation) == stored
+    assert client.get(path, headers=owner).headers["etag"] == etag
+
+
 def _current_state(presentation, component_id: str) -> dict:
     with presentation.transaction() as tx:
         row = tx.fetch_one(
