@@ -185,7 +185,7 @@ def test_the_first_party_drawing_keeps_its_chart() -> None:
     assert _unknown_members("ComponentDrawing", {"payload": {"chart": {}}}) == set()
 
 
-_CONDITIONS = frozenset({"if", "then", "else", "not", "contains"})
+_CONDITIONS = frozenset({"if", "then", "else", "not", "contains", "dependentSchemas"})
 _DATA = frozenset({"examples", "example", "enum", "const", "default", "discriminator"})
 # Object schemas a response body reaches that the strict document leaves open on purpose, by
 # the reason, each by its pointer. A renamed member inside one passes unseen.
