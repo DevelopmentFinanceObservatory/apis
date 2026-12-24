@@ -121,6 +121,33 @@ def test_each_reason_is_passed_on_apart():
     assert years["params"] == {"reasons": ["years_without_data"]}
 
 
+_SOMALIA = {
+    **_COUNTRIES,
+    "params": {
+        "reasons": ["places_without_data"],
+        "places": [{"id": "country/SOM", "label": "Somalia"}],
+        "count": 1,
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("caution", "place", "holds"),
+    [
+        (_SOMALIA, "country/KEN", False),
+        (_SOMALIA, "country/SOM", True),
+        ({**_SOMALIA, "params": {**_SOMALIA["params"], "count": 7}}, "country/KEN", True),
+        # A stored ranking read every country, whatever is kept of it.
+        ({**_COUNTRIES, "inputs": ["x"]}, "country/KEN", True),
+    ],
+    ids=["other", "named", "cut-list", "passed-on"],
+)
+def test_a_filter_clears_only_the_caution_of_places_it_leaves_out(caution, place, holds):
+    kept = {**_KENYA, "where": {"column": "place", "in": [place]}}
+
+    assert bool(_passed({"a": [caution]}, kept)) == holds
+
+
 def _step_caution(code: str, *members: str, count: int | None = None, **params: Any) -> dict:
     return {
         "code": code,

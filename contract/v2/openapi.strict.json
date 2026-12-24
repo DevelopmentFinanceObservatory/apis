@@ -420,9 +420,13 @@
   "coverage_below_scope": {
    "severity": "warn",
    "optional-params": [
-    "reasons"
+    "reasons",
+    "places",
+    "count"
    ],
-   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others."
+   "x-reasons": "Why the rows have less than the definition asks for. countries_with_data where it names no place and the rows are of the countries with data alone, so a ranking or a total covers those and not all countries. years_without_data, places_without_data or series_without_data where the source has none for some of the years, places or series asked for. Absent on a version built before the reasons were stated, and on an answer. A calculation passes each reason on in a warning of its own, unless a filter names its places before any step reads the others. No filter clears one that its input passed on.",
+   "x-places": "With places_without_data, the first five of the places the definition names that the source has no data for.",
+   "x-count": "With places_without_data, how many such places there are."
   },
   "empty_result": {
    "severity": "warn"
@@ -7430,6 +7434,18 @@
              "series_without_data"
             ]
            }
+          },
+          "places": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 5,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          },
+          "count": {
+           "type": "integer",
+           "minimum": 1
           }
          }
         }

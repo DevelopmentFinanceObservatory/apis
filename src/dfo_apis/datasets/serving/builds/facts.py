@@ -684,17 +684,30 @@ def preview_facts(
 
 
 def warning_facts(
-    manifest: Manifest, *, countries_fallback: bool | None = None
+    manifest: Manifest,
+    *,
+    countries_fallback: bool | None = None,
+    fields: EntityFields | None = None,
 ) -> list[dict[str, object]]:
     """v1's warnings, each with its code, the contract's severity and its message as
     `detail`. A `coverage_below_scope` states its `reasons` where `countries_fallback` says whether
-    the rows are of the countries with data alone, which no v1 warning has a field for."""
+    the rows are of the countries with data alone, which no v1 warning has a field for, and with them the `places`
+    it asks for and has no data of, by their labels in `fields`, as far as v1 lists them, and their
+    `count`."""
 
     def params(warning: WarningModel) -> dict[str, object]:
         if warning.code != "coverage_below_scope" or countries_fallback is None:
             return {}
         reasons = below_scope_reasons(warning, countries_fallback=countries_fallback)
-        return {"params": {"reasons": reasons}} if reasons else {}
+        if not reasons:
+            return {}
+        if (unserved := warning.unserved_entities) is None:
+            return {"params": {"reasons": reasons}}
+        places = [
+            {"id": ref, "label": _label(fields or {}, ref)}
+            for ref in unserved_places([warning.model_dump()])
+        ]
+        return {"params": {"reasons": reasons, "places": places, "count": unserved.count}}
 
     return [
         {
@@ -704,6 +717,17 @@ def warning_facts(
             **params(warning),
         }
         for warning in manifest.warnings
+    ]
+
+
+def unserved_places(warnings: Iterable[Mapping[str, Any]]) -> list[str]:
+    """The places a `coverage_below_scope` of v1's `warnings` says have no data, as far as it lists
+    them. No row names them, so a build reads their labels by these."""
+    return [
+        ref.removeprefix(_STAT_VAR_PREFIX)
+        for warning in warnings
+        if warning["code"] == "coverage_below_scope"
+        for ref in (warning.get("unserved_entities") or {}).get("refs", ())
     ]
 
 
@@ -779,7 +803,9 @@ def version_facts(
     facts["files"] = files_facts(files)
     facts["dimensions"] = dimension_facts(manifest)
     if manifest.warnings:
-        facts["warnings"] = warning_facts(manifest, countries_fallback=described.countries_fallback)
+        facts["warnings"] = warning_facts(
+            manifest, countries_fallback=described.countries_fallback, fields=fields
+        )
     resolved = resolved_period_facts(dependencies, fields=fields)
     if resolved is not None:
         facts["resolved_periods"] = resolved
@@ -812,6 +838,7 @@ __all__ = [
     "role_columns",
     "series_entries",
     "trace_facts",
+    "unserved_places",
     "version_facts",
     "warning_facts",
 ]

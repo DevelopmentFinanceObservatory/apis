@@ -248,9 +248,38 @@ def test_a_calculation_passes_on_the_caution_of_its_input_at_every_depth(rig):
         assert (passed["params"], passed["inputs"]) == (caution["params"], [name])
 
 
-def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
+def test_a_total_names_the_recipient_its_input_has_no_figure_of_at_every_depth(rig):
+    asked = ("country/ETH", "country/GHA", "country/KEN", "country/SOM", "country/UGA")
+    absent = "country/SOM"
+    _, base = _recipients(rig, {ref: 1000 for ref in asked if ref != absent}, named=asked)
+    total = {"op": "aggregate", "by": [], "period": "all", "operation": "sum"}
+    first = _derived(
+        rig, {"inputs": {"aid": base}, "steps": [{**total, "as": "t", "input": "aid"}]}
+    )
+    second = _derived(
+        rig, {"inputs": {"sum": first}, "steps": [{**total, "as": "u", "input": "sum"}]}
+    )
+
+    built = _build(rig, second)
+
+    assert built.status_code == 201, built.text
+    facts = built.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    [(under,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["inputs"]["sum"])
+    for stated, name in ((under, "aid"), (facts, "sum")):
+        [caution] = [w for w in stated["warnings"] if w["code"] == "coverage_below_scope"]
+        assert caution["params"]["reasons"] == ["places_without_data"]
+        assert [place["id"] for place in caution["params"]["places"]] == [absent]
+        assert caution["inputs"] == [name]
+        assert caution["params"]["places"][0]["label"] in caution["detail"]
+
+
+def _recipients(
+    rig, values: dict[str, float], *, named: tuple[str, ...] | None = None
+) -> tuple[str, str]:
     """Register the version 1 dataset of what Germany gave each recipient of `values` in 2016,
-    and its version 2 equivalent, both served by `rig`. Return their ids."""
+    and its version 2 equivalent, both served by `rig`. Return their ids. Their definitions name the
+    recipients `named`, of which those outside `values` have no row."""
     donor = "country/DEU"
     graph = FakeMintGraphReader(
         arcs={
@@ -305,7 +334,7 @@ def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
     )
     scope = Scope.model_validate(
         {
-            "entities": {"financingProvider": [donor], "financingRecipient": list(values)},
+            "entities": {"financingProvider": [donor], "financingRecipient": list(named or values)},
             "facets": {
                 "provenance": {"ref": "OECD_DAC2A"},
                 "measurementMethod": {"ref": "GrantEquivalent"},
@@ -321,7 +350,7 @@ def _recipients(rig, values: dict[str, float]) -> tuple[str, str]:
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
     public = public_definition(dict(base.identity))
-    public["roles"] = {"provider": [donor], "recipient": list(values)}
+    public["roles"] = {"provider": [donor], "recipient": list(named or values)}
     peer, canonical = prepare_definition(public, rules=enabled_rules())
     assert peer != base.spec_id
     # A definition row holds the canonical public definition its id hashes.

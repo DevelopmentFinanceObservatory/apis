@@ -125,11 +125,11 @@ def _apart(caution: Caution) -> list[Caution]:
     reasons = caution.get("params", {}).get("reasons", ())
     if caution["code"] != _BELOW_SCOPE or not reasons:
         return [caution]
+    named = {key: value for key, value in caution["params"].items() if key != "reasons"}
     return [
         {
-            "code": _BELOW_SCOPE,
-            "severity": caution["severity"],
-            "params": {"reasons": [reason]},
+            **{key: value for key, value in caution.items() if key != "detail"},
+            "params": {"reasons": [reason], **(named if reason == PLACES_WITHOUT_DATA else {})},
         }
         for reason in reasons
     ]
@@ -146,6 +146,9 @@ def _holds(
     `read`."""
     if caution["code"] == _LABELS_UNREAD:
         return False
+    if "inputs" in caution:
+        # The steps of the input may have read the other members, or kept no column that names them.
+        return True
     params = caution.get("params", {})
     if params.get("reasons") == [COUNTRIES_WITH_DATA]:
         places = lines.names & {"place"} or lines.names & PARTY_WORDS
@@ -153,16 +156,19 @@ def _holds(
             return True
         [column] = places
         return any(column not in named for named in read)
-    members = {member["id"] for member in params.get("members", ())}
-    if not members or len(members) != params.get("count") or len(lines.keys) != 1:
+    unserved = caution["code"] == _BELOW_SCOPE
+    members = {member["id"] for member in params.get("places" if unserved else "members", ())}
+    # A role bound to one member has rows of it, so only a key column can lack a place.
+    columns = lines.keys & PARTY_WORDS if unserved else lines.keys
+    if not members or len(members) != params.get("count") or len(columns) != 1:
         return True
     if params.get("years") != params.get("years_present"):
         return True
-    [column] = lines.keys
+    [column] = columns
     if any(named.get(column, members) & members for named in read):
         return True
     # The members a step before the last names can stand in a column the rows no longer have.
-    return "inputs" in caution or params.get("step") != last_step()
+    return not unserved and params.get("step") != last_step()
 
 
 def _what(warning: Caution) -> tuple[str, str] | None:
@@ -193,10 +199,21 @@ def _detail(entry: Mapping[str, Any], names: Sequence[str], *, noun: str) -> str
         case [reason] if reason == YEARS_WITHOUT_DATA:
             return f"{inputs} {'has' if one else 'have'} data for fewer years than were asked for."
         case [reason] if reason == PLACES_WITHOUT_DATA:
-            return f"{inputs} {'has' if one else 'have'} no data for some of the places asked for."
+            places = _places(entry["params"])
+            return f"{inputs} {'has' if one else 'have'} no data for {places}."
         case [reason] if reason == SERIES_WITHOUT_DATA:
             return f"{inputs} {'leaves' if one else 'leave'} out some of the series asked for."
     return f"In {inputs}: {entry.get('detail', entry['code'])}"
+
+
+def _places(params: Mapping[str, Any]) -> str:
+    """The places of `params` in words, with their number where not all are listed."""
+    labels = [place["label"] for place in params.get("places", ())]
+    if not labels:
+        return "some of the places asked for"
+    if len(labels) < params["count"]:
+        return f"{params['count']} of the places asked for, such as {labels[0]}"
+    return " and ".join(part for part in (", ".join(labels[:-1]), labels[-1]) if part)
 
 
 __all__ = ["passed_on", "readings"]

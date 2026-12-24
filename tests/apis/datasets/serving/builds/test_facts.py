@@ -709,7 +709,11 @@ def test_a_coverage_caution_states_its_reasons(countries_fallback):
     )
     manifest = cast("Manifest", SimpleNamespace(warnings=[WarningModel.model_validate(stated)]))
 
-    [warning] = warning_facts(manifest, countries_fallback=countries_fallback)
+    [warning] = warning_facts(
+        manifest,
+        countries_fallback=countries_fallback,
+        fields={"country/SOM": {"label": "Somalia"}},
+    )
 
     assert not schema_errors("Warning", warning)
     if countries_fallback is None:
@@ -722,5 +726,7 @@ def test_a_coverage_caution_states_its_reasons(countries_fallback):
             "years_without_data",
             "places_without_data",
             "series_without_data",
-        ]
+        ],
+        "places": [{"id": "country/SOM", "label": "Somalia"}],
+        "count": 1,
     }
